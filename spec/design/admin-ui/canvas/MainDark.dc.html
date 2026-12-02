@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Products — admin, dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+a:hover{color:inherit}
+.t-light{--bg:#FFFFFF;--panel:#FAFAFA;--fg:#09090B;--muted-fg:#71717A;--subtle:#F4F4F5;--border:#E4E4E7;--border-strong:#D4D4D8;--row-hover:#FAFAFA;--inverse-bg:#09090B;--inverse-fg:#FAFAFA;--ok-bg:#F0FDF4;--ok-fg:#15803D;--ok-dot:#22C55E;--warn-bg:#FFFBEB;--warn-fg:#B45309;--warn-dot:#F59E0B;--bad-bg:#FEF2F2;--bad-fg:#B91C1C;--bad-dot:#EF4444;--info-bg:#EFF6FF;--info-fg:#1D4ED8;--info-dot:#3B82F6;--bulk-danger:#F87171;--accent-fg:color-mix(in oklab,var(--accent) 82%,#000);--lift:0 1px 2px rgba(0,0,0,.05)}
+.t-dark{--bg:#0A0A0B;--panel:#0F0F11;--fg:#FAFAFA;--muted-fg:#A1A1AA;--subtle:#1A1A1D;--border:#27272A;--border-strong:#3F3F46;--row-hover:#131315;--inverse-bg:#FAFAFA;--inverse-fg:#09090B;--ok-bg:rgba(34,197,94,.12);--ok-fg:#4ADE80;--ok-dot:#22C55E;--warn-bg:rgba(245,158,11,.12);--warn-fg:#FBBF24;--warn-dot:#F59E0B;--bad-bg:rgba(239,68,68,.12);--bad-fg:#F87171;--bad-dot:#EF4444;--info-bg:rgba(59,130,246,.14);--info-fg:#60A5FA;--info-dot:#3B82F6;--bulk-danger:#DC2626;--accent-fg:color-mix(in oklab,var(--accent) 55%,#fff);--lift:0 1px 2px rgba(0,0,0,.4)}
+.app *{box-sizing:border-box}
+.sb-tint{--panel:#F4F4F5;--subtle:#E8E8EB}
+.sb-dark{--bg:#1C1C1F;--panel:#0B0B0C;--fg:#FAFAFA;--muted-fg:#A1A1AA;--subtle:#19191B;--border:#26262A;--border-strong:#3F3F46;--warn-fg:#FBBF24;--lift:0 1px 2px rgba(0,0,0,.5)}
+.t-dark .sb-tint{--panel:#111113;--subtle:#1C1C1F}
+.t-dark .sb-dark{--panel:#000000;--bg:#141416;--subtle:#111113;--border:#1F1F23}
+.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i-sm{width:14px;height:14px}
+.mono{font-family:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+.muted{color:var(--muted-fg)}
+.nav{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:7px;color:var(--muted-fg);font-weight:450;transition:background .12s,color .12s}
+.nav:hover{background:var(--subtle);color:var(--fg)}
+.nav.on{background:var(--bg);color:var(--fg);font-weight:500;box-shadow:0 0 0 1px var(--border),var(--lift)}
+.nav-label{font-size:11.5px;font-weight:500;color:var(--muted-fg);padding:0 8px;margin-bottom:4px}
+.nav-count{margin-left:auto;font-size:11px;color:var(--muted-fg)}
+.glow-dot{margin-left:auto;width:6px;height:6px;border-radius:99px;background:var(--accent);box-shadow:0 0 0 3px color-mix(in oklab,var(--accent) 18%,transparent),0 0 10px var(--accent)}
+.env{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--warn-fg)}
+.env-dot{width:6px;height:6px;border-radius:99px;background:var(--warn-dot);box-shadow:0 0 8px var(--warn-dot)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap;transition:box-shadow .15s,background .15s,border-color .15s}
+.btn:hover{background:var(--subtle)}
+.btn-primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.btn-primary:hover{background:var(--fg);box-shadow:0 0 0 3px color-mix(in oklab,var(--accent) 28%,transparent),0 6px 24px -4px color-mix(in oklab,var(--accent) 65%,transparent)}
+.btn-ghost{border-color:transparent;background:transparent;color:var(--muted-fg)}
+.btn-ghost:hover{color:var(--fg);background:var(--subtle)}
+.btn-icon{width:32px;padding:0;justify-content:center}
+.btn-sm{height:28px}
+.btn-sm.btn-icon{width:28px}
+.btn:focus-visible,.nav:focus-visible,.tab:focus-visible,.cb:focus-visible,.chip-lbl:focus-visible,.chip-x:focus-visible,.bb:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent),0 0 16px color-mix(in oklab,var(--accent) 55%,transparent)}
+.kbd{font-family:'Geist Mono',ui-monospace,monospace;font-size:11px;padding:1px 5px;border-radius:5px;border:1px solid var(--border);color:var(--muted-fg);background:var(--bg)}
+.tabs{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--subtle);flex-wrap:wrap}
+.tab{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--muted-fg);font:inherit;font-weight:500;cursor:pointer;transition:background .12s,color .12s}
+.tab:hover{color:var(--fg)}
+.tab.on{background:var(--bg);color:var(--fg);box-shadow:0 0 0 1px var(--border),var(--lift)}
+.count{font-size:11px;line-height:18px;padding:0 6px;border-radius:99px;background:color-mix(in oklab,var(--fg) 7%,transparent);color:var(--muted-fg)}
+.tab.on .count{background:color-mix(in oklab,var(--accent) 15%,transparent);color:var(--accent-fg)}
+.field{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--muted-fg);transition:box-shadow .15s,border-color .15s}
+.field:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in oklab,var(--accent) 22%,transparent),0 0 20px -2px color-mix(in oklab,var(--accent) 50%,transparent)}
+.field input{border:0;outline:0;background:transparent;font:inherit;color:var(--fg);width:100%;min-width:0}
+.field input::placeholder{color:var(--muted-fg)}
+.chip{display:inline-flex;align-items:center;height:28px;border-radius:7px;border:1px solid var(--border);background:var(--bg);overflow:hidden}
+.chip-lbl{display:inline-flex;align-items:center;gap:6px;height:100%;padding:0 8px 0 10px;border:0;background:transparent;font:inherit;color:var(--fg);cursor:pointer}
+.chip-lbl .k{color:var(--muted-fg)}
+.chip-x{display:grid;place-items:center;width:26px;height:100%;border:0;border-left:1px solid var(--border);background:transparent;color:var(--muted-fg);padding:0;cursor:pointer}
+.chip-x:hover{color:var(--fg);background:var(--subtle)}
+.chip-on{border-color:color-mix(in oklab,var(--accent) 45%,var(--border));background:color-mix(in oklab,var(--accent) 6%,var(--bg))}
+.chip-on .chip-x{border-left-color:color-mix(in oklab,var(--accent) 30%,var(--border))}
+.chip-add{border-style:dashed}
+.chip-add .chip-lbl{color:var(--muted-fg);padding:0 10px}
+.seg{display:inline-flex;padding:2px;border-radius:9px;background:var(--subtle)}
+.seg button{display:grid;place-items:center;width:30px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--muted-fg);cursor:pointer}
+.seg button.on{background:var(--bg);color:var(--fg);box-shadow:0 0 0 1px var(--border),var(--lift)}
+.tbl{--cols:48px minmax(260px,2.6fr) 128px 116px 132px 176px 104px 104px 52px}
+.tr{display:grid;grid-template-columns:var(--cols);align-items:center;border-bottom:1px solid var(--border);transition:background .12s}
+.tr.head{height:36px;background:var(--panel);font-size:12px;font-weight:500;color:var(--muted-fg)}
+.tr.head{position:sticky;top:0;z-index:2}
+.tr>.td:first-child{padding-left:16px}
+.tr>.td:last-child{padding-right:16px}
+.d-compact .tr.body{height:44px}
+.d-comfy .tr.body{height:56px}
+.tr.body:hover{background:var(--row-hover)}
+.tr.body.sel{background:color-mix(in oklab,var(--accent) 7%,var(--bg));border-bottom-color:color-mix(in oklab,var(--accent) 18%,var(--border))}
+.tr.body.sel:hover{background:color-mix(in oklab,var(--accent) 10%,var(--bg))}
+.td{padding:0 12px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.td.r{text-align:right}
+.sortable{display:inline-flex;align-items:center;gap:4px;color:var(--fg)}
+.cb{display:grid;place-items:center;width:28px;height:28px;margin-left:-6px;padding:0;border:0;border-radius:7px;background:transparent;cursor:pointer}
+.cb .box{display:grid;place-items:center;width:16px;height:16px;border-radius:5px;border:1px solid var(--border-strong);background:var(--bg);transition:all .15s}
+.cb:hover .box{border-color:var(--muted-fg)}
+.cb.on .box,.cb.mixed .box{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in oklab,var(--accent) 22%,transparent),0 0 14px 1px color-mix(in oklab,var(--accent) 70%,transparent)}
+.cb .box .i{width:12px;height:12px;stroke-width:3;stroke:#fff}
+.thumb{width:30px;height:30px;border-radius:7px;background:var(--subtle);border:1px solid var(--border);display:grid;place-items:center;font-family:'Geist Mono',ui-monospace,monospace;font-size:10px;font-weight:500;color:var(--muted-fg);flex:none}
+.d-comfy .thumb{width:36px;height:36px}
+.pname{font-weight:500;color:var(--fg);overflow:hidden;text-overflow:ellipsis}
+.pname:hover{color:var(--fg);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--border-strong)}
+.badge{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:99px;font-size:12px;font-weight:500;border:1px solid transparent}
+.badge .dot{width:6px;height:6px;border-radius:99px;flex:none}
+.b-ok{background:var(--ok-bg);color:var(--ok-fg)}
+.b-ok .dot{background:var(--ok-dot);box-shadow:0 0 8px var(--ok-dot)}
+.b-info{background:var(--info-bg);color:var(--info-fg)}
+.b-info .dot{background:var(--info-dot);box-shadow:0 0 8px var(--info-dot)}
+.b-neutral{border-color:var(--border);color:var(--muted-fg)}
+.b-neutral .dot{border:1.5px solid var(--muted-fg)}
+.b-muted{background:var(--subtle);color:var(--muted-fg)}
+.b-muted .dot{background:var(--border-strong)}
+.ch{font-family:'Geist Mono',ui-monospace,monospace;font-size:11px;line-height:18px;padding:0 6px;border-radius:5px;border:1px solid var(--border);color:var(--muted-fg);background:var(--bg)}
+.bar{width:52px;height:4px;border-radius:99px;background:var(--subtle);overflow:hidden;flex:none}
+.pill{font-size:11px;font-weight:500;line-height:18px;padding:0 6px;border-radius:5px}
+.pill-warn{background:var(--warn-bg);color:var(--warn-fg)}
+.pill-bad{background:var(--bad-bg);color:var(--bad-fg)}
+.s-low{color:var(--warn-fg)}
+.s-out{color:var(--bad-fg)}
+.s-none{color:var(--muted-fg)}
+.bulk{position:absolute;left:50%;bottom:60px;transform:translateX(-50%);z-index:3;white-space:nowrap;display:flex;align-items:center;flex-wrap:wrap;gap:2px;padding:6px;border-radius:12px;background:var(--inverse-bg);color:var(--inverse-fg);box-shadow:0 0 0 1px color-mix(in oklab,var(--accent) 60%,transparent),0 12px 40px -8px color-mix(in oklab,var(--accent) 75%,transparent),0 4px 12px rgba(0,0,0,.18)}
+.sel-count{display:inline-flex;align-items:center;gap:8px;font-weight:500;padding:0 12px 0 6px;margin-right:4px;border-right:1px solid color-mix(in oklab,var(--inverse-fg) 18%,transparent)}
+.sel-num{min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:12px;box-shadow:0 0 14px var(--accent)}
+.bb{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-weight:500;cursor:pointer}
+.bb:hover{background:color-mix(in oklab,var(--inverse-fg) 12%,transparent)}
+.bb-danger{color:var(--bulk-danger)}
+</style>
+</helmet>
+<div class="app {{themeClass}}" style="--accent: {{accent}}; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--bg); color: var(--fg); font-family: 'Geist', 'Inter', system-ui, sans-serif; font-size: 13px; line-height: 1.4; -webkit-font-smoothing: antialiased">
+
+<aside class="{{sidebarClass}}" style="flex: 1 1 232px; display: flex; flex-direction: column; gap: 18px; padding: 12px 10px 12px; background: var(--panel); color: var(--fg); border-right: 1px solid var(--border)">
+<div style="display: flex; align-items: center; gap: 4px">
+<button type="button" class="btn btn-ghost" style="flex: 1; min-width: 0; height: auto; padding: 6px; gap: 10px; justify-content: flex-start; text-align: left; color: var(--fg)">
+<span style="width: 30px; height: 30px; border-radius: 8px; background: var(--fg); color: var(--bg); display: grid; place-items: center; flex: none"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width: 2.5"><path d="M6 16 18 8"/></svg></span>
+<span style="display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1">
+<span style="font-weight: 600">Acme Store</span>
+<span class="env"><span class="env-dot"></span>Sandbox</span>
+</span>
+<svg class="i i-sm muted" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+</button>
+<button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="Notifications, 2 unread" style="position: relative"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span style="position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 8px var(--accent)"></span></button>
+</div>
+
+<button type="button" class="btn" style="justify-content: flex-start; color: var(--muted-fg); font-weight: 400; background: var(--bg)">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<span>Search</span>
+<span class="kbd" style="margin-left: auto">⌘K</span>
+</button>
+
+<nav aria-label="General" style="display: flex; flex-direction: column; gap: 2px">
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>Home</a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>Orders<span class="nav-count mono">12</span></a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Customers</a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>Discounts</a>
+</nav>
+
+<div>
+<div class="nav-label">Catalog</div>
+<nav aria-label="Catalog" style="display: flex; flex-direction: column; gap: 2px">
+<a class="nav on" href="#" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1"/></svg>Products<span class="glow-dot"></span></a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Categories</a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>Collections</a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>Gift cards</a>
+</nav>
+</div>
+
+<div>
+<div class="nav-label">Content</div>
+<nav aria-label="Content" style="display: flex; flex-direction: column; gap: 2px">
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>Models</a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>Translations</a>
+</nav>
+</div>
+
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px">
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 14v7M14 17.5h7"/></svg>Extensions</a>
+<a class="nav" href="#"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Configuration</a>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 8px 2px; margin-top: 8px; border-top: 1px solid var(--border)">
+<span style="width: 28px; height: 28px; border-radius: 99px; background: var(--subtle); border: 1px solid var(--border); display: grid; place-items: center; font-size: 11px; font-weight: 600">AK</span>
+<span style="display: flex; flex-direction: column; min-width: 0; flex: 1">
+<span style="font-weight: 500">Alex Kim</span>
+<span class="muted" style="font-size: 11.5px">Owner</span>
+</span>
+<button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="Account menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+</div>
+</div>
+</aside>
+
+<main style="flex: 999 1 560px; min-width: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden">
+<header style="min-height: 56px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 16px; border-bottom: 1px solid var(--border)">
+<button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="Collapse sidebar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
+<div style="display: flex; align-items: baseline; gap: 8px">
+<h1 style="margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em">Products</h1>
+<span class="mono muted" style="font-size: 12px">{{totalCount}}</span>
+</div>
+<span style="width: 1px; height: 18px; background: var(--border); margin: 0 4px"></span>
+<div class="tabs" role="tablist" aria-label="Product status">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+<button type="button" role="tab" class="{{t.cls}}" aria-selected="{{t.selected}}" onClick="{{t.pick}}">{{t.label}}<span class="count mono">{{t.count}}</span></button>
+</sc-for>
+</div>
+<span style="flex: 1"></span>
+<button type="button" class="btn btn-ghost btn-sm"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>Import</button>
+<button type="button" class="btn btn-ghost btn-sm"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Export</button>
+<button type="button" class="btn btn-primary btn-sm"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New product</button>
+</header>
+
+<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border)">
+<label class="field" style="flex: 0 1 280px; height: 30px">
+<svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input type="search" placeholder="Search name or SKU" aria-label="Search products" value="{{q}}" onChange="{{onSearch}}">
+<span class="kbd">/</span>
+</label>
+<span class="chip">
+<button type="button" class="chip-lbl"><span class="k">Channel</span>All channels<svg class="i i-sm muted" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+</span>
+<span class="chip chip-on">
+<button type="button" class="chip-lbl"><span class="k">Updated</span>Last 30 days</button>
+<button type="button" class="chip-x" aria-label="Remove Updated filter"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+</span>
+<span class="chip chip-add">
+<button type="button" class="chip-lbl"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M7 12h10M10 18h4"/></svg>Filter</button>
+</span>
+<span style="flex: 1"></span>
+<button type="button" class="btn btn-ghost btn-sm"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>Save view</button>
+<div class="seg" role="group" aria-label="Layout">
+<button type="button" class="on" aria-label="Table view" aria-pressed="true"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+<button type="button" aria-label="Grid view" aria-pressed="false"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg></button>
+</div>
+<button type="button" class="btn btn-sm"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Display</button>
+</div>
+
+<div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">
+<div style="flex: 1; min-height: 0; overflow: auto">
+<div class="tbl {{densityClass}}" style="min-width: 1080px">
+<div class="tr head">
+<div class="td"><button type="button" class="{{headCbClass}}" role="checkbox" aria-checked="{{headAria}}" aria-label="Select all visible products" onClick="{{toggleAll}}"><span class="box"><sc-if value="{{allOn}}" hint-placeholder-val="{{ false }}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></sc-if><sc-if value="{{someOn}}" hint-placeholder-val="{{ true }}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></sc-if></span></button></div>
+<div class="td">Product</div>
+<div class="td">Status</div>
+<div class="td">Type</div>
+<div class="td">Channels</div>
+<div class="td">Inventory</div>
+<div class="td r">Price</div>
+<div class="td"><span class="sortable">Updated<svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></span></div>
+<div class="td"></div>
+</div>
+
+<sc-for list="{{rows}}" as="item" hint-placeholder-count="16">
+<div class="{{item.rowClass}}">
+<div class="td"><button type="button" class="{{item.cbClass}}" role="checkbox" aria-checked="{{item.aria}}" aria-label="{{item.cbLabel}}" onClick="{{item.toggle}}"><span class="box"><sc-if value="{{item.selected}}" hint-placeholder-val="{{ false }}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></sc-if></span></button></div>
+<div class="td">
+<div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+<span class="thumb">{{item.initials}}</span>
+<span style="display: flex; flex-direction: column; min-width: 0; line-height: 1.3">
+<a class="pname" href="#">{{item.name}}</a>
+<span class="mono muted" style="font-size: 11px">{{item.sku}}</span>
+</span>
+</div>
+</div>
+<div class="td"><span class="{{item.badgeClass}}"><span class="dot"></span>{{item.statusLabel}}</span></div>
+<div class="td muted">{{item.type}}</div>
+<div class="td">
+<div style="display: flex; gap: 4px">
+<sc-for list="{{item.channels}}" as="ch" hint-placeholder-count="2"><span class="ch">{{ch.code}}</span></sc-for>
+<sc-if value="{{item.noChannels}}" hint-placeholder-val="{{ false }}"><span class="muted">—</span></sc-if>
+</div>
+</div>
+<div class="td">
+<div style="display: flex; align-items: center; gap: 10px">
+<span class="mono {{item.stockClass}}" style="min-width: 40px">{{item.stockText}}</span>
+<sc-if value="{{item.tracked}}" hint-placeholder-val="{{ true }}"><span class="bar"><span style="display: block; height: 100%; border-radius: 99px; width: {{item.pct}}%; background: {{item.barColor}}"></span></span></sc-if>
+<sc-if value="{{item.isLow}}" hint-placeholder-val="{{ false }}"><span class="pill pill-warn">Low</span></sc-if>
+<sc-if value="{{item.isOut}}" hint-placeholder-val="{{ false }}"><span class="pill pill-bad">Out</span></sc-if>
+</div>
+</div>
+<div class="td r mono">{{item.price}}</div>
+<div class="td muted">{{item.updated}}</div>
+<div class="td" style="display: flex; justify-content: flex-end"><button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="{{item.moreLabel}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+</div>
+</sc-for>
+
+<sc-if value="{{noRows}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 64px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+<span style="font-weight: 500">No products match “{{q}}”</span>
+<span class="muted">Try another name or SKU, or clear the search.</span>
+<button type="button" class="btn btn-sm" onClick="{{clearSearch}}">Clear search</button>
+</div>
+</sc-if>
+</div>
+</div>
+
+<footer style="flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 44px; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--panel)">
+<span class="muted"><span class="mono" style="color: var(--fg)">{{visibleCount}}</span> of <span class="mono">{{totalCount}}</span> products</span>
+<sc-if value="{{hasSel}}" hint-placeholder-val="{{ true }}"><span class="muted">· <span class="mono" style="color: var(--accent-fg)">{{selCount}}</span> selected</span></sc-if>
+<span style="flex: 1"></span>
+<span class="muted">Rows per page</span>
+<button type="button" class="btn btn-sm mono">50<svg class="i i-sm muted" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+<span class="muted">Page <span class="mono" style="color: var(--fg)">1</span> of <span class="mono">1</span></span>
+<div style="display: flex; gap: 4px">
+<button type="button" class="btn btn-sm btn-icon" aria-label="Previous page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+<button type="button" class="btn btn-sm btn-icon" aria-label="Next page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+</div>
+</footer>
+
+<sc-if value="{{hasSel}}" hint-placeholder-val="{{ true }}">
+<div class="bulk" role="toolbar" aria-label="Bulk actions">
+<span class="sel-count"><span class="sel-num mono">{{selCount}}</span>selected</span>
+<button type="button" class="bb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Publish</button>
+<button type="button" class="bb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Channels</button>
+<button type="button" class="bb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Export</button>
+<button type="button" class="bb bb-danger"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Delete</button>
+<button type="button" class="bb" aria-label="Clear selection" onClick="{{clearSel}}" style="padding: 0 8px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+</div>
+</sc-if>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"dark"},"sidebar":{"editor":"enum","options":["dark","tinted"],"default":"dark"},"density":{"editor":"enum","options":["compact","comfortable"],"default":"compact"},"accent":{"editor":"color","options":["#5B5BD6","#0090FF","#12A594","#E5484D"],"default":"#5B5BD6"},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+var DATA = [
+  { id: 'p1', name: 'Aurora Linen Shirt', sku: 'APP-LIN-001', type: 'Apparel', status: 'published', channels: ['EU', 'US'], stock: 142, max: 200, price: '€79.00', updated: '2h ago' },
+  { id: 'p2', name: 'Monolith Ceramic Mug', sku: 'HOM-MUG-014', type: 'Homeware', status: 'published', channels: ['EU'], stock: 8, max: 120, price: '€24.00', updated: '5h ago' },
+  { id: 'p3', name: 'Trail Runner 2', sku: 'FTW-TRL-220', type: 'Footwear', status: 'draft', channels: [], stock: 36, max: 80, price: '€139.00', updated: 'Yesterday' },
+  { id: 'p4', name: 'Cold Brew Concentrate 1L', sku: 'BEV-CBC-1000', type: 'Beverages', status: 'published', channels: ['EU', 'US', 'B2B'], stock: 560, max: 800, price: '€18.50', updated: 'Yesterday' },
+  { id: 'p5', name: 'Atlas Backpack 24L', sku: 'ACC-ATL-024', type: 'Accessories', status: 'scheduled', channels: ['US'], stock: 74, max: 120, price: '€119.00', updated: 'Nov 28' },
+  { id: 'p6', name: 'Field Notes Set of 3', sku: 'STA-FNS-003', type: 'Stationery', status: 'published', channels: ['EU', 'US'], stock: 0, max: 150, price: '€14.00', updated: 'Nov 27' },
+  { id: 'p7', name: 'Merino Crew Sock', sku: 'APP-MER-SCK', type: 'Apparel', status: 'published', channels: ['EU'], stock: 312, max: 400, price: '€16.00', updated: 'Nov 26' },
+  { id: 'p8', name: 'Studio Desk Lamp', sku: 'HOM-LMP-090', type: 'Homeware', status: 'draft', channels: [], stock: 22, max: 60, price: '€189.00', updated: 'Nov 25' },
+  { id: 'p9', name: 'Oat Milk Barista 6-pack', sku: 'BEV-OAT-006', type: 'Beverages', status: 'published', channels: ['B2B'], stock: 1204, max: 1500, price: '€21.90', updated: 'Nov 24' },
+  { id: 'p10', name: 'Canvas Tote', sku: 'ACC-TOT-001', type: 'Accessories', status: 'archived', channels: [], stock: 0, max: 100, price: '€29.00', updated: 'Nov 20' },
+  { id: 'p11', name: 'Wool Overshirt', sku: 'APP-WOL-110', type: 'Apparel', status: 'published', channels: ['EU', 'US'], stock: 5, max: 90, price: '€149.00', updated: 'Nov 19' },
+  { id: 'p12', name: 'Digital Gift Card', sku: 'GFT-DIG-000', type: 'Gift cards', status: 'published', channels: ['EU', 'US'], stock: null, max: 1, price: '€25–200', updated: 'Nov 18' },
+  { id: 'p13', name: 'Ridge Rain Jacket', sku: 'APP-RDG-300', type: 'Apparel', status: 'published', channels: ['EU', 'US'], stock: 64, max: 120, price: '€219.00', updated: 'Nov 17' },
+  { id: 'p14', name: 'Pour-Over Kettle', sku: 'HOM-KTL-060', type: 'Homeware', status: 'published', channels: ['EU'], stock: 3, max: 50, price: '€69.00', updated: 'Nov 16' },
+  { id: 'p15', name: 'Sparkling Yuzu 12-pack', sku: 'BEV-YZU-012', type: 'Beverages', status: 'scheduled', channels: ['EU', 'B2B'], stock: 240, max: 400, price: '€27.60', updated: 'Nov 15' },
+  { id: 'p16', name: 'Leather Card Holder', sku: 'ACC-LCH-002', type: 'Accessories', status: 'published', channels: ['EU', 'US'], stock: 88, max: 150, price: '€45.00', updated: 'Nov 14' },
+  { id: 'p17', name: 'Graph Pad A5', sku: 'STA-GRP-A05', type: 'Stationery', status: 'draft', channels: [], stock: 140, max: 200, price: '€9.50', updated: 'Nov 12' },
+  { id: 'p18', name: 'Court Sneaker', sku: 'FTW-CRT-410', type: 'Footwear', status: 'published', channels: ['US'], stock: 0, max: 90, price: '€129.00', updated: 'Nov 11' },
+  { id: 'p19', name: 'Linen Napkins Set of 4', sku: 'HOM-NAP-004', type: 'Homeware', status: 'published', channels: ['EU'], stock: 47, max: 100, price: '€38.00', updated: 'Nov 10' },
+  { id: 'p20', name: 'Heavyweight Hoodie', sku: 'APP-HVY-500', type: 'Apparel', status: 'published', channels: ['EU', 'US', 'B2B'], stock: 205, max: 300, price: '€95.00', updated: 'Nov 9' },
+  { id: 'p21', name: 'Matcha Latte Mix', sku: 'BEV-MAT-250', type: 'Beverages', status: 'archived', channels: [], stock: 0, max: 100, price: '€19.00', updated: 'Nov 6' },
+  { id: 'p22', name: 'Roll-top Duffel 40L', sku: 'ACC-DUF-040', type: 'Accessories', status: 'published', channels: ['EU', 'US'], stock: 31, max: 60, price: '€159.00', updated: 'Nov 5' },
+  { id: 'p23', name: 'Brass Pen', sku: 'STA-BRS-001', type: 'Stationery', status: 'published', channels: ['EU'], stock: 9, max: 80, price: '€34.00', updated: 'Nov 4' },
+  { id: 'p24', name: 'Corporate Gift Card', sku: 'GFT-B2B-000', type: 'Gift cards', status: 'draft', channels: ['B2B'], stock: null, max: 1, price: '€100–1,000', updated: 'Nov 3' }
+];
+var STATUS = {
+  published: { label: 'Published', cls: 'badge b-ok' },
+  draft: { label: 'Draft', cls: 'badge b-neutral' },
+  scheduled: { label: 'Scheduled', cls: 'badge b-info' },
+  archived: { label: 'Archived', cls: 'badge b-muted' }
+};
+var TABS = [
+  { id: 'all', label: 'All' },
+  { id: 'published', label: 'Published' },
+  { id: 'draft', label: 'Draft' },
+  { id: 'scheduled', label: 'Scheduled' },
+  { id: 'archived', label: 'Archived' }
+];
+    var self = this;
+    var st = this.state || {};
+    var tab = st.tab || 'all';
+    var q = st.q || '';
+    var sel = st.sel || { p2: true, p4: true };
+    var theme = this.props.theme ?? 'dark';
+    var density = this.props.density ?? 'compact';
+    var accent = this.props.accent ?? '#5B5BD6';
+    var ql = q.trim().toLowerCase();
+    var byTab = DATA.filter(function (p) { return tab === 'all' || p.status === tab; });
+    var visible = byTab.filter(function (p) {
+      return !ql || p.name.toLowerCase().indexOf(ql) >= 0 || p.sku.toLowerCase().indexOf(ql) >= 0;
+    });
+    var setSel = function (n) { self.setState({ sel: n }); };
+    var rows = visible.map(function (p) {
+      var on = !!sel[p.id];
+      var tracked = p.stock !== null;
+      var isOut = tracked && p.stock === 0;
+      var isLow = tracked && p.stock > 0 && p.stock < 10;
+      var pct = tracked ? Math.max(isOut ? 0 : 4, Math.min(100, Math.round(p.stock / p.max * 100))) : 0;
+      var words = p.name.split(' ');
+      return {
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        type: p.type,
+        price: p.price,
+        updated: p.updated,
+        initials: (words[0][0] + (words[1] ? words[1][0] : '')).toUpperCase(),
+        statusLabel: STATUS[p.status].label,
+        badgeClass: STATUS[p.status].cls,
+        channels: p.channels.map(function (c) { return { code: c }; }),
+        noChannels: p.channels.length === 0,
+        tracked: tracked,
+        isOut: isOut,
+        isLow: isLow,
+        stockText: tracked ? p.stock.toLocaleString('en-US') : 'Not tracked',
+        stockClass: !tracked ? 's-none' : isOut ? 's-out' : isLow ? 's-low' : '',
+        pct: pct,
+        barColor: isOut ? 'var(--bad-dot)' : isLow ? 'var(--warn-dot)' : 'var(--muted-fg)',
+        selected: on,
+        aria: on ? 'true' : 'false',
+        rowClass: on ? 'tr body sel' : 'tr body',
+        cbClass: on ? 'cb on' : 'cb',
+        cbLabel: 'Select ' + p.name,
+        moreLabel: 'More actions for ' + p.name,
+        toggle: function () {
+          var n = Object.assign({}, sel);
+          if (n[p.id]) { delete n[p.id]; } else { n[p.id] = true; }
+          setSel(n);
+        }
+      };
+    });
+    var visSel = visible.filter(function (p) { return sel[p.id]; }).length;
+    var allOn = visible.length > 0 && visSel === visible.length;
+    var someOn = visSel > 0 && !allOn;
+    var selCount = Object.keys(sel).length;
+    var tabs = TABS.map(function (t) {
+      var count = t.id === 'all' ? DATA.length : DATA.filter(function (p) { return p.status === t.id; }).length;
+      return {
+        label: t.label,
+        count: count,
+        selected: t.id === tab ? 'true' : 'false',
+        cls: t.id === tab ? 'tab on' : 'tab',
+        pick: function () { self.setState({ tab: t.id }); }
+      };
+    });
+    return {
+      themeClass: theme === 'dark' ? 't-dark' : 't-light',
+      densityClass: density === 'comfortable' ? 'd-comfy' : 'd-compact',
+      sidebarClass: (this.props.sidebar ?? 'dark') === 'tinted' ? 'sb-tint' : 'sb-dark',
+      accent: accent,
+      q: q,
+      onSearch: function (e) { self.setState({ q: e.target.value }); },
+      clearSearch: function () { self.setState({ q: '' }); },
+      tabs: tabs,
+      rows: rows,
+      noRows: rows.length === 0,
+      totalCount: DATA.length,
+      visibleCount: visible.length,
+      allOn: allOn,
+      someOn: someOn,
+      headCbClass: allOn ? 'cb on' : someOn ? 'cb mixed' : 'cb',
+      headAria: allOn ? 'true' : someOn ? 'mixed' : 'false',
+      toggleAll: function () {
+        var n = Object.assign({}, sel);
+        if (allOn) { visible.forEach(function (p) { delete n[p.id]; }); }
+        else { visible.forEach(function (p) { n[p.id] = true; }); }
+        setSel(n);
+      },
+      selCount: selCount,
+      hasSel: selCount > 0,
+      clearSel: function () { setSel({}); }
+    };
+  }
+}
+</script>
+</body>
+</html>

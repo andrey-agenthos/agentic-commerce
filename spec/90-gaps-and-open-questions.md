@@ -1,0 +1,147 @@
+# 90 — Gaps, Decisions Taken, and Open Questions
+
+This file lists (A) things you did not mention that I consider **critical** and have already put into the spec, (B) important capabilities I deliberately left **out of v1** (please confirm), (C) **decisions taken on your behalf** that change the shape of the system, and (D) **open questions** that need your answer. Per-module open questions are at the end of each `features/Fxx` doc; only the cross-cutting ones are here.
+
+---
+
+## A. Critical items you didn't mention — already included
+
+| # | Item | Why it matters | Where |
+|---|---|---|---|
+| A1 | **Environments** (production / staging / development / sandbox) per store, with clone and "promote configuration" | Merchants must test automations, payment and shipping integrations without touching live data. Saleor Cloud's core concept. | F02 |
+| A2 | **Taxes** (EU VAT incl. OSS & B2B reverse charge with VIES, US sales tax via tax apps, net vs gross pricing per channel) | You can't sell legally without it; it changes the price pipeline. | F12, 01 §6 |
+| A3 | **EU Omnibus price history** ("lowest price in the last 30 days" shown next to discounts) | Legal requirement in the EU for any strike-through price. | F07, F13 |
+| A4 | **Returns / RMA + refunds + exchanges + store credit**, customer-initiated via storefront API | EU 14-day withdrawal right; big support cost driver. | F18, F13 |
+| A5 | **Inventory ledger, reservations & allocations**, preorders/backorders, transfers, stock-takes | Overselling prevention; required for bundles and click & collect. | F10 |
+| A6 | **Customer data, consent & GDPR** (marketing consent per channel/topic, double opt-in proof, export, erasure with financial-record retention) | Automation is illegal in the EU without provable consent. | F14, F19 |
+| A7 | **Transactional notifications** (order confirmation, shipping, refunds, password reset …) — Saleor ships none; apps must send them | Every store needs them on day one. | F19 |
+| A8 | **Reviews & ratings** | Feeds SEO (AggregateRating), automations (review requests), loyalty (points for reviews). | F14 |
+| A9 | **Price lists & tiered/volume pricing, customer groups** (B2B/VIP) | Saleor's biggest commerce gap; needed for wholesale channels. | F12, F14 |
+| A10 | **Search & faceted navigation, merchandising rules, redirects & sitemaps** | Headless storefronts need these from the platform. | F22, F21 |
+| A11 | **Analytics & reporting** incl. VAT/OSS report, attributed revenue for recommendations and automations | You need to prove automation & cross-sell ROI. | F22 |
+| A12 | **Import / export / bulk ops + migration importers** (Shopify, WooCommerce, Magento, Saleor) | Onboarding existing merchants. | F23 |
+| A13 | **Audit log** across all entities (+ SIEM streaming) | Enterprise requirement; Saleor has only per-entity events. | F02 |
+| A14 | **Platform billing & quota enforcement** | You mentioned billing settings; the metering design affects every module. | F03 |
+| A15 | **OAuth 2.1 for MCP clients**, per-session permission narrowing, dry-run & confirmation for destructive tools | MCP "enabled by default" is only safe with this. | F04 |
+| A16 | **Polish market connectors**: PayU, Przelewy24, BLIK, InPost lockers, DPD, DHL, GLS, Poczta Polska, Allegro, Fakturownia/inFakt | Your example channel was PLN. | F24, F17 |
+| A17 | **Brands** as first-class entities | Needed for filters, SEO pages, promotions, feeds. | F08 |
+| A18 | **Content models / pages / menus** (Saleor "Models" & "Structures") | Headless storefronts need CMS-lite for size guides, blog, landing pages. | F21 |
+| A19 | **Multi-language platform UI as core** (your request): message catalogs for both dashboards, staff emails, errors and labels; separate UI language / formatting / content locales; Polish plural forms; RTL-ready layouts; org terminology overrides; localized storefront error messages; translation management with release gates | Retrofitting i18n later means touching every screen; it must be a rule from the first slice. | **F26**, 01 §17, 03 S-11 |
+
+## B. Deliberately out of scope for v1 (please confirm or promote)
+
+| # | Capability | Recommendation |
+|---|---|---|
+| B1 | **Subscriptions / recurring orders** (replenishment subscriptions, subscribe & save) | **Strongly consider for v1.1.** Building blocks are in place (saved payment methods F16, replenishment reminders F19). Needs a new module F27. |
+| B2 | **Line-item personalization / product options** (engraving, monogram, *made-to-measure suit measurements*, gift messages per item) | **Probably needed for a suit/tie catalog.** Today modelled via `checkout_line.metadata`; a typed "line options" feature (option sets with price surcharges, validation, shown on order lines & packing slips) would be a new module F28. |
+| B3 | **B2B companies** (business units, buyer roles, approval flows, quotes, net-30 payment terms, PO numbers beyond a free-text field) | v2. v1 covers customer groups + price lists + VAT ID + tax exemption. |
+| B4 | **Hosted checkout & hosted customer account pages** | Headless stores often want an optional hosted checkout (PCI, speed to market). Recommend a v1.1 "hosted checkout" app built on the public APIs. |
+| B5 | **Reference storefront / starter kit** (e.g. Next.js) | Not a platform feature, but adoption depends on it. Recommend building it in parallel as the first API consumer. It should use the storefront analytics SDK (F19 §9.15) and pass every tracking-health check, so merchants who start from it get complete analytics on day one. |
+| B6 | **POS / in-store selling** | Channel "POS" is supported as a concept; no POS app in v1. |
+| B7 | **Multi-vendor marketplace** (sellers, commissions, payouts) | Out of scope. |
+| B8 | **Fractional quantities** (sold by weight/length, e.g. fabric by the metre) | Out of v1 (quantities are integers, 01 §5). |
+| B9 | **Duties & landed cost** for cross-border | Via tax/duty apps later. |
+| B10 | **Polish KSeF e-invoicing** (mandatory national e-invoice system in Poland during 2026) | Not in the platform core. **If your first merchants are Polish VAT payers, this is a must-have connector** (F24 invoicing category, via Fakturownia/inFakt or a direct KSeF connector). Please confirm the target market. |
+| B11 | **Gift registry, product Q&A, UGC galleries** | Later. |
+| B12 | **Full PSP payout reconciliation** | Basic in F16; full accounting reconciliation later. |
+
+## C. Decisions taken on your behalf
+
+| # | Decision | Alternative rejected | Reversible? |
+|---|---|---|---|
+| C1 | Hierarchy **Organization → Store → Environment**; all commerce data isolated per environment (`environment_id`) | Saleor's Project → Environment; or a Stripe-style live/test flag | ✅ **Confirmed by you (2026-12-02):** each store has multiple environments, matching Saleor Cloud (Project → Environments) |
+| C2 | **One currency per channel**; other currencies = other channels; optional price derivation rules with FX + rounding | Shopify-Markets-style automatic FX on one channel | Medium |
+| C3 | **Every product has ≥ 1 variant**; price lives only on `variant_channel_listing` | Price on product for simple products | No (core invariant) |
+| C4 | Products have **one primary category + any number of secondary categories** | Single category (Saleor) | Easy |
+| C5 | Attributes are typed (14+ input types), assigned per product type at **product level** and **variant level**; variants never have variants; ≤ 5 variant-selection axes | Free-form metafields | No |
+| C6 | **Money as decimal(19,4) + currency**, half-up rounding at line level, order discounts allocated to lines | Integer minor units | Hard later |
+| C7 | **Gift cards & store credit are tenders** (don't reduce tax base); **loyalty redemptions are discounts** (do reduce it) | Loyalty as tender | Medium |
+| C8 | **Transactions-based payments** (authorize/charge/refund/cancel events per transaction, many transactions per order) like Saleor | Single "payment" per order | No |
+| C9 | **Bundle offers** ("suit + tie ⇒ 5 %") are **promotions** (F13 `type = bundle`); **fixed bundles** are products of kind `bundle` with components (F11) | One bundle concept for both | Medium |
+| C10 | Automation is **built in** (journeys, segments, messaging) rather than an integration with customer.io/Klaviyo; external ESPs are only delivery providers | Pure integration | Medium — we still emit all events via webhooks so merchants *can* use Klaviyo instead |
+| C11 | Every Admin API operation is automatically an **MCP tool**; dashboard has no private endpoints | Curated MCP tools only | Easy to narrow |
+| C12 | Shopper accounts (F14 `customer`) are **separate from platform users** (F01 `user_account`), per environment | Shared identity | No |
+
+## D. Open cross-cutting questions for you
+
+1. **Target market & first merchants**: Poland/EU first (affects KSeF, PL connectors priority, Omnibus, VAT OSS)? Which verticals (fashion/suits suggests B2: made-to-measure options)?
+2. ~~Environments (C1)~~ — confirmed: Organization → Store → multiple Environments.
+3. **Subscriptions** (B1) and **line-item personalization** (B2): v1 or later?
+4. **Hosted checkout** (B4): do you want to offer one, or are you strictly headless?
+5. **Automation scope** (C10): built-in email/SMS sending as a billable feature (needs deliverability operations), or bring-your-own provider only (SES/Postmark/Twilio keys)? The spec supports BYO first, with an optional managed sender.
+6. **Pricing model of the platform** (F03): GMV-based (like Saleor Cloud), order-based, or seat-based?
+7. **Data residency**: which regions at launch (EU only? EU + US)?
+8. **Dashboard languages at launch** (F26 OQ-F26-01): Polish + English GA, German/French/Spanish/Italian/Dutch/Portuguese (BR)/Japanese beta — or a different set? Czech/Ukrainian dashboards?
+9. **AI features**: the spec includes AI-assisted complementary-product suggestions (F11), alt-text and description generation (F07/F09), and an in-dashboard assistant on top of MCP (F25). Which model provider/budget constraints apply?
+
+## E. Decisions taken during spec review
+
+The writers raised about 60 open questions. Those that only needed a consistent cross-module answer were decided in `03-cross-module-contracts.md` §3 (R-01 … R-21). Highlights you may want to overrule:
+
+- **R-02 MCP surface:** MCP sessions see a curated "essentials" toolset plus generic `operation_search` / `operation_describe` / `operation_execute` tools that reach every Admin operation, instead of ~600 tools listed at once. Toolset `all` lists everything.
+- **R-07 One profile per email:** every captured email (newsletter, back-in-stock, gift-card recipient) becomes a guest `customer` profile.
+- **R-08 Attribution:** automation revenue is reported on order gross total by default.
+- **R-10 Shipping zones:** may overlap only at different specificity; the more specific zone wins.
+- **R-22 / C-20 Customer types:** customers get Saleor-style *types* with typed attributes from the same attribute system as products (e.g. a *Made-to-measure* type with chest/waist/inseam). Automation traits (F19) stay separate.
+- **C-21 Store dashboard parity:** a top-level **Extensions** section merges apps and integrations (Installed / Explore / Add extension). The sidebar footer gets Search, Playground (⌘') and What's new. Configuration is regrouped like Saleor's and now includes *Snapshots & data*, *Staff members* and *Roles & permissions*; these are still org-level objects, shown scoped to the store.
+- **C-01 Bundles:** bundle price is set on the bundle, allocated to its components for tax/refunds; returning one item of a "suit + tie −5 %" offer does not claw back the discount on the kept item.
+
+## F. Further open questions raised by the module docs (need your input)
+
+| # | Question | Raised in |
+|---|---|---|
+| F1 | Free plan: test-mode-only with a 100-order cap, or a live free tier? | F03 |
+| F2 | Where does the billing control plane live (single EU deployment vs per region), and which legal entity sells the platform? | F03 |
+| F3 | Should EU Omnibus "prior price" also apply to consumer-facing price lists (needs an audience dimension in price history)? | F05/F12 |
+| F4 | Product Q&A on product pages: v1 or later? (F14 defaults to later.) | F14 |
+| F5 | Local delivery time slots (e.g. same-day courier windows): v1 or later? | F17 |
+| F6 | AI features: which model provider, and should AI usage (descriptions, alt text, relation suggestions, assistant) be metered per plan? | F03/F09/F11/F25 |
+
+## G. Settings walkthrough review (2026-12-02 screen recording)
+
+Every settings screen in the recording was checked against the spec. **Already covered:** company info and legal data (F05), customer accounts with email confirmation and guest-order claim (F14), gift-card expiry (F13), staff and customer emails: per-channel sender, branding, layouts, per-event toggles, translations, suppression, test send (F19 + F05 branding/url_templates), extensions hub (F25/F04), snapshots (F02), taxes by channel/country/class (F12), product types incl. gift-card kind (F06), attributes (F06), shipping zones (F17), warehouses incl. pickup (F10), orders & fulfillment (F18), customer types (F14), permission groups with channel restriction (F02 `role_assignment.channel_ids`), unsaved-changes guard (F25 BR-F25-51).
+
+Small gaps closed in this pass:
+
+| Item | Priority | Where |
+|---|---|---|
+| Gift-card expiry in days / weeks / months / years (was months only) | **MVP** | F13 `gift_card_expiry_period_value/unit`; built in slices F13.13 / F13.19 |
+| "No shipping zone" warning on warehouses that can't ship | **MVP** | F10 BR-F10-07a, §12.1; built in slice F10.2 |
+| Per-channel "always send in language X" for customer emails | Later (v1.1) | F19 `channel_locale_policy`, BR-F19-82, §12.14; slice F19.25 |
+| Merchant custom template variables `{{ vars.* }}` | Later (v1.1) | F19 `template_variables`, §12.14; slice F19.25 |
+| Storefront-layout preview on the product type (Product details / Shopper picks / Variant facts) | Later (v1.1) | F06 §12.6; slice F06.14 |
+| Attribute list filter by product type | Later (v1.1) | F06 §12.1; slice F06.14 |
+| Store role templates (Fulfillment, Content editor, Discounts, Translator …) | Later (v1.1) | F02 §11.3; slice F02.22 |
+| Staff/platform emails through the merchant's own SMTP / sender domain | Later (Enterprise) | not specified; platform sends staff emails today |
+
+Delivery: v1.1 track T6-A in `91-delivery-plan.md`.
+
+## H. Analytics & behaviour tracking review (2026-12-02)
+
+Question: can merchants see what shoppers do on the storefront and get full insight into customer habits? **Already covered:** browser/server event ingestion with consent, bot filtering and identity linking (F19), sessions and a 7-step funnel, ~60 metrics and ~45 standard reports, cohorts and LTV, search analytics, report builder, MCP query tool, GA4/Meta/TikTok server-side forwarding (F22).
+
+The weak point was **data collection**: in a headless platform the merchant's developers build the storefront, so reports are empty when a storefront forgets to send events. Gaps closed in this pass (contracts 03 C-23, R-24, R-25):
+
+| Item | Priority | Where |
+|---|---|---|
+| Record cart, checkout and search events from the platform's own Storefront API calls (auto-capture), so they don't depend on storefront code | **Launch** | F19 §8.2.7, BR-F19-140…143; slice F19.26 |
+| Browser and OS family on every event (raw user agent still discarded) | **Launch** | F19 BR-F19-144; slice F19.26 |
+| Tracking health: checks and screen showing whether each storefront sends enough good data, with alerts | **Launch** | F19 §8.2.8, `tracking_daily_stat`; slice F19.27 |
+| Storefront analytics SDK (JS core, React, Next.js) with consent-manager adapters (Google Consent Mode v2, IAB TCF, Cookiebot, OneTrust, Usercentrics) | **Launch** | F19 §9.15; slice F19.28 |
+| Event analytics store in a columnar database, one row per session | **Launch** | F22 §5.2.10, §8.24, R-24; slice F22.26 |
+| Traffic sources (paid search, social, email, AI assistants, marketplaces …), campaigns, landing and exit pages, pages, devices & browsers, visitors by country, new vs returning visitors, sessions explorer | **Launch** | F22 §8.25, §8.27, §12.17, §12.20; slice F22.27 |
+| Customer habits: RFM groups, time between purchases, second-purchase rate, what first orders bring customers back, products bought together, what customers buy next, high-views-low-sales products | Later (v1.1) | F22 §8.28, §12.18; slice F22.29 |
+| Paths through the site and paths to purchase | Later (v1.1) | F22 §8.27; slice F22.29 |
+| Automatic insights: anomalies with their main drivers, "Why did this change?" on any KPI | Later (v1.1) | F22 §8.30, §12.19; slice F22.31 |
+| Multi-touch marketing attribution (6 models) | Later (v1.1) | F22 §8.26; slice F22.28 |
+| Warehouse export (BigQuery, Snowflake, Redshift, Databricks, Parquet files) | Later (v1.1, plan-gated) | F22 §8.29; slice F22.30 |
+| Session replay and heatmaps: link to Microsoft Clarity, Hotjar, PostHog, FullStory or LogRocket instead of building them | Later (v1.1) | F22 §8.31; slice F22.32 |
+| Ad-spend import and return on ad spend | Open (F22 Q16) | not specified |
+| Predictive LTV and forecasting | v2 | F22 §1 out of scope |
+| Native mobile SDKs (iOS/Android) | Later | F19 §1.3 |
+
+Decisions taken on your behalf (reversible): behavioural data for reports lives in a columnar database next to Postgres (R-24); a new campaign mid-session starts a new session, as in Google Analytics (BR-F22-053); multi-touch attribution is reporting only and never changes journey revenue or money totals (R-25); cart and checkout events default to auto-capture, product and page views stay storefront-sent because those pages are usually cached (F19 BR-F19-143).
+
+Open questions: columnar store hosting (F22 Q15), ad spend & ROAS (F22 Q16), SDK frameworks at launch (F19 Q16), session retention by plan (F22 Q18).
+
+Delivery: launch items in M4 T4-A and M5 T5-A; v1.1 items in track T6-B (`91-delivery-plan.md`).

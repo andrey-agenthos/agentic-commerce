@@ -1,0 +1,98 @@
+/*
+ * Admin UI — design tokens (draft 1, 2026-12-02)
+ * Extracted from the mockups in ./canvas. Names follow shadcn/ui conventions where one exists.
+ * Apply `.t-light` or `.t-dark` on the app root; `.sb-dark` or `.sb-tint` on the sidebar.
+ * Set --accent on the root (default iris #5B5BD6; alternatives #0090FF, #12A594, #E5484D).
+ */
+
+:root {
+  --accent: #5B5BD6;
+  --radius-sm: 5px;   /* checkbox, channel tag, pill */
+  --radius-md: 8px;   /* buttons, inputs */
+  --radius-lg: 12px;  /* cards, bulk bar */
+  --font-sans: 'Geist', 'Inter', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Surfaces & text — light */
+.t-light {
+  --bg: #FFFFFF;
+  --panel: #FAFAFA;         /* table header, footer */
+  --fg: #09090B;
+  --muted-fg: #71717A;      /* 4.8:1 on white */
+  --subtle: #F4F4F5;        /* hover, tab track, photo tile */
+  --border: #E4E4E7;
+  --border-strong: #D4D4D8;
+  --row-hover: #FAFAFA;
+  --inverse-bg: #09090B;    /* bulk bar */
+  --inverse-fg: #FAFAFA;
+  --accent-fg: color-mix(in oklab, var(--accent) 82%, #000);
+  --lift: 0 1px 2px rgba(0, 0, 0, .05);
+
+  --ok-bg: #F0FDF4;   --ok-fg: #15803D;   --ok-dot: #22C55E;    /* published, paid */
+  --warn-bg: #FFFBEB; --warn-fg: #B45309; --warn-dot: #F59E0B;  /* low stock, sandbox */
+  --bad-bg: #FEF2F2;  --bad-fg: #B91C1C;  --bad-dot: #EF4444;   /* out of stock, destructive */
+  --info-bg: #EFF6FF; --info-fg: #1D4ED8; --info-dot: #3B82F6;  /* scheduled, in progress */
+  --bulk-danger: #F87171;
+}
+
+/* Surfaces & text — dark */
+.t-dark {
+  --bg: #0A0A0B;
+  --panel: #0F0F11;
+  --fg: #FAFAFA;
+  --muted-fg: #A1A1AA;
+  --subtle: #1A1A1D;
+  --border: #27272A;
+  --border-strong: #3F3F46;
+  --row-hover: #131315;
+  --inverse-bg: #FAFAFA;
+  --inverse-fg: #09090B;
+  --accent-fg: color-mix(in oklab, var(--accent) 55%, #fff);
+  --lift: 0 1px 2px rgba(0, 0, 0, .4);
+
+  --ok-bg: rgba(34, 197, 94, .12);   --ok-fg: #4ADE80;   --ok-dot: #22C55E;
+  --warn-bg: rgba(245, 158, 11, .12); --warn-fg: #FBBF24; --warn-dot: #F59E0B;
+  --bad-bg: rgba(239, 68, 68, .12);  --bad-fg: #F87171;  --bad-dot: #EF4444;
+  --info-bg: rgba(59, 130, 246, .14); --info-fg: #60A5FA; --info-dot: #3B82F6;
+  --bulk-danger: #DC2626;
+}
+
+/* Sidebar tones — redefine the surface variables locally on <aside> */
+.sb-dark {
+  --bg: #1C1C1F; --panel: #0B0B0C; --fg: #FAFAFA; --muted-fg: #A1A1AA;
+  --subtle: #19191B; --border: #26262A; --border-strong: #3F3F46;
+  --warn-fg: #FBBF24; --lift: 0 1px 2px rgba(0, 0, 0, .5);
+}
+.t-dark .sb-dark { --panel: #000000; --bg: #141416; --subtle: #111113; --border: #1F1F23; }
+.sb-tint { --panel: #F4F4F5; --subtle: #E8E8EB; }
+.t-dark .sb-tint { --panel: #111113; --subtle: #1C1C1F; }
+
+/*
+ * Glow recipes — glow means "selected" or "focused", nothing else.
+ */
+:root {
+  /* checked checkbox, selected-count chip */
+  --glow-selected: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent),
+                   0 0 14px 1px color-mix(in oklab, var(--accent) 70%, transparent);
+  /* focused input (with border-color: var(--accent)) */
+  --glow-focus: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent),
+                0 0 20px -2px color-mix(in oklab, var(--accent) 50%, transparent);
+  /* keyboard focus ring on buttons, tabs, nav items */
+  --ring-focus-visible: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent),
+                        0 0 16px color-mix(in oklab, var(--accent) 55%, transparent);
+  /* primary button hover */
+  --glow-primary-hover: 0 0 0 3px color-mix(in oklab, var(--accent) 28%, transparent),
+                        0 6px 24px -4px color-mix(in oklab, var(--accent) 65%, transparent);
+  /* selected grid card (with border-color: var(--accent)) */
+  --glow-card-selected: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent),
+                        0 12px 32px -10px color-mix(in oklab, var(--accent) 65%, transparent);
+  /* floating bulk-action bar */
+  --glow-bulk-bar: 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent),
+                   0 12px 40px -8px color-mix(in oklab, var(--accent) 75%, transparent),
+                   0 4px 12px rgba(0, 0, 0, .18);
+  /* active nav dot / status dot: box-shadow: 0 0 8–10px <dot colour> */
+}
+
+/* Selected table row: background tint, no border stripe */
+/* background: color-mix(in oklab, var(--accent) 7%, var(--bg));  hover: 10% */
