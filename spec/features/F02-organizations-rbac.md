@@ -2157,10 +2157,17 @@ The module docs were written in parallel. The spec review renamed these codes ev
 | `dashboard:manage_shared_views` | Create/edit views shared with others | F25 | | | ✔ | ✔ | ✔ | ✔ | | | |
 | `dashboard:manage_layouts` | Set default home layouts per role | F25 | | | ✔ | | | | | | |
 | `assistant:use` | Use the AI assistant panel (acts with the user's own permissions) | F25 | | | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| `layouts:read` | Storefront layouts, revisions, allowed actions, preview links | F27 | ✔ | | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| `layouts:write` | Layout content changes: field values, list items, translations | F27 | ✔ | | ✔ | ✔ | | ✔ | | | |
+| `layouts:structure` | Layout structure changes: add/remove/reorder sections, layout options, slot block types, restore | F27 | ✔ | | ✔ | | | ✔ | | | |
+| `layouts:publish` | Publish layouts | F27 | ✔ | | ✔ | | | ✔ | | | |
+| `layouts:delete` | Delete layouts | F27 | ✔ | | ✔ | | | ✔ | | | |
+| `layout_definitions:read` | Storefront clients, definition versions, push reports | F27 | | | ✔ | | | | | | ✔ |
+| `layout_definitions:write` | Register storefront clients, push definitions (step-up for breaking pushes and client delete in production) | F27 | | ✔ | ✔ | | | | | | ✔ |
 
 OAuth **scope bundles** in F04 (`admin:read`, `admin:write`, `org:read`, `storefront`, `offline_access`, `profile`) are not permission codes. They expand into codes at consent time (F04 §9).
 
-Implication exceptions: `products:read_cost` implies `products:read`; `assets:read_private` implies `assets:read`; `gift_cards:reveal_code` implies `gift_cards:read`; `orders:refund` implies `orders:read` and `payments:read`; `orders:fulfill` implies `orders:read`, `inventory:read`, `shipping:read`; `customers:impersonate` implies `customers:read`; `draft_orders:complete` implies `draft_orders:read`; `exports:run` implies `exports:read`; `imports:run` implies `imports:read`.
+Implication exceptions: `products:read_cost` implies `products:read`; `assets:read_private` implies `assets:read`; `gift_cards:reveal_code` implies `gift_cards:read`; `orders:refund` implies `orders:read` and `payments:read`; `orders:fulfill` implies `orders:read`, `inventory:read`, `shipping:read`; `customers:impersonate` implies `customers:read`; `draft_orders:complete` implies `draft_orders:read`; `exports:run` implies `exports:read`; `imports:run` implies `imports:read`; `layouts:structure` implies `layouts:write`; `layouts:write` and `layouts:publish` imply `layouts:read`; `layout_definitions:write` implies `layout_definitions:read`.
 
 ### 11.3 System role definitions (seed)
 

@@ -32,11 +32,11 @@ This file lists (A) things you did not mention that I consider **critical** and 
 
 | # | Capability | Recommendation |
 |---|---|---|
-| B1 | **Subscriptions / recurring orders** (replenishment subscriptions, subscribe & save) | **Strongly consider for v1.1.** Building blocks are in place (saved payment methods F16, replenishment reminders F19). Needs a new module F27. |
-| B2 | **Line-item personalization / product options** (engraving, monogram, *made-to-measure suit measurements*, gift messages per item) | **Probably needed for a suit/tie catalog.** Today modelled via `checkout_line.metadata`; a typed "line options" feature (option sets with price surcharges, validation, shown on order lines & packing slips) would be a new module F28. |
+| B1 | **Subscriptions / recurring orders** (replenishment subscriptions, subscribe & save) | **Strongly consider for v1.1.** Building blocks are in place (saved payment methods F16, replenishment reminders F19). Needs a new module F28. |
+| B2 | **Line-item personalization / product options** (engraving, monogram, *made-to-measure suit measurements*, gift messages per item) | **Probably needed for a suit/tie catalog.** Today modelled via `checkout_line.metadata`; a typed "line options" feature (option sets with price surcharges, validation, shown on order lines & packing slips) would be a new module F29. |
 | B3 | **B2B companies** (business units, buyer roles, approval flows, quotes, net-30 payment terms, PO numbers beyond a free-text field) | v2. v1 covers customer groups + price lists + VAT ID + tax exemption. |
 | B4 | **Hosted checkout & hosted customer account pages** | Headless stores often want an optional hosted checkout (PCI, speed to market). Recommend a v1.1 "hosted checkout" app built on the public APIs. |
-| B5 | **Reference storefront / starter kit** (e.g. Next.js) | Not a platform feature, but adoption depends on it. Recommend building it in parallel as the first API consumer. It should use the storefront analytics SDK (F19 §9.15) and pass every tracking-health check, so merchants who start from it get complete analytics on day one. |
+| B5 | **Reference storefront / starter kit** (e.g. Next.js) | Not a platform feature, but adoption depends on it. Recommend building it in parallel as the first API consumer. It should use the storefront analytics SDK (F19 §9.15) and pass every tracking-health check, so merchants who start from it get complete analytics on day one. It must also render every page template through F27 `<LayoutZone>` from its first page (03 R-26). |
 | B6 | **POS / in-store selling** | Channel "POS" is supported as a concept; no POS app in v1. |
 | B7 | **Multi-vendor marketplace** (sellers, commissions, payouts) | Out of scope. |
 | B8 | **Fractional quantities** (sold by weight/length, e.g. fabric by the metre) | Out of v1 (quantities are integers, 01 §5). |
@@ -145,3 +145,27 @@ Decisions taken on your behalf (reversible): behavioural data for reports lives 
 Open questions: columnar store hosting (F22 Q15), ad spend & ROAS (F22 Q16), SDK frameworks at launch (F19 Q16), session retention by plan (F22 Q18).
 
 Delivery: launch items in M4 T4-A and M5 T5-A; v1.1 items in track T6-B (`91-delivery-plan.md`).
+
+## I. Storefront layouts review (2026-12-02)
+
+Question: how can merchants change parts of a custom Next.js storefront (e.g. turn a "1 large + 2 small" hero into a "3 × 2" grid, or swap a product tile for a category tile) without being able to break the design? **Answer: F27 Storefront Layouts** (03 C-24, R-26). Developers define section types, layout options, slot rules and templates in code; merchants arrange content only within those rules.
+
+Split by "would the storefront or stored data have to change to add it later?":
+
+| Item | When | Where |
+|---|---|---|
+| Definition format, push from CI, compatibility check, deprecation | **MVP** | F27.1, F27.2 |
+| Layout document with stable node IDs; validation on every write path | **MVP** | F27.1, F27.3 |
+| Content vs structure permission split (`layouts:write` / `layouts:structure`) | **MVP** | F27.3, F02 §11.2.3 |
+| Draft/published, immutable revisions, restore, preview tokens | **MVP** | F27.4 |
+| Translations (shared structure, per-locale field values) | **MVP** | F27.5 |
+| Target and channel resolution order; Storefront API with expansion and cache tags | **MVP** | F27.6 |
+| Next.js SDK: renderer that skips unknown types, isolates errors and annotates nodes in preview | **MVP** | F27.7 |
+| Storefronts screen, form editor, reference index | Later (M4) | F27.8–F27.10 |
+| Visual click-to-edit editor, scheduling, per-section audiences | Later (M5) | F27.11–F27.12 |
+| Shared sections, presets, environment promotion, rename migrations | Later (v1.1) | F27.13–F27.15 |
+
+Until the form editor ships, merchants edit layouts through MCP (e.g. in Claude) or the Admin API; first content comes from template defaults in code.
+
+Open (F27 §17): native apps as separate storefront clients; ~~customer-group dimension in layout resolution~~ (decided 2026-12-03: not at launch; per-section audiences in F27.12 cover it later); section-level analytics; definitions editable in the dashboard (proposed: no).
+

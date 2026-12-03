@@ -1,6 +1,6 @@
 # 91 — Delivery Plan: Milestones, Parallel Tracks, Critical Path
 
-The 26 feature specs define **441 build slices** (`Fxx.n`, see §16 "Build slices" in each doc). Each slice is sized for one agent: it lists its tables, operations, UI, dependencies and acceptance criteria. This plan groups the slices into milestones and **parallel tracks**: tracks within a milestone can be built by separate agents at the same time once their dependencies are merged.
+The 27 feature specs define **456 build slices** (`Fxx.n`, see §16 "Build slices" in each doc). Each slice is sized for one agent: it lists its tables, operations, UI, dependencies and acceptance criteria. This plan groups the slices into milestones and **parallel tracks**: tracks within a milestone can be built by separate agents at the same time once their dependencies are merged.
 
 | Module | Slices | Module | Slices | Module | Slices |
 |---|---|---|---|---|---|
@@ -12,7 +12,7 @@ The 26 feature specs define **441 build slices** (`Fxx.n`, see §16 "Build slice
 | F06 Attributes | 14 | F15 Checkout | 15 | F24 Integrations | 18 |
 | F07 Products | 18 | F16 Payments | 13 | F25 Dashboard shells | 18 |
 | F08 Categories | 13 | F17 Shipping | 13 | F18 Orders | 18 |
-| F09 Media | 15 | F26 UI Localization | 11 | | |
+| F09 Media | 15 | F26 UI Localization | 11 | F27 Storefront layouts | 15 |
 
 ---
 
@@ -52,7 +52,7 @@ Exit criteria: sign up → create org → create store (production env) → issu
 
 Exit criteria: a catalog manager creates product types with typed attributes, products with variants and per-channel prices, categories and collections, and uploads media. The products are readable through the Storefront API.
 
-## M2 — Commerce primitives (≈ 5 tracks)
+## M2 — Commerce primitives (≈ 6 tracks)
 
 | Track | Slices | Depends on |
 |---|---|---|
@@ -61,6 +61,9 @@ Exit criteria: a catalog manager creates product types with typed attributes, pr
 | **T2-C Shipping** | F17 zones & methods (flat/price/weight) → availability algorithm → click & collect → pickup points | T2-A |
 | **T2-D Discounts core** | F13.1 → F13.2 predicates → F13.3 promotion lifecycle → F13.4 materialization & price caches → F13.5 engine core → F13.9 vouchers → F13.10 redemption | F07, F08, F14 (eligibility stubs ok) |
 | **T2-E Payments core** | F16.1 config → F16.2 transaction ledger → F16.3 session flow → F16.4 connector framework + Stripe → F16.5 staff actions → F16.6 offline methods | F05, F24 core (F24 framework slices) |
+| **T2-F Storefront layouts core** (03 R-26) | F27.1 definitions library → F27.2 clients & push → F27.3 layouts core → F27.4 publish & revisions ∥ F27.5 translations → F27.6 Storefront API; F27.7 SDK & CLI alongside the reference storefront (90 §B5) | F05 channels & locales, F07.1, F08.1, F09 core, F21.1, F04.15 |
+
+Exit criteria (layouts): the reference storefront renders home, category, product and cart-drawer templates through `<LayoutZone>`; CI runs `layouts check` and `layouts push`; an MCP session changes a hero product as a draft, previews it with a token and publishes it, and the page revalidates.
 
 ## M3 — Transaction flow = **MVP** (≈ 3 tracks, highest coordination)
 
@@ -70,9 +73,9 @@ Exit criteria: a catalog manager creates product types with typed attributes, pr
 | **T3-B Orders** | F18.1 → F18.2 creation from checkout → F18.3 payment aggregation → F18.5 status engine & cancellation → F18.6 fulfillment core → F18.9 refunds → F18.16 storefront order API | F15.8 |
 | **T3-C Transactional notifications** | F19.7 providers & senders → F19.8 consent/suppression → F19.9 templates & Liquid → F19.11 send pipeline → F19.12 transactional notifications | F14, F18 events |
 
-**MVP definition (end of M3):** one store, multiple channels, full typed catalog, inventory, shipping (manual rates), taxes (flat rates), promotions & vouchers, Stripe + manual payments, checkout → order → fulfill → refund, transactional emails. All of it works through the dashboard, the Admin/Storefront APIs and MCP.
+**MVP definition (end of M3):** one store, multiple channels, full typed catalog, inventory, shipping (manual rates), taxes (flat rates), promotions & vouchers, Stripe + manual payments, checkout → order → fulfill → refund, transactional emails, storefront layouts core (F27.1–F27.7: developer-defined sections, layouts edited through the Admin API and MCP). All of it works through the dashboard, the Admin/Storefront APIs and MCP.
 
-## M4 — Growth (≈ 7 tracks, mostly independent)
+## M4 — Growth (≈ 8 tracks, mostly independent)
 
 | Track | Slices |
 |---|---|
@@ -83,28 +86,31 @@ Exit criteria: a catalog manager creates product types with typed attributes, pr
 | **T4-E Search** | F22 index pipeline → storefront search & facets → merchandising rules → search analytics |
 | **T4-F Orders advanced** | F18.4 draft orders → F18.10 editing → F18.11 returns → F18.12 exchanges → F18.13 invoices → F18.14 unpaid orders → F18.15 risk |
 | **T4-G MCP for merchants** (stage 2) | F04.12 OAuth 2.1 authorization server (consent screen, PKCE, refresh rotation, revoke) → F04.13 dynamic client registration & client metadata documents (so Claude, ChatGPT, Cursor and other MCP clients register themselves) → F04.19 composite tools, part 1: catalog, inventory, orders, customers, discounts (the modules finished by M3) → F04.24 Store › Developers › MCP screen + F04.25 OAuth parts (connected AI clients, per-client revoke, "Connect your AI" instructions for Claude/ChatGPT/Cursor) | Off the critical path. Needs M3 (operations to expose) and F26.4 (localized MCP error messages). |
+| **T4-H Layout editing UI** | F27.8 storefronts screen → F27.9 layout form editor → F27.10 reference index & "used in" |
 
 Exit criteria (MCP): a merchant adds their store as a connector in Claude or ChatGPT by signing in with their dashboard account and approving the consent screen (no API key copying), asks for out-of-stock products in the `PL – PLN` channel, and creates a voucher. The write step shows a dry-run preview and asks for confirmation, the audit log records actor `agent` together with the user and client, the session sees only what the user's role and channels allow, and revoking the client in the dashboard ends the session immediately.
 
-## M5 — Operations & scale (≈ 6 tracks)
+## M5 — Operations & scale (≈ 7 tracks)
 
 | Track | Slices |
 |---|---|
 | **T5-A Analytics** | F22 rollups → F22.26 event analytics store → F22.15 sessions & F22.27 traffic sources & behaviour reports → report library → builder → scheduled reports → external forwarding (GA4/Meta CAPI) |
 | **T5-B Import/export** | F23 framework → product/variant importer → exporters → bulk operations → migration importers |
 | **T5-C Content & SEO** | F21 page types/pages → menus → redirects (auto on slug change) → sitemaps → SEO audit |
+| **T5-G Storefront layouts advanced** | F27.11 visual editor → F27.12 scheduling & section visibility (F21.3 page targets switch on when T5-C lands) |
 | **T5-D Integrations catalog** | F24 connectors by priority: PayU/P24/BLIK (F16.12), InPost/DPD/DHL (F17), Fakturownia/KSeF (F18 invoices), SES/Postmark/Twilio/Infobip Viber (F19), Avalara (F12), Algolia/Typesense (F22), Allegro & Google Merchant feeds |
 | **T5-E Platform** | F03 billing & metering (all) · F02.14–F02.20 environment lifecycle, snapshots, clone, config promotion, custom domains · F01 MFA/SSO/SCIM · F04.14–F04.15 API versioning, storefront conventions · F04.20–F04.22 apps & extensions · **MCP stage 3:** F04.18 resources, prompts, one org-level endpoint with `environment_select`, custom toolsets · F04.19 composite tools, part 2 (marketing, automation, loyalty, analytics — after F19/F20/F22) |
 | **T5-F Dashboard polish** | F25.9–F25.18: notification inbox, home & layouts, setup guide, job tracker, activity feed, app mounts, AI assistant panel (built on the M4 MCP stack, MCP stage 3), responsive, accessibility |
 
 ## v1.1 — Settings parity & analytics depth (after launch, 2 tracks)
 
-T6-A holds small items from the settings walkthrough review (90 §G). Each is a single-agent slice with no cross-module schema changes, so they can run in any order, or be pulled into M4/M5 when an agent is free. T6-B holds the deeper behaviour and customer-insight reports from the analytics review (90 §H); it needs F22.26–F22.27 from M5 T5-A.
+T6-A holds small items from the settings walkthrough review (90 §G). Each is a single-agent slice with no cross-module schema changes, so they can run in any order, or be pulled into M4/M5 when an agent is free. T6-B holds the deeper behaviour and customer-insight reports from the analytics review (90 §H); it needs F22.26–F22.27 from M5 T5-A. T6-C holds the remaining F27 layout extras (03 R-26).
 
 | Track | Slices |
 |---|---|
 | **T6-A Settings parity** | F19.25 channel languages & template variables ∥ F06.14 storefront preview & product-type filter ∥ F02.22 store role templates |
 | **T6-B Analytics depth** (90 §H) | F22.29 paths & customer habits → F22.31 insights → F22.28 multi-touch attribution → F22.30 warehouse export → F22.32 session-replay links. One F22 writer; the F24 connector halves of F22.30/F22.32 can be built by the integrations track at the same time |
+| **T6-C Layouts extras** | F27.13 shared sections & presets ∥ F27.14 promotion & import/export ∥ F27.15 definition migrations (one F27 writer) |
 
 The two MVP items from the same review have no slices of their own: they are part of F10.2 (*No shipping zone* warning, M2) and F13.13/F13.19 (gift-card expiry units, M4 T4-C).
 
@@ -121,7 +127,7 @@ Everything else can be parallelized around this chain. The highest-risk integrat
 
 ## Suggested agent staffing
 
-- M0: 5 agents (incl. UI localization track T0-E) · M1: 5 · M2: 5 · M3: 3 (+1 integration tester) · M4: 7 (incl. MCP track T4-G) · M5: 6.
+- M0: 5 agents (incl. UI localization track T0-E) · M1: 5 · M2: 6 (incl. layouts track T2-F) · M3: 3 (+1 integration tester) · M4: 8 (incl. MCP track T4-G, layout editing T4-H) · M5: 7.
 - Keep one **spec steward** agent per milestone. It updates 03-cross-module-contracts when an implementation reveals a contract gap, and nobody changes a contract silently.
 - **Localization:** F26.7–F26.10 (overrides, storefront messages, apps, RTL hardening) run in M2–M4 alongside other tracks. F26.11 (professional translation of `pl`, `de` to GA and the beta languages) runs continuously and **gates launch**. Content-complete modules hand their namespaces to translation at the end of each milestone.
 - **MCP staging:** stage 1 (M0) tools generated from the operation registry, key/token auth, safety — for developers. Stage 2 (M4, T4-G) OAuth sign-in for Claude/ChatGPT/Cursor, curated composite tools for core commerce — merchants can manage their store through MCP. Stage 3 (M5) resources, prompts, org endpoint, remaining composite tools and the in-dashboard AI assistant. The operation-registry rule (every operation declares inputs, permissions and a description) applies from the first slice so that no module needs MCP rework later.

@@ -1,6 +1,6 @@
 # F04 — Developer Platform: API Keys, Admin/Storefront API, OAuth, MCP, Webhooks, Apps, Event Bus
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-11, C-19, R-01, R-02, R-03, R-18, C-21, C-22**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-11, C-19, R-01, R-02, R-03, R-18, C-21, C-22, C-24**. Where they conflict with this doc, 03 wins.
 
 **Status:** Draft v0.1 · **Owner module:** F04 · **Layer:** 0 (platform core) · **Dashboards:** Organization + Store
 
@@ -1413,7 +1413,7 @@ response headers:
     Vary: Accept-Language, X-Channel, X-Locale, API-Version
 ```
 
-Surrogate tags emitted by resolvers: `env:<env>`, `<prefix>_<id>` for every entity rendered (e.g. `prd_…`, `var_…`, `cat_…`, `col_…`, `pag_…`, `mnu_…`), list tags `list:product:<channel>`, `list:category`, `chn:<channel_id>`, `settings`.
+Surrogate tags emitted by resolvers: `env:<env>`, `<prefix>_<id>` for every entity rendered (e.g. `prd_…`, `var_…`, `cat_…`, `col_…`, `pag_…`, `mnu_…`, `lay_…`), list tags `list:product:<channel>`, `list:category`, `chn:<channel_id>`, `settings`.
 
 Purge consumer (`cache_purge`) mapping (soft purge = mark stale; serves stale-while-revalidate):
 
@@ -1425,6 +1425,7 @@ Purge consumer (`cache_purge`) mapping (soft purge = mark stale; serves stale-wh
 | `category.*`, `collection.*`, `brand.*` | `<prefix>_<id>`, `list:<entity>` |
 | `promotion.started/ended`, `promotion.*` | `list:product:<channel>` for affected channels (catalogue promotions change displayed prices) |
 | F21 `page.*`, `menu.*`, `url_redirect.*` | entity tag |
+| F27 `storefront_layout.published`, `storefront_layout.deleted` | `lay_<id>` (03 C-24) |
 | F05 `channel.*`, `store_settings.updated` | `chn:<id>` / `settings` |
 | Manual `storefront_cache.purge` | given tags or `env:<env>` (purge all) |
 

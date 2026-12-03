@@ -1,6 +1,6 @@
 # F21 — Content: Page Types, Pages, Menus, Redirects, Sitemaps & SEO
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **S-09, R-12**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **S-09, R-12, C-24**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Layer:** 6 (Ops; depends on F06 for attributes) · **Dashboard:** Store · **Owner tables:** `page_type`, `page_type_attribute`, `page`, `page_translation`, `menu`, `menu_item`, `menu_item_translation`, `url_redirect`, `seo_settings` (+ NEW: `seo_audit_run`, `seo_audit_issue`)
 > Follows `01-conventions.md` (normative) and `02-entity-registry.md` (normative). Section order per 01 §16.
@@ -26,7 +26,7 @@ F21 gives a headless store everything it needs to run content and organic traffi
 Page types, pages, menus, redirects, SEO settings, sitemaps, robots, hreflang, structured data generation, route resolution, SEO audit; Admin/Storefront/MCP operations; dashboard screens for all of the above.
 
 ### 1.3 Out of scope (v1)
-- Visual page builder / WYSIWYG layout editor beyond the block editor (storefront renders blocks).
+- Visual page builder / WYSIWYG layout editor beyond the block editor (storefront renders blocks). **Superseded (03 C-24, R-26):** section-based page layouts are owned by **F27 Storefront Layouts**; pages get layouts through `target_type = page`.
 - Hosting storefront HTML (headless); we expose data + optional hosted XML for sitemaps/robots.
 - Comments on blog posts, newsletter signup forms (F19 handles subscriptions).
 - A/B testing of content (90-gaps).

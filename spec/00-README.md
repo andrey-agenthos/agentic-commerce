@@ -1,6 +1,6 @@
 # Headless Commerce Platform — Product Specification
 
-**Status:** Draft v0.2 for review (≈ 52 000 lines, 26 modules, 441 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
+**Status:** Draft v0.2 for review (≈ 52 000 lines, 27 modules, 456 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
 
 ---
 
@@ -25,7 +25,7 @@ Organization ──< Store ──< Environment (production | staging | developme
 | `01-conventions.md` | **Normative** global rules: tenancy, IDs, money & rounding, pricing pipeline, inventory contract, events, API style, RBAC model, translations, SEO block, the template every feature doc follows |
 | `02-entity-registry.md` | **Normative** list of every table, its owning feature, API ID prefix, fixed cross-module FKs, core event catalog, permission resources |
 | `03-cross-module-contracts.md` | **Normative** platform service interfaces every module implements (S-xx), contracts between modules (C-xx), and review decisions (R-xx). It wins over a feature doc when they conflict |
-| `features/F01…F26` | One document per feature module (data model to column level, rules, state machines, API ops, events, permissions, dashboard UI, acceptance criteria, build slices) |
+| `features/F01…F27` | One document per feature module (data model to column level, rules, state machines, API ops, events, permissions, dashboard UI, acceptance criteria, build slices) |
 | `90-gaps-and-open-questions.md` | Things the brief did not mention that we consider critical, decisions taken on your behalf, open questions for review |
 | `91-delivery-plan.md` | Build phases, dependency graph, which slices can be developed in parallel by agents |
 | `design/admin-ui/` | Dashboard design language (shadcn/ui + Radix, monochrome, glow for selection), tokens, product list mockups (F25 list page pattern, F07) |
@@ -48,6 +48,7 @@ Organization ──< Store ──< Environment (production | staging | developme
 | [F08](features/F08-categories-collections.md) | Categories, Collections, Brands & Tags | Store | 2 |
 | [F10](features/F10-inventory-warehouses.md) | Inventory & Warehouses | Store | 2 |
 | [F12](features/F12-taxes-price-lists.md) | Taxes & Price Lists | Store | 2 |
+| [F27](features/F27-storefront-layouts.md) | **Storefront Layouts**: developer-defined sections and templates, merchant-arranged content (core is MVP) | Store | 2 |
 | [F14](features/F14-customers-reviews.md) | Customers, Accounts, Wishlists & Reviews | Store | 3 Commerce |
 | [F13](features/F13-discounts-giftcards.md) | Promotions, Vouchers/Coupons, Gift Cards, Store Credit | Store | 3 |
 | [F16](features/F16-payments.md) | Payments | Store | 3 |

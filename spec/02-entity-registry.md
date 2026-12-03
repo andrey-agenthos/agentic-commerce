@@ -38,13 +38,14 @@
 | F24 | Integrations Framework & Connector Catalog | `features/F24-integrations.md` |
 | F25 | Dashboard Shells: Organization & Store dashboard IA, Home, Global UX | `features/F25-dashboard-shells.md` |
 | F26 | UI Localization: UI languages, message catalogs, formatting, overrides, translation management (core, Layer 0) | `features/F26-ui-localization.md` |
+| F27 | Storefront Layouts: developer-defined sections & templates, merchant-arranged layouts, Storefront layout API & SDK | `features/F27-storefront-layouts.md` |
 
 ### 1.1 Dependency layers (build order)
 
 ```
 Layer 0 (platform core):     F01 → F02 → F04(core: keys, event bus, API skeleton) ; F03 (parallel after F02)
 Layer 1 (store foundation):  F05 → F25(shell) ; F09 (parallel)
-Layer 2 (catalog):           F06 → F07 → F08 ; F10 (after F07) ; F12 (after F05/F07)
+Layer 2 (catalog):           F06 → F07 → F08 ; F10 (after F07) ; F12 (after F05/F07) ; F27 core (after F05, F07/F08 read APIs, F09; must land before MVP, 03 R-26)
 Layer 3 (commerce):          F14 ; F17 (after F10) ; F13 (after F07/F08/F14) ; F16 (after F05)
 Layer 4 (transactions):      F15 (after F10,F12,F13,F16,F17) → F18
 Layer 5 (growth):            F11 (after F07,F08,F13,F18) ; F19 (after F14,F15,F18) ; F20 (after F13,F18,F19)
@@ -626,8 +627,13 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `analytics_event`, `analytics_session` | F22 | E | — | Event analytics store in the columnar database (03 R-24); derived from `tracked_event` |
 | `analytics_order_touchpoint`, `analytics_next_purchase` | F22 | E | — | Multi-touch attribution credit; next-purchase statistics |
 | `analytics_insight` | F22 | E | `ain` | Automatic insights (anomalies with drivers) |
+| `storefront_client` | F27 | E | `sfc` | Rendering client (Next.js site, app) that pushes layout definitions; served channels (03 C-24) |
+| `layout_definition_version` | F27 | E | `ldv` | Immutable pushed definition set (sections, blocks, templates) with compatibility report |
+| `storefront_layout` | F27 | E | `lay` | Draft layout per client × target × channel |
+| `storefront_layout_revision` | F27 | E | `lrv` | Immutable published layout snapshot incl. translations |
+| `storefront_layout_translation` | F27 | E | — | Per-locale values of translatable layout fields |
 
-**Prefixes assigned to existing tables:** `mcp_tool_call` `mtc`, `integration_sync_job` `isj`, `integration_log` `ilg`, `search_synonym` `syn`, `search_redirect` `srd`, `report_schedule` `rsc`, `import_mapping_template` `imt`, `wishlist_item` `wli`, `channel_payment_method` `cpy`, `loyalty_points_ledger` `lle`, `referral_code` `rfc`. Prefix uniqueness was verified across all 177 prefixes (incl. `cty`, `ugt`, `ucb`, `umo`, `ain`).
+**Prefixes assigned to existing tables:** `mcp_tool_call` `mtc`, `integration_sync_job` `isj`, `integration_log` `ilg`, `search_synonym` `syn`, `search_redirect` `srd`, `report_schedule` `rsc`, `import_mapping_template` `imt`, `wishlist_item` `wli`, `channel_payment_method` `cpy`, `loyalty_points_ledger` `lle`, `referral_code` `rfc`. Prefix uniqueness was verified across all 181 prefixes (incl. `cty`, `ugt`, `ucb`, `umo`, `ain`, `sfc`, `ldv`, `lay`, `lrv`).
 
 **Columns added for F26 (03 C-22):** `user_account.show_test_languages`, `user_account.numbering_system` (F01), `organization.default_ui_language` (F02).
 
@@ -637,4 +643,4 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 
 **Enum changes:** `attribute.attribute_type` adds `customer_type`; `attribute_group.applies_to` adds `customer_type`, `any` (03 C-20). `asset.kind` adds `external_video`, `spin_360`. F24 integration categories add `whatsapp, viber, oms, invoicing, product_feed, dam, exchange_rates, machine_translation, chat`. Actor types add `integration`, `agent` (01 §4). `tracked_event.source` adds `storefront_api_auto`; F24 integration categories add `data_warehouse`, `session_replay` (03 C-23).
 
-**Permission resources added:** `developer_settings` (F04), `dashboard`, `assistant` (F25). Customer types reuse `customers:read` / `customers:configure` (no new resource). Full codes: F02 §11.2.3.
+**Permission resources added:** `developer_settings` (F04), `dashboard`, `assistant` (F25). Customer types reuse `customers:read` / `customers:configure` (no new resource). `layouts`, `layout_definitions` (F27, 03 C-24). Full codes: F02 §11.2.3.
