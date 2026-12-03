@@ -30,7 +30,7 @@
 | F16 | Payments | `features/F16-payments.md` |
 | F17 | Shipping & Delivery | `features/F17-shipping-delivery.md` |
 | F18 | Orders, Fulfillment, Returns & Refunds | `features/F18-orders-fulfillment-returns.md` |
-| F19 | Automation, Customer Data & Messaging (customer.io-style) | `features/F19-automation-messaging.md` |
+| F19 | Campaigns: campaign hub, automations, broadcasts, customer data & messaging (customer.io-style) | `features/F19-campaigns-automation.md` |
 | F20 | Loyalty, Rewards & Referrals | `features/F20-loyalty-referrals.md` |
 | F21 | Content: Page Types, Pages, Menus, SEO redirects & sitemaps | `features/F21-content-navigation-seo.md` |
 | F22 | Search, Analytics & Reporting | `features/F22-search-analytics.md` |
@@ -632,8 +632,10 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `storefront_layout` | F27 | E | `lay` | Draft layout per client × target × channel |
 | `storefront_layout_revision` | F27 | E | `lrv` | Immutable published layout snapshot incl. translations |
 | `storefront_layout_translation` | F27 | E | — | Per-locale values of translatable layout fields |
+| `marketing_campaign` | F19 | E | `cmp` | Campaign: objective, window, channels, `utm_campaign`, budget, goal (03 C-25) |
+| `marketing_campaign_item` | F19 | E | — | Link campaign → promotion, voucher, code batch, journey, broadcast, segment, layout, page, earn rule, placement (one campaign per item) |
 
-**Prefixes assigned to existing tables:** `mcp_tool_call` `mtc`, `integration_sync_job` `isj`, `integration_log` `ilg`, `search_synonym` `syn`, `search_redirect` `srd`, `report_schedule` `rsc`, `import_mapping_template` `imt`, `wishlist_item` `wli`, `channel_payment_method` `cpy`, `loyalty_points_ledger` `lle`, `referral_code` `rfc`. Prefix uniqueness was verified across all 181 prefixes (incl. `cty`, `ugt`, `ucb`, `umo`, `ain`, `sfc`, `ldv`, `lay`, `lrv`).
+**Prefixes assigned to existing tables:** `mcp_tool_call` `mtc`, `integration_sync_job` `isj`, `integration_log` `ilg`, `search_synonym` `syn`, `search_redirect` `srd`, `report_schedule` `rsc`, `import_mapping_template` `imt`, `wishlist_item` `wli`, `channel_payment_method` `cpy`, `loyalty_points_ledger` `lle`, `referral_code` `rfc`. Prefix uniqueness was verified across all 182 prefixes (incl. `cty`, `ugt`, `ucb`, `umo`, `ain`, `sfc`, `ldv`, `lay`, `lrv`, `cmp`).
 
 **Columns added for F26 (03 C-22):** `user_account.show_test_languages`, `user_account.numbering_system` (F01), `organization.default_ui_language` (F02).
 
@@ -643,4 +645,4 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 
 **Enum changes:** `attribute.attribute_type` adds `customer_type`; `attribute_group.applies_to` adds `customer_type`, `any` (03 C-20). `asset.kind` adds `external_video`, `spin_360`. F24 integration categories add `whatsapp, viber, oms, invoicing, product_feed, dam, exchange_rates, machine_translation, chat`. Actor types add `integration`, `agent` (01 §4). `tracked_event.source` adds `storefront_api_auto`; F24 integration categories add `data_warehouse`, `session_replay` (03 C-23).
 
-**Permission resources added:** `developer_settings` (F04), `dashboard`, `assistant` (F25). Customer types reuse `customers:read` / `customers:configure` (no new resource). `layouts`, `layout_definitions` (F27, 03 C-24). Full codes: F02 §11.2.3.
+**Permission resources added:** `developer_settings` (F04), `dashboard`, `assistant` (F25). Customer types reuse `customers:read` / `customers:configure` (no new resource). `layouts`, `layout_definitions` (F27, 03 C-24). `campaigns` (F19, 03 C-25). Full codes: F02 §11.2.3.

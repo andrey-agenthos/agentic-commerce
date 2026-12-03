@@ -1,0 +1,218 @@
+# 04 — Technology Stack
+
+> **Status:** Decided in a stack interview on 2026-12-03. **Normative** for implementation: a feature slice that needs a technology not listed here records the choice in §9 first.
+>
+> Legend: **Given** = chosen before the interview · **Decided** = chosen in the interview · **Default** = assumed without a question; change it freely before the first slice uses it · **Open** = not decided.
+
+---
+
+## 1. Summary
+
+| Layer | Choice | Status |
+|---|---|---|
+| Language | TypeScript (strict) everywhere | Decided |
+| Monorepo | pnpm workspaces + Turborepo | Decided |
+| Admin dashboards (org + store) | React, Vite SPA, TanStack Router | Given (React) · Decided (Vite + Router) |
+| Server state | TanStack Query | Given |
+| Client state | Zustand | Decided |
+| UI components | shadcn/ui + Radix UI, Tailwind CSS v4 | Given · Default (Tailwind v4) |
+| Forms | React Hook Form + Zod | Decided |
+| Tables | TanStack Table + TanStack Virtual | Decided |
+| Charts | Recharts via shadcn Charts | Decided |
+| Rich text | Tiptap (ProseMirror JSON in `jsonb`) | Decided |
+| Automation canvas | React Flow (xyflow) + elkjs auto-layout | Decided · Default (elkjs) |
+| UI localization | i18next with ICU MessageFormat (`i18next-icu`) | Given · Default (ICU plugin, required by F26) |
+| Backend | NestJS on Fastify, Node 24 LTS | Given · Decided (Node 24) |
+| API | REST + OpenAPI, generated from one operation registry | Decided |
+| Contracts | Zod schemas shared by frontend and backend | Decided |
+| Database | PostgreSQL | Given |
+| DB access | Drizzle ORM + drizzle-kit migrations | Decided |
+| Tenancy enforcement | Postgres RLS + repository scoping on `environment_id` | Decided |
+| Search | Postgres full-text search (`tsvector` + `pg_trgm`); Algolia/Typesense as F24 connectors | Decided |
+| Background jobs | BullMQ on Redis | Decided |
+| Domain events | Transactional outbox → BullMQ | Decided |
+| Durable automations (F19 journeys) | Temporal, self-hosted on Railway | Decided |
+| Behavioural analytics store (R-24) | ClickHouse-compatible columnar database | **Open** (§9) |
+| Media storage & transforms | Cloudflare R2 + Cloudflare Images | Decided |
+| Edge / CDN for APIs | None at launch | Decided |
+| Identity & auth | Better Auth + own OAuth 2.1 layer for MCP clients | Decided |
+| MCP server | `@modelcontextprotocol/sdk` (TypeScript), tools generated from the operation registry | Default |
+| Platform email | Resend, behind a provider-agnostic transport (§6.2) | Decided |
+| Email templates | MJML + LiquidJS | Decided |
+| Platform billing | Stripe Billing + Meters | Decided |
+| Hosting | Railway, EU region only at launch | Given · Decided (EU) |
+| Observability | Sentry + Railway logs | Decided |
+| Testing | Vitest, Testcontainers, Playwright | Decided |
+| CI | GitHub Actions; Railway PR environments | Decided |
+| Reference storefront (90 §B5) | Next.js (App Router) | Given by spec (F27, F19 SDK) |
+
+---
+
+## 2. Repository layout
+
+pnpm workspaces + Turborepo (remote cache on in CI).
+
+```
+apps/
+  admin/              Vite SPA: org dashboard + store dashboard (one app, two shells per F25)
+  api/                NestJS (Fastify): Admin API, Storefront API, MCP endpoint, OAuth server
+  worker/             NestJS standalone: BullMQ processors, outbox relay, scheduled jobs
+  journeys-worker/    Temporal worker: F19 journey workflows and activities
+  storefront/         Reference Next.js storefront (90 §B5)
+packages/
+  contracts/          Zod schemas + operation registry (the single source of the API surface)
+  api-client/         Generated typed TS client + TanStack Query hooks used by admin
+  db/                 Drizzle schema, migrations, RLS policies, seed data
+  messages/           F26 message catalogs (ICU source), lint rules, compiled bundles
+  ui/                 shadcn/ui components, tokens from spec/design/admin-ui
+  email/              MJML layouts, LiquidJS renderer, email transport port + adapters
+  sdk-storefront/     Storefront SDK (JS core, React, Next.js): F19 analytics, F27 <LayoutZone>
+  config/             tsconfig, eslint, vitest presets
+```
+
+`api`, `worker` and `journeys-worker` are separate Railway services built from the same code, so web traffic, queue load and long-running workflows scale independently.
+
+---
+
+## 3. Frontend (admin dashboards)
+
+- **Vite SPA + TanStack Router.** Static build. Route loaders prefetch with TanStack Query. List filters, sorting and pagination live in typed search params (F25 list framework), so every list view has its own URL.
+- **TanStack Query** is the only cache of server data, fed by the generated `api-client` hooks. Mutations invalidate by operation tags that come from the registry.
+- **Zustand** holds editor-local state: the journey canvas, the F27 layout editor, the command menu and the unsaved-changes guard (BR-F25-51). Server data is never copied into Zustand.
+- **React Hook Form + Zod.** Forms use the same Zod schemas as the API, from `packages/contracts`. The F06 attribute editors (14 input types) are RHF field components chosen from the product type schema.
+- **TanStack Table + Virtual** for every F25 list page: server-side sort, filter and pagination, column configuration, bulk selection.
+- **Recharts (shadcn Charts)** for the home widgets, F22 reports and campaign results. If paths/Sankey (F22.29) or very dense heatmaps outgrow it, Apache ECharts may be added for those charts only (record the change in §9).
+- **Tiptap** stores ProseMirror JSON in `jsonb`. The server renders it to HTML (storefront) and Markdown (F21 `content.markdown`) with the same extension set. Embedded assets sync through S-06 `asset_usage`.
+- **React Flow (xyflow)** for the F19 journey canvas. Custom nodes are plain React styled with shadcn. elkjs auto-layouts branches. The canvas edits a journey *definition* document; Temporal executes it (§5.3).
+- **i18next + `i18next-icu`**: F26 requires ICU MessageFormat sources, so the ICU plugin is mandatory. Catalog bundles are loaded per UI language from R2. A CI lint rejects string literals in JSX (01 §17).
+- **Default (not interviewed):** dnd-kit for drag-and-drop (F27 sections, menus, media ordering); lucide-react icons (shadcn default); `Intl.*` for formatting, with no date library unless one is needed.
+
+---
+
+## 4. Backend
+
+### 4.1 NestJS on Fastify, Node 24 LTS
+
+TypeScript `strict`. One module per feature (F01–F27). Platform services (S-xx in 03) are NestJS providers that other modules import. They do not call each other over HTTP.
+
+### 4.2 API: REST + OpenAPI from one operation registry
+
+The spec describes every operation as *name, input, output, permission, side effects/events, errors* (01 §11). `packages/contracts` defines each one once, as Zod schemas plus metadata. From that registry we generate:
+
+1. **Fastify routes** (Admin `/admin/v1/...`, Storefront `/storefront/v1/...`) with validation, the permission check, the audit hook and the error envelope (`message_key` + `params`, C-22 d).
+2. **OpenAPI 3.1** documents for the API Playground (C-19 a) and for public docs.
+3. **The typed TS client** and TanStack Query hooks for `apps/admin`.
+4. **MCP tools** (JSON Schema from Zod), including the R-02 `essentials` toolset and `operation_search` / `operation_describe` / `operation_execute`.
+
+GraphQL is not built at launch. If it is added later, it is generated from the same registry, so the C-19 Playground's GraphQL explorer is deferred.
+
+Storefront read operations are designed to be cacheable: `GET`, stable query keys, and `Surrogate-Key`/`Cache-Tag` headers (e.g. `lay_<id>`, C-24 a) are emitted from day one, even though no CDN consumes them at launch (§7.2).
+
+### 4.3 Data: PostgreSQL + Drizzle
+
+- **Drizzle ORM** schema in `packages/db`. drizzle-kit generates migrations, which are reviewed and committed. Ledgers, CTEs, `jsonb` and partial indexes are written in SQL through Drizzle's `sql` tag where the query builder is awkward.
+- **Tenancy (01 §1):** every request or job opens a transaction and runs `SET LOCAL app.environment_id = …` (also `app.organization_id` for org tables). RLS policies on every commerce table check that setting, and repositories also filter by `environment_id`. Cross-environment platform jobs (environment clone, billing aggregation) use a separate DB role with `BYPASSRLS` and are marked "cross-env" in code.
+- **Connections:** the app role is not the table owner, so RLS applies. Use a pooler (PgBouncer in transaction mode or Railway's pooled endpoint) with `SET LOCAL`. Session-level `SET` is forbidden.
+- **Extensions:** `pg_trgm`, `unaccent`, `citext`, `btree_gin`. Railway Postgres supports them. Verify `pg_search` (ParadeDB) before relying on BM25.
+
+### 4.4 Search
+
+Built-in search uses Postgres: a per-locale weighted `tsvector` (with `unaccent`) for full text and `pg_trgm` for typo tolerance and autocomplete. Facets are computed with SQL aggregates over channel listings. The F22 search abstraction keeps an engine-neutral interface so Algolia and Typesense connectors (F24, T5-D) can replace the built-in engine per environment. The `search.rerank_results` extension point (C-11) applies to both.
+
+---
+
+## 5. Async processing
+
+### 5.1 BullMQ on Redis
+
+Queues: webhooks delivery (per-endpoint rate limit, exponential backoff), imports and exports (F23), search indexing, scheduled publishing (01 §13 `published_at`), email/SMS sends, F22 rollups and forwarding, media processing. Group or rate-limit jobs per environment so one tenant cannot starve the others. Redis also holds rate-limit counters (F04) and short-lived caches. It is never the source of truth.
+
+### 5.2 Domain events: transactional outbox
+
+Every state change writes its domain event to an `outbox_event` table in the same transaction as the business write. The relay in `apps/worker` reads it with `FOR UPDATE SKIP LOCKED`, publishes to BullMQ fan-out queues (webhooks, automations, search, analytics, loyalty, recommendations) and marks the row as sent. Consumers are idempotent on `event.id`. This gives no lost events and no phantom events, with no extra broker. NATS or Kafka can replace the relay target later without touching producers.
+
+### 5.3 F19 journeys on Temporal (self-hosted on Railway)
+
+- **Mapping:** a published journey version (F19) is data. A generic `JourneyRunWorkflow` interprets that version's node graph: waits become durable timers, "wait until event" becomes signals, and sends, updates and webhooks become activities. Because the workflow code interprets a definition, merchant journey versions never require Temporal workflow-code versioning. Only changes to the interpreter itself use Temporal's patching/versioning APIs.
+- **Entry:** the outbox → BullMQ automation consumer evaluates triggers and starts or signals workflows. The workflow ID is derived from (journey version, profile, entry key) so duplicate entries are rejected.
+- **Frequency caps, consent and quiet hours** are checked inside activities against Postgres, which stays the source of truth for journey run and step records shown in the dashboard.
+- **Sandbox testing** (principle 8): sandbox environments use their own Temporal namespace.
+- **Self-hosting on Railway:** Temporal server (frontend, history, matching, worker roles, or the single auto-setup image at first) + a **dedicated Postgres** for Temporal persistence (not the app database) + Temporal Web UI on a private network. Before production we must define the history shard count (it cannot be changed later; size it for target scale), Temporal Postgres backups and upgrade procedure, and metrics (§8).
+
+---
+
+## 6. Identity, messaging, billing
+
+### 6.1 Auth: Better Auth + own OAuth 2.1 layer
+
+- **Better Auth** on our Postgres, through the Drizzle adapter: staff accounts (F01): email/password, passkeys, TOTP MFA, social login, sessions, SSO (SAML/OIDC via its SSO plugin); customer accounts (F14) as a separate user pool per environment.
+- **OAuth 2.1 / OIDC provider for MCP clients** (A15, F04 exit criteria): authorization code + PKCE, dynamic client registration, consent screen in the dashboard, tokens narrowed to the user's role and channels, and immediate revocation. Better Auth's OIDC provider/MCP plugin is the starting point. Wherever it falls short of the spec (per-session narrowing, dry-run/confirmation, audit actor `agent`), we build our own layer instead of patching the library.
+- RBAC (F02) stays in our own tables. Better Auth answers "who"; F02 answers "what".
+
+### 6.2 Platform email: Resend behind a swappable transport
+
+Requirement: switching providers is easy, and more than one provider can run at once.
+
+- `packages/email` defines an `EmailTransport` port: `send(message) → {provider, provider_message_id}` plus a normalized webhook-event mapper (delivered, bounced, complained, opened, clicked).
+- Adapters: **Resend** (launch). Postmark, SES and SMTP adapters follow the same contract and are the same adapters F19 uses for merchants' bring-your-own providers, so both sides share one implementation.
+- A **router** picks the transport per *message stream* (`auth`, `billing`, `notifications`, later `managed_campaigns`) from config, with an ordered **failover** list on provider errors. Suppression lists are ours (in Postgres), not the provider's, so they survive a provider switch.
+- SMS/WhatsApp/Viber follow the same port-and-adapter pattern (Twilio and Infobip, per T5-D).
+
+### 6.3 Email templates: MJML + LiquidJS
+
+The F19 merchant block editor and the platform's own emails both compile to MJML, then to HTML. LiquidJS renders `{{ }}` placeholders in strict, sandboxed mode (no filesystem, limited filters, render time limit). Staff-facing text comes from F26 message keys. Customer templates use content locales.
+
+### 6.4 Platform billing: Stripe Billing + Meters
+
+Stripe holds subscriptions, invoices, tax and the customer portal. F03 meters (`api_calls`, `orders`, `analytics_warehouse_rows`, …) are aggregated in our DB and reported to Stripe Meters by a scheduled job. Entitlements and quotas are evaluated from our tables, never by calling Stripe on the request path.
+
+---
+
+## 7. Infrastructure
+
+### 7.1 Railway, EU only at launch
+
+All services run in Railway's EU region: `api`, `worker`, `journeys-worker`, `admin` (static), `storefront`, Postgres (app), Redis, Temporal server + its Postgres + UI. A `data_region` column on `organization` (fixed value `eu` for now) keeps a later US region possible without migrating the data model.
+
+Environments: production, staging, and Railway PR environments for previews (Postgres seeded from `packages/db` seeds).
+
+### 7.2 Media and edge
+
+- **Cloudflare R2** holds originals (F09) and compiled F26 catalog bundles. **Cloudflare Images** handles on-the-fly resizing and format negotiation. Media and catalog bundles are therefore served through Cloudflare's network even though the APIs are not.
+- **No CDN in front of the APIs at launch.** Storefront API requests go straight to Railway. Consequences we accept: no edge caching for storefront reads (the reference storefront relies on Next.js caching and revalidation instead), no WAF, and the C-11 bot-protection config needs a CAPTCHA provider configured on its own (Cloudflare Turnstile works without the CDN). The surrogate-key headers from §4.2 make adding a CDN later a configuration change.
+- Merchant custom domains point at their own storefront hosts, not at our API, so this decision does not block them.
+
+### 7.3 Observability: Sentry + Railway logs
+
+- **Sentry** in `admin`, `api`, `worker`, `journeys-worker` and `storefront`: errors, performance tracing and release health. Sentry's Node SDK is built on OpenTelemetry, so the API → BullMQ → Temporal trace context is passed through job data and workflow headers to keep traces connected in Sentry.
+- **Structured JSON logs** (pino, Fastify's logger) to Railway logs, always including `request_id`, `environment_id`, `actor` and `trace_id`.
+- Known gaps to revisit when traffic grows: log retention and search in Railway are limited, there is no metrics store for Temporal/BullMQ/Postgres dashboards, and there is no alerting beyond Sentry and Railway's own alerts.
+
+### 7.4 Testing and CI
+
+- **Vitest** for unit and integration tests. **Testcontainers** starts real Postgres (with RLS policies applied), Redis and the Temporal dev server, so tenancy, ledgers and outbox delivery are tested against the real engines. Temporal workflows also use `@temporalio/testing` time-skipping.
+- **Playwright** E2E for both dashboards against a seeded stack. The OpenAPI contract is checked against the generated client on every PR.
+- **GitHub Actions** with the Turborepo cache. Jobs: typecheck, lint (including the F26 no-literals rule), unit/integration, E2E, migration check (no destructive change without the expand/contract pattern), `layouts check` for the reference storefront (F27).
+
+---
+
+## 8. Cross-cutting conventions this stack implies
+
+1. **One operation, four surfaces.** A new Admin operation is added only to `packages/contracts`. REST, OpenAPI, the TS client and the MCP tool are generated, so a hand-written route is a review failure.
+2. **Every DB access runs inside a tenant transaction** (`SET LOCAL`). Code outside one, such as connection-level queries in jobs, fails lint or a runtime guard.
+3. **Events only through the outbox.** No direct `queue.add` for domain events from request handlers.
+4. **Provider-neutral ports** for email, SMS, search, payments (F16 connector framework), tax and shipping. Vendors are adapters in F24.
+5. **Postgres is the source of truth.** Redis, Temporal history, the analytics store and search indexes can all be rebuilt from it.
+
+---
+
+## 9. Open decisions
+
+| # | Question | Default if not decided | Needed by |
+|---|---|---|---|
+| TS-01 | **Columnar analytics store (R-24, F22 Q15):** ClickHouse Cloud, self-hosted ClickHouse on Railway, or Tinybird? | ClickHouse Cloud in an EU region: managed, and no stateful cluster to run next to self-hosted Temporal. Postgres keeps `tracked_event` as the source, so the choice can change later. | Slice F22.26 (T5-A) |
+| TS-02 | Temporal history shard count, and the topology of the self-hosted Temporal cluster (one service or split roles). | Single auto-setup service in staging; split roles and a fixed shard count before production launch. | Before first production journey (T4-A) |
+| TS-03 | When to add a CDN/WAF in front of the APIs. | Add Cloudflare when Storefront API traffic or abuse justifies it. Surrogate-key headers are already emitted. | Post-launch |
+| TS-04 | When to add metrics and long-retention logs (Grafana Cloud, Better Stack or Axiom). | Revisit when Temporal goes to production or Railway log retention becomes limiting. | T4-A |
+| TS-05 | GraphQL surface for Saleor-style storefront developers. | Not at launch; generate from the registry if demand appears. | Post-launch |
+| TS-06 | Postgres BM25 (`pg_search`) availability on Railway Postgres. | Use `tsvector` + `pg_trgm` only. | F22 search slices |

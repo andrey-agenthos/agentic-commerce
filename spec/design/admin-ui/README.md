@@ -57,14 +57,41 @@ See [`tokens.css`](tokens.css) for every value. Summary:
 | Bulk bar | Toolbar |
 | Navigation | Sidebar + Collapsible |
 | Global search ⌘K | Command (cmdk) |
+| Journey canvas | React Flow (`@xyflow/react`) with custom node/edge components styled from the tokens; palette drag via its drop API |
+| Step settings panel | Sheet (docked) + Form (react-hook-form + zod, schemas from the F19 node catalog) |
 
-## 6. Files
+## 6. Automation — journey builder
+
+Board `canvas/Journey.dc.html` (interactive). Answers "what does automation look like": a **customer.io-style journey canvas** (vertical, top to bottom) with **n8n-style editing freedom**, in this design language. Implements [F19 §12.8–12.9](../../features/F19-campaigns-automation.md).
+
+| Region | Contents | Behaviour |
+|---|---|---|
+| Sidebar | Collapsed to a 56 px icon rail (Marketing active) | The canvas needs the width; same tones as the full sidebar |
+| Row 1 — the only control row | Back to Journeys, inline-editable name, status, version ("v3 · published 2 Dec" → "Draft · unpublished changes" on first edit), **Build / Results** toggle, issues button (error/warning count), **Test** menu (Simulate · Send test · Test enrollment), **Publish** | Publish is disabled while there are errors |
+| Left — step palette | Searchable (`/`), grouped like the spec's node catalog: Messages, Timing, Logic, Commerce, Data, Team & apps, Flow | **Drag onto the canvas** (drop on a line to insert there) or **click to add after the selected step** |
+| Canvas | Dot grid, pan (drag background / scroll), zoom (⌘ + scroll, buttons, fit), minimap, undo/redo | Steps are cards (icon tile, name, one-line summary). **Drag cards anywhere**; **drag from an output dot to another card to connect**; labelled branch ports (Yes/No, Ordered/Timeout, A/B %); "+" on every line inserts a step; dashed "+" stubs on open ends append one. `Del` removes (and re-joins the path), `⌘Z` undoes |
+| Right — details | Nothing selected: journey summary (entered, conversion vs holdout, revenue, trigger, goal, exit rules, re-entry, holdout). Step selected: its form (template picker with preview, topic, send mode; delay/wait/time-window, condition rules, coupon, split %, webhook…), "Skip if", step key, Duplicate/Delete | Fields edit the card live; inline errors under the field |
+| Test panel | **Simulate** walks a real customer through the current draft and shows a timeline (+1 h email sent, +1 d condition → Yes …); a toggle assumes they order | Re-runs on every edit, so the effect of a change is visible immediately |
+| Results mode | Per-step counts under each card and % on each branch | Hides the "+" affordances |
+| Publish dialog | Change note; what happens to people already inside (keep on old version · move to matching steps · remove) with counts | Spec §8.8.1 migration policies |
+
+Design decisions:
+
+- **Vertical by default** (reads like a story, like customer.io); a toolbar switch lays it out **left to right** like n8n. Same graph either way — the layout tweak is also on the board.
+- **Monochrome cards; no colour per step type.** The icon tile tells the type. Colour stays semantic: red outline + dot = error, amber dot = warning; accent glow = selected step, its connected lines, and the dot being dragged.
+- The trigger is the only inverse (black) tile and carries a "Starts when" tag.
+- Validation is live (unconnected step, required branch left open, missing template, non-https webhook, wait > 365 days, non-template voucher) and mirrors the spec's `JRN_*` codes.
+
+Not designed yet: journeys list, recipe gallery/setup form, version-history diff view, template (email) builder, sticky notes and multi-select on the canvas, phone layout (the builder is desktop-first; under 900 px the palette hides and details stack under the canvas).
+
+## 7. Files
 
 | Path | What |
 |---|---|
 | `canvas/Main.dc.html` | Product list — light (24 sample products; tabs, search, selection, bulk bar work) |
 | `canvas/MainDark.dc.html` | Same page, dark theme |
 | `canvas/ProductsMedia.dc.html` | Product list with large photo thumbnails + grid view |
+| `canvas/Journey.dc.html` | Automation journey builder (interactive: drag, connect, edit, simulate, publish) |
 | `canvas/Language.dc.html` | Design-language sheet: principles, neutrals, signals, page anatomy, states, badges, component mapping |
 | `canvas/canvas.json` | Canvas layout index |
 | `assets/*.png` | The three sneaker photos used in the photo mockup |
@@ -72,7 +99,7 @@ See [`tokens.css`](tokens.css) for every value. Summary:
 
 The `.dc.html` files are the canvas source format: they render inside the live canvas, not as standalone pages (they load the canvas runtime `support.js`, and images are referenced by canvas asset URLs). Asset URL → file: `/_blob/5c33631c…` = `court-low-grey.png`, `/_blob/d9caf1e4…` = `hi-top-patent-black-gold.png`, `/_blob/40e9de98…` = `knit-runner-white-red.png`. Sample data (store "Acme Store", user "Alex Kim", products and prices) is placeholder.
 
-## 7. Open items
+## 8. Open items
 
 - **Not yet designed:** product detail/edit page (forms, media gallery, variants table, save bar); loading (skeleton rows), empty-catalog and error states; phone layout of tables (card list vs horizontal scroll).
 - **Decisions pending:** final accent colour; sidebar tone (dark vs tinted).

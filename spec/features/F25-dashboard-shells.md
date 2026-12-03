@@ -1,6 +1,6 @@
 # F25 — Dashboard Shells: Organization & Store Dashboard IA, Home, Global UX
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-15, C-19, R-16, R-17, C-20, C-21, C-22**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-15, C-19, R-16, R-17, C-20, C-21, C-22, C-25, R-27**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F25 · **Layer:** 1 (shell) — widgets/pages filled by later modules · **Dashboards:** Organization + Store
 > Normative references: `01-conventions.md` §1 (T-5: store dashboard operates on one environment), §8 (audit/activity), §10 (RBAC, channel restrictions), §11 (every dashboard action is an Admin API op); `02-entity-registry.md` F25 tables, F04 `app_extension`, F02 `audit_log_entry`, F05 `staff_notification_preference`.
@@ -885,23 +885,22 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | GDPR requests | `/customers/gdpr-requests` | F14 | `customers:read` | open |
 | | Customer types (gear icon, below a divider — schema item) | `/customers/types` | F14 | `customers:read` | — |
 | | *(app items `navigation.customers`)* | | F04 | | |
-| Marketing (`marketing`) | Promotions | `/promotions` | F13 | `discounts:read` | — |
+| Marketing (`marketing`) | Campaigns (tabs: **Campaigns** · **Automations** · **Broadcasts** · **Calendar**; R-27) | `/campaigns`, `/campaigns/automations`, `/campaigns/broadcasts`, `/campaigns/calendar` (old `/automations`, `/broadcasts` redirect) | F19 | any of `campaigns:read`, `automations:read`, `messages:read`; each tab needs its own code (Calendar: `campaigns:read`) | — |
+| | Promotions | `/promotions` | F13 | `discounts:read` | — |
 | | Vouchers | `/vouchers` | F13 | `discounts:read` | — |
-| | Gift cards | `/gift-cards` | F13 | `gift_cards:read` | — |
-| | Store credit | `/store-credit` | F13 | `store_credit:read` | — |
-| | Automations | `/automations` | F19 | `automations:read` | — |
-| | Broadcasts | `/broadcasts` | F19 | `messages:read` | — |
 | | Segments | `/segments` | F19 | `segments:read` | — |
 | | Message templates | `/templates` | F19 | `templates:read` | — |
 | | Loyalty | `/loyalty` | F20 | `loyalty:read` | — |
 | | Referrals | `/loyalty/referrals` | F20 | `loyalty:read` | — |
+| | Gift cards | `/gift-cards` | F13 | `gift_cards:read` | — |
+| | Store credit | `/store-credit` | F13 | `store_credit:read` | — |
 | | Merchandising & recommendations | `/merchandising` (tabs: Relations, Rules, Placements, Bundles offers link → F13) | F11 | `merchandising:read` | — |
+| | SEO (tabs: Redirects, SEO audit, SEO settings; moved from Content, R-27) | `/marketing/seo` (old `/redirects`, `/seo` redirect) | F21 | `seo:read` | — |
+| | Marketing analytics (link to F22 *Marketing* and *Traffic* report tabs) | `/analytics/marketing` | F22 | `analytics:read` | — |
 | | *(app items `navigation.marketing`)* | | F04 | | |
 | Content (`content`) | Pages | `/pages` | F21 | `pages:read` | — |
 | | Page types (models) | `/page-types` | F21 | `page_types:read` | — |
 | | Menus | `/menus` | F21 | `menus:read` | — |
-| | Redirects | `/redirects` | F21 | `seo:read` | — |
-| | SEO settings | `/seo` | F21 | `seo:read` | — |
 | | *(app items `navigation.content`)* | | F04 | | |
 | Analytics (`analytics`) | Overview | `/analytics` | F22 | `analytics:read` | — |
 | | Reports | `/analytics/reports` | F22 | `reports:read` | — |

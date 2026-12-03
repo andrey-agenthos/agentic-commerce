@@ -2164,10 +2164,13 @@ The module docs were written in parallel. The spec review renamed these codes ev
 | `layouts:delete` | Delete layouts | F27 | ✔ | | ✔ | | | ✔ | | | |
 | `layout_definitions:read` | Storefront clients, definition versions, push reports | F27 | | | ✔ | | | | | | ✔ |
 | `layout_definitions:write` | Register storefront clients, push definitions (step-up for breaking pushes and client delete in production) | F27 | | ✔ | ✔ | | | | | | ✔ |
+| `campaigns:read` | Marketing campaigns, calendar, launch check, results | F19 | ✔ | | ✔ | ✔ | | ✔ | | ✔ | |
+| `campaigns:write` | Create/edit/plan/archive campaigns, link items | F19 | ✔ | | ✔ | | | ✔ | | | |
+| `campaigns:delete` | Delete campaigns | F19 | ✔ | | ✔ | | | ✔ | | | |
 
 OAuth **scope bundles** in F04 (`admin:read`, `admin:write`, `org:read`, `storefront`, `offline_access`, `profile`) are not permission codes. They expand into codes at consent time (F04 §9).
 
-Implication exceptions: `products:read_cost` implies `products:read`; `assets:read_private` implies `assets:read`; `gift_cards:reveal_code` implies `gift_cards:read`; `orders:refund` implies `orders:read` and `payments:read`; `orders:fulfill` implies `orders:read`, `inventory:read`, `shipping:read`; `customers:impersonate` implies `customers:read`; `draft_orders:complete` implies `draft_orders:read`; `exports:run` implies `exports:read`; `imports:run` implies `imports:read`; `layouts:structure` implies `layouts:write`; `layouts:write` and `layouts:publish` imply `layouts:read`; `layout_definitions:write` implies `layout_definitions:read`.
+Implication exceptions: `products:read_cost` implies `products:read`; `assets:read_private` implies `assets:read`; `gift_cards:reveal_code` implies `gift_cards:read`; `orders:refund` implies `orders:read` and `payments:read`; `orders:fulfill` implies `orders:read`, `inventory:read`, `shipping:read`; `customers:impersonate` implies `customers:read`; `draft_orders:complete` implies `draft_orders:read`; `exports:run` implies `exports:read`; `imports:run` implies `imports:read`; `layouts:structure` implies `layouts:write`; `layouts:write` and `layouts:publish` imply `layouts:read`; `layout_definitions:write` implies `layout_definitions:read`; `campaigns:write` implies `campaigns:read`.
 
 ### 11.3 System role definitions (seed)
 

@@ -1,10 +1,10 @@
 # 91 — Delivery Plan: Milestones, Parallel Tracks, Critical Path
 
-The 27 feature specs define **456 build slices** (`Fxx.n`, see §16 "Build slices" in each doc). Each slice is sized for one agent: it lists its tables, operations, UI, dependencies and acceptance criteria. This plan groups the slices into milestones and **parallel tracks**: tracks within a milestone can be built by separate agents at the same time once their dependencies are merged.
+The 27 feature specs define **461 build slices** (`Fxx.n`, see §16 "Build slices" in each doc). Each slice is sized for one agent: it lists its tables, operations, UI, dependencies and acceptance criteria. This plan groups the slices into milestones and **parallel tracks**: tracks within a milestone can be built by separate agents at the same time once their dependencies are merged.
 
 | Module | Slices | Module | Slices | Module | Slices |
 |---|---|---|---|---|---|
-| F01 Identity | 14 | F10 Inventory | 15 | F19 Automation | 28 |
+| F01 Identity | 14 | F10 Inventory | 15 | F19 Campaigns | 33 |
 | F02 Orgs/RBAC | 22 | F11 Cross-sell/Bundles | 18 | F20 Loyalty | 15 |
 | F03 Billing | 15 | F12 Taxes/Price lists | 12 | F21 Content/SEO | 15 |
 | F04 Dev platform | 25 | F13 Discounts | 20 | F22 Search/Analytics | 32 |
@@ -79,7 +79,7 @@ Exit criteria (layouts): the reference storefront renders home, category, produc
 
 | Track | Slices |
 |---|---|
-| **T4-A Automation** | F19.1 → F19.2 tracking → F19.26 auto-capture → F19.27 tracking health → F19.28 storefront analytics SDK (used by the reference storefront, 90 §B5) → F19.3 projection → F19.5–F19.6 segments → F19.13–F19.15 journeys → F19.18 canvas UI → F19.21 recipes R1–R8 (abandoned cart first) → F19.20 attribution → F19.22 R9–R23 → F19.19 broadcasts |
+| **T4-A Campaigns & automation** | F19.1 → F19.2 tracking → F19.26 auto-capture → F19.27 tracking health → F19.28 storefront analytics SDK (used by the reference storefront, 90 §B5) → F19.3 projection → F19.5–F19.6 segments → F19.13–F19.15 journeys → F19.18 canvas UI → F19.21 recipes R1–R8 (abandoned cart first) → F19.20 attribution → F19.22 R9–R23 → F19.19 broadcasts → **campaign hub** (03 C-25, R-27): F19.29 campaign core & links → F19.30 Campaigns area (Automations, Broadcasts tabs) & UTM inheritance → F19.31 calendar & launch check → F19.33 MCP composites; F19.32 results follows in M5 after T5-A sessions & attribution. C-25 owner additions ride on their tracks: F13 available offers (T4-C), F20 bonus-points trigger (T4-D), F22/F24 CDP forwarding (T5-A), F21 llms.txt & Markdown (T5-C) |
 | **T4-B Cross-sell & bundles** | F11 relations core & manual editor → rules → bundles (fixed, F15/F18 contract C-01) → placements & storefront API → co-purchase mining → AI suggestions → post-purchase upsell (needs F16.8) |
 | **T4-C Discounts advanced** | F13.6 line offers (BXGY, bundle offers) → F13.7 shipping & gifts → F13.8 budgets/combinability → F13.11 hints & simulator → F13.12–F13.14 gift cards & store credit → F13.16–F13.19 UI |
 | **T4-D Loyalty & referrals** | F20 program & ledger → earn rules → tiers → rewards & checkout redemption (C-17) → referrals |
@@ -127,7 +127,7 @@ Everything else can be parallelized around this chain. The highest-risk integrat
 
 ## Suggested agent staffing
 
-- M0: 5 agents (incl. UI localization track T0-E) · M1: 5 · M2: 6 (incl. layouts track T2-F) · M3: 3 (+1 integration tester) · M4: 8 (incl. MCP track T4-G, layout editing T4-H) · M5: 7.
+- M0: 5 agents (incl. UI localization track T0-E) · M1: 5 · M2: 6 (incl. layouts track T2-F) · M3: 3 (+1 integration tester) · M4: 8 (incl. MCP track T4-G, layout editing T4-H; campaign hub rides on T4-A) · M5: 7.
 - Keep one **spec steward** agent per milestone. It updates 03-cross-module-contracts when an implementation reveals a contract gap, and nobody changes a contract silently.
 - **Localization:** F26.7–F26.10 (overrides, storefront messages, apps, RTL hardening) run in M2–M4 alongside other tracks. F26.11 (professional translation of `pl`, `de` to GA and the beta languages) runs continuously and **gates launch**. Content-complete modules hand their namespaces to translation at the end of each milestone.
 - **MCP staging:** stage 1 (M0) tools generated from the operation registry, key/token auth, safety — for developers. Stage 2 (M4, T4-G) OAuth sign-in for Claude/ChatGPT/Cursor, curated composite tools for core commerce — merchants can manage their store through MCP. Stage 3 (M5) resources, prompts, org endpoint, remaining composite tools and the in-dashboard AI assistant. The operation-registry rule (every operation declares inputs, permissions and a description) applies from the first slice so that no module needs MCP rework later.

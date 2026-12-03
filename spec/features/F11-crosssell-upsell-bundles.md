@@ -1,6 +1,6 @@
 # F11 — Cross-sell, Upsell, Bundles & Recommendations
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-01, C-10**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-01, C-10, C-25**. Where they conflict with this doc, 03 wins.
 
 **Status:** Draft v0.1 · **Owner module:** F11 · **Layer:** 5 Growth · **Dashboard:** Store
 **Normative references:** `01-conventions.md` §6 (pricing pipeline), §7 (inventory), §9 (events), §11 (API), §12 (translations); `02-entity-registry.md` F11 tables, permission resource `merchandising`; **F13** (`promotion.type = bundle` bundle offers, near-miss hints, `promotion.offers_for_product`, `promotion.preview_bundle`, predicate grammar §8.2 reused here).

@@ -1,6 +1,6 @@
 # F20 — Loyalty, Rewards & Referrals
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-17**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-17, C-25**. Where they conflict with this doc, 03 wins.
 
 **Status:** Draft v0.1 · **Layer:** 5 Growth · **Dashboard:** Store · **Owner tables:** see §5 · **Depends on:** F13, F14, F15, F18, F19 (see §2)
 

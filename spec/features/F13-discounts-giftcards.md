@@ -1,6 +1,6 @@
 # F13 — Discounts: Promotions, Vouchers/Coupons, Gift Cards, Store Credit
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-06, R-21**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-06, R-21, C-25**. Where they conflict with this doc, 03 wins.
 
 **Status:** Draft v0.1 · **Owner module:** F13 · **Layer:** 3 Commerce · **Dashboard:** Store
 **Normative references:** `01-conventions.md` §4–§6 (money, rounding, pricing pipeline, AppliedDiscount), §9 (events), §10 (RBAC), §11 (API); `02-entity-registry.md` (F13 tables, prefixes, core events `voucher.code_redeemed`, `gift_card.*`, `promotion.started/ended`, permission resources `discounts`, `gift_cards`, `store_credit`).
@@ -2279,6 +2279,7 @@ All storefront ops require a publishable key; customer-bound ops require a custo
 | `checkout.promo_code_add` *(F15 op, F13 semantics)* | `checkout_id`, `code` | Checkout with `promo_codes[] {code, status, message, hint}` | Errors §8.8.2 returned as checkout problems |
 | `checkout.promo_code_remove` *(F15)* | `checkout_id`, `code` | Checkout | releases reservation |
 | `checkout.discount_hints` *(F15 field)* | — | NearMissHint[] | |
+| `checkout.available_offers` *(F15 field, F13 semantics; 03 C-25)* | `include_ineligible? (true)` | `[ { kind: promotion\|voucher, code? (public codes and the customer's wallet codes only), storefront_label, reward_summary, applicable: bool, estimated_savings?, reason_code? (§8.8.2), hint? (NearMissHint), ends_at? } ]`: active promotions and vouchers with `show_on_storefront = true` (public codes) plus `customer.vouchers` codes, each evaluated against the current checkout | Never lists private (non-listed) codes; reasons use the same codes as `checkout.promo_code_add` |
 | `checkout.gift_select` / `checkout.gift_decline` *(F15)* | `rule_id`, `variant_id` | Checkout | gift choice |
 | `checkout.gift_card_add` / `gift_card_remove` *(F15, F13 validation)* | `code`, `pin?` | Checkout with tenders | `GIFT_CARD_INVALID`, `GIFT_CARD_RATE_LIMITED`, `GIFT_CARD_CURRENCY_MISMATCH`, `GIFT_CARD_NOT_USABLE_IN_CHANNEL`, `GIFT_CARD_PIN_REQUIRED` |
 | `checkout.store_credit_set` *(F15)* | `amount? (null = max)` | Checkout | `STORE_CREDIT_UNAVAILABLE` |

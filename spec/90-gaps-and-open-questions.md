@@ -169,3 +169,26 @@ Until the form editor ships, merchants edit layouts through MCP (e.g. in Claude)
 
 Open (F27 §17): native apps as separate storefront clients; ~~customer-group dimension in layout resolution~~ (decided 2026-12-03: not at launch; per-section audiences in F27.12 cover it later); section-level analytics; definitions editable in the dashboard (proposed: no).
 
+## J. Marketing & campaigns review (2026-12-03)
+
+Benchmark: Commerce Engine's *Marketing & campaigns* pages (SEO and AI discovery, coupons and promotions, event-triggered campaigns, marketing analytics) and their linked coupons, analytics and customers-and-loyalty pages.
+
+**Already covered, usually in more depth:** offer types incl. tiered, fixed price, free gifts, BXGY, volume, free shipping (F13); first-order, segment, group and named-customer eligibility, limits, priority, combinability, drafts and schedules (F13); near-miss hints such as "add 30 PLN for free shipping" (F13); bulk influencer codes (F13); abandoned carts, order and shipment triggers, opt-ins per channel and topic (F15, F18, F19); native email/SMS/WhatsApp/Viber/push sending, journeys, recipes, broadcasts with A/B tests (F19; Commerce Engine only hands events to external tools); segments and customer groups (F19, F14); loyalty tiers, multipliers, expiry, import (F20); referrals (F20); first/last/multi-touch attribution with click IDs, sessions, funnels, AI-assistant traffic source, campaign reports, GA4/Meta/TikTok forwarding (F22); OTP sign-in (F14); Product and ProductGroup JSON-LD, sitemaps, robots, canonicals (F21).
+
+**Gaps closed in this pass (03 C-25, R-27):**
+
+| Gap | Decision | Where | When |
+|---|---|---|---|
+| No campaign umbrella over promotions, automations, broadcasts, layouts | **F19 becomes the Campaigns module**: campaign hub (campaign record, linked items, calendar, launch check, results without double counting) next to automations and broadcasts | F19 §5.33–5.34, §9.16, §12.21–12.24 | M4 (results M5) |
+| Automations and broadcasts sit apart from campaigns | *Marketing › Campaigns* holds Campaigns · Automations · Broadcasts · Calendar; SEO moves from Content to Marketing | F25 nav, R-27 | with F19.30 |
+| Shoppers can't see which codes are available for their cart | Public codes (`show_on_storefront`) and `checkout.available_offers` with savings or reasons | F13 | M4 (T4-C) |
+| "Bonus points" coupons | Earn-rule trigger `voucher_redeemed` | F20 | M4 (T4-D) |
+| No Segment/RudderStack forwarding with standard event names | Server-side CDP destinations, Segment Ecommerce Spec v2, shared event ids | F22, F24 | M5 (T5-A) |
+| No live sessions/events view | Live view + admin event stream | F22 | v1.1 |
+| Not discoverable by AI assistants | `llms.txt`, Markdown renditions, preview-host `noindex` | F21 | M5 (T5-C) |
+| AI shopping agents in the browser | Storefront agent tools (WebMCP); never checkout or payment | F04 + storefront SDK | M5 / v1.1 |
+
+None of these changes an MVP table or the storefront contract, so the MVP scope is unchanged. Modules were regrouped by domain (README §3.1); the campaign hub was added to F19 rather than a new module, so automations and campaigns are one module.
+
+Open: campaign approvals; ad-spend import from Google/Meta (F24, v1.1?); "launch now" that starts all linked items together (F19 §17).
+

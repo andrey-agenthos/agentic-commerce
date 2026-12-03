@@ -1,6 +1,6 @@
-# F19 — Automation, Customer Data & Messaging
+# F19 — Campaigns: Campaign Hub, Automations, Broadcasts, Customer Data & Messaging
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-12, R-07, R-08, R-09, C-20, C-22, C-23**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-12, R-07, R-08, R-09, C-20, C-22, C-23, C-25, R-27**. Where they conflict with this doc, 03 wins.
 
 **Module:** F19 · **Layer:** 5 (Growth) · **Dashboard:** Store · **Status:** Draft v0.1 · **Baseline:** customer.io (journeys, segments, messaging), Klaviyo/Shopify Flow (commerce recipes)
 
@@ -14,10 +14,13 @@
 
 F19 turns every storefront and back-office signal into **automated, measurable, consent-aware customer communication**. It is a simplified customer.io built natively on commerce data: the merchant gets a customer data layer (people, events, traits), segments, a journey (workflow) engine with a visual canvas, 23 prebuilt commerce recipes (abandoned cart, win-back, birthday, loyalty …), a messaging stack (email/SMS/push/in-app/WhatsApp/Viber/webhook) with templates and a drag-and-drop email builder, all **transactional notifications** of the platform, broadcasts, deliverability tooling and revenue attribution.
 
+**Campaigns (03 R-27, C-25).** F19 is the platform's **Campaigns** module. Automations (journeys and recipes) and broadcasts are campaign tools, and the **campaign hub** groups them with the other records a marketing initiative uses: promotions, vouchers and code batches (F13), segments, storefront layouts (F27), landing pages (F21), bonus-points rules (F20) and recommendation placements (F11). A campaign ("Black Friday", "Spring launch", "Win back lapsed VIPs") has an objective, a window, channels, a UTM campaign, an optional budget and goal, a **marketing calendar**, a **launch check** and **results** that never count an order twice. Linked records stay owned by their modules; the hub links them, it does not copy them (§5.33–5.34, §6.9, §8.18–8.19, §9.16, §12.21–12.24).
+
 ### 1.2 In scope
 
 | Area | Capabilities |
 |---|---|
+| Campaign hub | Campaigns (objective, window, channels, `utm_campaign`, budget, goal, owner); links to promotions, vouchers, code batches, journeys, broadcasts, segments, storefront layouts, pages, loyalty earn rules, recommendation placements (one campaign per item); UTM inheritance for linked messages; marketing calendar across modules; launch check; campaign results on one attribution source; *Marketing › Campaigns* area with tabs Campaigns · Automations · Broadcasts · Calendar |
 | Customer data layer | People = F14 customers (incl. guest profiles) + anonymous `visitor`s; identify/alias/merge; custom profile attributes (typed, PII flag); computed traits (orders count, LTV, AOV, last order, favourite category/brand, predicted next order, RFM, engagement, loyalty tier, best send hour); event ingestion (storefront JS/API, server API) with event schema registry, limits, bot filtering, consent-aware tracking, dedupe; **auto-capture of standard events from Storefront API calls** (§8.2.7); **storefront analytics SDK** (JS core + React/Next.js bindings, consent-manager adapters, §9.15); **tracking health** checks and screen (§8.2.8); projection of core domain events into person timelines; retention |
 | Segments | JSON condition grammar (attributes, events with count/window/property filters, order aggregates, product affinity, cart state, consent/reachability, geography, customer group, loyalty, segment membership, RFM, device/locale, date-relative, message activity, journey state), AND/OR nesting; dynamic (incremental + scheduled recompute) and static (manual/CSV/API) segments; system segments (F20 tiers); live size preview & samples; `segment.entered/exited`; membership check for F13 eligibility |
 | Journeys | Triggers: event (+ property filters), segment entered/exited, date attribute (birthday, anniversaries, custom dates), recurring schedule ("regular check-ups"), API, inbound webhook, manual; entry filters; re-entry policy; concurrency & conflict policy; exit conditions; conversion goals with window; holdout groups; 25 node types with full config schemas; versioning (draft → immutable published version, enrollment migration); validation; test send, simulation, test enrollments with time scaling; executor with timers, idempotent steps, retries, rate limits; live per-node analytics |
@@ -34,6 +37,9 @@ F19 turns every storefront and back-office signal into **automated, measurable, 
 - Segments of **anonymous visitors** (segments contain customers only; anonymous visitors can be journey enrollments for in-app/web-push/webhook only, §6 BR-F19-61).
 - AI-generated copy & AI segment builder are exposed as MCP composite tools (§9.13) but no in-product generative UI in v1.
 - Dedicated IP management UI (provider-side configuration only).
+
+- Ad-platform campaign management (creating Google/Meta ads) and automatic ad-spend import; campaign budget is entered manually.
+- Campaign approval workflows (linked items keep their own approvals, e.g. message approvals).
 
 ---
 
@@ -60,6 +66,9 @@ F19 turns every storefront and back-office signal into **automated, measurable, 
 | F22 | Analytics rollups for staff weekly digest; F19 analytics feed F22 dashboards |
 | F24 | `integration_connection` for messaging providers and Slack; provider webhooks |
 | F25 | `staff_notification` (in-app staff inbox, staff tasks), navigation shell, saved views |
+| F21 / F27 | Pages and storefront layouts: read, publish schedule, `*.deleted` (campaign items, C-25) |
+| F13 / F20 / F11 (campaign items) | `campaign_item_summary(ids)`, `calendar_entries(range)` for promotions, vouchers, code batches, loyalty earn rules, recommendation placements; F13 `orders_with_allocations(discount_ids, range)` (C-25) |
+| F22 (campaign results) | `attributed_orders(utm_campaign, model, range, channels)`, sessions, new customers by `utm_campaign` (C-25) |
 
 ### 2.2 Contract with F20 (Loyalty) — binding for both specs
 
@@ -126,6 +135,11 @@ F13 (segment eligibility), F20 (consent & tracked events, segments), F11 (behavi
 | **Machine open** | Open caused by privacy proxies (Apple Mail Privacy Protection) or prefetchers; excluded from "human" metrics. |
 | **Sandbox delivery** | In non-production environments only allow-listed recipients receive messages; others get `dropped:sandbox_blocked`. |
 | **Reporting currency** | `store_settings` reporting currency used for cross-channel revenue totals (F05 `exchange_rate`). |
+| **Campaign** | A named marketing initiative with objective, window, channels, UTM campaign, optional budget and goal (§5.33). |
+| **Campaign item** | Link from a campaign to a record owned by F19 or another module. The record keeps its own schedule, status and permissions (§5.34). |
+| **Campaign window / results window** | `starts_at`–`ends_at`; results add `attribution_tail_days` so late conversions count. |
+| **Launch check** | Advisory readiness checks per item before the campaign starts (§8.18). |
+| **Campaigns area** | Dashboard *Marketing › Campaigns* with tabs Campaigns, Automations (journeys & recipes), Broadcasts, Calendar (§12.21). |
 
 ---
 
@@ -170,6 +184,14 @@ F13 (segment eligibility), F20 (consent & tracked events, segments), F11 (behavi
 - US-F19-51 An agent instantiates a recipe (`journey_create_from_recipe`), runs `journey_simulate` for a sample profile and asks the human to publish (publish requires `automations:publish`).
 - US-F19-52 An agent analyses `journey_stats_get` and suggests changing the 2nd reminder delay; it cannot send broadcasts unless granted `messages:send_broadcast`.
 
+### Campaigns
+- US-F19-53 As a marketer I create "Black Friday 2027", 27 Nov–1 Dec, channels PL and DE, goal 400 000 PLN, budget 20 000 PLN, and link the −20 % promotion, the `BF27` vouchers, two broadcasts, an abandoned-cart variant journey, the home layout and the landing page.
+- US-F19-54 I manage journeys and recipes under *Campaigns › Automations* and one-off sends under *Campaigns › Broadcasts*, next to the campaigns that use them.
+- US-F19-55 I see campaigns and every scheduled promotion, broadcast and layout publish in one calendar, and spot that the DE broadcast is scheduled after the promotion ends.
+- US-F19-56 Before launch the launch check lists "Broadcast 2 not scheduled", "Sender domain for DE not verified", "Landing page is a draft".
+- US-F19-57 After the campaign I see sessions, orders, attributed revenue, discount cost, net revenue, new customers and ROI, with every order counted once.
+- US-F19-58 (MCP) "Plan a Mother's Day campaign for PL" returns a campaign proposal with draft promotion, broadcast and layout changes for me to review.
+
 ---
 ## 5. Data model
 
@@ -205,7 +227,7 @@ Purpose: 1:1 per environment; global tracking, messaging and attribution setting
 | `is_marketing_paused` | boolean | N | false | | Global kill switch: all marketing sends dropped with `marketing_paused`, journeys keep running |
 | `link_tracking_default` | boolean | N | true | | |
 | `open_tracking_default` | boolean | N | true | | |
-| `utm_defaults` | jsonb | N | `{"utm_source":"{{store.slug}}","utm_medium":"{{message.channel}}","utm_campaign":"{{source.slug}}","utm_content":"{{source.node_key}}"}` | Liquid allowed | §8.12.4 |
+| `utm_defaults` | jsonb | N | `{"utm_source":"{{store.slug}}","utm_medium":"{{message.channel}}","utm_campaign":"{{campaign.utm_campaign | default: source.slug}}","utm_content":"{{source.node_key}}"}` | Liquid allowed | §8.12.4 |
 | `preference_center` | jsonb | N | `{"mode":"hosted","headless_url":null,"show_global_unsubscribe":true,"logo_asset_id":null,"accent_color":"#111111"}` | | Hosted page vs headless storefront URL `{url}?token=` |
 | `one_click_unsubscribe_scope` | enum(topic\|all_marketing) | N | `topic` | | What List-Unsubscribe POST unsubscribes from |
 | `double_opt_in` | jsonb | N | `{"email":{"mode":"countries","countries":["DE","AT","CH"]},"sms":{"mode":"always"},"whatsapp":{"mode":"always"},"viber":{"mode":"always"}}` | mode `always\|never\|countries` | When DOI is required (§8.11.3) |
@@ -1114,6 +1136,43 @@ Purpose: daily ingestion counters per event name and source; feeds the tracking-
 
 PK `(environment_id, local_date, coalesce(channel_id,'0…0'), source, event_name)`. Updated by the ingestion workers with batched upserts (≤ 5 s delay). Retention 400 days.
 
+### 5.33 `marketing_campaign` (prefix `cmp`)
+
+| Column | Type | Null | Default | Constraints / FK | Description |
+|---|---|---|---|---|---|
+| ＋ standard columns | | | | | |
+| `name` | text | N | | 1–128 | |
+| `slug` | text | N | | slug rule, unique per env | |
+| `utm_campaign` | text | N | = slug | `[a-z0-9_-]{1,100}`, unique per env among non-archived | Inherited by linked messages (BR-F19-151); joins F22 sessions and attribution |
+| `objective` | enum(acquisition\|conversion\|retention\|reactivation\|launch\|clearance\|awareness\|other) | N | `conversion` | | |
+| `status` | enum(draft\|planned\|archived) | N | `draft` | | *Scheduled / Active / Ended* derived from dates (§7.9) |
+| `starts_at` / `ends_at` | timestamptz | Y | | `ends_at > starts_at`; required for `planned` | Window |
+| `attribution_tail_days` | smallint | N | 7 | 0–90 | Results window extension |
+| `channel_ids` | uuid[] | N | `'{}'` | each FK → `channel.id`; empty = all | |
+| `budget_amount` / `budget_currency` | numeric(19,4) / char(3) | Y | | both or neither | Manual spend |
+| `goal` | jsonb | Y | | `{metric: revenue\|orders\|new_customers\|sessions\|redemptions\|signups, target}` | |
+| `attribution_model` | enum(last_non_direct\|last_touch\|first_touch\|linear\|position_based\|time_decay) | Y | | NULL = F22 default | |
+| `owner_user_id` | uuid | Y | | FK → `user_account.id` | |
+| `color` | text | N | `slate` | design-token palette name | Calendar colour |
+| `description` | text | Y | | ≤ 2 000 | Internal brief |
+| `tags` | text[] | N | `'{}'` | ≤ 20 × 32 | |
+
+**Indexes:** UNIQUE `(environment_id, slug)`; UNIQUE `(environment_id, utm_campaign) WHERE status <> 'archived'`; `(environment_id, starts_at, ends_at)`; GIN `(channel_ids)`.
+
+### 5.34 `marketing_campaign_item`
+
+| Column | Type | Null | Default | Constraints / FK | Description |
+|---|---|---|---|---|---|
+| `environment_id` | uuid | N | | | |
+| `marketing_campaign_id` | uuid | N | | FK → `marketing_campaign.id` ON DELETE CASCADE | |
+| `item_type` | enum(promotion\|voucher\|discount_code_batch\|journey\|broadcast\|segment\|storefront_layout\|page\|loyalty_earn_rule\|recommendation_placement) | N | | | |
+| `item_id` | uuid | N | | existence validated (F19 tables directly, others via owner read) | |
+| `note` | text | Y | | ≤ 500 | Role in the campaign |
+| `sort` | integer | N | 0 | | |
+| `created_at` / `created_by` | | N | | | |
+
+**PK** `(environment_id, item_type, item_id)`: an item belongs to at most one campaign. **Index** `(environment_id, marketing_campaign_id, sort)`.
+
 ---
 ## 6. Business rules & invariants
 
@@ -1241,6 +1300,17 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-131** Messages' rendered bodies are viewable only with `messages:read_content`; addresses masked without `customers:read`.
 - **BR-F19-132** Preference/unsubscribe tokens never expose customer id or email in clear; URLs never carry PII in query strings (01 Privacy); all tracking endpoints are on the tracking domain or the platform domain.
 - **BR-F19-133** Environment clone (F02) copies configuration (attribute/event definitions, segments definitions, journeys as **drafts**, templates, topics, caps, notification settings, sender identities as `pending`) but never people, events, messages, consent, suppression or enrollments.
+
+### 6.9 Campaigns
+- **BR-F19-147** Linking an item requires `campaigns:write` and read permission on the item's resource (`automations:read`, `messages:read`, `segments:read`, `discounts:read`, `layouts:read`, `pages:read`, `loyalty:read`, `merchandising:read`). Editing the item uses its own permissions. The hub never changes an item's schedule, status or content.
+- **BR-F19-148** `planned` requires `starts_at` and `ends_at`. Derived states: Draft, Scheduled (now < starts_at), Active, Ended (now ≥ ends_at), Archived. The scheduler emits `marketing_campaign.started` / `ended`.
+- **BR-F19-149** An item belongs to at most one campaign. Linking an item linked elsewhere → `CAMPAIGN_ITEM_TAKEN` unless `move: true`. This keeps campaign results additive.
+- **BR-F19-150** Items scheduled outside the window or in channels the campaign doesn't cover are allowed and reported as warnings `ITEM_OUTSIDE_WINDOW` / `ITEM_CHANNEL_MISMATCH`.
+- **BR-F19-151** UTM inheritance: messages of a linked broadcast or journey use the campaign's `utm_campaign` unless the broadcast sets its own (`utm_defaults` resolves `{{campaign.utm_campaign | default: source.slug}}`). Changing `utm_campaign` after the start is rejected (`UTM_LOCKED`).
+- **BR-F19-152** Deleting a linked item removes its link (owner `*.deleted`). Archiving keeps links; the `utm_campaign` becomes reusable 365 days after archive.
+- **BR-F19-153** Results never double count: orders come from F22 attribution with one model per view (orders with a touchpoint carrying the campaign's `utm_campaign`) plus orders whose F13 discount allocations include a linked promotion/voucher (code-only conversions, credit 1.0); each order counts once per campaign. F19 last-touch message revenue (§8.17) is shown separately and never added to the campaign total.
+- **BR-F19-154** Discount cost = Σ F13 allocations of linked promotions, vouchers and code batches on those orders. Net revenue = attributed net sales − discount cost. ROI = (net revenue − budget) / budget, only when a budget exists.
+- **BR-F19-155** Channel-restricted users see campaigns whose `channel_ids` intersect their channels and results filtered to them (S-02).
 
 ---
 
@@ -1380,6 +1450,21 @@ stateDiagram-v2
   ready --> building : definition edited
   ready --> archived : archive (no blocking references)
   error --> archived : archive
+```
+
+### 7.9 Campaign
+
+```mermaid
+stateDiagram-v2
+  [*] --> Draft : create
+  Draft --> Scheduled : plan (now < starts_at)
+  Draft --> Active : plan (starts_at ≤ now)
+  Scheduled --> Active : scheduler / marketing_campaign.started
+  Active --> Ended : scheduler / marketing_campaign.ended
+  Scheduled --> Draft : unplan
+  Ended --> Archived : archive
+  Draft --> Archived : archive
+  Archived --> Draft : unarchive (utm re-validated)
 ```
 
 ---
@@ -2849,6 +2934,39 @@ on order.refunded: refunded_amount += amount
 ```
 Revenue amounts: order `total` (gross, incl. shipping & tax) by default; `automation_settings` could switch to `subtotal_after_discounts` (open question §17). Reporting currency conversion uses the F05 rate of the order date.
 
+### 8.18 Campaign launch check
+
+```
+launch_check(campaign):
+  for item in items (summary via owner read):
+    promotion | voucher | discount_code_batch → status ∈ {scheduled, active}; window & channel overlap
+    broadcast → scheduled inside window; sender verified per channel locale; audience size > 0
+    journey   → published & active; trigger not paused
+    segment   → size > 0 (warn < 50)
+    storefront_layout | page → published, or scheduled publish ≤ starts_at
+    loyalty_earn_rule → active range overlaps window
+    recommendation_placement → enabled
+  campaign → dates set; utm unique; goal & budget (info)
+  return issues (blocker | warning | info) with deep links
+```
+Advisory only: it never blocks an item. Shown on the campaign and in the F25 home widget 48 h before `starts_at`.
+
+### 8.19 Campaign results
+
+```
+results(c, range = window + tail, model = c.attribution_model ?? F22 default):
+  orders = F22.attributed_orders(c.utm_campaign, model, range, channels)
+         ∪ F13.orders_with_allocations(linked discount ids, range)       # code-only, credit 1.0
+  dedupe by order_id
+  revenue_net   = Σ credit × order net_sales (reporting currency)
+  discount_cost = BR-F19-154
+  sessions, new_customers, conversion_rate = F22 by utm_campaign
+  per item: F13 redemptions & cost; journeys/broadcasts: sends, deliveries, clicks, unsubscribes,
+            last-touch revenue (separate line); F11 placement clicks; F21/F27 page views
+  goal_progress = metric / goal.target
+```
+Read-through, cached 15 min per (campaign, range, model). Until F22 multi-touch (F22.28) exists, `model` is limited to F22's session-based last non-direct.
+
 ---
 
 ## 9. API
@@ -2870,6 +2988,7 @@ Operations follow 01 §11 (cursor lists ≤ 100, `expected_version`, `Idempotenc
 | `RECIPIENT_NOT_REACHABLE`, `MESSAGE_SUPPRESSED`, `CONSENT_REQUIRED`, `CONSENT_ADDRESS_MISSING`, `TEST_RECIPIENT_NOT_ALLOWED` | Sending |
 | `BROADCAST_STATE`, `BROADCAST_AUDIENCE_EMPTY`, `BROADCAST_AB_AUDIENCE_TOO_SMALL`, `BROADCAST_SCHEDULE_TOO_SOON` | Broadcasts |
 | `PREFERENCE_TOKEN_INVALID`, `UNSUBSCRIBE_TOKEN_INVALID`, `WEBHOOK_TRIGGER_UNAUTHORIZED` | Public endpoints |
+| `CAMPAIGN_ITEM_TAKEN`, `UTM_LOCKED`; warnings `ITEM_OUTSIDE_WINDOW`, `ITEM_CHANNEL_MISMATCH` | Campaigns |
 | Standard: `NOT_FOUND`, `INVALID`, `REQUIRED`, `UNIQUE`, `CONFLICT`, `PERMISSION_DENIED`, `RATE_LIMITED`, `PLAN_LIMIT_EXCEEDED`, `DEPENDENCY`, `STATE_TRANSITION` | |
 
 ### 9.2 People, profiles & events (Admin)
@@ -3085,6 +3204,23 @@ Published, versioned client packages (semver; same release train as the Storefro
 
 Rules: the SDK never reads or sends form field contents; `identify` sends an email only when the merchant passes one; the SDK adds `context.sdk {name, version}` to every event; a package version is marked deprecated in tracking health 6 months before it stops being accepted. Mobile apps use the Storefront/track API directly in v1 (native SDKs are out of scope, §1.3).
 
+### 9.16 Campaigns (Admin)
+
+| Operation | Input | Output | Permission | Events | Errors |
+|---|---|---|---|---|---|
+| `marketing_campaign.list` | filter `{state, objective, channel_id, owner_user_id, tags, starts_at range, search}`, sort | connection | `campaigns:read` | | |
+| `marketing_campaign.get` | `id` | Campaign + item summaries + derived state + warnings | `campaigns:read` | | |
+| `marketing_campaign.create` / `update` | §5.33 fields, `expected_version` | Campaign | `campaigns:write` | `marketing_campaign.created/updated` | `UNIQUE`, `UTM_LOCKED` |
+| `marketing_campaign.plan` / `unplan` / `archive` / `unarchive` | `id` | Campaign | `campaigns:write` | `marketing_campaign.updated` (+ `started`) | `REQUIRED`, `UNIQUE` |
+| `marketing_campaign.delete` | `id` | ok (links removed, items untouched) | `campaigns:delete` | `marketing_campaign.deleted` | |
+| `marketing_campaign.link_items` / `unlink_items` | `id`, `items: [{item_type, item_id, note?}] (≤ 100)`, `move?` | Campaign | `campaigns:write` + item read | `marketing_campaign.updated` | `CAMPAIGN_ITEM_TAKEN`, `NOT_FOUND` |
+| `marketing_campaign.launch_check` | `id` | issues §8.18 | `campaigns:read` | | |
+| `marketing_campaign.results` | `id`, `range?`, `model?`, `compare_to_previous?` | §8.19 | `campaigns:read` + `analytics:read` | | |
+| `marketing_campaign.for_item` | `item_type`, `item_id` | Campaign summary \| null | `campaigns:read` | | |
+| `marketing_calendar.list` | `range (≤ 400 d)`, `channel_ids?`, `item_types?` | campaigns + owner `calendar_entries` (promotion start/end, voucher validity, broadcast sends, journey activations, layout/page publishes, earn-rule ranges), each with `campaign_id?`, filtered by the caller's read permissions | `campaigns:read` | | |
+
+MCP composites: `campaign_plan_from_brief` (`brief`, `channel_ids`, `dates?`) returns a proposal only: campaign fields, a draft promotion via F13 `promotion_create_from_brief`, a broadcast outline, segment conditions and layout slots to change (F27 `allowed_actions`); saving uses the owners' create tools. `campaign_report` (`id`) returns results with a short narrative.
+
 ---
 
 ## 10. Events
@@ -3113,6 +3249,8 @@ Envelope per 01 §9. `subject` in parentheses.
 | `sender_identity.verification_changed` | Verification status change | `{sender_identity_id, domain, old_status, new_status, failing_records[]}` |
 | `conversion.attributed` (sales_order) | Attribution written | `{order_id, model, touch_type, message_id?, journey_id?, broadcast_id?, revenue}` |
 | `tracking.health_changed` (environment) | Overall tracking-health status changed (§8.2.8) | `{from, to, failing_checks: [key], channel_id?}` |
+| `marketing_campaign.created` / `updated` / `deleted` | CRUD, link changes | snapshot incl. item refs |
+| `marketing_campaign.started` / `ended` | scheduler | `{ campaign_id, utm_campaign, channel_ids }`; usable as journey triggers |
 
 ### 10.2 Consumed
 
@@ -3127,6 +3265,7 @@ Envelope per 01 §9. `subject` in parentheses.
 | `loyalty.*`, `referral.*` (F20) | R13, R17, R18; Liquid cache invalidation; `loyalty` segment signals |
 | `integration.connection.status_changed` (F24) | Provider health, `staff.integration_error` |
 | `payment.dispute.opened` (F16) | Staff notification |
+| Owner `*.deleted` for every campaign item type (F13, F19, F20, F11, F21, F27) | Remove campaign link (BR-F19-152) |
 
 ---
 
@@ -3149,6 +3288,9 @@ Envelope per 01 §9. `subject` in parentheses.
 | `messages:manage_suppressions` | Add/remove suppressions | Store admin, Customer support |
 | `messages:manage_consent` | Admin consent changes & imports | Store admin, Customer support (update only) |
 | `templates:read` / `templates:write` / `templates:delete` | Templates & layouts | Marketing (all), Support (read) |
+| `campaigns:read` | Campaigns, calendar, launch check, results | Store admin, Marketing manager, Catalog manager, Read-only |
+| `campaigns:write` | Create/edit/plan/archive campaigns, link items | Store admin, Marketing manager |
+| `campaigns:delete` | Delete campaigns | Store admin, Marketing manager |
 
 Notes: people views also require `customers:read` (F14); exports require `customers:export`; order/checkout-affecting nodes require the publisher to hold the target permission (BR-F19-58).
 
@@ -3157,7 +3299,7 @@ Notes: people views also require `customers:read` (F14); exports require `custom
 
 ### 12.1 Navigation (Store dashboard, F25 shell)
 
-`Marketing` section: **Overview · People · Segments · Journeys · Recipes · Broadcasts · Templates · Analytics · Deliverability · Message log**. `Settings → Messaging` (Providers, Sender identities & domains, Topics & preference center, Frequency caps & quiet hours, Tracking & consent, Sandbox allow-list, Attribution) and `Settings → Notifications` (transactional). `Settings → Customer data` (Attributes, Events, Tracking setup). Sandbox/staging environments show a persistent yellow banner on every Marketing screen: "Sandbox delivery: only allow-listed recipients receive messages".
+`Marketing` section: **Overview · People · Segments · Journeys · Recipes · Broadcasts · Templates · Analytics · Deliverability · Message log**. **Amended (03 R-27):** Journeys and Recipes are the **Automations** tab and Broadcasts the **Broadcasts** tab of *Marketing › Campaigns* (§12.21; routes `/campaigns/automations`, `/campaigns/broadcasts`, old routes redirect); People, Overview, Analytics, Deliverability and Message log stay under Marketing; the F25 nav table is authoritative for placement. `Settings → Messaging` (Providers, Sender identities & domains, Topics & preference center, Frequency caps & quiet hours, Tracking & consent, Sandbox allow-list, Attribution) and `Settings → Notifications` (transactional). `Settings → Customer data` (Attributes, Events, Tracking setup). Sandbox/staging environments show a persistent yellow banner on every Marketing screen: "Sandbox delivery: only allow-listed recipients receive messages".
 
 ### 12.2 Marketing overview
 
@@ -3298,6 +3440,18 @@ Message log: filters (status, drop reason, channel, source, date, person), colum
 - AI affordances (F25 assistant/MCP): "Describe a segment" text box in segment builder (calls `segment_build_from_description`), "Explain this journey", "Suggest subject lines" in template editor (never auto-publish).
 - Every list supports saved views and CSV export where permitted; timestamps shown in store timezone with tooltip UTC and recipient-local where relevant.
 
+### 12.21 Campaigns area (`/campaigns`)
+Tabs **Campaigns** · **Automations** (§12.7–12.11) · **Broadcasts** (§12.12) · **Calendar**. Each tab needs its own read code. Campaigns list: name, state pill, window, channels, objective, owner, items, goal progress, attributed revenue; saved views Active, Upcoming, Ended this quarter; empty state with templates (Seasonal sale, Product launch, Win-back).
+
+### 12.22 Campaign detail
+Header with state, window, channels, `utm_campaign` (copy, UTM link builder for ads and social posts). Cards: **Plan** (objective, goal, budget, brief); **Items** grouped by type with each owner's status and schedule, "Link existing…" and "Create new…" (opens the owner's create screen pre-filled with campaign dates, channels and UTM, links on save); **Launch check**; **Results** (KPI tiles, revenue over time, per-item table, model switcher, message-attributed revenue as a separate labelled line).
+
+### 12.23 Marketing calendar (`/campaigns/calendar`)
+Month and quarter views; campaign bars by colour; item markers by type; filters per channel and type; conflicts (overlapping promotions of two campaigns in one channel) highlighted.
+
+### 12.24 "Part of campaign" chips
+Journey, broadcast and segment screens here, and F13, F20, F11, F21, F27 screens (C-25), show a chip linking to the campaign (`marketing_campaign.for_item`). F25 home widget `campaigns_active` shows active and upcoming campaigns with goal progress and launch-check blockers.
+
 ---
 
 ## 13. Edge cases & failure modes
@@ -3337,6 +3491,11 @@ Message log: filters (status, drop reason, channel, source, date, person), colum
 | 31 | Storefront still sends `added_to_cart` itself after auto-capture is switched to `server` | Client copies return `superseded` (BR-F19-141); tracking health shows the superseded count with a hint to remove the client call |
 | 32 | Server-rendered storefront calls the Storefront API without forwarding the shopper's identity headers | No auto-capture (BR-F19-140); tracking-health "Add to cart" check goes to `warning`/`missing` and links to the `analytics-next` header-forwarding docs |
 | 33 | API request retried by the storefront after a timeout | Same `request_id` ⇒ same `message_id` ⇒ `duplicate` (BR-F19-142) |
+| 34 | Same promotion wanted in two campaigns | Not allowed (BR-F19-149); split the promotion or widen one campaign |
+| 35 | Evergreen journey (abandoned cart) linked to a seasonal campaign | Allowed; results count only orders in the results window; UI suggests linking a seasonal copy |
+| 36 | Order touched by two campaigns' UTMs | F22 splits credit by model; totals across campaigns never exceed 100 % |
+| 37 | `utm_campaign` typo in an ad after start | UTM locked (BR-F19-151); F22 traffic-source rules can map the typo |
+| 38 | Linked item deleted mid-campaign | Link removed; past results stay (they come from orders) |
 
 ---
 
@@ -3357,6 +3516,7 @@ Message log: filters (status, drop reason, channel, source, date, person), colum
 | Observability | Metrics per environment: ingestion accepted/rejected by reason, executor lag, queue depth per provider, send latency, error rates; traces carry `correlation_id`/`causation_id` across event → enrollment → message |
 | Multi-region | All data in environment region (01 T-4); tracking host per region |
 | Auto-capture | Adds 0 ms to Storefront API p95 (async hook); ≥ 99.9 % of eligible API calls produce their event within 10 s |
+| Campaigns | ≤ 2 000 campaigns per environment, ≤ 200 items per campaign, calendar range ≤ 400 days; `results` p95 < 2 s uncached over 90 days |
 
 ---
 
@@ -3443,6 +3603,18 @@ Message log: filters (status, drop reason, channel, source, date, person), colum
 - **AC-F19-75** Given 100 orders in 7 days of which 40 have a session, and threshold 70 %, Then `tracking.health` returns check `orders_linked` = `warning` (40 %), overall `warning`, `tracking.health_changed` is emitted once and admins get one staff notification.
 - **AC-F19-76** Given the `analytics-react` SDK with Google Consent Mode v2 reporting `analytics_storage = denied`, Then no event is sent; after the consent manager switches to `granted`, a `page_viewed` for the current page is sent.
 
+**Campaigns**
+- **AC-F19-77** Given a planned campaign starting 27 Nov, when the scheduler passes 27 Nov 00:00 store time, then `marketing_campaign.started` is emitted and the state is Active.
+- **AC-F19-78** Given promotion P linked to campaign A, when it is linked to B without `move`, then `CAMPAIGN_ITEM_TAKEN`; with `move: true` it moves.
+- **AC-F19-79** Given a broadcast linked to campaign `black-friday-27` without its own UTM, when a message link is clicked, then the session's `utm_campaign` is `black-friday-27`.
+- **AC-F19-80** Given an order with a campaign touchpoint and a linked voucher redemption, then results count the order once and include its discount in discount cost.
+- **AC-F19-81** Given a code-only order (linked voucher, no UTM), then it is included with credit 1.0.
+- **AC-F19-82** Given a broadcast scheduled after `ends_at`, then the launch check returns `ITEM_OUTSIDE_WINDOW` and the calendar shows the marker outside the bar.
+- **AC-F19-83** Given `/automations` is opened, then the user lands on `/campaigns/automations` with the same filters.
+- **AC-F19-84** Given a user restricted to channel PL, then DE-only campaigns are not listed and results include PL orders only.
+- **AC-F19-85** Given a linked journey is deleted, then its link disappears and past results remain.
+- **AC-F19-86** Given `campaign_plan_from_brief`, then nothing is saved until owner create tools are called.
+
 ---
 
 ## 16. Build slices
@@ -3477,6 +3649,11 @@ Message log: filters (status, drop reason, channel, source, date, person), colum
 | **F19.27** Tracking health | `tracking_daily_stat`, health checks §8.2.8 (F22 session-link coverage stubbed until F22.26), `tracking.health/stats` ops, `tracking.health_changed`, Tracking health UI, live debugger filters | F19.26, F25 notifications | AC-75 |
 | **F19.28** Storefront analytics SDK | `analytics-core`, `analytics-react`, `analytics-next`, consent-manager adapters, debug mode, `t.js` rebuilt from core, docs; used by the reference storefront (90 §B5) | F19.26 | AC-76; reference storefront passes all tracking-health checks |
 | **F19.25** Channel languages & template variables *(v1.1)* | `automation_settings.channel_locale_policy` and `template_variables` (validation, audit), BR-F19-82 forced-locale branch in the renderer, `{{ vars.* }}` Liquid object with per-locale values, variable picker entry in the builder, §12.14 *Languages* and *Variables* tabs incl. missing-locale warnings and usage counts | F19.9 templates, F19.11 | German channel set to *Always de-DE* renders German for a `pl` profile; deleting a used variable lists affected templates |
+| **F19.29** Campaign core & links | `marketing_campaign`, `marketing_campaign_item`, CRUD, plan/archive, lifecycle scheduler, link/unlink with owner summaries (C-25), `for_item`, events, permissions | F19.13, F19.19, F13.3 | AC-77, 78, 85 |
+| **F19.30** Campaigns area & UTM inheritance | Nav regroup with redirects (R-27), §12.21–12.22, "Create new…" pre-fill, `{{campaign.utm_campaign}}` in `utm_defaults` | F19.29, F19.18, F25 | AC-79, 83 |
+| **F19.31** Calendar & launch check | Owner `calendar_entries`, §8.18, §12.23, home widget | F19.29 | AC-82 |
+| **F19.32** Campaign results | §8.19 over F22 attribution and owner stats; results card | F19.29, F19.20, F22.15/F22.27 (sessions; M5), F13 stats | AC-80, 81, 84 |
+| **F19.33** Campaign MCP composites | `campaign_plan_from_brief`, `campaign_report` | F19.29, F13/F27 composites | AC-86 |
 
 Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F19.2→F19.26→(F19.27 ∥ F19.28)} and {F19.7→F19.8} and {F19.9→F19.10} run in parallel; F19.11 joins them; journeys (F19.13+) need F19.6 & F19.9.
 
@@ -3500,3 +3677,6 @@ Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F
 14. **Staff weekly digest** content depends on F22 rollups; if F22 is late, ship digest with F19/F18-only metrics.
 15. **Auto-capture defaults**: `product_viewed` defaults to `client` because product pages are usually cached. Should storefronts that render uncached be able to switch it to `server` per channel, or is the environment-wide setting enough?
 16. **SDK scope at launch**: plain JS + React + Next.js only, or also Vue/Nuxt and SvelteKit? Native iOS/Android SDKs stay out of v1 (§1.3).
+17. **Campaign approvals** (plan reviewed before items go live): not in v1.
+18. **Ad-spend import** (Google Ads, Meta) to fill campaign budget/actual spend: F24 connector capability in v1.1?
+19. **"Launch now"** that moves every linked item's start to now, with per-item confirmation: later.

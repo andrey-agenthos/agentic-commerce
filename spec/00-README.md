@@ -1,6 +1,6 @@
 # Headless Commerce Platform — Product Specification
 
-**Status:** Draft v0.2 for review (≈ 52 000 lines, 27 modules, 456 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
+**Status:** Draft v0.2 for review (≈ 52 000 lines, 27 modules, 461 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
 
 ---
 
@@ -9,7 +9,7 @@
 A multi-tenant, **API-first (headless)** commerce platform. Merchants never get a storefront theme from us; they get:
 
 1. **Organization dashboard** — manage organizations, stores, environments, members, roles & permissions, SSO, billing & usage, organization-level API keys, audit log.
-2. **Store dashboard** — full back-office for one store environment: catalog (products, variants, attributes, categories, collections, brands), media library, inventory, pricing & taxes, discounts, gift cards, customers, checkouts, orders, fulfillment, returns, shipping, payments, cross-sell/upsell & bundles, automation & messaging, loyalty, content, search, analytics, imports/exports, integrations, developer settings.
+2. **Store dashboard** — full back-office for one store environment: catalog (products, variants, attributes, categories, collections, brands), media library, inventory, pricing & taxes, discounts, gift cards, customers, checkouts, orders, fulfillment, returns, shipping, payments, cross-sell/upsell & bundles, marketing campaigns (campaigns, automations, broadcasts, calendar), automation & messaging, loyalty, content & storefront layouts, search, analytics, imports/exports, integrations, developer settings.
 3. **APIs from day one** — Admin API, Storefront API, Webhooks, and an **MCP server enabled by default** for every environment so AI agents can operate the store with the same permissions model as humans.
 
 ```
@@ -25,6 +25,7 @@ Organization ──< Store ──< Environment (production | staging | developme
 | `01-conventions.md` | **Normative** global rules: tenancy, IDs, money & rounding, pricing pipeline, inventory contract, events, API style, RBAC model, translations, SEO block, the template every feature doc follows |
 | `02-entity-registry.md` | **Normative** list of every table, its owning feature, API ID prefix, fixed cross-module FKs, core event catalog, permission resources |
 | `03-cross-module-contracts.md` | **Normative** platform service interfaces every module implements (S-xx), contracts between modules (C-xx), and review decisions (R-xx). It wins over a feature doc when they conflict |
+| `04-tech-stack.md` | **Normative** technology choices (frontend, API style, data, async, auth, infra) and open stack decisions TS-xx |
 | `features/F01…F27` | One document per feature module (data model to column level, rules, state machines, API ops, events, permissions, dashboard UI, acceptance criteria, build slices) |
 | `90-gaps-and-open-questions.md` | Things the brief did not mention that we consider critical, decisions taken on your behalf, open questions for review |
 | `91-delivery-plan.md` | Build phases, dependency graph, which slices can be developed in parallel by agents |
@@ -56,12 +57,24 @@ Organization ──< Store ──< Environment (production | staging | developme
 | [F15](features/F15-cart-checkout.md) | Cart & Checkout (pricing pipeline) | Store | 4 Transactions |
 | [F18](features/F18-orders-fulfillment-returns.md) | Orders, Fulfillment, Returns & Refunds | Store | 4 |
 | [F11](features/F11-crosssell-upsell-bundles.md) | Cross-sell, Upsell, Bundles & Recommendations | Store | 5 Growth |
-| [F19](features/F19-automation-messaging.md) | Automation, Customer Data & Messaging | Store | 5 |
+| [F19](features/F19-campaigns-automation.md) | **Campaigns**: campaign hub, automations, broadcasts, customer data & messaging | Store | 5 |
 | [F20](features/F20-loyalty-referrals.md) | Loyalty, Rewards & Referrals | Store | 5 |
 | [F21](features/F21-content-navigation-seo.md) | Content models, Pages, Menus, Redirects, Sitemaps | Store | 6 Ops |
 | [F22](features/F22-search-analytics.md) | Search, Analytics & Reporting | Store | 6 |
 | [F23](features/F23-import-export-bulk.md) | Import, Export & Bulk Operations | Store | 6 |
 | [F24](features/F24-integrations.md) | Integrations Framework & Connector Catalog | Store | 6 |
+
+### 3.1 Domain groups
+
+Modules stay the unit of ownership and build slices; the dashboard and this table group them by domain.
+
+| Domain | Modules |
+|---|---|
+| **Marketing & campaigns** (dashboard section *Marketing*, R-27) | F19 Campaigns (campaign hub, automations, broadcasts, calendar; segments, templates, consent & tracking), F13 promotions, vouchers, gift cards, store credit, F20 loyalty & referrals, F11 merchandising & recommendations, F21 SEO (redirects, audit, settings, AI discoverability), F22 marketing & traffic reports |
+| Content & storefront | F21 pages, page types, menus, sitemaps; F27 storefront layouts |
+| Catalog | F06, F07, F08, F09, F10, F12 |
+| Selling & operations | F14, F15, F16, F17, F18, F23, F24 |
+| Platform | F01, F02, F03, F04, F05, F25, F26 |
 
 ## 4. Design principles
 
