@@ -84,7 +84,28 @@ Design decisions:
 
 Not designed yet: journeys list, recipe gallery/setup form, version-history diff view, template (email) builder, sticky notes and multi-select on the canvas, phone layout (the builder is desktop-first; under 900 px the palette hides and details stack under the canvas).
 
-## 7. Files
+## 7. Product editor
+
+Board `canvas/ProductEdit.dc.html` (interactive). The edit page of one product (Knit Runner, 9 sizes), implementing [F07 §12.3](../../features/F07-products-variants.md) in this design language. Tweaks: start as **Draft** or **Published**, light/dark, sidebar tone, accent.
+
+| Region | Contents | Behaviour |
+|---|---|---|
+| Row 1 — page header | Back to Products, name, status badge, "Physical · 9 variants", **readiness chip**, view on storefront, ⋯ (duplicate, change type, translations, history, delete), **Publish** (Draft) or **Set to draft** (Published) | The chip says "3 issues" (amber) or "Ready" (green). It opens a popover whose items jump to the field. **Publish** with open issues opens the same popover instead of failing |
+| Row 2 — section nav | General · Media · Variants · Details · Search listing · Metadata, as the same segmented tabs as the list's status tabs; content language | An amber dot marks a section with an open issue. Click scrolls to the section |
+| Main column | **General** (name, short description, rich-text description with "Write with AI"), **Media** (square photo tiles on the light tile, "Main" tag, amber mark on a missing alt text, drop tile; the selected tile glows and its alt text and variant scope are edited under the grid), **Variants** (grid: size, SKU, price and compare-at as inline cells for the channel picked in a EU/US switch, stock with Low/Out pills, for-sale switch, default radio, row selection with the list's checkbox and glow), **Details** (attributes from the product type; a required empty one is amber "Required to publish", never red while in Draft), **Search listing** (live Google snippet; Edit opens URL handle, title and description with counters), **Metadata** (collapsed) | Everything is edited in place; nothing saves until the save bar |
+| Right column | **Availability** per channel (expandable: visible/hidden, publish date in store time, show in lists, "n of 9 variants for sale" → jumps to the grid for that channel), **Organization** (type, primary and extra categories, collections incl. rule-based ones, brand, tags, tax class), **Inventory** summary, **Translations** status, **History** (incl. an MCP edit with its approver) | Stacks under the main column on narrow screens |
+| Save bar | "Unsaved changes · n changes", Discard, Save ⌘S | Same inverse floating bar and accent glow as the list's bulk bar; appears only while something is changed. Edited cells get a faint accent tint |
+
+Design decisions:
+
+- **Save lives only in the save bar**, not also in the header (F07 §12.3 lists both); the header keeps the status action. One place to save, and it only shows when there is something to save.
+- **Readiness is live:** fixing a field (care instructions, a missing US price, an alt text) removes its issue, its section dot and the amber field state immediately.
+- Sections are **flat bordered panels on the panel grey**, no shadows; the page stays within two control rows like the list.
+- Variant prices show **one channel at a time** (EU/US switch, amber dot on the channel with missing prices) instead of a column group per channel, so the grid fits the main column; wider grids scroll sideways inside the panel.
+
+Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4), change-type wizard (§12.5), media edit drawer and asset picker, AI assistant panel (§12.3.10), create mode, conflict banner (EC-01), phone layout.
+
+## 8. Files
 
 | Path | What |
 |---|---|
@@ -92,6 +113,7 @@ Not designed yet: journeys list, recipe gallery/setup form, version-history diff
 | `canvas/MainDark.dc.html` | Same page, dark theme |
 | `canvas/ProductsMedia.dc.html` | Product list with large photo thumbnails + grid view |
 | `canvas/Journey.dc.html` | Automation journey builder (interactive: drag, connect, edit, simulate, publish) |
+| `canvas/ProductEdit.dc.html` | Product editor (interactive: edit fields, prices, alt text; readiness check, save bar, channel availability) |
 | `canvas/Language.dc.html` | Design-language sheet: principles, neutrals, signals, page anatomy, states, badges, component mapping |
 | `canvas/canvas.json` | Canvas layout index |
 | `assets/*.png` | The three sneaker photos used in the photo mockup |
@@ -99,8 +121,8 @@ Not designed yet: journeys list, recipe gallery/setup form, version-history diff
 
 The `.dc.html` files are the canvas source format: they render inside the live canvas, not as standalone pages (they load the canvas runtime `support.js`, and images are referenced by canvas asset URLs). Asset URL → file: `/_blob/5c33631c…` = `court-low-grey.png`, `/_blob/d9caf1e4…` = `hi-top-patent-black-gold.png`, `/_blob/40e9de98…` = `knit-runner-white-red.png`. Sample data (store "Acme Store", user "Alex Kim", products and prices) is placeholder.
 
-## 8. Open items
+## 9. Open items
 
-- **Not yet designed:** product detail/edit page (forms, media gallery, variants table, save bar); loading (skeleton rows), empty-catalog and error states; phone layout of tables (card list vs horizontal scroll).
+- **Not yet designed:** the product editor's sub-screens (see §7); loading (skeleton rows), empty-catalog and error states; phone layout of tables (card list vs horizontal scroll).
 - **Decisions pending:** final accent colour; sidebar tone (dark vs tinted).
 - **Handoff, when development starts:** turn `tokens.css` into the Tailwind/shadcn theme; build the products DataTable, filter chips and bulk bar once as reference components for all list pages (Orders, Customers, …).

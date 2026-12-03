@@ -431,7 +431,7 @@ Indexes: `(environment_id, mount) WHERE is_enabled`, `UNIQUE (app_id, key)`.
 | ＋ standard columns | | | | | |
 
 Indexes: `(environment_id, status, kind)`, `(environment_id, app_id)`.
-Limits: 20 async endpoints per environment (Free/Starter 5), max 100 subscriptions per endpoint.
+Limits: 20 async endpoints per environment (Starter 5), max 100 subscriptions per endpoint.
 
 ### 5.10 `webhook_subscription` (E)
 
@@ -1154,7 +1154,7 @@ function take(bucket_key, rate_per_s, burst, cost):
   - `RateLimit: "requests";r=87;t=1, "cost";r=1810;t=1`  (remaining `r`, seconds to full reset `t`)
   - `X-Query-Cost: 14` (actual) and `X-Query-Cost-Estimated: 20`
   - On 429: `Retry-After: <seconds>`
-- Plan values: §14.2. Non-production environments get 50 % of production limits (min = Free values).
+- Plan values: §14.2. Non-production environments get 50 % of production limits (min = Starter values).
 - Dashboard sessions use a separate, generous bucket (5× Admin plan rate) keyed by user so staff UI is not starved by integrations.
 
 ### 8.5 Query cost
@@ -1678,7 +1678,7 @@ Rules: `code` from the lists below; `field` is a JSON path into the operation in
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | no | |
 | `RATE_LIMITED` | 429 | yes (Retry-After) | `details.bucket ∈ {requests, cost, mcp_session, oauth_registration}` |
 | `PLAN_LIMIT_EXCEEDED` | 402/403 | no | Entitlement count limit (F03); `details.limit_key`, `details.limit`, `details.current` |
-| `QUOTA_EXCEEDED` | 429 | after period | Metered monthly quota exhausted (e.g. MCP calls on Free); `details.meter`, `details.resets_at` |
+| `QUOTA_EXCEEDED` | 429 | after period | Metered monthly quota exhausted (e.g. MCP calls during a trial); `details.meter`, `details.resets_at` |
 | `CONFIRMATION_REQUIRED` | 409 | after confirm | Non-MCP callers invoking a confirmation-gated composite (MCP uses structured result) |
 | `CONFIRMATION_INVALID` / `CONFIRMATION_DECLINED` | 409 | no | MCP confirmation failures |
 | `DRY_RUN_NOT_SUPPORTED` | 400 | no | Op cannot be simulated |
@@ -1994,7 +1994,7 @@ Example — `product_upsert_full` dry-run result:
 | Tool calls per session | 60 / min, burst 20 | plan (`mcp.calls_per_minute`), env override lower |
 | Concurrent sessions per user per env | 10 | fixed |
 | Concurrent sessions per env | plan (`mcp.max_sessions`) | F03 |
-| Monthly MCP calls | plan quota (`mcp_calls` meter) | F03; exceeding → `QUOTA_EXCEEDED` (Free) or billed overage (paid) |
+| Monthly MCP calls | plan quota (`mcp_calls` meter) | F03; exceeding → `QUOTA_EXCEEDED` (trial hard cap) or billed overage (paid) |
 | Underlying API calls | composite tools charge the Admin cost bucket of the credential like normal API calls | §8.4 |
 
 Metering: each tool call = 1 `mcp_calls` unit; composite tools = 1 unit + underlying `api_calls` units. Tool errors due to validation are still metered; `denied`/`rate_limited` are not.
@@ -2549,22 +2549,22 @@ List of consents that include this environment: Client (logo, name, verified bad
 
 ### 14.2 Plan-dependent limits (F03 entitlement keys)
 
-| Entitlement key | Free | Starter | Growth | Scale | Enterprise |
-|---|---|---|---|---|---|
-| `api.admin.rate_per_second` / burst | 5 / 20 | 10 / 40 | 25 / 100 | 50 / 200 | 100 / 400 (custom) |
-| `api.admin.cost_per_second` / burst | 100 / 1 000 | 200 / 2 000 | 500 / 5 000 | 1 000 / 10 000 | custom |
-| `api.storefront.rate_per_second` (per env, uncached) | 25 | 100 | 250 | 500 | 1 000+ |
-| `api.storefront.rate_per_ip_per_second` / burst | 10 / 30 | 20 / 60 | 20 / 60 | 30 / 90 | custom |
-| `api.storefront.cost_per_second` | 250 | 1 000 | 2 500 | 5 000 | custom |
-| `api_calls` monthly quota (Admin) | 100 k | 1 M | 5 M | 20 M | custom (overage billed on paid plans) |
-| `mcp.calls_per_minute` (per session) | 20 | 60 | 60 | 120 | custom |
-| `mcp_calls` monthly | 1 000 | 20 000 | 100 000 | 500 000 | custom |
-| `mcp.max_sessions` (concurrent per env) | 3 | 10 | 25 | 100 | custom |
-| `webhooks.max_endpoints` | 5 | 5 | 20 | 50 | 100 |
-| `apps.max_per_environment` | 5 | 10 | 50 | 100 | custom |
-| `api_keys.max_per_environment` | 10 | 20 | 50 | 50 | 100 |
-| `developer_logs.retention_days` (request logs, deliveries) | 3 | 7 | 30 | 30 | 90 |
-| `events.hot_retention_days` | 7 | 30 | 30 | 90 | 90 |
+| Entitlement key | Starter | Growth | Scale | Enterprise |
+|---|---|---|---|---|
+| `api.admin.rate_per_second` / burst | 10 / 40 | 25 / 100 | 50 / 200 | 100 / 400 (custom) |
+| `api.admin.cost_per_second` / burst | 200 / 2 000 | 500 / 5 000 | 1 000 / 10 000 | custom |
+| `api.storefront.rate_per_second` (per env, uncached) | 100 | 250 | 500 | 1 000+ |
+| `api.storefront.rate_per_ip_per_second` / burst | 20 / 60 | 20 / 60 | 30 / 90 | custom |
+| `api.storefront.cost_per_second` | 1 000 | 2 500 | 5 000 | custom |
+| `api_calls` monthly quota (Admin) | 1 M | 5 M | 20 M | custom (overage billed on paid plans) |
+| `mcp.calls_per_minute` (per session) | 60 | 60 | 120 | custom |
+| `mcp_calls` monthly | 20 000 | 100 000 | 500 000 | custom |
+| `mcp.max_sessions` (concurrent per env) | 10 | 25 | 100 | custom |
+| `webhooks.max_endpoints` | 5 | 20 | 50 | 100 |
+| `apps.max_per_environment` | 10 | 50 | 100 | custom |
+| `api_keys.max_per_environment` | 20 | 50 | 50 | 100 |
+| `developer_logs.retention_days` (request logs, deliveries) | 7 | 30 | 30 | 90 |
+| `events.hot_retention_days` | 30 | 30 | 90 | 90 |
 
 Non-production environments: 50 % of rate limits (not quotas; quotas are shared per org across environments).
 
@@ -2573,7 +2573,7 @@ Non-production environments: 50 % of rate limits (not quotas; quotas are shared 
 | Data | Retention |
 |---|---|
 | `domain_event` | hot per plan (above); cold archive 13 months |
-| `webhook_delivery`, `webhook_delivery_attempt` | per plan `developer_logs.retention_days` (min 3, max 90); payload column nulled after 7 days on Free/Starter |
+| `webhook_delivery`, `webhook_delivery_attempt` | per plan `developer_logs.retention_days` (min 3, max 90); payload column nulled after 7 days on Starter |
 | `api_request_log` | per plan |
 | `mcp_session` | 1 year |
 | `mcp_tool_call` | 1 year (arguments truncated to summary after 90 days) |
@@ -2638,7 +2638,7 @@ OpenTelemetry traces span gateway → operation → DB → outbox; `request_id` 
 - **AC-F04-36** Given `product_upsert_full` with `dry_run: true`, Then the response shows changes and would-be events, and no DB change or event occurs.
 - **AC-F04-37** Given any MCP mutation, Then an `mcp_tool_call` row and F02 audit entries with `mcp_session_id` exist, and emitted events carry `actor_via.mcp_session_id`.
 - **AC-F04-38** Given an org MCP session, When `environment_select` is called, Then `notifications/tools/list_changed` is sent and env tools appear in `tools/list`.
-- **AC-F04-39** Given a Free plan env with 1 000 MCP calls used this month, Then the next call returns `QUOTA_EXCEEDED` with `resets_at`.
+- **AC-F04-39** Given a trial env with 10 000 MCP calls used this month (trial hard cap), Then the next call returns `QUOTA_EXCEEDED` with `resets_at`.
 - **AC-F04-40** Given a cached Storefront product response, When `variant.price_changed` occurs for one of its variants, Then a purge for `var_<id>`/`prd_<id>` is issued within 5 s p95 and the next request returns the new price.
 - **AC-F04-41** Given a failing request, Then `X-Request-Id` is returned, an `api_request_log` row exists with redacted body, and searching by that ID in Logs finds it.
 - **AC-F04-42** Given a request body containing `"password": "x"`, Then the stored log shows `"[REDACTED]"`.

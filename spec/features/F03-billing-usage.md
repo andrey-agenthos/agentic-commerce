@@ -14,16 +14,16 @@
 Define how organizations subscribe to platform plans, how usage is metered across all of their stores and environments, how quotas and plan limits are enforced (without ever breaking a merchant's live revenue flow), how the platform invoices and collects money, and what happens when it cannot collect.
 
 ### 1.2 In scope
-- Plan catalog (Free/Developer, Starter, Growth, Scale, Enterprise), prices per currency & interval, add-ons, entitlements (limits + feature flags).
+- Plan catalog (Starter, Growth, Scale, Enterprise; **no Free plan**, new organizations get a 14-day trial), prices per currency & interval, add-ons, entitlements (limits + feature flags).
 - Pricing models: base fee + metered **orders** or **GMV %**, per-unit overage, add-ons, monthly vs annual (annual = pay 10 months for 12).
 - Trials, upgrades, downgrades, proration, downgrade validation, scheduled changes.
 - Billing account (legal name, billing emails, address, VAT ID + VIES validation, reverse charge, tax on platform invoices), payment methods (card, SEPA Direct Debit, bank transfer / invoice for Enterprise).
 - Platform invoices, invoice lines, credit notes, numbering, PDF, credit grants (promotional, prepaid, goodwill, contract commit).
 - Dunning (retry schedule, emails, grace → read-only → suspension → deletion), driving `organization.status` via F02.
 - Usage metering pipeline (idempotent raw usage events → aggregated usage records per meter × period × environment), corrections, late events, non-production discounts, cross-region aggregation.
-- Quota enforcement: soft warnings at 80 % / 100 %, hard limits (`PLAN_LIMIT_EXCEEDED`), rate-limit tiers, the **never-block list**, Free-plan hard caps, usage alerts & spend caps.
+- Quota enforcement: soft warnings at 80 % / 100 %, hard limits (`PLAN_LIMIT_EXCEEDED`), rate-limit tiers, the **never-block list**, trial hard caps, usage alerts & spend caps.
 - Enterprise contracts: custom entitlements (`entitlement_override`), committed spend, true-up, net terms.
-- Cancellation, reactivation, data export pointers, inactivity lifecycle for Free organizations.
+- Cancellation, reactivation, data export pointers, expiry lifecycle after a trial or cancellation.
 - Billing-provider (PSP) integration contract — provider-agnostic, Stripe mapping as example.
 - Organization dashboard Billing & Usage UI.
 
@@ -50,7 +50,7 @@ Define how organizations subscribe to platform plans, how usage is metered acros
 | Consumed by | F05 / F10 / F07 | `channels.max`, `warehouses.max`, `variants.max` |
 | Consumed by | F09 | `storage_gb.included` (+ storage gauge producer) |
 | Consumed by | F16 | `payments.live_mode` |
-| Consumed by | F18 | `orders` / `gmv` meter producer; `orders.monthly.hard_cap` (Free) |
+| Consumed by | F18 | `orders` / `gmv` meter producer; `orders.monthly.hard_cap` (trial) |
 | Consumed by | F19 | `emails`, `sms_segments`, `push_notifications` producers; `journeys.active.max`, `segments.max`, `automations.enabled`; spend caps on marketing sends |
 | Consumed by | F20 | `loyalty.enabled` |
 | Consumed by | F25 | Billing banners, staff notifications (quota warnings) |
@@ -64,7 +64,7 @@ Define how organizations subscribe to platform plans, how usage is metered acros
 | **Plan** | A product in the platform catalog (`plan.kind = base`). Exactly one base plan per subscription. |
 | **Add-on** | A purchasable extension (`plan.kind = addon`) that increases limits or enables features; may have a quantity. |
 | **Plan price** | A concrete price of a plan in one currency, one interval (`month`/`year`) and one pricing model (`orders`, `gmv`, `flat`, `contract`). Prices are versioned; existing subscribers keep their price ("grandfathering") until migrated. |
-| **Pricing model** | `orders` = base fee + included orders + per-order overage. `gmv` = base fee + included GMV + % of GMV above it (orders unlimited). `flat` = base fee only (add-ons, Free). `contract` = Enterprise, priced by contract. |
+| **Pricing model** | `orders` = base fee + included orders + per-order overage. `gmv` = base fee + included GMV + % of GMV above it (orders unlimited). `flat` = base fee only (add-ons). `contract` = Enterprise, priced by contract. |
 | **Entitlement** | A key → value pair that the platform checks (limit, boolean feature, enum). Effective value = plan + add-ons + overrides. |
 | **Meter** | A metered dimension (`usage_meter.key`), e.g. `orders`, `api_calls`. Either a **counter** (summed) or a **gauge** (sampled). |
 | **Usage event** | One idempotent usage observation emitted by a producer module. Raw, append-only. |
@@ -75,7 +75,7 @@ Define how organizations subscribe to platform plans, how usage is metered acros
 | **Usage month** | Monthly period anchored at the subscription's billing anchor day, used for metered usage and monthly quotas. |
 | **Hard limit** | Entitlement whose exceedance blocks the creating action (`PLAN_LIMIT_EXCEEDED`). |
 | **Soft limit** | Exceedance produces warnings + overage billing; nothing is blocked. |
-| **Hard cap** | A metered limit that blocks *new* activity once reached (Free plan only; never blocks in-flight checkouts). |
+| **Hard cap** | A metered limit that blocks *new* activity once reached (trial only; never blocks in-flight checkouts). |
 | **Spend cap** | Merchant-configured ceiling on cappable meters (marketing email/SMS, MCP calls). |
 | **High Tide month** | A declared month in which API allowance and API rate limits are ×3 with no API overage (peak season protection). |
 | **Credit grant** | Monetary credit applied to invoices (promotional, goodwill, prepaid, contract commit). |
@@ -124,12 +124,12 @@ Catalog of base plans **and** add-ons.
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
 | ＋ standard columns | | | | | |
-| key | text | N | | UNIQUE, `^[a-z0-9_]{2,64}$` | Stable key: `free`, `starter`, `growth`, `scale`, `enterprise`, `addon_extra_store`, … |
+| key | text | N | | UNIQUE, `^[a-z0-9_]{2,64}$` | Stable key: `starter`, `growth`, `scale`, `enterprise`, `addon_extra_store`, … |
 | kind | enum(base\|addon) | N | `base` | | Add-ons are plans with `kind = addon` |
 | name | text | N | | ≤ 80 | Display name ("Growth") |
 | tagline | text | Y | | ≤ 160 | Shown on compare page |
 | description | text | Y | | ≤ 2000 | Markdown |
-| tier_rank | smallint | N | 0 | 0–100 | Ordering for upgrade/downgrade direction (higher = bigger). Free 0, Starter 10, Growth 20, Scale 30, Enterprise 40. Add-ons 0 |
+| tier_rank | smallint | N | 0 | 0–100 | Ordering for upgrade/downgrade direction (higher = bigger). Starter 10, Growth 20, Scale 30, Enterprise 40. Add-ons 0 |
 | is_public | boolean | N | true | | Visible on compare page / `plan.list` |
 | is_self_serve | boolean | N | true | | False ⇒ "Contact sales" (Enterprise) |
 | is_active | boolean | N | true | | Inactive plans cannot be newly subscribed; existing subscriptions keep working |
@@ -171,7 +171,7 @@ Included quantities and overage rates for metered dimensions per plan price.
 | plan_price_id | uuid | N | | FK → plan_price.id ON DELETE CASCADE | |
 | meter_key | text | N | | FK → usage_meter.key | |
 | included_quantity | numeric(20,4) | N | 0 | ≥ 0 | Per usage month (for `gmv`: amount in billing currency) |
-| overage_mode | enum(none\|per_unit\|per_block\|percent\|tiered\|hard_cap) | N | `none` | | `none` = included only (beyond: soft warn, no charge — used for gauges), `hard_cap` = Free hard cap |
+| overage_mode | enum(none\|per_unit\|per_block\|percent\|tiered\|hard_cap) | N | `none` | | `none` = included only (beyond: soft warn, no charge — used for gauges), `hard_cap` = trial hard cap |
 | unit_amount | numeric(19,6) | Y | | ≥ 0 | Price per unit (per_unit) or per block |
 | block_size | integer | Y | | ≥ 1 | e.g. 100 000 for API calls (per_block) |
 | percent_rate | numeric(7,4) | Y | | 0–100 | For `gmv` (% of GMV above included) |
@@ -270,7 +270,7 @@ Indexes: `(billing_account_id, status)`; `(fingerprint)`.
 PANs, CVCs and full IBANs are **never** stored or transmitted through platform servers (collected by provider-hosted fields).
 
 ### 5.7 `subscription` (O, prefix `sub`)
-Every organization always has **exactly one non-ended subscription** (Free by default).
+Every organization always has **exactly one non-ended subscription** (a 14-day trial of the plan chosen at sign-up, Starter by default, for new organizations).
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -282,7 +282,7 @@ Every organization always has **exactly one non-ended subscription** (Free by de
 | pricing_model | enum(flat\|orders\|gmv\|contract) | N | | = plan_price.pricing_model | |
 | interval | enum(month\|year) | N | | | |
 | currency | char(3) | N | | = billing_account.currency | |
-| status | enum(incomplete\|trialing\|active\|past_due\|unpaid\|canceled\|ended) | N | | | See §7.1 |
+| status | enum(incomplete\|trialing\|active\|past_due\|unpaid\|expired\|canceled\|ended) | N | | | See §7.1 |
 | billing_anchor_at | timestamptz | N | | | Anchor for period computation (UTC) |
 | current_period_start | timestamptz | N | | | Base-fee period |
 | current_period_end | timestamptz | N | | | |
@@ -529,7 +529,7 @@ Indexes: `(invoice_id, sort)`.
 | warehouses.max | int | per environment | hard | F10 |
 | variants.max | int | per environment (non-deleted) | hard | F07, F23 |
 | orders.monthly.included | int | per usage month (prod) | metered | F03 |
-| orders.monthly.hard_cap | int | Free only | hard cap at checkout creation | F15 |
+| orders.monthly.hard_cap | int | trial only | hard cap at checkout creation | F15 |
 | gmv.monthly.included | decimal | billing currency | metered | F03 |
 | api_calls.monthly.included | int | | metered | F03 |
 | api_calls.per_gmv_unit | int | calls per 1 unit GMV (gmv model) | metered | F03 |
@@ -576,8 +576,8 @@ Indexes: `(invoice_id, sort)`.
 | gmv | counter | sum (net of refunds, floored at 0 per month) | money | F18 `order.paid` (+), `order.refunded` (−) | 0 | ✔ (gmv model) | gmv.monthly.included |
 | api_calls | counter | sum | call | F04 gateway (Admin + Storefront, excl. dashboard-originated session calls & health checks) | 0 | ✔ | api_calls.monthly.included |
 | mcp_calls | counter | sum | call | F04 `mcp_tool_call` | 0.1 | ✔ | mcp_calls.monthly.included |
-| emails | counter | sum | email | F19 `message.sent` channel=email (excludes platform auth emails) | 1 (non-prod sends restricted to allow-list) | ✔ | emails.monthly.included |
-| sms_segments | counter | sum | segment | F19 `message.sent` channel=sms | 1 | ✔ | sms.monthly.included |
+| emails | counter | sum | email | F19 `message.sent` channel=email **sent through the platform's managed sender only** (merchant's own SMTP/SES/Postmark sends are never metered or charged; excludes platform auth emails) | 1 (non-prod sends restricted to allow-list) | ✔ | emails.monthly.included |
+| sms_segments | counter | sum | segment | F19 `message.sent` channel=sms **sent through the platform's managed SMS provider only** (merchant's own Twilio/Infobip account is never metered or charged) | 1 | ✔ | sms.monthly.included |
 | push_notifications | counter | sum | notification | F19 channel=push | 1 | ✔ | push.monthly.included |
 | storage_gb | gauge | avg_of_daily_max | gb | F09 hourly sample of bytes / 1024³ | 0.5 | ✔ | storage_gb.included |
 | environments | gauge | max | environment | F02 | — | ✗ | environments.non_production_per_store.max |
@@ -742,83 +742,85 @@ Prices shown in EUR; USD prices are numerically identical (`$`), GBP is out of s
 
 #### 6.1.1 Base fees & pricing models
 
-| | **Free / Developer** | **Starter** | **Growth** | **Scale** | **Enterprise** |
-|---|---|---|---|---|---|
-| key | `free` | `starter` | `growth` | `scale` | `enterprise` |
-| tier_rank | 0 | 10 | 20 | 30 | 40 |
-| Self-serve | ✔ | ✔ | ✔ | ✔ | ✗ (contact sales) |
-| Monthly base | €0 | €49 | €299 | €1,199 | contract (from €3,000) |
-| Annual base | €0 | €490 | €2,990 | €11,990 | contract |
-| Pricing models | flat | orders | orders \| gmv | orders \| gmv | contract |
-| Trialable | — | ✗ | ✔ 14 days | ✔ 14 days | POC by sales (override-based) |
-| Live payments (`payments.live_mode`) | ✗ (test mode only) | ✔ | ✔ | ✔ | ✔ |
+| | **Starter** | **Growth** | **Scale** | **Enterprise** |
+|---|---|---|---|---|
+| key | `starter` | `growth` | `scale` | `enterprise` |
+| tier_rank | 10 | 20 | 30 | 40 |
+| Self-serve | ✔ | ✔ | ✔ | ✗ (contact sales) |
+| Monthly base | €49 | €299 | €1,199 | contract (from €3,000) |
+| Annual base | €490 | €2,990 | €11,990 | contract |
+| Pricing models | orders | orders \| gmv | orders \| gmv | contract |
+| Trialable | ✗ | ✔ 14 days | ✔ 14 days | POC by sales (override-based) |
+| Live payments (`payments.live_mode`) | ✔ | ✔ | ✔ | ✔ |
 
 #### 6.1.2 Metered rates (`plan_price_meter_rate`) per usage month
 
-| Meter | Free | Starter (orders) | Growth (orders) | Growth (gmv) | Scale (orders) | Scale (gmv) |
-|---|---|---|---|---|---|---|
-| orders included | 100 (**hard cap**) | 500 | 5,000 | unlimited | 30,000 | unlimited |
-| orders overage | — | €0.25 / order | €0.12 / order | — | €0.06 / order | — |
-| gmv included | — | — | — | €100,000 | — | €750,000 |
-| gmv overage | — | — | — | 0.40 % | — | 0.25 % |
-| api_calls included | 100,000 | 1,000,000 | 10,000,000 | max(10 M, 50 × GMV) | 50,000,000 | max(50 M, 50 × GMV) |
-| api_calls overage | — (throttled only) | €5 / 100k | €4 / 100k | €4 / 100k | €3 / 100k | €3 / 100k |
-| mcp_calls included | 1,000 | 10,000 | 100,000 | 100,000 | 500,000 | 500,000 |
-| mcp_calls overage | — (hard cap) | €1.00 / 1k | €0.80 / 1k | €0.80 / 1k | €0.50 / 1k | €0.50 / 1k |
-| emails included | 500 (allow-listed recipients only) | 5,000 | 50,000 | 50,000 | 250,000 | 250,000 |
-| emails overage | — (hard cap) | €0.90 / 1k | €0.70 / 1k | €0.70 / 1k | €0.45 / 1k | €0.45 / 1k |
-| sms_segments included | 0 (SMS disabled) | 0 | 500 | 500 | 2,000 | 2,000 |
-| sms overage | — | rate card (§6.1.5) | rate card | rate card | rate card | rate card |
-| push included | 1,000 | 50,000 | 500,000 | 500,000 | 2,000,000 | 2,000,000 |
-| push overage | — (hard cap) | €0.10 / 1k | €0.08 / 1k | €0.08 / 1k | €0.05 / 1k | €0.05 / 1k |
-| storage_gb included | 1 | 10 | 100 | 100 | 500 | 500 |
-| storage overage | — (uploads blocked) | €0.10 / GB-month | €0.08 | €0.08 | €0.06 | €0.06 |
+| Meter | Starter (orders) | Growth (orders) | Growth (gmv) | Scale (orders) | Scale (gmv) |
+|---|---|---|---|---|---|
+| orders included | 500 | 5,000 | unlimited | 30,000 | unlimited |
+| orders overage | €0.25 / order | €0.12 / order | — | €0.06 / order | — |
+| gmv included | — | — | €100,000 | — | €750,000 |
+| gmv overage | — | — | 0.40 % | — | 0.25 % |
+| api_calls included | 1,000,000 | 10,000,000 | max(10 M, 50 × GMV) | 50,000,000 | max(50 M, 50 × GMV) |
+| api_calls overage | €5 / 100k | €4 / 100k | €4 / 100k | €3 / 100k | €3 / 100k |
+| mcp_calls included | 10,000 | 100,000 | 100,000 | 500,000 | 500,000 |
+| mcp_calls overage | €1.00 / 1k | €0.80 / 1k | €0.80 / 1k | €0.50 / 1k | €0.50 / 1k |
+| emails included | 0 | 0 | 0 | 0 | 0 |
+| emails overage | €0.90 / 1k | €0.70 / 1k | €0.70 / 1k | €0.45 / 1k | €0.45 / 1k |
+| sms_segments included | 0 | 0 | 0 | 0 | 0 |
+| sms overage | rate card (§6.1.5) | rate card | rate card | rate card | rate card |
+| push included | 50,000 | 500,000 | 500,000 | 2,000,000 | 2,000,000 |
+| push overage | €0.10 / 1k | €0.08 / 1k | €0.08 / 1k | €0.05 / 1k | €0.05 / 1k |
+| storage_gb included | 10 | 100 | 100 | 500 | 500 |
+| storage overage | €0.10 / GB-month | €0.08 | €0.08 | €0.06 | €0.06 |
+
+> **Decision 2026-12-03 (managed sending):** no base plan includes any emails or SMS segments, so nobody pays for what they do not use. Sending (email and SMS alike) is done by **delivery-provider extensions**: the merchant's own accounts (SMTP, SES, Postmark, Twilio, Infobip …) or the platform's own **"{Brand} Email Messenger"** and **"{Brand} SMS Messenger"**. These two are ordinary extensions in the same catalog and compete with the other providers on equal terms (F19.7 provider kinds `managed_email`, `managed_sms`). A merchant who installs one pays per email / per segment from the first message, at the rates in the `emails` and `sms_segments` rows of this table (SMS by country, §6.1.5); the per-plan rate differences remain, so higher plans get lower rates. Sends through any other provider are never metered or charged. All prices here are **placeholders** (the email provider is expected to be Resend); platform admins change them in `plan_price_meter_rate` without a release (BR-F03-01). The volume add-on `addon_email_100k` is removed (there are no included emails to extend). **No Free plan** (decided 2026-12-03): the `Free` column in this section, the Free-plan hard caps and the Free inactivity lifecycle are superseded and still to be reworked; see 90 §C13.
 
 Enterprise: every rate is contract-defined (via `plan_price` of model `contract` created per contract + `entitlement_override`).
 GMV-model API allowance: `included = max(plan included, api_calls.per_gmv_unit × GMV_of_month_in_billing_currency)`, evaluated at month close (provisional during the month using GMV to date).
 
 #### 6.1.3 Entitlement matrix (`plan_entitlement`)
 
-| Key | Free | Starter | Growth | Scale | Enterprise |
-|---|---|---|---|---|---|
-| stores.max | 1 | 1 | 3 | 10 | unlimited |
-| environments.non_production_per_store.max | 1 | 2 | 3 | 5 | 10 |
-| staff_seats.max | 2 | 5 | 15 | 50 | unlimited |
-| custom_roles.enabled / .max | ✗ / 0 | ✗ / 0 | ✔ / 10 | ✔ / 50 | ✔ / unlimited |
-| channel_restricted_roles.enabled | ✗ | ✗ | ✔ | ✔ | ✔ |
-| channels.max (per env) | 2 | 3 | 10 | 50 | unlimited |
-| warehouses.max (per env) | 2 | 5 | 20 | 100 | unlimited |
-| variants.max (per env) | 1,000 | 10,000 | 100,000 | 1,000,000 | unlimited |
-| journeys.active.max (per env) | 1 | 3 | 25 | 100 | unlimited |
-| segments.max (per env) | 3 | 10 | 100 | 500 | unlimited |
-| automations.enabled | ✔ | ✔ | ✔ | ✔ | ✔ |
-| sms.enabled | ✗ | ✔ (overage only) | ✔ | ✔ | ✔ |
-| loyalty.enabled | ✗ | ✗ | ✔ | ✔ | ✔ |
-| webhooks.max (per env) | 5 | 20 | 100 | 500 | unlimited |
-| apps.max (per env) | 3 | 10 | 50 | 200 | unlimited |
-| custom_domains.max (per org) | 0 | 1 | 5 | 25 | unlimited |
-| audit_log.retention_days | 7 | 30 | 90 | 365 | 730 (contract up to 2,555) |
-| audit_log.export | ✗ | ✔ | ✔ | ✔ | ✔ |
-| audit_log.streaming | ✗ | ✗ | add-on | ✔ | ✔ |
-| backups.retention_days | 1 | 7 | 14 | 30 | 90 |
-| environments.clone | ✔ | ✔ | ✔ | ✔ | ✔ |
-| environments.config_promotion | ✗ | ✗ | ✔ | ✔ | ✔ |
-| environments.data_residency_choice | ✗ | ✗ | ✗ | ✔ | ✔ |
-| environments.inactivity_suspend_days | 30 | NULL | NULL | NULL | NULL |
-| security.mfa_enforcement | ✗ | ✔ | ✔ | ✔ | ✔ |
-| security.session_policy | ✗ | ✔ | ✔ | ✔ | ✔ |
-| security.sso | ✗ | ✗ | add-on | ✔ | ✔ |
-| security.scim | ✗ | ✗ | ✗ | ✔ | ✔ |
-| security.ip_allowlist | ✗ | ✗ | ✗ | ✔ | ✔ |
-| support_access.enabled | ✔ | ✔ | ✔ | ✔ | ✔ |
-| payments.live_mode | ✗ | ✔ | ✔ | ✔ | ✔ |
-| api_calls.per_gmv_unit | — | — | 50 | 50 | contract |
-| api_calls.high_tide_months_per_year | 0 | 0 | 1 | 2 | contract (default 3) |
-| rate_limit.admin_api.rps | 5 | 20 | 50 | 200 | contract (default 500) |
-| rate_limit.storefront_api.rps | 20 | 100 | 400 | 1,500 | contract (default 5,000) |
-| rate_limit.burst_multiplier | 2 | 3 | 3 | 4 | 4 |
-| support.level | community | email | email | priority | dedicated |
-| sla.uptime | none | none | 99.5 | 99.9 | 99.95 |
+| Key | Starter | Growth | Scale | Enterprise |
+|---|---|---|---|---|
+| stores.max | 1 | 3 | 10 | unlimited |
+| environments.non_production_per_store.max | 2 | 3 | 5 | 10 |
+| staff_seats.max | 5 | 15 | 50 | unlimited |
+| custom_roles.enabled / .max | ✗ / 0 | ✔ / 10 | ✔ / 50 | ✔ / unlimited |
+| channel_restricted_roles.enabled | ✗ | ✔ | ✔ | ✔ |
+| channels.max (per env) | 3 | 10 | 50 | unlimited |
+| warehouses.max (per env) | 5 | 20 | 100 | unlimited |
+| variants.max (per env) | 10,000 | 100,000 | 1,000,000 | unlimited |
+| journeys.active.max (per env) | 3 | 25 | 100 | unlimited |
+| segments.max (per env) | 10 | 100 | 500 | unlimited |
+| automations.enabled | ✔ | ✔ | ✔ | ✔ |
+| sms.enabled | ✔ (pay per segment) | ✔ (pay per segment) | ✔ (pay per segment) | ✔ |
+| loyalty.enabled | ✗ | ✔ | ✔ | ✔ |
+| webhooks.max (per env) | 20 | 100 | 500 | unlimited |
+| apps.max (per env) | 10 | 50 | 200 | unlimited |
+| custom_domains.max (per org) | 1 | 5 | 25 | unlimited |
+| audit_log.retention_days | 30 | 90 | 365 | 730 (contract up to 2,555) |
+| audit_log.export | ✔ | ✔ | ✔ | ✔ |
+| audit_log.streaming | ✗ | add-on | ✔ | ✔ |
+| backups.retention_days | 7 | 14 | 30 | 90 |
+| environments.clone | ✔ | ✔ | ✔ | ✔ |
+| environments.config_promotion | ✗ | ✔ | ✔ | ✔ |
+| environments.data_residency_choice | ✗ | ✗ | ✔ | ✔ |
+| environments.inactivity_suspend_days | NULL | NULL | NULL | NULL |
+| security.mfa_enforcement | ✔ | ✔ | ✔ | ✔ |
+| security.session_policy | ✔ | ✔ | ✔ | ✔ |
+| security.sso | ✗ | add-on | ✔ | ✔ |
+| security.scim | ✗ | ✗ | ✔ | ✔ |
+| security.ip_allowlist | ✗ | ✗ | ✔ | ✔ |
+| support_access.enabled | ✔ | ✔ | ✔ | ✔ |
+| payments.live_mode | ✔ | ✔ | ✔ | ✔ |
+| api_calls.per_gmv_unit | — | 50 | 50 | contract |
+| api_calls.high_tide_months_per_year | 0 | 1 | 2 | contract (default 3) |
+| rate_limit.admin_api.rps | 20 | 50 | 200 | contract (default 500) |
+| rate_limit.storefront_api.rps | 100 | 400 | 1,500 | contract (default 5,000) |
+| rate_limit.burst_multiplier | 3 | 3 | 4 | 4 |
+| support.level | email | email | priority | dedicated |
+| sla.uptime | none | 99.5 | 99.9 | 99.95 |
 
 Default region for orgs without `environments.data_residency_choice`: the two standard regions (`eu-central`, `us-east`) are selectable by **all** plans; additional regions (e.g. `eu-west`, `ap-southeast`) require the entitlement.
 
@@ -832,7 +834,6 @@ Default region for orgs without `environments.data_residency_choice`: the two st
 | addon_sso | SSO (SAML/OIDC) | €199 | growth | 1 | security.sso = true (or) |
 | addon_audit_streaming | Audit log streaming + 365-day retention | €149 | growth | 1 | audit_log.streaming = true (or); audit_log.retention_days = 365 (max) |
 | addon_priority_support | Priority support | €249 | starter, growth | 1 | support.level = priority (max) |
-| addon_email_100k | 100k emails / month | €60 | starter, growth, scale | 50 | emails.monthly.included +100,000 (add) |
 | addon_storage_100 | 100 GB storage | €8 | starter, growth, scale | 100 | storage_gb.included +100 (add) |
 | addon_loyalty | Loyalty & referrals | €99 | starter | 1 | loyalty.enabled = true (or) |
 
@@ -853,23 +854,24 @@ Per-segment price by destination country, stored in `plan_price_meter_rate.tiers
 - **BR-F03-05** During a trial the effective entitlements are those of `trial_plan_id` (not the paid plan) — except `payments.live_mode`, which is granted only if a payment method is on file.
 
 **Subscription & lifecycle**
-- **BR-F03-06** Every organization has exactly one subscription with `status ≠ ended`. Creating an organization creates a `billing_account` (currency from creator's country: US → USD, otherwise EUR; editable until first finalized invoice) and a Free subscription (`status = active`).
+- **BR-F03-06** Every organization has exactly one subscription with `status ≠ ended`. Creating an organization creates a `billing_account` (currency from creator's country: US → USD, otherwise EUR; editable until first finalized invoice) and a **14-day trial subscription** (`status = trialing`, `plan_id` = the plan chosen at sign-up, Starter by default; no payment method required). There is no Free plan (90 §C13).
 - **BR-F03-07** Billing anchor = time of first paid subscription start (UTC). Monthly periods use the same day-of-month; for anchors on the 29th–31st, months without that day use their last day. Annual periods = 12 months from anchor. Usage months always follow the monthly anchor.
 - **BR-F03-08** Upgrades (higher `tier_rank`, adding add-ons, increasing add-on quantity, month→year) take effect **immediately** with proration (§8.4). Downgrades (lower tier, removing/reducing add-ons, year→month, orders↔gmv model switch) are **scheduled for period end** by default; immediate downgrade is allowed only month→month and issues a proration credit (`credit_grant.kind = proration`), never a cash refund.
 - **BR-F03-09** A downgrade (scheduled or immediate) is rejected with `DOWNGRADE_BLOCKED` if validation (§8.5) finds hard-limit violations at request time. A scheduled downgrade is re-validated at execution; if violations appeared meanwhile, the change is **postponed one period**, the owner is emailed, and `subscription.updated` is emitted with `scheduled_change.blocked_reason`.
 - **BR-F03-10** Pricing-model switch (orders ↔ gmv) is allowed at most once per 3 usage months and only at a usage-month boundary.
 - **BR-F03-11** A paid plan requires: `billing_account.legal_name`, `address` (street, city, postal code, country) and a default payment method in status `active`/`expiring` (or `collection_method = send_invoice`). Missing ⇒ `PAYMENT_METHOD_REQUIRED` / `REQUIRED` field errors.
 - **BR-F03-12** Initial payment for an upgrade must succeed (or require customer action, e.g. 3-D Secure) before entitlements change. Status `incomplete` lasts ≤ 23 h; then the change is abandoned and the previous plan remains.
-- **BR-F03-13** Cancellation (`subscription.cancel`) sets `cancel_at_period_end = true`. At period end the org moves to **Free** (not deleted). Final usage invoice is generated at that boundary. Deleting the organization is a separate F02 operation (which cancels immediately, see BR-F03-44).
-- **BR-F03-14** Reactivation before period end clears `cancel_at_period_end`. After moving to Free, "reactivating" is a normal upgrade.
+- **BR-F03-13** Cancellation (`subscription.cancel`) sets `cancel_at_period_end = true`. At period end the subscription becomes `expired` (BR-F03-24; data is not deleted). Final usage invoice is generated at that boundary. Deleting the organization is a separate F02 operation (which cancels immediately, see BR-F03-44).
+- **BR-F03-14** Reactivation before period end clears `cancel_at_period_end`. After expiry, "reactivating" means choosing a plan with a payment method (BR-F03-24).
 - **BR-F03-15** Annual subscriptions: base fee invoiced in advance yearly; usage overage invoiced **monthly in arrears** on separate `subscription_cycle` invoices.
 - **BR-F03-16** Renewal reminders: annual plans 30 and 7 days before renewal; contract plans 90/60/30 days before `contract_ends_on`.
 
 **Trials**
 - **BR-F03-20** One trial per organization (`billing_account.trial_used_at`) and per payment-method fingerprint / owner `user_account` across orgs within 12 months (anti-abuse). Violations ⇒ `INVALID` with `details.reason = trial_already_used`.
-- **BR-F03-21** Trials require no payment method. Reminder emails at T−7, T−3, T−1 days. At `trial_end`: if a default payment method exists and the owner opted in ("continue on Growth after trial", default ON when card present), the subscription converts to the trial plan (invoice immediately); otherwise it reverts to the pre-trial plan (usually Free).
+- **BR-F03-21** Trials require no payment method. Reminder emails at T−7, T−3, T−1 days. At `trial_end`: if a default payment method exists and the owner opted in ("continue on Growth after trial", default ON when card present), the subscription converts to the trial plan (invoice immediately); otherwise it reverts to the pre-trial plan; a new organization's first trial has none, so the subscription becomes `expired` (BR-F03-24).
 - **BR-F03-22** Reverting from a trial applies downgrade validation. Violations do **not** delete data: the org gets `organization.set_status(read_only, reason = plan_limits_exceeded)` until resolved (see Open question OQ-F03-01 — new `status_reason` value requested from F02). Resolution (upgrade or removing excess resources) restores `active` within 1 minute.
-- **BR-F03-23** Trial usage within the trial plan's included quantities is free; overage during a trial is **not billed** but is capped by Free-plan-style hard caps on metered messaging (emails 5,000, SMS 0 without card, MCP 10,000).
+- **BR-F03-23** Trial usage within the trial plan's included quantities is free; overage during a trial is **not billed** but is capped by **trial hard caps** (platform-settings defaults: 100 test orders per month, 5,000 managed emails, 0 managed SMS segments without a payment method, 10,000 MCP calls).
+- **BR-F03-24** **Expiry** (no Free plan): when a trial ends without conversion, or a cancellation takes effect at period end, the subscription becomes `expired` and F03 requests `organization.set_status(read_only, reason = no_active_plan)`. Reads, exports and invoice download keep working; `checkout.create`, new orders, publishing and all message sends are blocked; existing orders and in-flight checkouts follow the never-blocked list (BR-F03-63). Billing contacts get reminder emails at expiry + 1, + 7 and + 21 days. Choosing a plan with a payment method restores `active` within 1 minute. After the retention period (platform setting `billing.expired_retention_days`, default 30) F03 requests F02 organization deletion (F02 grace applies).
 
 **Billing account, tax & payment methods**
 - **BR-F03-30** `billing_account.currency` is immutable after the first finalized invoice (`has_finalized_invoice`). Changing currency afterwards requires platform support (closing the account's subscription and recreating).
@@ -910,7 +912,7 @@ Tax is computed by the adapter's `calculate_tax` when available (e.g. Stripe Tax
 **Quota enforcement**
 - **BR-F03-60** Count limits (`*.max`) are **hard**: creating/publishing/inviting beyond the limit fails with `PLAN_LIMIT_EXCEEDED`. Existing resources beyond a limit (after downgrade/override expiry) remain usable but no new ones can be created; F02 shows them as "over limit".
 - **BR-F03-61** Metered entitlements on paid plans are **soft**: exceeding included quantity produces warnings and overage charges; nothing is blocked (except merchant-configured spend caps, BR-F03-64).
-- **BR-F03-62** Free-plan hard caps (`overage_mode = hard_cap`) block **new** activity of that meter once reached for the usage month (table §8.3), never in-flight work: an order is never refused at checkout completion; the cap is checked at `checkout.create` (F15) only.
+- **BR-F03-62** Trial hard caps (`overage_mode = hard_cap`) block **new** activity of that meter once reached for the usage month (table §8.3), never in-flight work: an order is never refused at checkout completion; the cap is checked at `checkout.create` (F15) only.
 - **BR-F03-63** **Never-blocked actions** (no quota, plan-limit, read_only or spend-cap check may reject them; only `suspended` org status and abuse protection may): checkout completion & payment processing including PSP webhooks; order confirmation, fulfillment, cancellation, refunds, returns; inventory deduction; transactional customer messages (order confirmation, shipping, password reset, receipts); outbound webhook delivery; GDPR export/erasure; data export; reading data; deleting resources; member removal/suspension; billing operations; SSO/SCIM deprovisioning.
 - **BR-F03-64** Spend caps (`usage_alert.action = cap`) apply only to: marketing emails, marketing SMS, push notifications sent by journeys/broadcasts (F19) and MCP calls (F04). When a cap is active, those operations fail with `SPEND_CAP_REACHED` (new domain code) until the next usage month or until the cap is raised. Transactional messages are never capped.
 - **BR-F03-65** Rate limits are enforced by F04 with `RATE_LIMITED` (HTTP 429 + `Retry-After`), not `PLAN_LIMIT_EXCEEDED`. Checkout completion and payment endpoints use a reserved priority lane exempt from plan rate limits (only abuse limits: 10× plan rps).
@@ -918,8 +920,8 @@ Tax is computed by the adapter's `calculate_tax` when available (e.g. Stripe Tax
 - **BR-F03-67** Non-production environments: usage × `non_production_factor` counts toward billing **and** quotas. Orders/GMV/API in non-production are free (factor 0) but non-production API traffic is limited to the plan's rps ÷ 2.
 - **BR-F03-68** High Tide: Growth/Scale/Enterprise may declare one future or current usage month as High Tide (within `api_calls.high_tide_months_per_year` in a rolling 12 months). During it, `api_calls` included ×3, rate limits ×3, no API overage up to 3× included; beyond 3× normal overage applies. Declaration must be made ≥ 24 h before the month starts, or during the month if declared before 80 % of included API calls is consumed.
 
-**Inactivity lifecycle (Free)**
-- **BR-F03-70** For orgs whose effective `environments.inactivity_suspend_days` is not NULL: an environment with no Admin API/dashboard/MCP activity and no orders for N days (30 on Free) is warned (email to owners) at N−7 days, then F03 calls F02 `environment.set_status(suspended, reason = inactivity)` at N days. A suspended inactive environment is resumable by any member with `org.environments:write` with one click (≤ 5 min). After a further 60 days suspended, F03 requests F02 environment deletion (F02 7-day grace applies). Orgs with no logged-in member for 180 days get the same warnings and their Free org is scheduled for deletion (F02) after 30 more days.
+**Inactivity lifecycle (optional; no plan sets it by default)**
+- **BR-F03-70** For orgs whose effective `environments.inactivity_suspend_days` is not NULL: an environment with no Admin API/dashboard/MCP activity and no orders for N days (N set by plan or override) is warned (email to owners) at N−7 days, then F03 calls F02 `environment.set_status(suspended, reason = inactivity)` at N days. A suspended inactive environment is resumable by any member with `org.environments:write` with one click (≤ 5 min). After a further 60 days suspended, F03 requests F02 environment deletion (F02 7-day grace applies). Orgs with no logged-in member for 180 days get the same warnings and the org is scheduled for deletion (F02) after 30 more days.
 
 ---
 
@@ -929,9 +931,13 @@ Tax is computed by the adapter's `calculate_tax` when available (e.g. Stripe Tax
 
 ```mermaid
 stateDiagram-v2
-    [*] --> active : org created (Free, price 0)
+    [*] --> trialing : org created (14-day trial, no payment method)
     active --> trialing : subscription.start_trial
     trialing --> active : trial_end & convert (payment ok) / revert to previous plan
+    trialing --> expired : trial_end, no conversion, no previous plan
+    active --> expired : cancel_at_period_end reached
+    expired --> active : plan chosen & payment ok
+    expired --> canceled : retention elapsed / org deletion
     trialing --> incomplete : trial_end & convert & payment requires action
     active --> incomplete : upgrade requires payment action (SCA)
     incomplete --> active : payment confirmed / abandoned after 23 h (previous plan kept)
@@ -947,13 +953,15 @@ stateDiagram-v2
 ```
 
 Notes:
-- `cancel_at_period_end` is a flag, not a state: at period end the subscription is **replaced in place** (same row, new `plan_id`=free, new items) — the row stays `active`.
+- `cancel_at_period_end` is a flag, not a state: at period end the subscription becomes `expired` (BR-F03-24); it is not replaced by another plan.
 - Plan changes never create a new subscription row; they end old `subscription_item`s and create new ones. `ended` is reached only when the organization is deleted.
 
 | From | To | Trigger | Guards | Side effects |
 |---|---|---|---|---|
 | active | trialing | `subscription.start_trial` | BR-F03-20; current plan rank < trial plan rank | `trial_*` set, entitlements bumped, `subscription.updated` |
 | trialing | active | scheduler at `trial_end` | — | convert or revert; `subscription.trial_ended` |
+| trialing / active | expired | `trial_end` without conversion and no previous plan; or period end with `cancel_at_period_end` | — | `organization.set_status(read_only, no_active_plan)`, reminders (BR-F03-24) |
+| expired | active | plan chosen and payment ok | BR-F03-11 | `organization.set_status(active)` |
 | active | past_due | invoice `payment_failed` (charge_automatically) / invoice overdue (send_invoice) | — | open `dunning_case` |
 | past_due/unpaid | active | invoice paid & no other open overdue invoice | — | resolve case, `organization.set_status(active)` if status_reason is billing |
 | past_due | unpaid | dunning stage `suspended` | — | — |
@@ -1108,13 +1116,13 @@ Gate points (who calls `metered_check`):
 
 | Meter | Gate (blocked when cap/hard cap reached) | Never gated |
 |---|---|---|
-| orders (Free hard cap) | F15 `checkout.create` (Storefront & Admin) | `checkout.complete`, draft order completion of existing drafts, order edits |
-| mcp_calls (Free hard cap; spend cap) | F04 MCP server before tool execution | — |
-| emails (Free hard cap; spend cap marketing) | F19 broadcast send, journey email step (marketing category) | transactional notifications, staff notifications, auth emails |
+| orders (trial hard cap) | F15 `checkout.create` (Storefront & Admin) | `checkout.complete`, draft order completion of existing drafts, order edits |
+| mcp_calls (trial hard cap; spend cap) | F04 MCP server before tool execution | — |
+| emails (trial hard cap; spend cap marketing) | F19 broadcast send, journey email step (marketing category) | transactional notifications, staff notifications, auth emails |
 | sms_segments | F19 marketing SMS sends | transactional SMS (OTP, shipping) |
 | push_notifications | F19 marketing push | transactional push |
-| storage_gb (Free) | F09 `upload_session.create` when gauge ≥ included | reads, deletes, renditions of existing assets |
-| api_calls (Free) | not hard-capped; throttled to 50 % rps after 100 % of included until month end | — |
+| storage_gb (trial) | F09 `upload_session.create` when gauge ≥ included | reads, deletes, renditions of existing assets |
+| api_calls (trial) | not hard-capped; throttled to 50 % rps after 100 % of included until month end | — |
 
 `usage_month_billable_total` uses a fast counter (in-memory/Redis per org×meter×month, incremented synchronously by `usage.record`, reconciled hourly from `usage_record`); tolerance: may overshoot a hard cap by at most the in-flight requests (< 1 %).
 
@@ -1252,7 +1260,7 @@ function close_cycle(sub):
                                 finalize_after = now + USAGE_GRACE (24 h))
       // 1. Base fees in advance for the new period (if base period rolled)
       if sub.current_period_end <= now:
-          apply_scheduled_change_if_any(sub)            // re-validates (BR-F03-09); may switch plan to Free on cancel
+          apply_scheduled_change_if_any(sub)            // re-validates (BR-F03-09); may set `expired` on cancel
           advance_base_period(sub)
           for item in billable_items(sub): inv.lines += base/addon line for new period
       // 2. Usage in arrears for the closed usage month
@@ -1471,7 +1479,7 @@ Output example (`quota.list`, excerpt):
 | `subscription.start_trial` | `{ plan_key }` | `Subscription` | `org.billing:manage_subscription` | `subscription.updated` (`data.trial`) | INVALID (`trial_already_used`, `plan_not_trialable`, `already_on_higher_plan`) |
 | `subscription.set_trial_conversion` | `{ convert_automatically: bool }` | `Subscription` | `org.billing:manage_subscription` | `subscription.updated` | STATE_TRANSITION (not trialing), PAYMENT_METHOD_REQUIRED (when true) |
 | `subscription.end_trial_now` | `{ convert: bool }` | `Subscription` | `org.billing:manage_subscription` | `subscription.trial_ended` | STATE_TRANSITION |
-| `subscription.cancel` **[step-up]** | `{ reason: enum, feedback?: text ≤ 2000, expected_version }` | `Subscription{cancel_at_period_end: true}` | `org.billing:manage_subscription` | `subscription.canceled` (data.at_period_end = true) | STATE_TRANSITION (Free, already canceling), INVALID (contract: cancel via sales) |
+| `subscription.cancel` **[step-up]** | `{ reason: enum, feedback?: text ≤ 2000, expected_version }` | `Subscription{cancel_at_period_end: true}` | `org.billing:manage_subscription` | `subscription.canceled` (data.at_period_end = true) | STATE_TRANSITION (expired, already canceling), INVALID (contract: cancel via sales) |
 | `subscription.reactivate` | `{ expected_version }` | `Subscription` | `org.billing:manage_subscription` | `subscription.reactivated` | STATE_TRANSITION |
 | `subscription.declare_high_tide` | `{ usage_month_start: date }` | `Subscription` | `org.billing:manage_subscription` | `subscription.updated` | FEATURE_NOT_IN_PLAN, INVALID (`no_high_tide_left`, `too_late`, `month_in_past`) |
 | `subscription.cancel_high_tide` | `{}` | `Subscription` | `org.billing:manage_subscription` | `subscription.updated` | STATE_TRANSITION (month already started) |
@@ -1534,7 +1542,7 @@ Validation rules: `legal_name` 2–200 chars; `billing_email` valid & ≤ 254; `
 | `entitlements.get_effective` | F04 gateway, F01, F02 | `{ organization_id }` | `{ values, version }` | Cached; push notification `entitlements.changed {organization_id, version}` on change |
 | `usage.metered_check` | F15, F19, F04, F09 | `{ organization_id, environment_id, meter_key, quantity, message_category? }` | `OK` / `PLAN_LIMIT_EXCEEDED` / `SPEND_CAP_REACHED` | §8.3 |
 | `usage.record` | producers | §8.6 payload (single or batch ≤ 1,000) | `accepted` (async) | Never throws to caller; failures retried by outbox |
-| `billing.on_organization_created` | F02 event consumer | `organization.created` | creates billing_account + Free subscription | idempotent by org id |
+| `billing.on_organization_created` | F02 event consumer | `organization.created` | creates billing_account + 14-day trial subscription | idempotent by org id |
 | `billing.on_organization_deletion_scheduled` | F02 event consumer | `organization.deletion_scheduled` | cancels subscription, final invoice | BR-F03-44 |
 | `billing.on_member_changed` | F02 event consumers (`member.*`, `invitation.*`) | | updates `staff_seats` gauge | |
 
@@ -1602,7 +1610,7 @@ All F03 events are org-level (envelope `environment_id = null`, `store_id = null
 
 | Event | Trigger | Subject | Payload notes |
 |---|---|---|---|
-| `subscription.created` | billing account bootstrap (Free) | subscription | full Subscription |
+| `subscription.created` | billing account bootstrap (trial) | subscription | full Subscription |
 | `subscription.updated` | any change incl. scheduled change set/cleared, trial start, High Tide | subscription | `changes` |
 | `subscription.plan_changed` | plan/price/model/interval effectively changed | subscription | `from{plan_key, pricing_model, interval}`, `to{…}`, `invoice_id?`, `direction: upgrade\|downgrade` |
 | `subscription.trial_will_end` | T−3 days | subscription | `trial_end`, `converts_automatically`, `has_payment_method` |
@@ -1674,9 +1682,9 @@ Example `billing.dunning.stage_changed`:
 
 | Event | From | Handling |
 |---|---|---|
-| `organization.created` | F02 | create billing_account + Free subscription, system usage alerts |
+| `organization.created` | F02 | create billing_account + 14-day trial subscription, system usage alerts |
 | `organization.deletion_scheduled` / `organization.deleted` | F02 | BR-F03-44; tombstone billing account (keep invoices) |
-| `organization.deletion_canceled` | F02 | If subscription was canceled because of deletion and not yet ended → restore Free subscription |
+| `organization.deletion_canceled` | F02 | If subscription was canceled because of deletion and not yet ended → restore the subscription as `expired` (retention restarts) |
 | `member.joined/removed/suspended/reactivated`, `invitation.created/revoked/expired/accepted` | F02 | `staff_seats` gauge |
 | `store.created/deleted`, `environment.created/deleted/status_changed` | F02 | `environments` gauge; usage breakdown labels |
 | `order.created` (origin filter), `order.paid`, `order.refunded`, `order.cancelled` | F18 | via `usage.record` producers (F18 owns emission; F03 documents expectation) |
@@ -1709,12 +1717,12 @@ All screens live in the **Organization dashboard** under `Settings → Billing` 
 | Trialing, ≤ 3 days, no payment method | warning | "Your Growth trial ends in 2 days. Add a payment method to keep Growth features." | "Add payment method" | billing roles; others: "Trial ends in 2 days" (no CTA) |
 | Dunning `retrying`/`grace` | warning | "We couldn't charge your card ending 4242 for €358.80. Update your payment method to avoid restrictions on Jan 15." | "Update payment method" / "Pay now" | billing roles; others: "There is a billing issue. Contact your organization owner." |
 | Org `read_only` (billing) | error, non-dismissable | "Your organization is read-only because invoice INV-2026-000812 is overdue. Storefronts and checkouts keep working." | "Pay now" | everyone |
-| Org `read_only` (plan_limits_exceeded) | error | "Your organization exceeds the Free plan limits (3 stores of 1). Upgrade or remove resources to restore editing." | "Upgrade" / "Review limits" | everyone |
+| Org `read_only` (plan_limits_exceeded) | error | "Your organization exceeds the Starter plan limits (3 stores of 1). Upgrade or remove resources to restore editing." | "Upgrade" / "Review limits" | everyone |
 | Org `suspended` (billing) | error, full-width | "Your organization is suspended. Storefront APIs are disabled. Pay the outstanding €358.80 to restore service immediately." | "Pay now" | everyone |
 | Org `pending_deletion` (billing) | error | "Your organization will be deleted on Mar 2, 2027. Pay the outstanding balance to cancel deletion." | "Pay now" | everyone |
 | Usage ≥ 100 % of an included meter (paid) | info, dismissable per month | "You've used all 5,000 included orders this month. Additional orders are billed at €0.12." | "View usage" | billing & usage roles |
-| Free hard cap reached | warning | "You've reached 100 test orders this month on the Free plan. New checkouts are blocked until Jan 1." | "Upgrade" | everyone |
-| `cancel_at_period_end` | info | "Your Growth subscription ends on Jan 1. You'll move to the Free plan." | "Keep Growth" | billing roles |
+| Trial hard cap reached | warning | "You've reached 100 test orders this month during your trial. New checkouts are blocked until Jan 1." | "Upgrade" | everyone |
+| `cancel_at_period_end` | info | "Your Growth subscription ends on Jan 1. Your organization will become read-only." | "Keep Growth" | billing roles |
 | Card expiring ≤ 30 days (default) | info | "Your card ending 4242 expires 12/26." | "Update" | billing roles |
 
 ### 12.2 Billing → Overview
@@ -1730,7 +1738,7 @@ Layout: 2-column cards (stacked on < 960 px).
 | **Credits** | Balance "€150.00", nearest expiry | "View credits" (drawer: credit_grant list) |
 | **Recent invoices** | Last 3 invoices: number, date, total, status chip | "View all" |
 
-Empty/initial state for Free: Current plan card shows "Free — Developer plan · Test-mode payments only" with primary CTA "Upgrade" and secondary "Start 14-day Growth trial" (if eligible).
+Initial state during the trial: the Current plan card shows "Starter — trial · N days left · Test-mode payments only" with primary CTA "Choose a plan" (collects billing details and a payment method). After expiry it shows "No active plan — your data is kept until <date>" with the same CTA.
 
 ### 12.3 Billing → Plans (compare page)
 
@@ -1764,8 +1772,8 @@ Opened by Upgrade/Downgrade/Manage add-ons. Steps in one modal (width 720):
 ### 12.5 Cancel flow (full-page wizard, `org.billing:manage_subscription`)
 
 1. **Reason**: radio list (cancellation_reason enum, localized labels) + optional feedback textarea (≤ 2,000; counter).
-2. **Offers** (conditional): reason `too_expensive` → offer downgrade to a lower plan (button opens change modal); `temporary` → note that Free keeps data; `missing_features` → link to roadmap/contact.
-3. **Consequences**: what changes on <period end>: plan becomes Free; list of Free limit violations (from `validate_downgrade` with target Free) and "your organization will become read-only until resolved"; live payments disabled; data kept; links: "Export organization data" (F02), "Download all invoices" (`invoice.download_archive`).
+2. **Offers** (conditional): reason `too_expensive` → offer downgrade to a lower plan (button opens change modal); `temporary` → note that data is kept for 30 days after the plan ends; `missing_features` → link to roadmap/contact.
+3. **Consequences**: what changes on <period end>: the subscription ends and the organization becomes read-only; live payments disabled; data kept for the retention period (BR-F03-24); links: "Export organization data" (F02), "Download all invoices" (`invoice.download_archive`).
 4. **Confirm**: type the organization slug to confirm (exact match, case-sensitive; error "The slug doesn't match"), step-up → `subscription.cancel`. Success page with "Keep my subscription" button (reactivate) until period end.
 
 ### 12.6 Billing → Usage
@@ -1891,13 +1899,13 @@ Org billing view: subscription, entitlements with sources, overrides (create/rev
 | E17 | VIES down at finalization | Use last known status if validated within 30 days; otherwise standard VAT. |
 | E18 | Currency change request after first invoice | `INVALID currency_locked`; support path. |
 | E19 | Trial abuse via new orgs | Fingerprint + owner checks (BR-F03-20); support can override. |
-| E20 | Free org hits order hard cap during Black Friday test | Only new checkouts blocked; in-flight checkouts complete; banner. |
+| E20 | Trial org hits order hard cap during Black Friday test | Only new checkouts blocked; in-flight checkouts complete; banner. |
 | E21 | Entitlement override expires leaving over-limit resources | Resources kept; creation blocked; quota status `over_limit`; email 7 days before expiry. |
 | E22 | Concurrent creates at limit | Advisory lock (§8.2). |
 | E23 | Payment succeeds for invoice already voided | Auto-create account credit (`credit_grant kind=goodwill`, reason "Payment on voided invoice") and alert finance. |
 | E24 | Chargeback on platform invoice | Admin task; if lost, new one_off invoice for amount + €15 fee; repeated chargebacks (≥ 2/12 months) → require bank transfer prepayment (admin decision). |
 | E25 | Org deleted with open invoices | Collections continue on final invoices; invoices retained 10 years. |
-| E26 | Org restored (F02 cancel deletion) after subscription canceled for deletion | Restore Free subscription; previous paid plan not restored automatically. |
+| E26 | Org restored (F02 cancel deletion) after subscription canceled for deletion | Restore subscription as `expired`; previous plan not restored automatically; the owner must choose a plan. |
 | E27 | Tiny amounts (< €0.50) | Carried forward (BR-F03-43). |
 | E28 | Annual plan downgraded to monthly | Scheduled at annual period end; usage months unchanged. |
 | E29 | Enterprise contract ends without renewal | 30 days before: renewal email; at end: subscription moves to Scale list price (if within Scale limits) else stays on contract terms month-to-month at list price + overrides kept 30 days, sales task created. |
@@ -1949,15 +1957,15 @@ Org billing view: subscription, entitlements with sources, overrides (create/rev
 
 ## 15. Acceptance criteria
 
-- **AC-F03-01** Given a new organization is created, When `organization.created` is processed, Then a billing account (currency per creator country) and an `active` Free subscription exist, and default 80 %/100 % usage alerts are created.
-- **AC-F03-02** Given an org on Free with 1 store, When a member with `org.stores:write` creates a second store, Then the operation fails with `PLAN_LIMIT_EXCEEDED` and `details = {entitlement_key: "stores.max", limit: 1, current: 1, requested: 1, plan_key: "free", upgrade_plan_key: "growth"}`.
+- **AC-F03-01** Given a new organization is created, When `organization.created` is processed, Then a billing account (currency per creator country) and a `trialing` subscription (14 days, no payment method) exist, and default 80 %/100 % usage alerts are created.
+- **AC-F03-02** Given an org on Starter with 1 store, When a member with `org.stores:write` creates a second store, Then the operation fails with `PLAN_LIMIT_EXCEEDED` and `details = {entitlement_key: "stores.max", limit: 1, current: 1, requested: 1, plan_key: "starter", upgrade_plan_key: "growth"}`.
 - **AC-F03-03** Given two concurrent store creations at `limit − 1`, When both commit, Then exactly one succeeds.
 - **AC-F03-04** Given Starter monthly (€49) on day 10 of a 31-day period, When upgrading to Growth monthly orders-based, Then the preview shows −€33.19 and +€202.55 proration lines, and on confirmation a `subscription_change` invoice is finalized and charged, entitlements change immediately and `subscription.plan_changed` (direction upgrade) is emitted.
 - **AC-F03-05** Given an upgrade whose charge requires 3-D Secure, When the user does not authenticate within 23 h, Then the change is abandoned, the draft invoice discarded and the previous plan remains.
 - **AC-F03-06** Given Growth with 3 stores, When requesting a downgrade to Starter, Then `DOWNGRADE_BLOCKED` lists `stores.max` (current 3, limit 1) with remediation.
 - **AC-F03-07** Given a scheduled downgrade to Starter valid at request time, When at period end a third store exists, Then the downgrade is postponed one period, owners are emailed and `subscription.updated` carries `scheduled_change.blocked_reason`.
 - **AC-F03-08** Given an org that never trialed, When starting a Growth trial, Then effective entitlements equal Growth (except `payments.live_mode` without card) and `trial_end` = start + 14 days; a second trial attempt fails with `INVALID trial_already_used`.
-- **AC-F03-09** Given a trial ending with no payment method and 2 stores, When the trial ends, Then the subscription reverts to Free and `organization.set_status(read_only, plan_limits_exceeded)` is requested; deleting one store restores `active` within 1 minute.
+- **AC-F03-09** Given a new organization whose trial ends with no payment method, When the trial ends, Then the subscription is `expired` and `organization.set_status(read_only, no_active_plan)` is requested; choosing a plan with a payment method restores `active` within 1 minute.
 - **AC-F03-10** Given a billing account in DE with VAT ID `DE123456789` valid in VIES and seller in PL, When an invoice is finalized, Then `tax_treatment = reverse_charge`, tax 0 and the reverse-charge note is printed; the VIES consultation ref is in `buyer_snapshot`.
 - **AC-F03-11** Given a PL billing account without VAT ID, When finalized, Then 23 % VAT is applied.
 - **AC-F03-12** Given an invoice was finalized, When any attempt to edit its lines is made, Then it is rejected; only a credit note can reduce it.
@@ -1968,7 +1976,7 @@ Org billing view: subscription, entitlements with sources, overrides (create/rev
 - **AC-F03-17** Given a usage event for November arrives after November's invoice was finalized, Then it is billed on December's invoice as a `prior_period_usage` line.
 - **AC-F03-18** Given orders usage reaches 80 % of included, Then exactly one `usage.threshold_reached` event and one email per usage month are produced.
 - **AC-F03-19** Given a Growth org exceeds included orders, When a shopper completes checkout, Then checkout completion succeeds (never blocked) and overage accrues.
-- **AC-F03-20** Given a Free org with 100 orders this month, When a storefront calls `checkout.create`, Then it fails with `PLAN_LIMIT_EXCEEDED` (`orders.monthly.hard_cap`); and a checkout created earlier can still be completed.
+- **AC-F03-20** Given an org in its trial with 100 orders this month, When a storefront calls `checkout.create`, Then it fails with `PLAN_LIMIT_EXCEEDED` (`orders.monthly.hard_cap`); and a checkout created earlier can still be completed.
 - **AC-F03-21** Given an SMS spend cap of 5,000 segments reached, When a broadcast SMS is sent, Then it fails with `SPEND_CAP_REACHED`; When an order-shipped SMS (transactional) is sent, Then it is delivered.
 - **AC-F03-22** Given a card payment fails on day 0, Then the subscription is `past_due`, a dunning case `retrying` exists, retries occur on days 1, 3, 5, 7, and on day 14 the org status becomes `read_only` (reason `billing_past_due`).
 - **AC-F03-23** Given an org in `read_only` for billing, When a staff user fulfills an order, Then it succeeds; When they edit a product, Then `ORG_READ_ONLY`.
@@ -1977,13 +1985,13 @@ Org billing view: subscription, entitlements with sources, overrides (create/rev
 - **AC-F03-26** Given org status `read_only` with reason `abuse`, When the dunning case resolves by payment, Then the status is not changed by F03.
 - **AC-F03-27** Given a €100 promotional grant expiring in 10 days and a €500 prepaid grant without expiry, When an invoice with €300 overage is finalized, Then €100 promotional is applied first, then €200 prepaid; credits reduce the taxable amount.
 - **AC-F03-28** Given an enterprise contract with `entitlement_override stores.max = 40`, Then `entitlements.get` shows 40 with source `override:contract`, and revoking the override restores the plan value within 60 s.
-- **AC-F03-29** Given `subscription.cancel`, Then `cancel_at_period_end = true`; at period end the org is on Free and a final usage invoice for the last month is issued; `subscription.reactivate` before period end clears the flag.
+- **AC-F03-29** Given `subscription.cancel`, Then `cancel_at_period_end = true`; at period end the subscription is `expired` and a final usage invoice for the last month is issued; `subscription.reactivate` before period end clears the flag.
 - **AC-F03-30** Given an organization deletion is scheduled, Then the subscription is canceled immediately and a `final` invoice for unbilled usage is created and charged.
 - **AC-F03-31** Given Growth org declared December as High Tide, When 25 M API calls occur in December (included 10 M), Then no API overage is billed (≤ 30 M) and rate limits are ×3 during December.
 - **AC-F03-32** Given a provider webhook with invalid signature, Then it is stored with `signature_valid = false`, not processed, and returns HTTP 400.
 - **AC-F03-33** Given the billing control plane is unreachable, When a storefront creates a checkout on a paid plan, Then the request succeeds (fail-open) and a fail-open metric is incremented.
 - **AC-F03-34** Given a member with only `org.billing:read_usage`, When opening Billing, Then Usage, Quotas and Alerts (read-only) are visible and Invoices/Payment methods are hidden; `invoice.list` returns `PERMISSION_DENIED`.
-- **AC-F03-35** Given a Free org environment with no activity for 30 days, Then it is suspended (inactivity) after a warning at day 23, and "Resume" restores it within 5 minutes.
+- **AC-F03-35** Given an environment of an org with `environments.inactivity_suspend_days = 30` (override) and no activity for 30 days, Then it is suspended (inactivity) after a warning at day 23, and "Resume" restores it within 5 minutes.
 - **AC-F03-36** Given a valid EU VAT ID entered while VIES is down, Then status is `unavailable`, retried every 6 h, and becomes `valid` when VIES responds without user action.
 - **AC-F03-37** Given an annual Growth subscription, Then the base fee is invoiced yearly in advance and overage is invoiced monthly in arrears.
 - **AC-F03-38** Given a credit note with settlement `refund` for €50 on a paid invoice, Then a provider refund is created with idempotency key `refund:<credit_note_id>` and `CN-YYYY-NNNNNN` numbering is used.
@@ -1997,14 +2005,14 @@ Org billing view: subscription, entitlements with sources, overrides (create/rev
 | **F03.1** | Catalog & entitlement engine | Tables `plan`, `plan_price`, `plan_price_meter_rate`, `plan_entitlement`, `usage_meter`, `entitlement_override`; seed §6.1/§5.16; key registry; `resolve_entitlements` with cache/versioning; internal `entitlements.check`, `entitlements.get_effective`; counter-provider registry; `plan.list/get`, `entitlements.get`, `quota.list` (with counters registered so far) | F02.1 (organization) |
 | **F03.2** | Billing account & VAT | `billing_account`, bootstrap on `organization.created`, `billing_account.get/update/validate_vat_id`, VIES client with retry scheduler, tax-treatment resolver (EU table) | F03.1 |
 | **F03.3** | Provider adapter & payment methods | Adapter interface + Stripe implementation, `billing_payment_method`, `billing_provider_event` webhook endpoint, setup sessions, confirm/remove/set default, expiry scanner, emails `card_expiring` | F03.2 |
-| **F03.4** | Subscriptions core | `subscription`, `subscription_item`; Free default; preview/change with proration; downgrade validation; scheduled changes; add-ons; trials (start/convert/revert); `incomplete` handling; events | F03.1, F03.3 |
+| **F03.4** | Subscriptions core | `subscription`, `subscription_item`; 14-day trial default; preview/change with proration; downgrade validation; scheduled changes; add-ons; trials (start/convert/revert); `incomplete` handling; events | F03.1, F03.3 |
 | **F03.5** | Usage ingestion & aggregation | `usage_event`, `usage_record`; `usage.record` internal API + regional shipper contract; dedupe; aggregator (hour/day/usage_month); gauges; FX conversion for GMV; late-event attribution; corrections | F03.1, F02 environment |
 | **F03.6** | Meter producers wiring | Producer hooks: F18 orders/gmv, F04 api_calls/mcp_calls (gateway batching), F19 emails/sms/push, F09 storage gauge, F02 seats/environments gauges, F19 active journeys | F03.5 + respective module slices (can be split per producer) |
 | **F03.7** | Invoicing engine | `billing_invoice`, `billing_invoice_line`; cycle closing, finalization (gapless numbering, tax, snapshots), PDF rendering, hosted invoice page, zero/minimum-amount rules, invoice list/get/pay/archive/export, `invoice.upcoming` estimate | F03.4, F03.5 |
 | **F03.8** | Collection & dunning | Charging (`charge` adapter), payment webhooks → invoice state, `dunning_case`, timelines, retry scheduler, emails, `organization.set_status` integration, resolution, deletion scheduling, enterprise manual review | F03.7, F02 org status ops |
 | **F03.9** | Quota enforcement & alerts | `usage.metered_check` with fast counters, hard caps, spend caps, `usage_alert` (system + custom), evaluation job, `usage.threshold_reached`, `quota.exceeded`, banners data, `quota_preflight` MCP tool | F03.1, F03.5 |
 | **F03.10** | Credits, credit notes & contracts | `credit_grant`, drawdown in finalization, prepaid packs purchase, `billing_credit_note` + refunds, enterprise contract creation, committed spend & true-up, admin ops §9.8 | F03.7 |
-| **F03.11** | Cancellation, High Tide & lifecycle | Cancel/reactivate, move-to-Free at period end, org-deletion consumer & final invoice, High Tide declare/cancel & effects, inactivity scanner (F02 env status calls), price migration job | F03.4, F03.8 |
+| **F03.11** | Cancellation, High Tide & lifecycle | Cancel/reactivate, expiry at period end, org-deletion consumer & final invoice, High Tide declare/cancel & effects, inactivity scanner (F02 env status calls), price migration job | F03.4, F03.8 |
 | **F03.12** | UI: Overview, Plans, Change-plan modal, Cancel flow, banners | §12.1–12.5, 12.12 | F03.4, F25 shell |
 | **F03.13** | UI: Usage, Quotas, Alerts | §12.6, 12.7, 12.11 | F03.5, F03.9 |
 | **F03.14** | UI: Invoices, Payment methods, Billing details | §12.8–12.10 | F03.2, F03.3, F03.7 |
@@ -2018,7 +2026,7 @@ Parallelization: F03.2/F03.5 after F03.1 in parallel; F03.3 ∥ F03.5; F03.12–
 
 | # | Question | Proposed default |
 |---|---|---|
-| OQ-F03-01 | F02 `organization.status_reason` lacks a value for "exceeds plan limits after trial/cancellation". | Add `plan_limits_exceeded` to F02 enum (used by BR-F03-22, cancel → Free). |
+| OQ-F03-01 | F02 `organization.status_reason` lacks a value for "exceeds plan limits after trial/cancellation". | Add `plan_limits_exceeded` to F02 enum (used by BR-F03-22) and `no_active_plan` (used by BR-F03-24: trial ended or plan cancelled). |
 | OQ-F03-02 | NEW tables not in registry: `plan_price_meter_rate` (G), `usage_event` (O, partitioned), `billing_credit_note` (O, `bcn`), `usage_alert` (O, `ual`), `dunning_case` (O, `dun`), `billing_provider_event` (G). Add to 02-entity-registry §2 F03. | Accept. |
 | OQ-F03-03 | New domain error code `SPEND_CAP_REACHED` (not in shared contract D) — add to F04 error catalog. | Accept. |
 | OQ-F03-04 | Control-plane residency: single global billing DB (EU) vs. per-geo control planes for US enterprise customers requiring US-only billing data. | v1 single EU control plane; enterprise US control plane in v2. |
@@ -2029,5 +2037,5 @@ Parallelization: F03.2/F03.5 after F03.1 in parallel; F03.3 ∥ F03.5; F03.12–
 | OQ-F03-09 | Should orders meter count cancelled-unpaid orders? | Count, except correction when cancelled within 1 h with failed/no payment (anti-abuse vs fairness). |
 | OQ-F03-10 | GBP and other billing currencies. | v1 EUR/USD only. |
 | OQ-F03-11 | Exact platform seller entity & country (drives domestic VAT and invoice legal text). | Configurable platform setting; assume one EU entity in v1. |
-| OQ-F03-12 | Should Free plan allow live payments with a GMV cap instead of test-mode only? | Test-mode only (simpler, no revenue risk). |
+| OQ-F03-12 | ~~Should Free plan allow live payments with a GMV cap?~~ | Obsolete: there is no Free plan (90 §C13). |
 | OQ-F03-13 | Dashboard-originated API calls are unmetered — should MCP calls initiated from the in-dashboard AI assistant also be unmetered? | Metered as `mcp_calls` (they consume compute), but included quotas sized accordingly. |

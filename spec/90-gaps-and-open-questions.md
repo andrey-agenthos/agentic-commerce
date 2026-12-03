@@ -35,7 +35,7 @@ This file lists (A) things you did not mention that I consider **critical** and 
 | B1 | **Subscriptions / recurring orders** (replenishment subscriptions, subscribe & save) | **Strongly consider for v1.1.** Building blocks are in place (saved payment methods F16, replenishment reminders F19). Needs a new module F28. |
 | B2 | **Line-item personalization / product options** (engraving, monogram, *made-to-measure suit measurements*, gift messages per item) | **Probably needed for a suit/tie catalog.** Today modelled via `checkout_line.metadata`; a typed "line options" feature (option sets with price surcharges, validation, shown on order lines & packing slips) would be a new module F29. |
 | B3 | **B2B companies** (business units, buyer roles, approval flows, quotes, net-30 payment terms, PO numbers beyond a free-text field) | v2. v1 covers customer groups + price lists + VAT ID + tax exemption. |
-| B4 | **Hosted checkout & hosted customer account pages** | Headless stores often want an optional hosted checkout (PCI, speed to market). Recommend a v1.1 "hosted checkout" app built on the public APIs. |
+| B4 | **Hosted checkout & hosted customer account pages** | **Decided 2026-12-03: we offer hosted checkout** (merchants launch without building a checkout). Optional alongside the headless Checkout API, built as a first-party app on the public APIs (no private endpoints, C11); uses the `checkout` domain kind from F02. Spec and delivery slot still to be written; hosted customer account pages not yet decided. |
 | B5 | **Reference storefront / starter kit** (e.g. Next.js) | Not a platform feature, but adoption depends on it. Recommend building it in parallel as the first API consumer. It should use the storefront analytics SDK (F19 §9.15) and pass every tracking-health check, so merchants who start from it get complete analytics on day one. It must also render every page template through F27 `<LayoutZone>` from its first page (03 R-26). |
 | B6 | **POS / in-store selling** | Channel "POS" is supported as a concept; no POS app in v1. |
 | B7 | **Multi-vendor marketplace** (sellers, commissions, payouts) | Out of scope. |
@@ -61,14 +61,15 @@ This file lists (A) things you did not mention that I consider **critical** and 
 | C10 | Automation is **built in** (journeys, segments, messaging) rather than an integration with customer.io/Klaviyo; external ESPs are only delivery providers | Pure integration | Medium — we still emit all events via webhooks so merchants *can* use Klaviyo instead |
 | C11 | Every Admin API operation is automatically an **MCP tool**; dashboard has no private endpoints | Curated MCP tools only | Easy to narrow |
 | C12 | Shopper accounts (F14 `customer`) are **separate from platform users** (F01 `user_account`), per environment | Shared identity | No |
+| C13 | **No Free plan** (2026-12-03): every plan is paid, with a cheap entry plan. every new organization gets a **14-day trial** of the plan it picks (default Starter), no payment method needed, test-mode payments only until one is added; when a trial ends unconverted or a plan is cancelled, the org becomes read-only and data is kept 30 days (placeholder), then deleted (F03 BR-F03-06, -24). Applied in F03, F02, F04 | Free developer tier | Medium |
 
 ## D. Open cross-cutting questions for you
 
 1. **Target market & first merchants**: Poland/EU first (affects KSeF, PL connectors priority, Omnibus, VAT OSS)? Which verticals (fashion/suits suggests B2: made-to-measure options)?
 2. ~~Environments (C1)~~ — confirmed: Organization → Store → multiple Environments.
 3. **Subscriptions** (B1) and **line-item personalization** (B2): v1 or later?
-4. **Hosted checkout** (B4): do you want to offer one, or are you strictly headless?
-5. **Automation scope** (C10): built-in email/SMS sending as a billable feature (needs deliverability operations), or bring-your-own provider only (SES/Postmark/Twilio keys)? The spec supports BYO first, with an optional managed sender.
+4. ~~Hosted checkout (B4)~~ — decided 2026-12-03: we offer it, optional next to the headless Checkout API.
+5. ~~Automation scope (C10)~~ — decided 2026-12-03: **no base plan includes emails or SMS.** Sending goes through delivery-provider extensions. Merchants either connect their own provider (SES/Postmark/SMTP/Twilio …, never charged by us) or install our own **"{Brand} Email Messenger"** / **"{Brand} SMS Messenger"** from the Extensions hub, which sit in the same catalog as the other providers and are paid per email / per SMS segment from the first message. Each plugs into the F19.7 provider adapter contract; usage is metered through F03 (`emails`, `sms_segments`, managed sends only). Prices are placeholders (email provider expected to be Resend) and set by platform admins in the plan catalog without a release (F03 §6.1.2). **Same flow for email and SMS, no built-in sender:** a merchant who adds an SMS or email step to a campaign without a provider cannot publish; the editor sends them to a chooser of delivery extensions where our Messenger is one of many (F19 BR-F19-156). Transactional emails (order confirmation) also need an email provider, so the setup guide lists it. Open: (a) real prices and volume tiers; (b) sender-domain verification, shared vs dedicated IP and abuse policy for our email sender; (c) which SMS provider backs our SMS and its country coverage. Delivery: the two adapters are added to F19.7 / the F24 catalog (not yet sliced).
 6. **Pricing model of the platform** (F03): GMV-based (like Saleor Cloud), order-based, or seat-based?
 7. **Data residency**: which regions at launch (EU only? EU + US)?
 8. **Dashboard languages at launch** (F26 OQ-F26-01): Polish + English GA, German/French/Spanish/Italian/Dutch/Portuguese (BR)/Japanese beta — or a different set? Czech/Ukrainian dashboards?
@@ -90,7 +91,7 @@ The writers raised about 60 open questions. Those that only needed a consistent 
 
 | # | Question | Raised in |
 |---|---|---|
-| F1 | Free plan: test-mode-only with a 100-order cap, or a live free tier? | F03 |
+| F1 | ~~Free plan~~ — decided: no Free plan (C13). Trial: 14 days. Open: price of the entry plan, whether to keep the 30-day read-only retention, and whether a permanent test-mode sandbox is wanted later | F03 |
 | F2 | Where does the billing control plane live (single EU deployment vs per region), and which legal entity sells the platform? | F03 |
 | F3 | Should EU Omnibus "prior price" also apply to consumer-facing price lists (needs an audience dimension in price history)? | F05/F12 |
 | F4 | Product Q&A on product pages: v1 or later? (F14 defaults to later.) | F14 |
