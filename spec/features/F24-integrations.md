@@ -137,7 +137,7 @@ Global catalog. Rows for built-in connectors are seeded at deploy; rows for mark
 | `key` | text | N | | `^[a-z][a-z0-9_]{1,63}$`; UNIQUE (coalesce(environment_id), key) | Stable connector key, e.g. `inpost`, `stripe`, `google_merchant_center` |
 | `name` | text | N | | 1–100 | Display name |
 | `vendor` | text | N | | ≤ 100 | Provider company |
-| `category` | enum(payment\|shipping\|tax\|email\|sms\|push\|whatsapp\|viber\|erp\|oms\|wms\|accounting\|invoicing\|marketplace\|product_feed\|analytics\|data_warehouse\|session_replay\|fraud\|address_validation\|search\|cms\|helpdesk\|pim\|dam\|exchange_rates\|machine_translation\|chat) | N | | | Primary category |
+| `category` | enum(payment\|shipping\|tax\|fiscalization\|email\|sms\|push\|whatsapp\|viber\|erp\|oms\|wms\|accounting\|invoicing\|marketplace\|product_feed\|analytics\|data_warehouse\|session_replay\|fraud\|address_validation\|search\|cms\|helpdesk\|pim\|dam\|exchange_rates\|machine_translation\|chat) | N | | | Primary category |
 | `secondary_categories` | text[] | N | '{}' | same enum | e.g. Twilio: `sms` + `whatsapp`; Infobip: `viber` + `sms`; Stripe: `payment` + `tax` (separate definitions recommended; see BR-F24-03) |
 | `provider_type` | enum(builtin\|app) | N | | | |
 | `environment_id` | uuid | Y | | FK → environment.id | Only for custom-app definitions (visible only in that env) |
@@ -1398,16 +1398,21 @@ Legend: **B** = built-in, **A** = app-based (first-party marketplace app). Prior
 
 | Key | Name | Category | Auth | Regions | Key capabilities | Type | Prio |
 |---|---|---|---|---|---|---|---|
-| `stripe` | Stripe Payments | payment | api_key (restricted key) + webhook secret | GLOBAL | cards, wallets, BLIK, P24, Klarna via Stripe, 3DS, tokenize, refunds partial, disputes, webhooks | B | P0 |
-| `payu` | PayU | payment | api_key (POS id, client id/secret, second key) | PL, EU | BLIK, pay-by-link, cards, installments, refunds, webhooks (notify) | B | P0 |
-| `przelewy24` | Przelewy24 | payment | api_key (merchant id, POS id, CRC, API key) | PL | BLIK, pay-by-link, cards, refunds, webhooks | B | P0 |
+| `monri` | Monri WebPay | payment | api_key (Monri merchant credentials; scheme **(confirm)**, §9.9.1) | BA (all entities), HR, SI, RO, MK | cards (Visa, Mastercard, Maestro…), card instalments, 3DS in lightbox, Components (embedded fields) / Redirect, tokenization, authorize/capture/void/refund, callbacks; Apple Pay, Google Pay, KEKS Pay, PayCek when enabled on the merchant's Monri account | B | **P0 · MVP** |
+| `stripe` | Stripe Payments | payment | api_key (restricted key) + webhook secret | GLOBAL | cards, wallets, BLIK, P24, Klarna via Stripe, 3DS, tokenize, refunds partial, disputes, webhooks | B | P1 · first after MVP |
+| `payu` | PayU | payment | api_key (POS id, client id/secret, second key) | PL, EU | BLIK, pay-by-link, cards, installments, refunds, webhooks (notify) | B | P1 (90 §K) |
+| `przelewy24` | Przelewy24 | payment | api_key (merchant id, POS id, CRC, API key) | PL | BLIK, pay-by-link, cards, refunds, webhooks | B | P1 (90 §K) |
 | `paypal` | PayPal | payment | api_key (client id/secret; adapter obtains client-credentials tokens) | GLOBAL | PayPal wallet, Pay Later, refunds, webhooks | B | P1 |
 | `adyen` | Adyen | payment | api_key + HMAC key | GLOBAL | cards, BLIK, iDEAL, Klarna, wallets, capture partial/multiple, tokenize, disputes | B | P1 |
 | `klarna` | Klarna Payments | payment | basic | EU, US | BNPL, captures, refunds | B | P1 |
 | `mollie` | Mollie | payment | api_key / oauth2 | EU | iDEAL, Bancontact, BLIK, cards, refunds | B | P1 |
 | `tpay` / `paynow` | Tpay / Paynow (mBank) | payment | api_key | PL | BLIK, pay-by-link | A | P2 |
-| `inpost` | InPost (Paczkomaty lockers + courier) | shipping | api_key (token + organization id) | PL | rates (contract table), lockers search, labels, return labels/codes, tracking webhooks, COD, pickups, manifests | B | P0 |
-| `dpd_pl` | DPD Polska | shipping | basic (login, password, FID) | PL | courier, Pickup points, labels, COD, tracking poll, protocols | B | P0 |
+| `inpost` | InPost (Paczkomaty lockers + courier) | shipping | api_key (token + organization id) | PL | rates (contract table), lockers search, labels, return labels/codes, tracking webhooks, COD, pickups, manifests | B | P1 (90 §K) |
+| `dpd_pl` | DPD Polska | shipping | basic (login, password, FID) | PL | courier, Pickup points, labels, COD, tracking poll, protocols | B | P1 (90 §K) |
+| `bh_posta_express` | BH Pošta Express (BHPostExpress) | shipping | api_key (credentials issued after a BHPostExpress service agreement) | BA | courier, labels, COD, tracking (capabilities **(confirm)** from the API pack) | B | **P0 (BiH)** |
+| `bex_express` | BEX Express | shipping | api_key (API token + client id) | BA | courier, labels, COD, tracking **(confirm)** | B | **P0 (BiH)** |
+| `euro_express` | Euro Express | shipping | **(confirm)** | BA | courier, COD; public API not confirmed | B | P1 |
+| `x_express` | X Express | shipping | **(confirm)** | BA | courier, COD; public API not confirmed | B | P1 |
 | `dhl_pl` | DHL Parcel Polska | shipping | basic | PL | courier, POP points, labels, COD, tracking | B | P1 |
 | `dhl_express` | DHL Express | shipping | api_key | GLOBAL | rates, labels, customs, tracking | B | P2 |
 | `gls_pl` | GLS Poland | shipping | basic | PL, EU | courier, parcel shops, labels, COD, tracking | B | P1 |
@@ -1423,7 +1428,8 @@ Legend: **B** = built-in, **A** = app-based (first-party marketplace app). Prior
 | `avalara` | Avalara AvaTax | tax | basic (account id + license key) | US, GLOBAL | calculate, commit, void, refund, exemptions, tax codes | B | P1 |
 | `stripe_tax` | Stripe Tax | tax | api_key (shares `stripe` credentials) | GLOBAL | calculate, commit (transactions), refund | B | P1 |
 | `taxjar` | TaxJar | tax | api_key | US | calculate, commit, refund, nexus | B | P2 |
-| `vies` | EU VIES VAT validation | tax | none | EU | validate_vat_id | B | P0 |
+| `vies` | EU VIES VAT validation | tax | none | EU | validate_vat_id | B | P1 (90 §K) |
+| `fiscal_ba` | Bosnia and Herzegovina fiscalization; `settings.regime` = `srpska` (Republika Srpska, `BA-SRP`, virtual receipt processor) \| `fbih` (Federation, real-time fiscalization) \| `brcko`, defaulted from F05 legal address subdivision | fiscalization | per regime **(confirm)** | BA | fiscalize sale and refund, return verification data + QR for the receipt, status | B | **P0 (BiH): `rs` regime · `fbih`, `brcko` P1 · design pending (90 §B13, §K4)** |
 | `amazon_ses` | Amazon SES | email | api_key (access key/secret + region) | GLOBAL | send, batch, domains (DKIM), events via SNS webhooks | B | P0 |
 | `smtp` | Generic SMTP | email | basic (+TLS settings) | GLOBAL | send (no events) | B | P0 |
 | `postmark` | Postmark | email | api_key (server token) | GLOBAL | send, batch, streams, webhooks, domains | B | P1 |
@@ -1439,7 +1445,7 @@ Legend: **B** = built-in, **A** = app-based (first-party marketplace app). Prior
 | `meta_whatsapp` | WhatsApp Cloud API (Meta) | whatsapp | api_key (system user token) | GLOBAL | templates, session messages, inbound webhooks | B | P2 |
 | `infobip_viber` | Viber Business Messages via Infobip | viber (+ sms) | api_key (API key + base URL) | GLOBAL, EU | text/image/button messages, delivery & seen reports, block events, sender list | B | P1 |
 | `vonage_viber` | Viber via Vonage Messages API | viber | api_key (application id + private key) | GLOBAL | text/image/button messages, delivery & seen reports | B | P2 |
-| `fakturownia` | Fakturownia | invoicing | api_key (token + account subdomain) | PL | issue, corrections, proforma, PDF, email, KSeF, OSS | B | P0 |
+| `fakturownia` | Fakturownia | invoicing | api_key (token + account subdomain) | PL | issue, corrections, proforma, PDF, email, KSeF, OSS | B | P1 (90 §K) |
 | `infakt` | inFakt | invoicing | api_key | PL | issue, corrections, PDF, KSeF | B | P1 |
 | `wfirma` | wFirma | invoicing / accounting | api_key | PL | issue, corrections, PDF, KSeF | B | P1 |
 | `xero` | Xero | accounting | oauth2 | GLOBAL | sales documents, payments, credit notes, payouts, accounts | B | P1 |
@@ -1470,7 +1476,7 @@ Legend: **B** = built-in, **A** = app-based (first-party marketplace app). Prior
 | `gorgias` | Gorgias | helpdesk | basic (email + API key) | GLOBAL | customer sync, tickets, sidebar integration | A | P2 |
 | `akeneo` | Akeneo PIM | pim | basic + client id/secret (password grant per Akeneo API) | GLOBAL | attributes, families, categories, products, media | B | P2 |
 | `bynder` / `cloudinary_dam` | Bynder / Cloudinary DAM | dam | oauth2 / api_key | GLOBAL | search, import, webhooks | A | P2 |
-| `nbp` / `ecb` | NBP / ECB exchange rates | exchange_rates | none | PL / EU | get_rates (built into F05 as providers; listed for completeness) | B | P0 |
+| `nbp` / `ecb` / `cbbh` | NBP / ECB / Central Bank of BiH exchange rates | exchange_rates | none | PL / EU / BA | get_rates (built into F05 as providers; listed for completeness). BAM is pegged to EUR (1.95583), `cbbh` covers other currencies | B | P0 |
 | `openexchangerates` | Open Exchange Rates | exchange_rates | api_key | GLOBAL | get_rates | B | P2 |
 | `deepl` | DeepL | machine_translation | api_key | GLOBAL | translate, glossary | B | P1 |
 | `google_translate` | Google Cloud Translation | machine_translation | api_key | GLOBAL | translate, glossary | B | P2 |
@@ -1479,7 +1485,24 @@ Legend: **B** = built-in, **A** = app-based (first-party marketplace app). Prior
 
 BLIK is a **payment method** offered through PSP connectors (`stripe`, `payu`, `przelewy24`, `adyen`, `mollie`, `tpay`) rather than a separate connector; F16 exposes it via `list_payment_methods` (`type = blik`, `action.type = blik_code` for in-shop BLIK code entry where supported).
 
-P0 set (launch): `stripe`, `payu`, `przelewy24`, `inpost`, `dpd_pl`, `vies`, `amazon_ses`, `smtp`, `twilio_sms`, `fakturownia`, `google_merchant_center`, `nbp`/`ecb`.
+
+#### 9.9.1 Monri connector (MVP)
+
+Decision 2026-12-03 (90 §C14): Monri is the only payment provider built for the MVP; Stripe and the Polish PSPs follow after MVP. Facts below come from Monri's public pages and SDK/plugin READMEs (monri.com, ipg.monri.com, github.com/MonriPayments). Monri's API reference is not public: items marked **(confirm)** must be taken from the developer pack Monri gives contracted merchants before F24.11 starts.
+
+| Topic | Connector behaviour |
+|---|---|
+| Markets | Monri operates in Bosnia and Herzegovina and several neighbouring countries through local acquiring contracts; for this spec only Bosnia and Herzegovina matters. **In BiH the connector works for merchants registered in any entity (Federation, Republika Srpska, Brčko District)**: it has no entity setting and behaves the same everywhere; the entity only matters for fiscalization, a separate connector (`fiscal_ba`, 90 §K10). Monri supports BAM (and EUR) per merchant account; exact currencies per account **(confirm)**; the connector reports them in `list_methods` and F16 hides the gateway for channels in other currencies |
+| Integration mode | **WebPay Components** by default: Monri-hosted card fields inside the checkout page, 3-D Secure in Monri's lightbox, so card data never reaches our servers (PCI SAQ A-EP vs A classification **(confirm)** with Monri and our QSA). **WebPay Redirect** as a per-gateway fallback option (`settings.mode = components\|redirect`). Lightbox mode is not used |
+| Methods | `card` (with optional instalments: `data.installments`, ranges per card/bank as Monri returns them **(confirm)**); `apple_pay`, `google_pay`, `keks_pay`, `paycek` only when the merchant has them enabled at Monri (Monri enables new methods through its support), exposed through `list_methods` |
+| Flows | Purchase (immediate charge) and authorize → capture; capture, void and refund from staff actions. Partial capture, partial/multiple refunds and refund time limits are capability flags filled from the developer pack **(confirm)**; until confirmed, flags are `false` and F16 offers only full-amount actions |
+| Tokenization | Monri tokenizes cards for one-click and subscription use; maps to F16 saved methods (F16.8). Merchant-initiated (off-session) charges **(confirm)** |
+| Results | Monri callback to the F24 inbound endpoint plus the shopper's return/success page; the connector checks both status **and** response code (as Monri's own plugins do), verifies the callback's authenticity (digest/signature scheme **(confirm)**), dedupes by order number + transaction id, and polls `fetch_status` for unresolved requests (F16 §8.2). Callback and return can arrive in any order; the F16 inbox lock makes processing idempotent |
+| Order number | F16 sends a unique merchant order number per transaction attempt (`txn` id), never reused across retries |
+| Test vs live | Separate Monri test environment and credentials **(confirm host)**; non-production environments may only use test credentials (BR-F16-01) |
+| Domains | Monri ties a point of sale to a declared web domain ("one domain = one point of sale"; subdomains can share a ShopID, up to five), and 3-D Secure rejects payments from undeclared domains. There is no domain-registration API known **(confirm)**, so `register_wallet_domain` is not implemented: the merchant asks Monri to declare each storefront and checkout domain, and F16/F30 readiness shows the domains in use as a manual checklist |
+
+P0 set (launch; first merchant in Bosnia and Herzegovina, 90 §K): `monri` (**MVP**, the only PSP until M3 ends), `bh_posta_express`, `bex_express`, `fiscal_ba` (after its design pass), `cbbh`/`ecb`, `amazon_ses`, `smtp`, `twilio_sms`, `google_merchant_center`. Moved to P1 on 2026-12-03: `stripe` (first after MVP), `payu`, `przelewy24`, `inpost`, `dpd_pl`, `fakturownia`, `vies`.
 
 ### 9.10 App-based connectors
 
@@ -1717,7 +1740,7 @@ Read-only catalog browse (same as §12.1 without Connect) under Organization →
 - **AC-F24-04** Given an Allegro OAuth connection, When the callback arrives with a valid state, Then tokens are stored in the secret store, `oauth_access_expires_at` set, status `active`; When the state is reused, Then the callback fails and nothing changes.
 - **AC-F24-05** Given an active OAuth connection whose refresh returns `invalid_grant`, Then status becomes `reauthorization_required`, streams pause, a critical staff notification is sent, and host calls fail with `INTEGRATION_REAUTH_REQUIRED`.
 - **AC-F24-06** Given reauthorization with the same provider account, Then mappings and cursors are preserved; with a different account, Then the user must confirm and entity mappings/cursors are cleared.
-- **AC-F24-07** Given a staging environment, When creating a Stripe connection with mode `live`, Then `INVALID` (`live_mode_not_allowed_in_non_production`).
+- **AC-F24-07** Given a staging environment, When creating a Monri connection with mode `live`, Then `INVALID` (`live_mode_not_allowed_in_non_production`).
 - **AC-F24-08** Given health checks failing 3 times in a row, Then `health_status = error`, `integration.connection.health_changed` emitted, and an `integration.unhealthy` alert sent at most once per 6 h.
 - **AC-F24-09** Given a stock import stream every 15 min with cursor, When a page fails mid-way with a fatal error, Then the cursor remains at the last fully committed page and the next run resumes from it.
 - **AC-F24-10** Given an ERP stream `orders.export` triggered on `order.paid` filtered to channel pl, When a pl order is paid, Then a records job exports it within debounce + 10 s and an entity mapping (order ↔ ERP id) is stored; a de order is not exported.
@@ -1756,10 +1779,10 @@ Read-only catalog browse (same as §12.1 without Connect) under Organization →
 | **F24.8** App-based connectors | Manifest `integrations` handling, env-scoped definitions, `integration.invoke` extension point wiring, category → extension-point routing | F24.4, F04.20, F04.11 | AC-F24-20 |
 | **F24.9** Feed engine | Feed stream settings, field rules & transforms (Liquid subset), destination specs (GMC, Meta, Ceneo, generic), validation, hosted files (F09 + CDN), feed editor UI | F24.7, F07, F09, F10, F13 | AC-F24-17, 18 |
 | **F24.10** Storefront address ops & address adapters | `address.autocomplete/resolve`, `address.validate` binding, Google Address Validation connector | F24.4, F05 | AC-F24-23 |
-| **F24.11** P0 payment connectors | `stripe`, `payu`, `przelewy24` adapters + inbound | F24.5, F16 core | F16 acceptance with each PSP sandbox |
-| **F24.12** P0 shipping connectors | `inpost`, `dpd_pl` adapters (rates, points, labels, returns, tracking) | F24.5, F17 core | F17 acceptance with sandboxes |
+| **F24.11** MVP payment connector | `monri` adapter + inbound callbacks (§9.9.1); built together with F16.4. `stripe`, `payu`, `przelewy24` follow after MVP as F16.12 slices (M5 T5-D) | F24.5, F16 core | F16 acceptance (AC-F16-25, 26) with the Monri test environment |
+| **F24.12** P0 shipping connectors (BiH) | `bh_posta_express`, `bex_express` adapters (rates or contract tables, labels, COD, returns, tracking). `inpost`, `dpd_pl` move to F24.17 (P1) | F24.5, F17 core | F17 acceptance with the carriers' test accounts |
 | **F24.13** P0 messaging connectors | `amazon_ses`, `smtp`, `twilio_sms` | F24.5, F19 core | F19 send/event tests |
-| **F24.14** P0 invoicing & tax utilities | `fakturownia` (incl. KSeF status), `vies` | F24.4, F18, F12 | AC-F24-25 |
+| **F24.14** P0 fiscalization (BiH) | `fiscal_ba` **Republika Srpska regime** per the design pass of 90 §B13/§K4 (FBiH and Brčko regimes as later slices in F24.17) (F18 trigger on payment and refund, receipt verification data on the order). `fakturownia` (incl. KSeF) and `vies` move to F24.17 (P1); AC-F24-25 applies there | F24.4, F18, F12, design pass | Acceptance criteria written in the design pass |
 | **F24.15** P0 feed connector | `google_merchant_center` (hosted + Merchant API push + statuses) | F24.9 | GMC sandbox accepts feed |
 | **F24.16** Environment clone & lifecycle hooks | BR-F24-13, app uninstall handling, plan downgrade suspension | F24.2, F02 | AC-F24-24 |
 | **F24.17** P1 connectors (batch per category; each connector = 1 slice) | Remaining P1 rows of §9.9 | respective host modules | Contract test suite per category passes |

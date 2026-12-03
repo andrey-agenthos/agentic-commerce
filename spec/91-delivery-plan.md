@@ -61,7 +61,7 @@ Exit criteria: a catalog manager creates product types with typed attributes, pr
 | **T2-B Customers** | F14 customer core & addresses → storefront auth → groups → account API | M0, F05 |
 | **T2-C Shipping** | F17 zones & methods (flat/price/weight) → availability algorithm → click & collect → pickup points | T2-A |
 | **T2-D Discounts core** | F13.1 → F13.2 predicates → F13.3 promotion lifecycle → F13.4 materialization & price caches → F13.5 engine core → F13.9 vouchers → F13.10 redemption | F07, F08, F14 (eligibility stubs ok) |
-| **T2-E Payments core** | F16.1 config → F16.2 transaction ledger → F16.3 session flow → F16.4 connector framework + Stripe → F16.5 staff actions → F16.6 offline methods | F05, F24 core (F24 framework slices) |
+| **T2-E Payments core** | F16.1 config → F16.2 transaction ledger → F16.3 session flow → F16.4 connector framework + Monri (with F24.11) → F16.5 staff actions → F16.6 offline methods | F05, F24 core (F24 framework slices) |
 | **T2-F Storefront layouts core** (03 R-26) | F27.1 definitions library → F27.2 clients & push → F27.3 layouts core → F27.4 publish & revisions ∥ F27.5 translations → F27.6 Storefront API; F27.7 SDK & CLI alongside the reference storefront (90 §B5) | F05 channels & locales, F07.1, F08.1, F09 core, F21.1, F04.15 |
 
 Exit criteria (layouts): the reference storefront renders home, category, product and cart-drawer templates through `<LayoutZone>`; CI runs `layouts check` and `layouts push`; an MCP session changes a hero product as a draft, previews it with a token and publishes it, and the page revalidates.
@@ -74,7 +74,9 @@ Exit criteria (layouts): the reference storefront renders home, category, produc
 | **T3-B Orders** | F18.1 → F18.2 creation from checkout → F18.3 payment aggregation → F18.5 status engine & cancellation → F18.6 fulfillment core → F18.9 refunds → F18.16 storefront order API | F15.8 |
 | **T3-C Transactional notifications** | F19.7 providers & senders → F19.8 consent/suppression → F19.9 templates & Liquid → F19.11 send pipeline → F19.12 transactional notifications | F14, F18 events |
 
-**MVP definition (end of M3):** one store, multiple channels, full typed catalog, inventory, shipping (manual rates), taxes (flat rates), promotions & vouchers, Stripe + manual payments, checkout → order → fulfill → refund, transactional emails, storefront layouts core (F27.1–F27.7: developer-defined sections, layouts edited through the Admin API and MCP). All of it works through the dashboard, the Admin/Storefront APIs and MCP.
+**MVP definition (end of M3):** one store, multiple channels, full typed catalog, inventory, shipping (manual rates), taxes (flat rates), promotions & vouchers, Monri (cards, instalments, wallets the merchant has enabled) + manual payments, checkout → order → fulfill → refund, transactional emails, storefront layouts core (F27.1–F27.7: developer-defined sections, layouts edited through the Admin API and MCP). All of it works through the dashboard, the Admin/Storefront APIs and MCP.
+
+**First merchant (Bosnia and Herzegovina, 90 §K):** the MVP must run a `BA – BAM` channel with 17 % VAT, `bs`/`hr`/`sr` content locales, Monri in BAM and cash on delivery. Real sales in BiH also need **fiscalization** (90 §B13, F24.14) and, for courier labels, `bh_posta_express` / `bex_express` (F24.12). If the merchant goes live at the end of M3, pull those slices forward from T5-D into M3 as a fourth track; the fiscalization design pass must be done before M3 starts.
 
 ## M4 — Growth (≈ 8 tracks, mostly independent)
 
@@ -99,7 +101,7 @@ Exit criteria (MCP): a merchant adds their store as a connector in Claude or Cha
 | **T5-B Import/export** | F23 framework → product/variant importer → exporters → bulk operations → migration importers |
 | **T5-C Content & SEO** | F21 page types/pages → menus → redirects (auto on slug change) → sitemaps → SEO audit |
 | **T5-G Storefront layouts advanced** | F27.11 visual editor → F27.12 scheduling & section visibility (F21.3 page targets switch on when T5-C lands) |
-| **T5-D Integrations catalog** | F24 connectors by priority: PayU/P24/BLIK (F16.12), InPost/DPD/DHL (F17), Fakturownia/KSeF (F18 invoices), SES/Postmark/Twilio/Infobip Viber (F19), Avalara (F12), Algolia/Typesense (F22), Allegro & Google Merchant feeds |
+| **T5-D Integrations catalog** | F24 connectors by priority: BiH first (90 §K) — `fiscal_ba` (F24.14), BH Pošta Express and BEX Express (F24.12) unless already pulled into M3; then Stripe (first post-MVP PSP), PayU/P24/BLIK (F16.12), InPost/DPD/DHL (F17), Fakturownia/KSeF (F18 invoices), SES/Postmark/Twilio/Infobip Viber (F19), Avalara (F12), Algolia/Typesense (F22), Allegro & Google Merchant feeds |
 | **T5-E Platform** | F03 billing & metering (all) · F02.14–F02.20 environment lifecycle, snapshots, clone, config promotion, custom domains · F01 MFA/SSO/SCIM · F04.14–F04.15 API versioning, storefront conventions · F04.20–F04.22 apps & extensions · **MCP stage 3:** F04.18 resources, prompts, one org-level endpoint with `environment_select`, custom toolsets · F04.19 composite tools, part 2 (marketing, automation, loyalty, analytics — after F19/F20/F22) |
 | **T5-F Dashboard polish** | F25.9–F25.18: notification inbox, home & layouts, setup guide, job tracker, activity feed, app mounts, AI assistant panel (built on the M4 MCP stack, MCP stage 3), responsive, accessibility |
 

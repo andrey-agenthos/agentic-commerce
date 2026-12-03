@@ -1398,7 +1398,7 @@ Customer detail (F14) embeds "Pricing" card (F12 component): price lists that ap
 
 | Slice | Scope | Depends on | Done when |
 |---|---|---|---|
-| **F12.1 Tax data model & admin** | `tax_class`, `tax_class_country_rate`, `tax_configuration` (seed), CRUD ops, EU reference dataset + prefill, Tax classes & Countries/rates tabs, CSV import/export of rates (F23 hook) | F05.1–F05.3, F06 (product_type.tax_class_id FK) | AC-F12-27, 28 |
+| **F12.1 Tax data model & admin** | `tax_class`, `tax_class_country_rate`, `tax_configuration` (seed), CRUD ops, EU reference dataset + prefill (plus non-EU countries of first merchants: Bosnia and Herzegovina, standard 17 %, 90 §K2), Tax classes & Countries/rates tabs, CSV import/export of rates (F23 hook) | F05.1–F05.3, F06 (product_type.tax_class_id FK) | AC-F12-27, 28 |
 | **F12.2 Channel tax config** | `channel_tax_config`, ChannelSettingsProvider impl (defaults/clone/readiness), country exceptions, Channels tab, F05 channel-detail Taxes tab | F12.1, F05.4 | Channel create produces config; readiness checks |
 | **F12.3 Flat-rate engine** | `tax.calculate` flat path, scheme determination (EU incl. OSS/origin/export), gross/net modes, stable_gross/stable_net, zero-rated handling, shipping modes, TaxBreakdown contract, `tax.estimate_display_price`, Simulator tab | F12.2, F07 (tax class resolution) | AC-F12-01..04, 08, 09, 13 |
 | **F12.4 VAT validation & reverse charge** | `vat_number_validation`, VIES client (+ HMRC/UID via F24 optional), policies, storefront `vat.validate`, reverse-charge scheme, EU VAT & OSS tab | F12.3, F14 (customer vat fields) | AC-F12-05..07 |

@@ -124,7 +124,7 @@ Request/response shapes: §9.6.
 ## 4. User stories
 
 ### 4.1 Merchant admin
-- US-F16-01 I connect Stripe (live in production, test in staging) and PayU; I connect an app gateway for Adyen; I add bank transfer and cash on delivery.
+- US-F16-01 I connect Monri (live in production, test in staging); after launch I can add Stripe or PayU; I connect an app gateway for Adyen; I add bank transfer and cash on delivery.
 - US-F16-02 Per channel I choose which methods appear, in which order, for which countries/amount ranges/customer groups, and whether we authorize or charge.
 - US-F16-03 I capture authorized payments automatically when an order is fulfilled; partial shipments capture partially.
 - US-F16-04 I see disputes with evidence deadlines and get alerts 7/3/1 days before.
@@ -162,7 +162,7 @@ Standard columns per 01 §4. All tables environment-scoped.
 | ＋ standard columns | | | | | |
 | `name` | text | N | | 1–100; unique per env | Merchant label ("Stripe EU") |
 | `kind` | text | N | | enum(connector\|app\|manual) | |
-| `provider_key` | text | N | | ≤ 64; connector: F24 `integration_definition.key` (`stripe`, `adyen`, `payu`, `przelewy24`, `paypal`, `klarna`, `mollie`, …); app: `app:<app identifier>`; manual: `manual` | |
+| `provider_key` | text | N | | ≤ 64; connector: F24 `integration_definition.key` (`monri` (MVP), `stripe`, `adyen`, `payu`, `przelewy24`, `paypal`, `klarna`, `mollie`, …); app: `app:<app identifier>`; manual: `manual` | |
 | `integration_connection_id` | uuid | Y | | FK → `integration_connection.id`; required iff kind = connector | Credentials live in F24 (`secret_ref`) |
 | `app_id` | uuid | Y | | FK → `app.id`; required iff kind = app | |
 | `app_gateway_id` | text | Y | | ≤ 255; required iff kind = app | Gateway identifier declared by the app (one app may expose several) |
@@ -190,7 +190,7 @@ Inbound webhook URL (connectors): `https://<env api host>/payments/webhooks/{pgc
 
 #### 5.1.1 Method types
 
-`card`, `apple_pay`, `google_pay`, `paypal`, `paypal_pay_later`, `blik`, `przelewy24`, `payu_redirect`, `bank_redirect` (generic pay-by-bank), `ideal`, `bancontact`, `sofort`, `eps`, `giropay`, `sepa_debit`, `klarna`, `afterpay`, `twint`, `mobilepay`, `swish`, `vipps`, `revolut_pay`, `link` (Stripe Link), `cash_app`, `gift_card_external` (PSP-issued gift cards), `bank_transfer` (offline), `cash_on_delivery` (offline), `cash_on_pickup` (offline), `invoice` (offline / net terms), `other_offline`.
+`card`, `apple_pay`, `google_pay`, `keks_pay` (Croatian wallet, via Monri), `paycek` (crypto via Monri; settles in fiat), `paypal`, `paypal_pay_later`, `blik`, `przelewy24`, `payu_redirect`, `bank_redirect` (generic pay-by-bank), `ideal`, `bancontact`, `sofort`, `eps`, `giropay`, `sepa_debit`, `klarna`, `afterpay`, `twint`, `mobilepay`, `swish`, `vipps`, `revolut_pay`, `link` (Stripe Link), `cash_app`, `gift_card_external` (PSP-issued gift cards), `bank_transfer` (offline), `cash_on_delivery` (offline), `cash_on_pickup` (offline), `invoice` (offline / net terms), `other_offline`.
 
 #### 5.1.2 `capabilities` JSON
 
@@ -922,6 +922,9 @@ payment.transaction_process(transaction_id, data):        # after redirect / 3DS
 
 | Method / PSP | Initialize result | Customer action | Final result source |
 |---|---|---|---|
+| Card (Monri WebPay Components) — **MVP** | `authorization_action_required` / `charge_action_required` with `action.type = sdk` (Monri Components config; card fields hosted by Monri inside the page) | Card entry in Monri fields; 3-D Secure in Monri's lightbox | `process` with the Components result + Monri callback (F24 §9.9.1) |
+| Card (Monri WebPay Redirect) — fallback | `*_action_required` with `redirect` to Monri's payment form | Monri form incl. 3DS → `return_url` | Monri callback; `process` on return |
+| Card instalments (Monri) | as card; `data.installments` = number chosen by the shopper (offered per card/bank as Monri allows) | Monri fields / form | as card; one transaction for the full amount (the bank splits it) |
 | Card (Stripe/Adyen) | `*_ACTION_REQUIRED` (3DS) or success | `three_ds` via PSP SDK | process response + webhook |
 | BLIK (PayU/P24/Stripe) | `charge_request` pending (6-digit code in `data`) | Approve in bank app (`app_push`) | webhook (typically < 60 s); storefront polls `checkout.get` |
 | Przelewy24 / PayU redirect / pay-by-bank | `charge_action_required` with `redirect` url | Bank redirect → `return_url` | webhook (P24 also requires server `verify` call inside connector before reporting success) |
@@ -1484,7 +1487,7 @@ Tabs: **Report** (filters period/channel/gateway/method/currency/test; chart of 
 
 ## 15. Acceptance criteria
 
-- **AC-F16-01** Given a staging environment, When creating a Stripe gateway with `mode = live`, Then `LIVE_MODE_NOT_ALLOWED`; with test mode and an `sk_live_` key, Then `CREDENTIALS_MODE_MISMATCH`.
+- **AC-F16-01** Given a staging environment, When creating a Monri gateway with `mode = live`, Then `LIVE_MODE_NOT_ALLOWED`; with test mode and production credentials (the connector's credential check against Monri's test environment is rejected), Then `CREDENTIALS_MODE_MISMATCH`. (Stripe, after MVP: an `sk_live_` key in test mode gives the same error.)
 - **AC-F16-02** Given channel PL with BLIK (min 1, max 50 000 PLN, countries PL) and invoice (group Wholesale only, guests not allowed), When a guest in PL with 250 PLN lists methods, Then BLIK is listed and invoice is not.
 - **AC-F16-03** Given an authorization flow transaction of 300.00 and events per §8.2 worked example, Then after each event the amounts equal the table rows.
 - **AC-F16-04** Given events arriving in reverse order (refund_success before charge_success), When all have arrived, Then amounts equal the in-order result.
@@ -1508,6 +1511,8 @@ Tabs: **Report** (filters period/channel/gateway/method/currency/test; chart of 
 - **AC-F16-22** Given an app gateway whose `payment.transaction_refund_requested` returns empty (deferred), When the app later calls `transaction.event_report(refund_success)` twice, Then one refund_success exists and the second call returns `already_processed: true`.
 - **AC-F16-23** Given a gateway with open authorizations, When deleted, Then `DEPENDENCY`.
 - **AC-F16-24** Given an MCP refund tool call without `confirm: true`, Then a preview is returned and no request event is created.
+- **AC-F16-25** Given a Monri gateway in test mode for channel `BA – BAM`, When a shopper pays 97.50 BAM by card with a 3-D Secure challenge through Monri Components and Monri sends the success callback, Then the transaction is `charged` (or `authorized` with capture policy `on_fulfillment`), the checkout `charge_status = full`, and a duplicate callback creates no second event.
+- **AC-F16-26** Given an authorized Monri transaction of 120.00 EUR, When staff capture 80.00 and then void the rest, Then the ledger shows `charge_success` 80.00 and `cancel_success` 40.00 if Monri supports partial capture for the merchant (capability flags), else capture is offered only for the full amount (§8.4).
 
 ---
 
@@ -1518,7 +1523,7 @@ Tabs: **Report** (filters period/channel/gateway/method/currency/test; chart of 
 | **F16.1** Config core | `payment_gateway_config` (manual kind), `channel_payment_method` (+ translation), `channel_payment_settings`, test-mode rules, `payment.methods_list` (§8.1 without app chain), admin CRUD + MCP | F05, F14 (groups), F02 | AC-F16-02 (manual methods) |
 | **F16.2** Transaction ledger | `payment_transaction`, `payment_transaction_event`, recompute (§8.2–8.4), `compute_statuses` (§8.5), F15/F18 notification contracts, app-facing ops (`transaction.create/update/event_report`), events | F16.1, F15.2 (stub ok), F18 (stub ok) | AC-F16-03, 04, 05, 06, 22 |
 | **F16.3** Session flow (app gateways) | `gateway_initialize`, `transaction_initialize`, `transaction_process` via F04 extension points, charge/refund/cancel requested, PAN guard, idempotency, attempts limits | F16.2, F04 sync extensions | AC-F16-19, 20 |
-| **F16.4** Connector framework + Stripe | `PaymentConnector` interface in F24, Stripe connector (cards, wallets, Link, SEPA), webhook endpoint + inbox (`payment_webhook_receipt`), signature verification, polling | F16.3, F24 framework | AC-F16-07, 08, 09 |
+| **F16.4** Connector framework + Monri | `PaymentConnector` interface in F24, **Monri** connector (WebPay Components card fields with 3DS, Redirect fallback, instalments, authorize/capture/void/refund, tokenization hook for F16.8), callback endpoint + inbox (`payment_webhook_receipt`), callback verification, status polling (F24 §9.9.1). Monri is the only PSP at MVP (decision 2026-12-03, 90 §C14) | F16.3, F24 framework | AC-F16-08, 09, 25, 26 |
 | **F16.5** Staff actions & capture policies | capture/void/refund ops, granted-refund execution (F18), capture triggers & partial capture, authorization expiry warnings, retry/resolve manually | F16.2, F18 refunds & fulfillment events | AC-F16-10, 11, 12, 13 |
 | **F16.6** Offline methods | bank transfer / COD / invoice flows, reference rendering, mark as paid, manual transactions/refunds, cancel on expiry | F16.2, F18 unpaid order handling | AC-F16-14 |
 | **F16.7** Funds release | release job for unfinished checkouts, F15 expiry hook | F16.5, F15.10 | AC-F16-15 |
@@ -1526,7 +1531,7 @@ Tabs: **Report** (filters period/channel/gateway/method/currency/test; chart of 
 | **F16.9** Disputes | `payment_dispute`, webhook mapping, alerts, evidence & accept via connector, dashboard list/detail | F16.4, F25 notifications, F09 | AC-F16-18 |
 | **F16.10** Risk & fraud | PSP risk passthrough, F24 fraud connector hook, thresholds, events | F16.4, F24 | AC-F16-21 |
 | **F16.11** Dashboard | gateways wizard, channel payments, order/checkout payments widgets & dialogs, transactions report & attention | F16.5–F16.9, F25, F18 UI host | UI §12 |
-| **F16.12** Additional connectors | PayU (incl. BLIK), Przelewy24 (incl. verify), PayPal (orders API, shipping callbacks for F15 express), Adyen, Klarna, Mollie — one slice per connector | F16.4 | Connector conformance suite passes (shared test kit: initialize/process/capture/refund/cancel/webhook replay/out-of-order) |
+| **F16.12** Additional connectors (after MVP, M5 T5-D) | **Stripe** (cards, wallets, Link, SEPA, BLIK, P24; first after MVP), PayU (incl. BLIK), Przelewy24 (incl. verify), PayPal (orders API, shipping callbacks for F15 express), Adyen, Klarna, Mollie — one slice per connector | F16.4 | Connector conformance suite passes (shared test kit: initialize/process/capture/refund/cancel/webhook replay/out-of-order) |
 | **F16.13** Reconciliation v1 & MCP composite | `payment_transaction.report`, anomalies job, `payments_attention_summary`, export via F23 | F16.5 | AC-F16-24 |
 
 Parallelization: F16.3 and F16.6 in parallel after F16.2; F16.5/8/9/10 in parallel after F16.4; each connector in F16.12 is independent.

@@ -558,6 +558,7 @@ GET /r/{token}: checkout.recover(token) → per F15 §8.11 (guest restore, sign-
 | Logo | warning | A logo resolves (else store name as text) |
 | Contrast | warning | No inherited color pair fails §8.8 |
 | Wallet domains | warning | Each enabled wallet is registered for each host (C-26 e) |
+| PSP domain declaration | warning | For gateways that bind payments to declared web domains and have no registration API (Monri, F24 §9.9.1), every checkout host in use is listed and a member confirmed it was declared with the PSP. Undeclared hosts fail 3-D Secure, so this warning is shown on the status card in red |
 | Translations | warning | Every channel locale is servable for namespace `hosted_checkout` (F26) |
 
 ---
@@ -701,6 +702,7 @@ F25 setup guide task 9 *Connect your storefront* also counts as done when hosted
 | Channel disabled mid-checkout | New page loads show "Checkout unavailable"; pending payments complete automatically (BR-F30-05) |
 | Custom domain certificate expires | F02 status `expired` → fallback to next host (BR-F30-10); old links on that hostname fail until renewed. Readiness warning ahead of expiry |
 | Wallet domain registration fails at the PSP | Wallet buttons hidden on that host; readiness warning (BR-F30-35) |
+| Checkout host not declared at Monri (MVP PSP) | Card payments fail 3-D Secure on that host. Readiness lists the host until a member confirms the declaration; adding a new `checkout` domain re-opens the item (F24 §9.9.1) |
 | Permalink with a variant from another channel or unpublished | Line skipped with notice; if none remain, "not available" page |
 | Permalink abuse (bots creating carts) | F15 rate limits and captcha modes apply to `checkout.create`; host rate limit 30 permalink opens / min / IP |
 | Success redirect URL template renders an invalid URL (missing order number) | Fallback to hosted order page; warning in settings |
