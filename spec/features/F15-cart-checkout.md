@@ -1,6 +1,6 @@
 # F15 — Cart & Checkout
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-01, C-02, C-17, R-04, R-05**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-01, C-02, C-17, R-04, R-05, C-26**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F15 · **Layer:** 4 Transactions · **Normative references:** `01-conventions.md` (§6 pricing pipeline — F15 is its owner, §7 inventory contract, §9 events), `02-entity-registry.md`
 > Tables owned (registry): `checkout`, `checkout_line`, `checkout_discount`, `checkout_delivery`, `checkout_gift_card`, `channel_checkout_settings`. No NEW tables.
@@ -44,6 +44,7 @@ F15 owns the shopper's **cart and checkout** — one object (`checkout`, `chk_�
 | Quotes / B2B approval flows | v2 |
 | Fractional quantities | 01 §5 (v1 integer units) |
 | Subscriptions / recurring checkouts | v2 (F16 saved methods are the building block) |
+| Hosted checkout page for merchants without their own checkout | **F30** (v1.1): a client of the operations in §9.2, unchanged; `channel_checkout_settings` apply to it. Recovery URLs may point at it (F30 §8.10, 03 C-26 g) |
 
 ---
 

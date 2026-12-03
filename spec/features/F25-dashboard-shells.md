@@ -1,6 +1,6 @@
 # F25 — Dashboard Shells: Organization & Store Dashboard IA, Home, Global UX
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-15, C-19, R-16, R-17, C-20, C-21, C-22, C-25, R-27**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-15, C-19, R-16, R-17, C-20, C-21, C-22, C-25, R-27, C-26**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F25 · **Layer:** 1 (shell) — widgets/pages filled by later modules · **Dashboards:** Organization + Store
 > Normative references: `01-conventions.md` §1 (T-5: store dashboard operates on one environment), §8 (audit/activity), §10 (RBAC, channel restrictions), §11 (every dashboard action is an Admin API op); `02-entity-registry.md` F25 tables, F04 `app_extension`, F02 `audit_log_entry`, F05 `staff_notification_preference`.
@@ -603,7 +603,7 @@ All widgets apply the header channel filter unless their `config.channel_ids` is
 | 6 | `taxes` | Review taxes | No blocking/warning tax readiness checks for any channel (F12 §8.9) | `/settings/taxes` | no |
 | 7 | `payments` | Connect a payment provider | ≥ 1 `payment_gateway_config` active and enabled in each active channel (F16); in production `mode = live` | `/settings/payments` | no |
 | 8 | `emails` | Set up email sending | Verified `sender_identity` and order confirmation `notification_setting` enabled (F19) | `/settings/notifications` | no |
-| 9 | `storefront` | Connect your storefront | Publishable API key exists (F04) and ≥ 1 Storefront API request observed in last 30 d, and channel `storefront_base_url` set (F05) | `/settings/developers/api-keys` | no |
+| 9 | `storefront` | Connect your storefront | Publishable API key exists (F04) and ≥ 1 Storefront API request observed in last 30 d, and channel `storefront_base_url` set (F05); **or** F30 hosted checkout enabled (from v1.1; the task card then offers *Use hosted checkout* as a second CTA, 03 C-26 j) | `/settings/developers/api-keys` | no |
 | 10 | `team` | Invite your team | ≥ 2 active members with access to the store (F02) | `/o/{org}/members` | yes |
 | 11 | `test_order` | Place a test order | ≥ 1 order in any non-production env of this store, or ≥ 1 order paid with a test-mode transaction (F16) | docs link + `/draft-orders/new` | yes |
 | 12 | `domain` | Add a custom domain | ≥ 1 verified `environment_domain` (F02) | `/o/{org}/stores/{store}` | yes |
@@ -921,6 +921,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Shipping | `/settings/shipping` | F17 | `shipping:read` | — |
 | | Warehouses | `/settings/warehouses` | F10 | `warehouses:read` | — |
 | | Payments | `/settings/payments` | F16 | `payments:read` | — |
+| | Hosted checkout (v1.1) | `/settings/checkout/hosted` | F30 | `checkouts:read` | warning icon if a channel fails a blocking readiness check (03 C-26 j) |
 | | Orders & fulfillment (all channels on one page; per-channel detail under Channels) | `/settings/orders` | F18 §12.9a (+F10, F15) | `channels:read` | — |
 | | Notifications (customer emails/SMS) | `/settings/notifications` | F19 | `templates:read` | — |
 | | Messaging channels & senders | `/settings/messaging` | F19 | `messages:read` | — |

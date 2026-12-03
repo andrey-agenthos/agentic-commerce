@@ -1,6 +1,6 @@
 # F26 — UI Localization (multi-language dashboards & platform text)
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. This module defines **S-11 (UI localization)**. Contracts and decisions that amend this doc: **C-22, R-23**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. This module defines **S-11 (UI localization)**. Contracts and decisions that amend this doc: **C-22, R-23, C-26**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F26 · **Layer:** 0 Platform core · **Dashboards:** Org + Store + Platform console · **Normative references:** `01-conventions.md` §11, §12, §17; `02-entity-registry.md` (F26 tables); `03-cross-module-contracts.md` S-11, C-22, R-23
 >

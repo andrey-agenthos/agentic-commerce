@@ -1,6 +1,6 @@
 # F16 — Payments
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-03, R-14**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-03, R-14, C-26**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F16 · **Layer:** 3 Commerce · **Normative references:** `01-conventions.md` (§1 T-3 test mode, §5 money, §6.3 step 8 tenders, §9 events & sync extension points), `02-entity-registry.md`, F04 §9.6 (sync extension point registry: `payment.*`, `checkout.filter_payment_methods`)
 > Tables owned (registry): `payment_gateway_config`, `channel_payment_method`, `channel_payment_settings`, `payment_transaction`, `payment_transaction_event`, `customer_payment_method`, `payment_dispute`.
@@ -349,7 +349,7 @@ Per 01 §12: `(environment_id, channel_payment_method_id, locale, display_name, 
 | `risk_provider` | text | Y | | | `psp` or connector key |
 | `risk_details` | jsonb | Y | | ≤ 8 KB | Rules fired, recommendation |
 | `idempotency_key` | text | Y | | ≤ 255; unique per env | Storefront/app key for initialize |
-| `return_url` | text | Y | | https; allow-listed (channel origins) | Redirect back URL |
+| `return_url` | text | Y | | https; allow-listed (channel origins + the channel's F30 checkout hosts, 03 C-26 c) | Redirect back URL |
 | `customer_ip_address` | inet | Y | | | Purged after 180 days |
 | `last_event_at` | timestamptz | Y | | | |
 | `attention_required` | boolean | N | false | | Stuck pending > 24 h, anomaly, dispute open |

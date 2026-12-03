@@ -45,6 +45,7 @@
 | Testing | Vitest, Testcontainers, Playwright | Decided |
 | CI | GitHub Actions; Railway PR environments | Decided |
 | Reference storefront (90 §B5) | Next.js (App Router) | Given by spec (F27, F19 SDK) |
+| Hosted checkout (F30) | Next.js (App Router), same SDK as the reference storefront | Default · custom-hostname edge **Open** (TS-07) |
 
 ---
 
@@ -59,6 +60,7 @@ apps/
   worker/             NestJS standalone: BullMQ processors, outbox relay, scheduled jobs
   journeys-worker/    Temporal worker: F19 journey workflows and activities
   storefront/         Reference Next.js storefront (90 §B5)
+  hosted-checkout/    F30 hosted checkout (Next.js App Router), a Storefront API client served on merchant checkout domains (v1.1)
 packages/
   contracts/          Zod schemas + operation registry (the single source of the API surface)
   api-client/         Generated typed TS client + TanStack Query hooks used by admin
@@ -180,7 +182,7 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 - **Cloudflare R2** holds originals (F09) and compiled F26 catalog bundles. **Cloudflare Images** handles on-the-fly resizing and format negotiation. Media and catalog bundles are therefore served through Cloudflare's network even though the APIs are not.
 - **No CDN in front of the APIs at launch.** Storefront API requests go straight to Railway. Consequences we accept: no edge caching for storefront reads (the reference storefront relies on Next.js caching and revalidation instead), no WAF, and the C-11 bot-protection config needs a CAPTCHA provider configured on its own (Cloudflare Turnstile works without the CDN). The surrogate-key headers from §4.2 make adding a CDN later a configuration change.
-- Merchant custom domains point at their own storefront hosts, not at our API, so this decision does not block them.
+- Merchant storefront domains point at their own storefront hosts, not at our API, so this decision does not block them. **Checkout domains (F02 kind `checkout`, F30) are different:** they point at our `hosted-checkout` service, so we must terminate TLS for many merchant hostnames (TS-07).
 
 ### 7.3 Observability: Sentry + Railway logs
 
@@ -216,3 +218,4 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 | TS-04 | When to add metrics and long-retention logs (Grafana Cloud, Better Stack or Axiom). | Revisit when Temporal goes to production or Railway log retention becomes limiting. | T4-A |
 | TS-05 | GraphQL surface for Saleor-style storefront developers. | Not at launch; generate from the registry if demand appears. | Post-launch |
 | TS-06 | Postgres BM25 (`pg_search`) availability on Railway Postgres. | Use `tsvector` + `pg_trgm` only. | F22 search slices |
+| TS-07 | How merchant `checkout` (and later `api`/`media`) custom hostnames reach our services with managed TLS (F02 §5.10, F30). Railway custom domains per service have count limits and no per-hostname certificate API we control. | **Cloudflare for SaaS (custom hostnames)** in front of `hosted-checkout` only: F02 verification and ACME map to Cloudflare's hostname validation and certificate lifecycle; the APIs stay without a CDN (TS-03). | F02 custom-domain slices (M5 T5-E), before F30.3 |

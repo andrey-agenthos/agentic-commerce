@@ -1,6 +1,6 @@
 # F02 — Organizations, Stores, Environments, Members & RBAC, Audit
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **S-04, R-01, R-17, C-19, C-20, C-21, C-22; permission catalog reconciled in §11.2.3**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **S-04, R-01, R-17, C-19, C-20, C-21, C-22, C-26; permission catalog reconciled in §11.2.3**. Where they conflict with this doc, 03 wins.
 
 **Layer:** 0 (platform core) · **Dashboard:** Organization · **Status:** Draft v0.1 · **Owner tables:** see §5
 **Normative references:** `01-conventions.md` (§1 tenancy, §8 actors/audit, §10 RBAC, §11 API), `02-entity-registry.md` (§2 F02 tables, §5 permission resources).
@@ -45,7 +45,7 @@ F02 owns the tenancy backbone and access control of the platform: who the tenant
 | Consumed by | F04 | Effective permissions for API keys (subset checks), org/env status, `environment_domain` (api kind) for gateway routing |
 | Consumed by | F05 | `environment` 1:1 `store_settings` bootstrap on provision; channel ids in `role_assignment.channel_ids` |
 | Consumed by | F09 | `environment_domain` kind `media` |
-| Consumed by | F15 | `environment_domain` kind `checkout` (hosted checkout / payment links if offered) |
+| Consumed by | F30 | `environment_domain` kind `checkout` and the platform checkout host (hosted checkout, 03 C-26 a) |
 
 ---
 
@@ -428,7 +428,7 @@ Derived (not stored, exposed in API): `api_url = https://{slug}.{region}.api.<pl
 | organization_id | uuid | N | | FK → organization.id | |
 | environment_id | uuid | N | | FK → environment.id ON DELETE CASCADE | |
 | hostname | text | N | | lowercase FQDN (punycode), ≤ 253, ≥ 3 labels (no apex), no wildcard, not under platform domain; UNIQUE global among status ≠ removed | e.g. `api.acme.com` |
-| kind | text | N | | enum(api\|checkout\|media) | api → F04 gateway; checkout → F15 hosted pages/payment links; media → F09 delivery |
+| kind | text | N | | enum(api\|checkout\|media) | api → F04 gateway; checkout → F30 hosted checkout (fallback: platform host `{env-handle}.checkout.<platform-domain>`, 03 C-26 a); media → F09 delivery |
 | is_primary | boolean | N | false | ≤ 1 primary per (environment, kind) among active | Used in generated URLs |
 | status | text | N | `pending_verification` | enum(pending_verification\|verifying\|issuing_certificate\|active\|failed\|expired\|removing\|removed) | §7.6 |
 | verification_token | text | N | | `plt-verify=` + 32 base62 | Expected TXT value |

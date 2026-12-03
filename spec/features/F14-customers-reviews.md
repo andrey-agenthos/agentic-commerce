@@ -1,6 +1,6 @@
 # F14 — Customers, Accounts, Wishlists & Reviews
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-07, R-07, R-15, C-20, R-22** (customer types §5.23–5.24). Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-07, R-07, R-15, C-20, R-22, C-26** (customer types §5.23–5.24). Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F14 · **Layer:** 3 Commerce · **Normative references:** `01-conventions.md`, `02-entity-registry.md`
 > Tables owned (registry): `customer`, `customer_address`, `customer_credential`, `customer_identity`, `customer_session`, `customer_token`, `customer_group`, `customer_group_member`, `customer_event`, `customer_note`, `gdpr_request`, `wishlist`, `wishlist_item`, `product_review`, `review_media`, `review_reply`, `review_vote`, `product_rating_summary`.
@@ -325,7 +325,7 @@ Purpose: refresh-token families (one per device sign-in) and impersonation sessi
 | `environment_id` | uuid | N | | | |
 | `customer_id` | uuid | N | | FK → `customer.id` ON DELETE CASCADE | |
 | `kind` | text | N | 'standard' | enum(standard\|impersonation) | |
-| `auth_method` | text | N | | enum(password\|magic_link\|email_otp\|sms_otp\|social\|passkey\|impersonation\|token_exchange) | Method of initial authentication (`amr`) |
+| `auth_method` | text | N | | enum(password\|magic_link\|email_otp\|sms_otp\|social\|passkey\|impersonation\|token_exchange) | Method of initial authentication (`amr`). `token_exchange`: internal `customer.token_exchange` for the F30 hosted checkout handoff (refresh TTL ≤ 2 h, not exchangeable again; 03 C-26 d) |
 | `identity_provider_key` | text | Y | | | For social |
 | `refresh_token_hash` | bytea | Y | | sha256; NULL for impersonation | Current valid refresh token |
 | `previous_refresh_token_hash` | bytea | Y | | | Grace window for concurrent refresh (§8.7) |

@@ -1,6 +1,6 @@
 # F04 — Developer Platform: API Keys, Admin/Storefront API, OAuth, MCP, Webhooks, Apps, Event Bus
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-11, C-19, R-01, R-02, R-03, R-18, C-21, C-22, C-24, C-25**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-11, C-19, R-01, R-02, R-03, R-18, C-21, C-22, C-24, C-25, C-26**. Where they conflict with this doc, 03 wins.
 
 **Status:** Draft v0.1 · **Owner module:** F04 · **Layer:** 0 (platform core) · **Dashboards:** Organization + Store
 

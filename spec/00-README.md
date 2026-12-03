@@ -1,6 +1,6 @@
 # Headless Commerce Platform — Product Specification
 
-**Status:** Draft v0.2 for review (≈ 52 000 lines, 27 modules, 461 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
+**Status:** Draft v0.2 for review (≈ 53 000 lines, 28 modules, 473 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
 
 ---
 
@@ -26,7 +26,7 @@ Organization ──< Store ──< Environment (production | staging | developme
 | `02-entity-registry.md` | **Normative** list of every table, its owning feature, API ID prefix, fixed cross-module FKs, core event catalog, permission resources |
 | `03-cross-module-contracts.md` | **Normative** platform service interfaces every module implements (S-xx), contracts between modules (C-xx), and review decisions (R-xx). It wins over a feature doc when they conflict |
 | `04-tech-stack.md` | **Normative** technology choices (frontend, API style, data, async, auth, infra) and open stack decisions TS-xx |
-| `features/F01…F27` | One document per feature module (data model to column level, rules, state machines, API ops, events, permissions, dashboard UI, acceptance criteria, build slices) |
+| `features/F01…F27`, `F30` | One document per feature module (data model to column level, rules, state machines, API ops, events, permissions, dashboard UI, acceptance criteria, build slices) |
 | `90-gaps-and-open-questions.md` | Things the brief did not mention that we consider critical, decisions taken on your behalf, open questions for review |
 | `91-delivery-plan.md` | Build phases, dependency graph, which slices can be developed in parallel by agents |
 | `design/admin-ui/` | Dashboard design language (shadcn/ui + Radix, monochrome, glow for selection), tokens, product list mockups (F25 list page pattern, F07) |
@@ -56,6 +56,7 @@ Organization ──< Store ──< Environment (production | staging | developme
 | [F17](features/F17-shipping-delivery.md) | Shipping & Delivery | Store | 3 |
 | [F15](features/F15-cart-checkout.md) | Cart & Checkout (pricing pipeline) | Store | 4 Transactions |
 | [F18](features/F18-orders-fulfillment-returns.md) | Orders, Fulfillment, Returns & Refunds | Store | 4 |
+| [F30](features/F30-hosted-checkout.md) | **Hosted Checkout**: checkout page we host on the merchant's checkout domain for sites without their own checkout (v1.1; F28/F29 reserved for 90 §B1–B2) | Store | 4 |
 | [F11](features/F11-crosssell-upsell-bundles.md) | Cross-sell, Upsell, Bundles & Recommendations | Store | 5 Growth |
 | [F19](features/F19-campaigns-automation.md) | **Campaigns**: campaign hub, automations, broadcasts, customer data & messaging | Store | 5 |
 | [F20](features/F20-loyalty-referrals.md) | Loyalty, Rewards & Referrals | Store | 5 |
@@ -73,7 +74,7 @@ Modules stay the unit of ownership and build slices; the dashboard and this tabl
 | **Marketing & campaigns** (dashboard section *Marketing*, R-27) | F19 Campaigns (campaign hub, automations, broadcasts, calendar; segments, templates, consent & tracking), F13 promotions, vouchers, gift cards, store credit, F20 loyalty & referrals, F11 merchandising & recommendations, F21 SEO (redirects, audit, settings, AI discoverability), F22 marketing & traffic reports |
 | Content & storefront | F21 pages, page types, menus, sitemaps; F27 storefront layouts |
 | Catalog | F06, F07, F08, F09, F10, F12 |
-| Selling & operations | F14, F15, F16, F17, F18, F23, F24 |
+| Selling & operations | F14, F15, F16, F17, F18, F30, F23, F24 |
 | Platform | F01, F02, F03, F04, F05, F25, F26 |
 
 ## 4. Design principles

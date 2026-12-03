@@ -1,6 +1,6 @@
 # F05 — Store Settings, Channels, Locales & Translations, Reference Data
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **S-05, S-08, C-09, R-17, R-21, C-21, C-22**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **S-05, S-08, C-09, R-17, R-21, C-21, C-22, C-26**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F05 · **Layer:** 1 (Store foundation) · **Dashboard:** Store
 > Normative references: `01-conventions.md` (all sections), `02-entity-registry.md` §2 (F05 tables), §4 (events), §5 (`settings`, `channels`, `translations`).
@@ -464,6 +464,7 @@ Placeholder syntax and rules:
 - Every substituted value is **percent-encoded** (RFC 3986 component encoding) except `{base_url}` and `{category_path}` (segments encoded individually).
 - The rendered URL MUST be absolute `https://` (http allowed only in non-production environments and for `localhost`). Validation renders each template with sample values and parses the result.
 - Missing keys fall back to `store_settings.default_url_templates`; if still missing, the consumer (F14/F15/F19) MUST NOT generate a link and logs a `missing_url_template` warning shown on the channel's health panel (§12.3). Account confirmation/password reset flows additionally accept a per-request `redirect_url` (F14), validated to share the origin of `{base_url}` or `allowed_origins`.
+- **Hosted checkout (03 C-26 f):** when F30 serves the channel and neither the channel nor the store defines `order_status`, it resolves to F30's hosted order page `https://{checkout host}/o/{order_token}`. `cart_recovery` follows F30 `recovery_target` (F30 §8.10).
 - Templates are not translated; per-locale differences are expressed with `{locale}`.
 
 ### 5.3 `channel_country` (E)

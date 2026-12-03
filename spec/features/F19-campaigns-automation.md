@@ -1,6 +1,6 @@
 # F19 — Campaigns: Campaign Hub, Automations, Broadcasts, Customer Data & Messaging
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-12, R-07, R-08, R-09, C-20, C-22, C-23, C-25, R-27**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-12, R-07, R-08, R-09, C-20, C-22, C-23, C-25, R-27, C-26**. Where they conflict with this doc, 03 wins.
 
 **Module:** F19 · **Layer:** 5 (Growth) · **Dashboard:** Store · **Status:** Draft v0.1 · **Baseline:** customer.io (journeys, segments, messaging), Klaviyo/Shopify Flow (commerce recipes)
 

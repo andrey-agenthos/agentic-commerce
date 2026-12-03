@@ -39,6 +39,7 @@
 | F25 | Dashboard Shells: Organization & Store dashboard IA, Home, Global UX | `features/F25-dashboard-shells.md` |
 | F26 | UI Localization: UI languages, message catalogs, formatting, overrides, translation management (core, Layer 0) | `features/F26-ui-localization.md` |
 | F27 | Storefront Layouts: developer-defined sections & templates, merchant-arranged layouts, Storefront layout API & SDK | `features/F27-storefront-layouts.md` |
+| F30 | Hosted Checkout: checkout page we host on the merchant's checkout domain, handoff, cart permalinks, branding (v1.1; F28/F29 reserved, 90 §B1–B2) | `features/F30-hosted-checkout.md` |
 
 ### 1.1 Dependency layers (build order)
 
@@ -47,7 +48,7 @@ Layer 0 (platform core):     F01 → F02 → F04(core: keys, event bus, API skel
 Layer 1 (store foundation):  F05 → F25(shell) ; F09 (parallel)
 Layer 2 (catalog):           F06 → F07 → F08 ; F10 (after F07) ; F12 (after F05/F07) ; F27 core (after F05, F07/F08 read APIs, F09; must land before MVP, 03 R-26)
 Layer 3 (commerce):          F14 ; F17 (after F10) ; F13 (after F07/F08/F14) ; F16 (after F05)
-Layer 4 (transactions):      F15 (after F10,F12,F13,F16,F17) → F18
+Layer 4 (transactions):      F15 (after F10,F12,F13,F16,F17) → F18 ; F30 hosted checkout (after F15, F16, F18, F14 auth, F02 domains; v1.1, 03 R-28)
 Layer 5 (growth):            F11 (after F07,F08,F13,F18) ; F19 (after F14,F15,F18) ; F20 (after F13,F18,F19)
 Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after their host module)
 ```
@@ -494,6 +495,7 @@ Modules emit at least these events (payload = resource snapshot per 01 §9). Con
 | `checkout.email_captured` | F15 | A | first time an email is attached |
 | `checkout.abandoned` | F15 | A W N | emitted once when inactivity > channel threshold, checkout has lines and email/customer |
 | `checkout.completed` | F15 | W N | |
+| `hosted_checkout.enabled/disabled/settings_updated` | F30 | W | environment-level configuration; no per-shopper events (03 C-26) |
 | `payment.transaction.authorized/charged/failed/refunded/canceled` | F16 | W A | |
 | `payment.dispute.opened/updated/closed` | F16 | W | |
 | `order.created` | F18 | W A L N R | |
@@ -634,8 +636,13 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `storefront_layout_translation` | F27 | E | — | Per-locale values of translatable layout fields |
 | `marketing_campaign` | F19 | E | `cmp` | Campaign: objective, window, channels, `utm_campaign`, budget, goal (03 C-25) |
 | `marketing_campaign_item` | F19 | E | — | Link campaign → promotion, voucher, code batch, journey, broadcast, segment, layout, page, earn rule, placement (one campaign per item) |
+| `hosted_checkout_settings` | F30 | E | — | 1:1 environment: status, managed publishable key, branding, permalink and order-page settings (03 C-26) |
+| `hosted_checkout_settings_translation` | F30 | E | — | Per-locale `notice` |
+| `hosted_checkout_channel_settings` | F30 | E | — | 1:1 channel: enabled, checkout domain, store/cart URLs, confirmation mode, success URL template, allowed return origins, recovery target |
 
 **Prefixes assigned to existing tables:** `mcp_tool_call` `mtc`, `integration_sync_job` `isj`, `integration_log` `ilg`, `search_synonym` `syn`, `search_redirect` `srd`, `report_schedule` `rsc`, `import_mapping_template` `imt`, `wishlist_item` `wli`, `channel_payment_method` `cpy`, `loyalty_points_ledger` `lle`, `referral_code` `rfc`. Prefix uniqueness was verified across all 182 prefixes (incl. `cty`, `ugt`, `ucb`, `umo`, `ain`, `sfc`, `ldv`, `lay`, `lrv`, `cmp`).
+
+**Columns added for hosted checkout (03 C-26):** `api_key.managed_by` (F04, enum `hosted_checkout`). `environment_domain` kind `checkout` is served by F30 (was "F15 hosted pages").
 
 **Columns added for F26 (03 C-22):** `user_account.show_test_languages`, `user_account.numbering_system` (F01), `organization.default_ui_language` (F02).
 

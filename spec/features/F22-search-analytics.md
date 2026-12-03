@@ -1,6 +1,6 @@
 # F22 — Search, Analytics & Reporting
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-13, R-19, C-23, R-24, R-25, C-25**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-13, R-19, C-23, R-24, R-25, C-25, C-26**. Where they conflict with this doc, 03 wins.
 
 **Status:** Draft v0.1 · **Layer:** 6 (Ops) · **Dashboard:** Store · **Permission resources:** `analytics`, `reports`, `search_settings`
 **Owned tables (registry):** `search_settings`, `search_synonym`, `search_redirect`, `search_merchandising_rule`, `search_query_log`, `analytics_daily_sales`, `analytics_daily_product`, `analytics_daily_customer`, `report_definition`, `report_schedule`

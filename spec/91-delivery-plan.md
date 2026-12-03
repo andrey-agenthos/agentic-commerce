@@ -1,6 +1,6 @@
 # 91 — Delivery Plan: Milestones, Parallel Tracks, Critical Path
 
-The 27 feature specs define **461 build slices** (`Fxx.n`, see §16 "Build slices" in each doc). Each slice is sized for one agent: it lists its tables, operations, UI, dependencies and acceptance criteria. This plan groups the slices into milestones and **parallel tracks**: tracks within a milestone can be built by separate agents at the same time once their dependencies are merged.
+The 28 feature specs define **473 build slices** (`Fxx.n`, see §16 "Build slices" in each doc). Each slice is sized for one agent: it lists its tables, operations, UI, dependencies and acceptance criteria. This plan groups the slices into milestones and **parallel tracks**: tracks within a milestone can be built by separate agents at the same time once their dependencies are merged.
 
 | Module | Slices | Module | Slices | Module | Slices |
 |---|---|---|---|---|---|
@@ -13,6 +13,7 @@ The 27 feature specs define **461 build slices** (`Fxx.n`, see §16 "Build slice
 | F07 Products | 18 | F16 Payments | 13 | F25 Dashboard shells | 18 |
 | F08 Categories | 13 | F17 Shipping | 13 | F18 Orders | 18 |
 | F09 Media | 15 | F26 UI Localization | 11 | F27 Storefront layouts | 15 |
+| F30 Hosted checkout | 12 | | | | |
 
 ---
 
@@ -102,15 +103,16 @@ Exit criteria (MCP): a merchant adds their store as a connector in Claude or Cha
 | **T5-E Platform** | F03 billing & metering (all) · F02.14–F02.20 environment lifecycle, snapshots, clone, config promotion, custom domains · F01 MFA/SSO/SCIM · F04.14–F04.15 API versioning, storefront conventions · F04.20–F04.22 apps & extensions · **MCP stage 3:** F04.18 resources, prompts, one org-level endpoint with `environment_select`, custom toolsets · F04.19 composite tools, part 2 (marketing, automation, loyalty, analytics — after F19/F20/F22) |
 | **T5-F Dashboard polish** | F25.9–F25.18: notification inbox, home & layouts, setup guide, job tracker, activity feed, app mounts, AI assistant panel (built on the M4 MCP stack, MCP stage 3), responsive, accessibility |
 
-## v1.1 — Settings parity & analytics depth (after launch, 2 tracks)
+## v1.1 — Settings parity, analytics depth & hosted checkout (after launch, 4 tracks)
 
-T6-A holds small items from the settings walkthrough review (90 §G). Each is a single-agent slice with no cross-module schema changes, so they can run in any order, or be pulled into M4/M5 when an agent is free. T6-B holds the deeper behaviour and customer-insight reports from the analytics review (90 §H); it needs F22.26–F22.27 from M5 T5-A. T6-C holds the remaining F27 layout extras (03 R-26).
+T6-A holds small items from the settings walkthrough review (90 §G). Each is a single-agent slice with no cross-module schema changes, so they can run in any order, or be pulled into M4/M5 when an agent is free. T6-B holds the deeper behaviour and customer-insight reports from the analytics review (90 §H); it needs F22.26–F22.27 from M5 T5-A. T6-C holds the remaining F27 layout extras (03 R-26). T6-D builds the hosted checkout (F30, 90 §B4, 03 R-28); it needs the MVP transaction flow (M3), F14 sign-in, F19 auto-capture (M4) and F02 custom domains (M5 T5-E).
 
 | Track | Slices |
 |---|---|
 | **T6-A Settings parity** | F19.25 channel languages & template variables ∥ F06.14 storefront preview & product-type filter ∥ F02.22 store role templates |
 | **T6-B Analytics depth** (90 §H) | F22.29 paths & customer habits → F22.31 insights → F22.28 multi-touch attribution → F22.30 warehouse export → F22.32 session-replay links. One F22 writer; the F24 connector halves of F22.30/F22.32 can be built by the integrations track at the same time |
 | **T6-C Layouts extras** | F27.13 shared sections & presets ∥ F27.14 promotion & import/export ∥ F27.15 definition migrations (one F27 writer) |
+| **T6-D Hosted checkout** (03 R-28) | F30.1 settings core → F30.2 hosts, managed key & readiness → (F30.3 app shell ∥ F30.4 handoff) → F30.5 contact & delivery → F30.6 codes & summary → F30.7 payment → F30.8 confirmation & order page → (F30.9 links ∥ F30.10 express wallets) → F30.11 dashboard → F30.12 hardening & compliance. F30.11 can start after F30.1 with stubbed previews. 2 agents: one on F30 tables and ops (F30.1, F30.2, F30.4 server side), one on `apps/hosted-checkout` |
 
 The two MVP items from the same review have no slices of their own: they are part of F10.2 (*No shipping zone* warning, M2) and F13.13/F13.19 (gift-card expiry units, M4 T4-C).
 
