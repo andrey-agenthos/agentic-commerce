@@ -1256,7 +1256,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 
 | Slice | Scope | Depends on | Done when |
 |---|---|---|---|
-| **F25.1 Shell & routing** | Org & store shells, route model (§8.2), header (store/env switchers, banners), `dashboard.context`, `dashboard.switch_targets`, error pages, theming tokens, i18n framework | F01 (session, user), F02 (orgs/stores/envs, permissions) | AC-F25-02, 03, 28 |
+| **F25.1 Shell & routing** | Org & store shells, route model (§8.2), header (store/env switchers, banners), `dashboard.context`, `dashboard.switch_targets`, error pages, theming tokens, i18n framework; `apps/admin` scaffold with React Compiler, the 05 §9 ESLint preset in CI, `apps/admin/CLAUDE.md` and the agent lint hook (05 §13) | F01 (session, user), F02 (orgs/stores/envs, permissions) | AC-F25-02, 03, 28 |
 | **F25.2 Navigation & permission-aware UI** | Nav data model, `dashboard.navigation` with badges & plan gating, hide/disable rules library, read-only mode | F25.1, F03 entitlements | AC-F25-01 |
 | **F25.3 Org dashboard screens layout** | Org IA pages (layout & navigation; content forms by F01–F04 slices), personal account shell | F25.2, F01/F02/F03/F04 screens | All org routes reachable |
 | **F25.4 List page framework** | List registry, table component (virtualized), filter builder & chips, column chooser, density, pagination, bulk bar, inline edit, export link, states | F25.2, F04 API conventions | Orders list stub passes keyboard & a11y tests |

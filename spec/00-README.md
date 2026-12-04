@@ -26,6 +26,7 @@ Organization ──< Store ──< Environment (production | staging | developme
 | `02-entity-registry.md` | **Normative** list of every table, its owning feature, API ID prefix, fixed cross-module FKs, core event catalog, permission resources |
 | `03-cross-module-contracts.md` | **Normative** platform service interfaces every module implements (S-xx), contracts between modules (C-xx), and review decisions (R-xx). It wins over a feature doc when they conflict |
 | `04-tech-stack.md` | **Normative** technology choices (frontend, API style, data, async, auth, infra) and open stack decisions TS-xx |
+| `05-frontend-conventions.md` | **Normative** React coding rules (FE-xx): feature folder layout, kinds of hooks, effects, state ownership, forms, testing, and the ESLint preset that enforces them |
 | `features/F01…F27`, `F30` | One document per feature module (data model to column level, rules, state machines, API ops, events, permissions, dashboard UI, acceptance criteria, build slices) |
 | `90-gaps-and-open-questions.md` | Things the brief did not mention that we consider critical, decisions taken on your behalf, open questions for review |
 | `91-delivery-plan.md` | Build phases, dependency graph, which slices can be developed in parallel by agents |

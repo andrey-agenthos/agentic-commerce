@@ -12,7 +12,7 @@
 |---|---|---|
 | Language | TypeScript (strict) everywhere | Decided |
 | Monorepo | pnpm workspaces + Turborepo | Decided |
-| Admin dashboards (org + store) | React, Vite SPA, TanStack Router | Given (React) · Decided (Vite + Router) |
+| Admin dashboards (org + store) | React 19 + React Compiler, Vite SPA, TanStack Router | Given (React) · Decided (Vite + Router, React 19 + Compiler) |
 | Server state | TanStack Query | Given |
 | Client state | Zustand | Decided |
 | UI components | shadcn/ui + Radix UI, Tailwind CSS v4 | Given · Default (Tailwind v4) |
@@ -22,6 +22,7 @@
 | Rich text | Tiptap (ProseMirror JSON in `jsonb`) | Decided |
 | Automation canvas | React Flow (xyflow) + elkjs auto-layout | Decided · Default (elkjs) |
 | UI localization | i18next with ICU MessageFormat (`i18next-icu`) | Given · Default (ICU plugin, required by F26) |
+| React conventions & lint | `05-frontend-conventions.md`; ESLint flat-config preset in `packages/config` (react-hooks incl. Compiler rules, TanStack Query/Router, typescript-eslint strict-type-checked, jsx-a11y, boundaries) | Decided |
 | Backend | NestJS on Fastify, Node 24 LTS | Given · Decided (Node 24) |
 | API | REST + OpenAPI, generated from one operation registry | Decided |
 | Contracts | Zod schemas shared by frontend and backend | Decided |
@@ -87,6 +88,7 @@ packages/
 - **Tiptap** stores ProseMirror JSON in `jsonb`. The server renders it to HTML (storefront) and Markdown (F21 `content.markdown`) with the same extension set. Embedded assets sync through S-06 `asset_usage`.
 - **React Flow (xyflow)** for the F19 journey canvas. Custom nodes are plain React styled with shadcn. elkjs auto-layouts branches. The canvas edits a journey *definition* document; Temporal executes it (§5.3).
 - **i18next + `i18next-icu`**: F26 requires ICU MessageFormat sources, so the ICU plugin is mandatory. Catalog bundles are loaded per UI language from R2. A CI lint rejects string literals in JSX (01 §17).
+- **React 19 + React Compiler.** The compiler memoizes components and hooks, so code does not use `useMemo`/`useCallback`/`memo` by default. Coding rules for components, hooks, effects, state ownership and the feature folder layout are in `05-frontend-conventions.md`, enforced by the `packages/config` ESLint preset (05 §9).
 - **Default (not interviewed):** dnd-kit for drag-and-drop (F27 sections, menus, media ordering); lucide-react icons (shadcn default); `Intl.*` for formatting, with no date library unless one is needed.
 
 ---
@@ -194,7 +196,7 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 - **Vitest** for unit and integration tests. **Testcontainers** starts real Postgres (with RLS policies applied), Redis and the Temporal dev server, so tenancy, ledgers and outbox delivery are tested against the real engines. Temporal workflows also use `@temporalio/testing` time-skipping.
 - **Playwright** E2E for both dashboards against a seeded stack. The OpenAPI contract is checked against the generated client on every PR.
-- **GitHub Actions** with the Turborepo cache. Jobs: typecheck, lint (including the F26 no-literals rule), unit/integration, E2E, migration check (no destructive change without the expand/contract pattern), `layouts check` for the reference storefront (F27).
+- **GitHub Actions** with the Turborepo cache. Jobs: typecheck, lint with `--max-warnings 0` (including the F26 no-literals rule and the 05 §9 React preset), unit/integration, E2E, migration check (no destructive change without the expand/contract pattern), `layouts check` for the reference storefront (F27).
 
 ---
 
