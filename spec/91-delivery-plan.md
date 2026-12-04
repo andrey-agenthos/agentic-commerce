@@ -19,7 +19,7 @@ The 28 feature specs define **473 build slices** (`Fxx.n`, see §16 "Build slice
 
 ## Ground rules for agent-built slices
 
-1. **Read before building:** `01-conventions.md`, `02-entity-registry.md`, `03-cross-module-contracts.md`, the module doc, and the docs of every dependency named in the slice.
+1. **Read before building:** `01-conventions.md`, `02-entity-registry.md`, `03-cross-module-contracts.md`, the module doc, and the docs of every dependency named in the slice. Every slice that touches the database also follows `06-auth-and-tenancy.md` §2–3 (RLS policy per table, scoped transaction); F01 and F14 slices follow all of it.
 2. **Definition of done:** migrations, operations (Admin + Storefront where specified), MCP exposure through the F04 operation registry, events through the outbox, audit entries, permission checks incl. channel extractor, the slice's acceptance criteria as automated tests, and the slice's dashboard UI when the slice includes one.
 3. **Contract-first:** when a slice consumes another module's operation that isn't built yet, build against the interface named in the spec and use a stub. Never reach into another module's tables directly; go through its operations or events.
 4. **One writer per module per milestone track.** Two agents never edit the same module's tables at the same time.

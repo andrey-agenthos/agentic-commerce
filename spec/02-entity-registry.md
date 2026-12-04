@@ -61,8 +61,8 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | Table | Scope | Prefix | Purpose / key relations |
 |---|---|---|---|
 | `user_account` | G | `usr` | Platform (dashboard) user. NOT shoppers. email unique (citext). |
-| `user_identity` | G | `uid` | Federated identities (google, github, microsoft, saml, oidc) → `user_account` |
-| `user_session` | G | `ses` | Dashboard sessions/refresh tokens → `user_account` |
+| `user_identity` | G | `uid` | Sign-in methods → `user_account`: federated identities (google, github, microsoft, saml, oidc) and one `credential` row holding the password hash (06 §5.3) |
+| `user_session` | G | `ses` | Dashboard sessions, server-side, one opaque token each (06 §5) → `user_account` |
 | `user_mfa_factor` | G | `mfa` | TOTP / WebAuthn passkeys / SMS(backup) → `user_account` |
 | `user_recovery_code` | G | — | Hashed MFA recovery codes |
 | `user_token` | G | — | One-time tokens: email verification, password reset, magic link, email change |
@@ -265,9 +265,10 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 |---|---|---|---|
 | `customer` | E | `cus` | Shopper account (email unique per env, citext), names, phone, locale, `default_billing_address_id`, `default_shipping_address_id`, status, `is_guest_profile`, birth date, notes, stats cache (orders count, LTV), B2B `company_name`/`vat_id` |
 | `customer_address` | E | `adr` | Address book (Address VO, 01 §5.1) |
-| `customer_credential` | E | — | Password hash / passkeys for storefront auth |
-| `customer_identity` | E | — | Social logins (google, apple, facebook) |
-| `customer_session` | E | — | Storefront refresh tokens |
+| `customer_login` | E | — | Login identity of a registered shopper, 1:1 → `customer`; email unique per env. Guest profiles have none (06 §6.3) |
+| `customer_credential` | E | — | Passkeys for storefront auth (passwords live in `customer_identity`, 06 §6.2) |
+| `customer_identity` | E | — | Sign-in methods → `customer_login`: social logins (google, apple, facebook, oidc) and one `credential` row holding the password hash |
+| `customer_session` | E | — | Storefront sessions, server-side, one opaque token each (06 §6) |
 | `customer_token` | E | — | One-time tokens (email confirm, reset, magic link, OTP) |
 | `customer_group` | E | `cgr` | Static or rule-based groups (VIP, Wholesale); used by price lists, promotions, tax exemptions |
 | `customer_group_member` | E | — | |

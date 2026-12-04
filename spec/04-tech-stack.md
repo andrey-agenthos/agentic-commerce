@@ -28,7 +28,7 @@
 | Contracts | Zod schemas shared by frontend and backend | Decided |
 | Database | PostgreSQL | Given |
 | DB access | Drizzle ORM + drizzle-kit migrations | Decided |
-| Tenancy enforcement | Postgres RLS + repository scoping on `environment_id` | Decided |
+| Tenancy enforcement | Postgres RLS + repository scoping on `environment_id`; rules in `06-auth-and-tenancy.md` | Decided |
 | Search | Postgres full-text search (`tsvector` + `pg_trgm`); Algolia/Typesense as F24 connectors | Decided |
 | Background jobs | BullMQ on Redis | Decided |
 | Domain events | Transactional outbox → BullMQ | Decided |
@@ -36,7 +36,7 @@
 | Behavioural analytics store (R-24) | ClickHouse-compatible columnar database | **Open** (§9) |
 | Media storage & transforms | Cloudflare R2 + Cloudflare Images | Decided |
 | Edge / CDN for APIs | None at launch | Decided |
-| Identity & auth | Better Auth + own OAuth 2.1 layer for MCP clients | Decided |
+| Identity & auth | Better Auth (server-side sessions, staff and shoppers) + own OAuth 2.1 layer for MCP clients; rules in `06-auth-and-tenancy.md` | Decided |
 | MCP server | `@modelcontextprotocol/sdk` (TypeScript), tools generated from the operation registry | Default |
 | Platform email | Resend, behind a provider-agnostic transport (§6.2) | Decided |
 | Email templates | MJML + LiquidJS | Decided |
@@ -115,7 +115,7 @@ Storefront read operations are designed to be cacheable: `GET`, stable query key
 ### 4.3 Data: PostgreSQL + Drizzle
 
 - **Drizzle ORM** schema in `packages/db`. drizzle-kit generates migrations, which are reviewed and committed. Ledgers, CTEs, `jsonb` and partial indexes are written in SQL through Drizzle's `sql` tag where the query builder is awkward.
-- **Tenancy (01 §1):** every request or job opens a transaction and runs `SET LOCAL app.environment_id = …` (also `app.organization_id` for org tables). RLS policies on every commerce table check that setting, and repositories also filter by `environment_id`. Cross-environment platform jobs (environment clone, billing aggregation) use a separate DB role with `BYPASSRLS` and are marked "cross-env" in code.
+- **Tenancy (01 §1):** every request or job opens a transaction and runs `SET LOCAL app.environment_id = …` (also `app.organization_id` for org tables). RLS policies on every commerce table check that setting, and repositories also filter by `environment_id`. Cross-environment platform jobs (environment clone, billing aggregation) use a separate DB role with `BYPASSRLS` and are marked "cross-env" in code. The database roles, the policy template, the scoped-transaction helper and the rules for cross-environment access are in 06 §2–3.
 - **Connections:** the app role is not the table owner, so RLS applies. Use a pooler (PgBouncer in transaction mode or Railway's pooled endpoint) with `SET LOCAL`. Session-level `SET` is forbidden.
 - **Extensions:** `pg_trgm`, `unaccent`, `citext`, `btree_gin`. Railway Postgres supports them. Verify `pg_search` (ParadeDB) before relying on BM25.
 
@@ -149,7 +149,7 @@ Every state change writes its domain event to an `outbox_event` table in the sam
 
 ### 6.1 Auth: Better Auth + own OAuth 2.1 layer
 
-- **Better Auth** on our Postgres, through the Drizzle adapter: staff accounts (F01): email/password, passkeys, TOTP MFA, social login, sessions, SSO (SAML/OIDC via its SSO plugin); customer accounts (F14) as a separate user pool per environment.
+- **Better Auth** on our Postgres, through the Drizzle adapter: staff accounts (F01): email/password, passkeys, TOTP MFA, social login, sessions, SSO (SAML/OIDC via its SSO plugin); customer accounts (F14) as a separate user pool per environment. Both use Better Auth's server-side sessions: there are no hand-built access or refresh tokens. We call Better Auth in-process behind our own operations instead of exposing its routes. The wiring, the table mapping and the F01 and F14 sections this replaces are in 06 §4–8.
 - **OAuth 2.1 / OIDC provider for MCP clients** (A15, F04 exit criteria): authorization code + PKCE, dynamic client registration, consent screen in the dashboard, tokens narrowed to the user's role and channels, and immediate revocation. Better Auth's OIDC provider/MCP plugin is the starting point. Wherever it falls short of the spec (per-session narrowing, dry-run/confirmation, audit actor `agent`), we build our own layer instead of patching the library.
 - RBAC (F02) stays in our own tables. Better Auth answers "who"; F02 answers "what".
 
@@ -203,7 +203,7 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 ## 8. Cross-cutting conventions this stack implies
 
 1. **One operation, four surfaces.** A new Admin operation is added only to `packages/contracts`. REST, OpenAPI, the TS client and the MCP tool are generated, so a hand-written route is a review failure.
-2. **Every DB access runs inside a tenant transaction** (`SET LOCAL`). Code outside one, such as connection-level queries in jobs, fails lint or a runtime guard.
+2. **Every DB access runs inside a scoped transaction** (`SET LOCAL`; 06 TN-05). Code outside one, such as connection-level queries in jobs, fails at runtime because the shared `db` object throws (06 TN-06).
 3. **Events only through the outbox.** No direct `queue.add` for domain events from request handlers.
 4. **Provider-neutral ports** for email, SMS, search, payments (F16 connector framework), tax and shipping. Vendors are adapters in F24.
 5. **Postgres is the source of truth.** Redis, Temporal history, the analytics store and search indexes can all be rebuilt from it.

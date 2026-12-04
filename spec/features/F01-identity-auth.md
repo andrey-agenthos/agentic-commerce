@@ -2,6 +2,8 @@
 
 > **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **S-01…S-11, C-22**. Where they conflict with this doc, 03 wins.
 
+> **Amended 2026-12-04 by `../06-auth-and-tenancy.md`:** staff sessions are Better Auth server-side sessions with one opaque token in a cookie. Access tokens, refresh tokens, refresh rotation, `auth.refresh` and the revoked-session deny-list are removed. The affected text below is already rewritten and marked *(amended)*; 06 §8.1 lists it. Where this doc and 06 conflict, 06 wins.
+
 > **Module:** F01 · **Layer:** 0 Platform core · **Dashboard:** Organization (auth screens, personal account, org SSO settings) · **Status:** Draft v0.1
 > **Normative references:** `01-conventions.md`, `02-entity-registry.md` (§2 F01 tables, §5 resources). Shared contract with F02/F03: organization security-policy columns, `evaluate_org_access`, error codes, permission codes, events (all repeated here where used).
 
@@ -20,7 +22,7 @@ F01 gives **platform users** (merchant staff, agency developers, platform suppor
 | Passwords | Policy (length, entropy score, no-reuse of last 5), breached-password check (HIBP k-anonymity), reset flow, set password for social/SSO-only users |
 | Abuse protection | Rate limiting per IP / per account / per email, progressive backoff, account lockout, credential-stuffing detection, generic error messages, CAPTCHA hook (provider-agnostic, rendered by the dashboard; never solved by agents) |
 | MFA | TOTP (RFC 6238), WebAuthn security keys & passkeys (also usable as passwordless primary factor), recovery codes (10 × one-time), SMS backup factor (optional, off by default), org-enforced MFA with grace period |
-| Sessions | Device list with metadata, revoke one / all others / all, idle & absolute lifetimes (platform + org policy), refresh-token rotation with reuse detection, step-up re-authentication for sensitive operations |
+| Sessions | Device list with metadata, revoke one / all others / all, idle & absolute lifetimes (platform + org policy), server-side sessions with immediate revocation (06 §5), step-up re-authentication for sensitive operations |
 | Enterprise identity | Per-org SSO connections (SAML 2.0, OIDC), verified email domains (DNS TXT), "enforce SSO" with owner break-glass, JIT provisioning with attribute/group → role mapping, SCIM 2.0 `/Users` + `/Groups` provisioning mapped to F02 roles |
 | Profile | Full name, phone, avatar, locale, timezone, dashboard language, date/number format preference, connected login providers |
 | Account lifecycle | Disable (platform), self-deletion (blocked while sole owner of any org), deletion grace & anonymization |
@@ -55,13 +57,13 @@ F01 gives **platform users** (merchant staff, agency developers, platform suppor
 | Term | Definition |
 |---|---|
 | **User** | A row in `user_account`. Global (not org-scoped). One email = one user. A user may belong to many orgs (F02). |
-| **Credential / login method** | A way to prove identity: `password` (on `user_account`), `magic_link` (via `user_token`), `oauth:<provider>` / `saml` / `oidc` (via `user_identity`), `passkey` (via `user_mfa_factor` of type `webauthn` with `is_passwordless=true`). |
+| **Credential / login method** | A way to prove identity: `password` (the `credential` row in `user_identity`, 06 §5.3), `magic_link` (via `user_token`), `oauth:<provider>` / `saml` / `oidc` (via `user_identity`), `passkey` (via `user_mfa_factor` of type `webauthn` with `is_passwordless=true`). |
 | **Identity** | Link between a user and an external IdP subject (`user_identity`): `(provider, provider_subject)` unique. |
 | **Primary authentication (AAL1)** | First factor completed (password, magic link, social, SSO). |
 | **MFA / AAL2** | Second factor completed in the same session: TOTP, WebAuthn, recovery code, SMS. A passkey sign-in (user-verifying authenticator) counts as AAL2 on its own. SSO sign-in counts as AAL2 only if the IdP asserts MFA (`amr` contains `mfa`/`otp`/`hwk`, or SAML `AuthnContextClassRef` in the configured MFA list) and `sso_connection.trust_idp_mfa = true`. |
-| **Session** | `user_session` row = one signed-in browser/device. Holds a refresh token family; short-lived access tokens are stateless (signed JWT/PASETO, 10 min). |
-| **Refresh token family** | Chain of rotated refresh tokens for one session. Reuse of a rotated (old) token revokes the entire session (theft signal). |
-| **Idle timeout / absolute lifetime** | Session ends if no refresh within idle timeout, or once `authenticated_at + absolute` passes. Platform default 12 h idle / 30 d absolute; orgs may impose stricter values (F02 columns) evaluated per org at access time. |
+| **Session** | `user_session` row = one signed-in browser/device. Server-side: the browser holds one opaque session token in an `HttpOnly` cookie and the API reads the row on every request (06 §5). There are no access or refresh tokens. |
+| **Session token** | Random opaque value that identifies one session. It travels only in the session cookie. Revoking the session row invalidates it on the next request. |
+| **Idle timeout / absolute lifetime** | Session ends if it is not used within the idle timeout, or once `authenticated_at + absolute` passes. Platform default 12 h idle / 30 d absolute; orgs may impose stricter values (F02 columns) evaluated per org at access time. |
 | **Step-up** | Re-proving identity (password, passkey, TOTP, or SSO re-auth) within the last `STEP_UP_MAX_AGE` = 10 min before a sensitive operation. Recorded as `user_session.reauthenticated_at`. |
 | **SSO connection** | Org-owned SAML 2.0 or OIDC IdP configuration (`sso_connection`). An org may have up to 5 (e.g. two subsidiaries' IdPs). |
 | **Verified domain** | `sso_domain` proven by DNS TXT `_commerce-verification.<domain>` = `commerce-domain-verification=<token>`. One domain can be verified by exactly one org. Drives SSO discovery and enforcement. |
@@ -77,8 +79,8 @@ F01 gives **platform users** (merchant staff, agency developers, platform suppor
 
 | Constant | Value | Notes |
 |---|---|---|
-| `ACCESS_TOKEN_TTL` | 10 min | stateless, audience = platform API |
-| `REFRESH_IDLE_DEFAULT` | 720 min (12 h) | overridden stricter by org `session_idle_timeout_minutes` |
+| `SESSION_UPDATE_AGE` | 60 s | minimum time between two idle-timeout extensions of one session (06 AU-12) |
+| `SESSION_IDLE_DEFAULT` | 720 min (12 h) | overridden stricter by org `session_idle_timeout_minutes` |
 | `SESSION_ABSOLUTE_DEFAULT` | 720 h (30 d) | overridden stricter by org `session_absolute_lifetime_hours` |
 | `REMEMBER_DEVICE_OFF_IDLE` | 120 min | when user unticks "Keep me signed in" |
 | `STEP_UP_MAX_AGE` | 10 min | |
@@ -151,7 +153,7 @@ Platform user. Email is the login identifier; case-insensitive.
 | status | enum(pending_verification\|active\|disabled\|deleted) | N | 'pending_verification' | | See §7.1 |
 | status_reason | text | Y | | ≤ 500 | e.g. `locked_by_user_report`, `platform_abuse` |
 | disabled_at | timestamptz | Y | | | |
-| password_hash | text | Y | | argon2id PHC string | NULL = no password set (social/SSO/passkey-only) |
+| password_hash | text | Y | | argon2id PHC string | NULL = no password set (social/SSO/passkey-only). *(amended, 06 §5.3)* The hash is stored in the `credential` row of `user_identity`, not on this table; the other password columns stay here |
 | password_set_at | timestamptz | Y | | | |
 | password_history | text[] | N | '{}' | ≤ 5 argon2id hashes | Previous hashes for no-reuse rule |
 | password_breach_checked_at | timestamptz | Y | | | Last successful HIBP check (sign-in re-checks every 30 d) |
@@ -178,6 +180,8 @@ Indexes: `ux_user_account_email (email) WHERE status <> 'deleted'`; `ix_user_acc
 Notes: on deletion, email is replaced by `deleted+<id>@invalid.local`, names/phone/avatar nulled (see §8.14).
 
 ### 5.2 `user_identity` (G, prefix `uid`)
+
+> *(amended, 06 §5.3)* This is Better Auth's account table. Besides federated identities it holds one `credential` row for each user who has a password; that row carries the password hash.
 Federated identities linked to a user.
 
 | Column | Type | Null | Default | Constraints / FK | Description |
@@ -198,18 +202,14 @@ Indexes: `ux_user_identity_subject (provider, coalesce(sso_connection_id,'000000
 Notes: provider access/refresh tokens are **not** stored (we only need sign-in).
 
 ### 5.3 `user_session` (G, prefix `ses`)
-One signed-in device/browser. Refresh tokens hashed.
+One signed-in device/browser. *(amended, 06 §5.3)* This is Better Auth's session table: its session columns under our names, plus the F01 columns below.
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
 | id | uuid | N | uuidv7 | PK | Public `ses_…` shown in device list |
 | user_account_id | uuid | N | | FK → user_account.id ON DELETE CASCADE | |
 | status | enum(mfa_pending\|active\|revoked\|expired) | N | 'active' | | §7.2 |
-| refresh_token_hash | bytea | Y | | SHA-256 of current refresh token; UNIQUE when not null | Current valid refresh token |
-| refresh_token_family_id | uuid | N | | | Constant for session lifetime |
-| refresh_generation | integer | N | 1 | | Incremented on each rotation |
-| previous_refresh_token_hash | bytea | Y | | | Previous token, accepted once within 30 s grace (concurrent tabs) |
-| previous_rotated_at | timestamptz | Y | | | |
+| token | text | N | | UNIQUE | Opaque session token (random). How it is stored is open item 06 AT-02 |
 | auth_method | enum(password\|magic_link\|oauth_google\|oauth_github\|oauth_microsoft\|saml\|oidc\|passkey\|invitation_signup\|impersonation) | N | | | Primary method |
 | sso_connection_id | uuid | Y | | FK → sso_connection.id ON DELETE SET NULL | Set for saml/oidc; used by enforce-SSO checks |
 | aal | smallint | N | 1 | ∈ {1,2} | Assurance level reached |
@@ -217,7 +217,7 @@ One signed-in device/browser. Refresh tokens hashed.
 | mfa_method | enum(totp\|webauthn\|recovery_code\|sms\|idp\|passkey) | Y | | | |
 | authenticated_at | timestamptz | N | now() | | Primary authentication time (absolute lifetime anchor) |
 | reauthenticated_at | timestamptz | Y | | | Last step-up |
-| last_refreshed_at | timestamptz | N | now() | | Idle-timeout anchor |
+| last_refreshed_at | timestamptz | N | now() | | Idle-timeout anchor: last time the idle timeout was extended (at most once per `SESSION_UPDATE_AGE`) |
 | idle_timeout_minutes | integer | N | 720 | 15–10080 | Effective at creation (platform/remember-me) |
 | expires_at | timestamptz | N | | | authenticated_at + absolute |
 | is_remembered | boolean | N | true | | "Keep me signed in" |
@@ -236,13 +236,13 @@ One signed-in device/browser. Refresh tokens hashed.
 | impersonator_user_id | uuid | Y | | FK → user_account.id | Set (= support user) for impersonation sessions; see note below |
 | support_access_grant_id | uuid | Y | | FK → support_access_grant.id | Impersonation session's grant |
 | revoked_at | timestamptz | Y | | | |
-| revoked_reason | enum(user_signout\|user_revoked\|revoke_all\|password_changed\|mfa_reset\|refresh_reuse\|admin_revoked\|org_policy\|account_disabled\|account_deleted\|grant_revoked\|grant_expired\|scim_deprovisioned\|evicted) | Y | | | |
+| revoked_reason | enum(user_signout\|user_revoked\|revoke_all\|password_changed\|mfa_reset\|admin_revoked\|org_policy\|account_disabled\|account_deleted\|grant_revoked\|grant_expired\|scim_deprovisioned\|evicted) | Y | | | |
 | revoked_by | actor_ref | Y | | | |
 | ＋ created_at, updated_at | | | | | |
 
 Impersonation note: an impersonation session belongs to the **support user** (`user_account_id` = support user, `auth_method = impersonation`, `impersonator_user_id` = support user as well for query convenience) and acts inside exactly one org (`active_organization_id` = grant org) with the grant's scope. We never mint sessions *as* a merchant user; the actor in audit is the support user with `support_access_grant_id`. (Shared contract §K.)
 
-Indexes: `ix_user_session_user_status (user_account_id, status, last_active_at DESC)`; `ux_user_session_refresh (refresh_token_hash) WHERE refresh_token_hash IS NOT NULL`; `ix_user_session_prev_refresh (previous_refresh_token_hash) WHERE previous_refresh_token_hash IS NOT NULL`; `ix_user_session_family (refresh_token_family_id)`; `ix_user_session_device (user_account_id, device_id)`; `ix_user_session_grant (support_access_grant_id) WHERE support_access_grant_id IS NOT NULL`; `ix_user_session_expiry (status, expires_at)` (sweeper).
+Indexes: `ix_user_session_user_status (user_account_id, status, last_active_at DESC)`; `ux_user_session_token (token)`; `ix_user_session_device (user_account_id, device_id)`; `ix_user_session_grant (support_access_grant_id) WHERE support_access_grant_id IS NOT NULL`; `ix_user_session_expiry (status, expires_at)` (sweeper).
 Retention: rows kept 180 d after `revoked_at`/expiry, then hard-deleted.
 
 ### 5.4 `user_mfa_factor` (G, prefix `mfa`)
@@ -461,7 +461,7 @@ Retention 400 d (drop partitions). Append-only; no updates except anonymization.
 | `mfa.recovery_code_used` / `mfa.recovery_codes_regenerated` | warning | ✔ | ✔ |
 | `password.changed` / `password.reset_requested` / `password.reset` / `password.breached_detected` | warning | ✔ | — |
 | `email.change_requested` / `email.changed` / `email.change_reverted` | warning | ✔ | ✔ |
-| `session.revoked` / `session.refresh_reuse_detected` | info / critical | ✔ | — |
+| `session.revoked` | info | ✔ | — |
 | `step_up.succeeded` / `step_up.failed` | info / warning | ✔ | — |
 | `identity.linked` / `identity.unlinked` | warning | ✔ | — |
 | `org_access.denied` (IP, SSO, MFA) | warning | ✔ | ✔ |
@@ -576,7 +576,7 @@ erDiagram
         uuid id PK
         uuid user_account_id FK
         text status
-        bytea refresh_token_hash
+        text token
         smallint aal
         uuid support_access_grant_id FK
     }
@@ -669,10 +669,10 @@ erDiagram
 
 ### 6.6 Sessions
 - **BR-F01-40** A session is valid iff `status = active` AND `now < expires_at` AND `now < last_refreshed_at + idle_timeout_minutes` AND user `status ∈ (active, pending_verification)`. Org policies (stricter idle/absolute) are evaluated per org in `evaluate_org_access` and produce `SESSION_REAUTH_REQUIRED` for that org only (the session remains valid for other orgs).
-- **BR-F01-41** Refresh tokens rotate on every use; the previous token is accepted only once more within 30 s (returns the **same** new token pair, idempotent, for parallel tabs); any other reuse of an old token → whole session revoked (`refresh_reuse`), user emailed, `security_event session.refresh_reuse_detected` (critical).
-- **BR-F01-42** Access token claims: `sub` (usr id), `sid` (session id), `aal`, `amr`, `auth_time`, `iat`, `exp`, `imp` (support grant id if impersonation). No org/permission claims (permissions resolved per request by F02 with ≤ 30 s cache keyed by `(user, org, roles_version)`).
-- **BR-F01-43** Session revocation (any reason) takes effect for refresh immediately; for already-issued access tokens within ≤ 60 s via a revoked-session bloom/deny-list checked by the API gateway (TTL = access token TTL).
-- **BR-F01-44** Events that revoke **all other** sessions: password change/reset, email change, MFA factor removal, recovery-code regeneration (other sessions only), "sign out everywhere". Events that revoke **all** sessions: account disabled, deletion, email revert, refresh reuse (that session only), "This wasn't me".
+- **BR-F01-41** *(amended, 06 §5)* A session has one opaque token for its whole life; nothing rotates. Using the session extends its idle timeout (`last_refreshed_at = now`) at most once per `SESSION_UPDATE_AGE`. Refresh-token reuse detection no longer exists; the remaining controls against a stolen session are listed in 06 §5.2.
+- **BR-F01-42** *(amended)* There are no access tokens and no token claims. The gateway loads the `user_session` row on each request and takes `aal`, `auth_method`, `authenticated_at` and the impersonation grant from it. Permissions are resolved per request by F02 with a ≤ 30 s cache keyed by `(user, org, roles_version)`.
+- **BR-F01-43** *(amended)* Session revocation (any reason) takes effect on the next request, because the session row is read on every request. No session cache is enabled at launch; if one is added, its lifetime is ≤ 60 s (06 AU-11).
+- **BR-F01-44** Events that revoke **all other** sessions: password change/reset, email change, MFA factor removal, recovery-code regeneration (other sessions only), "sign out everywhere". Events that revoke **all** sessions: account disabled, deletion, email revert, "This wasn't me".
 - **BR-F01-45** Max 50 active sessions per user; creating the 51st evicts the least-recently active (`evicted`).
 - **BR-F01-46** New-device detection: a successful sign-in where no session (incl. ended within 180 d) has the same `device_id` → `login.new_device` security event + email "New sign-in to your account" (browser, OS, approx. location, time, IP, "This wasn't me" link). Not sent for the very first sign-in after sign-up or for SSO sign-ins when the org disables it (always sent for owners).
 - **BR-F01-47** Suspicious sign-in: country differs from all sessions in 90 d AND IP reputation poor, or "impossible travel" (> 900 km/h between consecutive sign-ins) → require MFA if enrolled (even if device remembered) or email verification code (6 digits, 10 min) if no MFA; event `login.suspicious`.
@@ -743,13 +743,13 @@ stateDiagram-v2
     mfa_pending --> active : second factor verified (≤ 10 min)
     mfa_pending --> expired : MFA_PENDING_TTL elapsed
     mfa_pending --> revoked : 5 failed factor attempts
-    active --> active : refresh (rotate) / step-up
+    active --> active : activity (extend idle timeout) / step-up
     active --> expired : idle timeout or absolute lifetime reached
-    active --> revoked : sign out / revoke / policy / reuse detected / account disabled
+    active --> revoked : sign out / revoke / policy / account disabled
     expired --> [*]
     revoked --> [*]
 ```
-`mfa_pending` sessions have no refresh token; they hold an `mfa_pending` `user_token` and can only call `auth.mfa.verify`, `auth.mfa.challenge`, `auth.sign_out`.
+`mfa_pending` sessions cannot authenticate API calls (how this state maps onto Better Auth is open item 06 AT-03); they hold an `mfa_pending` `user_token` and can only call `auth.mfa.verify`, `auth.mfa.challenge`, `auth.sign_out`.
 
 ### 7.3 `sso_connection.status`
 ```mermaid
@@ -837,10 +837,9 @@ function establish_session(user, method, remember, device_id, ip, ua, risk, sso_
         aal = (method == passkey or (idp_mfa and sso_conn.trust_idp_mfa)) ? 2 : 1,
         mfa_verified_at = aal==2 ? now : null, mfa_method = method==passkey ? passkey : (aal==2 ? idp : null),
         authenticated_at = now, last_refreshed_at = now,
-        idle_timeout_minutes = remember ? REFRESH_IDLE_DEFAULT : REMEMBER_DEVICE_OFF_IDLE,
+        idle_timeout_minutes = remember ? SESSION_IDLE_DEFAULT : REMEMBER_DEVICE_OFF_IDLE,
         expires_at = now + SESSION_ABSOLUTE_DEFAULT, is_remembered = remember,
-        device_id, user_agent = ua, created_ip = ip, last_ip = ip, geo = geoip(ip),
-        refresh_token_family_id = uuid())
+        device_id, user_agent = ua, created_ip = ip, last_ip = ip, geo = geoip(ip))
   enforce_max_sessions(user)                           // evict LRU beyond 50
   if s.status == mfa_pending:
       t = user_token.issue(user, purpose = mfa_pending, session_id = s.id, ttl = MFA_PENDING_TTL,
@@ -849,45 +848,31 @@ function establish_session(user, method, remember, device_id, ip, ua, risk, sso_
   return finalize_session(s, risk)
 
 function finalize_session(s, risk):
-  (refresh_raw, refresh_hash) = random_token()
-  s.refresh_token_hash = refresh_hash
-  access = sign_access_token(s)
+  s.token = random_token()                            // session row and token are created by Better Auth (06 §5)
   user.last_login_at = now; user.last_login_ip = s.last_ip
   security_event("login.succeeded", s)
   if risk.new_device and not risk.first_login_after_signup: send_email("new_device_sign_in", ...); security_event("login.new_device")
   emit user.signed_in { session_id, auth_method, aal, new_device }
-  set_cookie("crt", refresh_raw, HttpOnly, Secure, SameSite=Strict, Path=/auth/refresh, Max-Age = idle)
-  return { status: "signed_in", access_token: access, access_token_expires_at, session_id: s.public_id }
+  set_cookie(SESSION_COOKIE, s.token, HttpOnly, Secure, SameSite=Lax, Max-Age = idle)   // name and scope: F04 §9.2.1, 06 AT-05
+  return { status: "signed_in", session_id: s.public_id, session_expires_at: s.expires_at }
 ```
 
-### 8.2 Refresh rotation & reuse detection
+### 8.2 Session validation & idle extension
+
+*(Rewritten 2026-12-04; replaces refresh rotation and reuse detection. 06 §5.)*
+
 ```pseudo
-function refresh(refresh_raw, ip, ua):
-  h = sha256(refresh_raw)
-  s = user_session.find_by_refresh_hash(h) for update
-  if s is null:
-      s_prev = user_session.find_by_previous_refresh_hash(h) for update
-      if s_prev is null: raise SESSION_EXPIRED
-      if s_prev.status == active and now - s_prev.previous_rotated_at <= 30s:
-          return cached_rotation_result(s_prev)          // idempotent concurrent refresh (same new pair, cached 30 s keyed by h)
-      // reuse of an already-rotated token outside grace ⇒ theft
-      revoke(s_prev, reason = refresh_reuse)
-      security_event("session.refresh_reuse_detected", severity=critical, s_prev)
-      send_email("session_revoked_suspicious", s_prev.user)
-      raise SESSION_EXPIRED
-  if s.status != active: raise SESSION_EXPIRED
+function validate_session(token, ip, ua):               // API gateway, every dashboard request
+  s = user_session.find_by_token(token)                 // Better Auth session lookup, platform scope (06 TN-05)
+  if s is null or s.status != active: raise SESSION_EXPIRED
   if now >= s.expires_at or now >= s.last_refreshed_at + s.idle_timeout_minutes:
       s.status = expired; raise SESSION_EXPIRED
   user = s.user
   if user.status not in (active, pending_verification): revoke(s, account_disabled); raise SESSION_EXPIRED
-  (new_raw, new_hash) = random_token()
-  s.previous_refresh_token_hash = s.refresh_token_hash
-  s.previous_rotated_at = now
-  s.refresh_token_hash = new_hash
-  s.refresh_generation += 1
-  s.last_refreshed_at = now; s.last_ip = ip; s.last_active_at = now; update geo if ip changed
-  cache_rotation_result(h, {new_raw, access}, ttl=30s)
-  return { access_token: sign_access_token(s), refresh_cookie: new_raw }
+  if now - s.last_refreshed_at >= SESSION_UPDATE_AGE:   // extends the idle timeout, at most once per interval
+      s.last_refreshed_at = now; s.last_ip = ip; update geo if ip changed
+  if now - s.last_active_at >= 60s: s.last_active_at = now
+  return s                                              // org policy is then checked by evaluate_org_access (§8.12)
 ```
 
 ### 8.3 Lockout & backoff
@@ -1229,7 +1214,7 @@ sweeper daily: for user where deletion_requested_at < now - 14d and status != de
 
 ### 9.1 Conventions specific to F01
 - F01 operations live on the **Platform (organization) Admin API** surface, not on environment-scoped Admin APIs. Pre-authentication operations (`auth.*`) are callable without a session; they are **not** exposed as MCP tools. `me.*` operations act on the calling user; they are exposed via MCP **read-only** subset only (`me_get`, `me_sessions_list`, `me_security_events_list`) — credential-changing operations are never MCP tools.
-- Token transport for the dashboard: access token in memory (Authorization: Bearer), refresh token in `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/auth/refresh`; CSRF: refresh and all `auth.*` POSTs require header `X-Requested-With: commerce-dashboard` + Origin check against allowed dashboard origins.
+- *(amended, 06 §5)* Session transport for the dashboard: the session token travels only in the session cookie (`HttpOnly; Secure; SameSite=Lax`; name and scope per F04 §9.2.1 and 06 AT-05). The dashboard keeps no token in memory. CSRF: every state-changing request requires the `X-CSRF-Token` header (F04 §9.2.1) and an Origin check against the allowed dashboard origins.
 - **[step-up]** marks operations guarded by §8.13. **[audit]** marks operations writing F02 `audit_log_entry` (org-scoped ones) — all `me.*` mutations write `security_event` instead.
 - Common errors for all authenticated ops: `SESSION_EXPIRED`, `RATE_LIMITED`, plus `evaluate_org_access` errors for org-scoped ops.
 
@@ -1237,11 +1222,11 @@ sweeper daily: for user where deletion_requested_at < now - 14d and status != de
 
 | Operation | Input | Output | Side effects / events | Errors |
 |---|---|---|---|---|
-| `auth.sign_up` | `email`, `password`, `full_name`, `accept_terms: true`, `terms_version`, `marketing_opt_in?`, `invitation_token?`, `captcha_token?`, `dashboard_language?`, `timezone?` (browser-detected) | `{ status: "verification_sent" }` or (invitation) `{ status: "signed_in", access_token, session_id }` | Creates `user_account` (pending_verification or active with invitation), sends `email_verification`; `user.signed_up` | `INVALID` (email syntax), `REQUIRED`, `PASSWORD_POLICY`, `PASSWORD_BREACHED`, `INVITATION_EXPIRED` (F02), `RATE_LIMITED`. **Existing email**: returns the same `verification_sent` and emails the owner "Someone tried to sign up with your email" (no enumeration). Email domain with enforced SSO (and no invitation) → `SSO_REQUIRED{connection_id}` |
+| `auth.sign_up` | `email`, `password`, `full_name`, `accept_terms: true`, `terms_version`, `marketing_opt_in?`, `invitation_token?`, `captcha_token?`, `dashboard_language?`, `timezone?` (browser-detected) | `{ status: "verification_sent" }` or (invitation) `{ status: "signed_in", session_id }` | Creates `user_account` (pending_verification or active with invitation), sends `email_verification`; `user.signed_up` | `INVALID` (email syntax), `REQUIRED`, `PASSWORD_POLICY`, `PASSWORD_BREACHED`, `INVITATION_EXPIRED` (F02), `RATE_LIMITED`. **Existing email**: returns the same `verification_sent` and emails the owner "Someone tried to sign up with your email" (no enumeration). Email domain with enforced SSO (and no invitation) → `SSO_REQUIRED{connection_id}` |
 | `auth.resend_verification` | `email` | `{ ok: true }` | Re-issues token (invalidates previous) | `RATE_LIMITED` |
-| `auth.verify_email` | `token` | `{ status: "verified", signed_in: bool, access_token? }` — signs in only if same `device_id` as sign-up | user → active; `user.email_verified` | `TOKEN_INVALID`, `TOKEN_EXPIRED` |
+| `auth.verify_email` | `token` | `{ status: "verified", signed_in: bool, session_id? }` — signs in only if same `device_id` as sign-up | user → active; `user.email_verified` | `TOKEN_INVALID`, `TOKEN_EXPIRED` |
 | `auth.discover` | `email` | `{ methods: ["password","magic_link","passkey","google","github","microsoft"], sso: { required: bool, connection_id?, organization_name? } }` — `methods` is constant (not user-specific) to avoid enumeration; only `sso` varies by **domain** | — | `RATE_LIMITED` |
-| `auth.sign_in_password` | `email`, `password`, `remember: bool`, `captcha_token?` | `{ status: "signed_in", access_token, access_token_expires_at, session_id }` \| `{ status: "mfa_required", mfa_token, factors: [{id,type,name}], default_factor_id }` \| `{ status: "password_change_required", … }` | §8.1; `user.signed_in` / `user.sign_in_failed`; `user.new_device_sign_in` | `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, `RATE_LIMITED{challenge_required?}`, `SSO_REQUIRED` (only when the user's **every** org enforces SSO for them and no owner bypass applies — otherwise sign-in succeeds and org access is gated per org) |
+| `auth.sign_in_password` | `email`, `password`, `remember: bool`, `captcha_token?` | `{ status: "signed_in", session_id, session_expires_at }` \| `{ status: "mfa_required", mfa_token, factors: [{id,type,name}], default_factor_id }` \| `{ status: "password_change_required", … }` | §8.1; `user.signed_in` / `user.sign_in_failed`; `user.new_device_sign_in` | `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, `RATE_LIMITED{challenge_required?}`, `SSO_REQUIRED` (only when the user's **every** org enforces SSO for them and no owner bypass applies — otherwise sign-in succeeds and org access is gated per org) |
 | `auth.magic_link_request` | `email`, `return_to?` | `{ ok: true }` (always) | Email with link (15 min) if user exists & active/pending; bound to `device_id` | `RATE_LIMITED` |
 | `auth.magic_link_consume` | `token` | same as `sign_in_password` output, or `{ status: "approved_other_device" }` | Marks email verified if pending; BR-F01-18 | `TOKEN_INVALID`, `TOKEN_EXPIRED` |
 | `auth.magic_link_poll` | `request_id` | `{ status: "pending" \| "approved" \| "expired" }` then tokens when approved | For cross-device approvals | `TOKEN_EXPIRED` |
@@ -1251,7 +1236,6 @@ sweeper daily: for user where deletion_requested_at < now - 14d and status != de
 | `auth.sign_in_passkey` | `challenge_id`, `assertion` | sign-in output (aal 2) | §8.7 | `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED` |
 | `auth.mfa_challenge` | `mfa_token`, `factor_id` | for webauthn: request options + `challenge_id`; for sms: `{ sent_to: "+48 •••• ••12" }` | SMS sent (rate-limited 1/min) | `TOKEN_EXPIRED`, `RATE_LIMITED` |
 | `auth.mfa_verify` | `mfa_token`, `method ∈ {totp, webauthn, recovery_code, sms, email_code}`, `code?`, `challenge_id?`, `assertion?`, `remember_device?` (n/a v1) | sign-in output | Session → active, aal 2 | `MFA_INVALID_CODE` (details `{ attempts_left }`), `TOKEN_EXPIRED`, `RATE_LIMITED` |
-| `auth.refresh` | cookie `crt` | `{ access_token, access_token_expires_at }` + new cookie | §8.2 | `SESSION_EXPIRED` |
 | `auth.sign_out` | — | `{ ok }` | Session revoked (`user_signout`); `user.session_revoked`; for SSO sessions with `saml_idp_slo_url`, returns `{ idp_logout_url }` (SP-initiated SLO, optional) | — |
 | `auth.password_reset_request` | `email`, `captcha_token?` | `{ ok: true }` | Email link 60 min (if account exists with password or not — for no-password accounts the email offers "Set a password") | `RATE_LIMITED` |
 | `auth.password_reset_complete` | `token`, `new_password` | `{ ok: true }` (user must sign in) | Sets password, clears lockout, revokes all sessions, emails; `user.password_reset` | `TOKEN_INVALID`, `TOKEN_EXPIRED`, `PASSWORD_POLICY`, `PASSWORD_BREACHED` |
@@ -1457,7 +1441,7 @@ Seat limit exceeded on provision → `403` with `scimType` omitted, detail `PLAN
 | `support_access_grant.revoke` **[audit]** | `org.settings:manage_security` | `id` | Grant (revoked); sessions revoked | `support_access.revoked` | |
 | `support_access_grant.extend` **[audit][step-up]** | `org.settings:manage_security` | `id`, `additional_hours` (total ≤ 72 h from start) | Grant | `support_access.granted` | `INVALID` |
 | `platform.support_access.request` *(internal)* | platform_role ∈ support* | `organization_id`, `reason`, `scope`, `duration_hours`, `ticket_ref` | Grant (requested); emails org admins | | |
-| `platform.impersonation.start` *(internal)* | platform_role ∈ support* + AAL2 WebAuthn ≤ 10 min | `grant_id` | `{ access_token, session_id }` for impersonation session | `support_access.session_started` | `PERMISSION_DENIED`, `STEP_UP_REQUIRED` |
+| `platform.impersonation.start` *(internal)* | platform_role ∈ support* + AAL2 WebAuthn ≤ 10 min | `grant_id` | `{ session_id }` + session cookie for the impersonation session | `support_access.session_started` | `PERMISSION_DENIED`, `STEP_UP_REQUIRED` |
 | `platform.impersonation.end` *(internal)* | session owner | — | `{ ok }` | `support_access.session_ended` | |
 | `platform.user.disable/enable` *(internal)* | platform_admin | `user_id`, `reason` | User | `user.locked`… | |
 
@@ -1694,7 +1678,7 @@ F01 provides columns: "2-step" (✓ / ✗ / "Due {date}"), "SSO" (✓ linked), "
 | `account_locked` | lockout tiers 5/15/20 | Unlock link (24 h), reset link |
 | `new_device_sign_in` | BR-F01-46 | Device, location, time, IP (masked), "This wasn't me" |
 | `suspicious_sign_in_code` | BR-F01-47 | 6-digit code (10 min) |
-| `session_revoked_suspicious` | refresh reuse | Explain, "Review sessions" |
+| `session_revoked_suspicious` | a session is revoked by a risk rule or by platform support (was: refresh reuse, removed by 06) | Explain, "Review sessions" |
 | `email_change_confirm` (new address) | change request | Confirm button (24 h) |
 | `email_change_notice` (old address) | change request | Revert link (7 d) |
 | `mfa_factor_added` / `mfa_factor_removed` | | Factor type/name, "This wasn't me" |
@@ -1720,8 +1704,8 @@ All emails: sender `no-reply@<platform>`; no tracking pixels; links on platform 
 | E3 | Pre-account-takeover: attacker registers victim@acme.com with password, never verifies; victim later signs up via Google | Google sign-in with verified email for an existing **unverified** account: the unverified account's password is wiped, sessions revoked, and the account is claimed by the Google identity (email ownership proven); security event logged. |
 | E4 | GitHub account has no verified email | `EMAIL_NOT_VERIFIED` with instructions to verify email on GitHub. |
 | E5 | Microsoft personal account vs work account with same email | Different `provider_subject`; each subject is a separate identity. A subject already linked to another user → `IDENTITY_ALREADY_LINKED`. A user may hold only one `microsoft` identity, so linking a second Microsoft account returns `UNIQUE` until the first is unlinked. |
-| E6 | Two tabs refresh simultaneously | 30 s previous-token grace returns identical pair (BR-F01-41). |
-| E7 | Refresh token stolen and used after the legit client rotated | Reuse detected → session revoked, both parties signed out; email sent. |
+| E6 | Two tabs use the same session at once | No conflict: both send the same session cookie, and the idle timeout is extended at most once per `SESSION_UPDATE_AGE` (BR-F01-41). |
+| E7 | Session cookie stolen and used from another device | Not detected through token reuse (06 §5.2). The user can revoke the session from the device list, a password change revokes all other sessions, and the new-device and suspicious sign-in rules (BR-F01-46, 47) still apply to new sign-ins. |
 | E8 | Clock skew on user's phone > 30 s | TOTP fails; UI hint "Check that your phone's time is set automatically" after 2 failures. |
 | E9 | User loses all MFA factors and recovery codes | Self-service not possible; platform support account recovery process (identity verification out-of-band, 72 h delay, notifications to email and org owners) — Open question Q2. |
 | E10 | Org enables MFA; member signed in via SSO with IdP MFA | Satisfied if `trust_idp_mfa` and IdP asserts MFA; else member must enroll a platform factor. |
@@ -1752,18 +1736,18 @@ All emails: sender `no-reply@<platform>`; no tracking pixels; links on platform 
 
 | Area | Requirement |
 |---|---|
-| Latency | `auth.sign_in_password` p95 < 600 ms (argon2 ≈ 250 ms budget); `auth.refresh` p95 < 80 ms; `evaluate_org_access` p95 < 5 ms (cached) / 25 ms (uncached) |
-| Availability | Auth service 99.95 %; refresh endpoint must be multi-region-readable (session store replicated globally; F01 tables are global, not region-pinned — they contain no commerce data) |
+| Latency | `auth.sign_in_password` p95 < 600 ms (argon2 ≈ 250 ms budget); session validation adds p95 < 10 ms per request; `evaluate_org_access` p95 < 5 ms (cached) / 25 ms (uncached) |
+| Availability | Auth service 99.95 %; session lookup must be multi-region-readable (session store replicated globally; F01 tables are global, not region-pinned — they contain no commerce data) |
 | Data residency | `user_account` & sessions are global (platform-level per 01 §1). `security_event` stored in the user's "home region" (region of first org or sign-up IP continent) — Open question Q6 |
-| Cryptography | argon2id params BR-F01-11; tokens 256-bit CSPRNG; SHA-256 token hashes; TOTP secrets & OIDC client secrets & SP private keys in KMS (`secret_ref`), envelope-encrypted; access tokens signed EdDSA, keys rotated every 30 d with JWKS overlap 7 d |
-| Cookies | `crt` refresh (HttpOnly, Secure, SameSite=Strict, Path=/auth/refresh), `cdid` device id (HttpOnly, Secure, SameSite=Lax, 2 y), `sso_state` (HttpOnly, Secure, SameSite=None for SAML POST, 10 min) |
+| Cryptography | argon2id params BR-F01-11; tokens 256-bit CSPRNG; SHA-256 hashes for one-time tokens (session-token storage: 06 AT-02); TOTP secrets & OIDC client secrets & SP private keys in KMS (`secret_ref`), envelope-encrypted |
+| Cookies | session cookie (HttpOnly, Secure, SameSite=Lax; F04 §9.2.1, 06 AT-05), `cdid` device id (HttpOnly, Secure, SameSite=Lax, 2 y), `sso_state` (HttpOnly, Secure, SameSite=None for SAML POST, 10 min) |
 | Headers | CSP strict (no inline scripts), `frame-ancestors 'none'` on auth pages, HSTS preload, Referrer-Policy `no-referrer` on token pages (tokens never in Referer), tokens moved from URL to POST body on landing (`history.replaceState`) |
 | Logging | Never log passwords, tokens, codes, secrets, SAML assertions (only IDs + validation outcome); PII in logs masked |
 | Rate limiting store | Fast counter store with ≤ 5 ms ops; on outage, fail-closed for sign-in from IPs in challenge mode, fail-open otherwise with stricter in-process limits |
 | Retention | `security_event` 400 d; `user_session` 180 d after end; `user_token` 7 d after expiry/consumption; pending factors 30 min; unverified accounts 30 d; deleted users anonymized at +14 d |
 | Scale | 1 M users, 10 k orgs with SSO, 100 SCIM req/s burst per connection (limit 600/min), 5 k sign-ins/min platform-wide |
 | Compliance | NIST 800-63B aligned (AAL2 for MFA; passwords per §5.1.1.2); OWASP ASVS L2 for auth; SAML per OASIS SAML 2.0 Web Browser SSO profile; SCIM RFC 7643/7644 conformance tested against Okta & Entra validators |
-| Observability | Metrics: sign-in success/failure by method, MFA challenge failure rate, lockouts, refresh reuse detections, HIBP latency/failures, SSO failures by code & connection, SCIM error rate; alerts on spikes (credential stuffing) |
+| Observability | Metrics: sign-in success/failure by method, MFA challenge failure rate, lockouts, HIBP latency/failures, SSO failures by code & connection, SCIM error rate; alerts on spikes (credential stuffing) |
 | i18n | All auth screens & emails are F26 messages (namespaces `auth`, `emails_staff`); pre-auth language negotiation per F26 BR-F26-11 (footer picker, `?lang`, cookie, invitation language, `Accept-Language`); emails use the recipient's `dashboard_language`, else `organization.default_ui_language`, else `en` (03 C-22) |
 
 ---
@@ -1777,14 +1761,14 @@ All emails: sender `no-reply@<platform>`; no tracking pixels; links on platform 
 - **AC-F01-05** Given a pending user, When they call any org operation, Then `EMAIL_NOT_VERIFIED` is returned.
 - **AC-F01-06** Given 5 consecutive wrong passwords, When the 6th attempt (even with the right password) occurs within 1 min, Then `INVALID_CREDENTIALS` is returned and an `account_locked` email with unlock link was sent at the 5th failure.
 - **AC-F01-07** Given an unknown email, When signing in, Then the response body and p50 timing match a wrong-password response within 50 ms.
-- **AC-F01-08** Given a user with TOTP, When password is correct, Then status is `mfa_required` and no refresh cookie is set; When a valid TOTP is posted with the `mfa_token`, Then the session becomes active with `aal = 2`.
+- **AC-F01-08** Given a user with TOTP, When password is correct, Then status is `mfa_required` and no session cookie is set; When a valid TOTP is posted with the `mfa_token`, Then the session becomes active with `aal = 2`.
 - **AC-F01-09** Given a TOTP code was accepted, When the same code is submitted again within its window, Then `MFA_INVALID_CODE`.
 - **AC-F01-10** Given an `mfa_pending` token, When 5 wrong codes are submitted, Then the token is burned and the session `revoked`.
 - **AC-F01-11** Given a user registers a passkey, When they use "Sign in with a passkey" without typing email, Then they are signed in with `aal = 2` and `auth_method = passkey`.
 - **AC-F01-12** Given first MFA factor activation, Then exactly 10 recovery codes are returned once; When one is used, Then it cannot be used again and the user is emailed with remaining count 9.
-- **AC-F01-13** Given refresh token R1 rotated to R2, When R1 is presented 31 s later, Then the session is revoked with reason `refresh_reuse`, R2 also stops working, and a critical security event + email are produced.
+- **AC-F01-13** *(amended)* Given a session revoked from another device, When its cookie is presented on the next request, Then the request fails with `SESSION_EXPIRED` and no later request with that cookie succeeds.
 - **AC-F01-14** Given R1 presented twice within 30 s (parallel tabs), Then both calls return the same R2/access pair and the session stays active.
-- **AC-F01-15** Given a session idle for 12 h 1 min (remember on), When refreshing, Then `SESSION_EXPIRED`.
+- **AC-F01-15** Given a session idle for 12 h 1 min (remember on), When the next request arrives, Then `SESSION_EXPIRED`.
 - **AC-F01-16** Given org policy idle 30 min and the user idle in that org for 31 min, When calling an org-A operation, Then `SESSION_REAUTH_REQUIRED`, while org-B operations (no policy) succeed.
 - **AC-F01-17** Given a session last authenticated 11 min ago, When calling `me.change_email`, Then `STEP_UP_REQUIRED` with `max_age_seconds = 600`; after `me.step_up` with TOTP, retry succeeds.
 - **AC-F01-18** Given a user with MFA, When attempting step-up with password only, Then step-up is rejected (`methods` excludes password).
@@ -1827,12 +1811,12 @@ All emails: sender `no-reply@<platform>`; no tracking pixels; links on platform 
 
 | Slice | Name | Scope | Depends on |
 |---|---|---|---|
-| **F01.1** | User model & password auth core | `user_account`, `user_token`, `user_session`, `security_event` tables; sign-up (email/password), verification, sign-in, sign-out, access/refresh tokens with rotation & reuse detection, idle/absolute lifetimes, argon2id, password policy (length/score/history), generic errors; platform mailer adapter; emails `email_verification`, `signup_existing_account` | Platform infra (DB, KMS, mailer) |
+| **F01.1** | User model & password auth core | `user_account`, `user_token`, `user_session`, `security_event` tables; sign-up (email/password), verification, sign-in, sign-out, Better Auth staff instance on the scoped transaction (06 §3–5), cookie sessions with idle/absolute lifetimes, argon2id, password policy (length/score/history), generic errors; platform mailer adapter; emails `email_verification`, `signup_existing_account` | Platform infra (DB, KMS, mailer) |
 | **F01.2** | Abuse protection | Rate-limit buckets (BR-F01-21), progressive lockout & unlock emails, credential-stuffing challenge mode + CAPTCHA adapter, timing equalization, HIBP k-anonymity check with cache & fail-open recheck | F01.1 |
 | **F01.3** | Password reset, magic link, email change | Reset flow, magic link incl. cross-device approval & polling, email change confirm/revert, "This wasn't me", `must_change_password` | F01.1 |
 | **F01.4** | Social OAuth | Google, GitHub, Microsoft sign-in/sign-up/link; `user_identity`; linking rules BR-F01-17, E3; connected accounts API; `LAST_LOGIN_METHOD` | F01.1 |
 | **F01.5** | MFA | `user_mfa_factor`, `user_recovery_code`; TOTP enroll/verify (drift/replay), WebAuthn security keys + passkeys (registration, 2FA, passwordless + conditional UI), recovery codes, `mfa_pending` flow, optional SMS adapter (flagged off) | F01.1 |
-| **F01.6** | Sessions, devices, step-up, risk | Device list/rename/revoke/revoke-all, new-device detection & email, suspicious sign-in (geo/impossible travel) + email OTP, step-up guard & modal, step-up approval tokens for PAT/OAuth (BR-F01-52), max sessions eviction, revoked-session deny-list for gateway | F01.1, F01.5 |
+| **F01.6** | Sessions, devices, step-up, risk | Device list/rename/revoke/revoke-all, new-device detection & email, suspicious sign-in (geo/impossible travel) + email OTP, step-up guard & modal, step-up approval tokens for PAT/OAuth (BR-F01-52), max sessions eviction | F01.1, F01.5 |
 | **F01.7** | Profile & personal account UI | `me.get/update_profile`, avatar upload pipeline, locale/timezone/language; full auth screens (§12.2–12.7) and Account settings Profile + Security tabs (§12.8) | F01.1–F01.6, F25 shell (can stub) |
 | **F01.8** | Org access evaluation | `evaluate_org_access` (§8.12) with cache & busting on F02 events; org security policy enforcement (MFA grace, IP allowlist, org idle/absolute); `org_members_security.list`; org security events list | F01.6, F02 core (organization, member) , F03 entitlements (stub = all allowed) |
 | **F01.9** | SSO connections & domains | `sso_connection`, `sso_domain` CRUD, DNS TXT verification scheduler, SAML SP (metadata, AuthnRequest signing, ACS validation incl. wrapping/replay defenses), OIDC RP (discovery, PKCE, ID token validation), test-sign-in flow, activation, SSO discovery on sign-in, sign-in log; UI §12.9 (connections, wizard, domains) | F01.8, F02 roles |

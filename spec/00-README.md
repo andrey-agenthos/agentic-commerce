@@ -27,11 +27,13 @@ Organization ──< Store ──< Environment (production | staging | developme
 | `03-cross-module-contracts.md` | **Normative** platform service interfaces every module implements (S-xx), contracts between modules (C-xx), and review decisions (R-xx). It wins over a feature doc when they conflict |
 | `04-tech-stack.md` | **Normative** technology choices (frontend, API style, data, async, auth, infra) and open stack decisions TS-xx |
 | `05-frontend-conventions.md` | **Normative** React coding rules (FE-xx): feature folder layout, kinds of hooks, effects, state ownership, forms, testing, and the ESLint preset that enforces them |
+| `06-auth-and-tenancy.md` | **Normative** implementation rules for tenant isolation (database roles, RLS policies, the scoped transaction: TN-xx) and for auth (Better Auth wiring, staff and shopper sessions, table mapping: AU-xx). Amends F01 and F14; open decisions AT-xx |
 | `features/F01…F27`, `F30` | One document per feature module (data model to column level, rules, state machines, API ops, events, permissions, dashboard UI, acceptance criteria, build slices) |
 | `90-gaps-and-open-questions.md` | Things the brief did not mention that we consider critical, decisions taken on your behalf, open questions for review |
 | `91-delivery-plan.md` | Build phases, dependency graph, which slices can be developed in parallel by agents |
 | `design/admin-ui/` | Dashboard design language (shadcn/ui + Radix, monochrome, glow for selection), tokens, product list mockups (F25 list page pattern, F07) |
 | `_research/feature-checklist.md` | Research notes: Saleor / Saleor Cloud / customer.io feature inventory used for coverage checks |
+| `_research/better-auth-tenancy-spike/` | Runnable test behind 06: Better Auth inside a tenant transaction with Postgres RLS, one shopper pool per environment |
 
 ## 3. Feature modules
 

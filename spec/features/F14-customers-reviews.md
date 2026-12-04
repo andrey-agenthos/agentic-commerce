@@ -2,9 +2,11 @@
 
 > **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-07, R-07, R-15, C-20, R-22, C-26** (customer types §5.23–5.24). Where they conflict with this doc, 03 wins.
 
+> **Amended 2026-12-04 by `../06-auth-and-tenancy.md`:** storefront authentication runs on Better Auth with one shopper pool per environment. A session is one server-side row with one opaque bearer token. JWT access tokens, refresh tokens, refresh rotation, `customer.token_refresh` and JWKS are removed, and the login identity moves to a new table `customer_login`. The affected text below is already rewritten and marked *(amended)*; 06 §8.2 lists it. Where this doc and 06 conflict, 06 wins.
+
 > **Status:** Draft v0.1 · **Owner module:** F14 · **Layer:** 3 Commerce · **Normative references:** `01-conventions.md`, `02-entity-registry.md`
 > Tables owned (registry): `customer`, `customer_address`, `customer_credential`, `customer_identity`, `customer_session`, `customer_token`, `customer_group`, `customer_group_member`, `customer_event`, `customer_note`, `gdpr_request`, `wishlist`, `wishlist_item`, `product_review`, `review_media`, `review_reply`, `review_vote`, `product_rating_summary`.
-> Tables added by this spec (NEW — not in registry): `customer_account_settings`, `review_settings`, `review_report`; `customer_type`, `customer_type_attribute` (03 C-20).
+> Tables added by this spec (NEW — not in registry): `customer_account_settings`, `review_settings`, `review_report`; `customer_type`, `customer_type_attribute` (03 C-20); `customer_login` (06 §6.2).
 
 ---
 
@@ -15,7 +17,7 @@
 F14 owns the **shopper** side of identity and relationship data for one environment:
 
 1. **Customer profiles** — registered accounts and guest profiles, address book, B2B fields, tags, notes, timeline, cached commercial statistics (orders count, spend per currency, AOV, LTV, RFM).
-2. **Storefront authentication** — email + password, magic link, email/SMS OTP, social login (Google, Apple, Facebook, generic OIDC), passkeys (WebAuthn); JWT access tokens + rotating refresh tokens; account confirmation, password reset, email change, account deletion; staff impersonation.
+2. **Storefront authentication** — email + password, magic link, email/SMS OTP, social login (Google, Apple, Facebook, generic OIDC), passkeys (WebAuthn); server-side sessions with one bearer session token (06 §6); account confirmation, password reset, email change, account deletion; staff impersonation.
 3. **Customer groups** — static and rule-based groups that drive F12 price lists and tax exemptions and F13 promotion/voucher eligibility.
 4. **Identity hygiene** — guest-profile creation from checkouts, later claim on registration, duplicate detection and merge.
 5. **Privacy (GDPR/CCPA)** — data export bundle, erasure by anonymization while retaining financial records, deletion grace periods. Consent records themselves live in F19 (`messaging_consent`).
@@ -51,7 +53,7 @@ F14 owns the **shopper** side of identity and relationship data for one environm
 | Module | What F14 uses |
 |---|---|
 | F02 | `environment`, RBAC, `audit_log_entry`, `user_account` (impersonator) |
-| F04 | Event outbox (`domain_event`), webhooks, API keys (publishable keys for storefront), JWKS hosting, sync extension registry, idempotency, rate-limiter infrastructure |
+| F04 | Event outbox (`domain_event`), webhooks, API keys (publishable keys for storefront), sync extension registry, idempotency, rate-limiter infrastructure |
 | F05 | `channel` (signup channel, default country for phone parsing, storefront URLs), `country`, `country_subdivision`, `currency`, `exchange_rate` (LTV conversion), `store_settings` (timezone); F22 `analytics_settings.reporting_currency` (LTV conversion) |
 | F07 | `product`, `product_variant`, `variant_channel_listing` (wishlist prices, review targets) |
 | F09 | `asset`, `upload_session` (review media, GDPR export files) |
@@ -94,10 +96,11 @@ F14 owns the **shopper** side of identity and relationship data for one environm
 | **Guest profile** | A customer row created automatically for an email that placed an order without signing in. Lets merchants see order history per email, target marketing (consent permitting) and lets the shopper **claim** it later by registering with the same email. |
 | **Claim** | Converting a guest profile into a registered account after the shopper proves ownership of the email (confirmation link / OTP / magic link / verified social email). |
 | **Merge** | Staff operation folding a *source* customer into a *target* customer; all related data moves to the target; the source becomes `status = merged`. |
-| **Credential** | Something a customer authenticates with that F14 verifies: password hash or passkey (`customer_credential`). |
+| **Credential** | Something a customer authenticates with that F14 verifies: a password (the `credential` row in `customer_identity`) or a passkey (`customer_credential`). |
 | **Identity** | A federated login (`customer_identity`): Google, Apple, Facebook, generic OIDC. |
-| **Session** | A refresh-token family (`customer_session`) for one device/browser. Access tokens are stateless JWTs bound to a session id (`sid`). |
-| **Impersonation** | Staff user with `customers:impersonate` obtains a short-lived storefront access token for a customer; audited; storefront shows a banner. |
+| **Login** | The sign-in identity of a registered account (`customer_login`), linked 1:1 to `customer`. Guest profiles have none (06 §6.3). |
+| **Session** | One device/browser sign-in (`customer_session`), held server-side. The storefront keeps one opaque session token, called the *customer access token* across the feature docs, and sends it with each request (06 §6). There are no JWTs and no refresh tokens. |
+| **Impersonation** | Staff user with `customers:impersonate` obtains a short-lived storefront session token for a customer; audited; storefront shows a banner. |
 | **Customer group** | Commercial classification (`cgr_…`): **static** (manually managed members) or **rule-based** (members computed from a predicate). Deterministic and synchronously available at checkout — unlike F19 marketing segments. |
 | **Stats cache** | Denormalized per-customer commercial numbers recomputed from orders (`orders_count`, spend per currency, AOV, LTV in reporting currency, first/last order, RFM scores). |
 | **RFM** | Recency/Frequency/Monetary quintile scores (1–5) and a named RFM segment computed nightly. |
@@ -139,7 +142,7 @@ F14 owns the **shopper** side of identity and relationship data for one environm
 - US-F14-31 I see rating summaries and histograms per product.
 
 ### 4.5 Developer
-- US-F14-40 I build a storefront login with JWTs I can verify locally via JWKS, refresh with rotating tokens, and handle social callbacks.
+- US-F14-40 *(amended, 06 §6)* I build a storefront login with a bearer session token that my server checks with `customer.token_verify`, and I handle social callbacks. (Verifying a signed token locally against JWKS is open item 06 AT-04.)
 - US-F14-41 I receive `customer.*`, `wishlist.*` and `review.*` webhooks.
 - US-F14-42 I import 200 000 customers with hashed passwords from a previous platform (bcrypt/argon2/PBKDF2 supported; rehash on next login).
 
@@ -264,6 +267,16 @@ Purpose: address book entries. Address VO per 01 §5.1. Hard-deleted (orders hol
 
 **Notes**: max 100 addresses per customer (`ADDRESS_LIMIT_REACHED`). Deleting a default address clears the default pointer.
 
+> **Amended 2026-12-04 (06 §6.2).** §5.3–5.6 are Better Auth's tables under our names. Each has Better Auth's columns for its model, the F14 columns below that still apply, and `environment_id` behind RLS. They reference `customer_login`; slice F14.3 fixes the exact column lists (including whether `customer_id` is also kept on them) and writes them back here.
+>
+> | Table | Now holds |
+> |---|---|
+> | `customer_login` (**new**, E) | Login identity: `id`, `environment_id`, `customer_id` (unique FK → `customer.id`), `email` (citext, `UNIQUE (environment_id, email)`), `is_email_confirmed`, timestamps. One row per registered account; none for a guest profile. `email` always equals `customer.email` (06 AU-26). |
+> | `customer_credential` (§5.3) | Passkeys only. `password_hash`, `password_algo`, `password_changed_at` and `must_change_password` move to the `credential` row of `customer_identity`. |
+> | `customer_identity` (§5.4) | Social and OIDC identities, plus one `credential` row for each account that has a password. |
+> | `customer_session` (§5.5) | One session token per row; refresh columns removed. |
+> | `customer_token` (§5.6) | One-time tokens and codes, stored hashed. |
+
 ### 5.3 `customer_credential`
 
 Purpose: password hash and passkeys. Never returned via any API except passkey metadata (name, created, last used).
@@ -317,35 +330,33 @@ Purpose: social / OIDC logins linked to a customer.
 
 ### 5.5 `customer_session`
 
-Purpose: refresh-token families (one per device sign-in) and impersonation sessions.
+Purpose: sessions (one per device sign-in) and impersonation sessions.
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
-| `id` | uuid | N | uuidv7 | PK | `sid` claim in access JWT |
+| `id` | uuid | N | uuidv7 | PK | Session id shown in the shopper's session list |
 | `environment_id` | uuid | N | | | |
 | `customer_id` | uuid | N | | FK → `customer.id` ON DELETE CASCADE | |
 | `kind` | text | N | 'standard' | enum(standard\|impersonation) | |
-| `auth_method` | text | N | | enum(password\|magic_link\|email_otp\|sms_otp\|social\|passkey\|impersonation\|token_exchange) | Method of initial authentication (`amr`). `token_exchange`: internal `customer.token_exchange` for the F30 hosted checkout handoff (refresh TTL ≤ 2 h, not exchangeable again; 03 C-26 d) |
+| `auth_method` | text | N | | enum(password\|magic_link\|email_otp\|sms_otp\|social\|passkey\|impersonation\|token_exchange) | Method of initial authentication. `token_exchange`: internal `customer.token_exchange` for the F30 hosted checkout handoff (refresh TTL ≤ 2 h, not exchangeable again; 03 C-26 d) |
 | `identity_provider_key` | text | Y | | | For social |
-| `refresh_token_hash` | bytea | Y | | sha256; NULL for impersonation | Current valid refresh token |
-| `previous_refresh_token_hash` | bytea | Y | | | Grace window for concurrent refresh (§8.7) |
-| `previous_rotated_at` | timestamptz | Y | | | |
+| `token` | text | N | | UNIQUE | Opaque session token (random). How it is stored is open item 06 AT-02 |
 | `remember_me` | boolean | N | true | | Controls sliding TTL |
 | `channel_id` | uuid | Y | | FK → `channel.id` | Channel of sign-in (for audit / analytics) |
 | `ip_address` | inet | Y | | | At creation |
 | `last_ip_address` | inet | Y | | | |
 | `user_agent` | text | Y | | ≤ 512 | |
 | `device_label` | text | Y | | ≤ 128 | Derived ("Chrome on macOS") |
-| `last_used_at` | timestamptz | N | now() | | Last refresh |
+| `last_used_at` | timestamptz | N | now() | | Last time the sliding expiry was extended (§8.7) |
 | `expires_at` | timestamptz | N | | | Sliding expiry |
 | `absolute_expires_at` | timestamptz | N | | | Hard cap |
 | `revoked_at` | timestamptz | Y | | | |
-| `revoked_reason` | text | Y | | enum(logout\|logout_all\|password_changed\|email_changed\|disabled\|deleted\|reuse_detected\|staff_revoked\|merged\|expired\|impersonation_ended) | |
+| `revoked_reason` | text | Y | | enum(logout\|logout_all\|password_changed\|email_changed\|disabled\|deleted\|staff_revoked\|merged\|expired\|impersonation_ended) | |
 | `impersonator_user_id` | uuid | Y | | FK → `user_account.id`; required iff kind = impersonation | |
 | `impersonation_reason` | text | Y | | 10–500 chars; required iff kind = impersonation | |
 | `created_at` | timestamptz | N | now() | | |
 
-**Indexes**: `ix_session_customer (environment_id, customer_id, revoked_at)`; `ux_session_refresh UNIQUE (refresh_token_hash)` WHERE not null; `ix_session_prev (previous_refresh_token_hash)`; `ix_session_expiry (expires_at)` for cleanup. Max 50 active standard sessions per customer (oldest revoked on overflow).
+**Indexes**: `ix_session_customer (environment_id, customer_id, revoked_at)`; `ux_session_token UNIQUE (token)`; `ix_session_expiry (expires_at)` for cleanup. Max 50 active standard sessions per customer (oldest revoked on overflow).
 
 ### 5.6 `customer_token`
 
@@ -655,9 +666,8 @@ Purpose: environment-level storefront account, authentication, wishlist and priv
 | `webauthn_rp_ids` | text[] | N | '{}' | each a registrable domain; ≤ 10 | Allowed RP IDs (storefront domains) |
 | `webauthn_origins` | text[] | N | '{}' | https origins; ≤ 20 | Allowed origins |
 | `social_providers` | jsonb | N | '[]' | schema §5.19.1 | |
-| `access_token_ttl_seconds` | integer | N | 900 | 300–3 600 | |
-| `refresh_token_ttl_days` | integer | N | 30 | 1–90 | Sliding |
-| `refresh_token_absolute_days` | integer | N | 90 | ≥ refresh ttl; ≤ 365 | |
+| `session_ttl_days` | integer | N | 30 | 1–90 | Sliding session lifetime with "remember me". *(amended, 06 §6: was `refresh_token_ttl_days`; `access_token_ttl_seconds` is removed)* |
+| `session_absolute_days` | integer | N | 90 | ≥ session ttl; ≤ 365 | Hard cap on a session's life. *(was `refresh_token_absolute_days`)* |
 | `session_ttl_without_remember_hours` | integer | N | 24 | 1–168 | |
 | `lockout_threshold` | smallint | N | 10 | 3–50 | Failed password attempts before lock |
 | `lockout_minutes` | smallint | N | 15 | 1–1 440 | |
@@ -801,6 +811,7 @@ PK `(customer_type_id, attribute_id)`. Index `(environment_id, attribute_id)`.
 erDiagram
     customer ||--o{ customer_address : "has"
     customer ||--o| customer_address : "default billing/shipping"
+    customer ||--o| customer_login : "signs in as"
     customer ||--o{ customer_credential : "authenticates with"
     customer ||--o{ customer_identity : "linked social"
     customer ||--o{ customer_session : "sessions"
@@ -840,7 +851,7 @@ erDiagram
 ### 6.1 Profile & identity
 
 - **BR-F14-01** Email is unique per environment among customers with status `active` or `disabled` (guest profiles included). Comparison is case-insensitive (citext) after trimming and IDNA-normalizing the domain. Gmail-style dot/plus variants are **distinct** for uniqueness (only duplicate detection treats them as similar, §8.8).
-- **BR-F14-02** A customer is a *registered account* iff it has ≥ 1 `customer_credential` or `customer_identity`. `is_guest_profile = true` ⇒ no credentials and no identities (enforced on credential/identity insert: inserting flips `is_guest_profile` to false in the same transaction after claim rules pass, §8.9).
+- **BR-F14-02** *(amended, 06 §6.3)* A customer is a *registered account* iff `is_guest_profile = false` and it has a `customer_login` row. A guest profile has no login, credentials or identities, with one exception: a guest profile that is being claimed has an unconfirmed `customer_login`, stays `is_guest_profile = true` and cannot sign in until the email is confirmed (§8.9). Confirmation flips `is_guest_profile` to false in the same transaction.
 - **BR-F14-03** `default_billing_address_id` and `default_shipping_address_id` must reference addresses of the same customer.
 - **BR-F14-04** Phone numbers are stored E.164. Invalid input ⇒ `INVALID_PHONE`. Phone is **not** unique (households share phones), but SMS-OTP login requires the phone to be confirmed and unique among `is_phone_confirmed = true` customers (`PHONE_ALREADY_IN_USE`).
 - **BR-F14-05** `status = disabled` ⇒ all sessions revoked immediately, token creation fails with `ACCOUNT_DISABLED`, checkout attach fails with `ACCOUNT_DISABLED`. Orders, reviews, wishlists remain.
@@ -852,7 +863,7 @@ erDiagram
 
 ### 6.2 Authentication
 
-- **BR-F14-15** Every authentication method results in the same token pair format (§8.7). `amr` records the method.
+- **BR-F14-15** *(amended)* Every authentication method results in the same `SessionToken` (§8.7, §9.5). `customer_session.auth_method` records the method.
 - **BR-F14-16** Password hashing: argon2id (m = 19 456 KiB, t = 2, p = 1, 16-byte salt). Imported legacy hashes are verified with their algorithm and rehashed on successful login.
 - **BR-F14-17** Password policy: length `password_min_length`..128 (Unicode NFC, counted in code points); must not equal the email or contain the email local-part (≥ 4 chars); must not be in the breached corpus when `password_check_breached`. No composition rules (NIST 800-63B).
 - **BR-F14-18** Login errors never reveal whether an email exists: wrong email and wrong password both return `INVALID_CREDENTIALS`. Password-reset/magic-link/OTP requests always return success (`accepted: true`) regardless of existence.
@@ -861,7 +872,7 @@ erDiagram
 - **BR-F14-21** OTP: 6 digits, ≤ 5 verification attempts per code, resend cooldown 60 s, ≤ 5 codes per target per hour, ≤ 20 per IP per hour.
 - **BR-F14-22** Redirect URLs in emails must prefix-match `allowed_redirect_urls`; otherwise `INVALID_REDIRECT_URL`.
 - **BR-F14-23** Password change, password reset, email change and disabling revoke **all other** sessions (password reset revokes all, including current).
-- **BR-F14-24** Refresh tokens rotate on every use; presenting a refresh token older than the previous one (outside the 30 s grace window) revokes the whole session (`reuse_detected`).
+- **BR-F14-24** *(amended, 06 §6)* A session has one opaque token for its whole life; there are no refresh tokens and nothing rotates. Using the session slides `expires_at` forward, never past `absolute_expires_at`.
 - **BR-F14-25** Social login: if no identity exists for `(provider_key, sub)`: (a) provider email verified AND `auto_link_verified_email` AND a customer with that email exists ⇒ link and sign in (and claim a guest profile per §8.9); (b) email exists but not auto-linkable ⇒ `ACCOUNT_EXISTS_LINK_REQUIRED` (shopper must sign in with an existing method and call `customer.identity_link`); (c) no customer ⇒ create account (`source = social`), `is_email_confirmed = email_verified`.
 - **BR-F14-26** A customer must keep at least one sign-in method; unlinking the last identity/passkey without password fails with `LAST_SIGN_IN_METHOD`.
 - **BR-F14-27** Passkeys: registration requires an authenticated session younger than 10 minutes (re-auth); `sign_count` decreasing (non-zero) ⇒ reject and flag credential (`PASSKEY_CLONED`).
@@ -871,7 +882,7 @@ erDiagram
 ### 6.3 Impersonation
 
 - **BR-F14-30** Requires permission `customers:impersonate`, `impersonation_enabled`, customer status `active`, and a reason (10–500 chars). Not allowed for customers with status ≠ active or for guest profiles (no account to see).
-- **BR-F14-31** Impersonation tokens: access token only (no refresh token), TTL = `min(impersonation_max_minutes, 120)`; `imp` claim = staff user prefixed id; `amr = ["impersonation"]`.
+- **BR-F14-31** *(amended)* Impersonation sessions: `kind = impersonation`, `auth_method = impersonation`, no sliding extension, lifetime = `min(impersonation_max_minutes, 120)`; `impersonator_user_id` is the staff user.
 - **BR-F14-32** While impersonating, the following operations are forbidden (`IMPERSONATION_FORBIDDEN`): password/email/phone change, credential & identity management, account deletion, GDPR export, session listing/revocation, saved payment method listing/creation/deletion (F16), checkout completion unless `impersonation_allow_checkout_completion`, review submission/votes/reports.
 - **BR-F14-33** Every impersonation start/end writes `customer_event` + `audit_log_entry`; every mutation performed with an impersonation token records actor `{type: customer, id}` plus `on_behalf_of_user_id` in audit metadata.
 - **BR-F14-34** Ending: explicit `customer.impersonation_end`, expiry, or staff permission revoked (next request fails `PERMISSION_DENIED`).
@@ -963,8 +974,8 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     [*] --> active : token_create (any method)
-    active --> active : refresh (rotate token, slide expires_at ≤ absolute_expires_at)
-    active --> revoked : logout · logout_all · password change · disabled · reuse detected · staff revoke · merge
+    active --> active : use (slide expires_at ≤ absolute_expires_at)
+    active --> revoked : logout · logout_all · password change · disabled · staff revoke · merge
     active --> expired : now > expires_at or > absolute_expires_at
     revoked --> [*]
     expired --> [*]
@@ -1211,63 +1222,36 @@ token_create_password(email, password, channel, remember_me, ip, ua):
   return issue_session(c, method='password', remember_me, channel, ip, ua)
 ```
 
-### 8.7 Tokens: issue, refresh, revoke
+### 8.7 Sessions: issue, validate, revoke
 
-**Access token (JWT, signed EdDSA Ed25519 per environment; key rotation every 90 days, previous key kept 2× max access TTL; JWKS at `<storefront-api>/.well-known/jwks.json`):**
+*(Rewritten 2026-12-04; replaces JWT access tokens and rotating refresh tokens. 06 §6.)*
 
-```json
-{
-  "iss": "https://api.example.com/env/env_7Hk…",
-  "aud": "storefront",
-  "sub": "cus_3x9K…",
-  "env": "env_7Hk…",
-  "sid": "ses-uuid-as-prefixless-base62",
-  "typ": "customer_access",
-  "amr": ["password"],
-  "email": "anna@example.com",
-  "email_verified": true,
-  "imp": null,
-  "iat": 1764670500,
-  "exp": 1764671400,
-  "jti": "a8f…"
-}
-```
-Groups/permissions are NOT in the JWT (resolved server-side so membership changes take effect immediately).
-
-**Refresh token**: opaque `crt_` + 43 chars base64url (32 random bytes). Stored `sha256` in `customer_session.refresh_token_hash`.
+**Session token**: an opaque random value created by Better Auth and returned once, at sign-in, as `SessionToken.token` (§9.5). The storefront sends it with every request (F04 §9.2.1). It carries no claims: the customer, their groups and their status are read server-side on each request, so changes take effect immediately.
 
 ```
-issue_session(c, method, remember_me, channel, ip, ua, impersonator=null):
+issue_session(login, method, remember_me, channel, ip, ua, impersonator=null):
   s = new customer_session(kind = impersonator ? impersonation : standard, auth_method=method, ...)
-  if impersonator: s.expires_at = s.absolute_expires_at = now()+impersonation_max_minutes; no refresh token
+        # the row and its token are created by Better Auth inside the scoped transaction (06 AU-03)
+  if impersonator: s.expires_at = s.absolute_expires_at = now()+impersonation_max_minutes
   else:
-     ttl = remember_me ? refresh_token_ttl_days : session_ttl_without_remember_hours
-     s.expires_at = now()+ttl; s.absolute_expires_at = now()+refresh_token_absolute_days
-     rt = random(32); s.refresh_token_hash = sha256(rt)
+     ttl = remember_me ? session_ttl_days : session_ttl_without_remember_hours
+     s.expires_at = now()+ttl; s.absolute_expires_at = now()+session_absolute_days
   enforce ≤ 50 active sessions (revoke oldest by last_used_at)
   if new device (no session with same ua-family+ip/24 in 90 days) → customer_event signed_in_new_device; emit customer.signed_in {new_device: true}
   else emit customer.signed_in {new_device: false}
-  return { access_token: sign_jwt(...), access_token_expires_at, refresh_token: rt, refresh_token_expires_at: s.expires_at, customer }
+  return { token: s.token, expires_at: s.expires_at, absolute_expires_at: s.absolute_expires_at, session_id: s.id, customer }
 
-refresh(rt):
-  h = sha256(rt)
-  s = session where refresh_token_hash = h and revoked_at is null
-  if !s:
-     s2 = session where previous_refresh_token_hash = h
-     if s2 and now() - s2.previous_rotated_at <= 30s and s2.revoked_at is null:
-         # concurrent refresh from two tabs: tolerate, rotate again (the other tab's new token becomes "previous")
-         s = s2 ; continue with rotation below
-     elif s2: revoke s2 (reuse_detected); customer_event sessions_revoked; → INVALID_REFRESH_TOKEN
-     else → INVALID_REFRESH_TOKEN
-  if now() > s.expires_at or now() > s.absolute_expires_at → revoke(expired); INVALID_REFRESH_TOKEN
-  c = customer(s.customer_id); if c.status != active → revoke; ACCOUNT_DISABLED
-  new_rt = random(32)
-  s.previous_refresh_token_hash = s.refresh_token_hash; s.previous_rotated_at = now()
-  s.refresh_token_hash = sha256(new_rt); s.last_used_at = now(); s.expires_at = min(now()+ttl, s.absolute_expires_at)
-  return new pair
+validate(token):                         # API gateway, every request that carries a customer token
+  s = session where token = token and revoked_at is null     # RLS: only this environment's sessions are visible (06 AU-23)
+  if !s → CUSTOMER_TOKEN_INVALID
+  if now() > s.expires_at or now() > s.absolute_expires_at → revoke(expired); CUSTOMER_TOKEN_INVALID
+  c = customer of s; if c.status != active → revoke; ACCOUNT_DISABLED
+  if s.kind = standard and now() - s.last_used_at >= 60s:
+      s.last_used_at = now(); s.expires_at = min(now()+ttl, s.absolute_expires_at)     # sliding expiry
+  return (c, s)
 ```
 
-**Access-token validation (per request):** verify signature & `exp`, `env` = request env, `typ`; then check session not revoked via a cached revocation set (session id → revoked) with ≤ 5 s propagation; customer `status = active`. Revocation therefore takes effect within 5 s even though access tokens are stateless.
+**Revocation** (sign-out, password change, disable, staff action) marks the session row. The next request with that token fails; there is no revocation cache and no delay.
 
 ### 8.8 Duplicate detection
 
@@ -1310,10 +1294,10 @@ register(email, password?, ...):
        # email is unique, so registration always happens ON the guest row (claim flow);
        # guest_claim_mode only controls whether past guest orders become visible (see note below)
        # the account is created on the guest row but stays unusable until email proven
-       set pending credential (password hash stored), is_guest_profile stays true, send email_confirmation
+       create the `customer_login` and its password credential linked to the guest row (06 §6.3); is_guest_profile stays true, send email_confirmation
        on confirm_account(token): is_guest_profile=false, is_email_confirmed=true, source unchanged,
             customer_event account_claimed {orders_linked: n}; emit customer.account_claimed
-  else: create customer(is_guest_profile=false, source=storefront_signup); add password credential;
+  else: create customer(is_guest_profile=false, source=storefront_signup); create its `customer_login` + password credential;
         if require_email_confirmation: send token (emit customer.confirmation_requested) else is_email_confirmed=false (unverified)
   if auto_assign groups: add memberships (source=signup_default)
   emit customer.created
@@ -1511,7 +1495,7 @@ erase(request):
   # F14 own data
   c.email = token + '@invalid.invalid'; first_name = last_name = phone = birth_date = gender = company_name = vat_id = note = NULL
   c.tags = '{}'; c.metadata = {}; c.private_metadata = {}; external_reference = NULL
-  delete customer_address, customer_credential, customer_identity, customer_session, customer_token, customer_note (hard),
+  delete customer_address, customer_login, customer_credential, customer_identity, customer_session, customer_token, customer_note (hard),
          wishlist (+items), customer_group_member, review_vote (customer's), review_report (customer's)
   product_review by c: author_name = 'Anonymous', author_email = NULL, author_location = NULL, customer_id kept? → set NULL,
          author_erased = true, submitted_ip = NULL, submitted_user_agent = NULL; review content kept unless request.erase_review_content
@@ -1574,12 +1558,12 @@ Merges are irreversible (support can't "unmerge"); dashboard requires typed conf
 impersonate(customer_id, reason, channel_id) by staff u:
   check permissions/settings (BR-F14-30)
   s = issue_session(c, method=impersonation, impersonator=u, channel=channel_id)
-  url = (channel.storefront_base_url ?? store_settings.storefront_url) + settings.impersonation_path + '#token=' + access_token   # fragment: not sent to servers/logs
+  url = (channel.storefront_base_url ?? store_settings.storefront_url) + settings.impersonation_path + '#token=' + s.token   # fragment: not sent to servers/logs
   customer_event impersonation_started {user_id, reason, expires_at}; audit
   emit customer.impersonation_started
-  return { access_token, expires_at, storefront_url: url }
+  return { token: s.token, expires_at, storefront_url: url }
 ```
-Storefront detects `imp` claim (or `customer.me.impersonation` object) and must render a non-dismissable banner "You are viewing as <customer> — staff: <name> — ends at hh:mm [End session]". F25 dashboard shows "Active impersonations" on the customer page with an End button.
+Storefront reads the `customer.me.impersonation` object and must render a non-dismissable banner "You are viewing as <customer> — staff: <name> — ends at hh:mm [End session]". F25 dashboard shows "Active impersonations" on the customer page with an End button.
 
 ---
 
@@ -1650,7 +1634,7 @@ Conventions per 01 §11: cursor pagination, `expected_version`, `Idempotency-Key
 | `customer.identity_unlink` | id, provider_key | Customer | `customers:write` | `customer.updated` | LAST_SIGN_IN_METHOD |
 | `customer.passkey_remove` | id, credential id | Customer | `customers:write` | `customer.updated` | LAST_SIGN_IN_METHOD |
 | `customer.unlock` | id | Customer | `customers:write` | — | — |
-| `customer.impersonate` | id, reason, channel_id | `{ access_token, expires_at, storefront_url, session_id }` | `customers:impersonate` | `customer.impersonation_started` | FEATURE_DISABLED, STATE_TRANSITION, PERMISSION_DENIED |
+| `customer.impersonate` | id, reason, channel_id | `{ token, expires_at, storefront_url, session_id }` | `customers:impersonate` | `customer.impersonation_started` | FEATURE_DISABLED, STATE_TRANSITION, PERMISSION_DENIED |
 | `customer.impersonation_end` | session_id | `{ ended }` | `customers:impersonate` (own) or `customers:write` | `customer.impersonation_ended` | NOT_FOUND |
 | `customer.impersonations_active` | customer_id? | sessions | `customers:read` | — | — |
 | `customer.timeline` | id, filter types[], first/after | page of customer_event (merged sources included) | `customers:read` | — | — |
@@ -1764,47 +1748,45 @@ All storefront ops require a publishable key (F04) bound to the environment; `ch
 
 | Operation | Input | Output | Notes / Events | Errors |
 |---|---|---|---|---|
-| `customer.register` | email*, password (if password login), first_name, last_name, phone, locale, birth_date, gender, accepts_marketing (→ F19 consent op with `source=signup`), `redirect_url` (optional override of the channel `account_confirmation` template; must be allow-listed), channel*, metadata (public, ≤ 20 keys), `anonymous_wishlist_token`, `captcha_token` | `{ customer, requires_confirmation: bool, tokens?: TokenPair }` (tokens returned only when login allowed without confirmation) | `customer.created`, `customer.confirmation_requested` (contains token, see §10.3) | EMAIL_ALREADY_REGISTERED, PASSWORD_TOO_SHORT, PASSWORD_BREACHED, PASSWORD_SIMILAR_TO_EMAIL, INVALID_EMAIL, INVALID_PHONE, AGE_REQUIREMENT, CAPTCHA_FAILED, INVALID_REDIRECT_URL, METHOD_DISABLED |
-| `customer.confirm_account` | token, `anonymous_wishlist_token` | `{ customer, tokens: TokenPair }` | `customer.account_confirmed` (+ `customer.account_claimed`) | INVALID_TOKEN, TOKEN_EXPIRED |
+| `customer.register` | email*, password (if password login), first_name, last_name, phone, locale, birth_date, gender, accepts_marketing (→ F19 consent op with `source=signup`), `redirect_url` (optional override of the channel `account_confirmation` template; must be allow-listed), channel*, metadata (public, ≤ 20 keys), `anonymous_wishlist_token`, `captcha_token` | `{ customer, requires_confirmation: bool, tokens?: SessionToken }` (tokens returned only when login allowed without confirmation) | `customer.created`, `customer.confirmation_requested` (contains token, see §10.3) | EMAIL_ALREADY_REGISTERED, PASSWORD_TOO_SHORT, PASSWORD_BREACHED, PASSWORD_SIMILAR_TO_EMAIL, INVALID_EMAIL, INVALID_PHONE, AGE_REQUIREMENT, CAPTCHA_FAILED, INVALID_REDIRECT_URL, METHOD_DISABLED |
+| `customer.confirm_account` | token, `anonymous_wishlist_token` | `{ customer, tokens: SessionToken }` | `customer.account_confirmed` (+ `customer.account_claimed`) | INVALID_TOKEN, TOKEN_EXPIRED |
 | `customer.resend_confirmation` | email, channel, redirect_url | `{ accepted: true }` | always accepted | RATE_LIMITED |
-| `customer.token_create` | email, password, remember_me, channel, `anonymous_wishlist_token`, `checkout_id` (to attach, F15), captcha_token (required after 3 failures from IP) | TokenPair + customer (+ `wishlist_merge` summary, + `checkout` attach result) | `customer.signed_in` | INVALID_CREDENTIALS, ACCOUNT_DISABLED, EMAIL_NOT_CONFIRMED, PASSWORD_CHANGE_REQUIRED (returns `set_password_token` single-use), CAPTCHA_REQUIRED |
-| `customer.token_refresh` | refresh_token | TokenPair | — | INVALID_REFRESH_TOKEN, ACCOUNT_DISABLED |
-| `customer.token_verify` | access_token | `{ valid, customer_id, expires_at, impersonation? }` | for storefront servers without JWKS | — |
+| `customer.token_create` | email, password, remember_me, channel, `anonymous_wishlist_token`, `checkout_id` (to attach, F15), captcha_token (required after 3 failures from IP) | SessionToken + customer (+ `wishlist_merge` summary, + `checkout` attach result) | `customer.signed_in` | INVALID_CREDENTIALS, ACCOUNT_DISABLED, EMAIL_NOT_CONFIRMED, PASSWORD_CHANGE_REQUIRED (returns `set_password_token` single-use), CAPTCHA_REQUIRED |
+| `customer.token_verify` | token | `{ valid, customer_id, expires_at, impersonation? }` | for storefront servers (06 AU-22) | — |
 | `customer.token_revoke` 🔒 | `all_sessions` bool | `{ revoked }` | `customer.signed_out` | — |
 | `customer.magic_link_request` | email, channel, redirect_url, `create_account_if_missing` (respects passwordless_signup_enabled) | `{ accepted: true }` | `customer.magic_link_requested` (contains token) | METHOD_DISABLED, INVALID_REDIRECT_URL, RATE_LIMITED |
-| `customer.magic_link_verify` | token, remember_me, anonymous_wishlist_token, checkout_id | TokenPair + customer (`created: bool`) | `customer.signed_in` (+`customer.created`) | INVALID_TOKEN, TOKEN_EXPIRED, ACCOUNT_DISABLED |
+| `customer.magic_link_verify` | token, remember_me, anonymous_wishlist_token, checkout_id | SessionToken + customer (`created: bool`) | `customer.signed_in` (+`customer.created`) | INVALID_TOKEN, TOKEN_EXPIRED, ACCOUNT_DISABLED |
 | `customer.otp_request` | `email` or `phone`, channel, purpose (`sign_in`\|`verify_phone`\|`verify_email`) | `{ accepted: true, resend_after_seconds: 60 }` | `customer.otp_requested` (code included, §10.3) | METHOD_DISABLED, RATE_LIMITED, INVALID_PHONE |
-| `customer.otp_verify` | email/phone, code, purpose, remember_me, anonymous_wishlist_token, checkout_id | TokenPair (sign_in) or customer (verify) | `customer.signed_in` | INVALID_CODE (with `attempts_left`), CODE_EXPIRED, TOO_MANY_ATTEMPTS |
+| `customer.otp_verify` | email/phone, code, purpose, remember_me, anonymous_wishlist_token, checkout_id | SessionToken (sign_in) or customer (verify) | `customer.signed_in` | INVALID_CODE (with `attempts_left`), CODE_EXPIRED, TOO_MANY_ATTEMPTS |
 | `customer.social_auth_url` | provider_key, redirect_uri (allow-listed), channel, `state` (client-provided opaque ≤ 512), `code_challenge` (PKCE S256, from storefront) | `{ authorization_url, state }` | server stores nothing; state signed (10 min) | PROVIDER_DISABLED, INVALID_REDIRECT_URL |
-| `customer.social_auth_callback` | provider_key, code, state, redirect_uri, code_verifier, remember_me, anonymous_wishlist_token, checkout_id, `apple_user` (first-login name JSON) | TokenPair + customer (`created`, `linked`) | `customer.signed_in` (+`customer.created` / `customer.identity_linked`) | INVALID_STATE, PROVIDER_ERROR, ACCOUNT_EXISTS_LINK_REQUIRED (with `link_token` valid 10 min), EMAIL_NOT_PROVIDED |
+| `customer.social_auth_callback` | provider_key, code, state, redirect_uri, code_verifier, remember_me, anonymous_wishlist_token, checkout_id, `apple_user` (first-login name JSON) | SessionToken + customer (`created`, `linked`) | `customer.signed_in` (+`customer.created` / `customer.identity_linked`) | INVALID_STATE, PROVIDER_ERROR, ACCOUNT_EXISTS_LINK_REQUIRED (with `link_token` valid 10 min), EMAIL_NOT_PROVIDED |
 | `customer.identity_link` 🔒 | provider_key, code, state, redirect_uri, code_verifier **or** `link_token` | customer | `customer.identity_linked` | IDENTITY_IN_USE, REAUTH_REQUIRED |
 | `customer.identity_unlink` 🔒 | provider_key | customer | `customer.updated` | LAST_SIGN_IN_METHOD |
 | `customer.passkey_registration_options` 🔒 | rp_id | WebAuthn `PublicKeyCredentialCreationOptions` (challenge valid 5 min) | — | REAUTH_REQUIRED, METHOD_DISABLED |
 | `customer.passkey_register` 🔒 | attestation response JSON, name | `{ passkey: {id, name, created_at} }` | `customer.passkey_added` | INVALID_ATTESTATION, PASSKEY_LIMIT |
 | `customer.passkey_authentication_options` | rp_id, email? (for allowCredentials) | `PublicKeyCredentialRequestOptions` | discoverable credentials when email omitted | METHOD_DISABLED |
-| `customer.passkey_authenticate` | assertion response JSON, remember_me, anonymous_wishlist_token, checkout_id | TokenPair + customer | `customer.signed_in` | INVALID_ASSERTION, PASSKEY_CLONED |
+| `customer.passkey_authenticate` | assertion response JSON, remember_me, anonymous_wishlist_token, checkout_id | SessionToken + customer | `customer.signed_in` | INVALID_ASSERTION, PASSKEY_CLONED |
 | `customer.passkey_list` / `customer.passkey_rename` / `customer.passkey_delete` 🔒 | id, name | passkeys | `customer.updated` | LAST_SIGN_IN_METHOD |
 | `customer.password_reset_request` | email, channel, redirect_url | `{ accepted: true }` | `customer.password_reset_requested` (token) | INVALID_REDIRECT_URL, RATE_LIMITED |
-| `customer.password_reset_confirm` | token, new_password | TokenPair + customer | `customer.password_reset`; all sessions revoked first | INVALID_TOKEN, TOKEN_EXPIRED, PASSWORD_* |
-| `customer.password_set` | token (set_password kind), password | TokenPair | `customer.password_set` (claims guest profile; confirms email) | INVALID_TOKEN |
-| `customer.password_change` 🔒 | old_password (or recent auth ≤ 10 min for accounts without password), new_password | TokenPair (new session; others revoked) | `customer.password_changed` | INVALID_CREDENTIALS, PASSWORD_* |
+| `customer.password_reset_confirm` | token, new_password | SessionToken + customer | `customer.password_reset`; all sessions revoked first | INVALID_TOKEN, TOKEN_EXPIRED, PASSWORD_* |
+| `customer.password_set` | token (set_password kind), password | SessionToken | `customer.password_set` (claims guest profile; confirms email) | INVALID_TOKEN |
+| `customer.password_change` 🔒 | old_password (or recent auth ≤ 10 min for accounts without password), new_password | SessionToken (new session; others revoked) | `customer.password_changed` | INVALID_CREDENTIALS, PASSWORD_* |
 | `customer.email_change_request` 🔒 | new_email, password (or recent auth), redirect_url, channel | `{ accepted: true }` | `customer.email_change_requested` (token to new email) | EMAIL_ALREADY_REGISTERED (see note below), INVALID_EMAIL, REAUTH_REQUIRED |
-| `customer.email_change_confirm` | token | customer + TokenPair | `customer.email_changed` (+ `previous_email` notification) | INVALID_TOKEN, UNIQUE |
+| `customer.email_change_confirm` | token | customer + SessionToken | `customer.email_changed` (+ `previous_email` notification) | INVALID_TOKEN, UNIQUE |
 | `customer.deletion_request` 🔒 | redirect_url, channel, password or recent auth | `{ accepted: true }` | `customer.deletion_requested` (token) | REAUTH_REQUIRED |
 | `customer.deletion_confirm` | token | `{ deleted: true, erasure_scheduled_for }` | `customer.deleted`, `customer.erasure_requested` | INVALID_TOKEN |
 
-**TokenPair**
+**SessionToken** *(amended, 06 §6; was `TokenPair`)*
 
 ```json
 {
-  "access_token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImsyMDI2LTEyIn0…",
-  "access_token_expires_at": "2026-12-02T10:30:00Z",
-  "refresh_token": "crt_Q2xJ3…",
-  "refresh_token_expires_at": "2027-01-01T10:15:00Z",
-  "token_type": "Bearer"
+  "token": "Q2xJ3…",
+  "expires_at": "2027-01-01T10:15:00Z",
+  "absolute_expires_at": "2027-03-02T10:15:00Z",
+  "session_id": "…"
 }
 ```
-Storefront clients send `Authorization: Bearer <access_token>` alongside the publishable key header. Recommended storage: refresh token in an httpOnly secure cookie set by the merchant's storefront server (BFF), never in localStorage.
+Storefront clients send the token with each request, alongside the publishable key, in the header F04 §9.2.1 defines. Recommended storage: an httpOnly secure cookie set by the merchant's storefront server (BFF), never localStorage.
 
 > Email-change enumeration note: because the requester is authenticated and must re-authenticate, `customer.email_change_request` returns `EMAIL_ALREADY_REGISTERED` explicitly when the new email is taken.
 
@@ -1928,7 +1910,7 @@ All events use the 01 §9 envelope; `data` = resource snapshot (Admin shape with
 | `customer.password_changed` / `customer.password_reset` / `customer.password_set` | | `{ customer_id }` | F19 (security notice), W |
 | `customer.deletion_requested` 🔑 | request | `{ customer_id, token, confirm_url }` | F19, W |
 | `customer.identity_linked` / `customer.passkey_added` | | `{ customer_id, provider_key \| passkey_name }` | F19 (security notice) |
-| `customer.sessions_revoked` | staff/self revoke all, reuse detection | `{ customer_id, reason, count }` | W |
+| `customer.sessions_revoked` | staff/self revoke all | `{ customer_id, reason, count }` | W |
 | `customer.merged` | merge | `{ source_customer_id, target_customer_id, moved }` | F13 F15 F16 F18 F19 F20 W N |
 | `customer.stats_updated` | stats recompute (throttled) | `{ customer_id, orders_count, ltv, aov, last_order_at, rfm }` | A (segments) N |
 | `customer.group_membership_changed` | add/remove/recompute | `{ customer_id, added_group_ids[], removed_group_ids[], source }` | A W (F12/F13 cache invalidation) |
@@ -2153,13 +2135,13 @@ Sections (each with Save; unsaved-changes guard):
 1. **Sign-in methods**: toggles Password, Magic link, Email OTP, SMS OTP (disabled with hint when F19 SMS not configured), Passkeys (+ RP IDs/origins list editor with validation "Must be a registrable domain of an allowed origin"), Passwordless signup.
 2. **Social login**: provider cards (Google, Apple, Facebook, + "Add OIDC provider"); each opens a drawer: client ID, secret (write-only field showing "•••• f3a1 — Replace"), Apple team/key ids & private key upload (.p8), scopes, auto-link verified email toggle, allowed redirect URIs; **Test connection** button (`test_social_provider`) with result.
 3. **Registration & confirmation**: require email confirmation, allow login without confirmation, guest profile creation, guest claim mode, require phone, collect birth date/gender, minimum age.
-4. **Passwords & security**: minimum length (slider 8–64), breached password check, lockout threshold/minutes, token lifetimes (access minutes, refresh days, absolute days, no-remember hours).
+4. **Passwords & security**: minimum length (slider 8–64), breached password check, lockout threshold/minutes, session lifetimes (sliding days, absolute days, no-remember hours).
 5. **Links**: allowed redirect URLs (list editor) for per-request overrides; account-deletion path; read-only preview of the F05 channel URL templates used for account emails (per channel) with a link to Channel settings to edit them.
 6. **Impersonation**: enabled, max minutes, allow checkout completion, storefront path.
 7. **Wishlists**: max lists, anonymous TTL, price-drop threshold %, cooldown days.
 8. **Privacy**: deletion grace days, export link TTL, financial retention years, reporting currency override.
 
-Validation messages are shown inline, e.g. "Refresh token absolute lifetime must be ≥ sliding lifetime (30 days)".
+Validation messages are shown inline, e.g. "Absolute session lifetime must be ≥ sliding lifetime (30 days)".
 
 ### 12.9a Customer types (`/customers/types`) — 03 C-20
 
@@ -2183,10 +2165,10 @@ Sections: General (enabled, guest reviews, require verified purchase, verificati
 | E3 | Guest checkout completes with email of a **disabled** customer | Order attaches to the disabled customer (financial record); F15 does not block guest checkout for disabled accounts unless setting in F15 `block_disabled_customer_emails` (F15) |
 | E4 | Social login returns Apple private relay email | Stored on identity with `is_private_relay_email`; if creating account, customer.email = relay email; duplicate detection flags name+address matches |
 | E5 | Social provider changes the user's email | Identity matched by `sub`; customer email unchanged; identity.email updated |
-| E6 | Refresh token used from two tabs simultaneously | 30 s grace (§8.7) |
-| E7 | Refresh token stolen and used after legitimate rotation | Reuse detection revokes session; both parties must sign in again |
-| E8 | Access token still valid after disable | Revocation cache (≤ 5 s) + status check per request |
-| E9 | Signing key compromised | Emergency rotation: new key, old key removed from JWKS immediately; all access tokens invalid; refresh still works → new tokens |
+| E6 | Same session used from two tabs at once | No conflict: one token; the sliding expiry is extended at most once per 60 s (§8.7) |
+| E7 | Session token stolen | Not detected through token reuse (06 §5.2 applies to shoppers too). The shopper can revoke sessions from the account page, and a password change revokes all other sessions |
+| E8 | Token used after the customer is disabled | Rejected on the next request: session and customer status are read on every request |
+| E9 | *(removed)* Signing key compromised | Not applicable: there are no signed tokens and no signing keys (06 AU-21) |
 | E10 | Customer changes email to one existing as guest profile | `EMAIL_ALREADY_REGISTERED`; support may merge |
 | E11 | Merge where both have active checkouts in same channel | F15 cart-merge rules applied on `customer.merged` |
 | E12 | Merge where both reviewed same product | Priority rule (§8.18); summary adjusted in same transaction |
@@ -2224,11 +2206,11 @@ Sections: General (enabled, guest reviews, require verified purchase, verificati
 | Scale | 10 M customers/env; 50 M reviews/env; group recompute 1 M customers < 10 min |
 | Rate limits (storefront, per env) | register 10/IP/h; token_create 20/IP/min & 10/email/min; magic link & reset 5/email/h, 20/IP/h; OTP per BR-F14-21; social callback 30/IP/min; review submit 10/customer/day, 5/IP/h for guests; vote 60/IP/h; report 20/IP/h; wishlist ops 120/token/min; GDPR export 1/customer/24 h |
 | Captcha | Optional per-op via F15 captcha provider hook config (shared F04 setting `storefront_captcha`): required on register, guest review, anonymous report after thresholds |
-| Security | Secrets hashed (sha256 for random tokens, argon2id for passwords); constant-time comparisons; JWT EdDSA; refresh tokens bound to env; no PII in URLs except signed tokens; GDPR download URLs signed (5 min) per click; all staff reads of PII via MCP logged; impersonation audited; `customer_token` and session IPs purged after 90 days |
+| Security | Secrets hashed (sha256 for random tokens, argon2id for passwords); constant-time comparisons; session tokens bound to their environment by RLS (06 AU-23); session-token storage: 06 AT-02; no PII in URLs except signed tokens; GDPR download URLs signed (5 min) per click; all staff reads of PII via MCP logged; impersonation audited; `customer_token` and session IPs purged after 90 days |
 | Privacy | Data minimization: birth date/gender only when enabled; review IP/UA purged after 90 days; analytics consumers receive hashed email only (F22) |
 | Retention | `customer_event` life of customer; `customer_session` revoked rows purged after 90 days; `customer_token` 30 days after expiry; `review_vote` indefinitely; GDPR request records 5 years (proof), export files per TTL |
-| Availability | Auth endpoints 99.95 %; JWKS cached at CDN (max-age 1 h, stale-if-error 24 h) |
-| Observability | Metrics: login success/failure by method, lockouts, token refresh reuse detections, OTP delivery latency, moderation queue size & age, auto-publish rate, rating summary drift, group recompute duration |
+| Availability | Auth endpoints 99.95 % |
+| Observability | Metrics: login success/failure by method, lockouts, OTP delivery latency, moderation queue size & age, auto-publish rate, rating summary drift, group recompute duration |
 | i18n | Review content not translated in v1 (displayed in original locale; storefront may filter); profanity lists for en, pl, de, fr, es, it, nl, cs, sk, pt (others: custom words only) |
 | Accessibility | Dashboard queue fully keyboard operable; star ratings have text equivalents |
 
@@ -2239,12 +2221,12 @@ Sections: General (enabled, guest reviews, require verified purchase, verificati
 - **AC-F14-01** Given password login enabled, When a shopper registers with a new email and confirmation required, Then a customer with `is_guest_profile=false, is_email_confirmed=false` is created, `customer.created` and `customer.confirmation_requested` (with token) are emitted, and no tokens are returned when `allow_login_without_confirmation=false`.
 - **AC-F14-02** Given a guest profile with 3 orders for `anna@example.com`, When Anna registers and confirms her email, Then the same customer row becomes registered, `customer.account_claimed {orders_linked: 3}` is emitted and `customer.orders_list` returns the 3 orders.
 - **AC-F14-03** Given 10 failed password attempts (threshold 10), When the 11th attempt has the correct password within 15 minutes, Then `INVALID_CREDENTIALS` is returned and a `login_locked` timeline event exists; a magic link sign-in still succeeds.
-- **AC-F14-04** Given a refresh token R1 rotated to R2 more than 30 s ago, When R1 is presented, Then the session is revoked with reason `reuse_detected` and R2 no longer works.
-- **AC-F14-05** Given a customer is disabled, When any of their access tokens is used ≥ 5 s later, Then the request fails with `ACCOUNT_DISABLED`.
+- **AC-F14-04** *(amended)* Given a session revoked with `customer.token_revoke`, When its token is presented on the next request, Then the request fails with `CUSTOMER_TOKEN_INVALID` and the token never works again.
+- **AC-F14-05** Given a customer is disabled, When any of their session tokens is used on the next request, Then the request fails with `ACCOUNT_DISABLED`.
 - **AC-F14-06** Given Google login with verified email matching an existing customer and auto-link on, When the callback completes, Then a `customer_identity` is linked and tokens returned; with Facebook (auto-link off) the result is `ACCOUNT_EXISTS_LINK_REQUIRED` with a `link_token`.
 - **AC-F14-07** Given a password-reset request for a non-existent email, Then the response is `{accepted: true}` and no event is emitted.
 - **AC-F14-08** Given an OTP code, When 5 wrong codes are submitted, Then the 6th attempt (even correct) returns `TOO_MANY_ATTEMPTS`.
-- **AC-F14-09** Given a staff user with `customers:impersonate`, When impersonating with a 20-char reason, Then a token with `imp` claim valid ≤ `impersonation_max_minutes` is returned, `customer_event impersonation_started` and an audit entry exist, and `customer.password_change` with that token fails `IMPERSONATION_FORBIDDEN`.
+- **AC-F14-09** Given a staff user with `customers:impersonate`, When impersonating with a 20-char reason, Then an impersonation session token valid ≤ `impersonation_max_minutes` is returned, `customer_event impersonation_started` and an audit entry exist, and `customer.password_change` with that token fails `IMPERSONATION_FORBIDDEN`.
 - **AC-F14-10** Given a rule-based group `orders_count ≥ 5`, When a customer's 5th order is placed, Then within 60 s the customer is a member and `customer.group_membership_changed {added_group_ids: [g]}` is emitted.
 - **AC-F14-11** Given a static group referenced by an F12 price list, When `customer_group.delete` is called without force, Then `DEPENDENCY` is returned.
 - **AC-F14-12** Given customers A (source) and B (target) both with reviews of product P (A published verified, B pending), When merged, Then A's review is re-pointed to B and kept, B's pending review is soft-deleted, product summary count unchanged, A has status `merged`, `customer.merged` emitted.
@@ -2275,7 +2257,7 @@ Sections: General (enabled, guest reviews, require verified purchase, verificati
 |---|---|---|---|
 | **F14.1** Customer core | `customer`, `customer_address`, `customer_note`, `customer_event`; Admin CRUD, addresses, notes, tags, metadata, list with basic filters/search; events `customer.created/updated/deleted`, address events | F02, F04 core, F05 | Admin API + MCP tools; AC-F14-24 (basic filters) |
 | **F14.2** Dashboard customers list & detail shell | List (columns, filters subset, saved views), create drawer, detail with profile/addresses/notes/activity tabs | F14.1, F25 | UI screens 12.1–12.3 (without module widgets) |
-| **F14.3** Storefront auth — password & tokens | `customer_credential` (password), `customer_session`, `customer_token`, `customer_account_settings` (auth subset); register/confirm/token create/refresh/revoke/verify, reset/set/change password, email change, JWKS, lockout, rate limits, sensitive event handling | F14.1, F04 (rate limiter, JWKS hosting) | AC-F14-01, 03, 04, 05, 07 |
+| **F14.3** Storefront auth — password & tokens | `customer_login`, `customer_identity` (password credential), `customer_session`, `customer_token`, `customer_account_settings` (auth subset); the per-environment Better Auth shopper instance on the scoped transaction (06 §4, §6; settle 06 AT-01 for password rules first); register/confirm/token create/revoke/verify, reset/set/change password, email change, lockout, rate limits, sensitive event handling | F14.1, F04 (rate limiter) | AC-F14-01, 03, 04, 05, 07 |
 | **F14.4** Passwordless & social & passkeys | magic link, OTP, social providers (Google, Apple, Facebook, OIDC), passkeys, identity link/unlink, settings UI sections 1–2 | F14.3, F19 (delivery of OTP/links; can stub with webhook) | AC-F14-06, 08, 27 |
 | **F14.5** Account self-service API | `customer.me*`, addresses, orders/returns history (F18 read), sessions, deletion request/confirm (soft delete) | F14.3, F18 read models | Storefront account ops §9.6 |
 | **F14.6** Guest profiles, claim, stats & RFM | `resolve_for_order`, claim on confirmation, stats recompute consumers, RFM nightly job, stats UI card | F14.3, F18 events | AC-F14-02, 28 |

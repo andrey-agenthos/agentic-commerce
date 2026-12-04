@@ -46,7 +46,7 @@ Everything listed above, including the **Operation Registry** (the single machin
 
 | Direction | Module | What |
 |---|---|---|
-| Requires | F01 | `user_account`, `user_session` (dashboard JWT validation), MFA step-up for sensitive operations, login UI reused on OAuth consent |
+| Requires | F01 | `user_account`, `user_session` (dashboard session validation, 06 §5), MFA step-up for sensitive operations, login UI reused on OAuth consent |
 | Requires | F02 | `organization`, `store`, `environment`, `environment_domain`, `role_assignment` (effective permission resolution incl. channel restrictions), `permission` catalog, `audit_log_entry` writer, environment status (maintenance/suspended) |
 | Requires | F03 | `plan_entitlement` keys for rate limits & quotas (§14.2), `usage_meter` codes `api_calls`, `mcp_calls`, `webhook_deliveries`; `usage_record` writer |
 | Requires | F05 | `channel` (slug/ID resolution, currency, default locale), `environment_locale`, `channel_locale` |
@@ -64,7 +64,7 @@ Everything listed above, including the **Operation Registry** (the single machin
 
 | Term | Definition |
 |---|---|
-| **Credential** | Anything presented to authenticate an API call: dashboard session JWT, org secret key, environment secret/publishable/restricted key, PAT, app token, OAuth access token, customer access token (Storefront only). |
+| **Credential** | Anything presented to authenticate an API call: dashboard session cookie, org secret key, environment secret/publishable/restricted key, PAT, app token, OAuth access token, customer access token (Storefront only). |
 | **Principal** | The resolved identity behind a credential: `user`, `api_key`, `app`, `oauth_client+user`, `customer`, `anonymous`. Maps to 01 §8 actor types (`oauth_client+user` → actor `user` with `via_oauth_client_id` in audit). |
 | **Effective permissions** | The set of permission codes a request may use = intersection of all applicable ceilings (§8.3). |
 | **Org key** | API key with `kind = org_secret`, bound to an organization, used to manage the org, stores, environments; may act inside an environment only if granted environment permissions and an `X-Environment` header is supplied. |
@@ -1557,7 +1557,7 @@ The wire protocol (GraphQL and/or REST) is an implementation choice (01 §11); a
 | Dashboard session | Cookie `__Host-session` + `X-CSRF-Token` | F01; Admin/Org only |
 | `osk_`, `sk_`, `rk_`, `upt_`, `apt_`, `oat_` | `Authorization: Bearer <token>` | |
 | `pk_` | `X-Publishable-Key: <pk>` (preferred) or `Authorization: Bearer <pk>` | |
-| Customer token | `X-Customer-Token: <token>` | Issued by F14 `customer.sign_in` (Storefront) |
+| Customer token | `X-Customer-Token: <token>` | The shopper session token (06 §6), issued by the F14 sign-in operations such as `customer.token_create` (Storefront) |
 | Environment selector | `X-Environment: env_…` | Required on org host for env-level ops |
 | Channel | `X-Channel: <slug or chn_id>` | Or `channel` argument |
 | Locale | `X-Locale: pl-PL` / `Accept-Language` | Or `locale` argument |
