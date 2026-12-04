@@ -1,0 +1,28 @@
+{
+  "name": "commerce",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "check": "pnpm format:check && turbo run lint typecheck test build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "stack:up": "docker compose up -d --wait",
+    "stack:down": "docker compose down",
+    "db:generate": "pnpm --filter @commerce/db run generate",
+    "db:migrate": "pnpm --filter @commerce/db run migrate"
+  },
+  "devDependencies": {
+    "prettier": "3.10.2",
+    "turbo": "2.11.13",
+    "typescript": "6.0.3"
+  }
+}

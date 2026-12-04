@@ -1,0 +1,12 @@
+/**
+ * Every reason a caller may cross environments with `runCrossEnv` (06 TN-07).
+ * Adding a key here is a reviewed change: say which job uses it and why it cannot run in one scope.
+ * Once a cross-environment job knows which environment a unit of work belongs to, it processes
+ * that unit inside `runInScope`.
+ */
+export const CROSS_ENV_REASONS = {
+  outbox_relay:
+    'F04.8: the relay claims unsent outbox rows of all environments (FOR UPDATE SKIP LOCKED) and publishes them.',
+} as const satisfies Record<string, string>;
+
+export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

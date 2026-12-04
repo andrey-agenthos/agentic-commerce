@@ -1,0 +1,28 @@
+export {
+  closeDatabase,
+  configureDatabase,
+  currentScope,
+  db,
+  runCrossEnv,
+  runInScope,
+  type ActiveScope,
+  type DatabaseConfig,
+  type Schema,
+  type Scope,
+  type Transaction,
+} from './client.js';
+export {
+  ACTOR_TYPES,
+  environmentId,
+  organizationId,
+  standardColumns,
+  tenantIsolation,
+  timestamptz,
+  type ActorType,
+} from './columns.js';
+export { CROSS_ENV_REASONS, type CrossEnvReason } from './cross-env.js';
+export { ScopeError } from './errors.js';
+export { isUuid, newId } from './id.js';
+export * as schema from './schema/index.js';
+// Re-exported so apps use the same drizzle-orm instance as packages/db.
+export { sql } from 'drizzle-orm';

@@ -75,6 +75,21 @@ packages/
 
 `api`, `worker` and `journeys-worker` are separate Railway services built from the same code, so web traffic, queue load and long-running workflows scale independently.
 
+### 2.1 Pinned toolchain (bootstrap, 2026-12-04)
+
+Exact versions are pinned (`.npmrc` `save-exact`); upgrades are their own PRs.
+
+| Item | Version | Note |
+|---|---|---|
+| Node | 24 LTS (`.nvmrc`, `engines`) | |
+| pnpm | 10.34 (`packageManager`, via corepack) | |
+| TypeScript | 6.0.x | 7.0 is out, but typescript-eslint 8.74 supports `<6.1`. Upgrade when it does. |
+| NestJS | 12.x on Fastify 5, ESM, compiled with `tsc` (decorator metadata) | Tests use Vitest with `unplugin-swc` for the same reason. |
+| Drizzle | `drizzle-orm` 0.45.4, `drizzle-kit` 0.31 | The version the Better Auth spike verified (06 AU-06). 1.0 is still beta. |
+| ESLint | 10, flat config, `typescript-eslint` strict-type-checked | Base preset in `packages/config/eslint/base.js`. |
+| Vitest | 5 | Testcontainers 12, `postgres:17-alpine`. |
+| Prettier | 3, `singleQuote`, `printWidth: 100` | **Default** (not interviewed). |
+
 ---
 
 ## 3. Frontend (admin dashboards)

@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10 runs no dependency install scripts unless listed here.
+onlyBuiltDependencies:
+  - '@swc/core'
+  - esbuild
+
+# Optional native add-ons of Testcontainers' SSH and gRPC clients; not needed.
+ignoredBuiltDependencies:
+  - cpu-features
+  - protobufjs
+  - ssh2

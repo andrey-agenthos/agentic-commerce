@@ -30,6 +30,8 @@ The 28 feature specs define **473 build slices** (`Fxx.n`, see §16 "Build slice
 
 Goal: a logged-in user can create an org, store and environment; every later slice gets the API gateway, events, audit, permissions and MCP for free.
 
+**Bootstrap (done before the tracks, 2026-12-04).** One agent set up what every track shares, so parallel tracks do not collide on root files: the pnpm/Turborepo workspace, `packages/config` (tsconfig presets, base ESLint preset, Prettier), `packages/db` with the scoped transaction (06 TN-05–TN-07), column and RLS helpers, the TN-04 catalog test, a Testcontainers harness and the baseline migration (extensions, role grants), an empty `apps/api` (NestJS on Fastify, health probes), docker-compose (Postgres, Redis), GitHub Actions CI and the root `CLAUDE.md`. The "RLS/tenancy helpers" of F02.1 are therefore done; F02.1 builds its tables on them. The operation registry and error model stay in F04.1, and the `apps/admin` scaffold and React lint preset stay in F25.1.
+
 | Track | Slices (in order) | Notes |
 |---|---|---|
 | **T0-A API & events** | F04.1 gateway skeleton → F04.5 list/filter library → F04.6 idempotency → F04.8 outbox & relay → F04.2 env API keys → F04.16 MCP server core (API key / personal token auth only; the OAuth path is switched on in M4) → F04.17 MCP safety | **Critical path.** MCP stage 1: developers and agent-built slices use it from day one. Every module registers operations here; MCP comes along automatically. |

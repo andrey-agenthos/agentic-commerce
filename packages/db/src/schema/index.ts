@@ -1,0 +1,7 @@
+// Drizzle schema barrel: every table in the platform is exported from here, one file per module
+// (e.g. `./identity.ts` for F01, `./tenancy.ts` for F02). drizzle-kit reads this file to generate
+// migrations, and the TN-04 catalog check tests every table it finds in the database.
+//
+// Environment (E) and organization (O) tables use the helpers in `../columns.ts`:
+//   environmentId() / organizationId(), standardColumns(), tenantIsolation('environment' | 'organization').
+export {};
