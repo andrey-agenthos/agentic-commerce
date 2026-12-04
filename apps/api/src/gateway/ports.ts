@@ -1,0 +1,61 @@
+import type { ActorType } from '@commerce/db';
+import type { Surface } from '@commerce/contracts';
+
+export type EnvironmentKind = 'production' | 'staging' | 'development' | 'sandbox';
+export type EnvironmentStatus = 'active' | 'suspended' | 'deleted';
+
+/** An environment as the gateway needs it. Ids are raw UUIDs; the API form is `env_<base62>`. */
+export type ResolvedEnvironment = {
+  id: string;
+  organizationId: string;
+  storeId: string;
+  kind: EnvironmentKind;
+  status: EnvironmentStatus;
+  /** `developer_settings.default_api_version` (8.15); the latest version when unset. */
+  defaultApiVersion?: string;
+};
+
+/**
+ * Finds an environment before any scope exists, so it cannot run in one: F02.13 implements it
+ * with the `scope_resolution` SECURITY DEFINER functions (06 TN-09), over `environment_domain`
+ * for hosts. Return null for anything unknown; the gateway answers NOT_FOUND.
+ */
+export type EnvironmentResolver = {
+  /** The environment served on a hostname: `{store}-{env}.{region}.{platform}` or a custom API domain. */
+  byHost(hostname: string): Promise<ResolvedEnvironment | null>;
+  byId(environmentId: string): Promise<ResolvedEnvironment | null>;
+};
+
+/** Who is calling and what they may do, as established by the credential's own row (06 TN-08). */
+export type Principal = {
+  actor: { type: ActorType; id: string | null };
+  organizationId: string;
+  /** The environment the credential implies (environment keys, app tokens); null for org-level ones. */
+  environmentId: string | null;
+  /** Environments an org-level credential may select with `X-Environment`. */
+  environmentAccess: 'all' | readonly string[];
+  /** Effective permission codes (F04 §8.3, F02). */
+  permissions: ReadonlySet<string>;
+  /** `api_key.api_version` or `app.api_version` (8.15). */
+  pinnedApiVersion?: string;
+};
+
+export type AuthRequest = {
+  method: string;
+  /** Path without the query string. */
+  path: string;
+  headers: Readonly<Record<string, string | string[] | undefined>>;
+  surface: Surface;
+  hostKind: 'environment' | 'organization';
+  /** The environment the host implies; null on the organization host. */
+  environment: ResolvedEnvironment | null;
+  ip: string;
+};
+
+/**
+ * Turns a credential into a Principal, or throws ApiError UNAUTHENTICATED (`details.reason`
+ * per 9.3.2). F04.2 implements it for API keys, F04.4 for PATs and org keys, F04.12 for OAuth.
+ */
+export type Authenticator = {
+  authenticate(request: AuthRequest): Promise<Principal>;
+};

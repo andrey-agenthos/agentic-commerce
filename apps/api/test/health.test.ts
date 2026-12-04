@@ -11,7 +11,7 @@ let app: NestFastifyApplication;
 beforeAll(async () => {
   database = await startTestDatabase();
   configureDatabase({ appUrl: database.appUrl, applicationName: 'api-test' });
-  app = await createApp({ logLevel: 'silent' });
+  app = await createApp({ logLevel: 'silent', platformDomain: 'example.test' });
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 });

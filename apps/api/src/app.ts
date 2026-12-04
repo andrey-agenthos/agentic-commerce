@@ -1,20 +1,39 @@
+import { newRequestId } from '@commerce/contracts';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
 import type { ApiConfig } from './config.js';
+import { ApiExceptionFilter } from './gateway/errors.js';
+import { Gateway } from './gateway/gateway.js';
+import type { GatewayOptions } from './gateway/gateway.module.js';
+
+/** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
+export const BODY_LIMIT_BYTES = 1_048_576;
 
 /**
  * Builds the Nest application on Fastify without listening, so tests can use `inject`.
- * The F04.1 gateway (request ids, error envelope, scope resolution, registry routes) plugs in here.
+ * The gateway (F04.1) owns request ids, the error envelope and every registry route.
  */
 export async function createApp(
-  config: Pick<ApiConfig, 'logLevel'>,
+  config: Pick<ApiConfig, 'logLevel' | 'platformDomain'>,
+  options: GatewayOptions = {},
 ): Promise<NestFastifyApplication> {
   const silent = config.logLevel === 'silent';
-  const adapter = new FastifyAdapter({ logger: silent ? false : { level: config.logLevel } });
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
-    logger: silent ? false : ['fatal', 'error', 'warn', 'log'],
+  const documentationBaseUrl = `https://docs.${config.platformDomain}`;
+  const adapter = new FastifyAdapter({
+    logger: silent ? false : { level: config.logLevel },
+    // Our own ids (BR-F04-40); a client's X-Request-Id never becomes the request id.
+    genReqId: () => newRequestId(),
+    requestIdHeader: false,
+    bodyLimit: BODY_LIMIT_BYTES,
   });
+  const app = await NestFactory.create<NestFastifyApplication>(
+    AppModule.register({ platformDomain: config.platformDomain, documentationBaseUrl }, options),
+    adapter,
+    { logger: silent ? false : ['fatal', 'error', 'warn', 'log'] },
+  );
+  app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl));
+  app.get(Gateway).register(adapter.getInstance());
   app.enableShutdownHooks();
   return app;
 }
