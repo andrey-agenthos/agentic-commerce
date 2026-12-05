@@ -852,7 +852,7 @@ erDiagram
 ### 6.3 API behaviour
 
 - **BR-F04-40** Every request gets a request ID `req_<base62 uuidv7>` returned in `X-Request-Id`; a client-supplied `X-Request-Id` (≤ 128 printable chars) is logged as `client_request_id` and echoed as `X-Client-Request-Id`. The request ID becomes `correlation_id` of all domain events produced.
-- **BR-F04-41** All Admin mutations accept `expected_version` (and `If-Match: W/"<version>"`). Mismatch → `CONFLICT` (409) with `details.current_version`. Omitting it means "last write wins" (allowed, but MCP-generated tools always fetch and pass it for `update` operations).
+- **BR-F04-41** All Admin mutations accept `expected_version` (and `If-Match: W/"<version>"`). Mismatch → `CONFLICT` (409) with `details.current_version`. Omitting it means "last write wins" (allowed, but MCP-generated tools always fetch and pass it for `update` operations). The gateway reads `If-Match` into `expected_version` (both given and different → `INVALID`, `field: "If-Match"`) and answers a resource that carries `version` with `ETag: W/"<version>"`.
 - **BR-F04-42** All Admin mutations (and Storefront checkout mutations) accept `Idempotency-Key`. Retention 24 h. Same key + same canonical input → stored response replayed with `Idempotent-Replayed: true`. Same key + different input → `IDEMPOTENCY_KEY_REUSED` (422). Concurrent request with same key in progress → `IDEMPOTENCY_IN_PROGRESS` (409, `Retry-After: 1`). Read operations ignore the header. Errors with status ≥ 500 and `RATE_LIMITED` are **not** stored (client may retry with same key); 4xx validation errors are stored.
 - **BR-F04-43** Lists: `first` default 20, max 100; `last`/`before` supported; cursors are opaque, bound to (operation, filter, sort) hash — reuse with different filter → `INVALID_CURSOR`. Cursors expire after 24 h.
 - **BR-F04-44** `total_count` is returned only when requested (`include_total: true`); exact up to 10 000, above that `total_count_is_estimate = true`.
@@ -1712,7 +1712,9 @@ Output:
   "total_count": 1312, "total_count_is_estimate": false
 }
 ```
-Filter grammar = Predicate DSL (§8.10) restricted to fields/ops declared by the operation. Additional universal filters every list supports: `ids` (≤ 100 prefixed IDs), `external_reference`, `created_at`, `updated_at`, `metadata` (`{"metadata.erp_sync": {"eq": "done"}}`, exact match only).
+Filter grammar = Predicate DSL (§8.10) restricted to fields/ops declared by the operation. Additional universal filters every list supports: `ids` (≤ 100 prefixed IDs, written `{"id": {"in": [...]}}`; more → `TOO_MANY_ITEMS`), `external_reference`, `created_at`, `updated_at`, `metadata` (`{"metadata.erp_sync": {"eq": "done"}}`, exact match only).
+
+Implementation notes (F04.5): `GET` lists carry `filter` and `sort` as JSON text in the query string (`?filter={"status":{"eq":"active"}}`); a body may send them as objects. `sort` takes at most 3 keys and every sort ends with `id` as the tiebreaker. A cursor is bound to the operation, filter, search, channel and sort it was issued for; used anywhere else, or expired, forged or malformed, it fails with `INVALID_CURSOR` (400, `field: "after"`). `matches` needs an RE2 engine, which is not in `04-tech-stack.md` yet; until it is, evaluation requires the caller to supply one and list filters must not declare `matches`.
 
 #### 9.3.4 API versioning & deprecation policy
 

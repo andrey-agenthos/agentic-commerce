@@ -2,7 +2,7 @@ import { newRequestId } from '@commerce/contracts';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
-import type { ApiConfig } from './config.js';
+import { DEVELOPMENT_CURSOR_KEY, type ApiConfig } from './config.js';
 import { ApiExceptionFilter } from './gateway/errors.js';
 import { Gateway } from './gateway/gateway.js';
 import type { GatewayOptions } from './gateway/gateway.module.js';
@@ -15,7 +15,8 @@ export const BODY_LIMIT_BYTES = 1_048_576;
  * The gateway (F04.1) owns request ids, the error envelope and every registry route.
  */
 export async function createApp(
-  config: Pick<ApiConfig, 'logLevel' | 'platformDomain'>,
+  config: Pick<ApiConfig, 'logLevel' | 'platformDomain'> &
+    Partial<Pick<ApiConfig, 'cursorSigningKey'>>,
   options: GatewayOptions = {},
 ): Promise<NestFastifyApplication> {
   const silent = config.logLevel === 'silent';
@@ -28,7 +29,14 @@ export async function createApp(
     bodyLimit: BODY_LIMIT_BYTES,
   });
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register({ platformDomain: config.platformDomain, documentationBaseUrl }, options),
+    AppModule.register(
+      {
+        platformDomain: config.platformDomain,
+        documentationBaseUrl,
+        cursorSigningKey: config.cursorSigningKey ?? DEVELOPMENT_CURSOR_KEY,
+      },
+      options,
+    ),
     adapter,
     { logger: silent ? false : ['fatal', 'error', 'warn', 'log'] },
   );
