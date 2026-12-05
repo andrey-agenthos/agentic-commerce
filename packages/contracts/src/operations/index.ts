@@ -24,3 +24,5 @@ import './tenancy.js';
 export * from './tenancy.js';
 import './media.js';
 export * from './media.js';
+import './upload-sessions.js';
+export * from './upload-sessions.js';

@@ -1346,6 +1346,13 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 | `upload_session.cancel` | `id` | session | `assets:write` | `upload_session.failed` (reason canceled) | `STATE_TRANSITION` |
 | `upload_session.retry` | `id` (failed URL import / failed child) | session | `assets:write` | | |
 
+> **Implementation note (F09.2).**
+> - `upload_session.create` accepts `flow` `direct` or `multipart`; `url_import`, `zip_import`, `app_result` and `storefront` sessions arrive with F09.4, F09.7 and F09.9. It also takes `change_note` (stored on the new `asset_version`) and returns `upload: {mode: direct|multipart|none}`; `none` means a reused duplicate. `asset.upload_inline` returns `{ asset, session }`.
+> - `get_part_urls` is bound to `POST /upload-session/{id}/get-part-urls` (the part list is a body, not a query). The first call moves the session to `uploading`; `report_parts` does too.
+> - Error statuses: `FILE_TOO_LARGE` 413 (`details.max_bytes`, `declared_bytes`, `kind`), `PLAN_LIMIT_EXCEEDED` 402 when the plan cap is lower than the environment limit, `QUOTA_EXCEEDED` 429 (`details.headroom_bytes`), `UNSUPPORTED_MEDIA_TYPE` 415, `UPLOAD_INCOMPLETE`, `UPLOAD_SIZE_MISMATCH`, `CHECKSUM_MISMATCH` and `KIND_MISMATCH` 422. A single request is one transaction, so a failed `complete` leaves the session in its previous state (the staging object of a size or checksum mismatch is deleted; a direct upload can be PUT again, a multipart one needs a new session) instead of moving it to `failed`.
+> - Until F09.3 the `uploaded → verifying` steps run inside `complete`: size and SHA-256 come from the object store, the dedupe rule of §8.1.4 is applied, the staging object is copied to `env/{env}/originals/{asset}/v{n}/…`, the version is stored with `scan_status=pending` and the asset moves to `processing`. The declared MIME type is kept until F09.3 sniffs the content. A replacement version is stored with `is_current=false`; the pipeline makes it current (BR-F09-03, BR-F09-30).
+> - The object store is a port (`MediaStorage`); the R2 adapter needs an S3 client, which 04 §9 records first. The expiry job (`expireUploadSessions`) closes sessions past `expires_at`, aborts multipart uploads, deletes staging objects and trashes provisional assets; the worker schedules it with the adapter.
+
 ### 9.4 Admin operations — folders, tags, presets, settings
 
 | Operation | Input | Output | Permission | Events | Errors |

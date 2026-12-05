@@ -10,6 +10,11 @@ const MESSAGES = {
   SYSTEM_FOLDER_READONLY: 'System folders cannot be renamed, moved or deleted.',
   ASSET_IN_PRIVATE_CONTEXT:
     'The asset is used where it must stay private, so it cannot be made public.',
+  FILE_TOO_LARGE: 'The file is larger than the limit for its kind.',
+  KIND_MISMATCH: 'The file is of a different kind than the asset it should replace.',
+  UPLOAD_INCOMPLETE: 'The upload is not complete: parts or the object are missing.',
+  UPLOAD_SIZE_MISMATCH: 'The uploaded size differs from the declared size.',
+  CHECKSUM_MISMATCH: 'The uploaded file does not match the declared checksum.',
 } as const;
 export type MediaErrorCode = keyof typeof MESSAGES;
 

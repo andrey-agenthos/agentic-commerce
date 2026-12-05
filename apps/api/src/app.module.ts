@@ -10,7 +10,7 @@ import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
-import { MediaModule } from './media/media.module.js';
+import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -41,6 +41,7 @@ export class AppModule implements OnApplicationShutdown {
       organizations?: OrganizationsModuleOptions;
       access?: AccessResolver;
       i18n?: I18nModuleOptions;
+      media?: MediaModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
@@ -49,7 +50,7 @@ export class AppModule implements OnApplicationShutdown {
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, access, provisioning, i18n, ...gatewayOptions } = options;
+    const { mcp, organizations, access, provisioning, i18n, media, ...gatewayOptions } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
       module: AppModule,
@@ -67,7 +68,7 @@ export class AppModule implements OnApplicationShutdown {
               ReferenceDataModule.forRoot(),
               I18nModule.forRoot(i18n),
               StoreSettingsModule.forRoot(),
-              MediaModule.forRoot(),
+              MediaModule.forRoot(media),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
               EnvironmentsModule.forRoot({

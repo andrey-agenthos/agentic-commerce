@@ -194,6 +194,29 @@ export const DEDUPE_MODES = ['off', 'warn', 'reuse'] as const;
 export const VIRUS_SCAN_MODES = ['all', 'non_images', 'off'] as const;
 export const SVG_POLICIES = ['sanitize', 'rasterize_only', 'reject'] as const;
 export const VIDEO_LADDER_PROFILES = ['economy', 'standard', 'premium'] as const;
+export const UPLOAD_FLOWS = [
+  'direct',
+  'multipart',
+  'url_import',
+  'zip_import',
+  'api_inline',
+  'app_result',
+  'storefront',
+] as const;
+export type UploadFlow = (typeof UPLOAD_FLOWS)[number];
+export const UPLOAD_STATUSES = [
+  'created',
+  'uploading',
+  'uploaded',
+  'verifying',
+  'completed',
+  'failed',
+  'expired',
+  'canceled',
+  'awaiting_app',
+] as const;
+export type UploadStatus = (typeof UPLOAD_STATUSES)[number];
+export type UploadPart = { n: number; etag: string; bytes: number; uploaded_at: string };
 export const DELETE_POLICIES = ['block', 'detach'] as const;
 export const LICENSE_EXPIRY_ACTIONS = ['warn', 'block_delivery'] as const;
 export const AI_ALT_TEXT_MODES = ['off', 'suggest', 'auto_fill'] as const;
@@ -479,8 +502,9 @@ export const assetVersion = pgTable(
     duration_ms: integer('duration_ms'),
     page_count: integer('page_count'),
     scan_status: text('scan_status', { enum: SCAN_STATUSES }).notNull().default('pending'),
-    /** FK → upload_session.id (ON DELETE SET NULL) is added by F09.2. */
-    upload_session_id: uuid('upload_session_id'),
+    upload_session_id: uuid('upload_session_id').references((): AnyPgColumn => uploadSession.id, {
+      onDelete: 'set null',
+    }),
     change_note: text('change_note'),
     is_current: boolean('is_current').notNull().default(false),
     replaced_at: timestamptz('replaced_at'),
@@ -507,6 +531,64 @@ export const assetVersion = pgTable(
       'asset_version_change_note_length',
       sql`${t.change_note} is null or char_length(${t.change_note}) <= 500`,
     ),
+  ],
+);
+
+/** §5.8 `upload_session` (prefix `upl`). */
+export const uploadSession = pgTable(
+  'upload_session',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id),
+    flow: text('flow', { enum: UPLOAD_FLOWS }).notNull(),
+    status: text('status', { enum: UPLOAD_STATUSES }).notNull().default('created'),
+    asset_id: uuid('asset_id').references((): AnyPgColumn => asset.id, { onDelete: 'set null' }),
+    replace_asset_id: uuid('replace_asset_id').references((): AnyPgColumn => asset.id, {
+      onDelete: 'set null',
+    }),
+    parent_session_id: uuid('parent_session_id').references((): AnyPgColumn => uploadSession.id, {
+      onDelete: 'cascade',
+    }),
+    intended_kind: text('intended_kind', { enum: ASSET_KINDS }),
+    filename: text('filename'),
+    declared_mime_type: text('declared_mime_type'),
+    declared_bytes: bigint('declared_bytes', { mode: 'number' }),
+    declared_checksum_sha256: char('declared_checksum_sha256', { length: 64 }),
+    received_bytes: bigint('received_bytes', { mode: 'number' }).notNull().default(0),
+    part_size_bytes: integer('part_size_bytes'),
+    part_count: integer('part_count'),
+    parts: jsonb('parts').$type<UploadPart[]>().notNull().default([]),
+    storage_upload_id: text('storage_upload_id'),
+    staging_key: text('staging_key'),
+    source_url: text('source_url'),
+    source_headers: jsonb('source_headers').$type<Record<string, string>>(),
+    target_folder_id: uuid('target_folder_id').references(() => assetFolder.id),
+    visibility: text('visibility', { enum: ASSET_VISIBILITIES }),
+    asset_defaults: jsonb('asset_defaults').$type<Record<string, unknown>>().notNull().default({}),
+    zip_options: jsonb('zip_options').$type<Record<string, unknown>>(),
+    zip_stats: jsonb('zip_stats').$type<Record<string, unknown>>(),
+    app_action: jsonb('app_action').$type<Record<string, unknown>>(),
+    dedupe_result: jsonb('dedupe_result').$type<{ duplicate_of: string; action: string }>(),
+    client: jsonb('client').$type<Record<string, unknown>>(),
+    error_code: text('error_code'),
+    error_message: text('error_message'),
+    expires_at: timestamptz('expires_at')
+      .notNull()
+      .default(sql`now() + interval '24 hours'`),
+    completed_at: timestamptz('completed_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('upload_session_env_status_expiry_idx').on(t.environment_id, t.status, t.expires_at),
+    index('upload_session_env_parent_idx').on(t.environment_id, t.parent_session_id),
+    index('upload_session_env_creator_idx').on(t.environment_id, t.created_by_id, t.created_at),
+    index('upload_session_env_checksum_idx').on(t.environment_id, t.declared_checksum_sha256),
+    oneOf('upload_session_flow_enum', t.flow, UPLOAD_FLOWS),
+    oneOf('upload_session_status_enum', t.status, UPLOAD_STATUSES),
+    check('upload_session_filename_length', sql`char_length(${t.filename}) <= 255`),
+    check('upload_session_declared_bytes', sql`${t.declared_bytes} > 0`),
+    check('upload_session_part_count', sql`${t.part_count} between 1 and 10000`),
+    check('upload_session_source_url_length', sql`char_length(${t.source_url}) <= 2048`),
   ],
 );
 

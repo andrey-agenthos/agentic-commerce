@@ -155,6 +155,13 @@
       "when": 1796475857878,
       "tag": "0021_media_core",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796476434521,
+      "tag": "0022_upload_session",
+      "breakpoints": true
     }
   ]
 }
