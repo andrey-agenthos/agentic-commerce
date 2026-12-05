@@ -1,0 +1,110 @@
+import { taxClassList, taxRateList } from '@commerce/contracts';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { renderDashboard } from './dashboard-fixture';
+
+const usage = { product_types: 0, products: 2, shipping_methods: 0 };
+const base = {
+  description: null,
+  tax_app_codes: {},
+  sort_order: 0,
+  external_reference: null,
+  usage,
+  version: 1,
+  metadata: {},
+  created_at: '2026-12-01T00:00:00.000Z',
+  updated_at: '2026-12-01T00:00:00.000Z',
+};
+const CLASSES = taxClassList.output.parse({
+  items: [
+    {
+      ...base,
+      id: 'txc_a',
+      name: 'Standard',
+      code: 'standard',
+      rate_category: 'standard',
+      is_default: true,
+    },
+    {
+      ...base,
+      id: 'txc_b',
+      name: 'Reduced',
+      code: 'reduced',
+      rate_category: 'reduced',
+      is_default: false,
+    },
+  ],
+});
+const RATES = taxRateList.output.parse({
+  items: [
+    {
+      tax_class_id: null,
+      country_code: 'BA',
+      subdivision_code: null,
+      rate: '17.0000',
+      label: 'PDV',
+      jurisdiction_name: null,
+      valid_from: null,
+      valid_until: null,
+      source: 'eu_reference',
+      reference_version: '2026-12',
+    },
+  ],
+});
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+function render(permissions: string[], path = '/demo/webshop/production/settings/taxes') {
+  const sent: { url: string; body: Record<string, unknown> }[] = [];
+  renderDashboard(path, {
+    permissions,
+    handle: (url, init) => {
+      if (url.includes('/tax-class/list')) return json(200, CLASSES);
+      if (url.includes('/tax-rate/list')) return json(200, RATES);
+      if (init?.method && init.method !== 'GET') {
+        sent.push({
+          url,
+          body: JSON.parse((init.body as string | undefined) ?? '{}') as Record<string, unknown>,
+        });
+        return json(200, {
+          written: 1,
+          skipped: 0,
+          reference_version: '2026-12',
+          fallbacks: [],
+          items: [],
+        });
+      }
+      return undefined;
+    },
+  });
+  return sent;
+}
+
+describe('taxes screen (F12 §12.4)', () => {
+  it('lists the classes with usage and the default badge', async () => {
+    render(['taxes:read']);
+    expect(await screen.findAllByText('Reduced')).toHaveLength(2);
+    expect(screen.getByText('Default')).toBeInTheDocument();
+    expect(screen.getAllByText(/2 products/)).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Create tax class' })).toBeNull();
+  });
+
+  it('shows the rates matrix and saves an edited cell (§12.3)', async () => {
+    const user = userEvent.setup();
+    const sent = render(
+      ['taxes:read', 'taxes:write'],
+      '/demo/webshop/production/settings/taxes?tab=rates',
+    );
+    const cell = await screen.findByLabelText('BA Default rate');
+    expect(cell).toHaveValue('17');
+    expect(screen.getByText('EU ref')).toBeInTheDocument();
+    await user.clear(cell);
+    await user.type(cell, '18');
+    await user.tab();
+    await screen.findByLabelText('BA Default rate');
+    expect(sent.find((item) => item.url.endsWith('/tax-rate/upsert'))?.body).toEqual({
+      items: [{ tax_class_id: null, country_code: 'BA', rate: '18' }],
+    });
+  });
+});
