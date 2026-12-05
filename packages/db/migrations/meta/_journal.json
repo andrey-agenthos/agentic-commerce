@@ -85,6 +85,13 @@
       "when": 1796463776794,
       "tag": "0011_volatile_major_mapleleaf",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796465337708,
+      "tag": "0012_windy_crusher_hogan",
+      "breakpoints": true
     }
   ]
 }
