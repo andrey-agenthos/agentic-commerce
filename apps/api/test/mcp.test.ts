@@ -14,6 +14,7 @@ import {
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { catalogPath, manifestPath } from '@commerce/messages/catalog';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,7 @@ import { z } from 'zod';
 import { generateToken, hashToken, type EnvironmentKeyKind } from '../src/api-keys/token.js';
 import { createApp } from '../src/app.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
+import { MemoryCatalogStorage } from '../src/i18n/catalog-storage.js';
 import { OperationHandlers } from '../src/gateway/handlers.js';
 import type {
   EntitlementReader,
@@ -118,13 +120,13 @@ const clients: Client[] = [];
 
 async function connect(
   token: string,
-  options: { host?: string; query?: string } = {},
+  options: { host?: string; query?: string; headers?: Record<string, string> } = {},
 ): Promise<Client> {
   const url = new URL(`http://${options.host ?? '127.0.0.1'}:${port}/mcp${options.query ?? ''}`);
   const client = new Client({ name: 'mcp-test', version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { authorization: `Bearer ${token}` } },
+      requestInit: { headers: { authorization: `Bearer ${token}`, ...options.headers } },
     }),
   );
   clients.push(client);
@@ -162,9 +164,40 @@ beforeAll(async () => {
     applicationName: 'mcp-test',
   });
   await ensureMcpToolCallPartitions();
+  // A published Polish catalog with one translated error (F26.4, AC-F26-14).
+  const catalogs = new MemoryCatalogStorage();
+  const hash = 'a'.repeat(64);
+  await catalogs.put(
+    catalogPath('1.0.0', 'pl', 'errors', hash),
+    JSON.stringify({
+      meta: { version: '1.0.0', locale: 'pl', namespace: 'errors' },
+      messages: { 'errors.PERMISSION_DENIED': 'Nie masz uprawnień do wykonania tej czynności.' },
+    }),
+    'no-store',
+  );
+  await catalogs.put(
+    manifestPath('1.0.0', 'pl'),
+    JSON.stringify({
+      version: '1.0.0',
+      locale: 'pl',
+      revision: 1,
+      direction: 'ltr',
+      fallback_chain: [],
+      namespaces: {
+        errors: { url: 'unused', hash, revision: 1, message_count: 1, translated_count: 1 },
+      },
+    }),
+    'no-store',
+  );
+  await runInScope({ kind: 'platform' }, () =>
+    db
+      .update(schema.uiLocale)
+      .set({ status: 'beta' })
+      .where(sql`${schema.uiLocale.code} = 'pl'`),
+  );
   app = await createApp(
     { logLevel: 'silent', platformDomain: 'example.test' },
-    { environments, entitlements },
+    { environments, entitlements, i18n: { storage: catalogs, version: '1.0.0' } },
   );
   const handlers = app.get(OperationHandlers);
   handlers.implement(whoAmI, (_input, context) =>
@@ -364,6 +397,26 @@ describe('tool generation and filtering (R-02, AC-F04-33)', () => {
     expect(result.isError).toBe(true);
     expect(body.errors?.[0]?.code).toBe('PERMISSION_DENIED');
     expect(body.errors?.[0]?.details?.['reason']).toBe('read_only');
+  });
+
+  it('renders tool errors in the language of the session, tool names stay English (AC-F26-14)', async () => {
+    const { token } = await seedKey();
+    const client = await connect(token, {
+      query: '?toolsets=developer&read_only=true',
+      headers: { 'accept-language': 'pl-PL,pl;q=0.9' },
+    });
+    const { tools } = await client.listTools();
+    expect(toolNames(tools)).toContain('operation_execute');
+    const { result, body } = await run(client, 'operation_execute', {
+      name: 'api_key.create',
+      input: { name: 'x' },
+    });
+    expect(result.isError).toBe(true);
+    expect(body.errors?.[0]).toMatchObject({
+      code: 'PERMISSION_DENIED',
+      message_key: 'errors.PERMISSION_DENIED',
+      message: 'Nie masz uprawnień do wykonania tej czynności.',
+    });
   });
 
   it('refuses a call to a tool outside the active toolsets but reaches it with operation_execute', async () => {

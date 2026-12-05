@@ -1,6 +1,11 @@
-import { ApiError, toErrorBody } from '@commerce/contracts';
+import { ApiError, toErrorBody, type ErrorBody } from '@commerce/contracts';
 import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+
+/** Renders the `message` of an error envelope in the language of the request (BR-F26-24). */
+export interface ErrorLocalizer {
+  localize(body: ErrorBody, acceptLanguage: string | undefined): Promise<ErrorBody>;
+}
 
 type Classified = { error: ApiError; internal: boolean };
 
@@ -62,32 +67,44 @@ export function classify(exception: unknown): Classified {
 }
 
 /** Sends the envelope for a failure. Used by the gateway and the global filter. */
-export function sendError(
+export async function sendError(
   request: FastifyRequest,
   reply: FastifyReply,
   exception: unknown,
   documentationBaseUrl: string,
-): void {
+  localizer?: ErrorLocalizer,
+): Promise<void> {
   const { error, internal } = classify(exception);
   if (internal) request.log.error({ err: exception }, 'unhandled error');
-  void reply
-    .status(error.status)
-    .headers(error.headers)
-    .send(toErrorBody(error, request.id, documentationBaseUrl));
+  let body = toErrorBody(error, request.id, documentationBaseUrl);
+  if (localizer !== undefined) {
+    try {
+      const header = request.headers['accept-language'];
+      body = await localizer.localize(body, Array.isArray(header) ? header[0] : header);
+    } catch (failure) {
+      // A catalog problem must never hide the real error: the English envelope goes out.
+      request.log.error({ err: failure }, 'could not localize the error envelope');
+    }
+  }
+  await reply.status(error.status).headers(error.headers).send(body);
 }
 
 /** Renders failures of routes the gateway does not own (framework 404s, parse errors, probes). */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
-  constructor(private readonly documentationBaseUrl: string) {}
+  constructor(
+    private readonly documentationBaseUrl: string,
+    private readonly localizer?: ErrorLocalizer,
+  ) {}
 
-  catch(exception: unknown, host: ArgumentsHost): void {
+  async catch(exception: unknown, host: ArgumentsHost): Promise<void> {
     const http = host.switchToHttp();
-    sendError(
+    await sendError(
       http.getRequest<FastifyRequest>(),
       http.getResponse<FastifyReply>(),
       exception,
       this.documentationBaseUrl,
+      this.localizer,
     );
   }
 }

@@ -10,7 +10,7 @@ import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
-import { I18nModule } from './i18n/i18n.module.js';
+import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
 import { IdentityModule } from './identity/identity.module.js';
@@ -35,13 +35,14 @@ export class AppModule implements OnApplicationShutdown {
       mcp?: McpOptions;
       organizations?: OrganizationsModuleOptions;
       access?: AccessResolver;
+      i18n?: I18nModuleOptions;
     } = {},
     keys?: ApiKeyOptions,
     dashboard: DashboardDirectory = developmentDirectory,
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, access, ...gatewayOptions } = options;
+    const { mcp, organizations, access, i18n, ...gatewayOptions } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
       module: AppModule,
@@ -57,7 +58,7 @@ export class AppModule implements OnApplicationShutdown {
         ...(options.registry === undefined
           ? [
               ReferenceDataModule.forRoot(),
-              I18nModule.forRoot(),
+              I18nModule.forRoot(i18n),
               StoreSettingsModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

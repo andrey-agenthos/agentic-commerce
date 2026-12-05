@@ -1,6 +1,6 @@
 import { ApiError, encodePublicId, type OperationRegistry } from '@commerce/contracts';
 import { newId } from '@commerce/db';
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   CallToolRequestSchema,
@@ -12,7 +12,7 @@ import {
   SetLevelRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { sendError } from '../gateway/errors.js';
+import { sendError, type ErrorLocalizer } from '../gateway/errors.js';
 import { Gateway } from '../gateway/gateway.js';
 import type {
   Authenticator,
@@ -28,6 +28,7 @@ import {
   ENVIRONMENT_RESOLVER,
   GATEWAY_CONFIG,
   OPERATION_REGISTRY,
+  ERROR_LOCALIZER,
   RATE_LIMIT_STORE,
   type GatewayConfig,
 } from '../gateway/tokens.js';
@@ -116,6 +117,7 @@ export class McpEndpoint implements OnModuleDestroy {
     @Inject(MCP_SETTINGS) private readonly settings: McpSettingsReader,
     @Inject(MCP_QUOTA) private readonly quota: McpQuota,
     private readonly gateway: Gateway,
+    @Optional() @Inject(ERROR_LOCALIZER) private readonly localizer?: ErrorLocalizer,
   ) {
     this.#tools = new Map(generateTools(registry).map((tool) => [tool.name, tool]));
     this.#sweeper = setInterval(() => void this.sweep(), 60_000);
@@ -176,7 +178,15 @@ export class McpEndpoint implements OnModuleDestroy {
     try {
       return await this.handle(request, reply);
     } catch (error) {
-      if (!reply.sent) sendError(request, reply, error, this.gatewayConfig.documentationBaseUrl);
+      if (!reply.sent) {
+        await sendError(
+          request,
+          reply,
+          error,
+          this.gatewayConfig.documentationBaseUrl,
+          this.localizer,
+        );
+      }
       return reply;
     }
   }
@@ -375,6 +385,9 @@ export class McpEndpoint implements OnModuleDestroy {
         userAgent: headerValue(request, 'user-agent') ?? null,
         callsPerMinute,
         clientCapabilities: body.params?.capabilities ?? {},
+        ...(headerValue(request, 'accept-language') === undefined
+          ? {}
+          : { acceptLanguage: headerValue(request, 'accept-language') as string }),
       },
       {
         gateway: this.gateway,
@@ -389,6 +402,11 @@ export class McpEndpoint implements OnModuleDestroy {
         onError: (error, what) => {
           this.report(error, what);
         },
+        ...(this.localizer === undefined
+          ? {}
+          : {
+              localize: (body, header) => (this.localizer as ErrorLocalizer).localize(body, header),
+            }),
       },
     );
 

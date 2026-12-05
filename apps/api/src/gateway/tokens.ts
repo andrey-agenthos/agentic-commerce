@@ -4,6 +4,8 @@ export const ENVIRONMENT_RESOLVER = Symbol('ENVIRONMENT_RESOLVER');
 export const AUTHENTICATOR = Symbol('AUTHENTICATOR');
 export const ENTITLEMENT_READER = Symbol('ENTITLEMENT_READER');
 export const RATE_LIMIT_STORE = Symbol('RATE_LIMIT_STORE');
+/** Renders envelope messages in the request language (F26.4); absent means English. */
+export const ERROR_LOCALIZER = Symbol('ERROR_LOCALIZER');
 
 export type GatewayConfig = {
   /** `{platform}` of 9.1: the organization host is `api.{platform}`. */

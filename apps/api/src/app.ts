@@ -13,7 +13,8 @@ import { AppModule } from './app.module.js';
 import { ApiKeyAuthenticator } from './api-keys/authenticator.js';
 import { registryPermissionCatalog } from './api-keys/ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER, DEVELOPMENT_CURSOR_KEY, type ApiConfig } from './config.js';
-import { ApiExceptionFilter } from './gateway/errors.js';
+import { ApiExceptionFilter, type ErrorLocalizer } from './gateway/errors.js';
+import { ERROR_LOCALIZER } from './gateway/tokens.js';
 import { Gateway } from './gateway/gateway.js';
 import type { GatewayOptions } from './gateway/gateway.module.js';
 import { RedisAbuseStore } from './identity/redis-abuse-store.js';
@@ -24,6 +25,8 @@ import { McpEndpoint } from './mcp/endpoint.js';
 import type { McpOptions } from './mcp/mcp.module.js';
 import { AccessResolver, OrganizationContextAuthenticator } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
+import { FileCatalogStorage } from './i18n/catalog-storage.js';
+import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
@@ -45,6 +48,7 @@ export async function createApp(
         | 'auth'
         | 'turnstileSecretKey'
         | 'hibpEnabled'
+        | 'i18n'
       >
     >,
   options: GatewayOptions & {
@@ -52,6 +56,8 @@ export async function createApp(
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
+    /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
+    i18n?: I18nModuleOptions;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -106,9 +112,18 @@ export async function createApp(
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
+    i18n?: I18nModuleOptions;
   } = {
     ...gatewayBase,
     access: accessResolver,
+    ...(options.i18n === undefined && config.i18n !== undefined
+      ? {
+          i18n: {
+            storage: new FileCatalogStorage(config.i18n.catalogDir, config.i18n.catalogBaseUrl),
+            version: config.i18n.version,
+          },
+        }
+      : {}),
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
   };
@@ -136,7 +151,12 @@ export async function createApp(
     adapter,
     { logger: silent ? false : ['fatal', 'error', 'warn', 'log'] },
   );
-  app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl));
+  app.useGlobalFilters(
+    new ApiExceptionFilter(
+      documentationBaseUrl,
+      app.get<ErrorLocalizer | undefined>(ERROR_LOCALIZER, { strict: false }),
+    ),
+  );
   app.get(Gateway).register(adapter.getInstance());
   if (platform) app.get(McpEndpoint).register(adapter.getInstance());
   if (redis)

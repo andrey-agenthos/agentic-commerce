@@ -16,7 +16,14 @@ export {
   type SlugOptions,
   type SlugProblem,
 } from './slug.js';
-export { ERROR_MESSAGES } from './error-messages.js';
+export { ERROR_MESSAGES, ERROR_MESSAGE_DESCRIPTORS } from './error-messages.js';
+export {
+  DeferredMessageSchema,
+  DeferredParamSchema,
+  DeferredParamsSchema,
+  deferred,
+  param,
+} from './deferred-message.js';
 export {
   ApiError,
   ErrorBodySchema,
