@@ -33,9 +33,62 @@ export class NoTaxClassReferences implements TaxClassReferences {
   }
 }
 
+export type TaxProviderOption = {
+  id: string;
+  name: string;
+  kind: 'app' | 'connection';
+  status: string;
+  provider_keys: string[];
+};
+
+/** Apps (F04) and integration connections (F24) able to calculate taxes (BR-F12-11). */
+export interface TaxProviders {
+  list(): Promise<TaxProviderOption[]>;
+  /** True when the app has both sync events and is active, or the connection is connected. */
+  isUsable(kind: 'app' | 'connection', id: string): Promise<boolean>;
+}
+export class NoTaxProviders implements TaxProviders {
+  list(): Promise<TaxProviderOption[]> {
+    return Promise.resolve([]);
+  }
+  isUsable(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+}
+
+/** F07 listings of a channel (BR-F12-12); none until F07 lands. */
+export interface ChannelPriceListings {
+  count(channelId: string): Promise<number>;
+}
+export class NoChannelPriceListings implements ChannelPriceListings {
+  count(): Promise<number> {
+    return Promise.resolve(0);
+  }
+}
+
+export type PriceConversionMode = 'keep_amounts' | 'convert_at_default_country_rate';
+
+/** Recomputes the prices of a channel when it switches between gross and net entry (F12.11). */
+export interface TaxModeConversion {
+  /** Returns the bulk operation id, or null when nothing needed converting. */
+  convert(input: {
+    channelId: string;
+    toGross: boolean;
+    mode: PriceConversionMode;
+  }): Promise<string | null>;
+}
+export class NoTaxModeConversion implements TaxModeConversion {
+  convert(): Promise<null> {
+    return Promise.resolve(null);
+  }
+}
+
 export type TaxesDependencies = {
   audit: AuditWriter;
   references: TaxClassReferences;
+  providers: TaxProviders;
+  listings: ChannelPriceListings;
+  conversion: TaxModeConversion;
 };
 
 export type TaxClassRow = typeof schema.taxClass.$inferSelect;

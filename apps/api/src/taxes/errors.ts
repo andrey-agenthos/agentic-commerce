@@ -12,6 +12,16 @@ const MESSAGES = {
     422,
   ],
   COUNTRY_INACTIVE: ['The country is not available.', 422],
+  TAX_PROVIDER_REQUIRED: [
+    'A tax app or connection is required when taxes are calculated by an app.',
+    422,
+  ],
+  TAX_PROVIDER_INVALID: ['The tax app or connection cannot calculate taxes.', 422],
+  PRICE_CONVERSION_REQUIRED: [
+    'Changing how prices are entered needs a decision for the existing prices.',
+    409,
+  ],
+  COUNTRY_EXCEPTION_DUPLICATE: ['This country already has an exception.', 422],
   OSS_MEMBER_STATE_REQUIRED: ['OSS registration needs the member state of identification.', 422],
   ORIGIN_NOT_EU: ['OSS registration needs an origin country that is an EU member state.', 422],
 } as const;
