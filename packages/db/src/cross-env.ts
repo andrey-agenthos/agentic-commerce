@@ -7,6 +7,8 @@
 export const CROSS_ENV_REASONS = {
   outbox_relay:
     'F04.8: the relay claims unsent outbox rows of all environments (FOR UPDATE SKIP LOCKED) and publishes them.',
+  idempotency_purge:
+    'F04.6: the purge job deletes expired idempotency records of all environments and organizations.',
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

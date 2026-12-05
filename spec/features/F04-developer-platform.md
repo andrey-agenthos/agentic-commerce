@@ -1207,6 +1207,8 @@ function with_idempotency(ctx, operation, input, key):
     return replay(rec.response) with header Idempotent-Replayed: true
 ```
 
+Implementation notes (F04.6): the claim (`insert_or_get`) commits in its own transaction so a concurrent request sees it at once; a success is stored in the **handler's own transaction**, so the effects and the stored response commit together and a takeover after a crash never repeats effects. A 4xx answer is stored in a separate transaction after the handler rolled back. A key is 1–255 printable ASCII characters without spaces. Only operations that are not reads take part; the header is ignored on `get`, `list` and `read_action`. A response whose compressed form exceeds 1 MB cannot be replayed: its record is removed and a repeat runs again. The hash covers the operation name and the parsed input (defaults applied). The purge (`purgeExpiredIdempotency`, cross-environment reason `idempotency_purge`) is called by the worker once F04.8 exists; until then an expired record is simply ignored and replaced by the next claim.
+
 ### 8.7 Pagination cursor
 
 ```
