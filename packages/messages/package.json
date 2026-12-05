@@ -15,6 +15,10 @@
     "./tooling": {
       "types": "./dist/tooling.d.ts",
       "default": "./dist/tooling.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog/index.d.ts",
+      "default": "./dist/catalog/index.js"
     }
   },
   "bin": {
