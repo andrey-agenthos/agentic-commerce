@@ -19,7 +19,6 @@ import type { StoreSettingsDependencies } from './ports.js';
 import { isValidTimeZone, mergeObject, VAT_ID_PATTERN } from './rules.js';
 
 type Row = typeof schema.storeSettings.$inferSelect;
-type Update = Parameters<OperationHandler<typeof storeSettingsUpdate>>[0];
 
 const MESSAGES = {
   NUMBER_FORMAT_INVALID: 'The number format is not valid.',
@@ -167,7 +166,7 @@ export function storeSettingsHandlers(deps: StoreSettingsDependencies) {
     update: (async (input, context) => {
       const environment = environmentOf(context);
       const current = await loadRow(environment.id, true);
-      const { expected_version: expectedVersion, ...changes } = input as Update;
+      const { expected_version: expectedVersion, ...changes } = input;
       assertExpectedVersion(current.version, expectedVersion);
 
       const next: Partial<Row> = {};
@@ -305,10 +304,11 @@ export function storeSettingsHandlers(deps: StoreSettingsDependencies) {
         set('address_settings', mergeObject(current.address_settings, changes.address_settings));
       }
       if (changes.legal_links) {
-        const links = mergeObject(current.legal_links, changes.legal_links);
-        for (const [key, link] of Object.entries(links)) {
-          if (link === null) delete links[key];
-        }
+        const links = Object.fromEntries(
+          Object.entries(mergeObject(current.legal_links, changes.legal_links)).filter(
+            ([, link]) => link !== null,
+          ),
+        );
         for (const [key, link] of Object.entries(changes.legal_links)) {
           if (link?.type === 'asset')
             await assetUuid(`legal_links.${key}`, link.asset_id, 'document');
@@ -342,25 +342,25 @@ export function storeSettingsHandlers(deps: StoreSettingsDependencies) {
 
       // Only the fields whose value really changed count: a no-op update writes nothing.
       const delta: Record<string, [unknown, unknown]> = {};
+      const changed: Partial<Row> = {};
       for (const key of Object.keys(next) as (keyof Row)[]) {
         if (JSON.stringify(next[key]) !== JSON.stringify(current[key])) {
           delta[key] = [current[key] ?? null, next[key] ?? null];
-        } else {
-          delete next[key];
+          Object.assign(changed, { [key]: next[key] });
         }
       }
-      if (Object.keys(next).length === 0) {
+      if (Object.keys(changed).length === 0) {
         return presentStoreSettings(current, await deps.locales.defaultLocale());
       }
 
       const [updated] = await db
         .update(schema.storeSettings)
         .set({
-          ...next,
+          ...changed,
           version: sql`${schema.storeSettings.version} + 1`,
           updated_by_type: context.principal.actor.type,
           updated_by_id: context.principal.actor.id,
-        } as never)
+        })
         .where(sql`${schema.storeSettings.environment_id} = ${environment.id}`)
         .returning();
       if (!updated) throw new ApiError({ code: 'NOT_FOUND' });

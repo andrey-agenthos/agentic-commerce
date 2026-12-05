@@ -110,7 +110,7 @@ function render(path: string, permissions: string[]) {
         return json(200, { example: 'D-1', next_value: 1 });
       }
       if (init?.method === 'PATCH') {
-        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        const body = JSON.parse(init.body as string) as Record<string, unknown>;
         sent.push({ method: 'PATCH', body });
         if (body['store_name'] === 'Taken') {
           return json(422, {

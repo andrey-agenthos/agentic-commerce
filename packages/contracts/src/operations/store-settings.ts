@@ -5,7 +5,7 @@
 // The singleton has no id: it is the settings of the request's environment, served at
 // `/store-settings`.
 import { z } from 'zod';
-import { defineEvent, eventRegistry } from '../events.js';
+import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema } from '../list.js';
 import { NUMBER_FORMAT_KINDS, NUMBER_RESETS, NUMBER_SCOPES } from '../number-format.js';
 import { AddressSchema } from './reference-data.js';
@@ -15,7 +15,7 @@ const HexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 const HttpsUrl = z
   .url()
   .max(2048)
-  .refine((value) => value.startsWith('https://'), { message: 'must be an https URL' });
+  .refine((value) => value.startsWith('https://'), { error: 'must be an https URL' });
 const Email = z.email().max(254);
 const AssetRef = z.string().regex(/^ast_[0-9A-Za-z]{22}$/);
 const PageRef = z.string().regex(/^pag_[0-9A-Za-z]{22}$/);
@@ -68,7 +68,7 @@ export const CompanyIdentifierSchema = z
     label: z.string().min(1).max(64).optional(),
   })
   .refine((identifier) => identifier.type !== 'other' || identifier.label !== undefined, {
-    message: 'label is required for type other',
+    error: 'label is required for type other',
     path: ['label'],
   });
 export const CompanyIdentifiersSchema = z
@@ -77,7 +77,7 @@ export const CompanyIdentifiersSchema = z
   .refine(
     (items) =>
       new Set(items.map((item) => `${item.type}:${item.country ?? ''}`)).size === items.length,
-    { message: 'a (type, country) pair appears twice' },
+    { error: 'a (type, country) pair appears twice' },
   );
 
 const LegalLinkSchema = z.discriminatedUnion('type', [
@@ -287,7 +287,7 @@ export const storeSettingsUpdate = registry.define({
     email_footer_text: Nullable(z.string().max(1000)),
     social_links: SocialLinksSchema.optional(),
     storefront_url: Nullable(
-      HttpsUrl.refine((value) => !value.endsWith('/'), { message: 'no trailing slash' }),
+      HttpsUrl.refine((value) => !value.endsWith('/'), { error: 'no trailing slash' }),
     ),
     legal_links: LegalLinksSchema.optional(),
     catalog_settings: CatalogSettingsSchema.partial().strict().optional(),

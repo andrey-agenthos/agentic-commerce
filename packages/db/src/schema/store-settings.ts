@@ -13,7 +13,7 @@ import {
   text,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { environmentId, timestamptz, type ActorType } from '../columns.js';
+import { timestamptz, type ActorType } from '../columns.js';
 import { country, currency } from './reference-data.js';
 import { citext } from './identity.js';
 import { environment } from './tenancy.js';

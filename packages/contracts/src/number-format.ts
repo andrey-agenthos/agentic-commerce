@@ -58,7 +58,7 @@ function parse(format: string): { parts: Part[] } | { problem: string } {
       return { problem: 'unknown_token' };
     }
     parts.push({ kind: 'token', name, width });
-    last = (match.index ?? 0) + match[0].length;
+    last = match.index + match[0].length;
   }
   const tail = format.slice(last);
   // A stray brace is a malformed token, not a literal.
