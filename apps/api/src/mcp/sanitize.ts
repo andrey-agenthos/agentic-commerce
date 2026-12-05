@@ -5,12 +5,27 @@
  * Unicode tag characters (ASCII smuggling), bidirectional overrides, zero-width spaces and C0
  * controls other than tab and line breaks. Visible text is left as it is.
  */
-const HIDDEN =
-  // eslint-disable-next-line no-control-regex -- the control characters are what this removes
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F​‌⁠﻿‪-‮⁦-⁩\u{E0000}-\u{E007F}]/gu;
+const HIDDEN_RANGES: readonly (readonly [number, number])[] = [
+  [0x0000, 0x0008],
+  [0x000b, 0x000c],
+  [0x000e, 0x001f],
+  [0x007f, 0x007f],
+  [0x200b, 0x200c], // zero-width space and non-joiner (the joiner stays: emoji need it)
+  [0x2060, 0x2060],
+  [0xfeff, 0xfeff],
+  [0x202a, 0x202e], // bidirectional embeddings and overrides
+  [0x2066, 0x2069], // bidirectional isolates
+  [0xe0000, 0xe007f], // tag characters
+];
+
+function isHidden(codePoint: number): boolean {
+  return HIDDEN_RANGES.some(([from, to]) => codePoint >= from && codePoint <= to);
+}
 
 export function stripHidden(text: string): string {
-  return text.replace(HIDDEN, '');
+  let out = '';
+  for (const char of text) if (!isHidden(char.codePointAt(0) ?? 0)) out += char;
+  return out;
 }
 
 /** The same, applied to every string (keys included) in a JSON value. */

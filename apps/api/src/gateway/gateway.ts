@@ -451,7 +451,7 @@ export class Gateway implements OnApplicationBootstrap {
    * the transport.
    */
   async invoke(operation: Operation, call: InvokeCall): Promise<unknown> {
-    return (await this.run(operation, call, false)) as unknown;
+    return this.run(operation, call, false);
   }
 
   /**

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { eventRegistry, registry } from '@commerce/contracts';
+import { eventRegistry, registry, type EventActorType } from '@commerce/contracts';
 import {
   closeDatabase,
   configureDatabase,
@@ -258,7 +258,10 @@ beforeAll(async () => {
       type: probeEvent.type,
       subject: { id: SUBJECT },
       data: { note: input.note },
-      actor: { type: context.principal.actor.type, id: context.principal.actor.id },
+      actor: {
+        type: context.principal.actor.type as EventActorType,
+        id: context.principal.actor.id,
+      },
       ...(context.via ? { actorVia: context.via } : {}),
       correlationId: context.requestId,
     });
@@ -486,10 +489,8 @@ describe('confirmation by token (AC-F04-34)', () => {
 
 describe('confirmation by elicitation (AC-F04-35)', () => {
   it('asks a person through the client and does nothing when they decline', async () => {
-    const { token } = await seedKey();
     const { id: target } = await seedKey();
     const publicId = (await import('@commerce/contracts')).encodePublicId('key', target);
-    void token;
     const client = await connect(HUMAN, { elicit: 'decline' });
     const { result, body } = await run(client, 'api_key_revoke', { id: publicId });
     expect(result.isError).toBe(true);
