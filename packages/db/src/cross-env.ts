@@ -15,6 +15,10 @@ export const CROSS_ENV_REASONS = {
     'F04.6: the purge job deletes expired idempotency records of all environments and organizations.',
   mcp_partitions:
     'F04.16: the worker adds the next months of mcp_tool_call partitions (a schema-level job).',
+  environment_operation_claim:
+    "F02.13: the provisioning engine claims the next due environment_operation of any organization (FOR UPDATE SKIP LOCKED) and then works on it inside that organization's scope.",
+  audit_partitions:
+    'F02.10: the worker adds the next months of audit_log_entry partitions (a schema-level job).',
   mcp_session_expiry:
     'F04.16: the worker closes MCP sessions of all organizations that are idle or past their lifetime (7.7).',
 } as const satisfies Record<string, string>;

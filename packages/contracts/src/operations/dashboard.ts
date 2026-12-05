@@ -119,7 +119,10 @@ export const dashboardSwitchTargets = registry.define({
     'The organizations, stores and environments the signed-in user can open from the header switchers.',
   input: z.object({}),
   output: SwitchTargetsSchema,
-  permissions: ['dashboard:read'],
+  // The user is not in an organization yet when the dashboard opens: what they can open is what
+  // their memberships and role assignments cover (F02.13), not a permission code.
+  permissions: [],
+  access: 'authenticated',
   http: { method: 'GET', path: '/dashboard/switch-targets' },
 });
 

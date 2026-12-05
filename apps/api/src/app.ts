@@ -28,6 +28,8 @@ import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
+import { DatabaseEnvironmentResolver } from './environments/resolver.js';
+import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -49,6 +51,7 @@ export async function createApp(
         | 'turnstileSecretKey'
         | 'hibpEnabled'
         | 'i18n'
+        | 'provisioningPollMs'
       >
     >,
   options: GatewayOptions & {
@@ -58,6 +61,7 @@ export async function createApp(
     access?: AccessResolver;
     /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
     i18n?: I18nModuleOptions;
+    provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -102,6 +106,7 @@ export async function createApp(
             new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
           ),
           accessResolver,
+          options.environments ?? new DatabaseEnvironmentResolver(config.platformDomain),
         )
       : undefined);
   const rateLimitStore =
@@ -113,6 +118,7 @@ export async function createApp(
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
     i18n?: I18nModuleOptions;
+    provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {
     ...gatewayBase,
     access: accessResolver,
@@ -121,6 +127,18 @@ export async function createApp(
           i18n: {
             storage: new FileCatalogStorage(config.i18n.catalogDir, config.i18n.catalogBaseUrl),
             version: config.i18n.version,
+          },
+        }
+      : {}),
+    // F02.13: the platform finds environments in the database; a test with its own registry brings its own.
+    ...(platform && options.environments === undefined
+      ? { environments: new DatabaseEnvironmentResolver(config.platformDomain) }
+      : {}),
+    ...(platform
+      ? {
+          provisioning: {
+            ...(config.provisioningPollMs ? { pollMs: config.provisioningPollMs } : {}),
+            ...options.provisioning,
           },
         }
       : {}),

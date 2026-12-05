@@ -1,0 +1,143 @@
+import { defineMessage } from '../i18n';
+
+export const formMessages = {
+  unsavedChanges: defineMessage({ key: 'form.unsaved_changes', source: 'Unsaved changes' }),
+  discard: defineMessage({ key: 'form.discard', source: 'Discard' }),
+  save: defineMessage({ key: 'form.save', source: 'Save' }),
+  create: defineMessage({ key: 'form.create', source: 'Create' }),
+  saving: defineMessage({ key: 'form.saving', source: 'Saving…' }),
+  saved: defineMessage({ key: 'form.saved', source: 'Saved.' }),
+  errorsCount: defineMessage({ key: 'form.errors_count', source: '{count} errors' }),
+  errorsLink: defineMessage({ key: 'form.errors_link', source: 'Go to first error' }),
+  announceErrors: defineMessage({
+    key: 'form.announce_errors',
+    source: '{count} errors. First: {message}',
+  }),
+  summaryTitle: defineMessage({ key: 'form.summary_title', source: 'This could not be saved' }),
+  genericError: defineMessage({
+    key: 'form.generic_error',
+    source: 'Something went wrong ({code}). Request ID {id}',
+  }),
+  genericErrorNoId: defineMessage({
+    key: 'form.generic_error_no_id',
+    source: 'Something went wrong ({code}).',
+  }),
+  copyRequestId: defineMessage({ key: 'form.copy_request_id', source: 'Copy request ID' }),
+  viewOnly: defineMessage({ key: 'form.view_only', source: 'You have view-only access.' }),
+  merged: defineMessage({
+    key: 'form.merged',
+    source: 'Merged changes from {actor}.',
+  }),
+  cardChanged: defineMessage({ key: 'form.card_changed', source: 'Has unsaved changes' }),
+  cardErrors: defineMessage({ key: 'form.card_errors', source: '{count} errors in this section' }),
+  collapse: defineMessage({ key: 'form.collapse', source: 'Collapse' }),
+  expand: defineMessage({ key: 'form.expand', source: 'Expand' }),
+  copyId: defineMessage({ key: 'form.copy_id', source: 'Copy ID {id}' }),
+  externalReference: defineMessage({
+    key: 'form.external_reference',
+    source: 'External reference: {reference}',
+  }),
+  breadcrumbs: defineMessage({ key: 'form.breadcrumbs', source: 'Breadcrumbs' }),
+  history: defineMessage({ key: 'form.history', source: 'History' }),
+  moreActions: defineMessage({ key: 'form.more_actions', source: 'More actions' }),
+  deletedBanner: defineMessage({
+    key: 'form.deleted_banner',
+    source: 'This item is archived.',
+  }),
+  restore: defineMessage({ key: 'form.restore', source: 'Restore' }),
+  guardTitle: defineMessage({ key: 'form.guard.title', source: 'You have unsaved changes' }),
+  guardBody: defineMessage({
+    key: 'form.guard.body',
+    source: 'If you leave this page, your changes will be lost.',
+  }),
+  guardStay: defineMessage({ key: 'form.guard.stay', source: 'Stay' }),
+  guardDiscard: defineMessage({ key: 'form.guard.discard', source: 'Discard changes' }),
+  conflict: {
+    title: defineMessage({
+      key: 'form.conflict.title',
+      source: 'This {entity} was changed by {actor} {when}',
+    }),
+    field: defineMessage({ key: 'form.conflict.field', source: 'Field' }),
+    mine: defineMessage({ key: 'form.conflict.mine', source: 'Your version' }),
+    theirs: defineMessage({ key: 'form.conflict.theirs', source: 'Their version (current)' }),
+    keepMine: defineMessage({ key: 'form.conflict.keep_mine', source: 'Keep mine: {field}' }),
+    useTheirs: defineMessage({ key: 'form.conflict.use_theirs', source: 'Use theirs: {field}' }),
+    saveMerged: defineMessage({ key: 'form.conflict.save_merged', source: 'Save merged' }),
+    discardMine: defineMessage({
+      key: 'form.conflict.discard_mine',
+      source: 'Discard my changes',
+    }),
+    overwrite: defineMessage({ key: 'form.conflict.overwrite', source: 'Overwrite with mine' }),
+    overwriteTitle: defineMessage({
+      key: 'form.conflict.overwrite_title',
+      source: 'Overwrite their changes?',
+    }),
+    overwriteBody: defineMessage({
+      key: 'form.conflict.overwrite_body',
+      source: "This will replace {actor}'s changes.",
+    }),
+    someone: defineMessage({ key: 'form.conflict.someone', source: 'someone else' }),
+    empty: defineMessage({ key: 'form.conflict.empty', source: '(empty)' }),
+  },
+  history_: {
+    title: defineMessage({ key: 'form.history.title', source: 'History' }),
+    empty: defineMessage({ key: 'form.history.empty', source: 'No changes recorded yet.' }),
+    loadMore: defineMessage({ key: 'form.history.load_more', source: 'Load more' }),
+    actorType: defineMessage({ key: 'form.history.actor_type', source: 'Changed by' }),
+    anyActor: defineMessage({ key: 'form.history.any_actor', source: 'Anyone' }),
+    user: defineMessage({ key: 'form.history.user', source: 'Person' }),
+    app: defineMessage({ key: 'form.history.app', source: 'App' }),
+    apiKey: defineMessage({ key: 'form.history.api_key', source: 'API key' }),
+    automation: defineMessage({ key: 'form.history.automation', source: 'Automation' }),
+    mcp: defineMessage({ key: 'form.history.mcp', source: 'MCP' }),
+    changedFields: defineMessage({
+      key: 'form.history.changed_fields',
+      source: 'Changed: {fields}',
+    }),
+    showChanges: defineMessage({ key: 'form.history.show_changes', source: 'Show changes' }),
+    actor: defineMessage({ key: 'form.history.actor', source: '{name} ({type})' }),
+    diff: defineMessage({ key: 'form.history.diff', source: 'Before: {before} → After: {after}' }),
+  },
+  metadata: {
+    title: defineMessage({ key: 'form.metadata.title', source: 'Metadata' }),
+    public: defineMessage({ key: 'form.metadata.public', source: 'Public metadata' }),
+    private: defineMessage({ key: 'form.metadata.private', source: 'Private metadata' }),
+    key: defineMessage({ key: 'form.metadata.key', source: 'Key' }),
+    value: defineMessage({ key: 'form.metadata.value', source: 'Value' }),
+    json: defineMessage({ key: 'form.metadata.json', source: 'JSON' }),
+    add: defineMessage({ key: 'form.metadata.add', source: 'Add row' }),
+    remove: defineMessage({ key: 'form.metadata.remove', source: 'Remove row {key}' }),
+    counters: defineMessage({
+      key: 'form.metadata.counters',
+      source: '{keys} of {max_keys} keys · {bytes} of {max_bytes} bytes',
+    }),
+    appBadge: defineMessage({ key: 'form.metadata.app_badge', source: 'App {app}' }),
+    problems: {
+      key_empty: defineMessage({ key: 'form.metadata.err.key_empty', source: 'Enter a key.' }),
+      key_too_long: defineMessage({
+        key: 'form.metadata.err.key_too_long',
+        source: 'Key is longer than 128 characters.',
+      }),
+      duplicate: defineMessage({
+        key: 'form.metadata.err.duplicate',
+        source: 'Key already exists',
+      }),
+      value_too_large: defineMessage({
+        key: 'form.metadata.err.value_too_large',
+        source: 'Value is larger than 4 KB.',
+      }),
+      invalid_json: defineMessage({
+        key: 'form.metadata.err.invalid_json',
+        source: 'Value is not valid JSON.',
+      }),
+    },
+    tooMany: defineMessage({
+      key: 'form.metadata.too_many',
+      source: 'At most 100 keys are allowed.',
+    }),
+    tooLarge: defineMessage({
+      key: 'form.metadata.too_large',
+      source: 'Metadata is larger than 64 KB in total.',
+    }),
+  },
+} as const;
