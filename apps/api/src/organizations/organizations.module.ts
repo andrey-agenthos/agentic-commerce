@@ -5,7 +5,8 @@ import {
   organizationUpdate,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
-import { AUDIT_WRITER, NoopAuditWriter, type AuditWriter } from '../audit/ports.js';
+import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
+import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import type { AccessResolver } from '../access/resolver.js';
 import { DatabaseRoles } from '../roles/system-roles.js';
@@ -42,7 +43,7 @@ export class OrganizationsModule implements OnModuleInit {
       module: OrganizationsModule,
       providers: [
         { provide: ORGANIZATION_ROLES, useValue: roles ?? new DatabaseRoles() },
-        { provide: AUDIT_WRITER, useValue: audit ?? new NoopAuditWriter() },
+        { provide: AUDIT_WRITER, useValue: audit ?? new DatabaseAuditWriter() },
         { provide: ORGANIZATION_OPTIONS, useValue: rest },
         { provide: ORGANIZATION_ACCESS, useValue: access },
       ],

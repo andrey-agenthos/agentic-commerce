@@ -5,7 +5,7 @@ import { registry as platformRegistry } from '@commerce/contracts';
 import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import type { ApiKeyOptions } from './api-keys/ports.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
-import { developmentDirectory } from './dashboard/development-directory.js';
+import { databaseDirectory } from './dashboard/database-directory.js';
 import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
@@ -22,6 +22,10 @@ import {
 import { AccessModule, AccessResolver } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { RolesModule } from './roles/roles.module.js';
+import {
+  EnvironmentsModule,
+  type EnvironmentsModuleOptions,
+} from './environments/environments.module.js';
 
 @Module({})
 export class AppModule implements OnApplicationShutdown {
@@ -36,13 +40,15 @@ export class AppModule implements OnApplicationShutdown {
       organizations?: OrganizationsModuleOptions;
       access?: AccessResolver;
       i18n?: I18nModuleOptions;
+      /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
+      provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
     keys?: ApiKeyOptions,
-    dashboard: DashboardDirectory = developmentDirectory,
+    dashboard: DashboardDirectory = databaseDirectory,
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, access, i18n, ...gatewayOptions } = options;
+    const { mcp, organizations, access, provisioning, i18n, ...gatewayOptions } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
       module: AppModule,
@@ -62,6 +68,11 @@ export class AppModule implements OnApplicationShutdown {
               StoreSettingsModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
+              EnvironmentsModule.forRoot({
+                platformDomain: config.platformDomain,
+                access: resolver,
+                ...provisioning,
+              }),
               AccessModule.forRoot(resolver),
             ]
           : []),

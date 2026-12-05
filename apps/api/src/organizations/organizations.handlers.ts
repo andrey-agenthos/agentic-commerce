@@ -203,6 +203,12 @@ export function organizationHandlers(deps: OrganizationDeps): {
           { id: encodePublicId('rol', r.role_id), key: r.role_key, name: r.role_name },
         ]),
       );
+      // F02.13: the stores the caller can see, per organization (switch targets follow role assignments).
+      const storeRows = await db.execute<{ organization_id: string; stores: number }>(
+        sql`select organization_id, count(distinct store_id)::int as stores
+              from scope_resolution.switch_targets_of_user(${userId}::uuid) group by organization_id`,
+      );
+      const storeCounts = new Map(storeRows.rows.map((r) => [r.organization_id, r.stores]));
       const items: OrganizationMembership[] = [];
       for (const entry of page.items) {
         const row = byId.get(entry.id);
@@ -212,7 +218,7 @@ export function organizationHandlers(deps: OrganizationDeps): {
           organization: presentOrganization(row),
           membership_status: entry.status,
           org_role: orgRole ?? null,
-          stores_count: 0,
+          stores_count: storeCounts.get(entry.id) ?? 0,
         });
       }
       return { items, page_info: page.page_info };

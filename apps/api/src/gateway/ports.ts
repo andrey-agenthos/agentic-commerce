@@ -2,7 +2,15 @@ import type { ActorType } from '@commerce/db';
 import type { Surface } from '@commerce/contracts';
 
 export type EnvironmentKind = 'production' | 'staging' | 'development' | 'sandbox';
-export type EnvironmentStatus = 'active' | 'suspended' | 'deleted';
+export type EnvironmentStatus =
+  | 'provisioning'
+  | 'active'
+  | 'maintenance'
+  | 'suspended'
+  | 'pending_deletion'
+  | 'deleting'
+  | 'deleted'
+  | 'failed';
 
 /** An environment as the gateway needs it. Ids are raw UUIDs; the API form is `env_<base62>`. */
 export type ResolvedEnvironment = {
@@ -17,11 +25,11 @@ export type ResolvedEnvironment = {
 
 /**
  * Finds an environment before any scope exists, so it cannot run in one: F02.13 implements it
- * with the `scope_resolution` SECURITY DEFINER functions (06 TN-09), over `environment_domain`
- * for hosts. Return null for anything unknown; the gateway answers NOT_FOUND.
+ * (`DatabaseEnvironmentResolver`) with the `scope_resolution` SECURITY DEFINER functions (06
+ * TN-09). Return null for anything unknown; the gateway answers NOT_FOUND.
  */
 export type EnvironmentResolver = {
-  /** The environment served on a hostname: `{store}-{env}.{region}.{platform}` or a custom API domain. */
+  /** The environment served on a hostname: `{slug}.{region}.api.{platform}` (custom API domains arrive with F02.18). */
   byHost(hostname: string): Promise<ResolvedEnvironment | null>;
   byId(environmentId: string): Promise<ResolvedEnvironment | null>;
 };
