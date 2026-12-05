@@ -28,6 +28,7 @@ export {
   MCP_MAX_LIFETIME_HOURS,
   MCP_PARTITION_MONTHS_AHEAD,
   ensureAuditPartitions,
+  ensurePriceHistoryPartitions,
   ensureMcpToolCallPartitions,
   expireMcpSessions,
   purgeExpiredIdempotency,

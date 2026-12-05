@@ -12,6 +12,7 @@ import {
 } from './listing-present.js';
 import type { ProductDependencies } from './ports.js';
 import { actorColumns, createdColumns, type ProductService } from './service.js';
+import { priceLedger, type PriceLedger } from './price-ledger.js';
 import { emit, invalid, Issues, writeAudit } from './support.js';
 
 type ProductRow = schema.ProductRow;
@@ -34,6 +35,7 @@ export type VariantListingInput = {
   price?: string | null | undefined;
   compare_at?: string | null | undefined;
   cost?: string | null | undefined;
+  discounted_price?: unknown;
   is_available_for_purchase?: boolean | undefined;
   preorder_quantity_threshold?: number | null | undefined;
   open_amount_min?: string | null | undefined;
@@ -416,6 +418,24 @@ export function listingService(
           product: await service.snapshot(await freshProduct(product.id)),
         });
       }
+      const doomed = await db
+        .select({ listing: schema.variantChannelListing, variant: schema.productVariant })
+        .from(schema.variantChannelListing)
+        .innerJoin(
+          schema.productVariant,
+          eq(schema.productVariant.id, schema.variantChannelListing.variant_id),
+        )
+        .where(eq(schema.variantChannelListing.product_channel_listing_id, listing.id));
+      for (const gone of doomed) {
+        await ledger.settle(context, {
+          product,
+          variant: gone.variant,
+          channelId: channel.id,
+          currency: gone.listing.currency,
+          before: gone.listing,
+          row: undefined,
+        });
+      }
       await db
         .delete(schema.productChannelListing)
         .where(eq(schema.productChannelListing.id, listing.id));
@@ -503,6 +523,9 @@ export function listingService(
       try {
         const channel = await channelOf(environmentId, item.channel, `${field}.channel`);
         if (allowed && !allowed.has(channel.id)) throw denied(`${field}.channel`);
+        if (item.discounted_price !== undefined) {
+          throw productError('READ_ONLY_FIELD', `${field}.discounted_price`);
+        }
         if (item.cost !== undefined && !canReadCost) {
           throw denied(`${field}.cost`, 'products:read_cost');
         }
@@ -646,6 +669,30 @@ export function listingService(
           ...createdColumns(context),
         });
       }
+      const [written] = await db
+        .select()
+        .from(schema.variantChannelListing)
+        .where(
+          and(
+            eq(schema.variantChannelListing.variant_id, variant.id),
+            eq(schema.variantChannelListing.channel_id, plan.channelId),
+          ),
+        )
+        .limit(1);
+      const settled = await ledger.settle(context, {
+        product,
+        variant,
+        channelId: plan.channelId,
+        currency: plan.currency,
+        before: plan.existing,
+        row: written,
+      });
+      if (settled.compareAtAbovePrior) {
+        warnings.push({
+          code: 'OMNIBUS_COMPARE_AT_ABOVE_PRIOR',
+          field: `${options.field}.compare_at`,
+        });
+      }
       touched.push(plan.channelId);
     }
 
@@ -662,7 +709,17 @@ export function listingService(
             eq(schema.variantChannelListing.channel_id, channel.id),
           ),
         )
-        .returning({ id: schema.variantChannelListing.id });
+        .returning();
+      for (const before of gone) {
+        await ledger.settle(context, {
+          product,
+          variant,
+          channelId: channel.id,
+          currency: before.currency,
+          before,
+          row: undefined,
+        });
+      }
       if (gone.length > 0) removed.push(channel.id);
     }
 
@@ -723,12 +780,15 @@ export function listingService(
     return warnings;
   }
 
+  const ledger: PriceLedger = priceLedger(deps, { decimalsOf, recomputePriceCache });
+
   return {
     refreshVisibility,
     refreshDue,
     recomputePriceCache,
     updateProductListings,
     updateVariantListings,
+    ledger,
   };
 }
 export type ListingService = ReturnType<typeof listingService>;

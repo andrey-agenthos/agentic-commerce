@@ -107,6 +107,8 @@ export const VariantChannelListingInputSchema = z.object({
   price: Nullable(Decimal),
   compare_at: Nullable(Decimal),
   cost: Nullable(Decimal),
+  /** Read-only: promotions write it (BR-F07-36), so sending it is a `READ_ONLY_FIELD` error. */
+  discounted_price: z.unknown().optional(),
   is_available_for_purchase: z.boolean().optional(),
   preorder_quantity_threshold: Nullable(z.number().int().min(0)),
   open_amount_min: Nullable(Decimal),
@@ -146,6 +148,9 @@ export const VariantChannelListingSchema = z.object({
   cost: z.string().nullable().optional(),
   discounted_price: z.string().nullable(),
   effective_price: z.string().nullable(),
+  /** EU Omnibus reference price of a running reduction (§8.6): the override, else the computed one. */
+  prior_price: z.string().nullable(),
+  reduction_started_at: z.iso.datetime().nullable(),
   is_available_for_purchase: z.boolean(),
   preorder_quantity_threshold: z.number().int().nullable(),
   open_amount_min: z.string().nullable(),
@@ -716,6 +721,73 @@ export const productChannelListingUpdated = eventRegistry.define({
   }),
   sample: { channel_id: 'chn_sample', cause: 'edit', listing: null },
   requiredPermission: 'products:read',
+});
+/** Why a price changed (F07 §9, `cause`). */
+export const PRICE_CAUSES = [
+  'manual',
+  'api',
+  'import',
+  'bulk',
+  'price_rule',
+  'promotion',
+  'app',
+  'system',
+] as const;
+
+/** BR-F07-35: the effective or base price of a variant changed in a channel. */
+export const variantPriceChanged = eventRegistry.define({
+  type: 'variant.price_changed',
+  emitterModule: 'F07',
+  subjectType: 'product_variant',
+  description:
+    'The base or the effective price of a variant changed in a channel. One event per variant and channel in a transaction.',
+  data: z.object({
+    variant_id: z.string(),
+    product_id: z.string(),
+    sku: z.string().nullable(),
+    channel_id: z.string(),
+    currency: z.string(),
+    old_price: z.string().nullable(),
+    new_price: z.string().nullable(),
+    old_effective_price: z.string().nullable(),
+    new_effective_price: z.string().nullable(),
+    compare_at: z.string().nullable(),
+    prior_price: z.string().nullable(),
+    change_percent: z.string().nullable(),
+    cause: z.enum(PRICE_CAUSES),
+    promotion_id: z.string().nullable(),
+    purchasable: z.boolean(),
+  }),
+  sample: {
+    variant_id: 'var_sample',
+    product_id: 'prd_sample',
+    sku: 'CLASSIC-TEE-RED-M',
+    channel_id: 'chn_sample',
+    currency: 'PLN',
+    old_price: '79.00',
+    new_price: '79.00',
+    old_effective_price: '79.00',
+    new_effective_price: '59.00',
+    compare_at: null,
+    prior_price: '79.00',
+    change_percent: '-25.32',
+    cause: 'promotion',
+    promotion_id: null,
+    purchasable: true,
+  },
+  requiredPermission: 'products:read',
+});
+
+/** §8.7: the base price changed, F13 recomputes the discounted price (internal, no webhooks). */
+export const catalogPricingDirty = eventRegistry.define({
+  type: 'catalog.pricing_dirty',
+  emitterModule: 'F07',
+  subjectType: 'product_variant',
+  description: 'The base price of a variant changed in a channel; promotions must be recomputed.',
+  data: z.object({ variant_id: z.string(), channel_id: z.string() }),
+  sample: { variant_id: 'var_sample', channel_id: 'chn_sample' },
+  requiredPermission: 'products:read',
+  webhookSubscribable: false,
 });
 export const variantChannelListingUpdated = eventRegistry.define({
   type: 'variant.channel_listing.updated',

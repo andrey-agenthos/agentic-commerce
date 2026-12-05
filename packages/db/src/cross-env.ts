@@ -17,6 +17,8 @@ export const CROSS_ENV_REASONS = {
     'F04.16: the worker adds the next months of mcp_tool_call partitions (a schema-level job).',
   environment_operation_claim:
     "F02.13: the provisioning engine claims the next due environment_operation of any organization (FOR UPDATE SKIP LOCKED) and then works on it inside that organization's scope.",
+  price_history_partitions:
+    'F07.4: the worker adds the next months of variant_price_history partitions (a schema-level job).',
   audit_partitions:
     'F02.10: the worker adds the next months of audit_log_entry partitions (a schema-level job).',
   mcp_session_expiry:

@@ -27,6 +27,7 @@ import { asset } from './media.js';
 import { channel } from './channels.js';
 import { productType } from './attributes.js';
 import { citext } from './identity.js';
+import { newId } from '../id.js';
 import { environment } from './tenancy.js';
 
 // F07 products and variants. One file for the whole module; each slice adds its tables.
@@ -437,7 +438,83 @@ export const variantChannelListing = pgTable(
   ],
 );
 
+export const PRICE_KINDS = ['price', 'discounted_price', 'compare_at'] as const;
+export type PriceKind = (typeof PRICE_KINDS)[number];
+export const PRICE_SOURCES = [
+  'manual',
+  'api',
+  'import',
+  'bulk',
+  'price_rule',
+  'promotion',
+  'app',
+  'system',
+] as const;
+export type PriceSource = (typeof PRICE_SOURCES)[number];
+
+/**
+ * F07 §5.7 `variant_price_history`: the append-only ledger of every price change per variant ×
+ * channel. Partitioned monthly by `valid_from`; the partitioning clause, the partitions and
+ * `create_variant_price_history_partition(month)` are in migration 0036, which Drizzle cannot
+ * express (the columns and indexes below match it). The primary key contains the partition key.
+ * `variant_id` has no foreign key: the purge job removes variants while the ledger is kept until
+ * its retention ends (BR-F07-50).
+ */
+export const variantPriceHistory = pgTable(
+  'variant_price_history',
+  {
+    id: uuid('id').$defaultFn(newId).notNull(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id').notNull(),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    currency: char('currency', { length: 3 }).notNull(),
+    price_kind: text('price_kind', { enum: PRICE_KINDS }).notNull(),
+    amount: numeric('amount', { precision: 19, scale: 4 }),
+    previous_amount: numeric('previous_amount', { precision: 19, scale: 4 }),
+    effective_amount: numeric('effective_amount', { precision: 19, scale: 4 }),
+    valid_from: timestamptz('valid_from').notNull().defaultNow(),
+    valid_to: timestamptz('valid_to'),
+    source: text('source', { enum: PRICE_SOURCES }).notNull(),
+    promotion_id: uuid('promotion_id'),
+    actor_type: text('actor_type').$type<ActorType>(),
+    actor_id: uuid('actor_id'),
+    correlation_id: text('correlation_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.id, t.valid_from] }),
+    check(
+      'variant_price_history_kind_enum',
+      sql`${t.price_kind} IN ('price', 'discounted_price', 'compare_at')`,
+    ),
+    check(
+      'variant_price_history_source_enum',
+      sql`${t.source} IN ('manual', 'api', 'import', 'bulk', 'price_rule', 'promotion', 'app', 'system')`,
+    ),
+    index('ix_vph_lookup').on(
+      t.environment_id,
+      t.variant_id,
+      t.channel_id,
+      t.price_kind,
+      t.valid_from.desc(),
+    ),
+    // The spec's INCLUDE columns are key columns here: Drizzle has no INCLUDE, and the Omnibus
+    // lookup (§8.6) is index-only either way.
+    index('ix_vph_effective').on(
+      t.environment_id,
+      t.variant_id,
+      t.channel_id,
+      t.valid_from,
+      t.effective_amount,
+      t.valid_to,
+    ),
+  ],
+);
+
 export type ProductRow = typeof product.$inferSelect;
+export type VariantPriceHistoryRow = typeof variantPriceHistory.$inferSelect;
 export type ProductVariantRow = typeof productVariant.$inferSelect;
 export type ProductChannelListingRow = typeof productChannelListing.$inferSelect;
 export type VariantChannelListingRow = typeof variantChannelListing.$inferSelect;
