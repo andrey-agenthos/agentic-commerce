@@ -134,6 +134,13 @@
       "when": 1796467287069,
       "tag": "0018_role_assignment_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796467829000,
+      "tag": "0019_audit_log_entry",
+      "breakpoints": true
     }
   ]
 }

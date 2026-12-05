@@ -34,6 +34,28 @@ export function ensureMcpToolCallPartitions(
   });
 }
 
+/** Months of `audit_log_entry` partitions kept ahead of today (F02 5.12). */
+export const AUDIT_PARTITION_MONTHS_AHEAD = 12;
+
+/** Makes sure the `audit_log_entry` partitions from last month to `monthsAhead` months ahead exist. */
+export function ensureAuditPartitions(
+  monthsAhead: number = AUDIT_PARTITION_MONTHS_AHEAD,
+  now: Date = new Date(),
+): Promise<string[]> {
+  return runCrossEnv('audit_partitions', async () => {
+    const names: string[] = [];
+    for (let offset = -1; offset <= monthsAhead; offset += 1) {
+      const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+      const result = await db.execute<{ name: string }>(
+        sql`select create_audit_log_entry_partition(${month.toISOString().slice(0, 10)}::date) as name`,
+      );
+      const name = result.rows[0]?.name;
+      if (name) names.push(name);
+    }
+    return names;
+  });
+}
+
 /** Idle limit and lifetime of an MCP session (F04 7.7). */
 export const MCP_IDLE_TIMEOUT_MINUTES = 30;
 export const MCP_MAX_LIFETIME_HOURS = 24;
