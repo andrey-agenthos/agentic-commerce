@@ -4,6 +4,7 @@ import {
   authSignInPassword,
   authSignOut,
   authSignUp,
+  authUnlock,
   authVerifyEmail,
   encodePublicId,
 } from '@commerce/contracts';
@@ -12,6 +13,7 @@ import {
   signInPassword,
   signOut,
   signUp,
+  unlockAccount,
   verifyEmail,
   type AuthRuntime,
   type RequestInfo,
@@ -65,6 +67,7 @@ export class IdentityModule implements OnModuleInit {
           marketingOptIn: input.marketing_opt_in,
           dashboardLanguage: input.dashboard_language,
           timezone: input.timezone,
+          captchaToken: input.captcha_token,
         },
         requestInfo(context),
       );
@@ -92,16 +95,32 @@ export class IdentityModule implements OnModuleInit {
     });
 
     handlers.implement(authSignInPassword, async (input, context) => {
-      const result = await signInPassword(runtime, input, requestInfo(context));
+      const result = await signInPassword(
+        runtime,
+        {
+          email: input.email,
+          password: input.password,
+          remember: input.remember,
+          captchaToken: input.captcha_token,
+        },
+        requestInfo(context),
+      );
       // A refusal commits its security event, then fails (F01 §8.1).
       if (!result.ok) throw new CommittedFailure(result.error);
       setCookies(context, result.cookies);
       return {
-        status: 'signed_in' as const,
+        status: result.passwordChangeRequired
+          ? ('password_change_required' as const)
+          : ('signed_in' as const),
         session_id: encodePublicId('ses', result.sessionId),
         session_expires_at: result.sessionExpiresAt.toISOString(),
         csrf_token: result.csrfToken,
       };
+    });
+
+    handlers.implement(authUnlock, async (input, context) => {
+      const result = await unlockAccount(runtime, input, requestInfo(context));
+      return { ok: result.ok };
     });
 
     handlers.implement(authSignOut, async (_input, context) => {

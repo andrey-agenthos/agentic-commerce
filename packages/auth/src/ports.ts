@@ -3,7 +3,8 @@
  * interfaces and a stand-in for each; the real adapters replace them without touching F01 code.
  */
 
-export type EmailTemplateKey = 'email_verification' | 'signup_existing_account';
+export type EmailTemplateKey =
+  'email_verification' | 'signup_existing_account' | 'account_locked' | 'password_breached';
 
 /**
  * One transactional email (F01 §12.13). There is no text here: the mailer renders the F26 message
