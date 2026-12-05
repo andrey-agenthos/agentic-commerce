@@ -14,7 +14,12 @@ import type { OperationContext } from '../src/gateway/handlers.js';
 import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../src/gateway/ports.js';
-import { NoChannelPriceListings, NoTaxModeConversion, NoTaxProviders } from '../src/taxes/ports.js';
+import {
+  NoChannelPriceListings,
+  NoTaxClassResolver,
+  NoTaxModeConversion,
+  NoTaxProviders,
+} from '../src/taxes/ports.js';
 import { provisionStoreSettings } from '../src/store-settings/provisioning.js';
 
 const orgId = newId();
@@ -324,6 +329,7 @@ describe('deleting a class (AC-F12-28)', () => {
       providers: new NoTaxProviders(),
       listings: new NoChannelPriceListings(),
       conversion: new NoTaxModeConversion(),
+      classes: new NoTaxClassResolver(),
     });
 
     await expect(
