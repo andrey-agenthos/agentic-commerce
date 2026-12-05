@@ -162,6 +162,7 @@ export * from './operations/role.js';
 export * from './permissions/index.js';
 export * from './operations/access.js';
 export * from './operations/store-settings.js';
+export * from './operations/media.js';
 export * from './number-format.js';
 export * from './navigation/index.js';
 export * from './operations/i18n.js';

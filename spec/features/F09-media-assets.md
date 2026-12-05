@@ -1330,6 +1330,9 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 }
 ```
 
+> **Implementation note (F09.1).** The generic list contract of F04 (`filter` = predicate grammar of 01 §8, `sort`, `first/after`) takes precedence over the single-object shape above. `asset.list` therefore accepts `filter` as an F04 predicate over the scalar fields `kind`, `status`, `visibility`, `orientation`, `mime_type`, `source`, `license_status`, `license_type`, `scan_status`, `has_alpha`, `is_animated`, `name`, `width`, `height`, `bytes`, `duration_ms`, `usage_count`, `license_expires_on`, `folder_id`, `checksum_sha256` (several fields combine with `{"and": […]}`), and the library-specific filters are flat input fields next to it: `folder_id` (+ `include_subfolders`), `tags_all`, `tags_any`, `tags_none`, `missing_alt`, `is_used`, `is_trashed`. Filters that need tables of later slices (`used_by_entity_type`, `duplicate_of`, `has_duplicates`, `metadata`, `created_by`) arrive with those slices.
+> `asset_folder.delete` with `trash_contents` in F09.1 only trashes the assets of the folder (refused with `DEPENDENCY` while one is in use); the usage-aware delete policy, `asset.deleted` events and the F23 job for large folders arrive with F09.5.
+
 ### 9.3 Admin operations — uploads
 
 | Operation | Input | Output | Permission | Events | Errors |

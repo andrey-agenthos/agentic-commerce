@@ -1,3 +1,4 @@
+import { provisionMedia } from '../media/provisioning.js';
 import { provisionStoreSettings } from '../store-settings/provisioning.js';
 
 /**
@@ -82,7 +83,18 @@ export const storeSettingsProvider: EnvironmentDataProvider = {
   },
 };
 
+/** F09 §5.3, §5.10: media settings and the system folders. */
+export const mediaProvider: EnvironmentDataProvider = {
+  key: 'F09.media',
+  module: 'F09',
+  entityTypes: ['media_settings', 'asset_folder'],
+  scopeGroup: 'configuration',
+  async seed() {
+    await provisionMedia();
+  },
+};
+
 /** The providers of the modules that exist. */
 export function defaultProviders(): ProviderRegistry {
-  return new ProviderRegistry().register(storeSettingsProvider);
+  return new ProviderRegistry().register(storeSettingsProvider).register(mediaProvider);
 }

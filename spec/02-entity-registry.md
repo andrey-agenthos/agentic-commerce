@@ -191,7 +191,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 ### F09 — Media & Digital Asset Management
 | Table | Scope | Prefix | Purpose |
 |---|---|---|---|
-| `asset` | E | `ast` | Any file: `kind` (image, video, audio, document, model_3d, other), storage key, mime, bytes, checksum, width/height, duration, focal point, alt [T], title [T], status, source, `folder_id` |
+| `asset` | E | `ast` | Any file: `kind` (image, video, external_video, audio, document, model_3d, spin_360, other), storage key, mime, bytes, checksum, width/height, duration, focal point, alt [T], title [T], status, source, `folder_id` |
 | `asset_translation` | E | — | |
 | `asset_folder` | E | `fld` | Folder tree |
 | `asset_rendition` | E | — | Derived files: image sizes/formats, video HLS/DASH ladders, posters, 3D USDZ/GLB conversions |

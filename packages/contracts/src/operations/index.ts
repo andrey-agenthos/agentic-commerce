@@ -22,3 +22,5 @@ import './i18n.js';
 export * from './i18n.js';
 import './tenancy.js';
 export * from './tenancy.js';
+import './media.js';
+export * from './media.js';

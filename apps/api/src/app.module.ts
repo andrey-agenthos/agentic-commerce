@@ -10,6 +10,7 @@ import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
+import { MediaModule } from './media/media.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -66,6 +67,7 @@ export class AppModule implements OnApplicationShutdown {
               ReferenceDataModule.forRoot(),
               I18nModule.forRoot(i18n),
               StoreSettingsModule.forRoot(),
+              MediaModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
               EnvironmentsModule.forRoot({
