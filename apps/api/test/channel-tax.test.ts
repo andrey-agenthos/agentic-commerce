@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { decodePublicId } from '@commerce/contracts';
 import { closeDatabase, configureDatabase, db, newId, runInScope, schema } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
@@ -7,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken, hashToken, type EnvironmentKeyKind } from '../src/api-keys/token.js';
 import { NoopAuditWriter } from '../src/audit/ports.js';
 import { createApp } from '../src/app.js';
+import { ListingTaxModeConversion } from '../src/taxes/mode-conversion.js';
 import { channelTaxHandlers } from '../src/taxes/channel-tax.js';
 import { NoTaxClassReferences, type TaxModeConversion } from '../src/taxes/ports.js';
 import type { OperationContext } from '../src/gateway/handlers.js';
@@ -431,5 +433,116 @@ describe('tax.calculate, tax.simulate and the display estimate (F12.3)', () => {
       lines: [{ id: 'l1', total: 'abc' }],
     });
     expect(bad.status).toBe(422);
+  });
+});
+
+describe('tax-mode price conversion (F12.11, BR-F12-12)', () => {
+  type Applied = { updates: { ref: string; field: string; amount: string }[]; source: string };
+  const setup = (
+    records: { ref: string; field: string; tax_class_id: string | null; amount: string }[],
+  ) => {
+    const applied: Applied[] = [];
+    const expired: string[] = [];
+    const conversion = new ListingTaxModeConversion(
+      {
+        // eslint-disable-next-line @typescript-eslint/require-await -- an async generator over the fixture
+        async *prices() {
+          yield records;
+        },
+        apply: (_channel, updates, source) => {
+          applied.push({ updates: [...updates], source });
+          return Promise.resolve('bop_conv');
+        },
+      },
+      {
+        expire: (channelId) => {
+          expired.push(channelId);
+          return Promise.resolve();
+        },
+      },
+    );
+    const handlers = channelTaxHandlers({
+      audit: new NoopAuditWriter(),
+      references: new NoTaxClassReferences(),
+      providers: new NoTaxProviders(),
+      listings: { count: () => Promise.resolve(records.length) },
+      conversion,
+      classes: new NoTaxClassResolver(),
+    });
+    return { handlers, applied, expired };
+  };
+
+  it('AC-F12-30: gross → net at the default country rate turns 123.00 into 100.00', async () => {
+    expect((await admin('PATCH', '/tax-configuration', { origin_country: 'PL' })).status).toBe(200);
+    expect((await admin('POST', '/tax-rate/prefill-eu', { overwrite: true })).status).toBe(200);
+    const id = await channel('Convert PL', 'PLN', 'PL');
+    const classes = (await admin('POST', '/tax-class/list', {})).body['items'] as {
+      id: string;
+      code: string;
+    }[];
+    const standard = decodePublicId(
+      'txc',
+      classes.find((entry) => entry.code === 'standard')?.id ?? '',
+    );
+    const reduced = decodePublicId(
+      'txc',
+      classes.find((entry) => entry.code === 'reduced')?.id ?? '',
+    );
+    const { handlers, applied, expired } = setup([
+      { ref: 'v1', field: 'price', tax_class_id: standard ?? null, amount: '123.00' },
+      { ref: 'v1', field: 'compare_at', tax_class_id: standard ?? null, amount: '246.00' },
+      { ref: 'v2', field: 'price', tax_class_id: reduced ?? null, amount: '108.00' },
+    ]);
+    const done = await inEnvironment(() =>
+      handlers.update(
+        {
+          channel_id: id,
+          prices_entered_with_tax: false,
+          price_conversion: 'convert_at_default_country_rate',
+        },
+        context,
+      ),
+    );
+    expect(done).toMatchObject({ prices_entered_with_tax: false, bulk_operation_id: 'bop_conv' });
+    expect(applied).toEqual([
+      {
+        source: 'tax_mode_change',
+        updates: [
+          { ref: 'v1', field: 'price', amount: '100.00' },
+          { ref: 'v1', field: 'compare_at', amount: '200.00' },
+          { ref: 'v2', field: 'price', amount: '100.00' },
+        ],
+      },
+    ]);
+    expect(expired).toHaveLength(1);
+  });
+
+  it('net → gross recomputes upwards, and keep_amounts changes no price', async () => {
+    const id = await channel('Convert back', 'PLN', 'PL');
+    // The channel starts gross; switch it to net first with no listings, then back.
+    await admin('PATCH', `/channel/${id}/tax-config`, { prices_entered_with_tax: false });
+    const net = setup([{ ref: 'v1', field: 'price', tax_class_id: null, amount: '100.00' }]);
+    const back = await inEnvironment(() =>
+      net.handlers.update(
+        {
+          channel_id: id,
+          prices_entered_with_tax: true,
+          price_conversion: 'convert_at_default_country_rate',
+        },
+        context,
+      ),
+    );
+    expect(back).toMatchObject({ prices_entered_with_tax: true });
+    expect(net.applied[0]?.updates).toEqual([{ ref: 'v1', field: 'price', amount: '123.00' }]);
+
+    const keep = setup([{ ref: 'v1', field: 'price', tax_class_id: null, amount: '123.00' }]);
+    await inEnvironment(() =>
+      keep.handlers.update(
+        { channel_id: id, prices_entered_with_tax: false, price_conversion: 'keep_amounts' },
+        context,
+      ),
+    );
+    expect(keep.applied).toEqual([]);
+    expect(keep.expired).toHaveLength(1);
   });
 });

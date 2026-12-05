@@ -58,3 +58,13 @@ export function allocate(total: bigint, weights: readonly bigint[], decimals: nu
   }
   return shares;
 }
+
+/** Gross → net at `rate`: `round_c(amount × 100 / (100 + rate))` (F12 §8.3, BR-F12-12). */
+export function grossToNet(amount: bigint, rate: bigint, decimals: number): bigint {
+  return roundCurrency(amount * HUNDRED_PERCENT, HUNDRED_PERCENT + rate, decimals);
+}
+
+/** Net → gross at `rate`: `round_c(amount × (100 + rate) / 100)`. */
+export function netToGross(amount: bigint, rate: bigint, decimals: number): bigint {
+  return roundCurrency(amount * (HUNDRED_PERCENT + rate), HUNDRED_PERCENT, decimals);
+}

@@ -26,12 +26,14 @@ import {
   NoChannelPriceListings,
   NoTaxClassReferences,
   NoTaxClassResolver,
-  NoTaxModeConversion,
+  NoChannelPriceBulk,
+  NoOpenCheckoutPrices,
   NoTaxProviders,
   type TaxesDependencies,
 } from './ports.js';
 import { calculationHandlers } from './calculation.js';
 import { channelTaxHandlers } from './channel-tax.js';
+import { ListingTaxModeConversion } from './mode-conversion.js';
 import { taxesHandlers } from './taxes.handlers.js';
 
 const TAXES_DEPENDENCIES = Symbol('TAXES_DEPENDENCIES');
@@ -51,7 +53,9 @@ export class TaxesModule implements OnModuleInit {
       references: deps.references ?? new NoTaxClassReferences(),
       providers: deps.providers ?? new NoTaxProviders(),
       listings: deps.listings ?? new NoChannelPriceListings(),
-      conversion: deps.conversion ?? new NoTaxModeConversion(),
+      conversion:
+        deps.conversion ??
+        new ListingTaxModeConversion(new NoChannelPriceBulk(), new NoOpenCheckoutPrices()),
       classes: deps.classes ?? new NoTaxClassResolver(),
     };
     return {
