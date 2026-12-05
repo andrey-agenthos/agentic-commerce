@@ -19,10 +19,10 @@ import {
   type Surface,
 } from '@commerce/contracts';
 import { db, runInScope, sql, type Scope } from '@commerce/db';
-import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnApplicationBootstrap } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
-import { sendError } from './errors.js';
+import { sendError, type ErrorLocalizer } from './errors.js';
 import { CommittedFailure, OperationHandlers, type OperationContext } from './handlers.js';
 import {
   beginIdempotent,
@@ -45,6 +45,7 @@ import {
   AUTHENTICATOR,
   ENTITLEMENT_READER,
   ENVIRONMENT_RESOLVER,
+  ERROR_LOCALIZER,
   GATEWAY_CONFIG,
   OPERATION_REGISTRY,
   RATE_LIMIT_STORE,
@@ -74,6 +75,8 @@ export type InvokeCall = {
   via?: Record<string, unknown>;
   /** Set for an MCP session: handlers see actor `agent` (id = the session) acting for the credential (03 R-18). */
   agent?: { id: string };
+  /** `Accept-Language` of the caller, for server-rendered text (F26 BR-F26-13). */
+  acceptLanguage?: string | undefined;
 };
 
 /** An event the operation would have emitted, captured before a dry run rolled back (F04 §8.18). */
@@ -152,6 +155,7 @@ export class Gateway implements OnApplicationBootstrap {
     @Inject(ENTITLEMENT_READER) entitlements: EntitlementReader,
     @Inject(RATE_LIMIT_STORE) store: RateLimitStore,
     private readonly handlers: OperationHandlers,
+    @Optional() @Inject(ERROR_LOCALIZER) private readonly localizer?: ErrorLocalizer,
   ) {
     this.#cursors = createCursorCodec(config.cursorSigningKey);
     this.#limiter = new RateLimiter(store, entitlements, (error) => {
@@ -231,7 +235,7 @@ export class Gateway implements OnApplicationBootstrap {
     try {
       return await this.handle(operation, route, request, reply);
     } catch (error) {
-      sendError(request, reply, error, this.config.documentationBaseUrl);
+      await sendError(request, reply, error, this.config.documentationBaseUrl, this.localizer);
       return reply;
     }
   }
@@ -366,6 +370,7 @@ export class Gateway implements OnApplicationBootstrap {
         ip: request.ip,
         userAgent: headerValue(request, 'User-Agent') ?? null,
         cookieHeader: headerValue(request, 'Cookie'),
+        acceptLanguage: headerValue(request, 'Accept-Language'),
       },
       response: { append: (name, value) => void responseHeaders.push([name, value]) },
     };
@@ -509,7 +514,12 @@ export class Gateway implements OnApplicationBootstrap {
       environment,
       apiVersion: call.apiVersion,
       cursors: this.#cursors,
-      request: { ip: call.ip, userAgent: call.userAgent, cookieHeader: undefined },
+      request: {
+        ip: call.ip,
+        userAgent: call.userAgent,
+        cookieHeader: undefined,
+        acceptLanguage: call.acceptLanguage,
+      },
       // Response headers have no place in a tool result.
       response: { append: () => undefined },
       ...(call.via ? { via: call.via } : {}),

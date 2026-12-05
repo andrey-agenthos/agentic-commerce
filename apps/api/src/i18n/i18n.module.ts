@@ -1,31 +1,65 @@
-import { uiI18nLocales } from '@commerce/contracts';
+import {
+  ApiError,
+  renderErrorMessages,
+  uiI18nBootstrap,
+  uiI18nLocales,
+  uiI18nRender,
+  type ErrorBody,
+} from '@commerce/contracts';
+import { runInScope } from '@commerce/db';
+import { RenderError } from '@commerce/messages/runtime';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { OperationHandlers } from '../gateway/handlers.js';
+import type { ErrorLocalizer } from '../gateway/errors.js';
+import { ERROR_LOCALIZER } from '../gateway/tokens.js';
 import { CatalogService } from './catalog-service.js';
 import { MemoryCatalogStorage, type CatalogStorage } from './catalog-storage.js';
+import { lookupLocale, parseAcceptLanguage } from './negotiation.js';
+import { ServerMessages } from './server-messages.js';
 
 export type I18nModuleOptions = {
-  /** Where compiled catalogs are written. Defaults to memory: the API only reads the registry. */
+  /** Where compiled catalogs are read from and, in tests, written. Defaults to memory. */
   storage?: CatalogStorage;
+  /** The platform version whose published catalogs are served. Without it, English sources only. */
+  version?: string | (() => string | undefined);
 };
 
-/** Binds the UI localization operations of the dashboard (F26.2: `ui_i18n.locales`). */
+export const SERVER_MESSAGES = Symbol('SERVER_MESSAGES');
+
+/** Binds the UI localization operations (`ui_i18n.locales`, `ui_i18n.render`) and the error localizer (F26.4). */
 @Module({})
 export class I18nModule implements OnModuleInit {
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CatalogService) private readonly catalogs: CatalogService,
+    @Inject(SERVER_MESSAGES) private readonly messages: ServerMessages,
   ) {}
 
   static forRoot(options: I18nModuleOptions = {}): DynamicModule {
+    const storage = options.storage ?? new MemoryCatalogStorage();
+    const catalogs = new CatalogService(storage);
+    const messages = new ServerMessages({
+      storage,
+      ...(options.version === undefined ? {} : { version: options.version }),
+      // Outside a request scope (the error filter), so it opens its own: `ui_locale` is global.
+      usableLocales: async () =>
+        runInScope({ kind: 'platform' }, async () =>
+          (await catalogs.usableLocales('api_messages')).map((l) => l.code),
+        ),
+    });
+    const localizer: ErrorLocalizer = {
+      localize: (body: ErrorBody, header: string | undefined) =>
+        messages.localizeError(body, header),
+    };
     return {
       module: I18nModule,
+      global: true,
       providers: [
-        {
-          provide: CatalogService,
-          useValue: new CatalogService(options.storage ?? new MemoryCatalogStorage()),
-        },
+        { provide: CatalogService, useValue: catalogs },
+        { provide: SERVER_MESSAGES, useValue: messages },
+        { provide: ERROR_LOCALIZER, useValue: localizer },
       ],
+      exports: [SERVER_MESSAGES, ERROR_LOCALIZER],
     };
   }
 
@@ -46,5 +80,73 @@ export class I18nModule implements OnModuleInit {
         })),
       };
     });
+
+    this.handlers.implement(uiI18nBootstrap, async (input, context) => {
+      const rows = await this.catalogs.usableLocales('dashboard');
+      const codes = rows.map((row) => row.code);
+      if (input.locale !== undefined && !codes.includes(input.locale)) {
+        throw new ApiError({ code: 'LOCALE_NOT_SUPPORTED', field: 'locale' });
+      }
+      // F26.5 puts the user's and the organization's language in front of this (§8.1).
+      const language =
+        input.locale ??
+        lookupLocale(parseAcceptLanguage(context.request.acceptLanguage), codes) ??
+        'en';
+      const location = await this.messages.catalogLocation(language);
+      return {
+        ui_language: language,
+        formatting_locale: language,
+        timezone: null,
+        numbering_system: null,
+        direction: rows.find((row) => row.code === language)?.direction ?? 'ltr',
+        platform_version: location?.version ?? null,
+        manifest_url: location?.manifestUrl ?? null,
+        overrides: null,
+        fallback_chain: [...(location?.fallbackChain ?? [])],
+      };
+    });
+
+    this.handlers.implement(uiI18nRender, async (input, context) => {
+      const usable = await this.messages.usable();
+      if (input.locale !== undefined && !usable.includes(input.locale)) {
+        throw new ApiError({ code: 'LOCALE_NOT_SUPPORTED', field: 'locale' });
+      }
+      const language =
+        input.locale ?? (await this.messages.negotiate(context.request.acceptLanguage));
+      try {
+        const text = await this.messages.render(
+          { message_key: input.message_key, params: input.params },
+          { language },
+        );
+        if (text === undefined) throw unknownKey();
+        return { text, locale: language };
+      } catch (error) {
+        if (error instanceof RenderError) {
+          throw error.code === 'MESSAGE_KEY_UNKNOWN' ? unknownKey() : mismatch(error);
+        }
+        throw error;
+      }
+    });
   }
 }
+
+const unknownKey = () =>
+  new ApiError(
+    {
+      code: 'MESSAGE_KEY_UNKNOWN',
+      field: 'message_key',
+      message: renderErrorMessages.MESSAGE_KEY_UNKNOWN.source,
+    },
+    { status: 404 },
+  );
+
+const mismatch = (error: RenderError) =>
+  new ApiError(
+    {
+      code: 'PLACEHOLDER_MISMATCH',
+      field: 'params',
+      message: renderErrorMessages.PLACEHOLDER_MISMATCH.source,
+      details: { reason: error.code },
+    },
+    { status: 422 },
+  );

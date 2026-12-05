@@ -30,6 +30,14 @@ const ApiEnv = z.object({
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
   // Breached-password check against Have I Been Pwned (F01 §8.4). On by default in production.
   HIBP_ENABLED: z.enum(['true', 'false']).optional(),
+  // F26.4: where published UI catalogs are read from (the directory `pnpm i18n build` writes, served
+  // at I18N_CATALOG_BASE_URL) and the platform version they belong to. Unset: English sources only.
+  I18N_CATALOG_DIR: z.string().min(1).optional(),
+  I18N_CATALOG_BASE_URL: z.url().optional(),
+  PLATFORM_VERSION: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+$/)
+    .optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -54,6 +62,7 @@ export type ApiConfig = {
   /** F02.13: how often this process looks for environment operations to run (ms); 0 turns the poller off. */
   provisioningPollMs: number;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
+  i18n?: { catalogDir: string; catalogBaseUrl: string; version: string };
   auth?: {
     secret: string;
     dashboardBaseUrl: string;
@@ -107,6 +116,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       (parsed.HIBP_ENABLED ?? (parsed.NODE_ENV === 'production' ? 'true' : 'false')) === 'true',
     provisioningPollMs: 2000,
     logLevel: parsed.LOG_LEVEL,
+    ...(parsed.I18N_CATALOG_DIR && parsed.I18N_CATALOG_BASE_URL && parsed.PLATFORM_VERSION
+      ? {
+          i18n: {
+            catalogDir: parsed.I18N_CATALOG_DIR,
+            catalogBaseUrl: parsed.I18N_CATALOG_BASE_URL,
+            version: parsed.PLATFORM_VERSION,
+          },
+        }
+      : {}),
     ...(secret === undefined
       ? {}
       : {

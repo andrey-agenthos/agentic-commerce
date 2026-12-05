@@ -5,6 +5,7 @@ import {
   newRequestId,
   toErrorBody,
   toJsonSchema,
+  type ErrorBody,
   type Operation,
   type OperationRegistry,
 } from '@commerce/contracts';
@@ -53,6 +54,8 @@ export type SessionDeps = {
   /** Takes a token of the session's call bucket and the monthly quota, or throws `RATE_LIMITED` / `QUOTA_EXCEEDED`. */
   admitCall(session: McpSession): Promise<void>;
   onError(error: unknown, what: string): void;
+  /** Renders error messages in the session's language (F26.4); absent means English. */
+  localize?(body: ErrorBody, acceptLanguage: string | undefined): Promise<ErrorBody>;
 };
 
 const NarrowInput = z.object({
@@ -157,6 +160,8 @@ export type SessionInit = {
   callsPerMinute: number;
   /** `capabilities` of the client's `initialize`; `elicitation` decides how a confirmation is asked. */
   clientCapabilities?: Record<string, unknown>;
+  /** `Accept-Language` of the request that opened the session (BR-F26-13). */
+  acceptLanguage?: string;
 };
 
 type ConfirmationState =
@@ -223,9 +228,11 @@ export class McpSession {
   closing = false;
   readonly #failures = new RepeatedFailureGuard();
   readonly #clientCapabilities: Record<string, unknown>;
+  readonly #acceptLanguage: string | undefined;
 
   constructor(init: SessionInit, deps: SessionDeps) {
     this.#clientCapabilities = init.clientCapabilities ?? {};
+    this.#acceptLanguage = init.acceptLanguage;
     this.id = init.id;
     this.recordId = init.recordId;
     this.principal = init.principal;
@@ -331,6 +338,7 @@ export class McpSession {
     } catch (error) {
       outcome = this.failed(error, requestId, generated);
     }
+    if (outcome.result.isError === true) outcome = await this.localized(outcome);
     outcome.trace = trace;
     if (outcome.status === 'success') this.#failures.succeeded(guardKey);
     else if (outcome.status === 'error' || outcome.status === 'denied')
@@ -510,6 +518,7 @@ export class McpSession {
       userAgent: this.#userAgent,
       via: this.via(),
       agent: { id: this.recordId },
+      acceptLanguage: this.#acceptLanguage,
     });
     return this.ok(result, requestId, [operation.name], kind);
   }
@@ -695,6 +704,28 @@ export class McpSession {
       operationNames: generated ? [generated.operation.name] : [],
       kind: generated?.kind ?? 'read',
     };
+  }
+
+  /** Renders the envelope of a failed call in the session's language; the English one stays on any failure. */
+  private async localized(outcome: Outcome): Promise<Outcome> {
+    const first = outcome.result.content[0];
+    if (this.#deps.localize === undefined || first?.type !== 'text') return outcome;
+    try {
+      const body = await this.#deps.localize(
+        JSON.parse(first.text) as ErrorBody,
+        this.#acceptLanguage,
+      );
+      return {
+        ...outcome,
+        result: {
+          ...outcome.result,
+          content: [{ type: 'text', text: stripHidden(JSON.stringify(body)) }],
+        },
+      };
+    } catch (error) {
+      this.#deps.onError(error, 'localize tool error');
+      return outcome;
+    }
   }
 
   private toApiError(error: unknown): ApiError {

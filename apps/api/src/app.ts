@@ -13,7 +13,8 @@ import { AppModule } from './app.module.js';
 import { ApiKeyAuthenticator } from './api-keys/authenticator.js';
 import { registryPermissionCatalog } from './api-keys/ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER, DEVELOPMENT_CURSOR_KEY, type ApiConfig } from './config.js';
-import { ApiExceptionFilter } from './gateway/errors.js';
+import { ApiExceptionFilter, type ErrorLocalizer } from './gateway/errors.js';
+import { ERROR_LOCALIZER } from './gateway/tokens.js';
 import { Gateway } from './gateway/gateway.js';
 import type { GatewayOptions } from './gateway/gateway.module.js';
 import { RedisAbuseStore } from './identity/redis-abuse-store.js';
@@ -24,6 +25,8 @@ import { McpEndpoint } from './mcp/endpoint.js';
 import type { McpOptions } from './mcp/mcp.module.js';
 import { AccessResolver, OrganizationContextAuthenticator } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
+import { FileCatalogStorage } from './i18n/catalog-storage.js';
+import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
@@ -47,6 +50,7 @@ export async function createApp(
         | 'auth'
         | 'turnstileSecretKey'
         | 'hibpEnabled'
+        | 'i18n'
         | 'provisioningPollMs'
       >
     >,
@@ -55,6 +59,8 @@ export async function createApp(
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
+    /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
+    i18n?: I18nModuleOptions;
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {},
 ): Promise<NestFastifyApplication> {
@@ -111,10 +117,19 @@ export async function createApp(
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
+    i18n?: I18nModuleOptions;
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {
     ...gatewayBase,
     access: accessResolver,
+    ...(options.i18n === undefined && config.i18n !== undefined
+      ? {
+          i18n: {
+            storage: new FileCatalogStorage(config.i18n.catalogDir, config.i18n.catalogBaseUrl),
+            version: config.i18n.version,
+          },
+        }
+      : {}),
     // F02.13: the platform finds environments in the database; a test with its own registry brings its own.
     ...(platform && options.environments === undefined
       ? { environments: new DatabaseEnvironmentResolver(config.platformDomain) }
@@ -154,7 +169,7 @@ export async function createApp(
     adapter,
     { logger: silent ? false : ['fatal', 'error', 'warn', 'log'] },
   );
-  app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl));
+  app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl, errorLocalizer(app)));
   app.get(Gateway).register(adapter.getInstance());
   if (platform) app.get(McpEndpoint).register(adapter.getInstance());
   if (redis)
@@ -164,4 +179,13 @@ export async function createApp(
       .addHook('onClose', () => void redis.quit());
   app.enableShutdownHooks();
   return app;
+}
+
+/** The localizer exists only where the platform registry (and with it the i18n module) is served. */
+function errorLocalizer(app: NestFastifyApplication): ErrorLocalizer | undefined {
+  try {
+    return app.get<ErrorLocalizer>(ERROR_LOCALIZER, { strict: false });
+  } catch {
+    return undefined;
+  }
 }

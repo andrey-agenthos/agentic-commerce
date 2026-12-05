@@ -16,6 +16,14 @@
       "types": "./dist/tooling.d.ts",
       "default": "./dist/tooling.js"
     },
+    "./pseudo": {
+      "types": "./dist/catalog/pseudo.d.ts",
+      "default": "./dist/catalog/pseudo.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "default": "./dist/runtime/index.js"
+    },
     "./catalog": {
       "types": "./dist/catalog/index.d.ts",
       "default": "./dist/catalog/index.js"
@@ -38,6 +46,7 @@
   "dependencies": {
     "@formatjs/icu-messageformat-parser": "3.5.23",
     "@typescript-eslint/utils": "8.74.0",
+    "intl-messageformat": "12.2.1",
     "typescript": "6.0.3"
   },
   "devDependencies": {

@@ -4,7 +4,7 @@ import { dashboardContextQuery, pageTitle, switchTargetsQuery } from '../feature
 import { navigationQuery, NavSidebar } from '../features/navigation';
 import { AccessProvider } from '../shared/access';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
-import { useT } from '../shared/i18n';
+import { LanguageSync, useT } from '../shared/i18n';
 import { EnvironmentBanner } from './components/environment-banner';
 import { EnvironmentSwitcher } from './components/environment-switcher';
 import { StoreSwitcher } from './components/store-switcher';
@@ -44,6 +44,7 @@ export function StoreShell() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <LanguageSync api={api} environmentId={environmentId} />
       <a href="#main" className="sr-only focus:not-sr-only">
         {t(shellMessages.skipToContent)}
       </a>

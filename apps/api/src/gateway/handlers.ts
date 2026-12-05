@@ -11,6 +11,8 @@ export type RequestDetails = {
   userAgent: string | null;
   /** The raw `Cookie` header. */
   cookieHeader: string | undefined;
+  /** The raw `Accept-Language` header: the language of server-rendered text (F26 BR-F26-13). */
+  acceptLanguage?: string | undefined;
 };
 
 /** Headers a handler adds to a successful response, such as `Set-Cookie`. */

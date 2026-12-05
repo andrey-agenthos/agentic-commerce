@@ -16,7 +16,7 @@ Vite SPA, React 19 with the React Compiler, TanStack Router and Query, Tailwind 
 
 ## Always
 
-- **No string literals in JSX or anywhere a user reads them.** Declare a message (`defineMessage` from `shared/i18n`, key `<namespace>.<name>`) and render it with `useT()`. The runtime is an English stub until `packages/messages` (F26) lands; the shape is the same.
+- **No string literals in JSX or anywhere a user reads them.** Declare a message (`defineMessage` from `shared/i18n`, key `<namespace>.<name>`) and render it with `useT()`. `useT()` renders through the F26 runtime (`shared/i18n/runtime.ts`: catalogs from the manifest, ICU, pseudo-locales, overrides). Declarations still use the local `defineMessage` until each module moves to `@commerce/messages`; use `useFormat()` for numbers, money, dates and lists and `useNamespaces([...])` for a screen's route namespaces.
 - **No `fetch`.** Data comes from `@commerce/api-client` through TanStack Query; loaders and components share the same `queryOptions` so the cache key is identical.
 - **Every route has a pending and an error state** (router defaults in `src/app/router.ts`, or its own). A route that needs a permission calls `requirePermission` in `beforeLoad`, so a user without it gets the 403 page and nothing is fetched.
 - Plain named function components, named exports only (route files export `Route`), file names in kebab-case, props typed with `type`.

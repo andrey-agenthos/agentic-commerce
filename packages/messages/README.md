@@ -67,3 +67,22 @@ export default [...base({ tsconfigRootDir }), { files: ['src/**/*.{ts,tsx}'], ..
 ## Catalog builds (F26.2)
 
 `@commerce/messages/catalog` is the pure part of F26 §8.5–8.7: what a locale serves (`servableStatuses`, `resolveMessage`), the payload of one namespace (`buildNamespaceCatalog`, which also validates every servable translation and measures completeness), `pseudoAccented` / `pseudoRtl` for `en-XA` and `ar-XB`, the manifest and the object paths. Reading rows, uploading files and `ui_catalog_build` bookkeeping live in `apps/api/src/i18n`.
+
+## Render messages (F26.4)
+
+`@commerce/messages/runtime` is browser-safe and shared by the API and the dashboard:
+
+```ts
+import { Translator } from '@commerce/messages/runtime';
+
+const translator = new Translator({
+  locale: 'pl', // UI language: plural rules
+  formattingLocale: 'de-DE', // numbers, money, dates, lists
+  timeZone: 'Europe/Warsaw',
+  lookup: (key) => catalog[key],
+});
+translator.t(refundButton); // declared message; its English source is the last resort
+translator.deferred({ message_key, params }); // stored message with typed params (BR-F26-22/23)
+```
+
+The formatting library (`formatMoney`, `formatDate`, `formatList`, `parseDecimal`, …) is exported from the same entry. Store deferred messages with `deferred()` and `param.*` from `@commerce/contracts`.
