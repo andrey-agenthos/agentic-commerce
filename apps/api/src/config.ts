@@ -24,6 +24,10 @@ const ApiEnv = z.object({
   DASHBOARD_ORIGINS: z.string().default(''),
   // Holds the rate-limit buckets (F04 §8.4). Unset: buckets live in memory, per process.
   REDIS_URL: z.string().min(1).optional(),
+  // Cloudflare Turnstile secret for the CAPTCHA of challenge mode (F01.2). Unset: no token is accepted.
+  TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+  // Breached-password check against Have I Been Pwned (F01 §8.4). On by default in production.
+  HIBP_ENABLED: z.enum(['true', 'false']).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -42,6 +46,8 @@ export type ApiConfig = {
   apiKeyPepper: { id: string; secret: string };
   dashboardOrigins: string[];
   redisUrl: string | undefined;
+  turnstileSecretKey: string | undefined;
+  hibpEnabled: boolean;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
   auth?: {
     secret: string;
@@ -88,6 +94,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       .map((origin) => origin.trim())
       .filter((origin) => origin !== ''),
     redisUrl: parsed.REDIS_URL,
+    turnstileSecretKey: parsed.TURNSTILE_SECRET_KEY,
+    hibpEnabled:
+      (parsed.HIBP_ENABLED ?? (parsed.NODE_ENV === 'production' ? 'true' : 'false')) === 'true',
     logLevel: parsed.LOG_LEVEL,
     ...(secret === undefined
       ? {}

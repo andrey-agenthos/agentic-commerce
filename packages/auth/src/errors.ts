@@ -9,6 +9,10 @@ export const AUTH_ERRORS = {
   ACCOUNT_DISABLED: { status: 403, message: 'This account is disabled.' },
   EMAIL_NOT_VERIFIED: { status: 403, message: 'Verify your email address first.' },
   PASSWORD_POLICY: { status: 422, message: 'The password does not meet the password rules.' },
+  PASSWORD_BREACHED: {
+    status: 422,
+    message: 'This password appears in a known data breach. Choose another one.',
+  },
   SESSION_EXPIRED: { status: 401, message: 'The session has ended. Sign in again.' },
   TOKEN_INVALID: { status: 400, message: 'The link or code is not valid.' },
   TOKEN_EXPIRED: { status: 410, message: 'The link or code has expired.' },

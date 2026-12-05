@@ -1,4 +1,10 @@
-import { createAuthRuntime, type AuthRuntime } from '@commerce/auth';
+import {
+  createAuthRuntime,
+  HibpBreachChecker,
+  ResilientAbuseStore,
+  TurnstileCaptchaVerifier,
+  type AuthRuntime,
+} from '@commerce/auth';
 import { newRequestId, registry as platformRegistry } from '@commerce/contracts';
 import { Redis } from 'ioredis';
 import { NestFactory } from '@nestjs/core';
@@ -10,6 +16,7 @@ import { DEVELOPMENT_API_KEY_PEPPER, DEVELOPMENT_CURSOR_KEY, type ApiConfig } fr
 import { ApiExceptionFilter } from './gateway/errors.js';
 import { Gateway } from './gateway/gateway.js';
 import type { GatewayOptions } from './gateway/gateway.module.js';
+import { RedisAbuseStore } from './identity/redis-abuse-store.js';
 import { SessionAuthenticator } from './identity/session-authenticator.js';
 import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
@@ -26,7 +33,13 @@ export async function createApp(
     Partial<
       Pick<
         ApiConfig,
-        'cursorSigningKey' | 'apiKeyPepper' | 'dashboardOrigins' | 'redisUrl' | 'auth'
+        | 'cursorSigningKey'
+        | 'apiKeyPepper'
+        | 'dashboardOrigins'
+        | 'redisUrl'
+        | 'auth'
+        | 'turnstileSecretKey'
+        | 'hibpEnabled'
       >
     >,
   options: GatewayOptions & { authRuntime?: AuthRuntime } = {},
@@ -36,6 +49,8 @@ export async function createApp(
     dashboardOrigins: config.dashboardOrigins ?? [],
   };
   const platform = options.registry === undefined;
+  // Buckets are shared by every API instance through Redis; without it they live in this process.
+  const redis = config.redisUrl ? new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) : null;
   // The identity operations belong to the platform registry; a test registry has none of them.
   const auth = platform
     ? (options.authRuntime ??
@@ -46,6 +61,17 @@ export async function createApp(
         dashboardBaseUrl: config.auth?.dashboardBaseUrl ?? 'http://localhost:5173',
         secureCookies: config.auth?.secureCookies ?? false,
         allowedOrigins: config.auth?.allowedOrigins ?? ['http://localhost:5173'],
+        // Abuse counters (F01.2) share Redis with the rate limits; a Redis outage must not stop
+        // sign-in, so the store falls back to stricter in-process limits (F01 §14).
+        ...(redis && {
+          abuseStore: new ResilientAbuseStore(new RedisAbuseStore(redis), (error) => {
+            console.error('abuse store unavailable, using in-process limits', error);
+          }),
+        }),
+        ...(config.turnstileSecretKey && {
+          captcha: new TurnstileCaptchaVerifier(config.turnstileSecretKey),
+        }),
+        ...(config.hibpEnabled && { breachChecker: new HibpBreachChecker() }),
       }))
     : undefined;
   // A dashboard session cookie authenticates first; every other request falls through to the
@@ -58,8 +84,6 @@ export async function createApp(
           new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
         )
       : undefined);
-  // Buckets are shared by every API instance through Redis; without it they live in this process.
-  const redis = config.redisUrl ? new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) : null;
   const rateLimitStore =
     options.rateLimitStore ?? (redis ? new RedisRateLimitStore(redis) : undefined);
   const gatewayBase: GatewayOptions = { ...options };

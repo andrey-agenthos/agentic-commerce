@@ -9,3 +9,5 @@ export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 export const PASSWORD_HISTORY = 5;
 export const MAX_SESSIONS_PER_USER = 50;
+export const ACCOUNT_UNLOCK_TTL_SECONDS = 24 * 3600;
+export const BREACH_RECHECK_DAYS = 30;

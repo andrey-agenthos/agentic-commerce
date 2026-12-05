@@ -1,7 +1,16 @@
 import { ApiError } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { and, eq, isNull } from 'drizzle-orm';
+import {
+  checkEmailRequestLimits,
+  checkSignInLimits,
+  checkSignUpLimits,
+  noteFailedEmail,
+  requireChallengeWhenFlagged,
+} from './abuse.js';
+import { BREACH_RECHECK_DAYS } from './constants.js';
 import { authError } from './errors.js';
+import { clearLockout, onPrimaryFailure } from './lockout.js';
 import { normalizeEmail } from './email.js';
 import { checkPasswordPolicy, hashPassword, verifyPassword } from './password.js';
 import type { AuthRuntime } from './runtime.js';
@@ -58,6 +67,7 @@ export type SignUpInput = {
   marketingOptIn: boolean;
   dashboardLanguage?: string | undefined;
   timezone?: string | undefined;
+  captchaToken?: string | undefined;
 };
 
 /**
@@ -70,8 +80,12 @@ export async function signUp(
   input: SignUpInput,
   request: RequestInfo,
 ): Promise<WithCookies<{ status: 'verification_sent' }>> {
+  const ip = request.client.ip;
+  await checkSignUpLimits(runtime, { ip });
+  await requireChallengeWhenFlagged(runtime, { ip, captchaToken: input.captchaToken });
   const email = normalizeEmail(input.email);
   if (email === null) throw new ApiError({ code: 'INVALID_FORMAT', field: 'email' });
+  await checkEmailRequestLimits(runtime, { ip, email });
 
   const reasons = await checkPasswordPolicy({
     password: input.password,
@@ -88,6 +102,16 @@ export async function signUp(
       },
       { status: 422 },
     );
+  }
+
+  // BR-F01-10, §8.4: the corpus check also comes before the account lookup, so it cannot tell
+  // whether the email exists. An unreachable corpus does not stop sign-up (BR-F01-12).
+  const breach = await runtime.breach.check(input.password);
+  if (breach !== 'unknown' && breach.breached) {
+    throw authError('PASSWORD_BREACHED', {
+      field: 'password',
+      details: { breach_count: breach.count },
+    });
   }
 
   const device = deviceFrom(runtime, request.cookieHeader);
@@ -123,6 +147,8 @@ export async function signUp(
       dashboard_language: language !== undefined && LANGUAGE.test(language) ? language : 'en',
       timezone: validTimezone(input.timezone),
       password_set_at: now,
+      // Left empty when the corpus was unreachable: the first sign-in asks again (BR-F01-12).
+      password_breach_checked_at: breach === 'unknown' ? null : now,
       signup_source: 'direct',
     })
     .where(eq(schema.userAccount.id, userId));
@@ -160,6 +186,7 @@ export async function resendVerification(
   input: { email: string },
   request: RequestInfo,
 ): Promise<WithCookies<{ ok: true }>> {
+  await checkEmailRequestLimits(runtime, { ip: request.client.ip, email: input.email });
   const device = deviceFrom(runtime, request.cookieHeader);
   const cookies = device.isNew ? [deviceCookie(runtime, device.deviceId)] : [];
   const email = normalizeEmail(input.email);
@@ -317,6 +344,8 @@ export type SignInOutcome =
       sessionId: string;
       sessionExpiresAt: Date;
       csrfToken: string;
+      /** `must_change_password` (BR-F01-12, §8.4): the dashboard sends the user to the change-password screen. */
+      passwordChangeRequired: boolean;
     }>
   /** The caller commits what was written (the security event) and then fails with `error`. */
   | { ok: false; error: ApiError };
@@ -324,19 +353,25 @@ export type SignInOutcome =
 let dummyHash: Promise<string> | undefined;
 
 /**
- * F01 §8.1 for the password method of F01.1. Every refusal for a wrong email, a wrong password or
- * an account without a password is the same `INVALID_CREDENTIALS` and costs the same time
- * (BR-F01-16). Lockout, rate limits and MFA come with F01.2 and F01.5.
+ * F01 §8.1 for the password method. The order is the spec's: rate limits, challenge mode, then
+ * the lookup. Every refusal for a wrong email, a wrong password, a locked account or an account
+ * without a password is the same `INVALID_CREDENTIALS` and costs the same one argon2 verification
+ * (BR-F01-16). Lock state is revealed only by email. MFA comes with F01.5.
  */
 export async function signInPassword(
   runtime: AuthRuntime,
-  input: { email: string; password: string; remember: boolean },
+  input: { email: string; password: string; remember: boolean; captchaToken?: string | undefined },
   request: RequestInfo,
 ): Promise<SignInOutcome> {
+  const ip = request.client.ip;
+  await checkSignInLimits(runtime, { ip, email: input.email });
+  await requireChallengeWhenFlagged(runtime, { ip, captchaToken: input.captchaToken });
+
   const email = normalizeEmail(input.email);
   const device = deviceFrom(runtime, request.cookieHeader);
   const user = email === null ? undefined : await findUserByEmail(email);
   const credential = user ? await findCredential(user.id) : undefined;
+  const now = runtime.now();
 
   dummyHash ??= hashPassword('dummy password for equal timing');
   const passwordOk = await verifyPassword(
@@ -344,38 +379,56 @@ export async function signInPassword(
     input.password,
   );
 
-  if (!user || !credential?.password_hash || !passwordOk) {
+  const fail = async (failureCode: string, error: ApiError): Promise<SignInOutcome> => {
     await recordSecurityEvent({
       type: 'login.failed',
       severity: 'warning',
       outcome: 'failure',
       userId: user?.id ?? null,
-      emailAttempted: email,
+      emailAttempted: email ?? input.email.slice(0, 254),
       authMethod: 'password',
-      failureCode: 'INVALID_CREDENTIALS',
-      ip: request.client.ip,
+      failureCode,
+      ip,
       userAgent: request.client.userAgent,
       deviceId: device.deviceId,
       actorType: 'user',
       actorId: user?.id ?? null,
     });
-    return { ok: false, error: authError('INVALID_CREDENTIALS') };
+    // BR-F01-23: every failed primary credential counts toward the credential-stuffing signal.
+    const entered = await noteFailedEmail(runtime, { ip, email: input.email });
+    if (entered) {
+      await recordSecurityEvent({
+        type: 'login.suspicious',
+        severity: 'critical',
+        outcome: 'failure',
+        authMethod: 'password',
+        failureCode: 'CREDENTIAL_STUFFING',
+        ip,
+        userAgent: request.client.userAgent,
+        actorType: 'system',
+        details: { reason: 'challenge_mode_entered' },
+      });
+    }
+    return { ok: false, error };
+  };
+
+  if (!user || !credential?.password_hash) {
+    return fail('INVALID_CREDENTIALS', authError('INVALID_CREDENTIALS'));
+  }
+  if (user.locked_until !== null && user.locked_until > now) {
+    // The verification above ran anyway; its result is ignored (BR-F01-16).
+    return fail('ACCOUNT_LOCKED', authError('INVALID_CREDENTIALS'));
+  }
+  if (!passwordOk) {
+    await onPrimaryFailure(runtime, user, request);
+    return fail('INVALID_CREDENTIALS', authError('INVALID_CREDENTIALS'));
   }
   if (user.status === 'disabled') {
-    await recordSecurityEvent({
-      type: 'login.failed',
-      severity: 'warning',
-      outcome: 'failure',
-      userId: user.id,
-      authMethod: 'password',
-      failureCode: 'ACCOUNT_DISABLED',
-      ip: request.client.ip,
-      userAgent: request.client.userAgent,
-      deviceId: device.deviceId,
-      actorId: user.id,
-    });
-    return { ok: false, error: authError('ACCOUNT_DISABLED') };
+    return fail('ACCOUNT_DISABLED', authError('ACCOUNT_DISABLED'));
   }
+
+  if (user.failed_login_count > 0 || user.locked_until !== null) await clearLockout(user.id);
+  const mustChange = await recheckBreach(runtime, user, input.password, request);
 
   const started = await startSession(runtime, {
     userId: user.id,
@@ -391,8 +444,58 @@ export async function signInPassword(
     sessionId: started.sessionId,
     sessionExpiresAt: started.expiresAt,
     csrfToken: started.csrfToken,
+    passwordChangeRequired: mustChange,
     cookies: started.cookies,
   };
+}
+
+/**
+ * F01 §8.4 on a successful password sign-in: when the password was never checked, or last checked
+ * more than 30 days ago, asks the corpus (1.5 s budget). A hit sets `must_change_password` and
+ * emails the user. The spec calls the repeat check asynchronous; here it runs inside the request,
+ * because the scoped transaction ends with it and the plaintext must not outlive it. Returns
+ * whether the user has to change the password now.
+ */
+async function recheckBreach(
+  runtime: AuthRuntime,
+  user: typeof schema.userAccount.$inferSelect,
+  password: string,
+  request: RequestInfo,
+): Promise<boolean> {
+  const now = runtime.now();
+  const checkedAt = user.password_breach_checked_at;
+  const due =
+    checkedAt === null || now.getTime() - checkedAt.getTime() > BREACH_RECHECK_DAYS * 86_400_000;
+  if (!due) return user.must_change_password;
+
+  const result = await runtime.breach.check(password);
+  if (result === 'unknown') return user.must_change_password;
+  await db
+    .update(schema.userAccount)
+    .set({
+      password_breach_checked_at: now,
+      ...(result.breached ? { must_change_password: true } : {}),
+    })
+    .where(eq(schema.userAccount.id, user.id));
+  if (!result.breached) return user.must_change_password;
+
+  await recordSecurityEvent({
+    type: 'password.breached_detected',
+    severity: 'warning',
+    userId: user.id,
+    authMethod: 'password',
+    ip: request.client.ip,
+    userAgent: request.client.userAgent,
+    actorType: 'system',
+    details: { breach_count: result.count },
+  });
+  await runtime.mailer.send({
+    template: 'password_breached',
+    to: user.email,
+    locale: user.dashboard_language,
+    params: { change_password_url: `${runtime.dashboardBaseUrl}/change-password-required` },
+  });
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------

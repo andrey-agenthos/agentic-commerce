@@ -643,7 +643,7 @@ erDiagram
 - **BR-F01-20** A user cannot remove their last login method (password, social identity, SSO identity, passwordless passkey) → `LAST_LOGIN_METHOD`.
 
 ### 6.4 Rate limiting & lockout
-- **BR-F01-21** Limits (sliding window, counters in fast store; exceeding → `RATE_LIMITED` with `retry_after_seconds`):
+- **BR-F01-21** Limits (sliding window, counters in fast store; exceeding → `RATE_LIMITED` with `details.retry_after_seconds` and a `Retry-After` header; *(amended, F01.2)* a refused attempt is not counted, so waiting always helps):
 
 | Bucket | Limit |
 |---|---|
@@ -886,7 +886,8 @@ function on_primary_failure(user, ip):
                    when >= 10 -> 5
                    when >= 5  -> 1
                    else 0
-  if lock_minutes > 0 and lock_minutes changed tier:
+  if lock_minutes > 0:                                  // (amended, F01.2) every failure from the 5th on renews the lock of its tier,
+                                                       // so waiting out one minute does not buy free attempts
       user.locked_until = now + lock_minutes
       security_event("login.locked", details={failures: n, minutes})
       emit user.locked
@@ -917,7 +918,8 @@ on set/change/reset password:
   if r == (true, n): raise PASSWORD_BREACHED{breach_count:n}
   if r == UNKNOWN: queue recheck_on_next_login(user)          // fail-open BR-F01-12
 on successful sign-in (password method) when password_breach_checked_at is null or older than 30 d:
-  r = is_breached(pw)  (async, plaintext held only in memory for the request)
+  r = is_breached(pw)  (inside the request, 1.5 s budget, *(amended, F01.2)*: the scoped transaction ends with the request, so
+                        the repeat check cannot run after it; the plaintext is held only in memory for the request)
   if breached: user.must_change_password = true; security_event("password.breached_detected"); send_email("password_breached")
   user.password_breach_checked_at = now (unless UNKNOWN)
 ```

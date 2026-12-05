@@ -1,3 +1,6 @@
+import { MemoryAbuseStore, type AbuseStore } from './abuse-store.js';
+import { UnavailableBreachChecker, type BreachChecker } from './breach.js';
+import { RejectingCaptchaVerifier, type CaptchaVerifier } from './captcha.js';
 import { createStaffAuth, type StaffAuth } from './staff-auth.js';
 import type { DomainEvents, PlatformMailer } from './ports.js';
 import { DroppingDomainEvents, NoopMailer } from './stand-ins.js';
@@ -15,6 +18,12 @@ export type AuthRuntimeOptions = {
   allowedOrigins: readonly string[];
   mailer?: PlatformMailer;
   events?: DomainEvents;
+  /** Counters behind the abuse limits (F01.2). Memory when omitted; production passes Redis. */
+  abuseStore?: AbuseStore;
+  /** Verifies CAPTCHA tokens while an IP is in challenge mode. Omitted: every token is refused. */
+  captcha?: CaptchaVerifier;
+  /** Asks the breached-password corpus. Omitted: always `unknown`, so checks fail open (BR-F01-12). */
+  breachChecker?: BreachChecker;
   /** For tests. */
   now?: () => Date;
 };
@@ -29,6 +38,9 @@ export type AuthRuntime = {
   cookieNames: { session: string; device: string };
   mailer: PlatformMailer;
   events: DomainEvents;
+  abuse: AbuseStore;
+  captcha: CaptchaVerifier;
+  breach: BreachChecker;
   now: () => Date;
 };
 
@@ -49,6 +61,9 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     cookieNames: { session, device: 'cdid' },
     mailer: options.mailer ?? new NoopMailer(),
     events: options.events ?? new DroppingDomainEvents(),
+    abuse: options.abuseStore ?? new MemoryAbuseStore(),
+    captcha: options.captcha ?? new RejectingCaptchaVerifier(),
+    breach: options.breachChecker ?? new UnavailableBreachChecker(),
     now: options.now ?? (() => new Date()),
   };
 }

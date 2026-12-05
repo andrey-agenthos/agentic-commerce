@@ -32,6 +32,8 @@ export const authSignUp = registry.define({
     marketing_opt_in: z.boolean().default(false),
     dashboard_language: z.string().min(2).max(35).optional(),
     timezone: z.string().min(1).max(64).optional(),
+    /** Required while the caller's IP is in challenge mode (BR-F01-23). */
+    captcha_token: z.string().min(1).max(4096).optional(),
   }),
   output: z.object({ status: z.literal('verification_sent') }),
 });
@@ -66,14 +68,16 @@ export const authSignInPassword = registry.define({
   name: 'auth.sign_in_password',
   title: 'Sign in with password',
   summary:
-    'Signs in with email and password and sets the session cookie. Later slices add the MFA and password-change outcomes.',
+    'Signs in with email and password and sets the session cookie. `password_change_required` means the session exists but the password was found in a breach and must be changed. Later slices add the MFA outcome.',
   input: z.object({
     email: Email,
     password: Password,
     remember: z.boolean().default(true),
+    /** Required while the caller's IP is in challenge mode (BR-F01-23). */
+    captcha_token: z.string().min(1).max(4096).optional(),
   }),
   output: z.object({
-    status: z.literal('signed_in'),
+    status: z.enum(['signed_in', 'password_change_required']),
     session_id: z.string(),
     session_expires_at: Timestamp,
     csrf_token: z.string(),
@@ -91,4 +95,13 @@ export const authSignOut = registry.define({
   input: z.object({}),
   output: z.object({ ok: z.literal(true) }),
   mcp: { exclude: true, notes: 'Credential operations are never MCP tools (F01 §9.1).' },
+});
+
+export const authUnlock = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.unlock',
+  title: 'Unlock account',
+  summary: 'Ends the lockout of an account with the token from the "account locked" email.',
+  input: z.object({ token: z.string().min(1).max(256) }),
+  output: z.object({ ok: z.literal(true) }),
 });

@@ -133,6 +133,7 @@ export {
   authSignInPassword,
   authSignOut,
   authSignUp,
+  authUnlock,
   authVerifyEmail,
 } from './operations/auth.js';
 export { registry } from './operations/index.js';
