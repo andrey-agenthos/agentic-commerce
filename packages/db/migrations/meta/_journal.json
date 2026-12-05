@@ -204,6 +204,13 @@
       "when": 1796483501766,
       "tag": "0028_exchange_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796484125265,
+      "tag": "0029_store_settings_translation",
+      "breakpoints": true
     }
   ]
 }

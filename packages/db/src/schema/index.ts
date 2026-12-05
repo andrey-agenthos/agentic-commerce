@@ -17,3 +17,4 @@ export * from './channels.js';
 export * from './attributes.js';
 export * from './media.js';
 export * from './exchange-rates.js';
+export * from './translations.js';

@@ -28,6 +28,8 @@ import './locales.js';
 export * from './locales.js';
 import './exchange-rates.js';
 export * from './exchange-rates.js';
+import './translations.js';
+export * from './translations.js';
 import './attribute.js';
 export * from './attribute.js';
 import './attribute-group.js';
