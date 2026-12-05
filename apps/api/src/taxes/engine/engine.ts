@@ -138,14 +138,17 @@ function validAt(row: RateRow, date: string): boolean {
   );
 }
 
-/** §8.2 lookup order; `null` when no row applies. */
-function rateOrNull(
-  ctx: Context,
+/**
+ * §8.2 lookup order: (class, subdivision) → (class) → (default row, subdivision) → (default row);
+ * the row valid on `date`, or `null` when none applies.
+ */
+export function findRateRow(
+  rates: readonly RateRow[],
+  date: string,
   classId: string | null,
   country: string,
   subdivision: string | null,
-): { rate: bigint; label: string | null } | null {
-  const { rates, taxPoint } = ctx.input;
+): RateRow | null {
   const candidates: [string | null, string | null][] = [
     [classId, subdivision],
     [classId, null],
@@ -158,19 +161,28 @@ function rateOrNull(
         entry.tax_class_id === candidateClass &&
         entry.country_code === country &&
         entry.subdivision_code === candidateSub &&
-        validAt(entry, taxPoint),
+        validAt(entry, date),
     );
-    if (row) {
-      ctx.note('rate_row', {
-        tax_class_id: row.tax_class_id,
-        country: row.country_code,
-        subdivision: row.subdivision_code,
-        rate: row.rate,
-      });
-      return { rate: parseDecimal(row.rate), label: row.label };
-    }
+    if (row) return row;
   }
   return null;
+}
+
+function rateOrNull(
+  ctx: Context,
+  classId: string | null,
+  country: string,
+  subdivision: string | null,
+): { rate: bigint; label: string | null } | null {
+  const row = findRateRow(ctx.input.rates, ctx.input.taxPoint, classId, country, subdivision);
+  if (!row) return null;
+  ctx.note('rate_row', {
+    tax_class_id: row.tax_class_id,
+    country: row.country_code,
+    subdivision: row.subdivision_code,
+    rate: row.rate,
+  });
+  return { rate: parseDecimal(row.rate), label: row.label };
 }
 
 /** `rate()` of §8.2: the lookup, then the environment's missing-rate policy. */

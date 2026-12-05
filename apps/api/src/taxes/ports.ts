@@ -77,6 +77,53 @@ export interface TaxModeConversion {
     mode: PriceConversionMode;
   }): Promise<string | null>;
 }
+/** One stored price of a channel that carries tax in its entry basis (F07 listing, compare-at, F12 list entry). */
+export type ChannelPriceRecord = {
+  /** Opaque to F12: the owner's key for the price (variant listing, price list entry…). */
+  ref: string;
+  /** `price`, `compare_at` or `price_list_entry`; echoed back in the update. */
+  field: string;
+  /** The class of the variant (F07 resolution); `null` uses the default rows. */
+  tax_class_id: string | null;
+  amount: string;
+};
+
+export type ChannelPriceUpdate = { ref: string; field: string; amount: string };
+
+/**
+ * F07 (listings, bulk update) and F23 (bulk operation) as seen by F12.11: every price of a channel
+ * that is stored in the channel's entry basis, and the one bulk write that changes them
+ * (`source = tax_mode_change`, which F07 keeps out of "reduction announced" detection).
+ */
+export interface ChannelPriceBulk {
+  prices(channelId: string): AsyncIterable<ChannelPriceRecord[]>;
+  /** Returns the bulk operation id. */
+  apply(
+    channelId: string,
+    updates: readonly ChannelPriceUpdate[],
+    source: 'tax_mode_change',
+  ): Promise<string>;
+}
+export class NoChannelPriceBulk implements ChannelPriceBulk {
+  // eslint-disable-next-line require-yield -- an environment without F07 listings has no prices
+  async *prices(): AsyncGenerator<ChannelPriceRecord[]> {
+    await Promise.resolve();
+  }
+  apply(): Promise<string> {
+    return Promise.reject(new Error('F07 listings are not available.'));
+  }
+}
+
+/** F15: open checkouts must reprice after a mode change (`prices_expire_at = now()`). */
+export interface OpenCheckoutPrices {
+  expire(channelId: string): Promise<void>;
+}
+export class NoOpenCheckoutPrices implements OpenCheckoutPrices {
+  expire(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 export class NoTaxModeConversion implements TaxModeConversion {
   convert(): Promise<null> {
     return Promise.resolve(null);
