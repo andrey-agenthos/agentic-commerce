@@ -36,6 +36,13 @@
       "when": 1796457415409,
       "tag": "0004_domain_events",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796457818940,
+      "tag": "0005_ui_localization",
+      "breakpoints": true
     }
   ]
 }

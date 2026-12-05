@@ -1,14 +1,17 @@
 import { registry as platformRegistry, type OperationRegistry } from '@commerce/contracts';
 import { Module, type DynamicModule } from '@nestjs/common';
-import { DenyAllAuthenticator, NoEnvironmentResolver } from './defaults.js';
+import { DenyAllAuthenticator, NoEnvironmentResolver, StarterEntitlements } from './defaults.js';
 import { Gateway } from './gateway.js';
 import { OperationHandlers } from './handlers.js';
-import type { Authenticator, EnvironmentResolver } from './ports.js';
+import type { Authenticator, EntitlementReader, EnvironmentResolver } from './ports.js';
+import { MemoryRateLimitStore, type RateLimitStore } from './rate-limit.js';
 import {
   AUTHENTICATOR,
+  ENTITLEMENT_READER,
   ENVIRONMENT_RESOLVER,
   GATEWAY_CONFIG,
   OPERATION_REGISTRY,
+  RATE_LIMIT_STORE,
   type GatewayConfig,
 } from './tokens.js';
 
@@ -19,6 +22,10 @@ export type GatewayOptions = {
   authenticator?: Authenticator;
   /** Defaults to knowing no environment until F02.13. */
   environments?: EnvironmentResolver;
+  /** Where the rate-limit buckets live. Defaults to memory (one process); production passes Redis. */
+  rateLimitStore?: RateLimitStore;
+  /** Plan entitlements (F03). Defaults to the Starter plan for everyone. */
+  entitlements?: EntitlementReader;
 };
 
 @Module({})
@@ -34,6 +41,14 @@ export class GatewayModule {
         {
           provide: ENVIRONMENT_RESOLVER,
           useValue: options.environments ?? new NoEnvironmentResolver(),
+        },
+        {
+          provide: ENTITLEMENT_READER,
+          useValue: options.entitlements ?? new StarterEntitlements(),
+        },
+        {
+          provide: RATE_LIMIT_STORE,
+          useValue: options.rateLimitStore ?? new MemoryRateLimitStore(),
         },
         OperationHandlers,
         Gateway,

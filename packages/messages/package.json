@@ -1,0 +1,46 @@
+{
+  "name": "@commerce/messages",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./eslint": {
+      "types": "./dist/eslint/index.d.ts",
+      "default": "./dist/eslint/index.js"
+    },
+    "./tooling": {
+      "types": "./dist/tooling.d.ts",
+      "default": "./dist/tooling.js"
+    }
+  },
+  "bin": {
+    "commerce-messages": "./bin/commerce-messages.js"
+  },
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@formatjs/icu-messageformat-parser": "3.5.23",
+    "@typescript-eslint/utils": "8.74.0",
+    "typescript": "6.0.3"
+  },
+  "devDependencies": {
+    "@commerce/config": "workspace:*",
+    "@types/node": "24.19.4",
+    "@typescript-eslint/parser": "8.74.0",
+    "eslint": "10.16.0",
+    "vitest": "5.1.2"
+  }
+}

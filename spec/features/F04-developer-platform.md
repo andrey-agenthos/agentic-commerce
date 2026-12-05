@@ -1158,6 +1158,8 @@ function take(bucket_key, rate_per_s, burst, cost):
 - Plan values: §14.2. Non-production environments get 50 % of production limits (min = Starter values).
 - Dashboard sessions use a separate, generous bucket (5× Admin plan rate) keyed by user so staff UI is not starved by integrations.
 
+Implementation notes (F04.7): the gateway parses and validates the input, estimates the cost (`QUERY_COST_EXCEEDED` / `QUERY_TOO_COMPLEX` consume nothing, not even the request token; invalid requests are not charged either), then takes the request token and the estimated cost, and refunds `estimated − actual` after the run. The Org API has a request bucket only. Entitlement keys read: `api.admin.rate_per_second`, `api.admin.burst`, `api.admin.cost_per_second`, `api.admin.cost_burst`, `api.storefront.rate_per_second`, `api.storefront.cost_per_second`, `api.storefront.rate_per_ip_per_second`, `api.storefront.rate_per_ip_burst` (F03 defines them; until then every organization gets the Starter values). §14.2 gives no burst for the Storefront request and cost buckets: 4× and 10× the per-second rate. Non-production environments get 50 % of rate **and** burst, never below Starter. A dashboard session (`Principal.dashboardSession`) gets 5× rate and burst in its own bucket keyed by user. With two request buckets (key and IP) `RateLimit` reports the tighter one. Buckets live in Redis (one Lua script on the Redis clock); if the store fails the request is let through and the failure logged. Expansion is read from `input.expand`, a connection is sized with `path:first`. The `mcp_session` bucket arrives with F04.16.
+
 ### 8.5 Query cost
 
 Cost is computed from the operation registry before execution:

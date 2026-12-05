@@ -16,6 +16,8 @@ const ApiEnv = z.object({
   API_KEY_PEPPER_ID: z.string().min(1).max(32).default('v1'),
   // Comma-separated origins of the dashboard, where secret keys may be used from a browser (BR-F04-11).
   DASHBOARD_ORIGINS: z.string().default(''),
+  // Holds the rate-limit buckets (F04 §8.4). Unset: buckets live in memory, per process.
+  REDIS_URL: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -33,6 +35,7 @@ export type ApiConfig = {
   cursorSigningKey: string;
   apiKeyPepper: { id: string; secret: string };
   dashboardOrigins: string[];
+  redisUrl: string | undefined;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
 };
 
@@ -40,6 +43,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const parsed = ApiEnv.parse(env);
   if (parsed.NODE_ENV === 'production' && !parsed.CURSOR_SIGNING_KEY) {
     throw new Error('CURSOR_SIGNING_KEY is required in production (32+ characters).');
+  }
+  if (parsed.NODE_ENV === 'production' && !parsed.REDIS_URL) {
+    throw new Error(
+      'REDIS_URL is required in production (rate limits are shared across instances).',
+    );
   }
   if (parsed.NODE_ENV === 'production' && !parsed.API_KEY_PEPPER) {
     throw new Error('API_KEY_PEPPER is required in production (32+ characters).');
@@ -57,6 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     dashboardOrigins: parsed.DASHBOARD_ORIGINS.split(',')
       .map((origin) => origin.trim())
       .filter((origin) => origin !== ''),
+    redisUrl: parsed.REDIS_URL,
     logLevel: parsed.LOG_LEVEL,
   };
 }

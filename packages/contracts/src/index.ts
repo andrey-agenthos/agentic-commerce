@@ -91,6 +91,15 @@ export {
   type JsonSchema,
 } from './json-schema.js';
 export {
+  QUERY_LIMITS,
+  actualQueryCost,
+  estimateQueryCost,
+  queryCost,
+  type OperationCost,
+  type QueryCostOptions,
+  type RelationCost,
+} from './query-cost.js';
+export {
   OPERATION_KINDS,
   OperationRegistry,
   SURFACES,
