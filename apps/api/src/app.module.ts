@@ -10,6 +10,8 @@ import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
+import { ChannelsModule } from './channels/channels.module.js';
+import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -63,9 +65,13 @@ export class AppModule implements OnApplicationShutdown {
         // Reference data belongs to the platform registry only, like the key operations.
         ...(options.registry === undefined
           ? [
-              ReferenceDataModule.forRoot(),
+              ReferenceDataModule.forRoot({ channels: new DbChannelCountries() }),
               I18nModule.forRoot(i18n),
-              StoreSettingsModule.forRoot(),
+              StoreSettingsModule.forRoot({
+                channels: new DbChannelCodes(),
+                locales: new DbEnvironmentLocales(),
+              }),
+              ChannelsModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
               EnvironmentsModule.forRoot({

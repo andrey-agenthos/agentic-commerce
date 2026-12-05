@@ -1,3 +1,4 @@
+import { DbEnvironmentLocales } from '../channels/db-ports.js';
 import { provisionStoreSettings } from '../store-settings/provisioning.js';
 
 /**
@@ -78,7 +79,10 @@ export const storeSettingsProvider: EnvironmentDataProvider = {
   entityTypes: ['store_settings'],
   scopeGroup: 'configuration',
   async seed({ environment, store }) {
-    await provisionStoreSettings({ storeName: store.name, regionCode: environment.regionCode });
+    await provisionStoreSettings(
+      { storeName: store.name, regionCode: environment.regionCode },
+      new DbEnvironmentLocales(),
+    );
   },
 };
 

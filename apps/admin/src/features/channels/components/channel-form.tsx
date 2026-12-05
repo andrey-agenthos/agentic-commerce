@@ -1,0 +1,139 @@
+import { ApiRequestError } from '@commerce/api-client';
+import { useState, type ReactNode } from 'react';
+import { useForm } from 'react-hook-form';
+import { Button, inputClass } from '../../../shared/ui';
+import { useT, type MessageDescriptor } from '../../../shared/i18n';
+import { channelMessages as m } from '../lib/messages';
+
+export type ChannelField = {
+  name: string;
+  label: MessageDescriptor;
+  kind: 'text' | 'textarea' | 'select';
+  options?: readonly { value: string; label: MessageDescriptor }[];
+  hint?: MessageDescriptor;
+  /** Shown instead of an input; the value cannot change here. */
+  locked?: MessageDescriptor;
+  placeholder?: string;
+};
+
+type Props = {
+  fields: readonly ChannelField[];
+  values: Record<string, string>;
+  canWrite: boolean;
+  /** Sends the changed values; throws `ApiRequestError` for a refusal. */
+  save: (values: Record<string, string>, changed: string[]) => Promise<unknown>;
+  extra?: ReactNode;
+};
+
+/** A form of the channel detail tabs: text-like fields, one save, API errors on the fields. */
+export function ChannelForm({ fields, values, canWrite, save, extra }: Props) {
+  const t = useT();
+  const [saved, setSaved] = useState(false);
+  const [rootError, setRootError] = useState<MessageDescriptor | null>(null);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    formState: { errors, isDirty, dirtyFields, isSubmitting },
+  } = useForm({ values });
+
+  const onSubmit = handleSubmit(async (next) => {
+    setSaved(false);
+    setRootError(null);
+    const changed = Object.keys(dirtyFields);
+    try {
+      await save(next, changed);
+      reset(next);
+      setSaved(true);
+    } catch (error) {
+      if (!(error instanceof ApiRequestError)) {
+        setRootError(m.actions.failed);
+        return;
+      }
+      if (error.code === 'CONFLICT') {
+        setRootError(m.actions.conflict);
+        return;
+      }
+      let placed = false;
+      for (const item of error.body?.errors ?? []) {
+        if (item.field && fields.some((field) => field.name === item.field)) {
+          setError(item.field, { type: 'server', message: item.message });
+          placed = true;
+        }
+      }
+      if (!placed) setRootError(m.actions.failed);
+    }
+  });
+
+  return (
+    <form
+      className="flex max-w-xl flex-col gap-4 p-6"
+      noValidate
+      onSubmit={(event) => {
+        void onSubmit(event);
+      }}
+    >
+      {fields.map((field) => {
+        const id = `channel-${field.name}`;
+        const error = errors[field.name]?.message;
+        const message = typeof error === 'string' ? error : undefined;
+        const disabled = !canWrite || field.locked !== undefined;
+        const common = {
+          id,
+          disabled,
+          'aria-invalid': message ? true : undefined,
+          'aria-describedby': message ? `${id}-error` : undefined,
+          placeholder: field.placeholder,
+          ...register(field.name),
+        };
+        return (
+          <div key={field.name} className="flex flex-col gap-1">
+            <label htmlFor={id} className="text-sm font-medium">
+              {t(field.label)}
+            </label>
+            {field.kind === 'textarea' ? (
+              <textarea rows={3} className={`${inputClass} h-auto py-1.5`} {...common} />
+            ) : field.kind === 'select' ? (
+              <select className={inputClass} {...common}>
+                {field.options?.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {t(option.label)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input type="text" className={inputClass} {...common} />
+            )}
+            {field.locked ? <p className="text-muted-fg text-xs">{t(field.locked)}</p> : null}
+            {field.hint ? <p className="text-muted-fg text-xs">{t(field.hint)}</p> : null}
+            {message ? (
+              <p id={`${id}-error`} role="alert" className="text-bad-fg text-xs">
+                {message}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
+      {extra}
+      {!canWrite ? <p className="text-muted-fg text-sm">{t(m.actions.readOnly)}</p> : null}
+      {rootError ? (
+        <p role="alert" className="text-bad-fg text-sm">
+          {t(rootError)}
+        </p>
+      ) : null}
+      {saved ? (
+        <p role="status" className="text-ok-fg text-sm">
+          {t(m.actions.saved)}
+        </p>
+      ) : null}
+      {canWrite ? (
+        <div>
+          <Button type="submit" variant="primary" disabled={isSubmitting || !isDirty}>
+            {t(isSubmitting ? m.actions.saving : m.actions.save)}
+          </Button>
+        </div>
+      ) : null}
+    </form>
+  );
+}
