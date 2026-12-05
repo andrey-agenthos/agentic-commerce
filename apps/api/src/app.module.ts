@@ -15,6 +15,7 @@ import { ChannelsModule } from './channels/channels.module.js';
 import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
+import { SavedViewsModule } from './saved-views/saved-views.module.js';
 import { StaffNotificationsModule } from './staff-notifications/staff-notifications.module.js';
 import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
 import { TranslationsModule } from './translations/translations.module.js';
@@ -91,6 +92,7 @@ export class AppModule implements OnApplicationShutdown {
               ExchangeRatesModule.forRoot(),
               TranslationsModule.forRoot(),
               StaffNotificationsModule.forRoot(),
+              SavedViewsModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
               RichTextModule.forRoot(),

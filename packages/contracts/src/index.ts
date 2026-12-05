@@ -167,6 +167,8 @@ export * from './operations/locales.js';
 export * from './operations/exchange-rates.js';
 export * from './operations/translations.js';
 export * from './operations/staff-notifications.js';
+export * from './operations/saved-views.js';
+export * from './preferences.js';
 export * from './staff-alerts.js';
 export * from './exchange-rates.js';
 export * from './locales.js';

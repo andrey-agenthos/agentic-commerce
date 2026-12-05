@@ -3,13 +3,10 @@ import { Building2 } from 'lucide-react';
 import { useState } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { dashboardContextQuery, pageTitle, switchTargetsQuery } from '../features/dashboard';
-import { navigationQuery, NavSidebar, navTargets } from '../features/navigation';
+import { navigationQuery, NavSidebar, navTargets, PinnedNav } from '../features/navigation';
 import { AccessProvider } from '../shared/access';
-import {
-  ChannelFilterControl,
-  ChannelFilterProvider,
-  localChannelFilterStorage,
-} from '../shared/channel-filter';
+import { ChannelFilterControl, ChannelFilterProvider } from '../shared/channel-filter';
+import { useNavPreferences } from '../shared/preferences';
 import { SidebarProvider } from '../shared/ui';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { LanguageSync, useT } from '../shared/i18n';
@@ -20,6 +17,7 @@ import { SidebarFrame, SidebarLabel } from './components/sidebar-frame';
 import { SidebarTools, SidebarUser } from './components/sidebar-tools';
 import { StoreSwitcher } from './components/store-switcher';
 import { shellMessages } from './messages';
+import { useServerChannelFilterStorage } from './server-channel-filter';
 import { useEnvironmentSwitch } from './use-environment-switch';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
@@ -35,6 +33,8 @@ export function StoreShell() {
   const { data: targets } = useSuspenseQuery(switchTargetsQuery(api));
   const { data: navigation } = useSuspenseQuery(navigationQuery(api, environmentId));
   const switchEnvironment = useEnvironmentSwitch();
+  const channelStorage = useServerChannelFilterStorage(api, environmentId);
+  const navPreferences = useNavPreferences(api, environmentId);
   const [paletteOpen, setPaletteOpen] = useState(false);
   useCommandShortcut(() => {
     setPaletteOpen(true);
@@ -56,12 +56,23 @@ export function StoreShell() {
     (environment) => environment.store_id === storeId && environment.type === 'production',
   );
   const banner = context.environment.banner;
-  const entries = navTargets(navigation, location, t).map((target) => ({
-    ...target,
+  const recents = navPreferences.recent.map((item) => ({
+    id: `recent:${item.entity_type}:${item.entity_id}`,
+    label: item.label,
+    group: t(shellMessages.recentGroup),
     run: () => {
-      void router.navigate({ href: target.href });
+      void router.navigate({ href: item.route });
     },
   }));
+  const entries = [
+    ...recents,
+    ...navTargets(navigation, location, t).map((target) => ({
+      ...target,
+      run: () => {
+        void router.navigate({ href: target.href });
+      },
+    })),
+  ];
 
   return (
     <SidebarProvider>
@@ -96,7 +107,7 @@ export function StoreShell() {
             environmentId={environmentId}
             channels={context.channels}
             scope={context.channel_scope}
-            storage={localChannelFilterStorage}
+            storage={channelStorage}
           >
             <div className="flex min-h-0 flex-1">
               <SidebarFrame
@@ -145,6 +156,7 @@ export function StoreShell() {
                   </>
                 }
               >
+                <PinnedNav items={navPreferences.pinned} />
                 <NavSidebar navigation={navigation} location={location} />
               </SidebarFrame>
               <main id="main" className="min-w-0 flex-1 overflow-y-auto">
