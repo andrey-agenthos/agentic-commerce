@@ -56,6 +56,10 @@ describe('switching environment (AC-F25-03)', () => {
     const user = userEvent.setup();
     const { router } = renderDashboard('/demo/webshop/production/settings/taxes', {
       permissions: ['taxes:read'],
+      handle: (url) =>
+        url.includes('/tax-class/list') || url.includes('/tax-rate/list')
+          ? new Response(JSON.stringify({ items: [] }), { status: 200 })
+          : undefined,
     });
     await screen.findByRole('heading', { name: 'Taxes' });
     await user.click(await switcher());
