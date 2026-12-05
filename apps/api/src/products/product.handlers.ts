@@ -16,9 +16,19 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
-import { diffFields, emit, environmentOf, invalid, writeAudit } from './support.js';
 import type { ProductDependencies } from './ports.js';
-import { typeOf, findProduct, findType, findVariant, Issues } from './support.js';
+import {
+  diffFields,
+  emit,
+  environmentOf,
+  findProduct,
+  findType,
+  findVariant,
+  invalid,
+  Issues,
+  typeOf,
+  writeAudit,
+} from './support.js';
 import {
   actorColumns,
   createdColumns,

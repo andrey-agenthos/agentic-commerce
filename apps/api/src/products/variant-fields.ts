@@ -12,7 +12,7 @@ import {
   toGrams,
   toMillimetres,
 } from './rules.js';
-import { invalid, Issues } from './support.js';
+import { invalid, type Issues } from './support.js';
 import { encodePublicId } from '@commerce/contracts';
 
 type VariantRow = schema.ProductVariantRow;

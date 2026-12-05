@@ -1,4 +1,4 @@
-import { encodePublicId } from '@commerce/contracts';
+import { decodePublicId } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -6,7 +6,6 @@ import {
   errorsOf,
   startCatalogApp,
   uniqueName,
-  type ApiResult,
   type CatalogApp,
   type Json,
 } from './support/catalog-app.js';
@@ -228,10 +227,7 @@ describe('product.create', () => {
       product_type: await makeType(),
       variants: [{ sku: 'EV-1' }, { sku: 'EV-2' }],
     });
-    const created = (await app.eventsOf('product.created')).filter(
-      (event) => event.subject_id !== undefined,
-    );
-    expect(created.length).toBeGreaterThan(0);
+    expect(await eventsOfProduct('product.created', product.id)).toHaveLength(1);
     const variantEvents = await app.eventsOf('variant.created');
     const mine = variantEvents.filter(
       (event) => (event.data as { product_id: string }).product_id === product.id,
@@ -523,7 +519,6 @@ describe('permissions', () => {
   });
 });
 
-import { decodePublicId } from '@commerce/contracts';
 const decode = (id: string) => decodePublicId('prd', id) as string;
 
 async function eventsOfProduct(type: string, productId: string): Promise<unknown[]> {
@@ -533,6 +528,3 @@ async function eventsOfProduct(type: string, productId: string): Promise<unknown
     return data.id === productId || data.product_id === productId;
   });
 }
-
-void encodePublicId;
-void (null as unknown as ApiResult);

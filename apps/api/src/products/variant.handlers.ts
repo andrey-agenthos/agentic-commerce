@@ -27,15 +27,11 @@ import {
   findProduct,
   findVariant,
   Issues,
+  omit,
   typeOf,
   writeAudit,
 } from './support.js';
-import {
-  checkVariantUniqueness,
-  duplicateGtinWarning,
-  variantColumns,
-  type VariantInput,
-} from './variant-fields.js';
+import { checkVariantUniqueness, duplicateGtinWarning, variantColumns } from './variant-fields.js';
 
 type VariantRow = schema.ProductVariantRow;
 
@@ -82,8 +78,8 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
         }),
       );
     }
-    const { product: _product, ...fields } = input;
-    const columns = variantColumns(fields as VariantInput, {
+    const fields = omit(input, 'product');
+    const columns = variantColumns(fields, {
       prefix: '',
       type,
       settings,
@@ -134,8 +130,8 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
     const { product, type } = await context(current);
     const settings = await deps.settings.read(environment.id);
     const issues = new Issues();
-    const { id: _id, expected_version: _version, ...fields } = input;
-    const columns = variantColumns(fields as VariantInput, {
+    const fields = omit(input, 'id', 'expected_version');
+    const columns = variantColumns(fields, {
       prefix: '',
       type,
       settings,

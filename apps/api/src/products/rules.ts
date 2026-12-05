@@ -51,7 +51,7 @@ export const GTIN_FORMATS: Record<number, schema.GtinFormat> = {
 /** The check digit of the digits before it (rightmost body digit has weight 3). */
 export function gtinCheckDigit(body: string): number {
   let sum = 0;
-  const digits = [...body].reverse();
+  const digits = body.split('').reverse();
   for (const [index, digit] of digits.entries()) {
     sum += Number(digit) * (index % 2 === 0 ? 3 : 1);
   }

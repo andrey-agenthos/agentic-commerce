@@ -149,7 +149,7 @@ export async function productFieldColumns(
           prefix: 'description',
           canWriteHtml: false,
         });
-        out.description = normalized.document as Record<string, unknown>;
+        out.description = normalized.document;
         out.description_plaintext = normalized.plaintext.slice(0, 100_000) || null;
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
