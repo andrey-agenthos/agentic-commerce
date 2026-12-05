@@ -1,0 +1,65 @@
+# @commerce/messages
+
+F26 slice F26.1: message format and tooling. Every user-facing string of the platform is a **message** declared in code; this package defines how, extracts the declarations for `ui_message`, validates them and keeps string literals out of the UI. The catalogs, the runtimes and the translation console are later F26 slices.
+
+## Declare a message
+
+```ts
+import { defineMessage } from '@commerce/messages';
+
+export const refundButton = defineMessage({
+  key: 'orders.detail.refund_button', // <namespace>.<area>.<name>, BR-F26-01
+  source: 'Refund', // English ICU MessageFormat
+  description: 'Button on the order page that opens the refund dialog.', // translator context, mandatory
+  ui_element: 'button',
+  max_length: 20, // required for button, label, email_subject
+});
+
+export const orderCount = defineMessage({
+  key: 'orders.list.count',
+  source: '{count, plural, one {# order} other {# orders}} for {customer_name}',
+  description: 'Summary above the order list. {count} is the number of orders.',
+  ui_element: 'label',
+  max_length: 60,
+  placeholders: [
+    { name: 'count', type: 'integer', example: 3 },
+    { name: 'customer_name', type: 'string', example: 'Anna' },
+  ],
+});
+```
+
+- Everything in the call is a **literal**: the extractor reads it from the syntax tree and never runs your code.
+- Namespaces are the registry in `src/namespaces.ts` (the v1 rows of F26 §5.2, seeded by the migration). A module adds its own in its own slice.
+- `override: 'org'` marks a term an organization may rename (Enterprise); `'environment'` is for namespace `storefront`.
+- `messageKey('errors.NOT_FOUND')` references a key without rendering it (error envelopes, deferred messages). The check fails when the key is not declared.
+- Until the runtimes land (F26.3, F26.4) the descriptor is `{ key, source }`; render the source as it is.
+
+## Check and extract
+
+```bash
+pnpm messages:check                       # what CI runs
+pnpm messages:extract --out out.json      # the payload for ui_message.sync_from_source
+```
+
+`check` scans `apps/*/src` and `packages/*/src` (tests excluded) and fails on: non-static declarations, bad keys, unknown namespaces, duplicate keys, invalid ICU, undeclared, unused or untyped placeholders, tags not in `allowed_tags`, missing translator context or `max_length`, and `messageKey()` of an undeclared key (F26 §8.8 items 3 and 4). Declared-but-unused keys and missing required labels (every standard error code needs `errors.<CODE>`, item 5) are warnings until F26.4 moves the gateway's English error texts into the catalog; pass `--strict-required` to make the labels errors. Item 5 for `ui_visible` enums and permission codes is added when those registries exist.
+
+On `main`, CI uploads the extraction as the `messages-extraction` artifact.
+
+## Lint rules (F26 §8.8 item 2)
+
+`@commerce/messages/eslint` exports the plugin and a ready config. The React preset (F25.1) spreads it into the UI packages:
+
+```js
+import { messagesLint } from '@commerce/messages/eslint';
+export default [...base({ tsconfigRootDir }), { files: ['src/**/*.{ts,tsx}'], ...messagesLint }];
+```
+
+| Rule                         | Reports                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `messages/no-literal-text`   | text in JSX, string literals as JSX children, text attributes (`title`, `placeholder`, `alt`, `aria-label` …), `toast('…')`    |
+| `messages/no-manual-format`  | `toLocaleString()`, `toLocaleDateString()`, `toFixed()` …, `new Intl.NumberFormat()` and the like (use the F26 format library) |
+| `messages/no-message-concat` | `+` or a template literal joining the result of `t(...)`, `formatMessage(...)` …                                               |
+
+## Validate a text
+
+`validateText(message, text, locale)` from `@commerce/messages/tooling` is F26 §8.3 for translations and overrides: ICU syntax, same placeholders, plural categories of the locale (from CLDR through `Intl.PluralRules`), allowed tags, rendered length. `validateSource` is the same for the English source plus BR-F26-07/08. A plural that lacks a category its language needs is an error (AC-F26-05), not the warning the §8.3 pseudo-code once said.

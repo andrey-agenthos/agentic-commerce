@@ -76,3 +76,20 @@ handlers.implement(productList, async (input, context) => {
 - Cursors are signed, expire after 24 h and are bound to the query; a mismatch is `INVALID_CURSOR`.
 - `evaluatePredicate` runs the same grammar in memory (webhook and MCP filters). `matches` needs an injected RE2 engine.
 - An `update` operation gets an optional `expected_version`; `If-Match: W/"<version>"` is read into it. Call `assertExpectedVersion(current, input.expected_version)` in the handler (`CONFLICT`, `details.current_version`). A response with an integer `version` carries `ETag: W/"<version>"`.
+
+## Query cost and rate limits (F04.7)
+
+The gateway charges every Admin and Storefront request a cost (F04 §8.5) against the credential's cost bucket, and every request one token against its request bucket (§8.4). Defaults follow from `kind` (read 1, mutation 10, `bulk: true` 10 + 2 per `input.items`); declare what the estimator cannot know:
+
+```ts
+registry.define({
+  name: 'product.list',
+  // ...
+  cost: {
+    // base: 50 for an export; callsSyncExtension: true adds 5
+    relations: { variants: { connection: true, relations: { media: { connection: true } } } },
+  },
+});
+```
+
+A relation is expanded with `expand` in the input: dotted paths, an array or a comma-separated query string, `variants:100` sizes a connection (default 20). The operation's own schema still validates `expand`. A list's `first` (default 20) and a non-empty `search` count too. Over 1 000 (Storefront 500) is `QUERY_COST_EXCEEDED` before execution and consumes nothing; deeper than 8 (Storefront 6) is `QUERY_TOO_COMPLEX`. After the run the gateway recomputes the cost from the items a list really returned and refunds the difference (`X-Query-Cost`, `X-Query-Cost-Estimated`).

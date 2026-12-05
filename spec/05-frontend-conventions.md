@@ -23,7 +23,7 @@
 | Item | Choice | Status |
 |---|---|---|
 | React | 19.x | Decided |
-| React Compiler | `babel-plugin-react-compiler` through `@vitejs/plugin-react` (admin), built-in option in Next.js (storefront, hosted checkout) | Decided |
+| React Compiler | `babel-plugin-react-compiler` through `@vitejs/plugin-react` and `@rolldown/plugin-babel` (admin, Vite 8: plugin-react 6 compiles through Rolldown's Babel plugin), built-in option in Next.js (storefront, hosted checkout) | Decided |
 | TypeScript | `strict`, plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` | Decided |
 | ESLint | Flat config, shared preset `@commerce/config/eslint/react` in `packages/config` | Decided |
 | Component tests | Vitest + Testing Library (`@testing-library/react`, `user-event`), jsdom | Default |
@@ -159,12 +159,12 @@ apps/admin/src/
 | `typescript-eslint` `strict-type-checked` | `no-floating-promises`, `no-misused-promises` (async handlers), `switch-exhaustiveness-check`, `consistent-type-imports` | FE-63 |
 | `eslint-plugin-react`, `eslint-plugin-import-x` | `jsx-key`, `no-array-index-key`, `jsx-no-useless-fragment`, `function-component-definition`; `no-default-export` | FE-40, FE-43 |
 | `eslint-plugin-jsx-a11y` (recommended) | Labels, alt text, interactive roles | FE-48 |
-| `eslint-plugin-boundaries` | Feature → feature only via `index.ts`; `shared` ↛ `features`; `packages/ui` ↛ `apps` | FE-01 |
-| F26 rules from `packages/messages` | No string literals in JSX, no manual formatting | FE-49 |
+| `eslint-plugin-boundaries` plus `no-restricted-imports` | `shared` ↛ `features` (boundaries); feature → feature only via `index.ts` (a `**/features/*/**` import pattern is restricted; imports inside a feature are relative); `packages/ui` ↛ `apps` | FE-01 |
+| F26 rules from `packages/messages` | No string literals in JSX, no manual formatting. Until F26.1 lands, the local rule `local/no-jsx-text-literals` in `packages/config` stands in for the first half | FE-49 |
 | Local rules (`no-restricted-syntax`, `no-restricted-imports`, small custom rules in `packages/config`) | No `fetch` outside `api-client`; no importing `api-client` internals; whole-store Zustand reads; `use…` functions that call no hooks; `useMemo`/`useCallback`/`memo` without an explanatory comment | FE-11, FE-20, FE-32, FE-70 |
 | `@eslint-community/eslint-plugin-eslint-comments` | Every `eslint-disable` names the rule and gives a reason (`-- reason`) | §11 |
 
-TypeScript `tsc --noEmit` runs in the same CI job. Next.js apps add `eslint-config-next` (core web vitals) on top of this preset.
+`eslint-plugin-react` 7.37 does not detect the React version under ESLint 10, so the preset pins `settings.react.version`; raise it with React. TypeScript `tsc --noEmit` runs in the same CI job. Next.js apps add `eslint-config-next` (core web vitals) on top of this preset.
 
 ---
 

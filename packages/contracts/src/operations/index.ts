@@ -6,3 +6,5 @@ import './api-key.js';
 export * from './api-key.js';
 import './reference-data.js';
 export * from './reference-data.js';
+import './dashboard.js';
+export * from './dashboard.js';

@@ -662,9 +662,9 @@ All F25 operations are Admin API operations (dashboard session, PAT, or OAuth on
 
 | Op | Input | Output | Permission | Errors |
 |---|---|---|---|---|
-| `dashboard.context` | `environment_id` | `{ organization, store, environment {id, slug, type, region, status, banner}, user {id, name, avatar, dashboard_language, locale, timezone}, i18n (F26 `ui_i18n.bootstrap`), permissions[] (effective codes), channel_scope {restricted: bool, channel_ids[]}, channels [{id, name, slug, code, currency, color, status}], plan {key, entitlements subset}, store_settings {store_name, timezone, logo urls, weight_unit, dimension_unit}, content_locales[], default_locale, feature_flags }` | any member with env access | `PERMISSION_DENIED` (no env access), `ENVIRONMENT_UNAVAILABLE` (suspended/maintenance) |
+| `dashboard.context` | `environment_id` | `{ organization, store, environment {id, slug, type, region, status, banner}, user {id, name, avatar, dashboard_language, locale, timezone}, i18n (F26 `ui_i18n.bootstrap`), permissions[] (effective codes), channel_scope {restricted: bool, channel_ids[]}, channels [{id, name, slug, code, currency, color, status}], plan {key, entitlements subset}, store_settings {store_name, timezone, logo urls, weight_unit, dimension_unit}, content_locales[], default_locale, feature_flags }` | `dashboard:read` (any member with env access) | `PERMISSION_DENIED` (no env access), `ENVIRONMENT_UNAVAILABLE` (suspended/maintenance) |
 | `dashboard.navigation` | `environment_id` | resolved nav tree (§8.1) incl. badges and app items | any member | |
-| `dashboard.switch_targets` | — | `{ organizations: [...], stores: [...per org], environments: [...per store with type & status] }` (only those the user can access) | authenticated | |
+| `dashboard.switch_targets` | — | `{ organizations: [{id,name,slug}], stores: [{id,organization_id,name,slug,logo_url,logo_dark_url}], environments: [{id,store_id,name,slug,type,region,status}] }` (only those the user can access; the slugs resolve the URL of §8.2 to ids). Org surface (`/org/api/dashboard/switch-targets`); `dashboard.context` is an Admin operation the SPA calls on the organization host with `X-Environment` | `dashboard:read` (authenticated) | |
 | `entity.resolve_route` | `id` (prefixed) or `external_reference` + `entity_type` | `{ entity_type, route, label }` | entity read permission | `NOT_FOUND` |
 
 ### 9.2 Saved views
@@ -792,6 +792,7 @@ F25 introduces a small resource **`dashboard`** (NEW — not in registry §5) pl
 |---|---|---|
 | `dashboard:manage_shared_views` | Create/edit/delete/reorder shared saved views | Store admin, Order manager, Catalog manager, Marketing manager |
 | `dashboard:manage_layouts` | Edit role and environment-default home layouts | Store admin |
+| `dashboard:read` | Open the dashboard shell: `dashboard.context` and `dashboard.switch_targets` (the registry requires one permission per Admin/Org operation, S-02). Held by every role of every member, so it is never a reason to hide the dashboard (F25.1) | All roles |
 | `assistant:use` | Use the AI assistant panel (tools still limited by the user's other permissions) | All store-level roles (org admins can revoke per role) |
 
 Everything else in F25 is self-service (own views, preferences, notifications, layout) or governed by the underlying module permissions. Org-dashboard screens use F02/F03/F04 org permissions.

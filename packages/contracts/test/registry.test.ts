@@ -149,7 +149,7 @@ describe('OperationRegistry', () => {
     expect(registry.get('nope.get')).toBeUndefined();
   });
 
-  it('registers the API key operations of F04.2 in the platform registry', () => {
+  it('registers the API key (F04.2) and dashboard (F25.1) operations in the platform registry', () => {
     // Other modules add theirs; this only pins what F04.2 promised.
     expect(platformRegistry.list().map((operation) => operation.name)).toEqual(
       expect.arrayContaining([
@@ -158,6 +158,8 @@ describe('OperationRegistry', () => {
         'api_key.create',
         'api_key.update',
         'api_key.revoke',
+        'dashboard.context',
+        'dashboard.switch_targets',
       ]),
     );
   });

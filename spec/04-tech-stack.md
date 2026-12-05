@@ -65,7 +65,7 @@ apps/
 packages/
   events/             Outbox: emitEvent, relay, BullMQ bus, consumer SDK, event type seeding (F04.8)
   contracts/          Zod schemas + operation registry (the single source of the API surface)
-  api-client/         Generated typed TS client + TanStack Query hooks used by admin
+  api-client/         Typed TS client + TanStack Query options used by admin (F25.1 ships a small hand-written one over the operation registry; the F04 generator replaces it, keeping the query-key shape)
   db/                 Drizzle schema, migrations, RLS policies, seed data
   messages/           F26 message catalogs (ICU source), lint rules, compiled bundles
   ui/                 shadcn/ui components, tokens from spec/design/admin-ui
@@ -103,7 +103,7 @@ Exact versions are pinned (`.npmrc` `save-exact`); upgrades are their own PRs.
 - **Recharts (shadcn Charts)** for the home widgets, F22 reports and campaign results. If paths/Sankey (F22.29) or very dense heatmaps outgrow it, Apache ECharts may be added for those charts only (record the change in §9).
 - **Tiptap** stores ProseMirror JSON in `jsonb`. The server renders it to HTML (storefront) and Markdown (F21 `content.markdown`) with the same extension set. Embedded assets sync through S-06 `asset_usage`.
 - **React Flow (xyflow)** for the F19 journey canvas. Custom nodes are plain React styled with shadcn. elkjs auto-layouts branches. The canvas edits a journey *definition* document; Temporal executes it (§5.3).
-- **i18next + `i18next-icu`**: F26 requires ICU MessageFormat sources, so the ICU plugin is mandatory. Catalog bundles are loaded per UI language from R2. A CI lint rejects string literals in JSX (01 §17).
+- **i18next + `i18next-icu`**: F26 requires ICU MessageFormat sources, so the ICU plugin is mandatory. `packages/messages` (F26.1) validates and extracts messages with `@formatjs/icu-messageformat-parser`, the parser `i18next-icu` already uses through `intl-messageformat`, so the validator and the runtime agree on the syntax. Catalog bundles are loaded per UI language from R2. A CI lint rejects string literals in JSX (01 §17).
 - **React 19 + React Compiler.** The compiler memoizes components and hooks, so code does not use `useMemo`/`useCallback`/`memo` by default. Coding rules for components, hooks, effects, state ownership and the feature folder layout are in `05-frontend-conventions.md`, enforced by the `packages/config` ESLint preset (05 §9).
 - **Default (not interviewed):** dnd-kit for drag-and-drop (F27 sections, menus, media ordering); lucide-react icons (shadcn default); `Intl.*` for formatting, with no date library unless one is needed.
 

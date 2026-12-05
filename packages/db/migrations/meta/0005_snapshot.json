@@ -1,5 +1,5 @@
 {
-  "id": "ccf3735a-6926-4cd2-bce2-982dd0a4faee",
+  "id": "0d9480f9-4601-4904-a802-029b1fe10751",
   "prevId": "3c8ac32f-709d-4989-b503-d72b644233bc",
   "version": "7",
   "dialect": "postgresql",
@@ -1242,180 +1242,119 @@
       },
       "isRLSEnabled": false
     },
-    "public.country": {
-      "name": "country",
+    "public.ui_message": {
+      "name": "ui_message",
       "schema": "",
       "columns": {
-        "code": {
-          "name": "code",
-          "type": "char(2)",
+        "key": {
+          "name": "key",
+          "type": "text",
           "primaryKey": true,
           "notNull": true
         },
-        "alpha3": {
-          "name": "alpha3",
-          "type": "char(3)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "numeric_code": {
-          "name": "numeric_code",
-          "type": "char(3)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
+        "namespace": {
+          "name": "namespace",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "localized_names": {
-          "name": "localized_names",
+        "source_text": {
+          "name": "source_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_hash": {
+          "name": "source_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "placeholders": {
+          "name": "placeholders",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{}'::jsonb"
+          "default": "'[]'::jsonb"
         },
-        "continent": {
-          "name": "continent",
+        "allowed_tags": {
+          "name": "allowed_tags",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "max_length": {
+          "name": "max_length",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ui_element": {
+          "name": "ui_element",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'other'"
+        },
+        "is_overridable": {
+          "name": "is_overridable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "override_scope": {
+          "name": "override_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'none'"
+        },
+        "screenshot_asset_url": {
+          "name": "screenshot_asset_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "introduced_in_version": {
+          "name": "introduced_in_version",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "is_eu_member": {
-          "name": "is_eu_member",
+        "deprecated_in_version": {
+          "name": "deprecated_in_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invalidate_on_change": {
+          "name": "invalidate_on_change",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
         },
-        "is_eu_vat_territory": {
-          "name": "is_eu_vat_territory",
-          "type": "boolean",
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": false
-        },
-        "vat_excluded_subdivisions": {
-          "name": "vat_excluded_subdivisions",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "vat_prefix": {
-          "name": "vat_prefix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "default_currency": {
-          "name": "default_currency",
-          "type": "char(3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "phone_prefix": {
-          "name": "phone_prefix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "address_format": {
-          "name": "address_format",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'%N%n%O%n%A%n%C %Z'"
-        },
-        "address_latin_format": {
-          "name": "address_latin_format",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "required_fields": {
-          "name": "required_fields",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{street_address_1,city}'::text[]"
-        },
-        "uppercase_fields": {
-          "name": "uppercase_fields",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "postal_code_regex": {
-          "name": "postal_code_regex",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "postal_code_examples": {
-          "name": "postal_code_examples",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "postal_code_normalization": {
-          "name": "postal_code_normalization",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "postal_code_label": {
-          "name": "postal_code_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'postal'"
-        },
-        "subdivision_label": {
-          "name": "subdivision_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'region'"
-        },
-        "city_label": {
-          "name": "city_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'city'"
-        },
-        "requires_postal_code": {
-          "name": "requires_postal_code",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "requires_subdivision": {
-          "name": "requires_subdivision",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "is_active": {
-          "name": "is_active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "data_version": {
-          "name": "data_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
+          "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
@@ -1425,138 +1364,18 @@
           "default": "now()"
         }
       },
-      "indexes": {},
-      "foreignKeys": {
-        "country_default_currency_currency_code_fk": {
-          "name": "country_default_currency_currency_code_fk",
-          "tableFrom": "country",
-          "tableTo": "currency",
-          "columnsFrom": [
-            "default_currency"
-          ],
-          "columnsTo": [
-            "code"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "country_alpha3_unique": {
-          "name": "country_alpha3_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "alpha3"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "country_code_format": {
-          "name": "country_code_format",
-          "value": "\"country\".\"code\" ~ '^[A-Z]{2}$'"
-        },
-        "country_phone_prefix_format": {
-          "name": "country_phone_prefix_format",
-          "value": "\"country\".\"phone_prefix\" ~ '^\\+\\d{1,4}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.country_subdivision": {
-      "name": "country_subdivision",
-      "schema": "",
-      "columns": {
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "country_code": {
-          "name": "country_code",
-          "type": "char(2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "local_name": {
-          "name": "local_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "localized_names": {
-          "name": "localized_names",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "short_code": {
-          "name": "short_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "parent_code": {
-          "name": "parent_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "postal_code_regex": {
-          "name": "postal_code_regex",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_selectable": {
-          "name": "is_selectable",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "is_active": {
-          "name": "is_active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
       "indexes": {
-        "ix_subdivision_country": {
-          "name": "ix_subdivision_country",
+        "ui_message_namespace_status_idx": {
+          "name": "ui_message_namespace_status_idx",
           "columns": [
             {
-              "expression": "country_code",
+              "expression": "namespace",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "sort_order",
+              "expression": "status",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1566,31 +1385,49 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "ui_message_introduced_idx": {
+          "name": "ui_message_introduced_idx",
+          "columns": [
+            {
+              "expression": "introduced_in_version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ui_message_source_text_trgm_idx": {
+          "name": "ui_message_source_text_trgm_idx",
+          "columns": [
+            {
+              "expression": "source_text",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "country_subdivision_country_code_country_code_fk": {
-          "name": "country_subdivision_country_code_country_code_fk",
-          "tableFrom": "country_subdivision",
-          "tableTo": "country",
+        "ui_message_namespace_ui_namespace_key_fk": {
+          "name": "ui_message_namespace_ui_namespace_key_fk",
+          "tableFrom": "ui_message",
+          "tableTo": "ui_namespace",
           "columnsFrom": [
-            "country_code"
+            "namespace"
           ],
           "columnsTo": [
-            "code"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "country_subdivision_parent_code_country_subdivision_code_fk": {
-          "name": "country_subdivision_parent_code_country_subdivision_code_fk",
-          "tableFrom": "country_subdivision",
-          "tableTo": "country_subdivision",
-          "columnsFrom": [
-            "parent_code"
-          ],
-          "columnsTo": [
-            "code"
+            "key"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -1599,83 +1436,84 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "ui_message_key_format": {
+          "name": "ui_message_key_format",
+          "value": "\"ui_message\".\"key\" ~ '^[a-z][a-z0-9_]{1,31}(\\.[a-z0-9_]+){0,4}\\.([a-z0-9_]+|[A-Z][A-Z0-9_]*)$' AND \"ui_message\".\"key\" LIKE '%.%'"
+        },
+        "ui_message_namespace_is_key_prefix": {
+          "name": "ui_message_namespace_is_key_prefix",
+          "value": "split_part(\"ui_message\".\"key\", '.', 1) = \"ui_message\".\"namespace\""
+        },
+        "ui_message_source_text_length": {
+          "name": "ui_message_source_text_length",
+          "value": "char_length(\"ui_message\".\"source_text\") <= 4000"
+        },
+        "ui_message_description_length": {
+          "name": "ui_message_description_length",
+          "value": "char_length(\"ui_message\".\"description\") BETWEEN 10 AND 1000"
+        },
+        "ui_message_max_length_range": {
+          "name": "ui_message_max_length_range",
+          "value": "\"ui_message\".\"max_length\" IS NULL OR \"ui_message\".\"max_length\" BETWEEN 1 AND 4000"
+        },
+        "ui_message_ui_element_valid": {
+          "name": "ui_message_ui_element_valid",
+          "value": "ui_element IN ('button', 'label', 'title', 'heading', 'tooltip', 'placeholder', 'message', 'toast', 'email_subject', 'email_body', 'enum_label', 'aria', 'other')"
+        },
+        "ui_message_override_scope_valid": {
+          "name": "ui_message_override_scope_valid",
+          "value": "override_scope IN ('none', 'org', 'environment')"
+        },
+        "ui_message_override_consistent": {
+          "name": "ui_message_override_consistent",
+          "value": "\"ui_message\".\"is_overridable\" = (\"ui_message\".\"override_scope\" <> 'none') AND (\"ui_message\".\"override_scope\" <> 'environment' OR \"ui_message\".\"namespace\" = 'storefront')"
+        },
+        "ui_message_status_valid": {
+          "name": "ui_message_status_valid",
+          "value": "status IN ('active', 'deprecated', 'removed')"
+        },
+        "ui_message_screenshot_https": {
+          "name": "ui_message_screenshot_https",
+          "value": "\"ui_message\".\"screenshot_asset_url\" IS NULL OR \"ui_message\".\"screenshot_asset_url\" LIKE 'https://%'"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.currency": {
-      "name": "currency",
+    "public.ui_namespace": {
+      "name": "ui_namespace",
       "schema": "",
       "columns": {
-        "code": {
-          "name": "code",
-          "type": "char(3)",
+        "key": {
+          "name": "key",
+          "type": "text",
           "primaryKey": true,
           "notNull": true
         },
-        "numeric_code": {
-          "name": "numeric_code",
-          "type": "char(3)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
+        "owner_module": {
+          "name": "owner_module",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "localized_names": {
-          "name": "localized_names",
-          "type": "jsonb",
+        "surface": {
+          "name": "surface",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "load": {
+          "name": "load",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{}'::jsonb"
+          "default": "'route'"
         },
-        "symbol": {
-          "name": "symbol",
+        "description": {
+          "name": "description",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "narrow_symbol": {
-          "name": "narrow_symbol",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decimals": {
-          "name": "decimals",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 2
-        },
-        "cash_rounding_increment": {
-          "name": "cash_rounding_increment",
-          "type": "numeric(10, 4)",
           "primaryKey": false,
           "notNull": false
-        },
-        "format_pattern": {
-          "name": "format_pattern",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'¤#,##0.00'"
-        },
-        "is_active": {
-          "name": "is_active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {},
@@ -1684,13 +1522,21 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "currency_code_format": {
-          "name": "currency_code_format",
-          "value": "\"currency\".\"code\" ~ '^[A-Z]{3}$'"
+        "ui_namespace_key_format": {
+          "name": "ui_namespace_key_format",
+          "value": "\"ui_namespace\".\"key\" ~ '^[a-z][a-z0-9_]{1,31}$'"
         },
-        "currency_decimals_range": {
-          "name": "currency_decimals_range",
-          "value": "\"currency\".\"decimals\" between 0 and 4"
+        "ui_namespace_owner_module_format": {
+          "name": "ui_namespace_owner_module_format",
+          "value": "\"ui_namespace\".\"owner_module\" ~ '^F[0-9]{2}$'"
+        },
+        "ui_namespace_surface_valid": {
+          "name": "ui_namespace_surface_valid",
+          "value": "surface IN ('dashboard', 'emails', 'api_messages', 'storefront_messages', 'platform_console', 'shared')"
+        },
+        "ui_namespace_load_valid": {
+          "name": "ui_namespace_load_valid",
+          "value": "load IN ('eager', 'route', 'on_demand')"
         }
       },
       "isRLSEnabled": false

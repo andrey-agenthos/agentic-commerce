@@ -40,15 +40,22 @@
     {
       "idx": 5,
       "version": "7",
-      "when": 1796457759575,
-      "tag": "0005_reference_data_tables",
+      "when": 1796457818940,
+      "tag": "0005_ui_localization",
       "breakpoints": true
     },
     {
       "idx": 6,
       "version": "7",
-      "when": 1796457805912,
-      "tag": "0006_reference_data_2026_12",
+      "when": 1796458606987,
+      "tag": "0006_reference_data_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796458607415,
+      "tag": "0007_reference_data_2026_12",
       "breakpoints": true
     }
   ]

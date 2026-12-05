@@ -7,3 +7,4 @@
 export * from './developer-platform.js';
 export * from './api-keys.js';
 export * from './reference-data.js';
+export * from './localization.js';

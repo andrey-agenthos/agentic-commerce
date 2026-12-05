@@ -1,6 +1,6 @@
 {
-  "id": "a6a71a6c-9d4a-4e70-a0b3-cc6e4e977340",
-  "prevId": "ccf3735a-6926-4cd2-bce2-982dd0a4faee",
+  "id": "fdd496a0-d141-48f9-859b-a26c83f4a2d1",
+  "prevId": "0d9480f9-4601-4904-a802-029b1fe10751",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -171,9 +171,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "domain_event_unpublished_idx": {
           "name": "domain_event_unpublished_idx",
@@ -192,10 +192,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"domain_event\".\"published_at\" IS NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "domain_event_type_idx": {
           "name": "domain_event_type_idx",
@@ -220,9 +220,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "domain_event_subject_idx": {
           "name": "domain_event_subject_idx",
@@ -247,9 +247,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "domain_event_correlation_idx": {
           "name": "domain_event_correlation_idx",
@@ -268,9 +268,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -741,8 +741,8 @@
             },
             {
               "expression": "coalesce(\"environment_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             },
             {
@@ -759,9 +759,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "idempotency_record_expires_idx": {
           "name": "idempotency_record_expires_idx",
@@ -774,9 +774,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1079,10 +1079,10 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"api_key\".\"secret_hash\" IS NOT NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "api_key_publishable_token_uq": {
           "name": "api_key_publishable_token_uq",
@@ -1095,10 +1095,10 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"api_key\".\"publishable_token\" IS NOT NULL",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "api_key_name_uq": {
           "name": "api_key_name_uq",
@@ -1111,8 +1111,8 @@
             },
             {
               "expression": "coalesce(\"environment_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             },
             {
@@ -1123,10 +1123,10 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"api_key\".\"status\" <> 'revoked'",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         },
         "api_key_org_env_status_idx": {
           "name": "api_key_org_env_status_idx",
@@ -1151,9 +1151,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "api_key_env_kind_status_idx": {
           "name": "api_key_env_kind_status_idx",
@@ -1178,9 +1178,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "api_key_expiry_scan_idx": {
           "name": "api_key_expiry_scan_idx",
@@ -1193,10 +1193,10 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"api_key\".\"status\" IN ('active', 'rolling_expiry')",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1430,25 +1430,25 @@
         "country_default_currency_currency_code_fk": {
           "name": "country_default_currency_currency_code_fk",
           "tableFrom": "country",
+          "tableTo": "currency",
           "columnsFrom": [
             "default_currency"
           ],
-          "tableTo": "currency",
           "columnsTo": [
             "code"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "country_alpha3_unique": {
           "name": "country_alpha3_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "alpha3"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1563,37 +1563,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "country_subdivision_country_code_country_code_fk": {
           "name": "country_subdivision_country_code_country_code_fk",
           "tableFrom": "country_subdivision",
+          "tableTo": "country",
           "columnsFrom": [
             "country_code"
           ],
-          "tableTo": "country",
           "columnsTo": [
             "code"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "country_subdivision_parent_code_country_subdivision_code_fk": {
           "name": "country_subdivision_parent_code_country_subdivision_code_fk",
           "tableFrom": "country_subdivision",
+          "tableTo": "country_subdivision",
           "columnsFrom": [
             "parent_code"
           ],
-          "tableTo": "country_subdivision",
           "columnsTo": [
             "code"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1694,14 +1694,313 @@
         }
       },
       "isRLSEnabled": false
+    },
+    "public.ui_message": {
+      "name": "ui_message",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "namespace": {
+          "name": "namespace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_text": {
+          "name": "source_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_hash": {
+          "name": "source_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "placeholders": {
+          "name": "placeholders",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "allowed_tags": {
+          "name": "allowed_tags",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "max_length": {
+          "name": "max_length",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ui_element": {
+          "name": "ui_element",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'other'"
+        },
+        "is_overridable": {
+          "name": "is_overridable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "override_scope": {
+          "name": "override_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'none'"
+        },
+        "screenshot_asset_url": {
+          "name": "screenshot_asset_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "introduced_in_version": {
+          "name": "introduced_in_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deprecated_in_version": {
+          "name": "deprecated_in_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invalidate_on_change": {
+          "name": "invalidate_on_change",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ui_message_namespace_status_idx": {
+          "name": "ui_message_namespace_status_idx",
+          "columns": [
+            {
+              "expression": "namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ui_message_introduced_idx": {
+          "name": "ui_message_introduced_idx",
+          "columns": [
+            {
+              "expression": "introduced_in_version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ui_message_source_text_trgm_idx": {
+          "name": "ui_message_source_text_trgm_idx",
+          "columns": [
+            {
+              "expression": "source_text",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ui_message_namespace_ui_namespace_key_fk": {
+          "name": "ui_message_namespace_ui_namespace_key_fk",
+          "tableFrom": "ui_message",
+          "tableTo": "ui_namespace",
+          "columnsFrom": [
+            "namespace"
+          ],
+          "columnsTo": [
+            "key"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ui_message_key_format": {
+          "name": "ui_message_key_format",
+          "value": "\"ui_message\".\"key\" ~ '^[a-z][a-z0-9_]{1,31}(\\.[a-z0-9_]+){0,4}\\.([a-z0-9_]+|[A-Z][A-Z0-9_]*)$' AND \"ui_message\".\"key\" LIKE '%.%'"
+        },
+        "ui_message_namespace_is_key_prefix": {
+          "name": "ui_message_namespace_is_key_prefix",
+          "value": "split_part(\"ui_message\".\"key\", '.', 1) = \"ui_message\".\"namespace\""
+        },
+        "ui_message_source_text_length": {
+          "name": "ui_message_source_text_length",
+          "value": "char_length(\"ui_message\".\"source_text\") <= 4000"
+        },
+        "ui_message_description_length": {
+          "name": "ui_message_description_length",
+          "value": "char_length(\"ui_message\".\"description\") BETWEEN 10 AND 1000"
+        },
+        "ui_message_max_length_range": {
+          "name": "ui_message_max_length_range",
+          "value": "\"ui_message\".\"max_length\" IS NULL OR \"ui_message\".\"max_length\" BETWEEN 1 AND 4000"
+        },
+        "ui_message_ui_element_valid": {
+          "name": "ui_message_ui_element_valid",
+          "value": "ui_element IN ('button', 'label', 'title', 'heading', 'tooltip', 'placeholder', 'message', 'toast', 'email_subject', 'email_body', 'enum_label', 'aria', 'other')"
+        },
+        "ui_message_override_scope_valid": {
+          "name": "ui_message_override_scope_valid",
+          "value": "override_scope IN ('none', 'org', 'environment')"
+        },
+        "ui_message_override_consistent": {
+          "name": "ui_message_override_consistent",
+          "value": "\"ui_message\".\"is_overridable\" = (\"ui_message\".\"override_scope\" <> 'none') AND (\"ui_message\".\"override_scope\" <> 'environment' OR \"ui_message\".\"namespace\" = 'storefront')"
+        },
+        "ui_message_status_valid": {
+          "name": "ui_message_status_valid",
+          "value": "status IN ('active', 'deprecated', 'removed')"
+        },
+        "ui_message_screenshot_https": {
+          "name": "ui_message_screenshot_https",
+          "value": "\"ui_message\".\"screenshot_asset_url\" IS NULL OR \"ui_message\".\"screenshot_asset_url\" LIKE 'https://%'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ui_namespace": {
+      "name": "ui_namespace",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "owner_module": {
+          "name": "owner_module",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "surface": {
+          "name": "surface",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "load": {
+          "name": "load",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'route'"
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ui_namespace_key_format": {
+          "name": "ui_namespace_key_format",
+          "value": "\"ui_namespace\".\"key\" ~ '^[a-z][a-z0-9_]{1,31}$'"
+        },
+        "ui_namespace_owner_module_format": {
+          "name": "ui_namespace_owner_module_format",
+          "value": "\"ui_namespace\".\"owner_module\" ~ '^F[0-9]{2}$'"
+        },
+        "ui_namespace_surface_valid": {
+          "name": "ui_namespace_surface_valid",
+          "value": "surface IN ('dashboard', 'emails', 'api_messages', 'storefront_messages', 'platform_console', 'shared')"
+        },
+        "ui_namespace_load_valid": {
+          "name": "ui_namespace_load_valid",
+          "value": "load IN ('eager', 'route', 'on_demand')"
+        }
+      },
+      "isRLSEnabled": false
     }
   },
   "enums": {},
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

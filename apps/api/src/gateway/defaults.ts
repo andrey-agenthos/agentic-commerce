@@ -1,5 +1,11 @@
 import { ApiError } from '@commerce/contracts';
-import type { AuthRequest, Authenticator, EnvironmentResolver, Principal } from './ports.js';
+import type {
+  AuthRequest,
+  Authenticator,
+  EntitlementReader,
+  EnvironmentResolver,
+  Principal,
+} from './ports.js';
 
 /**
  * Until F04.2 there is no credential to check, so nothing is authenticated and no operation can
@@ -20,5 +26,12 @@ export class NoEnvironmentResolver implements EnvironmentResolver {
 
   byId(): Promise<null> {
     return Promise.resolve(null);
+  }
+}
+
+/** Until F03 exists no organization has entitlements, so every one gets the Starter limits (14.2). */
+export class StarterEntitlements implements EntitlementReader {
+  number(): Promise<undefined> {
+    return Promise.resolve(undefined);
   }
 }

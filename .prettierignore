@@ -5,3 +5,4 @@ packages/db/migrations/meta/
 dist/
 coverage/
 .turbo/
+apps/admin/src/route-tree.gen.ts

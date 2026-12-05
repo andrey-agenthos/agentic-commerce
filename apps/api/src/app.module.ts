@@ -3,6 +3,9 @@ import { closeDatabase } from '@commerce/db';
 import { registry as platformRegistry } from '@commerce/contracts';
 import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import type { ApiKeyOptions } from './api-keys/ports.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
+import { developmentDirectory } from './dashboard/development-directory.js';
+import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
@@ -18,13 +21,19 @@ export class AppModule implements OnApplicationShutdown {
     config: GatewayConfig,
     options: GatewayOptions = {},
     keys?: ApiKeyOptions,
+    dashboard: DashboardDirectory = developmentDirectory,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
     return {
       module: AppModule,
       imports: [
         GatewayModule.forRoot(config, options),
-        ...(withKeys ? [ApiKeysModule.forRoot({ keys, registry: platformRegistry })] : []),
+        ...(withKeys
+          ? [
+              ApiKeysModule.forRoot({ keys, registry: platformRegistry }),
+              DashboardModule.forRoot(dashboard),
+            ]
+          : []),
         // Reference data belongs to the platform registry only, like the key operations.
         ...(options.registry === undefined ? [ReferenceDataModule.forRoot()] : []),
       ],
