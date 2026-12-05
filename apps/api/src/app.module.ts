@@ -13,6 +13,10 @@ import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
 import { IdentityModule } from './identity/identity.module.js';
 import { McpModule, type McpOptions } from './mcp/mcp.module.js';
+import {
+  OrganizationsModule,
+  type OrganizationsModuleOptions,
+} from './organizations/organizations.module.js';
 
 @Module({})
 export class AppModule implements OnApplicationShutdown {
@@ -22,13 +26,16 @@ export class AppModule implements OnApplicationShutdown {
    */
   static register(
     config: GatewayConfig,
-    options: GatewayOptions & { mcp?: McpOptions } = {},
+    options: GatewayOptions & {
+      mcp?: McpOptions;
+      organizations?: OrganizationsModuleOptions;
+    } = {},
     keys?: ApiKeyOptions,
     dashboard: DashboardDirectory = developmentDirectory,
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, ...gatewayOptions } = options;
+    const { mcp, organizations, ...gatewayOptions } = options;
     return {
       module: AppModule,
       imports: [
@@ -41,6 +48,7 @@ export class AppModule implements OnApplicationShutdown {
           : []),
         // Reference data belongs to the platform registry only, like the key operations.
         ...(options.registry === undefined ? [ReferenceDataModule.forRoot()] : []),
+        ...(options.registry === undefined ? [OrganizationsModule.forRoot(organizations)] : []),
         ...(auth === undefined ? [] : [IdentityModule.forRoot(auth)]),
         // The MCP server generates its tools from the platform registry.
         ...(options.registry === undefined ? [McpModule.forRoot(mcp)] : []),

@@ -85,6 +85,20 @@
       "when": 1796463776794,
       "tag": "0011_volatile_major_mapleleaf",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796465251542,
+      "tag": "0012_organization_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796465264943,
+      "tag": "0013_scope_resolution_membership",
+      "breakpoints": true
     }
   ]
 }

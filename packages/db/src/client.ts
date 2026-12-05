@@ -143,6 +143,25 @@ export async function runCrossEnv<T>(reason: CrossEnvReason, fn: () => Promise<T
   );
 }
 
+/**
+ * Narrows the current platform-scope transaction to one organization, so that the rest of the
+ * transaction reads and writes that organization's O tables (06 TN-05). For operations that act
+ * on an organization chosen by the caller, after the caller's access to it was checked
+ * (F02: `organization.create` on the organization it just inserted, `organization.get` after the
+ * membership check). It never widens: platform → organization only, once.
+ */
+export async function narrowToOrganization(organizationId: string): Promise<void> {
+  const context = storage.getStore();
+  if (context?.scope.kind !== 'platform') {
+    throw new ScopeError('narrowToOrganization is only allowed inside a platform scope.');
+  }
+  if (!isUuid(organizationId)) {
+    throw new ScopeError(`Scope ids must be raw UUIDs, got "${organizationId}".`);
+  }
+  await context.tx.execute(sql`select set_config('app.organization_id', ${organizationId}, true)`);
+  context.scope = { kind: 'organization', organizationId };
+}
+
 /** The scope of the current async context, or undefined outside one. */
 export function currentScope(): ActiveScope | undefined {
   return storage.getStore()?.scope;

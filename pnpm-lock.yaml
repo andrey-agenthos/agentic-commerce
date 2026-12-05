@@ -120,6 +120,9 @@ importers:
       '@commerce/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@commerce/events':
+        specifier: workspace:*
+        version: link:../../packages/events
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)

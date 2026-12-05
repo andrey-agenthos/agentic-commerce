@@ -3,6 +3,7 @@ import { getRouteApi, Link, Outlet, useRouter } from '@tanstack/react-router';
 import { switchTargetsQuery } from '../features/dashboard';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { useT } from '../shared/i18n';
+import { OrganizationSwitcher } from './components/organization-switcher';
 import { shellMessages } from './messages';
 
 const orgRoute = getRouteApi('/o/$orgSlug');
@@ -28,7 +29,7 @@ export function OrgShell() {
         <Link to="/" className="text-sm font-semibold">
           {t(shellMessages.appName)}
         </Link>
-        <span className="text-sm">{organization?.name}</span>
+        <OrganizationSwitcher currentSlug={orgSlug} />
       </header>
       <main id="main" className="flex-1">
         <Outlet />

@@ -119,6 +119,8 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `webhook_delivery` | E | `whd` | One delivery of one event to one endpoint (status, attempts) — partitioned |
 | `webhook_delivery_attempt` | E | — | Request/response per attempt |
 | `domain_event` | E | `evt` | Transactional outbox / event log (see 01 §9) — partitioned |
+| `organization_event` | O | `evt` | Outbox for organization-level events (F02 OQ-F02-10): same envelope as `domain_event`, `organization_id` only |
+| `organization_event_subject_counter` | O | — | Per-subject `subject_sequence` counter for `organization_event` |
 | `idempotency_record` | E | — | Idempotency keys (24 h) |
 | `mcp_session` | E | `mcs` | MCP connection sessions (client, user/key, tools used) |
 | `mcp_tool_call` | E | — | Log of MCP tool invocations (audit + usage) — partitioned |

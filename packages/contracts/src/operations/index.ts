@@ -10,3 +10,5 @@ import './reference-data.js';
 export * from './reference-data.js';
 import './dashboard.js';
 export * from './dashboard.js';
+import './organization.js';
+export * from './organization.js';

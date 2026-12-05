@@ -1,0 +1,2 @@
+// Each module's event declarations; importing a file registers them in `eventRegistry`.
+export * from './organization.js';

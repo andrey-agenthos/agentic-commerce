@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as OOrgSlugRouteImport } from './routes/o.$orgSlug'
+import { Route as OnboardingOrganizationRouteImport } from './routes/onboarding.organization'
 import { Route as OrgSlugStoreSlugEnvSlugRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug'
 import { Route as OOrgSlugIndexRouteImport } from './routes/o.$orgSlug.index'
 import { Route as OOrgSlugSplatRouteImport } from './routes/o.$orgSlug.$'
@@ -27,6 +28,11 @@ const IndexRoute = IndexRouteImport.update({
 const OOrgSlugRoute = OOrgSlugRouteImport.update({
   id: '/o/$orgSlug',
   path: '/o/$orgSlug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnboardingOrganizationRoute = OnboardingOrganizationRouteImport.update({
+  id: '/onboarding/organization',
+  path: '/onboarding/organization',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgSlugStoreSlugEnvSlugRoute = OrgSlugStoreSlugEnvSlugRouteImport.update({
@@ -72,6 +78,7 @@ const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
+  '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
@@ -93,6 +101,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
+  '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
@@ -106,6 +115,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/o/$orgSlug'
+    | '/onboarding/organization'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
     | '/o/$orgSlug/'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/onboarding/organization'
     | '/o/$orgSlug/$'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/o/$orgSlug'
+    | '/onboarding/organization'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
     | '/o/$orgSlug/'
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   OOrgSlugRoute: typeof OOrgSlugRouteWithChildren
+  OnboardingOrganizationRoute: typeof OnboardingOrganizationRoute
   OrgSlugStoreSlugEnvSlugRoute: typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
 }
 
@@ -155,6 +168,13 @@ declare module '@tanstack/react-router' {
       path: '/o/$orgSlug'
       fullPath: '/o/$orgSlug'
       preLoaderRoute: typeof OOrgSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/onboarding/organization': {
+      id: '/onboarding/organization'
+      path: '/onboarding/organization'
+      fullPath: '/onboarding/organization'
+      preLoaderRoute: typeof OnboardingOrganizationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$orgSlug/$storeSlug/$envSlug': {
@@ -248,6 +268,7 @@ const OrgSlugStoreSlugEnvSlugRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   OOrgSlugRoute: OOrgSlugRouteWithChildren,
+  OnboardingOrganizationRoute: OnboardingOrganizationRoute,
   OrgSlugStoreSlugEnvSlugRoute: OrgSlugStoreSlugEnvSlugRouteWithChildren,
 }
 export const routeTree = rootRouteImport

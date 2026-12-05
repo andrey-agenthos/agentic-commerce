@@ -39,6 +39,40 @@ export const TARGETS: SwitchTargets = {
   ],
 };
 
+const ORGANIZATION = {
+  id: 'org_1',
+  name: 'Demo',
+  slug: 'demo',
+  logo_url: null,
+  primary_email: 'owner@example.test',
+  primary_email_verified: true,
+  pending_primary_email: null,
+  default_region_code: 'eu-central',
+  home_region_code: 'eu-central',
+  default_ui_language: 'en',
+  website_url: null,
+  company_size: null,
+  industry: null,
+  status: 'active',
+  status_reason: '',
+  status_changed_at: '2026-01-01T00:00:00.000Z',
+  security: {
+    mfa_required: false,
+    mfa_grace_period_days: 0,
+    mfa_allowed_methods: [],
+    session_idle_timeout_minutes: null,
+    session_absolute_lifetime_hours: null,
+    ip_allowlist: [],
+    allowed_email_domains: [],
+    support_access_enabled: false,
+  },
+  scheduled_deletion_at: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+  version: 1,
+  metadata: {},
+};
+
 const CHANNELS: Record<string, DashboardContext['channels']> = {
   env_prod: [
     {
@@ -127,6 +161,27 @@ export function fakeApi({ permissions = ['orders:read'], contextFailure }: FakeA
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status }));
     if (url.startsWith('/org/api/dashboard/switch-targets')) return json(200, TARGETS);
+    if (url.startsWith('/org/api/organization') && init?.method === 'POST') {
+      return json(201, { ...ORGANIZATION, name: 'Fresh', slug: 'fresh' });
+    }
+    if (url.startsWith('/org/api/organization')) {
+      return json(200, {
+        items: [
+          {
+            organization: ORGANIZATION,
+            membership_status: 'active',
+            org_role: null,
+            stores_count: 1,
+          },
+        ],
+        page_info: {
+          has_next_page: false,
+          has_previous_page: false,
+          start_cursor: null,
+          end_cursor: null,
+        },
+      });
+    }
     if (url.startsWith('/env/api/dashboard/context')) {
       if (contextFailure) {
         const { status, code, details } = contextFailure;

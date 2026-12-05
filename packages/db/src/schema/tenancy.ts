@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   customType,
@@ -7,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   uniqueIndex,
   uuid,
@@ -519,5 +521,58 @@ export const environment = pgTable(
       sql`coalesce(${t.status_before_suspension}, 'active')`,
       ['active', 'maintenance'],
     ),
+  ],
+);
+
+/**
+ * Outbox of the organization-level events of F02 §10 (`organization.*`, `member.*`, `role.*`,
+ * `invitation.*`). `domain_event` is environment-scoped, so it cannot hold events whose envelope
+ * has `environment_id = null`; this is its organization-scoped twin, written in the same
+ * transaction as the change (`emitOrganizationEvent`, `@commerce/events`). Delivery to consumers
+ * (F03, F04, mailer) follows when the first of them exists (F02 OQ-F02-01).
+ */
+export const organizationEvent = pgTable(
+  'organization_event',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    organization_id: organizationId().references(() => organization.id),
+    type: text('type').notNull(),
+    schema_version: integer('schema_version').notNull().default(1),
+    occurred_at: timestamptz('occurred_at').notNull().defaultNow(),
+    recorded_at: timestamptz('recorded_at').notNull().defaultNow(),
+    actor_type: text('actor_type').notNull(),
+    actor_id: uuid('actor_id'),
+    actor_via: jsonb('actor_via').$type<Record<string, unknown>>(),
+    subject_type: text('subject_type').notNull(),
+    subject_id: uuid('subject_id').notNull(),
+    subject_sequence: bigint('subject_sequence', { mode: 'number' }).notNull(),
+    data: jsonb('data').$type<unknown>().notNull(),
+    changes: jsonb('changes').$type<Record<string, unknown>>(),
+    correlation_id: text('correlation_id'),
+    causation_id: uuid('causation_id'),
+    published_at: timestamptz('published_at'),
+    payload_bytes: integer('payload_bytes').notNull(),
+  },
+  (t) => [
+    tenantIsolation('organization'),
+    index('ix_organization_event_unpublished')
+      .on(t.recorded_at, t.id)
+      .where(sql`${t.published_at} is null`),
+    index('ix_organization_event_type').on(t.organization_id, t.type, sql`${t.occurred_at} desc`),
+    index('ix_organization_event_subject').on(t.organization_id, t.subject_id, t.subject_sequence),
+  ],
+);
+
+/** Per-subject counter behind `organization_event.subject_sequence`; its row lock orders concurrent emits. */
+export const organizationEventSubjectCounter = pgTable(
+  'organization_event_subject_counter',
+  {
+    organization_id: organizationId().references(() => organization.id),
+    subject_id: uuid('subject_id').notNull(),
+    last_sequence: bigint('last_sequence', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    tenantIsolation('organization'),
+    primaryKey({ columns: [t.organization_id, t.subject_id] }),
   ],
 );
