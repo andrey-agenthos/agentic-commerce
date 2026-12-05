@@ -1,4 +1,11 @@
-import type { DashboardContext, SwitchTargets } from '@commerce/contracts';
+import {
+  STORE_NAVIGATION,
+  evaluatePermissionExpression,
+  type DashboardContext,
+  type Navigation,
+  type NavSection,
+  type SwitchTargets,
+} from '@commerce/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { render } from '@testing-library/react';
@@ -112,7 +119,35 @@ export function contextFor(environmentId: string, permissions: string[]): Dashbo
   };
 }
 
+/** What `dashboard.navigation` would answer: the static tree filtered by permission (no badges, no gating). */
+export function navigationFor(
+  permissions: readonly string[],
+  overrides: (section: NavSection) => NavSection = (section) => section,
+): Navigation {
+  const sections = STORE_NAVIGATION.flatMap((section): NavSection[] => {
+    const items = section.items
+      .filter((item) => evaluatePermissionExpression(item.visibleIf, permissions))
+      .map((item) => ({
+        key: item.key,
+        label_key: item.labelKey,
+        label: null,
+        route: item.route,
+        icon: null,
+        badge: null,
+        upsell: false,
+        plan_feature: item.planFeature ?? null,
+        children: [],
+      }));
+    return items.length === 0
+      ? []
+      : [overrides({ key: section.key, label_key: section.labelKey, items })];
+  });
+  return { sections };
+}
+
 type FakeApiOptions = {
+  /** Replace sections of the navigation answer (badges, upsell). */
+  navigation?: (section: NavSection) => NavSection;
   permissions?: string[];
   /** Answer `dashboard.context` with this status instead (an error envelope). */
   contextFailure?: { status: number; code: string; details?: Record<string, unknown> };
@@ -125,6 +160,7 @@ export function fakeApi({
   permissions = ['orders:read'],
   contextFailure,
   handle,
+  navigation,
 }: FakeApiOptions = {}) {
   const urls: string[] = [];
   const fetchFn = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -133,6 +169,9 @@ export function fakeApi({
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status }));
     if (url.startsWith('/org/api/dashboard/switch-targets')) return json(200, TARGETS);
+    if (url.startsWith('/env/api/dashboard/navigation')) {
+      return json(200, navigationFor(permissions, navigation));
+    }
     if (url.startsWith('/env/api/dashboard/context')) {
       if (contextFailure) {
         const { status, code, details } = contextFailure;

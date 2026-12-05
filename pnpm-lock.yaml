@@ -129,6 +129,9 @@ importers:
       '@commerce/events':
         specifier: workspace:*
         version: link:../../packages/events
+      '@commerce/messages':
+        specifier: workspace:*
+        version: link:../../packages/messages
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)

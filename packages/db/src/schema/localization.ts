@@ -1,11 +1,28 @@
 // F26 UI localization tables. One writer: the T0-E track.
 // Both tables are global (G, 06 §2.2): no tenant column, no RLS. Only the platform writes them
 // (the release pipeline through `ui_message.sync_from_source`, the platform console); tenants read
-// compiled catalogs. `platform_release` belongs to F02.1 and does not exist yet, so the version
-// columns are plain text and F02.1 adds the foreign keys.
+// compiled catalogs. `ui_locale`, `ui_translation` and `ui_catalog_build` (F26.2) reference
+// `platform_release` (F02.1); `ui_message.introduced_in_version` stays plain text because the
+// message sync of F26.1 may run before the release row exists.
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, jsonb, pgTable, smallint, text } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
 import { timestamptz } from '../columns.js';
+import { newId } from '../id.js';
+import { platformRelease } from './tenancy.js';
 
 export const UI_NAMESPACE_SURFACES = [
   'dashboard',
@@ -139,5 +156,196 @@ export const uiMessage = pgTable(
     index('ui_message_namespace_status_idx').on(t.namespace, t.status),
     index('ui_message_introduced_idx').on(t.introduced_in_version),
     index('ui_message_source_text_trgm_idx').using('gin', t.source_text.op('gin_trgm_ops')),
+  ],
+);
+
+export const LOCALE_STATUSES = ['planned', 'alpha', 'beta', 'ga', 'deprecated'] as const;
+export const LOCALE_DIRECTIONS = ['ltr', 'rtl'] as const;
+export const LOCALE_SURFACES = [
+  'dashboard',
+  'emails',
+  'api_messages',
+  'storefront_messages',
+  'platform_console',
+] as const;
+export const LOCALE_VISIBILITIES = ['everyone', 'opt_in', 'internal'] as const;
+export const PLURAL_CATEGORIES = ['zero', 'one', 'two', 'few', 'many', 'other'] as const;
+
+/** `{namespace: 0..1}` plus `_dashboard` and `_overall` (F26 §8.6). */
+export type LocaleCompleteness = Record<string, number>;
+
+const subsetOf = (column: string, values: readonly string[]) =>
+  sql.raw(`${column} <@ ARRAY[${values.map((v) => `'${v}'`).join(', ')}]::text[]`);
+
+/**
+ * F26 §5.1. `fallback_chain` members and cycles cannot be foreign keys; the registry code checks
+ * them (`fallbackChainProblem` in `@commerce/messages/catalog`). `completeness` is a cache written
+ * by the catalog build.
+ */
+export const uiLocale = pgTable(
+  'ui_locale',
+  {
+    code: text('code').primaryKey(),
+    english_name: text('english_name').notNull(),
+    native_name: text('native_name').notNull(),
+    direction: text('direction', { enum: LOCALE_DIRECTIONS }).notNull().default('ltr'),
+    status: text('status', { enum: LOCALE_STATUSES }).notNull().default('planned'),
+    fallback_chain: text('fallback_chain')
+      .array()
+      .notNull()
+      .default(sql`'{en}'::text[]`),
+    plural_categories: text('plural_categories').array().notNull(),
+    ordinal_categories: text('ordinal_categories').array().notNull(),
+    surfaces: text('surfaces')
+      .array()
+      .notNull()
+      .default(sql`'{dashboard,emails,api_messages}'::text[]`),
+    is_pseudo: boolean('is_pseudo').notNull().default(false),
+    visibility: text('visibility', { enum: LOCALE_VISIBILITIES }).notNull().default('internal'),
+    completeness: jsonb('completeness').$type<LocaleCompleteness>().notNull().default({}),
+    reviewed_completeness: jsonb('reviewed_completeness')
+      .$type<LocaleCompleteness>()
+      .notNull()
+      .default({}),
+    ga_since_version: text('ga_since_version').references(() => platformRelease.version),
+    deprecated_at: timestamptz('deprecated_at'),
+    deprecation_target: text('deprecation_target').references((): AnyPgColumn => uiLocale.code),
+    help_center_base_url: text('help_center_base_url'),
+    sort: smallint('sort').notNull().default(100),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    updated_at: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdateFn(() => new Date()),
+  },
+  (t) => [
+    check('ui_locale_code_format', sql`${t.code} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$'`),
+    check('ui_locale_english_name_length', sql`char_length(${t.english_name}) BETWEEN 1 AND 64`),
+    check('ui_locale_native_name_length', sql`char_length(${t.native_name}) BETWEEN 1 AND 64`),
+    check('ui_locale_direction_valid', inList('direction', LOCALE_DIRECTIONS)),
+    check('ui_locale_status_valid', inList('status', LOCALE_STATUSES)),
+    check('ui_locale_visibility_valid', inList('visibility', LOCALE_VISIBILITIES)),
+    check(
+      'ui_locale_fallback_chain_valid',
+      sql`cardinality(${t.fallback_chain}) BETWEEN 1 AND 4 AND ${t.fallback_chain}[cardinality(${t.fallback_chain})] = 'en'`,
+    ),
+    check(
+      'ui_locale_plural_categories_valid',
+      sql`${t.plural_categories} @> ARRAY['other']::text[] AND ${subsetOf('plural_categories', PLURAL_CATEGORIES)}`,
+    ),
+    check(
+      'ui_locale_ordinal_categories_valid',
+      sql`${t.ordinal_categories} @> ARRAY['other']::text[] AND ${subsetOf('ordinal_categories', PLURAL_CATEGORIES)}`,
+    ),
+    check(
+      'ui_locale_surfaces_valid',
+      sql`cardinality(${t.surfaces}) >= 1 AND ${subsetOf('surfaces', LOCALE_SURFACES)}`,
+    ),
+    check(
+      'ui_locale_help_center_https',
+      sql`${t.help_center_base_url} IS NULL OR ${t.help_center_base_url} LIKE 'https://%'`,
+    ),
+    check(
+      'ui_locale_deprecation_consistent',
+      sql`${t.deprecation_target} IS NULL OR ${t.deprecation_target} <> ${t.code}`,
+    ),
+    index('ui_locale_status_sort_idx').on(t.status, t.sort),
+  ],
+);
+
+export const TRANSLATION_STATUSES = [
+  'machine',
+  'draft',
+  'translated',
+  'reviewed',
+  'approved',
+] as const;
+export const TRANSLATION_ORIGINS = ['human', 'machine', 'tms', 'import'] as const;
+
+/**
+ * F26 §5.4. One row per (message, locale); `locale <> 'en'` because the English text is the
+ * message source. A pseudo-locale is generated, never translated: the console refuses it, the
+ * build ignores any row.
+ */
+export const uiTranslation = pgTable(
+  'ui_translation',
+  {
+    message_key: text('message_key')
+      .notNull()
+      .references(() => uiMessage.key, { onDelete: 'cascade' }),
+    locale: text('locale')
+      .notNull()
+      .references(() => uiLocale.code),
+    text: text('text').notNull(),
+    status: text('status', { enum: TRANSLATION_STATUSES }).notNull().default('draft'),
+    source_hash: text('source_hash').notNull(),
+    origin: text('origin', { enum: TRANSLATION_ORIGINS }).notNull(),
+    translator_ref: text('translator_ref'),
+    reviewer_ref: text('reviewer_ref'),
+    tms_external_id: text('tms_external_id'),
+    comment: text('comment'),
+    updated_at: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdateFn(() => new Date()),
+  },
+  (t) => [
+    primaryKey({ columns: [t.message_key, t.locale], name: 'ui_translation_pkey' }),
+    check('ui_translation_locale_not_source', sql`${t.locale} <> 'en'`),
+    check('ui_translation_status_valid', inList('status', TRANSLATION_STATUSES)),
+    check('ui_translation_origin_valid', inList('origin', TRANSLATION_ORIGINS)),
+    check('ui_translation_comment_length', sql`char_length(${t.comment}) <= 1000`),
+    index('ui_translation_locale_status_idx').on(t.locale, t.status),
+    index('ui_translation_locale_key_idx').on(t.locale, t.message_key, t.source_hash),
+  ],
+);
+
+export const CATALOG_BUILD_STATUSES = ['building', 'published', 'superseded', 'failed'] as const;
+
+/**
+ * F26 §5.6: one compiled namespace catalog of one locale for one platform release. `building`
+ * is a build that has been written to storage and awaits publishing (or is still running);
+ * publishing makes it `published` and supersedes the previous revision. A failed build has no
+ * file: `url` and `content_hash` are empty and `error` says why. The URL is immutable.
+ */
+export const uiCatalogBuild = pgTable(
+  'ui_catalog_build',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    platform_version: text('platform_version')
+      .notNull()
+      .references(() => platformRelease.version),
+    locale: text('locale')
+      .notNull()
+      .references(() => uiLocale.code),
+    namespace: text('namespace')
+      .notNull()
+      .references(() => uiNamespace.key),
+    revision: integer('revision').notNull().default(1),
+    content_hash: text('content_hash').notNull(),
+    url: text('url').notNull(),
+    message_count: integer('message_count').notNull(),
+    translated_count: integer('translated_count').notNull(),
+    completeness: numeric('completeness', { precision: 5, scale: 4 }).notNull(),
+    status: text('status', { enum: CATALOG_BUILD_STATUSES }).notNull().default('building'),
+    error: jsonb('error').$type<Record<string, unknown>>(),
+    built_at: timestamptz('built_at'),
+    published_at: timestamptz('published_at'),
+  },
+  (t) => [
+    uniqueIndex('ui_catalog_build_revision_uq').on(
+      t.platform_version,
+      t.locale,
+      t.namespace,
+      t.revision,
+    ),
+    check('ui_catalog_build_revision_positive', sql`${t.revision} >= 1`),
+    check('ui_catalog_build_status_valid', inList('status', CATALOG_BUILD_STATUSES)),
+    check(
+      'ui_catalog_build_counts',
+      sql`${t.message_count} >= 0 AND ${t.translated_count} BETWEEN 0 AND ${t.message_count}`,
+    ),
+    check('ui_catalog_build_completeness_range', sql`${t.completeness} BETWEEN 0 AND 1`),
+    index('ui_catalog_build_published_idx').on(t.platform_version, t.locale, t.status),
   ],
 );

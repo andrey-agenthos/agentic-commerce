@@ -63,3 +63,7 @@ export default [...base({ tsconfigRootDir }), { files: ['src/**/*.{ts,tsx}'], ..
 ## Validate a text
 
 `validateText(message, text, locale)` from `@commerce/messages/tooling` is F26 §8.3 for translations and overrides: ICU syntax, same placeholders, plural categories of the locale (from CLDR through `Intl.PluralRules`), allowed tags, rendered length. `validateSource` is the same for the English source plus BR-F26-07/08. A plural that lacks a category its language needs is an error (AC-F26-05), not the warning the §8.3 pseudo-code once said.
+
+## Catalog builds (F26.2)
+
+`@commerce/messages/catalog` is the pure part of F26 §8.5–8.7: what a locale serves (`servableStatuses`, `resolveMessage`), the payload of one namespace (`buildNamespaceCatalog`, which also validates every servable translation and measures completeness), `pseudoAccented` / `pseudoRtl` for `en-XA` and `ar-XB`, the manifest and the object paths. Reading rows, uploading files and `ui_catalog_build` bookkeeping live in `apps/api/src/i18n`.

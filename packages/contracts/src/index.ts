@@ -151,3 +151,5 @@ export * from './operations/reference-data.js';
 export * from './operations/dashboard.js';
 export * from './operations/store-settings.js';
 export * from './number-format.js';
+export * from './navigation/index.js';
+export * from './operations/i18n.js';

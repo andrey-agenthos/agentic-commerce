@@ -86,7 +86,8 @@ export type OperationDefinition<I extends OperationInput, O extends z.ZodType> =
   stepUp?: boolean;
   /** MCP toolsets the tool belongs to (R-02). */
   toolsets?: readonly string[];
-  mcp?: { exclude?: boolean; notes?: string };
+  /** `dryRun: false` marks an operation whose effects cannot be rolled back (`DRY_RUN_NOT_SUPPORTED`, F04.17). */
+  mcp?: { exclude?: boolean; notes?: string; dryRun?: boolean };
   /** Query cost (8.5): overrides and relations the estimator needs. Defaults follow from `kind` and `bulk`. */
   cost?: OperationCost;
 };
@@ -99,7 +100,7 @@ export type Operation<
   Required<Omit<OperationDefinition<I, O>, 'http' | 'mcp' | 'cost'>> & {
     http: HttpBinding;
     cost: OperationCost;
-    mcp: { exclude: boolean; notes: string };
+    mcp: { exclude: boolean; notes: string; dryRun: boolean };
   }
 >;
 
@@ -242,7 +243,11 @@ export function defineOperation<
     supportsExpectedVersion,
     stepUp: def.stepUp ?? false,
     toolsets: def.toolsets ?? [],
-    mcp: { exclude: def.mcp?.exclude ?? false, notes: def.mcp?.notes ?? '' },
+    mcp: {
+      exclude: def.mcp?.exclude ?? false,
+      notes: def.mcp?.notes ?? '',
+      dryRun: def.mcp?.dryRun ?? true,
+    },
     cost: def.cost ?? {},
   };
 }

@@ -512,8 +512,12 @@ describe('executing operations (AC-F04-37, BR-F04-92)', () => {
     expect(created.result.structuredContent).toBeDefined();
 
     const who = await run(client, 'webhook_who_am_i', {});
-    expect(who.body['via']).toEqual({ mcp_session_id: expect.stringMatching(/^mcs_/) as string });
-    expect(who.body['actor']).toBe('api_key');
+    expect(who.body['via']).toEqual({
+      mcp_session_id: expect.stringMatching(/^mcs_/) as string,
+      acting_as: { type: 'api_key', id: keyId },
+    });
+    // An MCP call is the agent's, acting for the credential (03 R-18).
+    expect(who.body['actor']).toBe('agent');
 
     const calls = await vi.waitFor(async () => {
       const found = await rows(orgA, () =>
@@ -584,49 +588,6 @@ describe('executing operations (AC-F04-37, BR-F04-92)', () => {
     const { result, body } = await run(client, 'api_key_create', { kind: 'restricted' });
     expect(result.isError).toBe(true);
     expect(body.errors?.[0]?.code).toBe('REQUIRED');
-  });
-
-  it('refuses destructive tools until the confirmation protocol exists (F04.17)', async () => {
-    const { token } = await seedKey();
-    const client = await connect(token, { query: '?toolsets=developer' });
-    const revoke = await run(client, 'api_key_revoke', { id: 'whatever' });
-    expect(revoke.result.isError).toBe(true);
-    expect(revoke.body.errors?.[0]?.code).toBe('CONFIRMATION_REQUIRED');
-    const viaExecute = await run(client, 'operation_execute', {
-      name: 'api_key.revoke',
-      input: { id: 'x' },
-    });
-    expect(viaExecute.body.errors?.[0]?.code).toBe('CONFIRMATION_REQUIRED');
-    await vi.waitFor(async () => {
-      const [call] = await rows(orgA, () =>
-        db
-          .select()
-          .from(schema.mcpToolCall)
-          .where(sql`${schema.mcpToolCall.tool_name} = 'api_key_revoke'`)
-          .limit(1),
-      );
-      expect(call).toMatchObject({
-        status: 'confirmation_required',
-        confirmation: 'requested',
-        kind: 'destructive',
-      });
-    });
-  });
-
-  it('never drops dry_run silently: the call is refused rather than run for real', async () => {
-    const { token } = await seedKey();
-    const client = await connect(token, { query: '?toolsets=developer' });
-    const { result, body } = await run(client, 'api_key_create', {
-      name: 'dry',
-      kind: 'restricted',
-      dry_run: true,
-    });
-    expect(result.isError).toBe(true);
-    expect(body.errors?.[0]?.code).toBe('DRY_RUN_NOT_SUPPORTED');
-    const listed = await run(client, 'api_key_list', {});
-    expect((listed.body['items'] as { name: string }[]).some((key) => key.name === 'dry')).toBe(
-      false,
-    );
   });
 
   it('caps a result at 100 KB', async () => {

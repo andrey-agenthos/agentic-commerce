@@ -1,0 +1,169 @@
+// F25 §12.2: the store dashboard's left navigation, declared once as data (§8.1).
+// `dashboard.navigation` resolves it per user and environment; the dashboard maps `labelKey` to a
+// message (a test in apps/admin keeps the two in step). Section order is fixed (§12.2 rules).
+import { anyOf, type PermissionExpression } from './expression.js';
+
+export type NavBadgeSource =
+  | 'orders_unfulfilled_paid'
+  | 'returns_requested'
+  | 'reviews_pending'
+  | 'inventory_low_stock'
+  | 'gdpr_requests_open'
+  | 'snapshot_operations_running'
+  | 'webhooks_failing'
+  | 'jobs_running'
+  | 'extensions_problems';
+
+export type NavNodeDefinition = {
+  key: string;
+  /** F26 message key (`shell.nav.<key>`). */
+  labelKey: string;
+  /** Relative to `/{org}/{store}/{env}`. */
+  route: string;
+  icon?: string;
+  /** `null`: every member sees it. */
+  visibleIf: PermissionExpression | null;
+  /** F03 entitlement key (§5.15): without it the item shows an "Upgrade" badge (BR-F25-02). */
+  planFeature?: string;
+  badgeSource?: NavBadgeSource;
+  children?: readonly NavNodeDefinition[];
+};
+
+export type NavSectionDefinition = {
+  key: string;
+  labelKey: string;
+  /** The F04 `navigation.<mount>` extension point whose app items end this section. */
+  mountKey: string | null;
+  items: readonly NavNodeDefinition[];
+};
+
+function node(
+  key: string,
+  route: string,
+  visibleIf: PermissionExpression | null,
+  extra: Partial<Pick<NavNodeDefinition, 'icon' | 'planFeature' | 'badgeSource' | 'children'>> = {},
+): NavNodeDefinition {
+  return { key, labelKey: `shell.nav.${key}`, route, visibleIf, ...extra };
+}
+
+function section(
+  key: string,
+  mountKey: string | null,
+  items: readonly NavNodeDefinition[],
+): NavSectionDefinition {
+  return { key, labelKey: `shell.nav.section_${key}`, mountKey, items };
+}
+
+export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
+  section('home', null, [node('home', '/', null, { icon: 'home' })]),
+  section('orders', 'orders', [
+    node('orders', '/orders', 'orders:read', {
+      icon: 'receipt',
+      badgeSource: 'orders_unfulfilled_paid',
+    }),
+    node('draft_orders', '/draft-orders', 'draft_orders:read'),
+    node('returns', '/returns', 'returns:read', { badgeSource: 'returns_requested' }),
+    node('checkouts', '/checkouts', 'checkouts:read'),
+  ]),
+  section('catalog', 'catalog', [
+    node('products', '/products', 'products:read', { icon: 'package' }),
+    node('categories', '/categories', 'categories:read'),
+    node('collections', '/collections', 'collections:read'),
+    node('brands', '/brands', 'brands:read'),
+    node('tags', '/tags', 'tags:read'),
+    node('attributes', '/attributes', 'attributes:read'),
+    node('product_types', '/product-types', 'product_types:read'),
+    node('media', '/media', 'assets:read'),
+    node('inventory', '/inventory', 'inventory:read', { badgeSource: 'inventory_low_stock' }),
+    node('price_lists', '/price-lists', 'price_lists:read'),
+    node('bundles_relations', '/merchandising/relations', 'merchandising:read'),
+  ]),
+  section('customers', 'customers', [
+    node('customers', '/customers', 'customers:read', { icon: 'users' }),
+    node('customer_groups', '/customer-groups', 'customers:read'),
+    node('reviews', '/reviews', 'reviews:read', { badgeSource: 'reviews_pending' }),
+    node('wishlists', '/wishlists', 'customers:read'),
+    node('gdpr_requests', '/customers/gdpr-requests', 'customers:read', {
+      badgeSource: 'gdpr_requests_open',
+    }),
+    node('customer_types', '/customers/types', 'customers:read'),
+  ]),
+  section('marketing', 'marketing', [
+    node('campaigns', '/campaigns', anyOf('campaigns:read', 'automations:read', 'messages:read')),
+    node('promotions', '/promotions', 'discounts:read'),
+    node('vouchers', '/vouchers', 'discounts:read'),
+    node('segments', '/segments', 'segments:read'),
+    node('message_templates', '/templates', 'templates:read'),
+    node('loyalty', '/loyalty', 'loyalty:read', { planFeature: 'loyalty.enabled' }),
+    node('referrals', '/loyalty/referrals', 'loyalty:read', { planFeature: 'loyalty.enabled' }),
+    node('gift_cards', '/gift-cards', 'gift_cards:read'),
+    node('store_credit', '/store-credit', 'store_credit:read'),
+    node('merchandising', '/merchandising', 'merchandising:read'),
+    node('seo', '/marketing/seo', 'seo:read'),
+    node('marketing_analytics', '/analytics/marketing', 'analytics:read'),
+  ]),
+  section('content', 'content', [
+    node('pages', '/pages', 'pages:read'),
+    node('page_types', '/page-types', 'page_types:read'),
+    node('menus', '/menus', 'menus:read'),
+  ]),
+  section('analytics', 'analytics', [
+    node('analytics_overview', '/analytics', 'analytics:read'),
+    node('reports', '/analytics/reports', 'reports:read'),
+    node('live_view', '/analytics/live', 'analytics:read'),
+    node('search_insights', '/analytics/search', 'search_settings:read'),
+  ]),
+  section('settings', null, [
+    node('settings_hub', '/settings', 'settings:read', { icon: 'settings' }),
+    node('discount_settings', '/settings/discounts', 'discounts:read'),
+    node('snapshots', '/settings/snapshots', 'org.environments:read', {
+      badgeSource: 'snapshot_operations_running',
+    }),
+    node('staff', '/settings/staff', 'org.members:read'),
+    node('roles', '/settings/roles', 'org.roles:read'),
+    node('customer_attributes', '/attributes?type=customer', 'customers:read'),
+    node('channels', '/settings/channels', 'channels:read'),
+    node('languages', '/settings/languages', 'translations:read'),
+    node('exchange_rates', '/settings/exchange-rates', 'settings:read'),
+    node('taxes', '/settings/taxes', 'taxes:read'),
+    node('shipping', '/settings/shipping', 'shipping:read'),
+    node('warehouses', '/settings/warehouses', 'warehouses:read'),
+    node('payments', '/settings/payments', 'payments:read'),
+    node('hosted_checkout', '/settings/checkout/hosted', 'checkouts:read'),
+    node('order_settings', '/settings/orders', 'channels:read'),
+    node('notifications', '/settings/notifications', 'templates:read'),
+    node('messaging', '/settings/messaging', 'messages:read'),
+    node('search_settings', '/settings/search', 'search_settings:read'),
+    node('api_keys', '/settings/developers/api-keys', 'api_keys:read'),
+    node('webhooks', '/settings/developers/webhooks', 'webhooks:read', {
+      badgeSource: 'webhooks_failing',
+    }),
+    node('mcp', '/settings/developers/mcp', 'api_keys:read'),
+    node('developer_logs', '/settings/developers/logs', 'developer_logs:read'),
+    node('data', '/settings/data', anyOf('imports:read', 'exports:read'), {
+      badgeSource: 'jobs_running',
+    }),
+    node('staff_alerts', '/account/notifications', null),
+  ]),
+  section('extensions', 'apps', [
+    node('extensions_installed', '/extensions', anyOf('apps:read', 'integrations:read'), {
+      badgeSource: 'extensions_problems',
+    }),
+    node('extensions_explore', '/extensions/explore', anyOf('apps:read', 'integrations:read')),
+  ]),
+];
+
+/** Every node of a navigation definition, depth first. */
+export function flattenNavigation(
+  sections: readonly NavSectionDefinition[] = STORE_NAVIGATION,
+): NavNodeDefinition[] {
+  const out: NavNodeDefinition[] = [];
+  const walk = (nodes: readonly NavNodeDefinition[]) => {
+    for (const item of nodes) {
+      out.push(item);
+      if (item.children) walk(item.children);
+    }
+  };
+  for (const entry of sections) walk(entry.items);
+  return out;
+}

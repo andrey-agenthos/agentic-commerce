@@ -1,4 +1,4 @@
-import { dashboardContext, dashboardSwitchTargets } from '@commerce/contracts';
+import { dashboardContext, dashboardNavigation, dashboardSwitchTargets } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { dashboardHandlers } from './dashboard.handlers.js';
@@ -23,5 +23,6 @@ export class DashboardModule implements OnModuleInit {
     const handlers = dashboardHandlers(this.directory);
     this.handlers.implement(dashboardContext, handlers.context);
     this.handlers.implement(dashboardSwitchTargets, handlers.switchTargets);
+    this.handlers.implement(dashboardNavigation, handlers.navigation);
   }
 }

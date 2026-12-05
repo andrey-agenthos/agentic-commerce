@@ -6,6 +6,7 @@ import {
   type OperationRegistry,
 } from '@commerce/contracts';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { ConfirmationPolicy } from './ports.js';
 import { TEXTS } from './texts.js';
 import { toolsetsOf } from './toolsets.js';
 
@@ -34,9 +35,14 @@ export function isReadOperation(operation: Operation): boolean {
   return READ_KINDS.has(operation.kind);
 }
 
-/** Does the operation need the confirmation protocol (BR-F04-93, F04.17)? Dry-run alone does not satisfy it. */
-export function needsConfirmation(operation: Operation): boolean {
-  return operation.destructive || operation.moneyMoving || operation.bulk;
+/** Does the operation need the confirmation protocol under the environment's policy (§8.18)? Dry-run alone does not satisfy it. */
+export function requiresConfirmation(operation: Operation, policy: ConfirmationPolicy): boolean {
+  if (isReadOperation(operation)) return false;
+  if (policy === 'all_writes') return true;
+  if (policy === 'destructive_and_bulk') {
+    return operation.destructive || operation.moneyMoving || operation.bulk;
+  }
+  return operation.destructive || operation.moneyMoving;
 }
 
 function describe(operation: Operation): string {
@@ -53,11 +59,29 @@ function isObjectSchema(schema: JsonSchema): boolean {
   return schema['type'] === 'object';
 }
 
+/**
+ * `dry_run` on every write that can be simulated and `confirmation_token` on every write (which
+ * of them need it depends on the environment's policy, read per call; §8.18).
+ */
+function withSafetyArguments(schema: JsonSchema, operation: Operation): JsonSchema {
+  if (isReadOperation(operation)) return schema;
+  const properties = { ...(schema['properties'] as Record<string, unknown> | undefined) };
+  if (operation.mcp.dryRun) {
+    properties['dry_run'] = { type: 'boolean', default: false, description: TEXTS.dryRunArgument };
+  }
+  properties['confirmation_token'] = {
+    type: 'string',
+    pattern: '^mcf_',
+    description: TEXTS.confirmationTokenArgument,
+  };
+  return { ...schema, properties };
+}
+
 /** The tool an operation becomes. No hand-written tool exists: this is the one place they are made. */
 export function toolFor(operation: Operation): GeneratedTool {
   const name = mcpToolName(operation.name);
   const readOnly = isReadOperation(operation);
-  const inputSchema = toJsonSchema(operation.input, 'input');
+  const inputSchema = withSafetyArguments(toJsonSchema(operation.input, 'input'), operation);
   const outputSchema = toJsonSchema(operation.output, 'output');
   const toolsets = toolsetsOf(name, operation.toolsets);
   const definition: Tool = {
