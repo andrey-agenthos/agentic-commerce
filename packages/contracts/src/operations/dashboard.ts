@@ -1,5 +1,6 @@
 // F25 §9.1 navigation and context. Handlers: apps/api/src/dashboard.
 import { z } from 'zod';
+import { NavigationSchema } from '../navigation/schema.js';
 import { registry } from './registry.js';
 
 export const EnvironmentTypeSchema = z.enum(['production', 'staging', 'development', 'sandbox']);
@@ -120,4 +121,18 @@ export const dashboardSwitchTargets = registry.define({
   output: SwitchTargetsSchema,
   permissions: ['dashboard:read'],
   http: { method: 'GET', path: '/dashboard/switch-targets' },
+});
+
+export const dashboardNavigation = registry.define({
+  name: 'dashboard.navigation',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get the dashboard navigation',
+  summary:
+    'The left navigation of the store dashboard resolved for the caller: items they may see, badges, plan gating and app items.',
+  input: z.object({}),
+  output: NavigationSchema,
+  permissions: ['dashboard:read'],
+  http: { method: 'GET', path: '/dashboard/navigation' },
+  mcp: { exclude: true, notes: 'Dashboard UI state (F25 §9): no value to agents.' },
 });
