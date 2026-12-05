@@ -8,24 +8,35 @@ const ApiEnv = z.object({
   API_HOST: z.string().default('0.0.0.0'),
   // `{platform}` of spec F04 9.1: the organization API host is api.{platform}.
   PLATFORM_DOMAIN: z.string().min(1).default('localhost'),
+  NODE_ENV: z.string().default('development'),
+  // Signs pagination cursors (F04 8.7). Required in production; development has a fixed key.
+  CURSOR_SIGNING_KEY: z.string().min(32).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
+
+/** Used when CURSOR_SIGNING_KEY is unset; production refuses to start without a real key. */
+export const DEVELOPMENT_CURSOR_KEY = 'development-only-cursor-signing-key!';
 
 export type ApiConfig = {
   databaseUrlApp: string;
   port: number;
   host: string;
   platformDomain: string;
+  cursorSigningKey: string;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const parsed = ApiEnv.parse(env);
+  if (parsed.NODE_ENV === 'production' && !parsed.CURSOR_SIGNING_KEY) {
+    throw new Error('CURSOR_SIGNING_KEY is required in production (32+ characters).');
+  }
   return {
     databaseUrlApp: parsed.DATABASE_URL_APP,
     port: parsed.API_PORT ?? parsed.PORT ?? 4000,
     host: parsed.API_HOST,
     platformDomain: parsed.PLATFORM_DOMAIN.toLowerCase(),
+    cursorSigningKey: parsed.CURSOR_SIGNING_KEY ?? DEVELOPMENT_CURSOR_KEY,
     logLevel: parsed.LOG_LEVEL,
   };
 }

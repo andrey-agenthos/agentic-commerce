@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { ExpectedVersionSchema } from './list.js';
 
 /**
  * The operation registry (04 §4.2): every Admin, Storefront and Org operation is defined once, as
@@ -137,10 +138,22 @@ function deriveHttp(def: OperationDefinition<OperationInput, z.ZodType>): HttpBi
   }
 }
 
+/** The input of an `update`: the fields plus the optional lock (BR-F04-41). */
+export type WithExpectedVersion<I extends OperationInput> = z.ZodObject<
+  I['shape'] & { expected_version: z.ZodOptional<z.ZodNumber> }
+>;
+
+/** `update` operations take `expected_version`; other kinds add it to their input themselves. */
+type InputOf<I extends OperationInput, K extends OperationKind> = K extends 'update'
+  ? WithExpectedVersion<I>
+  : I;
+
 /** Validates a definition and fills in the defaults. Throws on the first mistake. */
-export function defineOperation<I extends OperationInput, O extends z.ZodType>(
-  def: OperationDefinition<I, O>,
-): Operation<I, O> {
+export function defineOperation<
+  I extends OperationInput,
+  O extends z.ZodType,
+  K extends OperationKind = OperationKind,
+>(def: OperationDefinition<I, O> & { kind: K }): Operation<InputOf<I, K>, O> {
   const fail = (reason: string): never => {
     throw new TypeError(`Operation "${def.name}": ${reason}`);
   };
@@ -175,13 +188,21 @@ export function defineOperation<I extends OperationInput, O extends z.ZodType>(
   }
   if (!readOnly && http.method === 'GET') fail('only read operations are served with GET.');
 
+  const supportsExpectedVersion = def.supportsExpectedVersion ?? def.kind === 'update';
+  // BR-F04-41: a mutation that supports optimistic locking takes `expected_version` (or If-Match).
+  const input = (
+    supportsExpectedVersion && !Object.hasOwn(def.input.shape, 'expected_version')
+      ? def.input.extend({ expected_version: ExpectedVersionSchema.optional() })
+      : def.input
+  ) as InputOf<I, K>;
+
   return {
     name: def.name,
     surface: def.surface,
     kind: def.kind,
     title: def.title,
     summary: def.summary,
-    input: def.input,
+    input,
     output: def.output,
     permissions: def.permissions,
     http,
@@ -191,7 +212,7 @@ export function defineOperation<I extends OperationInput, O extends z.ZodType>(
     moneyMoving: def.moneyMoving ?? false,
     bulk: def.bulk ?? false,
     channelScoped: def.channelScoped ?? false,
-    supportsExpectedVersion: def.supportsExpectedVersion ?? def.kind === 'update',
+    supportsExpectedVersion,
     stepUp: def.stepUp ?? false,
     toolsets: def.toolsets ?? [],
     mcp: { exclude: def.mcp?.exclude ?? false, notes: def.mcp?.notes ?? '' },
@@ -219,9 +240,9 @@ export class OperationRegistry {
   }
 
   /** Shorthand for `register(defineOperation(def))`: how modules declare their operations. */
-  define<I extends OperationInput, O extends z.ZodType>(
-    def: OperationDefinition<I, O>,
-  ): Operation<I, O> {
+  define<I extends OperationInput, O extends z.ZodType, K extends OperationKind = OperationKind>(
+    def: OperationDefinition<I, O> & { kind: K },
+  ): Operation<InputOf<I, K>, O> {
     return this.register(defineOperation(def));
   }
 

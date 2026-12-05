@@ -6,8 +6,10 @@ import {
   buildOpenApiDocument,
   decodePublicId,
   isValidClientRequestId,
+  parseIfMatch,
   pathParameterNames,
   resolveApiVersion,
+  versionEtag,
   zodErrorToApiError,
   type Operation,
   type OperationRegistry,
@@ -16,6 +18,7 @@ import {
 import { runInScope, type Scope } from '@commerce/db';
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
 import { sendError } from './errors.js';
 import { OperationHandlers } from './handlers.js';
 import type {
@@ -71,13 +74,17 @@ function headerValue(request: FastifyRequest, name: string): string | undefined 
  */
 @Injectable()
 export class Gateway implements OnApplicationBootstrap {
+  readonly #cursors: CursorCodec;
+
   constructor(
     @Inject(GATEWAY_CONFIG) private readonly config: GatewayConfig,
     @Inject(OPERATION_REGISTRY) private readonly registry: OperationRegistry,
     @Inject(ENVIRONMENT_RESOLVER) private readonly environments: EnvironmentResolver,
     @Inject(AUTHENTICATOR) private readonly authenticator: Authenticator,
     private readonly handlers: OperationHandlers,
-  ) {}
+  ) {
+    this.#cursors = createCursorCodec(config.cursorSigningKey);
+  }
 
   onApplicationBootstrap(): void {
     this.handlers.assertComplete(this.registry);
@@ -234,13 +241,21 @@ export class Gateway implements OnApplicationBootstrap {
         scope,
         environment,
         apiVersion: version.version,
+        cursors: this.#cursors,
       }),
     );
 
     // 8. Only declared output fields leave the server (BR-F04-51).
     const body = operation.output.parse(result);
     void reply.headers(version.headers);
-    if (operation.surface !== 'storefront') void reply.header('Cache-Control', 'no-store');
+    if (operation.surface !== 'storefront') {
+      void reply.header('Cache-Control', 'no-store');
+      // A resource carrying `version` is lockable: hand back the validator for If-Match.
+      const version = (body as { version?: unknown } | null)?.version;
+      if (operation.kind !== 'list' && Number.isInteger(version)) {
+        void reply.header('ETag', versionEtag(version as number));
+      }
+    }
     return reply.status(operation.http.success).send(body);
   }
 
@@ -327,6 +342,20 @@ export class Gateway implements OnApplicationBootstrap {
     }
     const raw: Record<string, unknown> = { ...(fromBody as Record<string, unknown> | undefined) };
     for (const name of pathParameterNames(operation.http.path)) raw[name] = params[name];
+    if (operation.supportsExpectedVersion) {
+      // If-Match: W/"<version>" is the header form of expected_version (BR-F04-41).
+      const ifMatch = parseIfMatch(headerValue(request, 'if-match'));
+      if (ifMatch !== undefined) {
+        if (raw['expected_version'] !== undefined && raw['expected_version'] !== ifMatch) {
+          throw new ApiError({
+            code: 'INVALID',
+            field: 'If-Match',
+            details: { reason: 'differs_from_expected_version' },
+          });
+        }
+        raw['expected_version'] = ifMatch;
+      }
+    }
     const parsed = operation.input.safeParse(raw);
     if (!parsed.success) throw zodErrorToApiError(parsed.error, raw);
     return parsed.data;

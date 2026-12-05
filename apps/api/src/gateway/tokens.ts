@@ -8,4 +8,6 @@ export type GatewayConfig = {
   platformDomain: string;
   /** `https://docs.{platform}`, the base of `documentation_url`. */
   documentationBaseUrl: string;
+  /** Signs pagination cursors (8.7). */
+  cursorSigningKey: string;
 };

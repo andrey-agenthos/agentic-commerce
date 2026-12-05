@@ -25,4 +25,4 @@ export { ScopeError } from './errors.js';
 export { isUuid, newId } from './id.js';
 export * as schema from './schema/index.js';
 // Re-exported so apps use the same drizzle-orm instance as packages/db.
-export { sql } from 'drizzle-orm';
+export { sql, type SQL } from 'drizzle-orm';

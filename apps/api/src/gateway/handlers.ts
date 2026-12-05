@@ -2,6 +2,7 @@ import type { Operation, OperationRegistry } from '@commerce/contracts';
 import type { Scope } from '@commerce/db';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
+import type { CursorCodec } from '../lists/cursor.js';
 import type { Principal, ResolvedEnvironment } from './ports.js';
 
 /** What a handler knows about the request. The scope is already open around it (06 TN-08). */
@@ -13,6 +14,8 @@ export type OperationContext = {
   /** The environment of the request; null for organization operations. */
   environment: ResolvedEnvironment | null;
   apiVersion: string;
+  /** Signs and verifies the pagination cursors of this deployment (8.7). */
+  cursors: CursorCodec;
 };
 
 export type OperationHandler<O extends Operation> = (

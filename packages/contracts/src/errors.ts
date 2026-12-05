@@ -90,7 +90,7 @@ export const ErrorBodySchema = z.object({
 });
 export type ErrorBody = z.infer<typeof ErrorBodySchema>;
 
-type ErrorItemInput = {
+export type ErrorItemInput = {
   /** A standard code, or a domain code the owning module documents in its spec. */
   code: string;
   field?: string;
