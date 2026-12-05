@@ -1,10 +1,9 @@
 import 'reflect-metadata';
-import { closeDatabase, configureDatabase, db, runInScope, schema, sql } from '@commerce/db';
+import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { param } from '@commerce/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { newId } from '@commerce/db';
 import { generateToken, hashToken } from '../src/api-keys/token.js';
 import { createApp } from '../src/app.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
