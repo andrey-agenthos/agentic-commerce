@@ -1,10 +1,13 @@
 import {
+  productActivate,
+  productArchive,
   productCreate,
   productDelete,
   productGet,
   productReorderVariants,
   productRestore,
   productSetDefaultVariant,
+  productUnarchive,
   productUpdate,
   variantCreate,
   variantDelete,
@@ -15,7 +18,12 @@ import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/c
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
-import { DatabaseCatalogSettings, type ProductDependencies } from './ports.js';
+import {
+  DatabaseCatalogSettings,
+  NoPublishChecks,
+  PendingAttributeAssignments,
+  type ProductDependencies,
+} from './ports.js';
 import { productHandlers } from './product.handlers.js';
 import { variantHandlers } from './variant.handlers.js';
 
@@ -38,6 +46,8 @@ export class ProductsModule implements OnModuleInit {
     const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
     const deps: ProductDependencies = {
       settings: options.settings ?? new DatabaseCatalogSettings(),
+      assignments: options.assignments ?? new PendingAttributeAssignments(),
+      checks: options.checks ?? new NoPublishChecks(),
       audit,
       now: options.now ?? (() => new Date()),
     };
@@ -59,6 +69,9 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(productDelete, p.delete);
     this.handlers.implement(productRestore, p.restore);
     this.handlers.implement(productSetDefaultVariant, p.setDefaultVariant);
+    this.handlers.implement(productActivate, p.activate);
+    this.handlers.implement(productArchive, p.archive);
+    this.handlers.implement(productUnarchive, p.unarchive);
     this.handlers.implement(productReorderVariants, p.reorderVariants);
     this.handlers.implement(variantGet, v.get);
     this.handlers.implement(variantCreate, v.create);

@@ -6,6 +6,26 @@ import { ApiError } from './errors.js';
 // REQUIRED_ATTRIBUTES_MISSING, ATTRIBUTE_NOT_IN_PRODUCT_TYPE) are in `attribute-errors.ts`.
 
 export const PRODUCT_ERRORS = {
+  DIGITAL_CONTENT_MISSING: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.DIGITAL_CONTENT_MISSING',
+      source: 'A digital product needs its downloadable content before it can be sold.',
+      description:
+        'Message of the products and variants error code DIGITAL_CONTENT_MISSING, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  BUNDLE_HAS_NO_COMPONENTS: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.BUNDLE_HAS_NO_COMPONENTS',
+      source: 'A bundle needs at least one component before it can be sold.',
+      description:
+        'Message of the products and variants error code BUNDLE_HAS_NO_COMPONENTS, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
   LAST_VARIANT: {
     status: 409,
     message: defineMessage({

@@ -62,10 +62,21 @@ export const ProductWarningSchema = z.object({
 });
 export type ProductWarning = z.infer<typeof ProductWarningSchema>;
 
+/**
+ * One attribute assignment (F06 §8.1): `attribute` plus the single value key of its input type
+ * (`dropdown`, `numeric`, …). The assignment service validates the rest.
+ */
+export const AttributeEntrySchema = z
+  .object({ attribute: z.string().min(1).max(300) })
+  .catchall(z.unknown());
+const AttributeEntries = z.array(AttributeEntrySchema).max(200).optional();
+
 // ---------------------------------------------------------------------------------------------
 // Variant
 
 const variantFields = {
+  /** Values of the variant attributes of the type (replace semantics per attribute, BR-F06-32). */
+  attributes: AttributeEntries,
   sku: Nullable(z.string().max(64)),
   name: Nullable(z.string().max(250)),
   gtin: Nullable(z.string().max(32)),
@@ -146,6 +157,8 @@ export const VariantResultSchema = VariantSchema.extend({
 // Product
 
 const productFields = {
+  /** Values of the product attributes of the type (replace semantics per attribute, BR-F06-32). */
+  attributes: AttributeEntries,
   name: z.string().min(1).max(250).optional(),
   slug: z.string().min(1).max(255).optional(),
   short_description: Nullable(z.string().max(500)),
@@ -237,6 +250,8 @@ export const productCreate = registry.define({
     ...productFields,
     product_type: z.string().min(1).max(300),
     name: z.string().min(1).max(250),
+    /** `active` runs the publish gate and needs `products:publish`. */
+    status: z.enum(['draft', 'active']).optional(),
     variants: z.array(VariantInputSchema).max(MAX_VARIANTS_PER_CREATE).optional(),
     /** The position in `variants`, or `sku:<sku>` of one of them; the first by default. */
     default_variant: z.union([z.number().int().min(0), z.string().min(1).max(100)]).optional(),
@@ -268,10 +283,41 @@ export const productUpdate = registry.define({
     id: ProductReference,
     ...productFields,
     regenerate_slug: z.boolean().optional(),
+    /** `active` runs the publish gate, `draft` takes it offline; both need `products:publish`. Archive with `product.archive`. */
+    status: z.enum(['draft', 'active']).optional(),
   }),
   output: ProductResultSchema,
   permissions: ['products:write'],
 });
+
+const lifecycle = (name: string, title: string, summary: string) =>
+  registry.define({
+    name,
+    surface: 'admin',
+    kind: 'action',
+    title,
+    summary,
+    input: z.object({ id: ProductReference }),
+    output: ProductResultSchema,
+    permissions: ['products:publish'],
+    idempotent: true,
+  });
+
+export const productActivate = lifecycle(
+  'product.activate',
+  'Activate a product',
+  'Moves a draft product to active after the publish gate: name and slug set, every required product attribute filled, a primary category when the store requires one. Idempotent on an active product.',
+);
+export const productArchive = lifecycle(
+  'product.archive',
+  'Archive a product',
+  'Archives a draft or active product. Listings stay as they are so it can come back, but the product is no longer visible.',
+);
+export const productUnarchive = lifecycle(
+  'product.unarchive',
+  'Unarchive a product',
+  'Brings an archived product back as a draft.',
+);
 
 export const productDelete = registry.define({
   name: 'product.delete',
@@ -496,6 +542,7 @@ export const productUpdated = productEvent(
   'product.updated',
   'A product changed (fields, variant order or default variant); `changes` lists the scalar fields.',
 );
+export const productArchived = productEvent('product.archived', 'A product was archived.');
 export const productDeleted = productEvent('product.deleted', 'A product was soft-deleted.');
 export const productRestored = productEvent('product.restored', 'A deleted product was restored.');
 export const variantCreated = variantEvent('variant.created', 'A variant was created.');

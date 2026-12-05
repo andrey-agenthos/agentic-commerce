@@ -11,9 +11,14 @@ describe('permission-gated routes (AC-F25-28)', () => {
       await screen.findByRole('heading', { name: "You don't have access to Taxes" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/taxes:read/)).toBeInTheDocument();
-    // The language bootstrap (F26.3) is the shell's own request, not the page's.
+    // The language bootstrap (F26.3) and the user's UI preferences (F25.5) are the shell's own requests.
     expect(
-      urls.filter((url) => !url.includes('/dashboard/') && !url.includes('/ui-i18n/bootstrap')),
+      urls.filter(
+        (url) =>
+          !url.includes('/dashboard/') &&
+          !url.includes('/ui-i18n/bootstrap') &&
+          !url.includes('/user-preference'),
+      ),
     ).toEqual([]);
     expect(urls.some((url) => url.includes('tax'))).toBe(false);
   });
