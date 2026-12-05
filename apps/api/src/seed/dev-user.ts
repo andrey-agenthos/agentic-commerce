@@ -15,7 +15,10 @@ if (process.env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '::1'].
   throw new Error(`Refusing to seed ${host}: the dev seed only runs against a local database.`);
 }
 
-configureDatabase({ appUrl, applicationName: 'seed-dev' });
+const platformUrl = process.env.DATABASE_URL_PLATFORM;
+if (!platformUrl) throw new Error('DATABASE_URL_PLATFORM is not set (copy .env.example to .env).');
+
+configureDatabase({ appUrl, platformUrl, applicationName: 'seed-dev' });
 try {
   const { userId, outcome } = await seedDevUser({ email, password, fullName });
   console.log(`Dev user ${outcome}: ${email}`);

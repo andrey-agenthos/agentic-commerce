@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 const ApiEnv = z.object({
   DATABASE_URL_APP: z.string().min(1),
+  // Cross-environment platform work (06 TN-07): the provisioning engine (F02.13) claims jobs across environments.
+  DATABASE_URL_PLATFORM: z.string().min(1).optional(),
   // Railway sets PORT; API_PORT wins locally.
   API_PORT: z.coerce.number().int().positive().optional(),
   PORT: z.coerce.number().int().positive().optional(),
@@ -39,6 +41,7 @@ export const DEVELOPMENT_API_KEY_PEPPER = 'development-only-api-key-pepper-value
 
 export type ApiConfig = {
   databaseUrlApp: string;
+  databaseUrlPlatform?: string;
   port: number;
   host: string;
   platformDomain: string;
@@ -84,6 +87,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   }
   return {
     databaseUrlApp: parsed.DATABASE_URL_APP,
+    ...(parsed.DATABASE_URL_PLATFORM !== undefined && {
+      databaseUrlPlatform: parsed.DATABASE_URL_PLATFORM,
+    }),
     port: parsed.API_PORT ?? parsed.PORT ?? 4000,
     host: parsed.API_HOST,
     platformDomain,
