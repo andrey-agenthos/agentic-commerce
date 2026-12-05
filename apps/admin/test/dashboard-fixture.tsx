@@ -1,4 +1,11 @@
-import type { DashboardContext, SwitchTargets } from '@commerce/contracts';
+import {
+  STORE_NAVIGATION,
+  evaluatePermissionExpression,
+  type DashboardContext,
+  type Navigation,
+  type NavSection,
+  type SwitchTargets,
+} from '@commerce/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { render } from '@testing-library/react';
@@ -146,14 +153,49 @@ export function contextFor(environmentId: string, permissions: string[]): Dashbo
   };
 }
 
+/** What `dashboard.navigation` would answer: the static tree filtered by permission (no badges, no gating). */
+export function navigationFor(
+  permissions: readonly string[],
+  overrides: (section: NavSection) => NavSection = (section) => section,
+): Navigation {
+  const sections = STORE_NAVIGATION.flatMap((section): NavSection[] => {
+    const items = section.items
+      .filter((item) => evaluatePermissionExpression(item.visibleIf, permissions))
+      .map((item) => ({
+        key: item.key,
+        label_key: item.labelKey,
+        label: null,
+        route: item.route,
+        icon: null,
+        badge: null,
+        upsell: false,
+        plan_feature: item.planFeature ?? null,
+        children: [],
+      }));
+    return items.length === 0
+      ? []
+      : [overrides({ key: section.key, label_key: section.labelKey, items })];
+  });
+  return { sections };
+}
+
 type FakeApiOptions = {
+  /** Replace sections of the navigation answer (badges, upsell). */
+  navigation?: (section: NavSection) => NavSection;
   permissions?: string[];
   /** Answer `dashboard.context` with this status instead (an error envelope). */
   contextFailure?: { status: number; code: string; details?: Record<string, unknown> };
+  /** Answers other operations; return undefined to fall through to the 404. */
+  handle?: (url: string, init?: RequestInit) => Response | undefined;
 };
 
 /** A fetch that answers the two `dashboard.*` operations and records every request. */
-export function fakeApi({ permissions = ['orders:read'], contextFailure }: FakeApiOptions = {}) {
+export function fakeApi({
+  permissions = ['orders:read'],
+  contextFailure,
+  handle,
+  navigation,
+}: FakeApiOptions = {}) {
   const urls: string[] = [];
   const fetchFn = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = input instanceof Request ? input.url : String(input);
@@ -233,6 +275,9 @@ export function fakeApi({ permissions = ['orders:read'], contextFailure }: FakeA
         },
       });
     }
+    if (url.startsWith('/env/api/dashboard/navigation')) {
+      return json(200, navigationFor(permissions, navigation));
+    }
     if (url.startsWith('/env/api/dashboard/context')) {
       if (contextFailure) {
         const { status, code, details } = contextFailure;
@@ -247,6 +292,8 @@ export function fakeApi({ permissions = ['orders:read'], contextFailure }: FakeA
       const environmentId = new Headers(init?.headers).get('X-Environment') ?? '';
       return json(200, contextFor(environmentId, permissions));
     }
+    const extra = handle?.(url, init);
+    if (extra) return Promise.resolve(extra);
     return json(404, {
       errors: [{ code: 'NOT_FOUND', message: 'x', message_key: 'x' }],
       request_id: 'r',

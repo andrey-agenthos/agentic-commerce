@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as OOrgSlugRouteImport } from './routes/o.$orgSlug'
 import { Route as OnboardingOrganizationRouteImport } from './routes/onboarding.organization'
 import { Route as OrgSlugStoreSlugEnvSlugRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug'
@@ -19,11 +20,22 @@ import { Route as OOrgSlugRolesRouteImport } from './routes/o.$orgSlug.roles'
 import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.index'
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.data-retention'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.general'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.legal'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.numbering'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.taxes'
+import { Route as OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.upgrade.$feature'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OOrgSlugRoute = OOrgSlugRouteImport.update({
@@ -74,15 +86,52 @@ const OrgSlugStoreSlugEnvSlugOrdersIndexRoute =
     path: '/orders/',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsBrandingRoute =
+  OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport.update({
+    id: '/settings/branding',
+    path: '/settings/branding',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute =
+  OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport.update({
+    id: '/settings/data-retention',
+    path: '/settings/data-retention',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsGeneralRoute =
+  OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport.update({
+    id: '/settings/general',
+    path: '/settings/general',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsLegalRoute =
+  OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport.update({
+    id: '/settings/legal',
+    path: '/settings/legal',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsNumberingRoute =
+  OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport.update({
+    id: '/settings/numbering',
+    path: '/settings/numbering',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
   OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport.update({
     id: '/settings/taxes',
     path: '/settings/taxes',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute =
+  OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport.update({
+    id: '/upgrade/$feature',
+    path: '/upgrade/$feature',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/sign-in': typeof SignInRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
@@ -91,23 +140,37 @@ export interface FileRoutesByFullPath {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/sign-in': typeof SignInRoute
   '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
   '/o/$orgSlug/roles': typeof OOrgSlugRolesRoute
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/sign-in': typeof SignInRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
@@ -116,13 +179,20 @@ export interface FileRoutesById {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/sign-in'
     | '/o/$orgSlug'
     | '/onboarding/organization'
     | '/$orgSlug/$storeSlug/$envSlug'
@@ -131,22 +201,36 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/general'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
+    | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/sign-in'
     | '/onboarding/organization'
     | '/o/$orgSlug/$'
     | '/o/$orgSlug/roles'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/general'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
+    | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
   id:
     | '__root__'
     | '/'
+    | '/sign-in'
     | '/o/$orgSlug'
     | '/onboarding/organization'
     | '/$orgSlug/$storeSlug/$envSlug'
@@ -155,12 +239,19 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/general'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
+    | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  SignInRoute: typeof SignInRoute
   OOrgSlugRoute: typeof OOrgSlugRouteWithChildren
   OnboardingOrganizationRoute: typeof OnboardingOrganizationRoute
   OrgSlugStoreSlugEnvSlugRoute: typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
@@ -173,6 +264,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/o/$orgSlug': {
@@ -238,11 +336,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/branding': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+      path: '/settings/branding'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+      path: '/settings/data-retention'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/general': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/general'
+      path: '/settings/general'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/general'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/legal': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+      path: '/settings/legal'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/numbering': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
+      path: '/settings/numbering'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/taxes': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
       path: '/settings/taxes'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': {
+      id: '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+      path: '/upgrade/$feature'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
   }
@@ -267,7 +407,13 @@ const OOrgSlugRouteWithChildren = OOrgSlugRoute._addFileChildren(
 interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  OrgSlugStoreSlugEnvSlugSettingsGeneralRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  OrgSlugStoreSlugEnvSlugSettingsLegalRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  OrgSlugStoreSlugEnvSlugSettingsNumberingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 
@@ -275,8 +421,20 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
   {
     OrgSlugStoreSlugEnvSlugSplatRoute: OrgSlugStoreSlugEnvSlugSplatRoute,
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
+      OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
+    OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute:
+      OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute,
+    OrgSlugStoreSlugEnvSlugSettingsGeneralRoute:
+      OrgSlugStoreSlugEnvSlugSettingsGeneralRoute,
+    OrgSlugStoreSlugEnvSlugSettingsLegalRoute:
+      OrgSlugStoreSlugEnvSlugSettingsLegalRoute,
+    OrgSlugStoreSlugEnvSlugSettingsNumberingRoute:
+      OrgSlugStoreSlugEnvSlugSettingsNumberingRoute,
     OrgSlugStoreSlugEnvSlugSettingsTaxesRoute:
       OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
+    OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute:
+      OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute,
     OrgSlugStoreSlugEnvSlugOrdersIndexRoute:
       OrgSlugStoreSlugEnvSlugOrdersIndexRoute,
   }
@@ -288,6 +446,7 @@ const OrgSlugStoreSlugEnvSlugRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  SignInRoute: SignInRoute,
   OOrgSlugRoute: OOrgSlugRouteWithChildren,
   OnboardingOrganizationRoute: OnboardingOrganizationRoute,
   OrgSlugStoreSlugEnvSlugRoute: OrgSlugStoreSlugEnvSlugRouteWithChildren,

@@ -1,7 +1,7 @@
 // Generates the permission catalog and the system role matrices from spec/features/F02 §11.2–11.3.
 //   node scripts/generate-permission-catalog.mjs
 // Writes packages/contracts/src/permissions/catalog.generated.ts and prints the SQL seed to
-// the generated block of packages/db/migrations/0015_permission_catalog_seed.sql with `--sql`.
+// the generated block of packages/db/migrations/0017_permission_catalog_seed.sql with `--sql`.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const spec = readFileSync('spec/features/F02-organizations-rbac.md', 'utf8').split('\n');
@@ -224,7 +224,7 @@ if (process.argv.includes('--sql')) {
   );
   const block = `INSERT INTO "permission" ("code", "resource", "action", "scope", "module", "group_key", "name", "description", "implies", "is_sensitive", "is_channel_scoped", "requires_entitlement", "is_grantable_to_users", "sort", "introduced_in_version") VALUES
 ${rows.join(',\n')};`;
-  const file = 'packages/db/migrations/0015_permission_catalog_seed.sql';
+  const file = 'packages/db/migrations/0017_permission_catalog_seed.sql';
   const current = readFileSync(file, 'utf8');
   const start = current.indexOf('-- BEGIN GENERATED\n') + '-- BEGIN GENERATED\n'.length;
   const end = current.indexOf('\n-- END GENERATED');

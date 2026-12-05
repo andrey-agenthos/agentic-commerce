@@ -1,8 +1,9 @@
+import { evaluatePermissionExpression, type PermissionExpression } from '@commerce/contracts';
 import type { MessageDescriptor } from '../../../shared/i18n';
 
-/** True when the effective permission codes contain `code` (F25 8.1 `visible_if`, one code). */
-export function can(permissions: readonly string[], code: string): boolean {
-  return permissions.includes(code);
+/** True when the effective permission codes satisfy a code or `any`/`all` expression (F25 8.1). */
+export function can(permissions: readonly string[], expression: PermissionExpression): boolean {
+  return evaluatePermissionExpression(expression, permissions);
 }
 
 /** Thrown by a route that needs a permission the user lacks; rendered as the 403 page (BR-F25-14). */

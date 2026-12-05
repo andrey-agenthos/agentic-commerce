@@ -1,6 +1,8 @@
 import { getRouteApi, Link, Outlet, useMatches, useRouter } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { dashboardContextQuery, pageTitle, switchTargetsQuery } from '../features/dashboard';
+import { navigationQuery, NavSidebar } from '../features/navigation';
+import { AccessProvider } from '../shared/access';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { useT } from '../shared/i18n';
 import { EnvironmentBanner } from './components/environment-banner';
@@ -20,6 +22,7 @@ export function StoreShell() {
   const { api } = router.options.context;
   const { data: context } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: targets } = useSuspenseQuery(switchTargetsQuery(api));
+  const { data: navigation } = useSuspenseQuery(navigationQuery(api, environmentId));
   const switchEnvironment = useEnvironmentSwitch();
 
   const pageMessage = useMatches({
@@ -94,9 +97,14 @@ export function StoreShell() {
           {t(shellMessages.organization)}
         </Link>
       </header>
-      <main id="main" className="flex-1">
-        <Outlet />
-      </main>
+      <AccessProvider permissions={context.permissions}>
+        <div className="flex flex-1">
+          <NavSidebar navigation={navigation} location={location} />
+          <main id="main" className="flex-1">
+            <Outlet />
+          </main>
+        </div>
+      </AccessProvider>
     </div>
   );
 }

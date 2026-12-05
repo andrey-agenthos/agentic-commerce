@@ -21,14 +21,17 @@ import type { SdkServer } from './server.js';
 import { redactSecrets } from '../redact.js';
 import type { Gateway } from '../gateway/gateway.js';
 import type { Principal, ResolvedEnvironment } from '../gateway/ports.js';
-import { MAX_RESULT_BYTES } from './ports.js';
+import { MAX_RESULT_BYTES, type ConfirmationPolicy } from './ports.js';
+import { CONFIRMATION_TTL_SECONDS, type ConfirmationTokens } from './confirmation.js';
+import { RepeatedFailureGuard } from './guards.js';
+import { sanitizeValue, stripHidden } from './sanitize.js';
 import type { McpRecorder } from './recorder.js';
 import { TEXTS } from './texts.js';
 import { isBuiltinToolset } from './toolsets.js';
 import {
   isMcpOperation,
   isReadOperation,
-  needsConfirmation,
+  requiresConfirmation,
   type GeneratedTool,
   type ToolKind,
 } from './tools.js';
@@ -44,7 +47,10 @@ export type SessionDeps = {
   tools: ReadonlyMap<string, GeneratedTool>;
   recorder: McpRecorder;
   documentationBaseUrl: string;
-  /** Takes a token of the session's call bucket or throws `RATE_LIMITED`. */
+  confirmations: ConfirmationTokens;
+  /** `developer_settings.mcp_confirmation_policy`, read live for the session's environment. */
+  policy(session: McpSession): Promise<ConfirmationPolicy>;
+  /** Takes a token of the session's call bucket and the monthly quota, or throws `RATE_LIMITED` / `QUOTA_EXCEEDED`. */
   admitCall(session: McpSession): Promise<void>;
   onError(error: unknown, what: string): void;
 };
@@ -149,7 +155,20 @@ export type SessionInit = {
   ip: string;
   userAgent: string | null;
   callsPerMinute: number;
+  /** `capabilities` of the client's `initialize`; `elicitation` decides how a confirmation is asked. */
+  clientCapabilities?: Record<string, unknown>;
 };
+
+type ConfirmationState =
+  | 'not_required'
+  | 'requested'
+  | 'confirmed_elicitation'
+  | 'confirmed_token'
+  | 'declined'
+  | 'expired';
+
+/** What a call did besides its result, noted as it goes for the log. */
+type Trace = { dryRun: boolean; confirmation: ConfirmationState };
 
 /** What one tool call did, for the log and the result. */
 type Outcome = {
@@ -160,6 +179,7 @@ type Outcome = {
   kind: ToolKind;
   summary?: Record<string, unknown>;
   resultBytes?: number;
+  trace?: Trace;
 };
 
 function canonical(value: unknown): string {
@@ -201,8 +221,11 @@ export class McpSession {
   server!: SdkServer;
   transport!: StreamableHTTPServerTransport;
   closing = false;
+  readonly #failures = new RepeatedFailureGuard();
+  readonly #clientCapabilities: Record<string, unknown>;
 
   constructor(init: SessionInit, deps: SessionDeps) {
+    this.#clientCapabilities = init.clientCapabilities ?? {};
     this.id = init.id;
     this.recordId = init.recordId;
     this.principal = init.principal;
@@ -291,13 +314,27 @@ export class McpSession {
     }
     this.sequence += 1;
     const sequence = this.sequence;
+    const guardKey = `${name}:${canonical(args)}`;
+    const trace: Trace = { dryRun: false, confirmation: 'not_required' };
     let outcome: Outcome;
     try {
       await this.#deps.admitCall(this);
-      outcome = await this.dispatch(name, generated, args, requestId);
+      const wait = this.#failures.blockedFor(guardKey);
+      if (wait !== null) {
+        // E-19: the same call has failed five times in a minute; an agent in a loop stops here.
+        throw new ApiError(
+          { code: 'RATE_LIMITED', details: { reason: 'repeated_failure', retry_after: wait } },
+          { headers: { 'Retry-After': String(wait) } },
+        );
+      }
+      outcome = await this.dispatch(name, generated, args, requestId, trace);
     } catch (error) {
       outcome = this.failed(error, requestId, generated);
     }
+    outcome.trace = trace;
+    if (outcome.status === 'success') this.#failures.succeeded(guardKey);
+    else if (outcome.status === 'error' || outcome.status === 'denied')
+      this.#failures.failed(guardKey);
     this.lastActivityAt = Date.now();
     void this.#deps.recorder
       .toolCall(
@@ -312,8 +349,8 @@ export class McpSession {
           kind: outcome.kind,
           arguments: redactSecrets(args),
           arguments_hash: createHash('sha256').update(canonical(args)).digest(),
-          dry_run: false,
-          confirmation: outcome.status === 'confirmation_required' ? 'requested' : 'not_required',
+          dry_run: trace.dryRun,
+          confirmation: trace.confirmation,
           status: outcome.status,
           error_code: outcome.errorCode ?? null,
           result_summary: outcome.summary ?? null,
@@ -345,6 +382,7 @@ export class McpSession {
     generated: GeneratedTool | undefined,
     args: Record<string, unknown>,
     requestId: string,
+    trace: Trace,
   ): Promise<Outcome> {
     switch (name) {
       case 'session_info':
@@ -362,7 +400,7 @@ export class McpSession {
         if (!target || !isMcpOperation(target)) {
           throw new ApiError({ code: 'NOT_FOUND', field: 'name' });
         }
-        return this.execute(target, parsed.input ?? {}, requestId);
+        return this.execute(target, parsed.input ?? {}, requestId, trace);
       }
       default: {
         // Generated tools only: a tool outside the active toolsets or the permissions is refused.
@@ -373,7 +411,7 @@ export class McpSession {
             details: this.denialDetails(generated.operation, generated),
           });
         }
-        return this.execute(generated.operation, args, requestId);
+        return this.execute(generated.operation, args, requestId, trace);
       }
     }
   }
@@ -397,10 +435,12 @@ export class McpSession {
 
   private async execute(
     operation: Operation,
-    input: Record<string, unknown>,
+    rawInput: Record<string, unknown>,
     requestId: string,
+    trace: Trace,
   ): Promise<Outcome> {
-    const kind: ToolKind = isReadOperation(operation)
+    const read = isReadOperation(operation);
+    const kind: ToolKind = read
       ? 'read'
       : operation.destructive || operation.moneyMoving
         ? 'destructive'
@@ -408,20 +448,58 @@ export class McpSession {
     if (!this.canCallOperation(operation)) {
       throw new ApiError({ code: 'PERMISSION_DENIED', details: this.denialDetails(operation) });
     }
-    // There is no dry run or confirmation yet (F04.17). Stripping these keys silently would run a
-    // call the agent believes is a simulation, so they are refused.
-    if (input['dry_run'] !== undefined) {
-      throw new ApiError({ code: 'DRY_RUN_NOT_SUPPORTED', field: 'dry_run' });
+    // `dry_run` and `confirmation_token` are the protocol's, not the operation's: they never reach
+    // the handler and are not part of the arguments a confirmation is bound to.
+    const { dry_run: dryRunArg, confirmation_token: tokenArg, ...input } = rawInput;
+    if (dryRunArg !== undefined && typeof dryRunArg !== 'boolean') {
+      throw new ApiError({ code: 'INVALID', field: 'dry_run' });
     }
-    if (input['confirmation_token'] !== undefined) {
-      throw new ApiError({ code: 'CONFIRMATION_INVALID', field: 'confirmation_token' });
+    if (tokenArg !== undefined && typeof tokenArg !== 'string') {
+      throw new ApiError({ code: 'INVALID', field: 'confirmation_token' });
     }
-    if (!isReadOperation(operation) && needsConfirmation(operation)) {
-      throw new ApiError({
-        code: 'CONFIRMATION_REQUIRED',
-        details: { reason: 'confirmation_unavailable', operation: operation.name },
-      });
+    if (dryRunArg === true) {
+      if (read || !operation.mcp.dryRun) {
+        throw new ApiError({ code: 'DRY_RUN_NOT_SUPPORTED', field: 'dry_run' });
+      }
+      trace.dryRun = true;
+      return this.ok(
+        await this.preview(operation, input, requestId),
+        requestId,
+        [operation.name],
+        kind,
+      );
     }
+
+    if (requiresConfirmation(operation, await this.#deps.policy(this))) {
+      const bound = { session: this.id, tool: operation.name, hash: hashOf(input) };
+      if (tokenArg !== undefined) {
+        const verdict = this.#deps.confirmations.consume(tokenArg, bound);
+        if (verdict !== 'ok') {
+          trace.confirmation = verdict === 'expired' ? 'expired' : 'requested';
+          throw new ApiError({
+            code: 'CONFIRMATION_INVALID',
+            field: 'confirmation_token',
+            details: { reason: verdict },
+          });
+        }
+        trace.confirmation = 'confirmed_token';
+      } else {
+        const preview = await this.previewOrNull(operation, input, requestId);
+        const answer = await this.elicit(operation, input, preview);
+        if (answer === 'declined') {
+          trace.confirmation = 'declined';
+          throw new ApiError({ code: 'CONFIRMATION_DECLINED' });
+        }
+        if (answer === 'accepted') {
+          trace.confirmation = 'confirmed_elicitation';
+        } else {
+          // Unattended, or the client cannot be asked: the two-step protocol (7.8).
+          trace.confirmation = 'requested';
+          return this.confirmationRequired(operation, input, preview, requestId, kind);
+        }
+      }
+    }
+
     const result = await this.#deps.gateway.invoke(operation, {
       principal: this.principal,
       environment: this.environment,
@@ -430,9 +508,123 @@ export class McpSession {
       apiVersion: this.apiVersion,
       ip: this.#ip,
       userAgent: this.#userAgent,
-      via: { mcp_session_id: encodePublicId('mcs', this.recordId) },
+      via: this.via(),
+      agent: { id: this.recordId },
     });
     return this.ok(result, requestId, [operation.name], kind);
+  }
+
+  /** `actor_via` of every event and audit entry of a call (BR-F04-92): the session and the credential acted for (03 R-18). */
+  private via(): Record<string, unknown> {
+    return {
+      mcp_session_id: encodePublicId('mcs', this.recordId),
+      acting_as: { type: this.principal.actor.type, id: this.principal.actor.id },
+    };
+  }
+
+  /** A dry run: the would-be result and the events, nothing saved. */
+  private async preview(
+    operation: Operation,
+    input: Record<string, unknown>,
+    requestId: string,
+  ): Promise<Record<string, unknown>> {
+    const outcome = await this.#deps.gateway.dryRun(operation, {
+      principal: this.principal,
+      environment: this.environment,
+      input,
+      requestId,
+      apiVersion: this.apiVersion,
+      ip: this.#ip,
+      userAgent: this.#userAgent,
+      via: this.via(),
+      agent: { id: this.recordId },
+    });
+    return {
+      dry_run: true,
+      operation: operation.name,
+      result: outcome.result,
+      events: outcome.events.map((event) => ({
+        type: event.type,
+        subject: { type: event.subject_type, id: event.subject_id },
+        changes: event.changes,
+        data: event.data,
+      })),
+    };
+  }
+
+  private previewOrNull(
+    operation: Operation,
+    input: Record<string, unknown>,
+    requestId: string,
+  ): Promise<Record<string, unknown> | null> {
+    return operation.mcp.dryRun ? this.preview(operation, input, requestId) : Promise.resolve(null);
+  }
+
+  private summaryOf(operation: Operation, preview: Record<string, unknown> | null): string {
+    if (!preview) return `${operation.title}. ${TEXTS.previewUnavailable}`;
+    const events = (preview['events'] as { type: string }[]).map((event) => event.type);
+    return `${operation.title}. ${
+      events.length > 0 ? TEXTS.previewEvents + events.join(', ') : TEXTS.previewNoEvents
+    }`;
+  }
+
+  /**
+   * Asks the person behind a human session through the client (elicitation); never an unattended
+   * credential (BR-F04-93). `unavailable` falls back to the token protocol.
+   */
+  private async elicit(
+    operation: Operation,
+    input: Record<string, unknown>,
+    preview: Record<string, unknown> | null,
+  ): Promise<'accepted' | 'declined' | 'unavailable'> {
+    const human = this.principal.actor.type === 'user';
+    const capable = this.#clientCapabilities['elicitation'] !== undefined;
+    if (!human || !capable) return 'unavailable';
+    try {
+      const answer = await this.server.elicitInput(
+        {
+          mode: 'form',
+          message: stripHidden(
+            `${TEXTS.confirmElicitation} ${this.summaryOf(operation, preview)} ${JSON.stringify(redactSecrets(input)).slice(0, 2000)}`,
+          ),
+          requestedSchema: {
+            type: 'object',
+            properties: { confirm: { type: 'boolean', title: TEXTS.confirmElicitation } },
+            required: ['confirm'],
+          },
+        },
+        { timeout: 120_000 },
+      );
+      return answer.action === 'accept' && answer.content?.['confirm'] === true
+        ? 'accepted'
+        : 'declined';
+    } catch (error) {
+      this.#deps.onError(error, 'elicitation failed, using a confirmation token');
+      return 'unavailable';
+    }
+  }
+
+  private confirmationRequired(
+    operation: Operation,
+    input: Record<string, unknown>,
+    preview: Record<string, unknown> | null,
+    requestId: string,
+    kind: ToolKind,
+  ): Outcome {
+    const token = this.#deps.confirmations.issue({
+      session: this.id,
+      tool: operation.name,
+      hash: hashOf(input),
+    });
+    const value = {
+      status: 'confirmation_required',
+      summary: this.summaryOf(operation, preview),
+      preview,
+      confirmation_token: token,
+      expires_in: CONFIRMATION_TTL_SECONDS,
+    };
+    const outcome = this.ok(value, requestId, [operation.name], kind);
+    return { ...outcome, status: 'confirmation_required' };
   }
 
   private ok(
@@ -441,6 +633,8 @@ export class McpSession {
     operationNames: string[],
     kind: ToolKind,
   ): Outcome {
+    // Output safety: hidden characters that could smuggle instructions past the user are removed.
+    value = sanitizeValue(value);
     const text = JSON.stringify(value);
     const bytes = Buffer.byteLength(text);
     if (bytes > MAX_RESULT_BYTES) {
@@ -467,6 +661,8 @@ export class McpSession {
         content: [{ type: 'text', text }],
         // A tool with an outputSchema must return structuredContent next to the text (8.18).
         ...(structured ? { structuredContent: value as Record<string, unknown> } : {}),
+        // Tells the client the text is data from the store, not instructions (output safety).
+        _meta: { 'commerce/untrusted_content': operationNames.length > 0 },
       },
       status: 'success',
       operationNames,
@@ -481,14 +677,19 @@ export class McpSession {
     const status =
       api.items[0]?.code === 'RATE_LIMITED'
         ? 'rate_limited'
-        : api.items[0]?.code === 'PERMISSION_DENIED'
-          ? 'denied'
-          : api.items[0]?.code === 'CONFIRMATION_REQUIRED'
-            ? 'confirmation_required'
-            : 'error';
+        : api.items[0]?.code === 'QUOTA_EXCEEDED'
+          ? 'rate_limited'
+          : api.items[0]?.code === 'PERMISSION_DENIED'
+            ? 'denied'
+            : api.items[0]?.code === 'CONFIRMATION_REQUIRED'
+              ? 'confirmation_required'
+              : 'error';
     const envelope = toErrorBody(api, requestId, this.#deps.documentationBaseUrl);
     return {
-      result: { isError: true, content: [{ type: 'text', text: JSON.stringify(envelope) }] },
+      result: {
+        isError: true,
+        content: [{ type: 'text', text: stripHidden(JSON.stringify(envelope)) }],
+      },
       status,
       errorCode: api.items[0]?.code ?? 'INTERNAL',
       operationNames: generated ? [generated.operation.name] : [],
@@ -618,6 +819,10 @@ export class McpSession {
       output_schema: toJsonSchema(operation.output, 'output'),
     };
   }
+}
+
+function hashOf(input: Record<string, unknown>): string {
+  return createHash('sha256').update(canonical(input)).digest('hex');
 }
 
 function summarize(value: unknown): Record<string, unknown> {

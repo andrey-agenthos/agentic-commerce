@@ -42,26 +42,3 @@ BEGIN
 END $$;--> statement-breakpoint
 CREATE TRIGGER role_assignment_count AFTER INSERT OR UPDATE OR DELETE ON "role_assignment"
   FOR EACH ROW EXECUTE FUNCTION maintain_role_assignment_count();--> statement-breakpoint
-
--- BR-F02-01: organizations the user owns. An Owner role assignment decides; a member bootstrapped
--- by organization.create who has no assignment at all still counts (organizations whose roles
--- were not seeded).
-CREATE OR REPLACE FUNCTION scope_resolution.owned_organization_count(p_user_id uuid)
-RETURNS integer
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
-AS $$
-  SELECT count(*)::integer
-  FROM public.organization_member m
-  JOIN public.organization o ON o.id = m.organization_id
-  WHERE m.user_account_id = p_user_id AND o.status <> 'deleted'
-    AND (
-      EXISTS (
-        SELECT 1 FROM public.role_assignment a JOIN public.role r ON r.id = a.role_id
-         WHERE a.member_id = m.id AND r.key = 'owner'
-      )
-      OR (
-        m.source = 'owner_bootstrap'
-        AND NOT EXISTS (SELECT 1 FROM public.role_assignment a WHERE a.member_id = m.id)
-      )
-    )
-$$;

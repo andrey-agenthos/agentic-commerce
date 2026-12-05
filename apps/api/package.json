@@ -7,8 +7,10 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc -p tsconfig.build.json && (tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --env-file-if-exists=../../.env dist/main.js)",
     "start": "node dist/main.js",
+    "seed:dev": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/seed/dev-user.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
+    "i18n": "node --env-file-if-exists=../../.env dist/i18n/cli.js",
     "test": "vitest run"
   },
   "dependencies": {
@@ -16,6 +18,7 @@
     "@commerce/contracts": "workspace:*",
     "@commerce/db": "workspace:*",
     "@commerce/events": "workspace:*",
+    "@commerce/messages": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
@@ -28,6 +31,7 @@
   },
   "devDependencies": {
     "@commerce/config": "workspace:*",
+    "@commerce/events": "workspace:*",
     "@swc/core": "1.16.22",
     "@testcontainers/postgresql": "12.2.2",
     "@testcontainers/redis": "12.2.2",
