@@ -3,6 +3,7 @@ import { useRouter } from '@tanstack/react-router';
 import { Download } from 'lucide-react';
 import { useState } from 'react';
 import { useAccess } from '../access';
+import { useChannelFilter } from '../channel-filter';
 import { useT } from '../i18n';
 import { Button, EmptyPanel, ErrorPanel, PageHeader, Tabs, TabsList, TabsTrigger } from '../ui';
 import { BulkBar } from './bulk-bar';
@@ -65,12 +66,15 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
     environmentId,
     base,
     formatting,
-    channels = [],
-    channelLocked = false,
+    channels: channelsProp,
+    channelLocked: lockedProp,
     onOpen,
     onExport,
   } = props;
   const t = useT();
+  const channelFilter = useChannelFilter();
+  const channels = channelsProp ?? channelFilter?.channels ?? [];
+  const channelLocked = lockedProp ?? channelFilter?.restricted ?? false;
   const { can } = useAccess();
   const router = useRouter();
   const { api } = router.options.context;
@@ -79,7 +83,14 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
   const [density, setDensity] = useState<Density>('compact');
   const [searchKey, setSearchKey] = useState(0);
 
-  const state = parseListState(search, definition);
+  // The header filter is the default channel of the list; removing the chip sets "" (this visit only),
+  // and a restricted user always gets their channels (BR-F25-04, AC-F25-04).
+  const defaultChannel = channelFilter?.param;
+  const channelValue = channelLocked
+    ? (defaultChannel ?? search.channel)
+    : (search.channel ?? defaultChannel);
+  const clearedChannel = channelFilter ? '' : undefined;
+  const state = parseListState({ ...search, channel: channelValue }, definition);
   const query = useQuery(listQuery(api, environmentId, definition, state));
   const columns = resolveColumns(definition, visibleColumns);
   const effectiveSort = state.sort.length > 0 ? state.sort : (definition.defaultSort ?? []);
@@ -105,8 +116,12 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
             },
           ),
         });
-  const channel = channels.find((item) => item.slug === state.channel);
-  const channelLabel = state.channel ? (channel?.code ?? state.channel) : null;
+  const channelLabel = state.channel
+    ? state.channel
+        .split(',')
+        .map((slug) => channels.find((item) => item.slug === slug)?.code ?? slug)
+        .join(', ')
+    : null;
   const filtered = state.chips.length > 0 || state.q !== '' || !!state.channel;
 
   const exportRequest = (): ExportRequest => ({
@@ -232,14 +247,14 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
           change({ filter: encodeFilter(chips) });
         }}
         onClearChannel={() => {
-          change({ channel: undefined });
+          change({ channel: clearedChannel });
         }}
         onClearAll={() => {
           setSearchKey((key) => key + 1);
           change({
             q: undefined,
             filter: undefined,
-            ...(channelLocked ? {} : { channel: undefined }),
+            ...(channelLocked ? {} : { channel: clearedChannel }),
           });
         }}
         onColumns={setVisibleColumns}
@@ -280,7 +295,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
             change({
               q: undefined,
               filter: undefined,
-              ...(channelLocked ? {} : { channel: undefined }),
+              ...(channelLocked ? {} : { channel: clearedChannel }),
             });
           }}
           totalText={

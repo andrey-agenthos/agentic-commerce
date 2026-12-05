@@ -1,5 +1,6 @@
 import type { SwitchTargets } from '@commerce/contracts';
 import { useLocation, useRouter } from '@tanstack/react-router';
+import { useChannelFilter } from '../shared/channel-filter';
 import {
   dashboardContextQuery,
   environmentSwitchHref,
@@ -20,6 +21,7 @@ type SwitchInput = {
 export function useEnvironmentSwitch(): (input: SwitchInput) => Promise<void> {
   const router = useRouter();
   const location = useLocation();
+  const channelFilter = useChannelFilter();
 
   return async function switchEnvironment({ sourceChannels, target }) {
     const { queryClient, api } = router.options.context;
@@ -28,6 +30,7 @@ export function useEnvironmentSwitch(): (input: SwitchInput) => Promise<void> {
       const targetContext = await queryClient.query(
         dashboardContextQuery(api, target.environmentId),
       );
+      channelFilter?.carryTo(target.environmentId, targetContext.channels);
       href = environmentSwitchHref({
         pathname: location.pathname,
         search: location.searchStr,
