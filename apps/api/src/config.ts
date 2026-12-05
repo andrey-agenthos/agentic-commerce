@@ -14,14 +14,34 @@ const ApiEnv = z.object({
   DASHBOARD_BASE_URL: z.url().optional(),
   // Comma separated origins allowed to send state-changing cookie requests (06 AU-13).
   AUTH_ALLOWED_ORIGINS: z.string().optional(),
+  NODE_ENV: z.string().default('development'),
+  // Signs pagination cursors (F04 8.7). Required in production; development has a fixed key.
+  CURSOR_SIGNING_KEY: z.string().min(32).optional(),
+  // Peppers the API key hashes (F04 §8.3). Required in production; development has a fixed value.
+  API_KEY_PEPPER: z.string().min(32).optional(),
+  API_KEY_PEPPER_ID: z.string().min(1).max(32).default('v1'),
+  // Comma-separated origins of the dashboard, where secret keys may be used from a browser (BR-F04-11).
+  DASHBOARD_ORIGINS: z.string().default(''),
+  // Holds the rate-limit buckets (F04 §8.4). Unset: buckets live in memory, per process.
+  REDIS_URL: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
+
+/** Used when CURSOR_SIGNING_KEY is unset; production refuses to start without a real key. */
+export const DEVELOPMENT_CURSOR_KEY = 'development-only-cursor-signing-key!';
+
+/** Used when API_KEY_PEPPER is unset; production refuses to start without a real one. */
+export const DEVELOPMENT_API_KEY_PEPPER = 'development-only-api-key-pepper-value!';
 
 export type ApiConfig = {
   databaseUrlApp: string;
   port: number;
   host: string;
   platformDomain: string;
+  cursorSigningKey: string;
+  apiKeyPepper: { id: string; secret: string };
+  dashboardOrigins: string[];
+  redisUrl: string | undefined;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
   auth?: {
     secret: string;
@@ -34,20 +54,40 @@ export type ApiConfig = {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const parsed = ApiEnv.parse(env);
+  if (parsed.NODE_ENV === 'production' && !parsed.CURSOR_SIGNING_KEY) {
+    throw new Error('CURSOR_SIGNING_KEY is required in production (32+ characters).');
+  }
+  if (parsed.NODE_ENV === 'production' && !parsed.REDIS_URL) {
+    throw new Error(
+      'REDIS_URL is required in production (rate limits are shared across instances).',
+    );
+  }
+  if (parsed.NODE_ENV === 'production' && !parsed.API_KEY_PEPPER) {
+    throw new Error('API_KEY_PEPPER is required in production (32+ characters).');
+  }
   const platformDomain = parsed.PLATFORM_DOMAIN.toLowerCase();
   const local = platformDomain === 'localhost';
   const dashboardBaseUrl =
     parsed.DASHBOARD_BASE_URL ??
     (local ? 'http://localhost:3000' : `https://app.${platformDomain}`);
   const secret = parsed.BETTER_AUTH_SECRET;
-  if (secret === undefined && !local) {
-    throw new Error('BETTER_AUTH_SECRET is required outside local development.');
+  if (secret === undefined && parsed.NODE_ENV === 'production') {
+    throw new Error('BETTER_AUTH_SECRET is required in production (32+ characters).');
   }
   return {
     databaseUrlApp: parsed.DATABASE_URL_APP,
     port: parsed.API_PORT ?? parsed.PORT ?? 4000,
     host: parsed.API_HOST,
     platformDomain,
+    cursorSigningKey: parsed.CURSOR_SIGNING_KEY ?? DEVELOPMENT_CURSOR_KEY,
+    apiKeyPepper: {
+      id: parsed.API_KEY_PEPPER_ID,
+      secret: parsed.API_KEY_PEPPER ?? DEVELOPMENT_API_KEY_PEPPER,
+    },
+    dashboardOrigins: parsed.DASHBOARD_ORIGINS.split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin !== ''),
+    redisUrl: parsed.REDIS_URL,
     logLevel: parsed.LOG_LEVEL,
     ...(secret === undefined
       ? {}

@@ -17,8 +17,27 @@ export {
   zodErrorToApiError,
   type ErrorBody,
   type ErrorItem,
+  type ErrorItemInput,
   type StandardErrorCode,
 } from './errors.js';
+export {
+  CONSUMER_KEYS,
+  EVENT_ACTOR_TYPES,
+  EVENT_TYPE_PATTERN,
+  EventEnvelopeSchema,
+  EventRegistry,
+  MAX_EVENT_PAYLOAD_BYTES,
+  createEventRegistry,
+  defineEvent,
+  eventRegistry,
+  toEventTypeRow,
+  type ConsumerKey,
+  type EventActorType,
+  type EventDefinition,
+  type EventDefinitionInput,
+  type EventEnvelope,
+  type EventTypeRow,
+} from './events.js';
 export {
   decodeBase62,
   decodePublicId,
@@ -28,6 +47,41 @@ export {
   newRequestId,
 } from './ids.js';
 export {
+  DEFAULT_PAGE_SIZE,
+  ExpectedVersionSchema,
+  FILTER_OPS,
+  MAX_PAGE_SIZE,
+  MAX_SORT_KEYS,
+  PageInfoSchema,
+  SortKeySchema,
+  UNIVERSAL_FILTER_FIELDS,
+  assertExpectedVersion,
+  listInput,
+  listOutput,
+  parseIfMatch,
+  resolveFilter,
+  resolveList,
+  resolveSort,
+  versionEtag,
+  type ListSpec,
+  type PageInfo,
+  type ResolvedList,
+  type SortKey,
+} from './list.js';
+export {
+  COMPARISON_OPS,
+  PREDICATE_LIMITS,
+  evaluatePredicate,
+  parsePredicate,
+  type ComparisonOp,
+  type EvaluateOptions,
+  type FilterFields,
+  type ParseOptions,
+  type Predicate,
+  type RegexEngine,
+  type Scalar,
+} from './predicate.js';
+export {
   ORG_HOST_ENV_BASE_PATH,
   SURFACE_BASE_PATH,
   buildOpenApiDocument,
@@ -36,6 +90,15 @@ export {
   toJsonSchema,
   type JsonSchema,
 } from './json-schema.js';
+export {
+  QUERY_LIMITS,
+  actualQueryCost,
+  estimateQueryCost,
+  queryCost,
+  type OperationCost,
+  type QueryCostOptions,
+  type RelationCost,
+} from './query-cost.js';
 export {
   ACCESS_MODES,
   OPERATION_KINDS,
@@ -51,6 +114,7 @@ export {
   type OperationDefinition,
   type OperationInput,
   type OperationKind,
+  type WithExpectedVersion,
   type Surface,
 } from './registry.js';
 export {
@@ -61,3 +125,4 @@ export {
   authVerifyEmail,
 } from './operations/auth.js';
 export { registry } from './operations/index.js';
+export * from './operations/api-key.js';

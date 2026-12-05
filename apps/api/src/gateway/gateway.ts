@@ -4,10 +4,15 @@ import {
   ORG_HOST_ENV_BASE_PATH,
   SURFACE_BASE_PATH,
   buildOpenApiDocument,
+  actualQueryCost,
   decodePublicId,
+  estimateQueryCost,
   isValidClientRequestId,
+  parseIfMatch,
   pathParameterNames,
+  toErrorBody,
   resolveApiVersion,
+  versionEtag,
   zodErrorToApiError,
   type Operation,
   type OperationRegistry,
@@ -16,22 +21,36 @@ import {
 import { runInScope, type Scope } from '@commerce/db';
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
 import { sendError } from './errors.js';
-import { CommittedFailure, OperationHandlers } from './handlers.js';
+import { CommittedFailure, OperationHandlers, type OperationContext } from './handlers.js';
+import {
+  beginIdempotent,
+  completeIdempotent,
+  releaseIdempotent,
+  requestHash,
+  storeIdempotentError,
+  validateIdempotencyKey,
+  type IdempotencyClaim,
+} from './idempotency.js';
 import {
   ANONYMOUS_PRINCIPAL,
   type Authenticator,
+  type EntitlementReader,
   type EnvironmentResolver,
   type Principal,
   type ResolvedEnvironment,
 } from './ports.js';
 import {
   AUTHENTICATOR,
+  ENTITLEMENT_READER,
   ENVIRONMENT_RESOLVER,
   GATEWAY_CONFIG,
   OPERATION_REGISTRY,
+  RATE_LIMIT_STORE,
   type GatewayConfig,
 } from './tokens.js';
+import { RateLimiter, rateLimitHeaders, type RateLimitStore } from './rate-limit.js';
 
 type HostKind = 'environment' | 'organization';
 type Route = { surface: Surface; prefix: string; hostKind: HostKind };
@@ -67,18 +86,29 @@ function headerValue(request: FastifyRequest, name: string): string | undefined 
  * The API gateway: request ids, error envelope, host and surface routing, environment and scope
  * resolution, API version, permission check, validation and dispatch to the operation's handler.
  * Routes are generated from the registry, so no module writes one by hand (04 §8 rule 1).
- * Authentication, idempotency, lists, rate limits and audit arrive with later F04/F02 slices and
- * plug in at the marked steps of `handle`.
+ * Authentication, idempotency, lists and rate limits are in; audit arrives with F02 and plugs in
+ * at the marked steps of `handle`.
  */
 @Injectable()
 export class Gateway implements OnApplicationBootstrap {
+  readonly #cursors: CursorCodec;
+  readonly #limiter: RateLimiter;
+
   constructor(
     @Inject(GATEWAY_CONFIG) private readonly config: GatewayConfig,
     @Inject(OPERATION_REGISTRY) private readonly registry: OperationRegistry,
     @Inject(ENVIRONMENT_RESOLVER) private readonly environments: EnvironmentResolver,
     @Inject(AUTHENTICATOR) private readonly authenticator: Authenticator,
+    @Inject(ENTITLEMENT_READER) entitlements: EntitlementReader,
+    @Inject(RATE_LIMIT_STORE) store: RateLimitStore,
     private readonly handlers: OperationHandlers,
-  ) {}
+  ) {
+    this.#cursors = createCursorCodec(config.cursorSigningKey);
+    this.#limiter = new RateLimiter(store, entitlements, (error) => {
+      // Rate limits are not worth an outage: a failing store lets requests through.
+      console.error('rate limit store unavailable, request not limited', error);
+    });
+  }
 
   onApplicationBootstrap(): void {
     this.handlers.assertComplete(this.registry);
@@ -222,7 +252,29 @@ export class Gateway implements OnApplicationBootstrap {
     // 6. Input: query or body, with path parameters taking precedence.
     const input = this.parseInput(operation, request);
 
-    // 7. Run the handler inside the scope the principal and environment define.
+    // 7. Rate limit (8.4) and query cost (8.5). A request that is invalid or too expensive is
+    // refused before anything is charged; the rest pays one request token and its estimated cost
+    // up-front, and gets the difference back once the real cost is known.
+    const costed = operation.surface !== 'org';
+    const estimatedCost = costed ? estimateQueryCost(operation, input) : null;
+    const admission = await this.#limiter.admit({
+      surface: operation.surface,
+      principal,
+      environment,
+      ip: request.ip,
+    });
+    if (admission) {
+      void reply.headers(rateLimitHeaders(admission));
+      if (estimatedCost !== null) {
+        await this.#limiter.charge(admission, estimatedCost);
+        void reply.headers({
+          ...rateLimitHeaders(admission),
+          'X-Query-Cost-Estimated': String(estimatedCost),
+        });
+      }
+    }
+
+    // 8. Run the handler inside the scope the principal and environment define.
     const handler = this.handlers.get(operation.name);
     if (!handler) throw new Error(`Operation "${operation.name}" has no handler.`);
     // Public and session-only operations act on global (G) tables: the platform scope (06 §2.2).
@@ -237,37 +289,121 @@ export class Gateway implements OnApplicationBootstrap {
             }
           : { kind: 'organization', organizationId: principal.organizationId };
     const responseHeaders: [string, string][] = [];
-    const outcome = await runInScope(scope, async () => {
-      try {
-        const value = await handler(input, {
-          requestId: request.id,
-          principal,
-          scope,
-          environment,
-          apiVersion: version.version,
-          request: {
-            ip: request.ip,
-            userAgent: headerValue(request, 'User-Agent') ?? null,
-            cookieHeader: headerValue(request, 'Cookie'),
-          },
-          response: { append: (name, value) => void responseHeaders.push([name, value]) },
-        });
-        return { ok: true as const, value };
-      } catch (error) {
-        // A refusal that keeps its writes: commit the transaction, then fail below.
-        if (error instanceof CommittedFailure) return { ok: false as const, error: error.error };
-        throw error;
-      }
-    });
-    if (!outcome.ok) throw outcome.error;
-    const result = outcome.value;
+    const context: OperationContext = {
+      requestId: request.id,
+      principal,
+      scope,
+      environment,
+      apiVersion: version.version,
+      cursors: this.#cursors,
+      request: {
+        ip: request.ip,
+        userAgent: headerValue(request, 'User-Agent') ?? null,
+        cookieHeader: headerValue(request, 'Cookie'),
+      },
+      response: { append: (name, value) => void responseHeaders.push([name, value]) },
+    };
 
-    // 8. Only declared output fields leave the server (BR-F04-51).
-    const body = operation.output.parse(result);
+    // Idempotency (8.6): mutations sent with a key run once; reads ignore the header.
+    const rawKey = headerValue(request, 'idempotency-key');
+    const mutates = !['get', 'list', 'read_action'].includes(operation.kind);
+    let claim: IdempotencyClaim | undefined;
+    // Credential operations (platform scope) are never stored for replay.
+    if (rawKey !== undefined && mutates && scope.kind !== 'platform') {
+      validateIdempotencyKey(rawKey);
+      claim = {
+        organizationId: scope.organizationId,
+        environmentId: environment?.id ?? null,
+        fingerprint: `${principal.actor.type}:${principal.actor.id}`,
+        key: rawKey,
+        operation: operation.name,
+        hash: requestHash(operation.name, input),
+      };
+      const decision = await beginIdempotent(scope, claim);
+      if (decision.state === 'replay') {
+        void reply.headers(version.headers);
+        void reply.header('Idempotent-Replayed', 'true');
+        if (operation.surface !== 'storefront') void reply.header('Cache-Control', 'no-store');
+        return reply.status(decision.status).type('application/json').send(decision.body);
+      }
+    }
+
+    // 9. Only declared output fields leave the server (BR-F04-51).
+    let body: unknown;
+    try {
+      const outcome = await runInScope(scope, async () => {
+        let value: Awaited<ReturnType<typeof handler>>;
+        try {
+          value = await handler(input, context);
+        } catch (error) {
+          // A refusal that keeps its writes: commit the transaction, then fail below.
+          if (error instanceof CommittedFailure) return { ok: false as const, error: error.error };
+          throw error;
+        }
+        const result = operation.output.parse(value);
+        // Stored in the handler's transaction: the response commits with its effects.
+        if (claim) {
+          const ref = (result as { id?: unknown } | null)?.id;
+          await completeIdempotent(
+            claim,
+            operation.http.success,
+            Buffer.from(JSON.stringify(result)),
+            typeof ref === 'string' ? ref : null,
+          );
+        }
+        return { ok: true as const, result };
+      });
+      if (!outcome.ok) throw outcome.error;
+      body = outcome.result;
+    } catch (error) {
+      if (claim) await this.settleFailedIdempotent(scope, claim, error, request);
+      throw error;
+    }
     void reply.headers(version.headers);
     for (const [name, value] of responseHeaders) void reply.header(name, value);
-    if (operation.surface !== 'storefront') void reply.header('Cache-Control', 'no-store');
+    if (admission?.costKey && estimatedCost !== null) {
+      const actual = Math.min(actualQueryCost(operation, input, body), estimatedCost);
+      await this.#limiter.refund(admission, estimatedCost - actual);
+      void reply.headers({ ...rateLimitHeaders(admission), 'X-Query-Cost': String(actual) });
+    }
+    if (operation.surface !== 'storefront') {
+      void reply.header('Cache-Control', 'no-store');
+      // A resource carrying `version` is lockable: hand back the validator for If-Match.
+      const version = (body as { version?: unknown } | null)?.version;
+      if (operation.kind !== 'list' && Number.isInteger(version)) {
+        void reply.header('ETag', versionEtag(version as number));
+      }
+    }
     return reply.status(operation.http.success).send(body);
+  }
+
+  /** 4xx answers are stored; 5xx, RATE_LIMITED and crashes release the key (BR-F04-42). */
+  private async settleFailedIdempotent(
+    scope: Scope,
+    claim: IdempotencyClaim,
+    error: unknown,
+    request: FastifyRequest,
+  ): Promise<void> {
+    try {
+      if (
+        error instanceof ApiError &&
+        error.status < 500 &&
+        error.items[0]?.code !== 'RATE_LIMITED'
+      ) {
+        const envelope = toErrorBody(error, request.id, this.config.documentationBaseUrl);
+        await storeIdempotentError(
+          scope,
+          claim,
+          error.status,
+          Buffer.from(JSON.stringify(envelope)),
+        );
+      } else {
+        await releaseIdempotent(scope, claim);
+      }
+    } catch (failure) {
+      // The original error is what the client needs; an unreleased claim expires with its lock.
+      request.log.error({ err: failure }, 'could not settle the idempotency record');
+    }
   }
 
   private async selectEnvironment(
@@ -353,6 +489,20 @@ export class Gateway implements OnApplicationBootstrap {
     }
     const raw: Record<string, unknown> = { ...(fromBody as Record<string, unknown> | undefined) };
     for (const name of pathParameterNames(operation.http.path)) raw[name] = params[name];
+    if (operation.supportsExpectedVersion) {
+      // If-Match: W/"<version>" is the header form of expected_version (BR-F04-41).
+      const ifMatch = parseIfMatch(headerValue(request, 'if-match'));
+      if (ifMatch !== undefined) {
+        if (raw['expected_version'] !== undefined && raw['expected_version'] !== ifMatch) {
+          throw new ApiError({
+            code: 'INVALID',
+            field: 'If-Match',
+            details: { reason: 'differs_from_expected_version' },
+          });
+        }
+        raw['expected_version'] = ifMatch;
+      }
+    }
     const parsed = operation.input.safeParse(raw);
     if (!parsed.success) throw zodErrorToApiError(parsed.error, raw);
     return parsed.data;

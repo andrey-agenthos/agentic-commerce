@@ -266,7 +266,7 @@ erDiagram
 
 ### 6.1 Authoring (S-11, applies to every module)
 
-- **BR-F26-01** Key format `^[a-z][a-z0-9_]*(\.[a-z0-9_]+){2,5}$`: `<namespace>.<area>.<name>[.<qualifier>…]`, e.g. `orders.list.empty_title`, `customers.enum.customer_status.disabled`, `errors.INSUFFICIENT_STOCK` (error codes keep their UPPER_SNAKE spelling as the last segment). Keys are never computed at runtime from user data; they may be computed from **enum values** only via the enum label convention (BR-F26-05).
+- **BR-F26-01** Key format `^[a-z][a-z0-9_]{1,31}(\.[a-z0-9_]+){0,4}\.([a-z0-9_]+|[A-Z][A-Z0-9_]*)$`: `<namespace>.<area>.<name>[.<qualifier>…]`, three to six segments, e.g. `orders.list.empty_title`, `customers.enum.customer_status.disabled`, `storefront.errors.INSUFFICIENT_STOCK`. Error codes keep their UPPER_SNAKE spelling as the last segment, and only in namespace `errors` the key may have two segments (`errors.INSUFFICIENT_STOCK`). *(Amended in F26.1: the earlier pattern `{2,5}` rejected `errors.<CODE>` and upper-case codes.)* Keys are never computed at runtime from user data; they may be computed from **enum values** only via the enum label convention (BR-F26-05).
 - **BR-F26-02** **No hard-coded user-facing strings** in dashboard code, server responses, emails, PDFs or notifications. CI lint fails the build on string literals in JSX/templates outside an allow-list (test ids, CSS classes, URLs, keyboard key names) (§8.8).
 - **BR-F26-03** **No concatenation** of translated fragments and no plural logic in code. Whole sentences are one message with ICU arguments; lists use the `list` placeholder type (Intl.ListFormat); counts use `plural`.
 - **BR-F26-04** **Meaning is immutable per key.** A change in meaning requires a new key (old one deprecated). Wording fixes keep the key; `source_hash` changes, translations become **outdated** but remain served (unless `invalidate_on_change`), and appear in the translator queue.
@@ -428,7 +428,7 @@ validate(message, text, locale):
     for node in plural nodes of ast:
         required = ui_locale(locale).plural_categories        # pl: one, few, many, other
         if 'other' not in node.branches → PLURAL_CATEGORY_MISSING {category:'other'}
-        if any(c not in node.branches for c in required if c != 'other') → warning (exact =n allowed)
+        if any(c not in node.branches for c in required if c != 'other') → PLURAL_CATEGORY_MISSING {category}   # AC-F26-05, §5.4
     for node in selectordinal nodes: same with ordinal_categories
     tags = rich_tags(ast); if tags ⊄ message.allowed_tags → TAG_NOT_ALLOWED
     if unbalanced tags → ICU_SYNTAX_ERROR

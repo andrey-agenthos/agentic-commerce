@@ -528,6 +528,7 @@ Index: `(environment_id, webhook_delivery_id, attempt_number)`.
 | `payload_bytes` | integer | N | | | |
 
 Indexes: `UNIQUE (environment_id, sequence)`, `(environment_id, published_at) WHERE published_at IS NULL` (relay), `(environment_id, type, occurred_at DESC)`, `(environment_id, subject_id, subject_sequence)`, `(environment_id, correlation_id)`.
+Implementation notes (F04.8): the table adds `organization_id` (the bus envelope carries it and a consumer opens its scope with it); `sequence` is NULL until the relay publishes the row; the unique index is `(environment_id, sequence, occurred_at)`, because a unique index on a partitioned table must contain the partition key (the relay is the only writer of `sequence`). Partitions come from `create_domain_event_partition(month)` (SECURITY DEFINER, adds the partition's own RLS policy); the migration creates last month to twelve months ahead and the worker keeps that window moving daily. An insert into a month with no partition fails.
 Retention: hot 30 days (plan: Scale/Enterprise 90 days); older partitions archived to object storage (compressed NDJSON per env per day) for 13 months, then deleted (§14).
 
 ### 5.14 `idempotency_record` (O/E)
@@ -852,7 +853,7 @@ erDiagram
 ### 6.3 API behaviour
 
 - **BR-F04-40** Every request gets a request ID `req_<base62 uuidv7>` returned in `X-Request-Id`; a client-supplied `X-Request-Id` (≤ 128 printable chars) is logged as `client_request_id` and echoed as `X-Client-Request-Id`. The request ID becomes `correlation_id` of all domain events produced.
-- **BR-F04-41** All Admin mutations accept `expected_version` (and `If-Match: W/"<version>"`). Mismatch → `CONFLICT` (409) with `details.current_version`. Omitting it means "last write wins" (allowed, but MCP-generated tools always fetch and pass it for `update` operations).
+- **BR-F04-41** All Admin mutations accept `expected_version` (and `If-Match: W/"<version>"`). Mismatch → `CONFLICT` (409) with `details.current_version`. Omitting it means "last write wins" (allowed, but MCP-generated tools always fetch and pass it for `update` operations). The gateway reads `If-Match` into `expected_version` (both given and different → `INVALID`, `field: "If-Match"`) and answers a resource that carries `version` with `ETag: W/"<version>"`.
 - **BR-F04-42** All Admin mutations (and Storefront checkout mutations) accept `Idempotency-Key`. Retention 24 h. Same key + same canonical input → stored response replayed with `Idempotent-Replayed: true`. Same key + different input → `IDEMPOTENCY_KEY_REUSED` (422). Concurrent request with same key in progress → `IDEMPOTENCY_IN_PROGRESS` (409, `Retry-After: 1`). Read operations ignore the header. Errors with status ≥ 500 and `RATE_LIMITED` are **not** stored (client may retry with same key); 4xx validation errors are stored.
 - **BR-F04-43** Lists: `first` default 20, max 100; `last`/`before` supported; cursors are opaque, bound to (operation, filter, sort) hash — reuse with different filter → `INVALID_CURSOR`. Cursors expire after 24 h.
 - **BR-F04-44** `total_count` is returned only when requested (`include_total: true`); exact up to 10 000, above that `total_count_is_estimate = true`.
@@ -1157,6 +1158,8 @@ function take(bucket_key, rate_per_s, burst, cost):
 - Plan values: §14.2. Non-production environments get 50 % of production limits (min = Starter values).
 - Dashboard sessions use a separate, generous bucket (5× Admin plan rate) keyed by user so staff UI is not starved by integrations.
 
+Implementation notes (F04.7): the gateway parses and validates the input, estimates the cost (`QUERY_COST_EXCEEDED` / `QUERY_TOO_COMPLEX` consume nothing, not even the request token; invalid requests are not charged either), then takes the request token and the estimated cost, and refunds `estimated − actual` after the run. The Org API has a request bucket only. Entitlement keys read: `api.admin.rate_per_second`, `api.admin.burst`, `api.admin.cost_per_second`, `api.admin.cost_burst`, `api.storefront.rate_per_second`, `api.storefront.cost_per_second`, `api.storefront.rate_per_ip_per_second`, `api.storefront.rate_per_ip_burst` (F03 defines them; until then every organization gets the Starter values). §14.2 gives no burst for the Storefront request and cost buckets: 4× and 10× the per-second rate. Non-production environments get 50 % of rate **and** burst, never below Starter. A dashboard session (`Principal.dashboardSession`) gets 5× rate and burst in its own bucket keyed by user. With two request buckets (key and IP) `RateLimit` reports the tighter one. Buckets live in Redis (one Lua script on the Redis clock); if the store fails the request is let through and the failure logged. Expansion is read from `input.expand`, a connection is sized with `path:first`. The `mcp_session` bucket arrives with F04.16.
+
 ### 8.5 Query cost
 
 Cost is computed from the operation registry before execution:
@@ -1207,6 +1210,8 @@ function with_idempotency(ctx, operation, input, key):
     return replay(rec.response) with header Idempotent-Replayed: true
 ```
 
+Implementation notes (F04.6): the claim (`insert_or_get`) commits in its own transaction so a concurrent request sees it at once; a success is stored in the **handler's own transaction**, so the effects and the stored response commit together and a takeover after a crash never repeats effects. A 4xx answer is stored in a separate transaction after the handler rolled back. A key is 1–255 printable ASCII characters without spaces. Only operations that are not reads take part; the header is ignored on `get`, `list` and `read_action`. A response whose compressed form exceeds 1 MB cannot be replayed: its record is removed and a repeat runs again. The hash covers the operation name and the parsed input (defaults applied). The purge (`purgeExpiredIdempotency`, cross-environment reason `idempotency_purge`) is called by the worker once F04.8 exists; until then an expired record is simply ignored and replaced by the next claim.
+
 ### 8.7 Pagination cursor
 
 ```
@@ -1237,6 +1242,7 @@ loop:
     sleep(50 ms if rows else 250 ms)
 ```
 
+Implementation notes (F04.8): one relay works at a time (a transaction-level advisory lock), so `sequence` is strictly increasing in publication order without leader election; a round takes at most 500 rows older than 200 ms. Within a batch, rows of one subject are published in `subject_sequence` order, which can differ from `recorded_at` (a transaction that started first may have waited for the subject counter). Publication and the `published_at` update share one transaction: a bus failure rolls the batch back and the next round retries it. The bus is one BullMQ queue per consumer (`events.<consumer_key>`) with the event id as job id, so a re-published event is dropped. A consumer processes one event at a time in publication order, retries 1 s doubling to 5 min for 10 attempts, then parks the event (it stays in the queue's failed set) and its cursor moves on.
 Implementation may instead use logical replication / CDC on `domain_event`; the observable contract is: (a) every committed event is published exactly once to the bus (bus delivery is at-least-once), (b) `sequence` is gap-tolerant but strictly increasing in publication order, (c) for a given subject, publication order = `subject_sequence` order.
 
 ### 8.9 Webhook fan-out
@@ -1712,7 +1718,9 @@ Output:
   "total_count": 1312, "total_count_is_estimate": false
 }
 ```
-Filter grammar = Predicate DSL (§8.10) restricted to fields/ops declared by the operation. Additional universal filters every list supports: `ids` (≤ 100 prefixed IDs), `external_reference`, `created_at`, `updated_at`, `metadata` (`{"metadata.erp_sync": {"eq": "done"}}`, exact match only).
+Filter grammar = Predicate DSL (§8.10) restricted to fields/ops declared by the operation. Additional universal filters every list supports: `ids` (≤ 100 prefixed IDs, written `{"id": {"in": [...]}}`; more → `TOO_MANY_ITEMS`), `external_reference`, `created_at`, `updated_at`, `metadata` (`{"metadata.erp_sync": {"eq": "done"}}`, exact match only).
+
+Implementation notes (F04.5): `GET` lists carry `filter` and `sort` as JSON text in the query string (`?filter={"status":{"eq":"active"}}`); a body may send them as objects. `sort` takes at most 3 keys and every sort ends with `id` as the tiebreaker. A cursor is bound to the operation, filter, search, channel and sort it was issued for; used anywhere else, or expired, forged or malformed, it fails with `INVALID_CURSOR` (400, `field: "after"`). `matches` needs an RE2 engine, which is not in `04-tech-stack.md` yet; until it is, evaluation requires the caller to supply one and list filters must not declare `matches`.
 
 #### 9.3.4 API versioning & deprecation policy
 

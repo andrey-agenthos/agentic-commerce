@@ -1,0 +1,103 @@
+import { eventRegistry, type EventRegistry } from '@commerce/contracts';
+import { purgeExpiredIdempotency } from '@commerce/db';
+import {
+  BullMqBus,
+  createRedis,
+  ensureEventPartitions,
+  seedEventTypes,
+  startConsumer,
+  startRelay,
+  type ConsumerDefinition,
+  type RelayLoop,
+  type RunningConsumer,
+} from '@commerce/events';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
+import type { Redis } from 'ioredis';
+import type { WorkerConfig } from './config.js';
+import { WORKER_CONFIG, WORKER_OPTIONS, type WorkerOptions } from './tokens.js';
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * What the worker process does: seeds the event types, keeps the `domain_event` partitions
+ * ahead, runs the outbox relay (F04 §8.8) and one BullMQ worker per consumer, and purges expired
+ * idempotency records. Stopping it drains in that order's reverse.
+ */
+@Injectable()
+export class WorkerService implements OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger('worker');
+  #redis: Redis | undefined;
+  #bus: BullMqBus | undefined;
+  #relay: RelayLoop | undefined;
+  #consumers: RunningConsumer[] = [];
+  #maintenance: NodeJS.Timeout | undefined;
+
+  constructor(
+    @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
+    @Inject(WORKER_OPTIONS) private readonly options: WorkerOptions,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    const registry: EventRegistry = this.options.events ?? eventRegistry;
+    const consumers: readonly ConsumerDefinition[] = this.options.consumers;
+
+    await seedEventTypes(registry);
+    await ensureEventPartitions();
+
+    this.#redis = createRedis(this.config.redisUrl);
+    this.#bus = new BullMqBus(
+      this.#redis,
+      this.options.attempts ? { attempts: this.options.attempts } : {},
+    );
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+    };
+    this.#consumers = consumers.map((definition) =>
+      startConsumer(definition, {
+        connection: this.#redis as Redis,
+        onError,
+        onParked: (envelope, error) => {
+          this.#log.warn(
+            `Parked ${envelope.id} (${envelope.type}) for ${definition.key}: ${String(error)}`,
+          );
+        },
+        ...(this.options.backoffMs ? { backoffMs: this.options.backoffMs } : {}),
+      }),
+    );
+    this.#relay = startRelay({
+      bus: this.#bus,
+      consumers,
+      onError,
+      ...(this.options.relayMinAgeMs === undefined ? {} : { minAgeMs: this.options.relayMinAgeMs }),
+      ...(this.options.relayIdleDelayMs === undefined
+        ? {}
+        : { idleDelayMs: this.options.relayIdleDelayMs }),
+    });
+
+    this.#maintenance = setInterval(() => {
+      void this.runMaintenance().catch(onError);
+    }, this.options.maintenanceIntervalMs ?? HOUR_MS);
+    this.#maintenance.unref();
+  }
+
+  /** Partitions ahead and the idempotency purge. Also called hourly. */
+  async runMaintenance(): Promise<{ partitions: number; purged: number }> {
+    const partitions = (await ensureEventPartitions()).length;
+    const purged = await purgeExpiredIdempotency();
+    return { partitions, purged };
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    if (this.#maintenance) clearInterval(this.#maintenance);
+    await this.#relay?.stop();
+    await Promise.all(this.#consumers.map((consumer) => consumer.stop()));
+    await this.#bus?.close();
+    this.#redis?.disconnect();
+  }
+}

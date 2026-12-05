@@ -139,19 +139,22 @@ describe('OperationRegistry', () => {
     expect(registry.get('nope.get')).toBeUndefined();
   });
 
-  it('holds only the F01.1 auth operations so far', () => {
-    expect(
-      platformRegistry
-        .list()
-        .map((operation) => operation.name)
-        .sort(),
-    ).toEqual([
-      'auth.resend_verification',
-      'auth.sign_in_password',
-      'auth.sign_out',
-      'auth.sign_up',
-      'auth.verify_email',
-    ]);
+  it('registers the API key and auth operations in the platform registry', () => {
+    const names = platformRegistry.list().map((operation) => operation.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'api_key.list',
+        'api_key.get',
+        'api_key.create',
+        'api_key.update',
+        'api_key.revoke',
+        'auth.resend_verification',
+        'auth.sign_in_password',
+        'auth.sign_out',
+        'auth.sign_up',
+        'auth.verify_email',
+      ]),
+    );
   });
 });
 

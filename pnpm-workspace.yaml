@@ -10,5 +10,6 @@ onlyBuiltDependencies:
 # Optional native add-ons of Testcontainers' SSH and gRPC clients; not needed.
 ignoredBuiltDependencies:
   - cpu-features
+  - msgpackr-extract
   - protobufjs
   - ssh2

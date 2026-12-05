@@ -31,3 +31,20 @@ jobs:
       # Tests start Postgres with Testcontainers on the runner's Docker (04 §7.4).
       - name: Lint, typecheck, test, build
         run: pnpm turbo run lint typecheck test build
+
+      # F26 §8.8: every message declaration and key reference is valid. On main the extraction
+      # payload (input of ui_message.sync_from_source, F26.4) is kept as a build artifact.
+      - name: Messages
+        run: pnpm messages:check
+
+      - name: Extract messages
+        if: github.ref == 'refs/heads/main'
+        run: pnpm messages:extract --out messages-extraction.json --version "$GITHUB_SHA"
+
+      - name: Upload message extraction
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: messages-extraction
+          path: messages-extraction.json
+          if-no-files-found: error

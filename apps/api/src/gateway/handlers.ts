@@ -2,6 +2,7 @@ import type { ApiError, Operation, OperationRegistry } from '@commerce/contracts
 import type { Scope } from '@commerce/db';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
+import type { CursorCodec } from '../lists/cursor.js';
 import type { Principal, ResolvedEnvironment } from './ports.js';
 
 /** What a handler may read of the HTTP request, for operations that start sessions (F01). */
@@ -40,6 +41,8 @@ export type OperationContext = {
   apiVersion: string;
   request: RequestDetails;
   response: ResponseHeaders;
+  /** Signs and verifies the pagination cursors of this deployment (8.7). */
+  cursors: CursorCodec;
 };
 
 export type OperationHandler<O extends Operation> = (

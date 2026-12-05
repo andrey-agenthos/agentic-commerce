@@ -19,3 +19,4 @@ dist/
 .turbo/
 coverage/
 *.tsbuildinfo
+messages-extraction.json

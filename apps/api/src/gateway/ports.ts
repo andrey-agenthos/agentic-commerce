@@ -40,6 +40,8 @@ export type Principal = {
   pinnedApiVersion?: string;
   /** Set when the credential is a dashboard session cookie (F01, 06 §5); `actor.id` is the user. */
   session?: { id: string; userId: string };
+  /** A staff member's dashboard session (F01), as opposed to a key or token: it has its own rate-limit bucket (8.4). */
+  dashboardSession?: boolean;
 };
 
 /** `Principal.organizationId` of a credential that belongs to no organization (a dashboard session). */
@@ -72,4 +74,14 @@ export type AuthRequest = {
  */
 export type Authenticator = {
   authenticate(request: AuthRequest): Promise<Principal>;
+};
+
+/**
+ * Plan entitlements as the gateway reads them (03 S-03). F03 implements it over `plan_entitlement`
+ * with the keys of F04 §14.2; until then `StarterEntitlements` answers nothing and the gateway
+ * applies the Starter plan.
+ */
+export type EntitlementReader = {
+  /** The numeric value of an entitlement key for the organization, or undefined when it has none. */
+  number(organizationId: string, key: string): Promise<number | undefined>;
 };
