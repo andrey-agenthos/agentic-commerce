@@ -6,7 +6,7 @@ import {
   type EnvironmentLocale,
 } from '@commerce/contracts';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { Link, getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
@@ -29,6 +29,7 @@ type Editing = { mode: 'add' } | { mode: 'edit'; language: EnvironmentLocale } |
 export function LanguagesPage() {
   const t = useT();
   const router = useRouter();
+  const scope = storeRoute.useParams();
   const queryClient = useQueryClient();
   const { environmentId } = storeRoute.useRouteContext();
   const { api } = router.options.context;
@@ -131,16 +132,25 @@ export function LanguagesPage() {
       <PageHeader
         title={t(m.title)}
         actions={
-          canWrite ? (
-            <Button
-              variant="primary"
-              onClick={() => {
-                open({ mode: 'add' });
-              }}
+          <>
+            <Link
+              to="/$orgSlug/$storeSlug/$envSlug/translations"
+              params={{ ...scope }}
+              className="text-sm underline"
             >
-              {t(m.add)}
-            </Button>
-          ) : null
+              {t(m.translationsLink)}
+            </Link>
+            {canWrite ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  open({ mode: 'add' });
+                }}
+              >
+                {t(m.add)}
+              </Button>
+            ) : null}
+          </>
         }
       />
       {problem && editing === null ? (

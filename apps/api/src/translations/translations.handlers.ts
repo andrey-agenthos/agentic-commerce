@@ -19,7 +19,12 @@ import { emitEvent } from '@commerce/events';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { loadLocaleRefs } from '../locales/chain.js';
 import type { TranslationsDependencies } from './ports.js';
-import { STORE_SETTINGS_ID, translatableEntity, type TranslatableEntity } from './registry.js';
+import {
+  STORE_SETTINGS_ID,
+  TRANSLATABLE_ENTITIES,
+  translatableEntity,
+  type TranslatableEntity,
+} from './registry.js';
 import { normalizeValue, sourceHash } from './source-hash.js';
 
 const MESSAGES = {
@@ -49,6 +54,28 @@ function translationError(
     { status },
   );
 }
+
+type CoverageItem = {
+  locale: string;
+  entity_type: string;
+  translatable_fields: number;
+  translated_fields: number;
+  outdated_fields: number;
+  draft_fields: number;
+  percent: number;
+};
+
+/**
+ * F05 §8.6.3: coverage per (environment, locale, entity type), refreshed within a minute and
+ * dropped on every translation write of this process (the 5 minute accuracy target of the spec).
+ */
+const COVERAGE_TTL_MS = 60_000;
+const coverageCache = new Map<string, { at: number; item: CoverageItem }>();
+const invalidateCoverage = (environmentId: string): void => {
+  for (const key of coverageCache.keys()) {
+    if (key.startsWith(`${environmentId}|`)) coverageCache.delete(key);
+  }
+};
 
 const ident = (name: string) => sql.raw(`"${name}"`);
 
@@ -377,6 +404,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
     }
     const hash = sourceHash(source.values);
     await writeRow(context, reg, uuid, locale, values, status, hash);
+    invalidateCoverage(environmentOf(context).id);
 
     const changed = reg.fields
       .map((field) => field.name)
@@ -479,6 +507,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
   ): Promise<void> {
     const { reg, uuid, locale, stored } = await loadTarget(target, context);
     if (stored.status === status) return;
+    invalidateCoverage(environmentOf(context).id);
     await db.execute(
       sql`update ${ident(reg.translationTable)} set "status" = ${status}, "updated_at" = now()
           where ${ident(reg.translationId)} = ${uuid}::uuid and "locale" = ${locale}`,
@@ -519,6 +548,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
       const { reg, uuid, locale, source, stored } = await loadTarget(item, context);
       const hash = sourceHash(source.values);
       if (hash === stored.source_hash) return;
+      invalidateCoverage(environmentOf(context).id);
       await db.execute(
         sql`update ${ident(reg.translationTable)} set "source_hash" = ${hash}, "updated_at" = now()
             where ${ident(reg.translationId)} = ${uuid}::uuid and "locale" = ${locale}`,
@@ -545,6 +575,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
 
   const remove: OperationHandler<typeof translationDelete> = async (input, context) => {
     const { reg, uuid, locale, stored } = await loadTarget(input, context);
+    invalidateCoverage(environmentOf(context).id);
     await db.execute(
       sql`delete from ${ident(reg.translationTable)}
           where ${ident(reg.translationId)} = ${uuid}::uuid and "locale" = ${locale}`,
@@ -585,6 +616,8 @@ export function translationsHandlers(deps: TranslationsDependencies) {
     return {
       source: source.values,
       source_hash: hash,
+      field_limits: Object.fromEntries(reg.fields.map((field) => [field.name, field.maxLength])),
+      display_name: source.display,
       translations: rows.map((row) => present(reg, uuid, row, hash)),
     };
   };
@@ -692,25 +725,23 @@ export function translationsHandlers(deps: TranslationsDependencies) {
       (entry) => entry.is_active && !entry.is_default,
     );
     const wanted = input.locale ? (canonicalLocaleTag(input.locale) ?? input.locale) : null;
-    const items: {
-      locale: string;
-      entity_type: string;
-      translatable_fields: number;
-      translated_fields: number;
-      outdated_fields: number;
-      draft_fields: number;
-      percent: number;
-    }[] = [];
+    const items: CoverageItem[] = [];
     const types = input.entity_type ? [entityOf(input.entity_type, context)] : [];
     if (!input.entity_type) {
-      const { TRANSLATABLE_ENTITIES } = await import('./registry.js');
       for (const reg of TRANSLATABLE_ENTITIES) {
         if (context.principal.permissions.has(reg.readPermission)) types.push(reg);
       }
     }
+    const environmentId = environmentOf(context).id;
     for (const entry of locales) {
       if (wanted && entry.locale !== wanted) continue;
       for (const reg of types) {
+        const key = `${environmentId}|${entry.locale}|${reg.entityType}`;
+        const cached = coverageCache.get(key);
+        if (cached && Date.now() - cached.at < COVERAGE_TTL_MS) {
+          items.push(cached.item);
+          continue;
+        }
         let translatable = 0;
         let translated = 0;
         let outdated = 0;
@@ -727,7 +758,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
             else translated += 1;
           }
         }
-        items.push({
+        const item: CoverageItem = {
           locale: entry.locale,
           entity_type: reg.entityType,
           translatable_fields: translatable,
@@ -735,7 +766,9 @@ export function translationsHandlers(deps: TranslationsDependencies) {
           outdated_fields: outdated,
           draft_fields: drafts,
           percent: translatable === 0 ? 0 : Math.round((translated / translatable) * 1000) / 10,
-        });
+        };
+        coverageCache.set(key, { at: Date.now(), item });
+        items.push(item);
       }
     }
     return { items };
