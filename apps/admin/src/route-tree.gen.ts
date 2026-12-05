@@ -27,6 +27,9 @@ import { Route as OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport } from './rout
 import { Route as OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.numbering'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.taxes'
 import { Route as OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.upgrade.$feature'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.index'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.$channelId'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -128,6 +131,24 @@ const OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute =
     path: '/upgrade/$feature',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute =
+  OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport.update({
+    id: '/settings/channels/',
+    path: '/settings/channels/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute =
+  OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport.update({
+    id: '/settings/channels/$channelId',
+    path: '/settings/channels/$channelId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute =
+  OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport.update({
+    id: '/settings/channels/new',
+    path: '/settings/channels/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -148,6 +169,9 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -166,6 +190,9 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -187,6 +214,9 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -209,6 +239,9 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -227,6 +260,9 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels'
   id:
     | '__root__'
     | '/'
@@ -247,6 +283,9 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -385,6 +424,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/channels/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
+      path: '/settings/channels'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
+      path: '/settings/channels/$channelId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+      path: '/settings/channels/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
   }
 }
 
@@ -415,6 +475,9 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
 }
 
 const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren =
@@ -437,6 +500,12 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute,
     OrgSlugStoreSlugEnvSlugOrdersIndexRoute:
       OrgSlugStoreSlugEnvSlugOrdersIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute:
+      OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute:
+      OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute,
+    OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute,
   }
 
 const OrgSlugStoreSlugEnvSlugRouteWithChildren =
