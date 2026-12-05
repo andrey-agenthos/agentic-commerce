@@ -26,6 +26,8 @@ import './channels.js';
 export * from './channels.js';
 import './locales.js';
 export * from './locales.js';
+import './exchange-rates.js';
+export * from './exchange-rates.js';
 import './attribute.js';
 export * from './attribute.js';
 import './attribute-group.js';

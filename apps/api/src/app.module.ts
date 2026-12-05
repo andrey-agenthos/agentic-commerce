@@ -13,6 +13,7 @@ import { AttributesModule, type AttributesModuleOptions } from './attributes/att
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { LocalesModule } from './locales/locales.module.js';
+import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
 import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
 import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
 import { RichTextModule } from './rich-text/rich-text.module.js';
@@ -81,6 +82,7 @@ export class AppModule implements OnApplicationShutdown {
               }),
               ChannelsModule.forRoot(),
               LocalesModule.forRoot(),
+              ExchangeRatesModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
               RichTextModule.forRoot(),

@@ -164,6 +164,8 @@ export * from './operations/access.js';
 export * from './operations/store-settings.js';
 export * from './operations/channels.js';
 export * from './operations/locales.js';
+export * from './operations/exchange-rates.js';
+export * from './exchange-rates.js';
 export * from './locales.js';
 export * from './operations/media.js';
 export * from './operations/upload-sessions.js';

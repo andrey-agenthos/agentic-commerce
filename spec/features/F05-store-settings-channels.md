@@ -1308,11 +1308,12 @@ Translatable field types returned by `translation.get` carry `kind` and `max_len
 | `currency.list` / `currency.get` | `is_active?` (default true), `locale?` / `id` | `{ items: Currency[] }` / Currency | same | Inactive = funds, metals and test codes (BOV, XAU, XXX …) |
 | `address.validate` | `address` (Address VO), `channel_id?` (Storefront twin: `channel?` slug) | `{ valid, normalized, errors: [{field, code}] }` | same; Storefront allowed | Codes: `REQUIRED`, `POSTAL_CODE_INVALID`, `SUBDIVISION_INVALID`, `COUNTRY_NOT_IN_CHANNEL`, and `INVALID` for an unknown or inactive country. `normalized` only when `valid`. F24 provider validation if configured (`validation_status`). Unknown channel: `CHANNEL_NOT_FOUND` (404) |
 | `address.format` | `address`, `style: multiline\|single_line\|label` (default `multiline`), `locale?` | `{ lines[] }` | same | Uses `address_format`; unknown country `INVALID` |
-| `exchange_rate.list` | `filter {base, quote, from, to, source}` | ExchangeRate[] | `settings:read` | |
+| `exchange_rate_settings.get` / `.update` | — / partial §5.1.6 object | §5.1.6 object | `settings:read` / `settings:write` | `update` writes `store_settings.exchange_rate_settings`; built-in `ecb`/`nbp` default `base_currency` to EUR / PLN |
+| `exchange_rate.list` | `filter {base, quote, source, from, to, first}` | `{items: ExchangeRate[]}` (newest first; each row carries `anomaly`, a >10 % jump from the previous row of the pair) | `settings:read` | |
 | `exchange_rate.latest` | `base`, `quotes[]`, `at?` | `[{base, quote, rate, effective_from, derived: bool}]` | `settings:read` | §8.7 |
 | `exchange_rate.create` | `base, quote, rate, effective_from?, note?` | ExchangeRate | `settings:write` | `exchange_rate.updated`; errors `EXCHANGE_RATE_INVALID` |
-| `exchange_rate.delete` | `base, quote, effective_from` | `{ok}` | `settings:write` | `DEPENDENCY` |
-| `exchange_rate.sync_now` | — | `{job_id}` | `settings:write` | `EXCHANGE_RATE_PROVIDER_NOT_CONFIGURED` |
+| `exchange_rate.delete` | `base, quote, effective_from` | `{ok}` (POST `/exchange-rate/delete`; the F12 reference check is a stub until F12 exists) | `settings:write` | `DEPENDENCY` |
+| `exchange_rate.sync_now` | — | `{job_id, inserted, anomalies}` (runs the sync synchronously; idempotent per pair and `effective_from`, AC-F05-22) | `settings:write` | `EXCHANGE_RATE_PROVIDER_NOT_CONFIGURED` |
 
 **Reference data rules (F05.1).**
 
