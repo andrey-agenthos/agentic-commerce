@@ -1,0 +1,8 @@
+{
+  "extends": "@commerce/config/tsconfig/nest.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "."
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

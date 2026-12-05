@@ -528,6 +528,7 @@ Index: `(environment_id, webhook_delivery_id, attempt_number)`.
 | `payload_bytes` | integer | N | | | |
 
 Indexes: `UNIQUE (environment_id, sequence)`, `(environment_id, published_at) WHERE published_at IS NULL` (relay), `(environment_id, type, occurred_at DESC)`, `(environment_id, subject_id, subject_sequence)`, `(environment_id, correlation_id)`.
+Implementation notes (F04.8): the table adds `organization_id` (the bus envelope carries it and a consumer opens its scope with it); `sequence` is NULL until the relay publishes the row; the unique index is `(environment_id, sequence, occurred_at)`, because a unique index on a partitioned table must contain the partition key (the relay is the only writer of `sequence`). Partitions come from `create_domain_event_partition(month)` (SECURITY DEFINER, adds the partition's own RLS policy); the migration creates last month to twelve months ahead and the worker keeps that window moving daily. An insert into a month with no partition fails.
 Retention: hot 30 days (plan: Scale/Enterprise 90 days); older partitions archived to object storage (compressed NDJSON per env per day) for 13 months, then deleted (§14).
 
 ### 5.14 `idempotency_record` (O/E)
@@ -1239,6 +1240,7 @@ loop:
     sleep(50 ms if rows else 250 ms)
 ```
 
+Implementation notes (F04.8): one relay works at a time (a transaction-level advisory lock), so `sequence` is strictly increasing in publication order without leader election; a round takes at most 500 rows older than 200 ms. Within a batch, rows of one subject are published in `subject_sequence` order, which can differ from `recorded_at` (a transaction that started first may have waited for the subject counter). Publication and the `published_at` update share one transaction: a bus failure rolls the batch back and the next round retries it. The bus is one BullMQ queue per consumer (`events.<consumer_key>`) with the event id as job id, so a re-published event is dropped. A consumer processes one event at a time in publication order, retries 1 s doubling to 5 min for 10 attempts, then parks the event (it stays in the queue's failed set) and its cursor moves on.
 Implementation may instead use logical replication / CDC on `domain_event`; the observable contract is: (a) every committed event is published exactly once to the bus (bus delivery is at-least-once), (b) `sequence` is gap-tolerant but strictly increasing in publication order, (c) for a given subject, publication order = `subject_sequence` order.
 
 ### 8.9 Webhook fan-out

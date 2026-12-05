@@ -19,7 +19,7 @@ Migrations, operations (Admin + Storefront where specified), MCP exposure throug
 - **Database access only inside `runInScope` / `runCrossEnv`** from `@commerce/db`, through the exported `db`. Never create a pool or import `pg` in app code. See `packages/db/README.md`.
 - **Every environment or organization table** uses `environmentId()`/`organizationId()`, `standardColumns()` and `tenantIsolation()` from `@commerce/db`. The catalog test fails otherwise.
 - **One operation, four surfaces:** Admin/Storefront operations are defined once in the operation registry (`packages/contracts`, see its README); routes, OpenAPI, client and MCP tools are generated. No hand-written API routes. The only exceptions are the infrastructure probes in `apps/api/src/health`.
-- **Domain events only through the outbox** (F04.8). No direct queue writes for domain events.
+- **Domain events only through the outbox** (F04.8): declare the event in `packages/contracts` (`eventRegistry.define`), emit it with `emitEvent` from `@commerce/events` inside the business transaction. No direct queue writes for domain events.
 - **Never reach into another module's tables.** Use its operations or events; if one is not built yet, build against the interface in the spec with a stub (91 rule 3).
 - **Contracts change in the spec first.** If the implementation shows a gap in `03-cross-module-contracts.md` or a feature doc, update the doc in the same PR and say so in the PR description.
 - **No user-facing string literals** in UI, server responses or emails; every string is an F26 message (01 §17).
@@ -30,14 +30,17 @@ Migrations, operations (Admin + Storefront where specified), MCP exposure throug
 ```
 apps/api            NestJS 12 on Fastify (ESM). Health probes and the gateway (src/gateway, F04.1): request ids, error envelope,
                     registry routes, environment scope, API version.
+apps/worker         NestJS standalone (F04.8): outbox relay, event consumers (BullMQ), partition and purge jobs. Modules add their
+                    consumers in src/consumers/index.ts.
 packages/contracts  Zod schemas, operation registry, error model, ids, OpenAPI generation (the one place an operation is defined)
 packages/config     tsconfig presets and the base ESLint preset (the React preset comes with F25.1)
+packages/events     emitEvent (the only way to publish a domain event), relay, BullMQ bus, consumer SDK, event type seeding
 packages/db         Drizzle schema + migrations, scoped transaction, test harness (@commerce/db/testing)
 spec/               the specification
 tracking/           slice → track → GitHub issue mapping
 ```
 
-Created by later slices, not by hand: `apps/admin` with the React lint preset and `apps/admin/CLAUDE.md` (F25.1), `apps/worker` (F04.8), `packages/messages` (F26.1), `packages/auth` (F01.1). Layout target: `04-tech-stack.md` §2.
+Created by later slices, not by hand: `apps/admin` with the React lint preset and `apps/admin/CLAUDE.md` (F25.1), `packages/messages` (F26.1), `packages/auth` (F01.1). Layout target: `04-tech-stack.md` §2.
 
 ## Commands
 

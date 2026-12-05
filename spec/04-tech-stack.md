@@ -63,6 +63,7 @@ apps/
   storefront/         Reference Next.js storefront (90 §B5)
   hosted-checkout/    F30 hosted checkout (Next.js App Router), a Storefront API client served on merchant checkout domains (v1.1)
 packages/
+  events/             Outbox: emitEvent, relay, BullMQ bus, consumer SDK, event type seeding (F04.8)
   contracts/          Zod schemas + operation registry (the single source of the API surface)
   api-client/         Generated typed TS client + TanStack Query hooks used by admin
   db/                 Drizzle schema, migrations, RLS policies, seed data
@@ -148,7 +149,7 @@ Queues: webhooks delivery (per-endpoint rate limit, exponential backoff), import
 
 ### 5.2 Domain events: transactional outbox
 
-Every state change writes its domain event to an `outbox_event` table in the same transaction as the business write. The relay in `apps/worker` reads it with `FOR UPDATE SKIP LOCKED`, publishes to BullMQ fan-out queues (webhooks, automations, search, analytics, loyalty, recommendations) and marks the row as sent. Consumers are idempotent on `event.id`. This gives no lost events and no phantom events, with no extra broker. NATS or Kafka can replace the relay target later without touching producers.
+Every state change writes its domain event to the `domain_event` table (the outbox, F04 §5.13) in the same transaction as the business write. The relay in `apps/worker` reads it with `FOR UPDATE SKIP LOCKED`, publishes to BullMQ fan-out queues (webhooks, automations, search, analytics, loyalty, recommendations) and marks the row as sent. Consumers are idempotent on `event.id`. This gives no lost events and no phantom events, with no extra broker. NATS or Kafka can replace the relay target later without touching producers. BullMQ talks to Redis through `ioredis`, which is a client library of the decided stack, not a new technology.
 
 ### 5.3 F19 journeys on Temporal (self-hosted on Railway)
 

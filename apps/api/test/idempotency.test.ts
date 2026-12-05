@@ -1,6 +1,14 @@
 import 'reflect-metadata';
 import { ApiError, createRegistry, type ErrorBody } from '@commerce/contracts';
-import { closeDatabase, configureDatabase, db, newId, runInScope, sql } from '@commerce/db';
+import {
+  closeDatabase,
+  configureDatabase,
+  db,
+  newId,
+  purgeExpiredIdempotency,
+  runInScope,
+  sql,
+} from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +17,6 @@ import { createApp } from '../src/app.js';
 import { OperationHandlers } from '../src/gateway/handlers.js';
 import {
   beginIdempotent,
-  purgeExpiredIdempotency,
   requestHash,
   validateIdempotencyKey,
   type IdempotencyClaim,

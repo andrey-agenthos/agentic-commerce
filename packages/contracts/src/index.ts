@@ -21,6 +21,24 @@ export {
   type StandardErrorCode,
 } from './errors.js';
 export {
+  CONSUMER_KEYS,
+  EVENT_ACTOR_TYPES,
+  EVENT_TYPE_PATTERN,
+  EventEnvelopeSchema,
+  EventRegistry,
+  MAX_EVENT_PAYLOAD_BYTES,
+  createEventRegistry,
+  defineEvent,
+  eventRegistry,
+  toEventTypeRow,
+  type ConsumerKey,
+  type EventActorType,
+  type EventDefinition,
+  type EventDefinitionInput,
+  type EventEnvelope,
+  type EventTypeRow,
+} from './events.js';
+export {
   decodeBase62,
   decodePublicId,
   encodeBase62,
