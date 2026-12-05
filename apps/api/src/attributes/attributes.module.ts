@@ -27,6 +27,17 @@ import {
   attributeValueTranslate,
   attributeValueUnarchive,
   attributeValueUpdate,
+  productTypeAssignAttributes,
+  productTypeBulkDelete,
+  productTypeCreate,
+  productTypeDelete,
+  productTypeDuplicate,
+  productTypeGet,
+  productTypeList,
+  productTypeReorderAttributes,
+  productTypeUnassignAttributes,
+  productTypeUpdate,
+  productTypeUpdateAttributeAssignment,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
@@ -34,10 +45,13 @@ import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { attributeHandlers } from './attribute.handlers.js';
 import { groupHandlers } from './group.handlers.js';
+import { productTypeHandlers } from './product-type.handlers.js';
 import { DatabaseAttributeGroups } from './groups.js';
 import {
   AnyLocale,
+  NoProductOwners,
   NoReferenceTargets,
+  UnverifiedTaxClasses,
   UnverifiedAssets,
   UtcStoreContext,
   type AttributeDependencies,
@@ -67,6 +81,8 @@ export class AttributesModule implements OnModuleInit {
       groups: options.groups ?? new DatabaseAttributeGroups(),
       store: options.store ?? new UtcStoreContext(),
       targets: options.targets ?? new NoReferenceTargets(),
+      taxClasses: options.taxClasses ?? new UnverifiedTaxClasses(),
+      owners: options.owners ?? new NoProductOwners(),
       audit,
     };
     return {
@@ -82,6 +98,7 @@ export class AttributesModule implements OnModuleInit {
     const a = attributeHandlers(this.deps);
     const v = valueHandlers(this.deps);
     const g = groupHandlers(this.deps);
+    const t = productTypeHandlers(this.deps);
     this.handlers.implement(attributeList, a.list);
     this.handlers.implement(attributeGet, a.get);
     this.handlers.implement(attributeCreate, a.create);
@@ -100,6 +117,17 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(attributeGroupReorder, g.reorder);
     this.handlers.implement(attributeGroupDelete, g.delete);
     this.handlers.implement(attributeGroupTranslate, g.translate);
+    this.handlers.implement(productTypeList, t.list);
+    this.handlers.implement(productTypeGet, t.get);
+    this.handlers.implement(productTypeCreate, t.create);
+    this.handlers.implement(productTypeUpdate, t.update);
+    this.handlers.implement(productTypeAssignAttributes, t.assignAttributes);
+    this.handlers.implement(productTypeUnassignAttributes, t.unassignAttributes);
+    this.handlers.implement(productTypeUpdateAttributeAssignment, t.updateAttributeAssignment);
+    this.handlers.implement(productTypeReorderAttributes, t.reorderAttributes);
+    this.handlers.implement(productTypeDuplicate, t.duplicate);
+    this.handlers.implement(productTypeDelete, t.delete);
+    this.handlers.implement(productTypeBulkDelete, t.bulkDelete);
     this.handlers.implement(attributeValueList, v.list);
     this.handlers.implement(attributeValueCreate, v.create);
     this.handlers.implement(attributeValueBulkCreate, v.bulkCreate);

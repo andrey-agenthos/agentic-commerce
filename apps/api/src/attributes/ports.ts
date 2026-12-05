@@ -156,11 +156,84 @@ export class UtcStoreContext implements AttributeStoreContext {
 }
 export const ATTRIBUTE_STORE_CONTEXT = Symbol('ATTRIBUTE_STORE_CONTEXT');
 
+/** F12 `tax_class`: what a product type shows of its default tax class. Ids are raw uuids. */
+export type TaxClassInfo = { id: string; name: string | null };
+export interface TaxClasses {
+  /** The tax classes among `ids` that exist, keyed by id. */
+  lookup(ids: readonly string[]): Promise<Map<string, TaxClassInfo>>;
+}
+/** Until F12 is merged every well-formed id is accepted (like `UnverifiedAssets`) and has no name. */
+export class UnverifiedTaxClasses implements TaxClasses {
+  lookup(ids: readonly string[]): Promise<Map<string, TaxClassInfo>> {
+    return Promise.resolve(new Map(ids.map((id) => [id, { id, name: null }] as const)));
+  }
+}
+
+/**
+ * What F06.5 needs to know of the products and variants of a type (F07). F06.6 and F06.7 build
+ * the real implementation on the assignment tables; until F07 lands there are no owners.
+ */
+export interface ProductTypeOwners {
+  /** Products per type, soft-deleted ones within the purge window included (BR-F06-27). */
+  productCounts(typeIds: readonly string[]): Promise<Map<string, number>>;
+  /** Products of the type with more than one non-deleted variant (BR-F06-25). */
+  multiVariantProductCount(typeId: string): Promise<number>;
+  /** Non-deleted variants of the type's products (BR-F06-23). */
+  variantCount(typeId: string): Promise<number>;
+  /** Owners that hold a value of the attribute at the level (BR-F06-29). */
+  assignmentCount(
+    typeId: string,
+    attributeId: string,
+    level: 'product' | 'variant',
+  ): Promise<number>;
+  /** Products whose variants would share a signature once the axis is gone (BR-F06-24). */
+  selectionCollisions(typeId: string, attributeId: string): Promise<string[]>;
+  /** Gives every existing variant `value` for a new axis and recomputes the signatures (BR-F06-23). */
+  applySelectionDefault(typeId: string, attributeId: string, value: unknown): Promise<void>;
+  /** Deletes the owners' values of the attributes, owned value rows included (BR-F06-29). */
+  deleteAssignments(
+    typeId: string,
+    attributeIds: readonly string[],
+    level: 'product' | 'variant',
+  ): Promise<void>;
+  /** Recomputes `selection_signature` of every variant of the type after its axes changed. */
+  recomputeSignatures(typeId: string): Promise<void>;
+}
+/** No products exist before F07. */
+export class NoProductOwners implements ProductTypeOwners {
+  productCounts(typeIds: readonly string[]): Promise<Map<string, number>> {
+    return Promise.resolve(new Map(typeIds.map((id) => [id, 0] as const)));
+  }
+  multiVariantProductCount(): Promise<number> {
+    return Promise.resolve(0);
+  }
+  variantCount(): Promise<number> {
+    return Promise.resolve(0);
+  }
+  assignmentCount(): Promise<number> {
+    return Promise.resolve(0);
+  }
+  selectionCollisions(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+  applySelectionDefault(): Promise<void> {
+    return Promise.resolve();
+  }
+  deleteAssignments(): Promise<void> {
+    return Promise.resolve();
+  }
+  recomputeSignatures(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 export type AttributeDependencies = {
   assets: AttributeAssets;
   locales: AttributeLocales;
   groups: AttributeGroups;
   store: AttributeStoreContext;
   targets: ReferenceTargets;
+  taxClasses: TaxClasses;
+  owners: ProductTypeOwners;
   audit: AuditWriter;
 };

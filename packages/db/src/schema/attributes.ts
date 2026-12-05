@@ -9,11 +9,18 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  smallint,
   text,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { environmentId, standardColumns, tenantIsolation, timestamptz } from '../columns.js';
+import {
+  environmentId,
+  standardColumns,
+  tenantIsolation,
+  timestamptz,
+  type ActorType,
+} from '../columns.js';
 import { citext } from './identity.js';
 import { environment } from './tenancy.js';
 
@@ -529,6 +536,156 @@ export const attributeValueTranslation = pgTable(
   ],
 );
 
+export const PRODUCT_TYPE_KINDS = [
+  'standard',
+  'gift_card',
+  'bundle',
+  'digital',
+  'service',
+] as const;
+export type ProductTypeKind = (typeof PRODUCT_TYPE_KINDS)[number];
+export const SELECTION_DISPLAYS = ['auto', 'dropdown', 'buttons', 'swatch', 'image'] as const;
+export type SelectionDisplay = (typeof SELECTION_DISPLAYS)[number];
+
+/** F06 §5.7. `tax_class_id` is a plain uuid until F12 lands `tax_class` (its migration adds the FK). */
+export const productType = pgTable(
+  'product_type',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description'),
+    kind: text('kind', { enum: PRODUCT_TYPE_KINDS }).notNull().default('standard'),
+    has_variants: boolean('has_variants').notNull().default(true),
+    is_shipping_required: boolean('is_shipping_required').notNull().default(true),
+    tax_class_id: uuid('tax_class_id'),
+    default_weight_grams: numeric('default_weight_grams', { precision: 12, scale: 3 }),
+    default_length_mm: numeric('default_length_mm', { precision: 10, scale: 2 }),
+    default_width_mm: numeric('default_width_mm', { precision: 10, scale: 2 }),
+    default_height_mm: numeric('default_height_mm', { precision: 10, scale: 2 }),
+    track_inventory_default: boolean('track_inventory_default'),
+    variant_name_template: text('variant_name_template'),
+    sku_template: text('sku_template'),
+    variant_selection_count: smallint('variant_selection_count').notNull().default(0),
+    product_count: integer('product_count').notNull().default(0),
+    external_reference: text('external_reference'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('product_type_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 255`),
+    check('product_type_slug_length', sql`char_length(${t.slug}) BETWEEN 1 AND 100`),
+    check('product_type_description_length', sql`char_length(${t.description}) <= 2000`),
+    check(
+      'product_type_default_weight_range',
+      sql`${t.default_weight_grams} IS NULL OR ${t.default_weight_grams} BETWEEN 0 AND 10000000`,
+    ),
+    check(
+      'product_type_default_dimensions_non_negative',
+      sql`coalesce(${t.default_length_mm}, 0) >= 0 AND coalesce(${t.default_width_mm}, 0) >= 0 AND coalesce(${t.default_height_mm}, 0) >= 0`,
+    ),
+    check(
+      'product_type_template_length',
+      sql`char_length(${t.variant_name_template}) <= 255 AND char_length(${t.sku_template}) <= 255`,
+    ),
+    check(
+      'product_type_shipping_by_kind',
+      sql`NOT (${t.kind} IN ('digital', 'service') AND ${t.is_shipping_required})`,
+    ),
+    check(
+      'product_type_service_tracks_no_inventory',
+      sql`NOT (${t.kind} = 'service' AND ${t.track_inventory_default} IS DISTINCT FROM false)`,
+    ),
+    check(
+      'product_type_selection_count_range',
+      sql`${t.variant_selection_count} BETWEEN 0 AND 5 AND (${t.has_variants} OR ${t.variant_selection_count} = 0)`,
+    ),
+    check('product_type_product_count_non_negative', sql`${t.product_count} >= 0`),
+    check(
+      'product_type_external_reference_length',
+      sql`char_length(${t.external_reference}) <= 255`,
+    ),
+    uniqueIndex('ux_product_type_slug').on(t.environment_id, t.slug),
+    uniqueIndex('ux_product_type_name').on(t.environment_id, sql`lower(${t.name})`),
+    uniqueIndex('ux_product_type_external_reference')
+      .on(t.environment_id, t.external_reference)
+      .where(sql`${t.external_reference} IS NOT NULL`),
+    index('ix_product_type_kind').on(t.environment_id, t.kind),
+  ],
+);
+
+/** F06 §5.8: product-level attributes of a type. */
+export const productTypeAttribute = pgTable(
+  'product_type_attribute',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_type_id: uuid('product_type_id')
+      .notNull()
+      .references(() => productType.id, { onDelete: 'cascade' }),
+    attribute_id: uuid('attribute_id')
+      .notNull()
+      .references(() => attribute.id, { onDelete: 'cascade' }),
+    sort_order: integer('sort_order').notNull().default(0),
+    attribute_group_id: uuid('attribute_group_id').references(() => attributeGroup.id, {
+      onDelete: 'set null',
+    }),
+    value_required_override: boolean('value_required_override'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.product_type_id, t.attribute_id] }),
+    check('product_type_attribute_sort_order', sql`${t.sort_order} >= 0`),
+    index('ix_product_type_attribute_attribute').on(t.environment_id, t.attribute_id),
+    index('ix_product_type_attribute_order').on(t.environment_id, t.product_type_id, t.sort_order),
+  ],
+);
+
+/** F06 §5.9: variant-level attributes of a type; the selection ones are the variant axes. */
+export const productTypeVariantAttribute = pgTable(
+  'product_type_variant_attribute',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_type_id: uuid('product_type_id')
+      .notNull()
+      .references(() => productType.id, { onDelete: 'cascade' }),
+    attribute_id: uuid('attribute_id')
+      .notNull()
+      .references(() => attribute.id, { onDelete: 'cascade' }),
+    sort_order: integer('sort_order').notNull().default(0),
+    is_variant_selection: boolean('is_variant_selection').notNull().default(false),
+    selection_display: text('selection_display', { enum: SELECTION_DISPLAYS })
+      .notNull()
+      .default('auto'),
+    attribute_group_id: uuid('attribute_group_id').references(() => attributeGroup.id, {
+      onDelete: 'set null',
+    }),
+    value_required_override: boolean('value_required_override'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.product_type_id, t.attribute_id] }),
+    check('product_type_variant_attribute_sort_order', sql`${t.sort_order} >= 0`),
+    index('ix_product_type_variant_attribute_attribute').on(t.environment_id, t.attribute_id),
+    index('ix_product_type_variant_attribute_order').on(
+      t.environment_id,
+      t.product_type_id,
+      t.sort_order,
+    ),
+    index('ix_product_type_variant_attribute_selection')
+      .on(t.environment_id, t.product_type_id)
+      .where(sql`${t.is_variant_selection}`),
+  ],
+);
+
 export type AttributeRow = typeof attribute.$inferSelect;
+export type ProductTypeRow = typeof productType.$inferSelect;
+export type ProductTypeAttributeRow = typeof productTypeAttribute.$inferSelect;
+export type ProductTypeVariantAttributeRow = typeof productTypeVariantAttribute.$inferSelect;
 export type AttributeGroupRow = typeof attributeGroup.$inferSelect;
 export type AttributeValueRow = typeof attributeValue.$inferSelect;

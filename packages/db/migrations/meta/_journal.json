@@ -162,6 +162,13 @@
       "when": 1796477828570,
       "tag": "0022_attribute_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796478252537,
+      "tag": "0023_product_types",
+      "breakpoints": true
     }
   ]
 }

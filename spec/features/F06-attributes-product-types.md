@@ -1639,6 +1639,20 @@ Per-type `values[]` element (storefront and admin; admin adds IDs of owned rows)
 | `product_type.bulk_upsert` | `items[≤100]` keyed by slug/external_reference, attributes by slug | results | `product_types:write` | | |
 | `product_type.impact_preview` | `id`, `changes` (any combination of the above) | ImpactReport | `product_types:read` | – | – |
 
+**Built in F06.5.** Differences from the table above, decided while building the slice:
+
+- `product_type.assign_attributes` has no `apply_default_to_existing` yet: backfilling defaults of non-option attributes needs the assignment service (F06.6) and runs with the schema-change engine (F06.7). `default_value_for_existing` (BR-F06-23) is passed to F06's owner port and applied there.
+- `product_type.move_attribute_level`, `product_type.bulk_upsert` and `product_type.impact_preview` come with F06.7, as does the `uses_attribute_id` list filter.
+- `product_type.update_attribute_assignment` takes no `confirm`: toggling an option or changing a group never deletes values.
+- `dry_run` runs the change in a savepoint that is rolled back, so the report shows what the real call would do, or the error codes that block it (`blocked: true`).
+- `product_type.update`, `unassign_attributes` and `update_attribute_assignment` return `warnings: [{code, details}]`. The only code today is `variant_name_template_rewritten` (BR-F06-28). Warnings belong to the call; reading the type again returns `[]`.
+- `product_type.duplicate` copies settings, templates and assignments (groups, overrides, options) but not `external_reference`, products or private metadata.
+- `product_count` is reported by F07 through the owner port; until F07 lands it is 0.
+- A kind of `digital` or `service` forces `is_shipping_required = false`, sending `true` is `INVALID` (`details.reason = shipping_not_allowed_for_kind`); `service` forces `track_inventory_default = false` (`tracking_not_allowed_for_kind`). A new `gift_card` type defaults to `is_shipping_required = false`.
+- A non-`auto` `selection_display` is only valid on an option (`selection_display_requires_option`), and `swatch` only on a swatch attribute (`swatch_display_needs_swatch_attribute`).
+- Template checks report `INVALID` with `details.reason = invalid_template` and `details.problem` ∈ `unbalanced_braces`, `empty_token`, `unknown_token`, `unknown_attribute`, `unknown_modifier`, `invalid_argument`.
+- The database refuses an attribute at both levels of a type with the constraint `product_type_attribute_level_exclusive` (§5.8 trigger).
+
 #### 9.2.5 Assignment & completeness (internal services exposed for owners)
 
 | Operation | Input | Output | Permission | Notes |

@@ -26,3 +26,5 @@ import './attribute.js';
 export * from './attribute.js';
 import './attribute-group.js';
 export * from './attribute-group.js';
+import './product-type.js';
+export * from './product-type.js';

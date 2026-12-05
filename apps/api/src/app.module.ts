@@ -9,7 +9,7 @@ import { databaseDirectory } from './dashboard/database-directory.js';
 import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
-import { AttributesModule } from './attributes/attributes.module.js';
+import { AttributesModule, type AttributesModuleOptions } from './attributes/attributes.module.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
@@ -41,6 +41,8 @@ export class AppModule implements OnApplicationShutdown {
       organizations?: OrganizationsModuleOptions;
       access?: AccessResolver;
       i18n?: I18nModuleOptions;
+      /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
+      attributes?: AttributesModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
@@ -49,7 +51,8 @@ export class AppModule implements OnApplicationShutdown {
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, access, provisioning, i18n, ...gatewayOptions } = options;
+    const { mcp, organizations, access, provisioning, i18n, attributes, ...gatewayOptions } =
+      options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
       module: AppModule,
@@ -67,7 +70,7 @@ export class AppModule implements OnApplicationShutdown {
               ReferenceDataModule.forRoot(),
               I18nModule.forRoot(i18n),
               StoreSettingsModule.forRoot(),
-              AttributesModule.forRoot(),
+              AttributesModule.forRoot(attributes),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
               EnvironmentsModule.forRoot({
