@@ -185,3 +185,5 @@ export * from './operations/attribute-group.js';
 export * from './operations/product-type.js';
 export * from './operations/product.js';
 export { PRODUCT_ERRORS, productError, type ProductErrorCode } from './product-errors.js';
+export * from './operations/taxes.js';
+export * from './tax-reference.js';

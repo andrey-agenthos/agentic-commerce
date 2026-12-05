@@ -48,3 +48,5 @@ import './media-pipeline.js';
 export * from './media-pipeline.js';
 import './product.js';
 export * from './product.js';
+import './taxes.js';
+export * from './taxes.js';

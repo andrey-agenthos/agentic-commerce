@@ -1,5 +1,5 @@
 {
-  "id": "d3cd8a2d-82af-4319-8fa3-5f75ae36a8bc",
+  "id": "813eb400-036b-40c0-81ef-bd44d90dedec",
   "prevId": "0a4ea99f-3394-4583-b049-b151a662c9d6",
   "version": "7",
   "dialect": "postgresql",
@@ -16257,8 +16257,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.product": {
-      "name": "product",
+    "public.tax_class": {
+      "name": "tax_class",
       "schema": "",
       "columns": {
         "id": {
@@ -16333,859 +16333,44 @@
           "notNull": true,
           "default": "current_setting('app.environment_id')::uuid"
         },
-        "product_type_id": {
-          "name": "product_type_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
         "name": {
           "name": "name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "slug": {
-          "name": "slug",
+        "code": {
+          "name": "code",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
         "description": {
           "name": "description",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "description_plaintext": {
-          "name": "description_plaintext",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "short_description": {
-          "name": "short_description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
+        "rate_category": {
+          "name": "rate_category",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'draft'"
+          "default": "'custom'"
         },
-        "status_changed_at": {
-          "name": "status_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "primary_category_id": {
-          "name": "primary_category_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "brand_id": {
-          "name": "brand_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tax_class_id": {
-          "name": "tax_class_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "default_variant_id": {
-          "name": "default_variant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "weight_grams": {
-          "name": "weight_grams",
-          "type": "numeric(12, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seo_title": {
-          "name": "seo_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seo_description": {
-          "name": "seo_description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seo_keywords": {
-          "name": "seo_keywords",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "og_image_asset_id": {
-          "name": "og_image_asset_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "canonical_url": {
-          "name": "canonical_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "noindex": {
-          "name": "noindex",
+        "is_default": {
+          "name": "is_default",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
         },
-        "structured_data_overrides": {
-          "name": "structured_data_overrides",
+        "tax_app_codes": {
+          "name": "tax_app_codes",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
-        },
-        "search_keywords": {
-          "name": "search_keywords",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "search_boost": {
-          "name": "search_boost",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "rating_average": {
-          "name": "rating_average",
-          "type": "numeric(3, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rating_count": {
-          "name": "rating_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "is_gift_card_physical": {
-          "name": "is_gift_card_physical",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "available_variant_count": {
-          "name": "available_variant_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "missing_required_count": {
-          "name": "missing_required_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "external_reference": {
-          "name": "external_reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "first_published_at": {
-          "name": "first_published_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_by_type": {
-          "name": "deleted_by_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_by_id": {
-          "name": "deleted_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "ux_product_slug": {
-          "name": "ux_product_slug",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "slug",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"product\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ux_product_extref": {
-          "name": "ux_product_extref",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "external_reference",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"product\".\"external_reference\" IS NOT NULL AND \"product\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_product_type": {
-          "name": "ix_product_type",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "product_type_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_product_category": {
-          "name": "ix_product_category",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "primary_category_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_product_brand": {
-          "name": "ix_product_brand",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "brand_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_product_status_updated": {
-          "name": "ix_product_status_updated",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "\"updated_at\" DESC",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_product_created": {
-          "name": "ix_product_created",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "\"created_at\" DESC",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_product_deleted": {
-          "name": "ix_product_deleted",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "deleted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product\".\"deleted_at\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_product_name_trgm": {
-          "name": "ix_product_name_trgm",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "\"name\" gin_trgm_ops",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        },
-        "ix_product_metadata": {
-          "name": "ix_product_metadata",
-          "columns": [
-            {
-              "expression": "\"metadata\" jsonb_path_ops",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "product_environment_id_environment_id_fk": {
-          "name": "product_environment_id_environment_id_fk",
-          "tableFrom": "product",
-          "tableTo": "environment",
-          "columnsFrom": [
-            "environment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "product_product_type_id_product_type_id_fk": {
-          "name": "product_product_type_id_product_type_id_fk",
-          "tableFrom": "product",
-          "tableTo": "product_type",
-          "columnsFrom": [
-            "product_type_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        },
-        "product_default_variant_id_product_variant_id_fk": {
-          "name": "product_default_variant_id_product_variant_id_fk",
-          "tableFrom": "product",
-          "tableTo": "product_variant",
-          "columnsFrom": [
-            "default_variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "product_og_image_asset_id_asset_id_fk": {
-          "name": "product_og_image_asset_id_asset_id_fk",
-          "tableFrom": "product",
-          "tableTo": "asset",
-          "columnsFrom": [
-            "og_image_asset_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_isolation": {
-          "name": "tenant_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "public"
-          ],
-          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
-          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
-        }
-      },
-      "checkConstraints": {
-        "product_name_length": {
-          "name": "product_name_length",
-          "value": "char_length(\"product\".\"name\") BETWEEN 1 AND 250"
-        },
-        "product_slug_length": {
-          "name": "product_slug_length",
-          "value": "char_length(\"product\".\"slug\") BETWEEN 1 AND 255"
-        },
-        "product_short_description_length": {
-          "name": "product_short_description_length",
-          "value": "char_length(\"product\".\"short_description\") <= 500"
-        },
-        "product_description_plaintext_length": {
-          "name": "product_description_plaintext_length",
-          "value": "char_length(\"product\".\"description_plaintext\") <= 100000"
-        },
-        "product_seo_title_length": {
-          "name": "product_seo_title_length",
-          "value": "char_length(\"product\".\"seo_title\") <= 70"
-        },
-        "product_seo_description_length": {
-          "name": "product_seo_description_length",
-          "value": "char_length(\"product\".\"seo_description\") <= 300"
-        },
-        "product_seo_keywords_size": {
-          "name": "product_seo_keywords_size",
-          "value": "cardinality(\"product\".\"seo_keywords\") <= 20"
-        },
-        "product_search_keywords_size": {
-          "name": "product_search_keywords_size",
-          "value": "cardinality(\"product\".\"search_keywords\") <= 50"
-        },
-        "product_search_boost_range": {
-          "name": "product_search_boost_range",
-          "value": "\"product\".\"search_boost\" BETWEEN -10 AND 10"
-        },
-        "product_weight_range": {
-          "name": "product_weight_range",
-          "value": "\"product\".\"weight_grams\" IS NULL OR \"product\".\"weight_grams\" BETWEEN 0 AND 10000000"
-        },
-        "product_canonical_url_length": {
-          "name": "product_canonical_url_length",
-          "value": "char_length(\"product\".\"canonical_url\") <= 2048"
-        },
-        "product_external_reference_length": {
-          "name": "product_external_reference_length",
-          "value": "char_length(\"product\".\"external_reference\") <= 255"
-        },
-        "product_rating_average_range": {
-          "name": "product_rating_average_range",
-          "value": "\"product\".\"rating_average\" IS NULL OR \"product\".\"rating_average\" BETWEEN 1 AND 5"
-        },
-        "product_counts_non_negative": {
-          "name": "product_counts_non_negative",
-          "value": "\"product\".\"rating_count\" >= 0 AND \"product\".\"available_variant_count\" >= 0 AND \"product\".\"missing_required_count\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.product_translation": {
-      "name": "product_translation",
-      "schema": "",
-      "columns": {
-        "environment_id": {
-          "name": "environment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "current_setting('app.environment_id')::uuid"
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "locale": {
-          "name": "locale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "description": {
-          "name": "description",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "description_plaintext": {
-          "name": "description_plaintext",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "short_description": {
-          "name": "short_description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seo_title": {
-          "name": "seo_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seo_description": {
-          "name": "seo_description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "translated_by": {
-          "name": "translated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'human'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'published'"
-        },
-        "source_hash": {
-          "name": "source_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_by_type": {
-          "name": "updated_by_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by_id": {
-          "name": "updated_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "ux_product_translation_slug": {
-          "name": "ux_product_translation_slug",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "locale",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "slug",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"product_translation\".\"slug\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "product_translation_environment_id_environment_id_fk": {
-          "name": "product_translation_environment_id_environment_id_fk",
-          "tableFrom": "product_translation",
-          "tableTo": "environment",
-          "columnsFrom": [
-            "environment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "product_translation_product_id_product_id_fk": {
-          "name": "product_translation_product_id_product_id_fk",
-          "tableFrom": "product_translation",
-          "tableTo": "product",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "product_translation_product_id_locale_pk": {
-          "name": "product_translation_product_id_locale_pk",
-          "columns": [
-            "product_id",
-            "locale"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_isolation": {
-          "name": "tenant_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "public"
-          ],
-          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
-          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
-        }
-      },
-      "checkConstraints": {
-        "product_translation_name_length": {
-          "name": "product_translation_name_length",
-          "value": "char_length(\"product_translation\".\"name\") BETWEEN 1 AND 250"
-        },
-        "product_translation_short_description_length": {
-          "name": "product_translation_short_description_length",
-          "value": "char_length(\"product_translation\".\"short_description\") <= 500"
-        },
-        "product_translation_seo_title_length": {
-          "name": "product_translation_seo_title_length",
-          "value": "char_length(\"product_translation\".\"seo_title\") <= 70"
-        },
-        "product_translation_seo_description_length": {
-          "name": "product_translation_seo_description_length",
-          "value": "char_length(\"product_translation\".\"seo_description\") <= 300"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.product_variant": {
-      "name": "product_variant",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "created_by_type": {
-          "name": "created_by_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_id": {
-          "name": "created_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by_type": {
-          "name": "updated_by_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by_id": {
-          "name": "updated_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "metadata": {
-          "name": "metadata",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "private_metadata": {
-          "name": "private_metadata",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "environment_id": {
-          "name": "environment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "current_setting('app.environment_id')::uuid"
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sku": {
-          "name": "sku",
-          "type": "citext",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "sort_order": {
           "name": "sort_order",
@@ -17194,159 +16379,16 @@
           "notNull": true,
           "default": 0
         },
-        "selection_signature": {
-          "name": "selection_signature",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "gtin": {
-          "name": "gtin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "gtin_format": {
-          "name": "gtin_format",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "isbn": {
-          "name": "isbn",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "mpn": {
-          "name": "mpn",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "weight_grams": {
-          "name": "weight_grams",
-          "type": "numeric(12, 3)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "length_mm": {
-          "name": "length_mm",
-          "type": "numeric(10, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "width_mm": {
-          "name": "width_mm",
-          "type": "numeric(10, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "height_mm": {
-          "name": "height_mm",
-          "type": "numeric(10, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "track_inventory": {
-          "name": "track_inventory",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "min_quantity_per_order": {
-          "name": "min_quantity_per_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "max_quantity_per_order": {
-          "name": "max_quantity_per_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quantity_increment": {
-          "name": "quantity_increment",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "max_quantity_per_customer": {
-          "name": "max_quantity_per_customer",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_preorder": {
-          "name": "is_preorder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "preorder_end_at": {
-          "name": "preorder_end_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preorder_global_threshold": {
-          "name": "preorder_global_threshold",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preorder_ships_on": {
-          "name": "preorder_ships_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_shipping_required": {
-          "name": "is_shipping_required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_open_amount": {
-          "name": "is_open_amount",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "external_reference": {
           "name": "external_reference",
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_by_type": {
-          "name": "deleted_by_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deleted_by_id": {
-          "name": "deleted_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
-        "ux_variant_sku": {
-          "name": "ux_variant_sku",
+        "uq_tax_class_name": {
+          "name": "uq_tax_class_name",
           "columns": [
             {
               "expression": "environment_id",
@@ -17355,20 +16397,19 @@
               "nulls": "last"
             },
             {
-              "expression": "sku",
-              "isExpression": false,
+              "expression": "lower(\"name\")",
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"product_variant\".\"sku\" IS NOT NULL AND \"product_variant\".\"deleted_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
         },
-        "ux_variant_signature": {
-          "name": "ux_variant_signature",
+        "uq_tax_class_code": {
+          "name": "uq_tax_class_code",
           "columns": [
             {
               "expression": "environment_id",
@@ -17377,26 +16418,35 @@
               "nulls": "last"
             },
             {
-              "expression": "product_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "selection_signature",
+              "expression": "code",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"product_variant\".\"deleted_at\" IS NULL AND \"product_variant\".\"selection_signature\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
         },
-        "ux_variant_extref": {
-          "name": "ux_variant_extref",
+        "uq_tax_class_default": {
+          "name": "uq_tax_class_default",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tax_class\".\"is_default\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_tax_class_extref": {
+          "name": "uq_tax_class_extref",
           "columns": [
             {
               "expression": "environment_id",
@@ -17412,148 +16462,19 @@
             }
           ],
           "isUnique": true,
-          "where": "\"product_variant\".\"external_reference\" IS NOT NULL AND \"product_variant\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_variant_product_sort": {
-          "name": "ix_variant_product_sort",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "product_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sort_order",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product_variant\".\"deleted_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_variant_gtin": {
-          "name": "ix_variant_gtin",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "gtin",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product_variant\".\"gtin\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_variant_isbn": {
-          "name": "ix_variant_isbn",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "isbn",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product_variant\".\"isbn\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_variant_mpn": {
-          "name": "ix_variant_mpn",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "mpn",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product_variant\".\"mpn\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_variant_preorder_end": {
-          "name": "ix_variant_preorder_end",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "preorder_end_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"product_variant\".\"is_preorder\"",
+          "where": "\"tax_class\".\"external_reference\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "product_variant_environment_id_environment_id_fk": {
-          "name": "product_variant_environment_id_environment_id_fk",
-          "tableFrom": "product_variant",
+        "tax_class_environment_id_environment_id_fk": {
+          "name": "tax_class_environment_id_environment_id_fk",
+          "tableFrom": "tax_class",
           "tableTo": "environment",
           "columnsFrom": [
             "environment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "product_variant_product_id_product_id_fk": {
-          "name": "product_variant_product_id_product_id_fk",
-          "tableFrom": "product_variant",
-          "tableTo": "product",
-          "columnsFrom": [
-            "product_id"
           ],
           "columnsTo": [
             "id"
@@ -17577,53 +16498,35 @@
         }
       },
       "checkConstraints": {
-        "product_variant_sku_format": {
-          "name": "product_variant_sku_format",
-          "value": "\"product_variant\".\"sku\" IS NULL OR (char_length(\"product_variant\".\"sku\"::text) <= 64 AND \"product_variant\".\"sku\"::text ~ '^[A-Za-z0-9][A-Za-z0-9._\\-/]*$')"
+        "tax_class_rate_category_enum": {
+          "name": "tax_class_rate_category_enum",
+          "value": "\"tax_class\".\"rate_category\" IN ('standard', 'reduced', 'reduced_alt', 'super_reduced', 'parking', 'zero', 'exempt', 'not_taxable', 'custom')"
         },
-        "product_variant_name_length": {
-          "name": "product_variant_name_length",
-          "value": "char_length(\"product_variant\".\"name\") <= 250"
+        "tax_class_name_length": {
+          "name": "tax_class_name_length",
+          "value": "char_length(\"tax_class\".\"name\") between 1 and 100"
         },
-        "product_variant_sort_order": {
-          "name": "product_variant_sort_order",
-          "value": "\"product_variant\".\"sort_order\" >= 0"
+        "tax_class_code_length": {
+          "name": "tax_class_code_length",
+          "value": "char_length(\"tax_class\".\"code\") between 1 and 64"
         },
-        "product_variant_signature_format": {
-          "name": "product_variant_signature_format",
-          "value": "\"product_variant\".\"selection_signature\" IS NULL OR \"product_variant\".\"selection_signature\" ~ '^[0-9a-f]{40}$'"
-        },
-        "product_variant_mpn_length": {
-          "name": "product_variant_mpn_length",
-          "value": "char_length(\"product_variant\".\"mpn\") <= 70"
-        },
-        "product_variant_weight_range": {
-          "name": "product_variant_weight_range",
-          "value": "\"product_variant\".\"weight_grams\" IS NULL OR \"product_variant\".\"weight_grams\" >= 0"
-        },
-        "product_variant_dimensions_non_negative": {
-          "name": "product_variant_dimensions_non_negative",
-          "value": "coalesce(\"product_variant\".\"length_mm\", 0) >= 0 AND coalesce(\"product_variant\".\"width_mm\", 0) >= 0 AND coalesce(\"product_variant\".\"height_mm\", 0) >= 0"
-        },
-        "product_variant_quantity_limits": {
-          "name": "product_variant_quantity_limits",
-          "value": "\"product_variant\".\"min_quantity_per_order\" >= 1 AND \"product_variant\".\"quantity_increment\" >= 1\n        AND (\"product_variant\".\"max_quantity_per_order\" IS NULL OR \"product_variant\".\"max_quantity_per_order\" >= \"product_variant\".\"min_quantity_per_order\")\n        AND \"product_variant\".\"min_quantity_per_order\" % \"product_variant\".\"quantity_increment\" = 0\n        AND (\"product_variant\".\"max_quantity_per_order\" IS NULL OR \"product_variant\".\"max_quantity_per_order\" % \"product_variant\".\"quantity_increment\" = 0)\n        AND (\"product_variant\".\"max_quantity_per_customer\" IS NULL OR \"product_variant\".\"max_quantity_per_customer\" >= 1)"
-        },
-        "product_variant_preorder_threshold": {
-          "name": "product_variant_preorder_threshold",
-          "value": "\"product_variant\".\"preorder_global_threshold\" IS NULL OR \"product_variant\".\"preorder_global_threshold\" >= 0"
-        },
-        "product_variant_external_reference_length": {
-          "name": "product_variant_external_reference_length",
-          "value": "char_length(\"product_variant\".\"external_reference\") <= 255"
+        "tax_class_description_length": {
+          "name": "tax_class_description_length",
+          "value": "char_length(\"tax_class\".\"description\") <= 500"
         }
       },
       "isRLSEnabled": false
     },
-    "public.product_variant_translation": {
-      "name": "product_variant_translation",
+    "public.tax_class_country_rate": {
+      "name": "tax_class_country_rate",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
         "environment_id": {
           "name": "environment_id",
           "type": "uuid",
@@ -17631,43 +16534,73 @@
           "notNull": true,
           "default": "current_setting('app.environment_id')::uuid"
         },
-        "variant_id": {
-          "name": "variant_id",
+        "tax_class_id": {
+          "name": "tax_class_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "locale": {
-          "name": "locale",
-          "type": "text",
+        "country_code": {
+          "name": "country_code",
+          "type": "char(2)",
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "subdivision_code": {
+          "name": "subdivision_code",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "translated_by": {
-          "name": "translated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'human'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'published'"
-        },
-        "source_hash": {
-          "name": "source_hash",
-          "type": "text",
+        "rate": {
+          "name": "rate",
+          "type": "numeric(7, 4)",
           "primaryKey": false,
           "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "jurisdiction_name": {
+          "name": "jurisdiction_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
+        "reference_version": {
+          "name": "reference_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
@@ -17675,6 +16608,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "created_by_type": {
+          "name": "created_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "updated_by_type": {
           "name": "updated_by_type",
@@ -17689,11 +16634,84 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "uq_tccr": {
+          "name": "uq_tccr",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"tax_class_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "country_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"subdivision_code\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"valid_from\", '-infinity'::date)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ix_tccr_lookup": {
+          "name": "ix_tccr_lookup",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "country_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tax_class_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subdivision_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "product_variant_translation_environment_id_environment_id_fk": {
-          "name": "product_variant_translation_environment_id_environment_id_fk",
-          "tableFrom": "product_variant_translation",
+        "tax_class_country_rate_environment_id_environment_id_fk": {
+          "name": "tax_class_country_rate_environment_id_environment_id_fk",
+          "tableFrom": "tax_class_country_rate",
           "tableTo": "environment",
           "columnsFrom": [
             "environment_id"
@@ -17704,26 +16722,388 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "product_variant_translation_variant_id_product_variant_id_fk": {
-          "name": "product_variant_translation_variant_id_product_variant_id_fk",
-          "tableFrom": "product_variant_translation",
-          "tableTo": "product_variant",
+        "tax_class_country_rate_tax_class_id_tax_class_id_fk": {
+          "name": "tax_class_country_rate_tax_class_id_tax_class_id_fk",
+          "tableFrom": "tax_class_country_rate",
+          "tableTo": "tax_class",
           "columnsFrom": [
-            "variant_id"
+            "tax_class_id"
           ],
           "columnsTo": [
             "id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "tax_class_country_rate_country_code_country_code_fk": {
+          "name": "tax_class_country_rate_country_code_country_code_fk",
+          "tableFrom": "tax_class_country_rate",
+          "tableTo": "country",
+          "columnsFrom": [
+            "country_code"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_class_country_rate_subdivision_code_country_subdivision_code_fk": {
+          "name": "tax_class_country_rate_subdivision_code_country_subdivision_code_fk",
+          "tableFrom": "tax_class_country_rate",
+          "tableTo": "country_subdivision",
+          "columnsFrom": [
+            "subdivision_code"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation": {
+          "name": "tenant_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
+          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
+        }
+      },
+      "checkConstraints": {
+        "tax_class_country_rate_range": {
+          "name": "tax_class_country_rate_range",
+          "value": "\"tax_class_country_rate\".\"rate\" >= 0 and \"tax_class_country_rate\".\"rate\" <= 100"
+        },
+        "tax_class_country_rate_window": {
+          "name": "tax_class_country_rate_window",
+          "value": "\"tax_class_country_rate\".\"valid_until\" is null or \"tax_class_country_rate\".\"valid_from\" is null or \"tax_class_country_rate\".\"valid_until\" > \"tax_class_country_rate\".\"valid_from\""
+        },
+        "tax_class_country_rate_source_enum": {
+          "name": "tax_class_country_rate_source_enum",
+          "value": "\"tax_class_country_rate\".\"source\" IN ('manual', 'eu_reference', 'import')"
+        },
+        "tax_class_country_rate_label_length": {
+          "name": "tax_class_country_rate_label_length",
+          "value": "char_length(\"tax_class_country_rate\".\"label\") <= 64"
+        },
+        "tax_class_country_rate_jurisdiction_length": {
+          "name": "tax_class_country_rate_jurisdiction_length",
+          "value": "char_length(\"tax_class_country_rate\".\"jurisdiction_name\") <= 128"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tax_configuration": {
+      "name": "tax_configuration",
+      "schema": "",
+      "columns": {
+        "environment_id": {
+          "name": "environment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "current_setting('app.environment_id')::uuid"
+        },
+        "default_tax_class_id": {
+          "name": "default_tax_class_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "default_shipping_tax_class_id": {
+          "name": "default_shipping_tax_class_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gift_card_tax_class_id": {
+          "name": "gift_card_tax_class_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shipping_tax_mode": {
+          "name": "shipping_tax_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'tax_class'"
+        },
+        "origin_country": {
+          "name": "origin_country",
+          "type": "char(2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origin_subdivision": {
+          "name": "origin_subdivision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "eu_rate_basis": {
+          "name": "eu_rate_basis",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'destination'"
+        },
+        "oss_registered": {
+          "name": "oss_registered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "oss_member_state": {
+          "name": "oss_member_state",
+          "type": "char(2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ioss_registered": {
+          "name": "ioss_registered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "eu_distance_sales_threshold_alert": {
+          "name": "eu_distance_sales_threshold_alert",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "vat_registrations": {
+          "name": "vat_registrations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "reverse_charge_enabled": {
+          "name": "reverse_charge_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "vat_validation_mode": {
+          "name": "vat_validation_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'vies'"
+        },
+        "vat_validation_unavailable_policy": {
+          "name": "vat_validation_unavailable_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'charge_tax'"
+        },
+        "vat_validation_cache_days": {
+          "name": "vat_validation_cache_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 30
+        },
+        "missing_rate_policy": {
+          "name": "missing_rate_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'zero'"
+        },
+        "tax_app_timeout_ms": {
+          "name": "tax_app_timeout_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10000
+        },
+        "tax_app_failure_policy": {
+          "name": "tax_app_failure_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'block'"
+        },
+        "exemption_requires_review": {
+          "name": "exemption_requires_review",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by_type": {
+          "name": "created_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_type": {
+          "name": "updated_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_id": {
+          "name": "updated_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "private_metadata": {
+          "name": "private_metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tax_configuration_environment_id_environment_id_fk": {
+          "name": "tax_configuration_environment_id_environment_id_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "environment",
+          "columnsFrom": [
+            "environment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_origin_country_country_code_fk": {
+          "name": "tax_configuration_origin_country_country_code_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "country",
+          "columnsFrom": [
+            "origin_country"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_origin_subdivision_country_subdivision_code_fk": {
+          "name": "tax_configuration_origin_subdivision_country_subdivision_code_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "country_subdivision",
+          "columnsFrom": [
+            "origin_subdivision"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_oss_member_state_country_code_fk": {
+          "name": "tax_configuration_oss_member_state_country_code_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "country",
+          "columnsFrom": [
+            "oss_member_state"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_default_class_fk": {
+          "name": "tax_configuration_default_class_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "tax_class",
+          "columnsFrom": [
+            "default_tax_class_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_shipping_class_fk": {
+          "name": "tax_configuration_shipping_class_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "tax_class",
+          "columnsFrom": [
+            "default_shipping_tax_class_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_gift_card_class_fk": {
+          "name": "tax_configuration_gift_card_class_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "tax_class",
+          "columnsFrom": [
+            "gift_card_tax_class_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "product_variant_translation_variant_id_locale_pk": {
-          "name": "product_variant_translation_variant_id_locale_pk",
+        "tax_configuration_environment_id_pk": {
+          "name": "tax_configuration_environment_id_pk",
           "columns": [
-            "variant_id",
-            "locale"
+            "environment_id"
           ]
         }
       },
@@ -17741,9 +17121,41 @@
         }
       },
       "checkConstraints": {
-        "product_variant_translation_name_length": {
-          "name": "product_variant_translation_name_length",
-          "value": "char_length(\"product_variant_translation\".\"name\") <= 250"
+        "tax_configuration_shipping_mode_enum": {
+          "name": "tax_configuration_shipping_mode_enum",
+          "value": "\"tax_configuration\".\"shipping_tax_mode\" IN ('tax_class', 'weighted_by_lines')"
+        },
+        "tax_configuration_eu_rate_basis_enum": {
+          "name": "tax_configuration_eu_rate_basis_enum",
+          "value": "\"tax_configuration\".\"eu_rate_basis\" IN ('destination', 'origin')"
+        },
+        "tax_configuration_vat_mode_enum": {
+          "name": "tax_configuration_vat_mode_enum",
+          "value": "\"tax_configuration\".\"vat_validation_mode\" IN ('off', 'format_only', 'vies')"
+        },
+        "tax_configuration_vat_unavailable_enum": {
+          "name": "tax_configuration_vat_unavailable_enum",
+          "value": "\"tax_configuration\".\"vat_validation_unavailable_policy\" IN ('charge_tax', 'accept_format_valid', 'block_checkout')"
+        },
+        "tax_configuration_missing_rate_enum": {
+          "name": "tax_configuration_missing_rate_enum",
+          "value": "\"tax_configuration\".\"missing_rate_policy\" IN ('zero', 'use_country_default', 'error')"
+        },
+        "tax_configuration_failure_policy_enum": {
+          "name": "tax_configuration_failure_policy_enum",
+          "value": "\"tax_configuration\".\"tax_app_failure_policy\" IN ('block', 'fallback_flat_rates')"
+        },
+        "tax_configuration_cache_days": {
+          "name": "tax_configuration_cache_days",
+          "value": "\"tax_configuration\".\"vat_validation_cache_days\" between 1 and 365"
+        },
+        "tax_configuration_timeout": {
+          "name": "tax_configuration_timeout",
+          "value": "\"tax_configuration\".\"tax_app_timeout_ms\" between 1000 and 20000"
+        },
+        "tax_configuration_oss_member_state": {
+          "name": "tax_configuration_oss_member_state",
+          "value": "not \"tax_configuration\".\"oss_registered\" or \"tax_configuration\".\"oss_member_state\" is not null"
         }
       },
       "isRLSEnabled": false

@@ -7,7 +7,7 @@ import {
   createRouter,
 } from '@tanstack/react-router';
 import { render } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AccessProvider } from '../src/shared/access';
 import {
   ListPage,
@@ -67,6 +67,8 @@ type Options = {
   initialSearch?: ListSearch;
   environmentType?: string;
   props?: Partial<ListPageProps<Order>>;
+  /** Wraps the list, for providers such as the channel filter. */
+  wrap?: (children: ReactNode) => ReactNode;
 };
 
 /** Mounts a `ListPage` against a fake API; the URL state lives in a `useState` like the router's search. */
@@ -77,6 +79,7 @@ export function renderList({
   initialSearch = {},
   environmentType = 'staging',
   props = {},
+  wrap = (children) => children,
 }: Options) {
   const harness: Harness = {
     urls: [],
@@ -96,7 +99,7 @@ export function renderList({
   function Host() {
     const [search, setSearch] = useState<ListSearch>(initialSearch);
     harness.searchRef.current = search;
-    return (
+    return wrap(
       <AccessProvider permissions={permissions}>
         <ListPage
           definition={definition}
@@ -114,7 +117,7 @@ export function renderList({
           onExport={(request) => harness.exported.push(request)}
           {...props}
         />
-      </AccessProvider>
+      </AccessProvider>,
     );
   }
   const root = createRootRouteWithContext<RouterContext>()({ component: Host });
