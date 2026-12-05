@@ -16,6 +16,8 @@ import {
   Megaphone,
   Menu,
   Package,
+  Pin,
+  Puzzle,
   Percent,
   Search,
   Settings,
@@ -71,4 +73,21 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
 /** The icon of a navigation item (the rail shows only icons); unknown keys get a dot. */
 export function navIcon(key: string): LucideIcon {
   return ICONS[key] ?? Circle;
+}
+
+const SECTION_ICONS: Readonly<Record<string, LucideIcon>> = {
+  orders: ShoppingBag,
+  catalog: Package,
+  customers: Users,
+  marketing: Megaphone,
+  content: FileText,
+  analytics: BarChart3,
+  settings: Settings,
+  extensions: Puzzle,
+  pinned: Pin,
+};
+
+/** The icon of a navigation group. */
+export function sectionIcon(key: string): LucideIcon {
+  return SECTION_ICONS[key] ?? Circle;
 }

@@ -1,9 +1,11 @@
 import type { Navigation, NavItem } from '@commerce/contracts';
 import { useLocation, useRouter } from '@tanstack/react-router';
+import { ChevronDown } from 'lucide-react';
+import { useState } from 'react';
 import { cn, useSidebar } from '../../../shared/ui';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { activeItemKey, navItemHref } from '../lib/nav-links';
-import { navIcon } from '../lib/nav-icons';
+import { navIcon, sectionIcon } from '../lib/nav-icons';
 import { navItemMessages, navSectionMessages, navUiMessages } from '../messages';
 import type { StoreLocation } from '../../dashboard';
 
@@ -19,6 +21,8 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
   const router = useRouter();
   const { pathname } = useLocation();
   const { collapsed } = useSidebar();
+  // Sections the user folded; every section starts open. In the icon rail nothing is folded.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const active = activeItemKey(
     navigation.sections.flatMap((section) => section.items),
     location,
@@ -40,20 +44,42 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
       {navigation.sections.map((section) => {
         const heading = navSectionMessages[section.key];
         const headingId = `nav-section-${section.key}`;
+        const SectionIcon = sectionIcon(section.key);
+        const isFolded = !collapsed && section.key !== 'home' && folded.has(section.key);
         return (
           <section key={section.key} aria-labelledby={headingId} className="mt-3 first:mt-0">
             {section.key === 'home' ? null : (
-              <h2
-                id={headingId}
-                className={cn(
-                  'text-muted-fg px-2 pt-1 pb-1 text-[11px] font-medium tracking-wide uppercase',
-                  collapsed && 'sr-only',
-                )}
-              >
-                {heading ? t(heading) : section.key}
+              <h2 id={headingId} className={cn(collapsed && 'sr-only')}>
+                <button
+                  type="button"
+                  aria-expanded={!isFolded}
+                  onClick={() => {
+                    const next = new Set(folded);
+                    if (isFolded) next.delete(section.key);
+                    else next.add(section.key);
+                    setFolded(next);
+                  }}
+                  className="text-muted-fg hover:bg-subtle hover:text-fg flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm font-medium"
+                >
+                  <SectionIcon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+                  <span className="flex-1 truncate text-left">
+                    {heading ? t(heading) : section.key}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn('size-4 shrink-0 transition-transform', isFolded && '-rotate-90')}
+                  />
+                </button>
               </h2>
             )}
-            <ul className="flex flex-col gap-px">
+            <ul
+              className={cn(
+                'flex flex-col gap-px',
+                isFolded && 'hidden',
+                // Children sit under the group on a hairline rail.
+                !collapsed && section.key !== 'home' && 'border-border mt-px ml-4 border-l pl-2',
+              )}
+            >
               {section.items.map((item) => {
                 const href = navItemHref(location, item);
                 const Icon = navIcon(item.key);
