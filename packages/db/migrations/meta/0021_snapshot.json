@@ -3537,7 +3537,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'¤#,##0.00'"
+          "default": "'\u00a4#,##0.00'"
         },
         "is_active": {
           "name": "is_active",
