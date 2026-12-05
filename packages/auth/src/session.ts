@@ -1,5 +1,5 @@
 import { db, newId, schema } from '@commerce/db';
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, ne } from 'drizzle-orm';
 import {
   MAX_SESSIONS_PER_USER,
   REMEMBER_DEVICE_OFF_IDLE_MINUTES,
@@ -142,6 +142,37 @@ export async function revokeSession(
     .where(and(eq(schema.userSession.id, sessionId), eq(schema.userSession.status, 'active')));
 }
 
+/**
+ * Ends every live session of a user (a password reset, an email change, a compromise report), except
+ * `exceptSessionId`. Returns how many ended.
+ */
+export async function revokeUserSessions(
+  userId: string,
+  reason: schema.SessionRevokedReason,
+  by: { type: 'user' | 'system'; id: string | null },
+  now: Date,
+  exceptSessionId?: string,
+): Promise<number> {
+  const rows = await db
+    .update(schema.userSession)
+    .set({
+      status: 'revoked',
+      revoked_at: now,
+      revoked_reason: reason,
+      revoked_by_type: by.type,
+      revoked_by_id: by.id,
+    })
+    .where(
+      and(
+        eq(schema.userSession.user_account_id, userId),
+        inArray(schema.userSession.status, ['active', 'mfa_pending']),
+        exceptSessionId === undefined ? undefined : ne(schema.userSession.id, exceptSessionId),
+      ),
+    )
+    .returning({ id: schema.userSession.id });
+  return rows.length;
+}
+
 export type ValidSession = {
   sessionId: string;
   userId: string;
@@ -152,6 +183,8 @@ export type ValidSession = {
   authenticatedAt: Date;
   userStatus: schema.UserStatus;
   emailVerified: boolean;
+  /** §8.4: until the password is changed, only the change-password operations work. */
+  mustChangePassword: boolean;
 };
 
 /**
@@ -175,6 +208,7 @@ export async function validateSession(
       session: schema.userSession,
       userStatus: schema.userAccount.status,
       emailVerifiedAt: schema.userAccount.email_verified_at,
+      mustChangePassword: schema.userAccount.must_change_password,
     })
     .from(schema.userSession)
     .innerJoin(schema.userAccount, eq(schema.userAccount.id, schema.userSession.user_account_id))
@@ -212,6 +246,7 @@ export async function validateSession(
     authenticatedAt: session.authenticated_at,
     userStatus: row.userStatus,
     emailVerified: row.emailVerifiedAt !== null,
+    mustChangePassword: row.mustChangePassword,
   };
 }
 

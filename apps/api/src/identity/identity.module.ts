@@ -1,5 +1,13 @@
 import {
   ApiError,
+  authEmailChangeConfirm,
+  authEmailChangeRevert,
+  authMagicLinkConsume,
+  authMagicLinkPoll,
+  authMagicLinkRequest,
+  authPasswordResetComplete,
+  authPasswordResetRequest,
+  authReportNotMe,
   authResendVerification,
   authSignInPassword,
   authSignOut,
@@ -7,8 +15,18 @@ import {
   authUnlock,
   authVerifyEmail,
   encodePublicId,
+  meChangeEmail,
 } from '@commerce/contracts';
 import {
+  completePasswordReset,
+  confirmEmailChange,
+  consumeMagicLink,
+  pollMagicLink,
+  reportNotMe,
+  requestEmailChange,
+  requestMagicLink,
+  requestPasswordReset,
+  revertEmailChange,
   resendVerification,
   signInPassword,
   signOut,
@@ -16,6 +34,7 @@ import {
   unlockAccount,
   verifyEmail,
   type AuthRuntime,
+  type MagicLinkSignedIn,
   type RequestInfo,
 } from '@commerce/auth';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
@@ -28,6 +47,16 @@ function requestInfo(context: OperationContext): RequestInfo {
     client: { ip: context.request.ip, userAgent: context.request.userAgent },
     cookieHeader: context.request.cookieHeader,
     requestId: context.requestId,
+  };
+}
+
+function signedInBody(result: MagicLinkSignedIn) {
+  return {
+    status: result.status,
+    session_id: encodePublicId('ses', result.sessionId),
+    session_expires_at: result.sessionExpiresAt.toISOString(),
+    csrf_token: result.csrfToken,
+    ...(result.returnTo === undefined ? {} : { return_to: result.returnTo }),
   };
 }
 
@@ -133,6 +162,95 @@ export class IdentityModule implements OnModuleInit {
       );
       setCookies(context, result.cookies);
       return { ok: result.ok };
+    });
+
+    handlers.implement(authPasswordResetRequest, async (input, context) => {
+      const result = await requestPasswordReset(
+        runtime,
+        { email: input.email, captchaToken: input.captcha_token },
+        requestInfo(context),
+      );
+      return { ok: result.ok };
+    });
+
+    handlers.implement(authPasswordResetComplete, async (input, context) => {
+      const result = await completePasswordReset(
+        runtime,
+        { token: input.token, newPassword: input.new_password },
+        requestInfo(context),
+      );
+      return { ok: result.ok };
+    });
+
+    handlers.implement(authReportNotMe, async (input, context) => {
+      const result = await reportNotMe(runtime, input, requestInfo(context));
+      return { ok: result.ok, next: result.next };
+    });
+
+    handlers.implement(authMagicLinkRequest, async (input, context) => {
+      const result = await requestMagicLink(
+        runtime,
+        { email: input.email, returnTo: input.return_to, captchaToken: input.captcha_token },
+        requestInfo(context),
+      );
+      setCookies(context, result.cookies);
+      return { ok: result.ok, request_id: result.requestId };
+    });
+
+    handlers.implement(authMagicLinkConsume, async (input, context) => {
+      const result = await consumeMagicLink(
+        runtime,
+        { token: input.token, action: input.action },
+        requestInfo(context),
+      );
+      setCookies(context, result.cookies);
+      if (result.status === 'approval_required') {
+        return {
+          status: result.status,
+          requester: {
+            ip: result.requester.ip,
+            user_agent: result.requester.userAgent,
+            requested_at: result.requester.requestedAt.toISOString(),
+          },
+        };
+      }
+      if (result.status === 'approved_other_device' || result.status === 'declined') {
+        return { status: result.status };
+      }
+      return signedInBody(result);
+    });
+
+    handlers.implement(authMagicLinkPoll, async (input, context) => {
+      const result = await pollMagicLink(
+        runtime,
+        { requestId: input.request_id },
+        requestInfo(context),
+      );
+      setCookies(context, result.cookies);
+      if (result.status === 'pending' || result.status === 'expired') {
+        return { status: result.status };
+      }
+      return signedInBody(result);
+    });
+
+    handlers.implement(authEmailChangeConfirm, async (input, context) => {
+      const result = await confirmEmailChange(runtime, input, requestInfo(context));
+      return { ok: result.ok };
+    });
+
+    handlers.implement(authEmailChangeRevert, async (input, context) => {
+      const result = await revertEmailChange(runtime, input, requestInfo(context));
+      return { ok: result.ok, next: result.next };
+    });
+
+    handlers.implement(meChangeEmail, async (input, context) => {
+      const session = context.principal.session;
+      if (!session) throw new ApiError({ code: 'UNAUTHENTICATED', details: { reason: 'missing' } });
+      return requestEmailChange(
+        runtime,
+        { session, newEmail: input.new_email },
+        requestInfo(context),
+      );
     });
   }
 }

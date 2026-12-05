@@ -129,12 +129,21 @@ export {
   type Surface,
 } from './registry.js';
 export {
+  authEmailChangeConfirm,
+  authEmailChangeRevert,
+  authMagicLinkConsume,
+  authMagicLinkPoll,
+  authMagicLinkRequest,
+  authPasswordResetComplete,
+  authPasswordResetRequest,
+  authReportNotMe,
   authResendVerification,
   authSignInPassword,
   authSignOut,
   authSignUp,
   authUnlock,
   authVerifyEmail,
+  meChangeEmail,
 } from './operations/auth.js';
 export { registry } from './operations/index.js';
 export * from './operations/api-key.js';

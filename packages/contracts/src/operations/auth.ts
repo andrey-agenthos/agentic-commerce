@@ -105,3 +105,133 @@ export const authUnlock = registry.define({
   input: z.object({ token: z.string().min(1).max(256) }),
   output: z.object({ ok: z.literal(true) }),
 });
+
+const CaptchaToken = z.string().min(1).max(4096);
+
+export const authPasswordResetRequest = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.password_reset_request',
+  title: 'Request a password reset',
+  summary:
+    'Mails a reset link (60 minutes) when the address has an account; always answers the same. Accounts without a password get a link to set one.',
+  input: z.object({ email: Email, captcha_token: CaptchaToken.optional() }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
+export const authPasswordResetComplete = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.password_reset_complete',
+  title: 'Complete a password reset',
+  summary:
+    'Sets a new password with the emailed token, ends every session and clears the lockout. The user signs in again and still completes MFA.',
+  input: z.object({ token: z.string().min(1).max(256), new_password: Password }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
+export const authReportNotMe = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.report_not_me',
+  title: 'Report "This wasn\'t me"',
+  summary:
+    'Ends every session and disables the account until the password is reset; mails a reset link.',
+  input: z.object({ token: z.string().min(1).max(256) }),
+  output: z.object({ ok: z.literal(true), next: z.literal('reset_password') }),
+});
+
+export const authMagicLinkRequest = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.magic_link_request',
+  title: 'Request a magic link',
+  summary:
+    'Mails a sign-in link (15 minutes) when the address has an account; always answers the same. The `request_id` is polled by the browser that asked.',
+  input: z.object({
+    email: Email,
+    return_to: z.string().max(512).optional(),
+    captcha_token: CaptchaToken.optional(),
+  }),
+  output: z.object({ ok: z.literal(true), request_id: z.string() }),
+});
+
+const MagicLinkStatus = z.enum([
+  'signed_in',
+  'password_change_required',
+  'approval_required',
+  'approved_other_device',
+  'declined',
+]);
+
+export const authMagicLinkConsume = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.magic_link_consume',
+  title: 'Use a magic link',
+  summary:
+    'Signs the browser in that asked for the link. In another browser it answers `approval_required`; `action: approve` lets the asking browser sign in, `decline` ends the request.',
+  input: z.object({
+    token: z.string().min(1).max(256),
+    action: z.enum(['approve', 'decline']).optional(),
+  }),
+  output: z.object({
+    status: MagicLinkStatus,
+    session_id: z.string().optional(),
+    session_expires_at: Timestamp.optional(),
+    csrf_token: z.string().optional(),
+    return_to: z.string().optional(),
+    requester: z
+      .object({
+        ip: z.string(),
+        user_agent: z.string().nullable(),
+        requested_at: Timestamp,
+      })
+      .optional(),
+  }),
+});
+
+export const authMagicLinkPoll = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.magic_link_poll',
+  title: 'Poll a magic link request',
+  summary:
+    'Asked by the browser that requested the link: `pending` until it is approved elsewhere, then the sign-in; `expired` for anything else.',
+  input: z.object({ request_id: z.string().min(1).max(64) }),
+  output: z.object({
+    status: z.enum(['pending', 'expired', 'signed_in', 'password_change_required']),
+    session_id: z.string().optional(),
+    session_expires_at: Timestamp.optional(),
+    csrf_token: z.string().optional(),
+    return_to: z.string().optional(),
+  }),
+});
+
+export const authEmailChangeConfirm = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.email_change_confirm',
+  title: 'Confirm an email change',
+  summary:
+    'Confirms the new address with the token mailed to it, and ends every session but the one that asked.',
+  input: z.object({ token: z.string().min(1).max(256) }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
+export const authEmailChangeRevert = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.email_change_revert',
+  title: 'Revert an email change',
+  summary:
+    'Restores the old address with the token mailed to it, ends every session, disables the password and mails a reset link.',
+  input: z.object({ token: z.string().min(1).max(256) }),
+  output: z.object({ ok: z.literal(true), next: z.literal('reset_password') }),
+});
+
+export const meChangeEmail = registry.define({
+  surface: 'org',
+  kind: 'action',
+  access: 'authenticated',
+  permissions: [],
+  name: 'me.change_email',
+  title: 'Change my email',
+  summary:
+    'Starts an email change: the new address gets a confirmation link, the old one a notice with a revert link. Needs a recent sign-in.',
+  input: z.object({ new_email: Email }),
+  output: z.object({ status: z.literal('confirmation_sent') }),
+  mcp: { exclude: true, notes: 'Credential operations are never MCP tools (F01 §9.1).' },
+});

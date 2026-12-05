@@ -4,7 +4,15 @@
  */
 
 export type EmailTemplateKey =
-  'email_verification' | 'signup_existing_account' | 'account_locked' | 'password_breached';
+  | 'email_verification'
+  | 'signup_existing_account'
+  | 'account_locked'
+  | 'password_breached'
+  | 'password_reset'
+  | 'password_changed'
+  | 'magic_link'
+  | 'email_change_confirm'
+  | 'email_change_notice';
 
 /**
  * One transactional email (F01 §12.13). There is no text here: the mailer renders the F26 message

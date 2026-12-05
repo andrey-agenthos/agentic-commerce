@@ -299,7 +299,7 @@ One-time tokens. Raw token only in the emailed URL; DB stores SHA-256.
 |---|---|---|---|---|---|
 | id | uuid | N | uuidv7 | PK | |
 | user_account_id | uuid | Y | | FK → user_account.id ON DELETE CASCADE | NULL only for `signup_email_verification` before account creation is not used (accounts created first) — kept nullable for `webauthn_challenge` of discoverable sign-in |
-| purpose | enum(email_verification\|password_reset\|magic_link\|email_change\|email_change_revert\|account_unlock\|account_deletion_confirm\|webauthn_challenge\|mfa_pending\|step_up_link) | N | | | |
+| purpose | enum(email_verification\|password_reset\|magic_link\|email_change\|email_change_revert\|account_unlock\|report_not_me\|account_deletion_confirm\|webauthn_challenge\|mfa_pending\|step_up_link) | N | | | |
 | token_hash | bytea | N | | UNIQUE | SHA-256(token) where token = 32 random bytes base64url. *(amended, F01.1)* This table is ours, not Better Auth's `verification` table; the emailed link carries the raw token (`{DASHBOARD_BASE_URL}/verify-email?token=`) |
 | email | citext | Y | | | Target email (new email for `email_change`, old for revert) |
 | payload | jsonb | N | '{}' | ≤ 4 KB | e.g. `{ "challenge": "...", "rp_id": "...", "type": "authentication" }`, `{ "old_email": "...", "new_email": "..." }`, `{ "redirect_to": "/org/…" }` |
@@ -311,6 +311,7 @@ One-time tokens. Raw token only in the emailed URL; DB stores SHA-256.
 | created_at | timestamptz | N | now() | | |
 
 Indexes: `ux_user_token_hash (token_hash)`; `ix_user_token_user_purpose (user_account_id, purpose, created_at DESC)`; `ix_user_token_expiry (expires_at)` (sweeper deletes rows 7 d after expiry/consumption).
+*(amended, F01.3)* Emailed links carry the raw token as `?token=` on the platform auth domain: `/verify-email`, `/reset-password`, `/magic-link`, `/confirm-email-change`, `/revert-email-change`, `/unlock`, `/report-not-me`. `report_not_me` (7 d) is the "This wasn't me" link of password-changed emails. An `email_change` token binds the requesting `session_id`, which confirmation keeps alive.
 Rule: issuing a new token of purpose ∈ {password_reset, magic_link, email_verification, email_change} invalidates (sets `consumed_at`) unconsumed tokens of the same purpose for that user.
 
 ### 5.7 `sso_connection` (O, prefix `sso`)
@@ -1230,8 +1231,8 @@ sweeper daily: for user where deletion_requested_at < now - 14d and status != de
 | `auth.verify_email` | `token` | `{ status: "verified", signed_in: bool, session_id? }` — signs in only if same `device_id` as sign-up | user → active; `user.email_verified` | `TOKEN_INVALID`, `TOKEN_EXPIRED` |
 | `auth.discover` | `email` | `{ methods: ["password","magic_link","passkey","google","github","microsoft"], sso: { required: bool, connection_id?, organization_name? } }` — `methods` is constant (not user-specific) to avoid enumeration; only `sso` varies by **domain** | — | `RATE_LIMITED` |
 | `auth.sign_in_password` | `email`, `password`, `remember: bool`, `captcha_token?` | `{ status: "signed_in", session_id, session_expires_at }` \| `{ status: "mfa_required", mfa_token, factors: [{id,type,name}], default_factor_id }` \| `{ status: "password_change_required", … }` | §8.1; `user.signed_in` / `user.sign_in_failed`; `user.new_device_sign_in` | `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, `RATE_LIMITED{challenge_required?}`, `SSO_REQUIRED` (only when the user's **every** org enforces SSO for them and no owner bypass applies — otherwise sign-in succeeds and org access is gated per org) |
-| `auth.magic_link_request` | `email`, `return_to?` | `{ ok: true }` (always) | Email with link (15 min) if user exists & active/pending; bound to `device_id` | `RATE_LIMITED` |
-| `auth.magic_link_consume` | `token` | same as `sign_in_password` output, or `{ status: "approved_other_device" }` | Marks email verified if pending; BR-F01-18 | `TOKEN_INVALID`, `TOKEN_EXPIRED` |
+| `auth.magic_link_request` | `email`, `return_to?`, `captcha_token?` | `{ ok: true, request_id }` (always; *(amended, F01.3)* the id of the `magic_link` token row, which the asking browser polls; an address without an account gets an ownerless placeholder row, so polling it looks the same) | Email with link (15 min) if user exists & active/pending; bound to `device_id` | `RATE_LIMITED` |
+| `auth.magic_link_consume` | `token`, `action?: approve\|decline` *(amended, F01.3)* | same as `sign_in_password` output, or `{ status: "approved_other_device" }` | Marks email verified if pending; BR-F01-18. In another browser: `{ status: "approval_required", requester }` without using the link up; `approve` → `approved_other_device`; `decline` → `declined` | `TOKEN_INVALID`, `TOKEN_EXPIRED` |
 | `auth.magic_link_poll` | `request_id` | `{ status: "pending" \| "approved" \| "expired" }` then tokens when approved | For cross-device approvals | `TOKEN_EXPIRED` |
 | `auth.oauth_start` | `provider ∈ {google, github, microsoft}`, `intent ∈ {sign_in, sign_up, link}`, `return_to?`, `invitation_token?` | `{ authorization_url }` | Stores state/PKCE (10 min) | `INVALID` |
 | `auth.oauth_callback` | `provider`, `code`, `state` | sign-in output, or `{ status: "link_required", email }` (BR-F01-17) | Creates user (signup_source=oauth_*) / identity; `user.signed_up`, `user.signed_in` | `TOKEN_INVALID` (state), `EMAIL_NOT_VERIFIED`, `IDENTITY_ALREADY_LINKED` (subject linked to a different user), `SSO_REQUIRED` |

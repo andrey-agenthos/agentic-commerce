@@ -78,6 +78,13 @@
       "when": 1796463544192,
       "tag": "0010_robust_moonstone",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796463776794,
+      "tag": "0011_volatile_major_mapleleaf",
+      "breakpoints": true
     }
   ]
 }

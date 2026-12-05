@@ -46,6 +46,7 @@ export type AuthRuntime = {
 
 export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   if (options.secret.length < 32) throw new Error('The auth secret needs at least 32 characters.');
+  const now = options.now ?? (() => new Date());
   const session = options.secureCookies ? '__Host-session' : 'session';
   return {
     auth: createStaffAuth({
@@ -53,6 +54,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       baseUrl: options.apiBaseUrl,
       cookieName: session,
       secureCookies: options.secureCookies,
+      now,
     }),
     secret: options.secret,
     secureCookies: options.secureCookies,
@@ -64,6 +66,6 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     abuse: options.abuseStore ?? new MemoryAbuseStore(),
     captcha: options.captcha ?? new RejectingCaptchaVerifier(),
     breach: options.breachChecker ?? new UnavailableBreachChecker(),
-    now: options.now ?? (() => new Date()),
+    now,
   };
 }

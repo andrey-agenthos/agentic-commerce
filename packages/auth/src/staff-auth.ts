@@ -14,6 +14,8 @@ export type StaffAuthOptions = {
   cookieName: string;
   /** True over HTTPS: the cookie gets the `Secure` attribute. */
   secureCookies: boolean;
+  /** The clock of the session columns (`authenticated_at` and friends). For tests. */
+  now?: () => Date;
 };
 
 /**
@@ -105,7 +107,7 @@ export function createStaffAuth(options: StaffAuthOptions) {
           before: (session) => {
             const draft = currentSessionDraft();
             if (!draft) throw new Error('A staff session was created outside withSessionDraft.');
-            const now = new Date();
+            const now = (options.now ?? (() => new Date()))();
             return Promise.resolve({
               data: {
                 ...session,

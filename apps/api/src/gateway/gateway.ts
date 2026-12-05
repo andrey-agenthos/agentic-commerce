@@ -103,6 +103,13 @@ function headerValue(request: FastifyRequest, name: string): string | undefined 
  * Authentication, idempotency, lists and rate limits are in; audit arrives with F02 and plugs in
  * at the marked steps of `handle`.
  */
+/** Operations a user whose password must change may still call (F01 §8.4). */
+const MUST_CHANGE_PASSWORD_ALLOWED: ReadonlySet<string> = new Set([
+  'me.change_password',
+  'me.get',
+  'auth.sign_out',
+]);
+
 @Injectable()
 export class Gateway implements OnApplicationBootstrap {
   readonly #cursors: CursorCodec;
@@ -229,6 +236,22 @@ export class Gateway implements OnApplicationBootstrap {
             environment: hostEnvironment,
             ip: request.ip,
           });
+
+    // F01 §8.4: a session whose password must change can only change it, read itself, or sign out.
+    if (
+      principal.mustChangePassword === true &&
+      !MUST_CHANGE_PASSWORD_ALLOWED.has(operation.name)
+    ) {
+      throw new ApiError(
+        {
+          code: 'PASSWORD_POLICY',
+          message: 'The password does not meet the password rules.',
+          field: 'password',
+          details: { reason: 'must_change' },
+        },
+        { status: 422 },
+      );
+    }
 
     // 3. The environment of the request, never taken from the body (06 TN-08).
     const environment = await this.selectEnvironment(

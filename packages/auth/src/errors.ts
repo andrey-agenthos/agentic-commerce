@@ -13,6 +13,7 @@ export const AUTH_ERRORS = {
     status: 422,
     message: 'This password appears in a known data breach. Choose another one.',
   },
+  STEP_UP_REQUIRED: { status: 403, message: 'Confirm your identity again to continue.' },
   SESSION_EXPIRED: { status: 401, message: 'The session has ended. Sign in again.' },
   TOKEN_INVALID: { status: 400, message: 'The link or code is not valid.' },
   TOKEN_EXPIRED: { status: 410, message: 'The link or code has expired.' },
@@ -26,4 +27,9 @@ export function authError(
 ): ApiError {
   const { status, message } = AUTH_ERRORS[code];
   return new ApiError({ code, message, ...extra }, { status });
+}
+
+/** BR-F01-10: `PASSWORD_POLICY` with the reasons the password failed. */
+export function passwordPolicyError(reasons: readonly string[]): ApiError {
+  return authError('PASSWORD_POLICY', { field: 'password', details: { reasons } });
 }

@@ -9,7 +9,7 @@ import {
   requireChallengeWhenFlagged,
 } from './abuse.js';
 import { BREACH_RECHECK_DAYS } from './constants.js';
-import { authError } from './errors.js';
+import { authError, passwordPolicyError } from './errors.js';
 import { clearLockout, onPrimaryFailure } from './lockout.js';
 import { normalizeEmail } from './email.js';
 import { checkPasswordPolicy, hashPassword, verifyPassword } from './password.js';
@@ -92,17 +92,7 @@ export async function signUp(
     email,
     fullName: input.fullName,
   });
-  if (reasons.length > 0) {
-    throw new ApiError(
-      {
-        code: 'PASSWORD_POLICY',
-        message: 'The password does not meet the password rules.',
-        field: 'password',
-        details: { reasons },
-      },
-      { status: 422 },
-    );
-  }
+  if (reasons.length > 0) throw passwordPolicyError(reasons);
 
   // BR-F01-10, §8.4: the corpus check also comes before the account lookup, so it cannot tell
   // whether the email exists. An unreachable corpus does not stop sign-up (BR-F01-12).
@@ -306,7 +296,7 @@ export async function verifyEmail(
   };
 }
 
-async function recordSessionStarted(
+export async function recordSessionStarted(
   runtime: AuthRuntime,
   userId: string,
   sessionId: string,
