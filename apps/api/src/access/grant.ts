@@ -66,10 +66,18 @@ export function covers(
       ok = storeId !== null && storeId === assignment.store_id;
       break;
     case 'environment':
-      ok = environment != null && environment.id === assignment.environment_id;
+      ok =
+        environment !== null &&
+        environment !== undefined &&
+        environment.id === assignment.environment_id;
       break;
   }
-  if (ok && assignment.environment_types !== null && environment != null) {
+  if (
+    ok &&
+    assignment.environment_types !== null &&
+    environment !== null &&
+    environment !== undefined
+  ) {
     ok = assignment.environment_types.includes(environment.type);
   }
   return ok;

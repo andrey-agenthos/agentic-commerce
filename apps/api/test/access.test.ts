@@ -208,27 +208,43 @@ describe('authorize() and channel filters (F02 §8.2, §8.3)', () => {
   ]);
 
   it('denies a missing code with details.missing, or hides the resource for reads by id', () => {
-    expect(failure(() => authorize(grant, { requiredCodes: ['products:write'] }))).toMatchObject({
+    expect(
+      failure(() => {
+        authorize(grant, { requiredCodes: ['products:write'] });
+      }),
+    ).toMatchObject({
       code: 'PERMISSION_DENIED',
       details: { missing: 'products:write' },
     });
     expect(
-      failure(() => authorize(grant, { requiredCodes: ['products:read'], isReadById: true })),
+      failure(() => {
+        authorize(grant, { requiredCodes: ['products:read'], isReadById: true });
+      }),
     ).toMatchObject({ code: 'NOT_FOUND' });
-    expect(() => authorize(grant, { requiredCodes: ['settings:read'] })).not.toThrow();
+    expect(() => {
+      authorize(grant, { requiredCodes: ['settings:read'] });
+    }).not.toThrow();
   });
 
   it('applies the channel restriction to writes, reads by id and unrestricted-only operations', () => {
     const base = { requiredCodes: ['orders:refund'], channelScopedCodes: ['orders:refund'] };
-    expect(() => authorize(grant, { ...base, isWrite: true, channels: [CH1] })).not.toThrow();
+    expect(() => {
+      authorize(grant, { ...base, isWrite: true, channels: [CH1] });
+    }).not.toThrow();
     expect(
-      failure(() => authorize(grant, { ...base, isWrite: true, channels: [CH1, CH2] })),
+      failure(() => {
+        authorize(grant, { ...base, isWrite: true, channels: [CH1, CH2] });
+      }),
     ).toMatchObject({ details: { reason: 'channel_restricted' } });
     expect(
-      failure(() => authorize(grant, { ...base, isReadById: true, channels: [CH2] })),
+      failure(() => {
+        authorize(grant, { ...base, isReadById: true, channels: [CH2] });
+      }),
     ).toMatchObject({ code: 'NOT_FOUND' });
     expect(
-      failure(() => authorize(grant, { ...base, requiresUnrestrictedChannels: true })),
+      failure(() => {
+        authorize(grant, { ...base, requiresUnrestrictedChannels: true });
+      }),
     ).toMatchObject({ code: 'PERMISSION_DENIED' });
   });
 
