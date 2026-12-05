@@ -151,12 +151,7 @@ export async function createApp(
     adapter,
     { logger: silent ? false : ['fatal', 'error', 'warn', 'log'] },
   );
-  app.useGlobalFilters(
-    new ApiExceptionFilter(
-      documentationBaseUrl,
-      app.get<ErrorLocalizer | undefined>(ERROR_LOCALIZER, { strict: false }),
-    ),
-  );
+  app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl, errorLocalizer(app)));
   app.get(Gateway).register(adapter.getInstance());
   if (platform) app.get(McpEndpoint).register(adapter.getInstance());
   if (redis)
@@ -166,4 +161,13 @@ export async function createApp(
       .addHook('onClose', () => void redis.quit());
   app.enableShutdownHooks();
   return app;
+}
+
+/** The localizer exists only where the platform registry (and with it the i18n module) is served. */
+function errorLocalizer(app: NestFastifyApplication): ErrorLocalizer | undefined {
+  try {
+    return app.get<ErrorLocalizer>(ERROR_LOCALIZER, { strict: false });
+  } catch {
+    return undefined;
+  }
 }

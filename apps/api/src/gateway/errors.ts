@@ -79,8 +79,8 @@ export async function sendError(
   let body = toErrorBody(error, request.id, documentationBaseUrl);
   if (localizer !== undefined) {
     try {
-      const header = request.headers['accept-language'];
-      body = await localizer.localize(body, Array.isArray(header) ? header[0] : header);
+      const header: string | string[] | undefined = request.headers['accept-language'];
+      body = await localizer.localize(body, typeof header === 'string' ? header : header?.[0]);
     } catch (failure) {
       // A catalog problem must never hide the real error: the English envelope goes out.
       request.log.error({ err: failure }, 'could not localize the error envelope');

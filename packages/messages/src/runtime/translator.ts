@@ -200,7 +200,7 @@ export class Translator {
         ...tags,
         br: () => '\n',
       });
-      return Array.isArray(out) ? out.join('') : String(out);
+      return Array.isArray(out) ? out.join('') : out;
     } catch (error) {
       throw this.#asRenderError(key, error);
     }

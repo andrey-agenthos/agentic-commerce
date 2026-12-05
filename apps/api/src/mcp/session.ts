@@ -708,11 +708,13 @@ export class McpSession {
 
   /** Renders the envelope of a failed call in the session's language; the English one stays on any failure. */
   private async localized(outcome: Outcome): Promise<Outcome> {
-    const localize = this.#deps.localize;
     const first = outcome.result.content[0];
-    if (localize === undefined || first?.type !== 'text') return outcome;
+    if (this.#deps.localize === undefined || first?.type !== 'text') return outcome;
     try {
-      const body = await localize(JSON.parse(first.text) as ErrorBody, this.#acceptLanguage);
+      const body = await this.#deps.localize(
+        JSON.parse(first.text) as ErrorBody,
+        this.#acceptLanguage,
+      );
       return {
         ...outcome,
         result: {

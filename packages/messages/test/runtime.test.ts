@@ -4,6 +4,7 @@ import {
   Translator,
   parseDecimal,
   formatMoney,
+  type DeferredParam,
   type MessageParams,
 } from '../src/runtime/index.js';
 import { defineMessage } from '../src/index.js';
@@ -82,10 +83,16 @@ describe('Translator', () => {
         inner: {
           kind: 'message_ref',
           key: 'activity.nested',
-          params: { inner: { kind: 'message_ref', key: 'orders.total', params: { amount: 'x' } } },
+          params: {
+            inner: {
+              kind: 'message_ref',
+              key: 'orders.total',
+              params: { amount: { kind: 'string', value: 'x' } },
+            },
+          },
         },
       },
-    } as const;
+    } as const satisfies DeferredParam;
     expect(t.key('activity.nested', { inner: nested })).toBe('Zmiana: Zmiana: Zmiana: ');
   });
 
@@ -120,13 +127,13 @@ describe('Translator', () => {
 
   it('throws typed errors', () => {
     const t = make();
-    expect(() => t.key('nope.nope.nope')).toThrowError(RenderError);
+    expect(() => t.key('nope.nope.nope')).toThrow(RenderError);
     try {
       t.key('orders.total', {});
     } catch (error) {
       expect((error as RenderError).code).toBe('PLACEHOLDER_MISMATCH');
     }
-    expect(() => make({ lookup: () => '{broken' }).key('a.b.c')).toThrowError(RenderError);
+    expect(() => make({ lookup: () => '{broken' }).key('a.b.c')).toThrow(RenderError);
   });
 });
 

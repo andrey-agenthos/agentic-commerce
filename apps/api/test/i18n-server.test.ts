@@ -16,9 +16,9 @@ const VERSION = '1.0.0';
 let database: TestDatabase;
 const storage = new MemoryCatalogStorage('https://cdn.example.test');
 const service = new CatalogService(storage);
-const nbsp = (text: string) => text.replaceAll(/[  ]/g, ' ');
+const nbsp = (text: string) => text.replaceAll(/\s/g, String.fromCodePoint(32));
 
-const seedMessage = (key: string, source: string, placeholders: object[] = []) =>
+const seedMessage = (key: string, source: string) =>
   runInScope(PLATFORM, () =>
     db.insert(schema.uiMessage).values({
       key,
@@ -26,7 +26,7 @@ const seedMessage = (key: string, source: string, placeholders: object[] = []) =
       source_text: source,
       source_hash: `hash:${source}`,
       description: 'Test message for server rendering.',
-      placeholders,
+      placeholders: [],
       status: 'active',
       introduced_in_version: '0.1.0',
     }),
@@ -47,7 +47,7 @@ const seedTranslation = (key: string, locale: string, text: string, source: stri
 beforeAll(async () => {
   database = await startTestDatabase();
   configureDatabase({ appUrl: database.appUrl, platformUrl: database.platformUrl });
-  const rows: [string, string, string, object[]?][] = [
+  const rows: [string, string, string][] = [
     ['errors.NOT_FOUND', 'The resource does not exist.', 'Zasób nie istnieje.'],
     ['errors.INSUFFICIENT_STOCK', 'Only {available} left.', 'Zostało tylko {available}.'],
     [
@@ -147,7 +147,7 @@ describe('server rendering (F26.4)', () => {
     const server = new ServerMessages({
       storage,
       version: VERSION,
-      usableLocales: async () => ['pl'],
+      usableLocales: () => Promise.resolve(['pl']),
       ttlMs: 60_000,
       clock: () => now,
     });

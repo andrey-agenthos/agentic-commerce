@@ -205,11 +205,12 @@ export function parseDecimal(input: string, { locale }: FormatOptions): string |
   const latin = new Intl.NumberFormat(locale, { useGrouping: false });
   for (let d = 0; d < 10; d += 1) digits.set(latin.format(d), String(d));
 
-  let text = input.trim().replaceAll(/[\s  ]/g, '');
-  text = text.replaceAll('−', '-');
+  let text = input.trim().replaceAll(/[\s\u00a0\u202f]/g, '');
+  text = text.replaceAll('\u2212', '-');
   let out = '';
   for (const ch of text) {
-    if (digits.has(ch)) out += digits.get(ch);
+    const digit = digits.get(ch);
+    if (digit !== undefined) out += digit;
     else if (ch === decimal) out += '.';
     else if (ch === group || ch === "'" || ch === '’') continue;
     else if ((ch === '-' || ch === '+') && out === '') out += ch === '-' ? '-' : '';
