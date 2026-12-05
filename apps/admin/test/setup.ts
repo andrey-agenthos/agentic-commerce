@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+
+// Route code-splitting makes the first render slow when the machine is busy (parallel agents, CI).
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

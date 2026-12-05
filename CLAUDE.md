@@ -29,7 +29,7 @@ Migrations, operations (Admin + Storefront where specified), MCP exposure throug
 
 ```
 apps/api            NestJS 12 on Fastify (ESM). Health probes and the gateway (src/gateway, F04.1): request ids, error envelope,
-                    registry routes, environment scope, API version.
+                    registry routes, environment scope, API version. `src/mcp` (F04.16): the MCP server, `/mcp` on the environment host; tools are generated from the registry (`Gateway.invoke` runs them).
 apps/worker         NestJS standalone (F04.8): outbox relay, event consumers (BullMQ), partition and purge jobs. Modules add their
                     consumers in src/consumers/index.ts.
 packages/contracts  Zod schemas, operation registry, error model, ids, OpenAPI generation (the one place an operation is defined)
