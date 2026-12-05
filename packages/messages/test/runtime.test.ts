@@ -137,6 +137,16 @@ describe('Translator', () => {
   });
 });
 
+describe('placeholders named like tags', () => {
+  it('keeps {code} a value', () => {
+    const t = new Translator({
+      locale: 'en',
+      lookup: (k) => (k === 'a.b.c' ? 'Failed ({code})' : undefined),
+    });
+    expect(t.key('a.b.c', { code: 'INTERNAL' })).toBe('Failed (INTERNAL)');
+  });
+});
+
 describe('parseDecimal (BR-F26-31, AC-F26-02)', () => {
   it.each([
     ['1249,5', 'de-DE', '1249.5'],
