@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as OOrgSlugRouteImport } from './routes/o.$orgSlug'
 import { Route as OrgSlugStoreSlugEnvSlugRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug'
 import { Route as OOrgSlugIndexRouteImport } from './routes/o.$orgSlug.index'
@@ -22,6 +23,11 @@ import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './rout
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OOrgSlugRoute = OOrgSlugRouteImport.update({
@@ -71,6 +77,7 @@ const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/sign-in': typeof SignInRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/sign-in': typeof SignInRoute
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
@@ -92,6 +100,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/sign-in': typeof SignInRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/sign-in'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/sign-in'
     | '/o/$orgSlug/$'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
@@ -125,6 +136,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/sign-in'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
@@ -137,6 +149,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  SignInRoute: typeof SignInRoute
   OOrgSlugRoute: typeof OOrgSlugRouteWithChildren
   OrgSlugStoreSlugEnvSlugRoute: typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
 }
@@ -148,6 +161,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/o/$orgSlug': {
@@ -247,6 +267,7 @@ const OrgSlugStoreSlugEnvSlugRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  SignInRoute: SignInRoute,
   OOrgSlugRoute: OOrgSlugRouteWithChildren,
   OrgSlugStoreSlugEnvSlugRoute: OrgSlugStoreSlugEnvSlugRouteWithChildren,
 }
