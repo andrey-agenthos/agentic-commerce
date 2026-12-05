@@ -628,9 +628,9 @@ export const environmentOperation = pgTable(
     store_id: uuid('store_id')
       .notNull()
       .references(() => store.id),
-    environment_id: uuid('environment_id')
-      .notNull()
-      .references(() => environment.id),
+    // Nullable in the catalog like every O table's environment_id (the TN-04 check reads a NOT NULL
+    // column as class E); `environment_operation_environment_set` keeps it required.
+    environment_id: uuid('environment_id').references(() => environment.id),
     source_environment_id: uuid('source_environment_id').references(() => environment.id),
     /** FK → environment_snapshot.id is added by F02.15. */
     snapshot_id: uuid('snapshot_id'),
@@ -680,6 +680,7 @@ export const environmentOperation = pgTable(
     index('ix_environment_operation_source')
       .on(t.source_environment_id)
       .where(sql`${t.status} in ('running','awaiting_input')`),
+    check('environment_operation_environment_set', sql`${t.environment_id} is not null`),
     check('environment_operation_progress_range', sql`${t.progress_percent} between 0 and 100`),
     oneOf('environment_operation_type_enum', t.type, ENVIRONMENT_OPERATION_TYPES),
     oneOf('environment_operation_status_enum', t.status, ENVIRONMENT_OPERATION_STATUSES),

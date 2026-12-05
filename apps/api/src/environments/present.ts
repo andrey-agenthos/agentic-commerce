@@ -17,7 +17,8 @@ export function presentOperation(row: OperationRow): EnvironmentOperation {
   return {
     id: encodePublicId('eop', row.id),
     store_id: encodePublicId('str', row.store_id),
-    environment_id: encodePublicId('env', row.environment_id),
+    // The column is nullable in the catalog only; a CHECK keeps it set.
+    environment_id: encodePublicId('env', row.environment_id ?? ''),
     type: row.type,
     status: row.status,
     steps: row.steps,

@@ -1,5 +1,5 @@
 {
-  "id": "86646954-98ef-49f8-8a68-0b1291fe3e7b",
+  "id": "b22b13d2-0e46-41b5-85c7-b97e0e2df313",
   "prevId": "9353523f-a2ad-454b-abaa-89045b887557",
   "version": "7",
   "dialect": "postgresql",
@@ -5114,7 +5114,7 @@
           "name": "environment_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "source_environment_id": {
           "name": "source_environment_id",
@@ -5489,6 +5489,10 @@
         }
       },
       "checkConstraints": {
+        "environment_operation_environment_set": {
+          "name": "environment_operation_environment_set",
+          "value": "\"environment_operation\".\"environment_id\" is not null"
+        },
         "environment_operation_progress_range": {
           "name": "environment_operation_progress_range",
           "value": "\"environment_operation\".\"progress_percent\" between 0 and 100"

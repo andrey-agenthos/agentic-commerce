@@ -2,7 +2,7 @@ CREATE TABLE "environment_operation" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"organization_id" uuid DEFAULT current_setting('app.organization_id')::uuid NOT NULL,
 	"store_id" uuid NOT NULL,
-	"environment_id" uuid NOT NULL,
+	"environment_id" uuid,
 	"source_environment_id" uuid,
 	"snapshot_id" uuid,
 	"pre_operation_snapshot_id" uuid,
@@ -31,6 +31,7 @@ CREATE TABLE "environment_operation" (
 	"created_by_type" text,
 	"created_by_id" uuid,
 	"version" integer DEFAULT 1 NOT NULL,
+	CONSTRAINT "environment_operation_environment_set" CHECK ("environment_operation"."environment_id" is not null),
 	CONSTRAINT "environment_operation_progress_range" CHECK ("environment_operation"."progress_percent" between 0 and 100),
 	CONSTRAINT "environment_operation_type_enum" CHECK ("environment_operation"."type" IN ('provision', 'clone', 'reset', 'snapshot', 'restore', 'delete', 'purge', 'upgrade', 'promote_config', 'maintenance', 'change_type')),
 	CONSTRAINT "environment_operation_status_enum" CHECK ("environment_operation"."status" IN ('pending', 'scheduled', 'running', 'awaiting_input', 'succeeded', 'failed', 'canceled', 'rolled_back'))
