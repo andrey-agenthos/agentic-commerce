@@ -24,6 +24,8 @@ import './tenancy.js';
 export * from './tenancy.js';
 import './channels.js';
 export * from './channels.js';
+import './locales.js';
+export * from './locales.js';
 import './attribute.js';
 export * from './attribute.js';
 import './attribute-group.js';
