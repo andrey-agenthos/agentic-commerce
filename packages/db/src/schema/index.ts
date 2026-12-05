@@ -15,3 +15,4 @@ export * from './store-settings.js';
 export * from './audit.js';
 export * from './channels.js';
 export * from './attributes.js';
+export * from './media.js';

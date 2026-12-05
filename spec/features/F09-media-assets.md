@@ -1330,6 +1330,9 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 }
 ```
 
+> **Implementation note (F09.1).** The generic list contract of F04 (`filter` = predicate grammar of 01 §8, `sort`, `first/after`) takes precedence over the single-object shape above. `asset.list` therefore accepts `filter` as an F04 predicate over the scalar fields `kind`, `status`, `visibility`, `orientation`, `mime_type`, `source`, `license_status`, `license_type`, `scan_status`, `has_alpha`, `is_animated`, `name`, `width`, `height`, `bytes`, `duration_ms`, `usage_count`, `license_expires_on`, `folder_id`, `checksum_sha256` (several fields combine with `{"and": […]}`), and the library-specific filters are flat input fields next to it: `folder_id` (+ `include_subfolders`), `tags_all`, `tags_any`, `tags_none`, `missing_alt`, `is_used`, `is_trashed`. Filters that need tables of later slices (`used_by_entity_type`, `duplicate_of`, `has_duplicates`, `metadata`, `created_by`) arrive with those slices.
+> `asset_folder.delete` with `trash_contents` in F09.1 only trashes the assets of the folder (refused with `DEPENDENCY` while one is in use); the usage-aware delete policy, `asset.deleted` events and the F23 job for large folders arrive with F09.5.
+
 ### 9.3 Admin operations — uploads
 
 | Operation | Input | Output | Permission | Events | Errors |
@@ -1342,6 +1345,22 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 | `upload_session.complete` | `id`, `parts?` | session (`uploaded`/`verifying`) | `assets:write` | `upload_session.completed` (after verifying) | `UPLOAD_INCOMPLETE`, `UPLOAD_SIZE_MISMATCH`, `CHECKSUM_MISMATCH` |
 | `upload_session.cancel` | `id` | session | `assets:write` | `upload_session.failed` (reason canceled) | `STATE_TRANSITION` |
 | `upload_session.retry` | `id` (failed URL import / failed child) | session | `assets:write` | | |
+
+> **Implementation note (F09.2).**
+> - `upload_session.create` accepts `flow` `direct` or `multipart`; `url_import`, `zip_import`, `app_result` and `storefront` sessions arrive with F09.4, F09.7 and F09.9. It also takes `change_note` (stored on the new `asset_version`) and returns `upload: {mode: direct|multipart|none}`; `none` means a reused duplicate. `asset.upload_inline` returns `{ asset, session }`.
+> - `get_part_urls` is bound to `POST /upload-session/{id}/get-part-urls` (the part list is a body, not a query). The first call moves the session to `uploading`; `report_parts` does too.
+> - Error statuses: `FILE_TOO_LARGE` 413 (`details.max_bytes`, `declared_bytes`, `kind`), `PLAN_LIMIT_EXCEEDED` 402 when the plan cap is lower than the environment limit, `QUOTA_EXCEEDED` 429 (`details.headroom_bytes`), `UNSUPPORTED_MEDIA_TYPE` 415, `UPLOAD_INCOMPLETE`, `UPLOAD_SIZE_MISMATCH`, `CHECKSUM_MISMATCH` and `KIND_MISMATCH` 422. A single request is one transaction, so a failed `complete` leaves the session in its previous state (the staging object of a size or checksum mismatch is deleted; a direct upload can be PUT again, a multipart one needs a new session) instead of moving it to `failed`.
+> - Until F09.3 the `uploaded → verifying` steps run inside `complete`: size and SHA-256 come from the object store, the dedupe rule of §8.1.4 is applied, the staging object is copied to `env/{env}/originals/{asset}/v{n}/…`, the version is stored with `scan_status=pending` and the asset moves to `processing`. The declared MIME type is kept until F09.3 sniffs the content. A replacement version is stored with `is_current=false`; the pipeline makes it current (BR-F09-03, BR-F09-30).
+> - The object store is a port (`MediaStorage`); the R2 adapter needs an S3 client, which 04 §9 records first. The expiry job (`expireUploadSessions`) closes sessions past `expires_at`, aborts multipart uploads, deletes staging objects and trashes provisional assets; the worker schedules it with the adapter.
+
+> **Implementation note (F09.3).**
+> - `upload_session.complete` now ends at `verifying` (F09.2 completed the session itself); the pipeline (§8.2) completes or fails it and emits `upload_session.completed` / `upload_session.failed` then. A dedupe-reuse session is still `completed` at once.
+> - The queue is the table: `asset_version.pipeline_state` (`queued`/`running`/`done`/`failed`), `pipeline_attempt`, `pipeline_next_at`, `pipeline_locked_until`. A runner claims one version with `FOR UPDATE SKIP LOCKED` (cross-env reason `media_pipeline_claim`), reads the object and does the CPU work outside any transaction, then writes asset, version, session, events and audit entry in one transaction. A crashed runner's version is claimed again when its lock (15 min) expires. Up to 5 attempts, backoff 10 s doubling to 2 h; an unreachable scanner fails `SCAN_UNAVAILABLE` after 1 h. Runs in the API process (`pipelineIntervalMs`) until the worker has an object-store adapter, like the expiry job.
+> - Order of steps: checksum → sniff (`FORBIDDEN_FILE_TYPE`, `UNSUPPORTED_MEDIA_TYPE`, replacement `KIND_MISMATCH`) → scan (infected: object moved to `env/{env}/quarantine/…`, asset `quarantined`, `asset.quarantined`) → image. A rejected file's object is deleted. A failed replacement leaves the previous version current; only a first version makes the asset `failed`.
+> - Images: orientation is applied and the stored original loses EXIF/XMP/IPTC and GPS (JPEG: lossless segment surgery; a rotated JPEG and PNG/WebP/AVIF/TIFF/GIF are re-encoded, keeping ICC). SVG is sanitized per `svg_policy`; `data:image/svg+xml` hrefs are dropped as well as other external references, and vectors skip the raster steps (no dominant colors or placeholder until F09.4 rasterizes them). Presets with `pregenerate` and AI alt text arrive with F09.4 / F09.6.
+> - Audio, video, 3D and spin assets pass the common steps and stay `processing`; their processors (F09.6 and later) finish them. `document` and `other` become `ready` after the common steps.
+> - HEIC/HEIF is accepted, stored and scanned but cannot be decoded by the prebuilt image library: processing fails `IMAGE_FORMAT_UNSUPPORTED` until open decision TS-08 in 04 is settled.
+> - Events: `asset.ready`, `asset.processing_failed`, `asset.quarantined` and `asset.file_replaced` (a replacement does not emit `asset.updated`).
 
 ### 9.4 Admin operations — folders, tags, presets, settings
 

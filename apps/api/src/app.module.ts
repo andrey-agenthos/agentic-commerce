@@ -13,6 +13,7 @@ import { AttributesModule, type AttributesModuleOptions } from './attributes/att
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
+import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -45,6 +46,7 @@ export class AppModule implements OnApplicationShutdown {
       i18n?: I18nModuleOptions;
       /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
       attributes?: AttributesModuleOptions;
+      media?: MediaModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
@@ -53,7 +55,7 @@ export class AppModule implements OnApplicationShutdown {
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, access, provisioning, i18n, attributes, ...gatewayOptions } =
+    const { mcp, organizations, access, provisioning, i18n, attributes, media, ...gatewayOptions } =
       options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
@@ -77,6 +79,7 @@ export class AppModule implements OnApplicationShutdown {
               }),
               ChannelsModule.forRoot(),
               AttributesModule.forRoot(attributes),
+              MediaModule.forRoot(media),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
               EnvironmentsModule.forRoot({
