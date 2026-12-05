@@ -18,6 +18,7 @@ import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgS
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.taxes'
+import { Route as OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.upgrade.$feature'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -68,6 +69,12 @@ const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
     path: '/settings/taxes',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute =
+  OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport.update({
+    id: '/upgrade/$feature',
+    path: '/upgrade/$feature',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -78,6 +85,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 export interface FileRoutesByTo {
@@ -87,6 +95,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 export interface FileRoutesById {
@@ -99,6 +108,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 export interface FileRouteTypes {
@@ -112,6 +122,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
+    | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -121,6 +132,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
+    | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
   id:
     | '__root__'
@@ -132,6 +144,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
+    | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
   fileRoutesById: FileRoutesById
 }
@@ -206,6 +219,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': {
+      id: '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+      path: '/upgrade/$feature'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
   }
 }
 
@@ -227,6 +247,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
 }
 
@@ -236,6 +257,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsTaxesRoute:
       OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
+    OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute:
+      OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute,
     OrgSlugStoreSlugEnvSlugOrdersIndexRoute:
       OrgSlugStoreSlugEnvSlugOrdersIndexRoute,
   }
