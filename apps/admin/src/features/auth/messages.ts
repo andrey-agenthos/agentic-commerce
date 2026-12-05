@@ -1,6 +1,11 @@
 import { defineMessage } from '../../shared/i18n';
 
 export const authMessages = {
+  brand: defineMessage({ key: 'auth.sign_in.brand', source: 'Commerce' }),
+  intro: defineMessage({
+    key: 'auth.sign_in.intro',
+    source: 'Sign in to open your dashboard.',
+  }),
   title: defineMessage({ key: 'auth.sign_in.title', source: 'Sign in' }),
   email: defineMessage({ key: 'auth.sign_in.email', source: 'Email' }),
   password: defineMessage({ key: 'auth.sign_in.password', source: 'Password' }),

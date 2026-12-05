@@ -57,6 +57,17 @@ export const listMessages = {
     source: 'Add metadata column: key',
   }),
   addColumn: defineMessage({ key: 'list.add_column', source: 'Add column' }),
+  display: defineMessage({ key: 'list.display', source: 'Display' }),
+  allTab: defineMessage({ key: 'list.all_tab', source: 'All' }),
+  statusTabs: defineMessage({ key: 'list.status_tabs', source: 'Status' }),
+  footerShowing: defineMessage({
+    key: 'list.footer_showing',
+    source: '{shown} of {total} {resource}',
+  }),
+  footerShowingPage: defineMessage({
+    key: 'list.footer_showing_page',
+    source: '{shown} {resource}',
+  }),
   density: defineMessage({ key: 'list.density', source: 'Row density' }),
   densityComfortable: defineMessage({ key: 'list.density_comfortable', source: 'Comfortable' }),
   densityCompact: defineMessage({ key: 'list.density_compact', source: 'Compact' }),

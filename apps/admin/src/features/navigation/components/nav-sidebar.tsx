@@ -1,17 +1,24 @@
 import type { Navigation, NavItem } from '@commerce/contracts';
 import { useLocation, useRouter } from '@tanstack/react-router';
+import { cn, useSidebar } from '../../../shared/ui';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { activeItemKey, navItemHref } from '../lib/nav-links';
+import { navIcon } from '../lib/nav-icons';
 import { navItemMessages, navSectionMessages, navUiMessages } from '../messages';
 import type { StoreLocation } from '../../dashboard';
 
 type NavSidebarProps = { navigation: Navigation; location: StoreLocation };
 
-/** The store dashboard's left navigation (F25 12.2): sections of permitted items, badges, Upgrade tags. */
+/**
+ * The grouped navigation inside the dark sidebar (F25 12.2; design README §2): group labels, items
+ * with icons, badges and Upgrade tags. The active item is a lighter tile with a glowing accent dot.
+ * In the 56 px rail only the icons remain.
+ */
 export function NavSidebar({ navigation, location }: NavSidebarProps) {
   const t = useT();
   const router = useRouter();
   const { pathname } = useLocation();
+  const { collapsed } = useSidebar();
   const active = activeItemKey(
     navigation.sections.flatMap((section) => section.items),
     location,
@@ -28,26 +35,35 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
   return (
     <nav
       aria-label={t(navUiMessages.label)}
-      className="border-border bg-panel w-60 shrink-0 border-r p-2"
+      className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]"
     >
       {navigation.sections.map((section) => {
         const heading = navSectionMessages[section.key];
         const headingId = `nav-section-${section.key}`;
         return (
-          <section key={section.key} aria-labelledby={headingId} className="mb-3">
+          <section key={section.key} aria-labelledby={headingId} className="mt-3 first:mt-0">
             {section.key === 'home' ? null : (
-              <h2 id={headingId} className="text-muted-fg px-2 py-1 text-xs font-medium uppercase">
+              <h2
+                id={headingId}
+                className={cn(
+                  'text-muted-fg px-2 pt-1 pb-1 text-[11px] font-medium tracking-wide uppercase',
+                  collapsed && 'sr-only',
+                )}
+              >
                 {heading ? t(heading) : section.key}
               </h2>
             )}
-            <ul>
+            <ul className="flex flex-col gap-px">
               {section.items.map((item) => {
                 const href = navItemHref(location, item);
+                const Icon = navIcon(item.key);
+                const text = label(item);
                 return (
                   <li key={item.key}>
                     <a
                       href={href}
                       aria-current={item.key === active ? 'page' : undefined}
+                      title={collapsed ? text : undefined}
                       onClick={(event) => {
                         if (event.defaultPrevented || event.button !== 0) return;
                         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -55,15 +71,25 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
                         event.preventDefault();
                         void router.navigate({ href });
                       }}
-                      className="hover:bg-subtle flex items-center justify-between rounded-md px-2 py-1.5 text-sm aria-[current=page]:bg-subtle aria-[current=page]:font-medium"
+                      className={cn(
+                        'text-muted-fg hover:bg-subtle hover:text-fg aria-[current=page]:bg-bg aria-[current=page]:text-fg group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm aria-[current=page]:font-medium',
+                        collapsed && 'justify-center',
+                      )}
                     >
-                      <span>{label(item)}</span>
-                      {item.upsell ? (
-                        <span className="border-border-strong rounded border px-1 text-xs">
+                      <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+                      <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>{text}</span>
+                      {item.key === active ? (
+                        <span
+                          aria-hidden="true"
+                          className="bg-accent absolute top-1/2 left-px size-1.5 -translate-y-1/2 rounded-full shadow-[0_0_8px_var(--accent)]"
+                        />
+                      ) : null}
+                      {collapsed ? null : item.upsell ? (
+                        <span className="border-border-strong rounded-sm border px-1 text-[11px]">
                           {t(navUiMessages.upgrade)}
                         </span>
                       ) : item.badge ? (
-                        <span className="bg-subtle rounded-full px-1.5 text-xs">
+                        <span className="num bg-subtle text-muted-fg rounded-full px-1.5">
                           {item.badge.capped
                             ? t(navUiMessages.badgeCapped, { count: item.badge.count })
                             : item.badge.count}

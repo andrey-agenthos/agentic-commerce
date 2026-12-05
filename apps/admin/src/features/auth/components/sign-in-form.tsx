@@ -2,9 +2,10 @@ import { ApiRequestError } from '@commerce/api-client';
 import { authSignInPassword } from '@commerce/contracts';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { useT } from '../../../shared/i18n';
+import { Button, Checkbox, Input } from '../../../shared/ui';
 import { signInMutation } from '../api/mutations';
 import { authMessages } from '../messages';
 
@@ -13,8 +14,6 @@ const schema = authSignInPassword.input.pick({ email: true, password: true, reme
 type Values = z.input<typeof schema>;
 
 type SignInFormProps = { api: Parameters<typeof signInMutation>[0]; onSignedIn: () => void };
-
-const fieldClass = 'border-border-strong bg-panel w-full rounded-md border px-3 py-1.5 text-sm';
 
 export function SignInForm({ api, onSignedIn }: SignInFormProps) {
   const t = useT();
@@ -45,36 +44,44 @@ export function SignInForm({ api, onSignedIn }: SignInFormProps) {
         <label htmlFor="email" className="text-sm font-medium">
           {t(authMessages.email)}
         </label>
-        <input
+        <Input
           id="email"
           type="email"
           autoComplete="username"
           aria-invalid={errors.email ? true : undefined}
-          className={fieldClass}
           {...form.register('email')}
         />
-        {errors.email ? <p className="text-sm">{t(authMessages.required)}</p> : null}
+        {errors.email ? <p className="text-bad-fg text-xs">{t(authMessages.required)}</p> : null}
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="password" className="text-sm font-medium">
           {t(authMessages.password)}
         </label>
-        <input
+        <Input
           id="password"
           type="password"
           autoComplete="current-password"
           aria-invalid={errors.password ? true : undefined}
-          className={fieldClass}
           {...form.register('password')}
         />
-        {errors.password ? <p className="text-sm">{t(authMessages.required)}</p> : null}
+        {errors.password ? <p className="text-bad-fg text-xs">{t(authMessages.required)}</p> : null}
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" {...form.register('remember')} />
-        {t(authMessages.remember)}
-      </label>
+      <div className="flex items-center gap-2 text-sm">
+        <Controller
+          control={form.control}
+          name="remember"
+          render={({ field }) => (
+            <Checkbox
+              id="remember"
+              checked={field.value === true}
+              onCheckedChange={field.onChange}
+            />
+          )}
+        />
+        <label htmlFor="remember">{t(authMessages.remember)}</label>
+      </div>
       {failure ? (
-        <div role="alert" className="text-sm">
+        <div role="alert" className="text-bad-fg text-sm">
           <p>{t(failure)}</p>
           {error instanceof ApiRequestError && error.requestId ? (
             <p className="text-muted-fg font-mono">
@@ -83,13 +90,9 @@ export function SignInForm({ api, onSignedIn }: SignInFormProps) {
           ) : null}
         </div>
       ) : null}
-      <button
-        type="submit"
-        disabled={mutation.isPending}
-        className="border-border-strong bg-subtle rounded-md border px-3 py-1.5 text-sm font-medium"
-      >
+      <Button type="submit" variant="primary" disabled={mutation.isPending}>
         {t(mutation.isPending ? authMessages.submitting : authMessages.submit)}
-      </button>
+      </Button>
     </form>
   );
 }

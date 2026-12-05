@@ -1,16 +1,16 @@
 import type { ComparisonOp, Scalar } from '@commerce/contracts';
+import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useT } from '../i18n';
-import { Popover } from '../ui';
+import { Checkbox, Popover, inputClass } from '../ui';
 import type { FilterFieldDef } from './definition';
 import { chipText, opMessage } from './filter-chips';
 import type { FilterChip } from './list-state';
-import { GLYPH_CLOSE } from './glyphs';
 import { listMessages } from './messages';
 
-const inputClass = 'border-border bg-panel w-full rounded border px-2 py-1 text-sm';
-const buttonClass = 'border-border rounded border px-3 py-1.5 text-sm';
-const primaryClass = 'bg-accent text-accent-fg rounded px-3 py-1.5 text-sm font-medium';
+const buttonClass = 'border-border-strong hover:bg-subtle h-8 rounded-md border px-3 text-sm';
+const primaryClass =
+  'bg-inverse-bg text-inverse-fg glow-primary-hover h-8 rounded-md px-3 text-sm font-medium disabled:opacity-50';
 
 type EditorProps = {
   field: FilterFieldDef;
@@ -38,12 +38,11 @@ function MultiSelectEditor({ field, initial, onApply }: EditorProps) {
         <legend className="mb-1 text-sm font-medium">{t(field.label)}</legend>
         {(field.options ?? []).map((option) => (
           <label key={option.value} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={picked.includes(option.value)}
-              onChange={(event) => {
+              onCheckedChange={(checked) => {
                 setPicked(
-                  event.target.checked
+                  checked
                     ? [...picked, option.value]
                     : picked.filter((value) => value !== option.value),
                 );
@@ -340,7 +339,11 @@ export function AddFilter({ fields, onApply }: AddFilterProps) {
         }
       }}
       trigger={
-        <button type="button" className={buttonClass}>
+        <button
+          type="button"
+          className="border-border-strong text-muted-fg hover:bg-subtle hover:text-fg flex h-7 items-center gap-1 rounded-full border border-dashed px-2.5 text-xs font-medium"
+        >
+          <Plus aria-hidden="true" className="size-3.5" />
           {t(listMessages.filter)}
         </button>
       }
@@ -372,7 +375,7 @@ export function AddFilter({ fields, onApply }: AddFilterProps) {
                 <li key={field.key}>
                   <button
                     type="button"
-                    className="hover:bg-subtle w-full rounded px-2 py-1.5 text-left text-sm"
+                    className="hover:bg-subtle w-full rounded-md px-2 py-1.5 text-left text-sm"
                     onClick={() => {
                       setPicked(field);
                     }}
@@ -404,7 +407,7 @@ export function FilterChipView({ chip, fields, onChange, onRemove }: ChipProps) 
   const field = fields.find((item) => item.key === chip.field);
   const text = chipText(chip, fields, t);
   return (
-    <li className="bg-subtle flex items-center rounded-full text-sm">
+    <li className="border-accent/40 text-accent-fg flex h-7 items-center rounded-full border bg-[color-mix(in_oklab,var(--accent)_10%,var(--bg))] text-xs font-medium">
       {field ? (
         <Popover
           open={open}
@@ -413,7 +416,7 @@ export function FilterChipView({ chip, fields, onChange, onRemove }: ChipProps) 
             <button
               type="button"
               aria-label={t(listMessages.editFilter, { filter: text })}
-              className="rounded-l-full py-1 pl-3 pr-1"
+              className="rounded-l-full py-1 pr-1 pl-2.5"
             >
               {text}
             </button>
@@ -429,15 +432,15 @@ export function FilterChipView({ chip, fields, onChange, onRemove }: ChipProps) 
           />
         </Popover>
       ) : (
-        <span className="py-1 pl-3 pr-1">{text}</span>
+        <span className="py-1 pr-1 pl-2.5">{text}</span>
       )}
       <button
         type="button"
         aria-label={t(listMessages.removeFilter, { filter: text })}
-        className="hover:bg-border rounded-full px-2 py-1"
+        className="hover:bg-accent/15 rounded-full px-1.5 py-1"
         onClick={onRemove}
       >
-        {GLYPH_CLOSE}
+        <X aria-hidden="true" className="size-3" />
       </button>
     </li>
   );

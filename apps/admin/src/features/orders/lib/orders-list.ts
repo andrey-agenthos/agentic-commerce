@@ -28,6 +28,7 @@ export const ordersList: ListDefinition<OrderRow> = {
   rowLabel: (row) => `#${row.number}`,
   rowHref: (row, base) => `${base}/orders/${row.id}`,
   defaultSort: [{ field: 'created_at', direction: 'desc' }],
+  statusTabs: { field: 'charge_status' },
   metadataColumns: true,
   columns: [
     {

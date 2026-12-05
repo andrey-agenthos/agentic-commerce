@@ -1,5 +1,6 @@
 import { NUMBER_FORMAT_KINDS } from '@commerce/contracts';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
+import { PageHeader } from '../../../shared/ui';
 import { SectionForm, NumberPreview, type FieldGroup } from '../components/section-form';
 import { useSettingsPage } from '../hooks/use-settings-page';
 import { settingsMessages } from '../lib/messages';
@@ -18,7 +19,7 @@ function SettingsPage({
   const { settings, environmentId, canWrite } = useSettingsPage();
   return (
     <>
-      <h1 className="px-6 pt-6 text-xl font-semibold">{t(title)}</h1>
+      <PageHeader title={t(title)} />
       <SectionForm
         def={def}
         groups={groups ?? [{ fields: def.fields }]}

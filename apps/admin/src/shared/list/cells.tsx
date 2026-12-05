@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useT } from '../i18n';
 import type { Formatting, ListColumn, StatusTone } from './definition';
+import { StatusBadge } from '../ui';
 import { GLYPH_CHECK, GLYPH_DASH, GLYPH_EMPTY } from './glyphs';
 import { listMessages } from './messages';
 
@@ -23,14 +24,6 @@ export function textOf(value: unknown): string {
   }
   return value === null || value === undefined ? '' : JSON.stringify(value);
 }
-
-const TONE_CLASS: Record<StatusTone, string> = {
-  ok: 'bg-ok-bg text-ok-fg',
-  warn: 'bg-warn-bg text-warn-fg',
-  bad: 'bg-bad-bg text-bad-fg',
-  info: 'bg-info-bg text-info-fg',
-  neutral: 'bg-subtle text-muted-fg',
-};
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -87,11 +80,7 @@ type CellProps = {
 };
 
 function Pill({ tone, children }: { tone: StatusTone; children: ReactNode }) {
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE_CLASS[tone]}`}>
-      {children}
-    </span>
-  );
+  return <StatusBadge tone={tone}>{children}</StatusBadge>;
 }
 
 /** The default renderer of each column type (F25 8.3). */

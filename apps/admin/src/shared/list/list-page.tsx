@@ -1,9 +1,10 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
+import { Download } from 'lucide-react';
 import { useState } from 'react';
 import { useAccess } from '../access';
 import { useT } from '../i18n';
-import { EmptyPanel, ErrorPanel } from '../ui';
+import { Button, EmptyPanel, ErrorPanel, PageHeader, Tabs, TabsList, TabsTrigger } from '../ui';
 import { BulkBar } from './bulk-bar';
 import { defaultColumnKeys, resolveColumns } from './columns';
 import {
@@ -17,6 +18,7 @@ import { listQuery, type ListResult } from './list-query';
 import {
   chipsToFilterText,
   encodeFilter,
+  type FilterChip,
   encodeSort,
   parseListState,
   stateSignature,
@@ -74,7 +76,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
   const { api } = router.options.context;
   const [now] = useState(() => props.now ?? Date.now());
   const [visibleColumns, setVisibleColumns] = useState(() => defaultColumnKeys(definition));
-  const [density, setDensity] = useState<Density>('comfortable');
+  const [density, setDensity] = useState<Density>('compact');
   const [searchKey, setSearchKey] = useState(0);
 
   const state = parseListState(search, definition);
@@ -116,45 +118,110 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
     columns: visibleColumns,
   });
 
+  const tabField = definition.statusTabs
+    ? definition.filterFields.find((field) => field.key === definition.statusTabs?.field)
+    : undefined;
+  const otherChips = state.chips.filter((chip) => chip.field !== tabField?.key);
+  const tabChip = (value: string): FilterChip => ({
+    field: tabField?.key ?? '',
+    op: 'in',
+    value: [value],
+  });
+  const activeTab =
+    tabField && state.chips.length - otherChips.length === 1
+      ? (tabField.options ?? []).find((option) =>
+          state.chips.some(
+            (chip) =>
+              chip.field === tabField.key &&
+              chip.op === 'in' &&
+              Array.isArray(chip.value) &&
+              chip.value.length === 1 &&
+              chip.value[0] === option.value,
+          ),
+        )?.value
+      : undefined;
+  // One cheap query per tab for its count: the current filters with the tab's status instead.
+  const tabCounts = useQueries({
+    queries: tabField
+      ? [undefined, ...(tabField.options ?? []).map((option) => option.value)].map((value) =>
+          listQuery(api, environmentId, definition, {
+            ...state,
+            after: undefined,
+            size: 1,
+            chips: value === undefined ? otherChips : [...otherChips, tabChip(value)],
+          }),
+        )
+      : [],
+  });
+
   return (
-    <div className="flex flex-col">
-      <header className="flex items-center gap-3 px-4 pt-4">
-        <h1 className="text-xl font-semibold">{t(definition.title)}</h1>
-        {count ? <span className="text-muted-fg text-sm">{count}</span> : null}
-        <span className="ml-auto flex items-center gap-2">
-          {definition.export && onExport && can(definition.export.permission) ? (
-            <button
-              type="button"
-              className="border-border rounded border px-3 py-1.5 text-sm"
-              onClick={() => {
-                onExport(exportRequest());
-              }}
-            >
-              {t(listMessages.export)}
-            </button>
-          ) : null}
-          {definition.primaryAction && can(definition.primaryAction.permission) ? (
-            <a
-              href={definition.primaryAction.href(base)}
-              className="bg-accent text-accent-fg rounded px-3 py-1.5 text-sm font-medium"
-              onClick={(event) => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
-                event.preventDefault();
-                onOpen(definition.primaryAction?.href(base) ?? base);
-              }}
-            >
-              {t(definition.primaryAction.label)}
-            </a>
-          ) : null}
-        </span>
-      </header>
+    <div className="relative flex h-full min-h-0 flex-col">
+      <PageHeader
+        title={t(definition.title)}
+        actions={
+          <>
+            {definition.export && onExport && can(definition.export.permission) ? (
+              <Button
+                onClick={() => {
+                  onExport(exportRequest());
+                }}
+              >
+                <Download aria-hidden="true" className="size-3.5" />
+                {t(listMessages.export)}
+              </Button>
+            ) : null}
+            {definition.primaryAction && can(definition.primaryAction.permission) ? (
+              <Button asChild variant="primary">
+                <a
+                  href={definition.primaryAction.href(base)}
+                  onClick={(event) => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
+                    event.preventDefault();
+                    onOpen(definition.primaryAction?.href(base) ?? base);
+                  }}
+                >
+                  {t(definition.primaryAction.label)}
+                </a>
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {count ? <span className="num text-muted-fg">{count}</span> : null}
+        {tabField ? (
+          <Tabs
+            value={activeTab ?? 'all'}
+            onValueChange={(value) => {
+              change({
+                filter: encodeFilter(
+                  value === 'all' ? otherChips : [...otherChips, tabChip(value)],
+                ),
+              });
+            }}
+          >
+            <TabsList aria-label={t(listMessages.statusTabs)} className="ml-2">
+              {[{ value: 'all', label: listMessages.allTab }, ...(tabField.options ?? [])].map(
+                (option, index) => {
+                  const total = tabCounts[index]?.data?.total_count;
+                  return (
+                    <TabsTrigger key={option.value} value={option.value}>
+                      {t(option.label)}
+                      {total === undefined ? null : (
+                        <span className="num opacity-70">{formatNumber(total)}</span>
+                      )}
+                    </TabsTrigger>
+                  );
+                },
+              )}
+            </TabsList>
+          </Tabs>
+        ) : null}
+      </PageHeader>
       <ListToolbar
         definition={definition}
         state={state}
         channelLabel={channelLabel}
         channelLocked={channelLocked}
-        sortFields={definition.columns.filter((column) => column.sortable)}
-        effectiveSort={effectiveSort}
         visibleColumns={visibleColumns}
         density={density}
         searchKey={searchKey}
@@ -175,53 +242,59 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
             ...(channelLocked ? {} : { channel: undefined }),
           });
         }}
-        onSortChange={(field, direction) => {
-          change({ sort: field ? encodeSort([{ field, direction }]) : undefined });
-        }}
         onColumns={setVisibleColumns}
         onDensity={setDensity}
-        onRefresh={() => {
-          void query.refetch();
-        }}
       />
       {query.isFetching && query.data ? (
         <div
           role="status"
           aria-label={t(listMessages.refetching)}
-          className="bg-accent h-0.5 w-full animate-pulse"
+          className="bg-accent h-0.5 w-full shrink-0 animate-pulse"
         />
       ) : null}
       {query.isError && query.data ? (
         <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
-      <ListResults
-        // Selection and cursor trail belong to one result set.
-        key={stateSignature(state)}
-        {...props}
-        state={state}
-        result={query.data}
-        pending={query.isPending}
-        error={query.isError && !query.data ? query.error : null}
-        onRetry={() => {
-          void query.refetch();
-        }}
-        columns={columns}
-        effectiveSort={effectiveSort}
-        density={density}
-        now={now}
-        filtered={filtered}
-        sizes={sizes}
-        formatNumber={formatNumber}
-        change={change}
-        onClearFilters={() => {
-          setSearchKey((key) => key + 1);
-          change({
-            q: undefined,
-            filter: undefined,
-            ...(channelLocked ? {} : { channel: undefined }),
-          });
-        }}
-      />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ListResults
+          // Selection and cursor trail belong to one result set.
+          key={stateSignature(state)}
+          {...props}
+          state={state}
+          result={query.data}
+          pending={query.isPending}
+          error={query.isError && !query.data ? query.error : null}
+          onRetry={() => {
+            void query.refetch();
+          }}
+          columns={columns}
+          effectiveSort={effectiveSort}
+          density={density}
+          now={now}
+          filtered={filtered}
+          sizes={sizes}
+          formatNumber={formatNumber}
+          change={change}
+          onClearFilters={() => {
+            setSearchKey((key) => key + 1);
+            change({
+              q: undefined,
+              filter: undefined,
+              ...(channelLocked ? {} : { channel: undefined }),
+            });
+          }}
+          totalText={
+            total === undefined
+              ? null
+              : t(
+                  total > PLATEAU || query.data?.total_count_is_estimate
+                    ? listMessages.countAtLeast
+                    : listMessages.countExact,
+                  { count: formatNumber(Math.min(total, PLATEAU)) },
+                )
+          }
+        />
+      </div>
     </div>
   );
 }
@@ -241,6 +314,7 @@ type ListResultsProps<Row extends ListRow> = ListPageProps<Row> & {
   formatNumber: (value: number) => string;
   change: (patch: Partial<ListSearch>) => void;
   onClearFilters: () => void;
+  totalText: string | null;
 };
 
 function SkeletonRows() {
@@ -249,11 +323,19 @@ function SkeletonRows() {
     <div
       role="status"
       aria-label={t(listMessages.refetching)}
-      className="flex flex-col gap-2 px-4 py-3"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       {Array.from({ length: 10 }, (_, index) => (
         // Placeholder rows have no identity and never reorder.
-        <div key={index} className="bg-subtle h-8 animate-pulse rounded" />
+        <div
+          key={index}
+          className="border-border flex h-11 shrink-0 items-center gap-4 border-b px-4"
+        >
+          <div className="bg-subtle size-4 animate-pulse rounded-sm" />
+          <div className="bg-subtle h-3 w-24 animate-pulse rounded" />
+          <div className="bg-subtle h-3 w-40 animate-pulse rounded" />
+          <div className="bg-subtle h-3 w-20 animate-pulse rounded" />
+        </div>
       ))}
     </div>
   );
@@ -275,6 +357,7 @@ function ListResults<Row extends ListRow>({
   formatNumber,
   change,
   onClearFilters,
+  totalText,
   onSearchChange,
   environmentId,
   environmentType,
@@ -295,7 +378,7 @@ function ListResults<Row extends ListRow>({
   if (pending) return <SkeletonRows />;
   if (error)
     return (
-      <div className="p-4">
+      <div className="min-h-0 flex-1 overflow-auto p-4">
         <ErrorPanel error={error} onRetry={onRetry} />
       </div>
     );
@@ -310,7 +393,7 @@ function ListResults<Row extends ListRow>({
         actions={
           <button
             type="button"
-            className="border-border rounded border px-3 py-1.5 text-sm"
+            className="border-border-strong hover:bg-subtle h-8 rounded-md border px-3 text-sm font-medium"
             onClick={onClearFilters}
           >
             {t(listMessages.clearFilters)}
@@ -325,7 +408,7 @@ function ListResults<Row extends ListRow>({
           cta && can(cta.permission) ? (
             <a
               href={cta.href(base)}
-              className="bg-accent text-accent-fg rounded px-3 py-1.5 text-sm font-medium"
+              className="bg-inverse-bg text-inverse-fg glow-primary-hover inline-flex h-8 items-center rounded-md px-3 text-sm font-medium"
               onClick={(event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
                 event.preventDefault();
@@ -340,20 +423,8 @@ function ListResults<Row extends ListRow>({
     );
   }
 
-  const toggleRow = (id: string) => {
+  const changeSelection = (next: ReadonlySet<string>) => {
     setAllMatching(false);
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelected(next);
-  };
-  const togglePage = (select: boolean) => {
-    setAllMatching(false);
-    const next = new Set(selected);
-    for (const row of rows) {
-      if (select) next.add(row.id);
-      else next.delete(row.id);
-    }
     setSelected(next);
   };
   const clearSelection = () => {
@@ -379,8 +450,7 @@ function ListResults<Row extends ListRow>({
         sort={effectiveSort}
         onSort={sortBy}
         selected={selected}
-        onToggleRow={toggleRow}
-        onTogglePage={togglePage}
+        onSelectionChange={changeSelection}
         density={density}
         base={base}
         formatting={formatting}
@@ -388,8 +458,24 @@ function ListResults<Row extends ListRow>({
         api={api}
         onOpen={onOpen}
       />
-      <p className="text-muted-fg px-4 py-1 text-xs">{t(listMessages.keyboardHint)}</p>
       <Pagination
+        summary={
+          totalText === null
+            ? t(listMessages.footerShowingPage, {
+                shown: formatNumber(rows.length),
+                resource: t(definition.resourceName),
+              })
+            : t(listMessages.footerShowing, {
+                shown: formatNumber(rows.length),
+                total: totalText,
+                resource: t(definition.resourceName),
+              })
+        }
+        selected={
+          selected.size === 0 || allMatching
+            ? null
+            : t(listMessages.selected, { count: formatNumber(selected.size) })
+        }
         hasNext={pageInfo?.has_next_page === true}
         canGoBack={state.after !== undefined}
         size={state.size}

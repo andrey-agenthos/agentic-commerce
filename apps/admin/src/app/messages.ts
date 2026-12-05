@@ -21,6 +21,21 @@ export const shellMessages = {
     description: 'Why an environment cannot be opened, e.g. suspended',
   }),
   header: defineMessage({ key: 'shell.header', source: 'Header' }),
+  sidebar: defineMessage({ key: 'shell.sidebar', source: 'Sidebar' }),
+  notifications: defineMessage({ key: 'shell.notifications', source: 'Notifications' }),
+  noNotifications: defineMessage({
+    key: 'shell.no_notifications',
+    source: 'You are all caught up.',
+  }),
+  searchEntry: defineMessage({ key: 'shell.search_entry', source: 'Search' }),
+  commandPalette: defineMessage({ key: 'shell.command_palette', source: 'Search the dashboard' }),
+  commandPlaceholder: defineMessage({
+    key: 'shell.command_placeholder',
+    source: 'Go to a page…',
+  }),
+  commandPages: defineMessage({ key: 'shell.command_pages', source: 'Pages' }),
+  commandStores: defineMessage({ key: 'shell.command_stores', source: 'Stores' }),
+  signedInAs: defineMessage({ key: 'shell.signed_in_as', source: 'Signed in as {name}' }),
   pages: {
     homeTitle: defineMessage({ key: 'pages.home.title', source: 'Home' }),
     ordersTitle: defineMessage({ key: 'pages.orders.title', source: 'Orders' }),

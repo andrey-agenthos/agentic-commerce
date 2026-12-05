@@ -20,4 +20,7 @@ export const uiMessages = {
     key: 'ui.confirm_dialog.typed_label',
     source: 'Confirmation',
   }),
+  toggleSidebar: defineMessage({ key: 'ui.toggle_sidebar', source: 'Toggle sidebar' }),
+  search: defineMessage({ key: 'ui.search', source: 'Search' }),
+  noResults: defineMessage({ key: 'ui.no_results', source: 'No results.' }),
 } as const;

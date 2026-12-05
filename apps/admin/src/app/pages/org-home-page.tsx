@@ -2,6 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { defaultEnvironment, switchTargetsQuery } from '../../features/dashboard';
 import { useT } from '../../shared/i18n';
+import { PageHeader } from '../../shared/ui';
 import { shellMessages } from '../messages';
 
 const orgRoute = getRouteApi('/o/$orgSlug/');
@@ -16,9 +17,9 @@ export function OrgHomePage() {
   const stores = targets.stores.filter((store) => store.organization_id === organization?.id);
 
   return (
-    <div className="p-6">
-      <h1 className="text-xl font-semibold">{t(shellMessages.organizationStores)}</h1>
-      <ul className="mt-4 flex flex-col gap-2">
+    <>
+      <PageHeader title={t(shellMessages.organizationStores)} />
+      <ul className="flex flex-col gap-1 p-4">
         {stores.map((store) => {
           const environment = defaultEnvironment(targets, store.id);
           return (
@@ -38,6 +39,6 @@ export function OrgHomePage() {
           );
         })}
       </ul>
-    </div>
+    </>
   );
 }
