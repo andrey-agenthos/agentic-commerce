@@ -103,9 +103,8 @@ export function SidebarUser({ name }: { name: string }) {
     >
       <MenuLabel>{t(shellMessages.signedInAs, { name })}</MenuLabel>
       <MenuItem
-        disabled
         onSelect={() => {
-          // The personal account pages (/account, F01) are not built yet.
+          void router.navigate({ to: '/account/profile' });
         }}
       >
         <span className="flex items-center gap-2">
