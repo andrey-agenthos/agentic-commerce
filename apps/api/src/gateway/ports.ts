@@ -29,6 +29,8 @@ export type EnvironmentResolver = {
 /** Who is calling and what they may do, as established by the credential's own row (06 TN-08). */
 export type Principal = {
   actor: { type: ActorType; id: string | null };
+  /** Set when `actor` is an `agent` (an MCP session): the credential's own actor, recorded next to it (03 R-18). */
+  actingAs?: { type: ActorType; id: string | null };
   organizationId: string;
   /** The environment the credential implies (environment keys, app tokens); null for org-level ones. */
   environmentId: string | null;

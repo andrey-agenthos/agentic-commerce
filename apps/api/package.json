@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@commerce/config": "workspace:*",
+    "@commerce/events": "workspace:*",
     "@swc/core": "1.16.22",
     "@testcontainers/postgresql": "12.2.2",
     "@testcontainers/redis": "12.2.2",

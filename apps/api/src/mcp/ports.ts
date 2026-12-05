@@ -1,4 +1,6 @@
 /** `developer_settings` as MCP reads it (F04 §5.17). F04.9 implements the reader over the table. */
+export type ConfirmationPolicy = 'destructive' | 'destructive_and_bulk' | 'all_writes';
+
 export type McpSettings = {
   /** BR-F04-90: off ⇒ `MCP_DISABLED` for new sessions, active ones end. */
   enabled: boolean;
@@ -6,6 +8,8 @@ export type McpSettings = {
   defaultToolsets: readonly string[];
   /** `mcp_allow_key_auth`: API keys and PATs may open sessions (else OAuth only). */
   allowKeyAuth: boolean;
+  /** `mcp_confirmation_policy` (§8.18): which tools need confirmation. */
+  confirmationPolicy: ConfirmationPolicy;
   /** `mcp_calls_per_minute`: a per-session override, lower than the plan's only. */
   callsPerMinute?: number;
 };
@@ -21,6 +25,7 @@ export class DefaultMcpSettings implements McpSettingsReader {
       enabled: true,
       defaultToolsets: ['essentials'],
       allowKeyAuth: true,
+      confirmationPolicy: 'destructive_and_bulk',
     });
   }
 }

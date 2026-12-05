@@ -18,7 +18,7 @@ import {
   type OperationRegistry,
   type Surface,
 } from '@commerce/contracts';
-import { runInScope, type Scope } from '@commerce/db';
+import { db, runInScope, sql, type Scope } from '@commerce/db';
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
@@ -52,6 +52,14 @@ import {
 } from './tokens.js';
 import { RateLimiter, rateLimitHeaders, type RateLimitStore } from './rate-limit.js';
 
+async function capturedEvents(requestId: string): Promise<CapturedEvent[]> {
+  const rows = await db.execute<CapturedEvent>(sql`
+    select type, subject_type, subject_id, changes, data from domain_event
+    where correlation_id = ${requestId} and occurred_at >= now() - interval '10 minutes'
+    order by occurred_at, id`);
+  return rows.rows;
+}
+
 /** What `Gateway.invoke` needs of a call that did not arrive as an HTTP request of its own. */
 export type InvokeCall = {
   principal: Principal;
@@ -64,7 +72,28 @@ export type InvokeCall = {
   userAgent: string | null;
   /** Set for calls made on someone's behalf, such as an MCP session (`actor_via`, BR-F04-92). */
   via?: Record<string, unknown>;
+  /** Set for an MCP session: handlers see actor `agent` (id = the session) acting for the credential (03 R-18). */
+  agent?: { id: string };
 };
+
+/** An event the operation would have emitted, captured before a dry run rolled back (F04 §8.18). */
+export type CapturedEvent = {
+  type: string;
+  subject_type: string;
+  subject_id: string;
+  changes: unknown;
+  data: unknown;
+};
+
+/** What a dry run returns: the would-be result and events; nothing was written. */
+export type DryRunOutcome = { result: unknown; events: CapturedEvent[] };
+
+/** Thrown inside the scope to roll the transaction back after a dry run captured its outcome. */
+class DryRunRollback extends Error {
+  constructor(readonly outcome: DryRunOutcome) {
+    super('dry run');
+  }
+}
 
 type HostKind = 'environment' | 'organization';
 type Route = { surface: Surface; prefix: string; hostKind: HostKind };
@@ -422,7 +451,27 @@ export class Gateway implements OnApplicationBootstrap {
    * the transport.
    */
   async invoke(operation: Operation, call: InvokeCall): Promise<unknown> {
-    const { principal, environment } = call;
+    return (await this.run(operation, call, false)) as unknown;
+  }
+
+  /**
+   * Runs the operation exactly as `invoke` does, then rolls the transaction back (F04 §8.18): no
+   * row and no event survives. The events the handler emitted are read back before the rollback.
+   */
+  async dryRun(operation: Operation, call: InvokeCall): Promise<DryRunOutcome> {
+    return (await this.run(operation, call, true)) as DryRunOutcome;
+  }
+
+  private async run(operation: Operation, call: InvokeCall, dryRun: boolean): Promise<unknown> {
+    // A call made through MCP is the agent's, on behalf of the credential's own actor (03 R-18).
+    const principal: Principal = call.agent
+      ? {
+          ...call.principal,
+          actor: { type: 'agent', id: call.agent.id },
+          actingAs: call.principal.actor,
+        }
+      : call.principal;
+    const { environment } = call;
     const missing = operation.permissions.filter((code) => !principal.permissions.has(code));
     if (missing.length > 0) {
       throw new ApiError({
@@ -465,15 +514,24 @@ export class Gateway implements OnApplicationBootstrap {
       response: { append: () => undefined },
       ...(call.via ? { via: call.via } : {}),
     };
-    const outcome = await runInScope(scope, async () => {
-      try {
-        const value = await handler(input, context);
-        return { ok: true as const, result: operation.output.parse(value) };
-      } catch (error) {
-        if (error instanceof CommittedFailure) return { ok: false as const, error: error.error };
-        throw error;
-      }
-    });
+    let outcome: { ok: true; result: unknown } | { ok: false; error: ApiError };
+    try {
+      outcome = await runInScope(scope, async () => {
+        try {
+          const value = await handler(input, context);
+          const result = operation.output.parse(value);
+          if (dryRun)
+            throw new DryRunRollback({ result, events: await capturedEvents(call.requestId) });
+          return { ok: true as const, result };
+        } catch (error) {
+          if (error instanceof CommittedFailure) return { ok: false as const, error: error.error };
+          throw error;
+        }
+      });
+    } catch (error) {
+      if (error instanceof DryRunRollback) return error.outcome;
+      throw error;
+    }
     if (!outcome.ok) throw outcome.error;
     if (admission?.costKey) {
       const actual = Math.min(actualQueryCost(operation, input, outcome.result), estimatedCost);
