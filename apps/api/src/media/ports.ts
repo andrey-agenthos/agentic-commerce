@@ -1,3 +1,4 @@
+import { EicarScanner } from './scanner.js';
 import { InMemoryMediaStorage } from './storage.memory.js';
 /**
  * Ports to modules that are not built yet (91 rule 3). Each default accepts everything and is
@@ -59,6 +60,8 @@ export interface MediaStorage {
   abortMultipart(key: string, uploadId: string): Promise<void>;
   /** The verifier of §8.1.3: size and SHA-256 of the stored object, or null when it is missing. */
   stat(key: string): Promise<{ bytes: number; sha256: string } | null>;
+  /** The whole object, or null when it is missing (the pipeline reads uploads with this). */
+  get(key: string): Promise<Uint8Array | null>;
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
   copy(from: string, to: string): Promise<void>;
   delete(key: string): Promise<void>;
@@ -93,7 +96,14 @@ export class NoPipeline implements MediaPipeline {
 }
 export const MEDIA_PIPELINE = Symbol('MEDIA_PIPELINE');
 
+/** F09.3 §8.2: the antivirus engine (ClamAV `clamd`, 04 §1). Throws when it cannot be reached. */
+export interface MalwareScanner {
+  scan(body: Uint8Array): Promise<{ clean: true } | { clean: false; signature: string }>;
+}
+export const MEDIA_SCANNER = Symbol('MEDIA_SCANNER');
+
 export type MediaDependencies = {
+  scanner: MalwareScanner;
   locales: MediaLocales;
   usages: MediaUsages;
   storage: MediaStorage;
@@ -106,6 +116,7 @@ export function defaultMediaDependencies(): MediaDependencies {
     locales: new AnyLocale(),
     usages: new NoUsages(),
     storage: new InMemoryMediaStorage(),
+    scanner: new EicarScanner(),
     entitlements: new UnlimitedMedia(),
     pipeline: new NoPipeline(),
     now: () => new Date(),

@@ -36,6 +36,7 @@
 | Durable automations (F19 journeys) | Temporal, self-hosted on Railway | Decided |
 | Behavioural analytics store (R-24) | ClickHouse-compatible columnar database | **Open** (§9) |
 | Media storage & transforms | Cloudflare R2 + Cloudflare Images | Decided |
+| Media ingestion & image processing (F09.3) | `sharp` (libvips) for decode, auto-orient, metadata stripping, downscaling and LQIP; `blurhash` for placeholders; `file-type` for magic-byte sniffing; `fast-xml-parser` with its split-out `fast-xml-builder` and `fast-xml-validator` for SVG sanitizing; ClamAV (`clamd` over TCP, own protocol client) for virus scans | Decided (F09.3) |
 | Edge / CDN for APIs | None at launch | Decided |
 | Identity & auth | Better Auth (server-side sessions, staff and shoppers) + own OAuth 2.1 layer for MCP clients; rules in `06-auth-and-tenancy.md` | Decided |
 | MCP server | `@modelcontextprotocol/sdk` 1.32.x (TypeScript): the low-level `Server` with `StreamableHTTPServerTransport` on Fastify, one per session, tools generated from the operation registry (`McpServer`'s register-a-tool API cannot express a tool list that differs per session) | Decided (F04.16) |
@@ -64,6 +65,7 @@ apps/
   storefront/         Reference Next.js storefront (90 §B5)
   hosted-checkout/    F30 hosted checkout (Next.js App Router), a Storefront API client served on merchant checkout domains (v1.1)
 packages/
+  media/              Pure media processing used by api and worker (F09.3): sniffing, forbidden types, SVG sanitizing, EXIF/GPS stripping, image analysis (colors, blurhash, LQIP)
   events/             Outbox: emitEvent, relay, BullMQ bus, consumer SDK, event type seeding (F04.8)
   contracts/          Zod schemas + operation registry (the single source of the API surface)
   api-client/         Typed TS client + TanStack Query options used by admin (F25.1 ships a small hand-written one over the operation registry; the F04 generator replaces it, keeping the query-key shape)
@@ -232,7 +234,9 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 ## 9. Open decisions
 
-**Decided since the first draft:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
+**Decided since the first draft:** `sharp`, `blurhash`, `file-type`, `fast-xml-parser`, `fast-xml-builder` and `fast-xml-validator` join the stack (§1) with the new `packages/media` (§2) for F09.3, recorded before the dependencies were added; HEIC/HEIF decoding is not covered by sharp's prebuilt libvips and stays open as TS-08.
+
+**Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |
 |---|---|---|---|
@@ -243,3 +247,4 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 | TS-05 | GraphQL surface for Saleor-style storefront developers. | Not at launch; generate from the registry if demand appears. | Post-launch |
 | TS-06 | Postgres BM25 (`pg_search`) availability on Railway Postgres. | Use `tsvector` + `pg_trgm` only. | F22 search slices |
 | TS-07 | How merchant `checkout` (and later `api`/`media`) custom hostnames reach our services with managed TLS (F02 §5.10, F30). Railway custom domains per service have count limits and no per-hostname certificate API we control. | **Cloudflare for SaaS (custom hostnames)** in front of `hosted-checkout` only: F02 verification and ACME map to Cloudflare's hostname validation and certificate lifecycle; the APIs stay without a CDN (TS-03). | F02 custom-domain slices (M5 T5-E), before F30.3 |
+| TS-08 | HEIC/HEIF decoding for F09.3: the prebuilt libvips of `sharp` reads AVIF but not HEIC. A wasm decoder (`libheif-js`) or a libvips build with libheif in the worker image. | Accept HEIC/HEIF uploads (sniffed, stored, scanned) and fail processing with `IMAGE_FORMAT_UNSUPPORTED` until a decoder is chosen. | Before F09.3 reaches production (T0-D) |

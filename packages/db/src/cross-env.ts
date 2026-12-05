@@ -23,6 +23,8 @@ export const CROSS_ENV_REASONS = {
     'F04.16: the worker closes MCP sessions of all organizations that are idle or past their lifetime (7.7).',
   upload_session_expiry:
     "F09.2: the expiry job claims upload sessions of all environments that are past expires_at, then closes each inside its environment's scope.",
+  media_pipeline_claim:
+    "F09.3: the media worker claims the next queued asset version of any environment (FOR UPDATE SKIP LOCKED) and then processes it inside that environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

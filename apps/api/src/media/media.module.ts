@@ -25,21 +25,36 @@ import {
   uploadSessionReportParts,
   uploadSessionRetry,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import type { AuditWriter } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { folderHandlers, settingsHandlers, tagHandlers } from './folders.handlers.js';
 import { assetHandlers } from './media.handlers.js';
 import { uploadHandlers } from './uploads.handlers.js';
+import { MediaPipelineRunner } from './pipeline.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
 
 const MEDIA_OPTIONS = Symbol('MEDIA_OPTIONS');
-export type MediaModuleOptions = Partial<MediaDependencies> & { audit?: AuditWriter };
+export type MediaModuleOptions = Partial<MediaDependencies> & {
+  audit?: AuditWriter;
+  /** Runs the F09.3 ingestion pipeline in this process every so many milliseconds (off when unset). */
+  pipelineIntervalMs?: number;
+};
 
 /** Binds the F09.1 operations (assets, folders, tags, translations, media settings) and the F09.2 upload sessions. */
 @Module({})
-export class MediaModule implements OnModuleInit {
+export class MediaModule implements OnModuleInit, OnApplicationShutdown {
+  #timer: NodeJS.Timeout | undefined;
+  #running = false;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(MEDIA_OPTIONS) private readonly options: MediaModuleOptions,
@@ -50,7 +65,7 @@ export class MediaModule implements OnModuleInit {
   }
 
   onModuleInit(): void {
-    const { audit = new DatabaseAuditWriter(), ...overrides } = this.options;
+    const { audit = new DatabaseAuditWriter(), pipelineIntervalMs, ...overrides } = this.options;
     const deps: MediaDependencies = { ...defaultMediaDependencies(), ...overrides };
     const assets = assetHandlers(deps, audit);
     const folders = folderHandlers(audit);
@@ -82,5 +97,27 @@ export class MediaModule implements OnModuleInit {
     h.implement(uploadSessionCancel, uploads.cancel);
     h.implement(uploadSessionRetry, uploads.retry);
     h.implement(assetUploadInline, uploads.uploadInline);
+
+    if (pipelineIntervalMs !== undefined) {
+      const runner = new MediaPipelineRunner(deps, audit);
+      const log = new Logger('media-pipeline');
+      this.#timer = setInterval(() => {
+        if (this.#running) return;
+        this.#running = true;
+        runner
+          .tick()
+          .catch((error: unknown) => {
+            log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+          })
+          .finally(() => {
+            this.#running = false;
+          });
+      }, pipelineIntervalMs);
+      this.#timer.unref();
+    }
+  }
+
+  onApplicationShutdown(): void {
+    if (this.#timer) clearInterval(this.#timer);
   }
 }

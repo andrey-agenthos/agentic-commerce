@@ -238,7 +238,7 @@ describe('direct upload (§8.1.3)', () => {
     const done = await post(`/upload-session/${String(session['id'])}/complete`);
     expect(done.status).toBe(200);
     expect(done.body).toMatchObject({
-      status: 'completed',
+      status: 'verifying',
       received_bytes: 3000,
       progress_percent: 100,
     });
@@ -276,7 +276,7 @@ describe('direct upload (§8.1.3)', () => {
       },
     ]);
     expect(await events(uuidOf('ast', created.body['asset_id']))).toEqual(['asset.created']);
-    expect(await events(uuidOf('upl', session['id']))).toEqual(['upload_session.completed']);
+    expect(await events(uuidOf('upl', session['id']))).toEqual([]);
     const again = await post(`/upload-session/${String(session['id'])}/complete`);
     expect(again.status).toBe(409);
     expect(errorOf(again.body)?.code).toBe('STATE_TRANSITION');
@@ -491,7 +491,7 @@ describe('multipart upload (§8.1.5, AC-F09-03)', () => {
     const etagC = storage.putPart(uploadId, 3, partC);
     const done = await post(`/upload-session/${id}/complete`, { parts: [{ n: 3, etag: etagC }] });
     expect(done.status).toBe(200);
-    expect(done.body).toMatchObject({ status: 'completed', received_bytes: whole.byteLength });
+    expect(done.body).toMatchObject({ status: 'verifying', received_bytes: whole.byteLength });
     const asset = await get(`/asset/${String(created.body['asset_id'])}`);
     expect(asset.body).toMatchObject({
       status: 'processing',
@@ -589,7 +589,7 @@ describe('dedupe (§8.1.4)', () => {
       `/upload-session/${String(fourth.created.body['session'].id)}/complete`,
     );
     expect(done.body).toMatchObject({
-      status: 'completed',
+      status: 'verifying',
       dedupe_result: { duplicate_of: existingAsset, action: 'warned' },
     });
     expect(done.body['asset_id']).toBe(fourth.created.body['asset_id']);
@@ -607,7 +607,7 @@ describe('dedupe (§8.1.4)', () => {
     const replacedDone = await post(
       `/upload-session/${String(replaced.created.body['session'].id)}/complete`,
     );
-    expect(replacedDone.body['status']).toBe('completed');
+    expect(replacedDone.body['status']).toBe('verifying');
     expect(replacedDone.body['asset_id']).toBe(fourth.created.body['asset_id']);
     await setDedupe('warn');
   });
@@ -772,7 +772,7 @@ describe('inline upload (§8.1.8)', () => {
       checksum_sha256: sha(bytes),
       tags: ['agent'],
     });
-    expect(response.body['session']).toMatchObject({ flow: 'api_inline', status: 'completed' });
+    expect(response.body['session']).toMatchObject({ flow: 'api_inline', status: 'verifying' });
   });
 
   it('refuses bad base64 and oversized content', async () => {
