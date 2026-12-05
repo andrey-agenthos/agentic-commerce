@@ -1,6 +1,7 @@
 import { eventRegistry, type EventRegistry } from '@commerce/contracts';
 import {
   ensureAuditPartitions,
+  ensurePriceHistoryPartitions,
   ensureMcpToolCallPartitions,
   expireMcpSessions,
   purgeExpiredIdempotency,
@@ -56,6 +57,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
     await ensureEventPartitions();
     await ensureMcpToolCallPartitions();
     await ensureAuditPartitions();
+    await ensurePriceHistoryPartitions();
 
     this.#redis = createRedis(this.config.redisUrl);
     this.#bus = new BullMqBus(
@@ -98,6 +100,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
     const partitions = (await ensureEventPartitions()).length;
     await ensureMcpToolCallPartitions();
     await ensureAuditPartitions();
+    await ensurePriceHistoryPartitions();
     const purged = await purgeExpiredIdempotency();
     const expiredSessions = await expireMcpSessions();
     return { partitions, purged, expiredSessions };

@@ -137,6 +137,11 @@ export function presentVariantListing(
     ...(context.viewer.includeCost ? { cost: money(row.cost_amount, decimals) } : {}),
     discounted_price: money(row.discounted_price_amount, decimals),
     effective_price: money(effective, decimals),
+    prior_price:
+      row.reduction_started_at === null
+        ? null
+        : money(row.prior_price_override_amount ?? row.prior_price_amount, decimals),
+    reduction_started_at: isoOrNull(row.reduction_started_at),
     is_available_for_purchase: row.is_available_for_purchase,
     preorder_quantity_threshold: row.preorder_quantity_threshold,
     open_amount_min: money(row.open_amount_min, decimals),

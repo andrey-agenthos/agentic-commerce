@@ -56,6 +56,28 @@ export function ensureAuditPartitions(
   });
 }
 
+/** Months of `variant_price_history` partitions kept ahead of today (F07 5.7). */
+export const PRICE_HISTORY_PARTITION_MONTHS_AHEAD = 12;
+
+/** Makes sure the `variant_price_history` partitions from last month to `monthsAhead` ahead exist. */
+export function ensurePriceHistoryPartitions(
+  monthsAhead: number = PRICE_HISTORY_PARTITION_MONTHS_AHEAD,
+  now: Date = new Date(),
+): Promise<string[]> {
+  return runCrossEnv('price_history_partitions', async () => {
+    const names: string[] = [];
+    for (let offset = -1; offset <= monthsAhead; offset += 1) {
+      const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+      const result = await db.execute<{ name: string }>(
+        sql`select create_variant_price_history_partition(${month.toISOString().slice(0, 10)}::date) as name`,
+      );
+      const name = result.rows[0]?.name;
+      if (name) names.push(name);
+    }
+    return names;
+  });
+}
+
 /** Idle limit and lifetime of an MCP session (F04 7.7). */
 export const MCP_IDLE_TIMEOUT_MINUTES = 30;
 export const MCP_MAX_LIFETIME_HOURS = 24;
