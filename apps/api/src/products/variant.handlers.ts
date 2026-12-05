@@ -11,6 +11,7 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
+import { attributeIntegration } from './attribute-integration.js';
 import type { ProductDependencies } from './ports.js';
 import { presentVariant, productId } from './present.js';
 import {
@@ -36,6 +37,7 @@ import { checkVariantUniqueness, duplicateGtinWarning, variantColumns } from './
 type VariantRow = schema.ProductVariantRow;
 
 export function variantHandlers(deps: ProductDependencies, service: ProductService) {
+  const integration = attributeIntegration(deps);
   async function context(variant: VariantRow) {
     const [product] = await db
       .select()
@@ -106,6 +108,16 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
       })
       .returning();
     const variant = row as VariantRow;
+    await integration.setValues(ctx, { kind: 'variant', id: variant.id }, input.attributes);
+    const selectionIssues = new Issues();
+    await integration.settleSelection(
+      type,
+      product.id,
+      [{ row: variant, prefix: '' }],
+      selectionIssues,
+    );
+    selectionIssues.throwIfAny();
+    await integration.refreshMissing(product.id);
     const updated = await service.variantsChanged(ctx, product);
     await writeAudit(deps.audit, ctx, {
       operation: 'variant.create',
@@ -152,6 +164,22 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
       .where(eq(schema.productVariant.id, current.id))
       .returning();
     const after = row as VariantRow;
+    const attributeChanges = await integration.setValues(
+      ctx,
+      { kind: 'variant', id: after.id },
+      input.attributes,
+    );
+    if (input.attributes !== undefined) {
+      const selectionIssues = new Issues();
+      await integration.settleSelection(
+        type,
+        product.id,
+        [{ row: after, prefix: '' }],
+        selectionIssues,
+      );
+      selectionIssues.throwIfAny();
+      await integration.refreshMissing(product.id);
+    }
     await writeAudit(deps.audit, ctx, {
       operation: 'variant.update',
       action: 'update',
@@ -164,7 +192,12 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
       before: current,
       after,
     });
-    const changes = diffFields(current, after, VARIANT_CHANGE_FIELDS);
+    const changes: Record<string, [unknown, unknown]> = {
+      ...diffFields(current, after, VARIANT_CHANGE_FIELDS),
+      ...(Object.keys(attributeChanges).length > 0
+        ? { attributes: [null, attributeChanges] as [unknown, unknown] }
+        : {}),
+    };
     if (Object.keys(changes).length > 0) {
       await emit(
         ctx,
@@ -198,6 +231,7 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
       .where(and(eq(schema.productVariant.id, current.id)))
       .returning();
     const deleted = row as VariantRow;
+    await integration.refreshMissing(product.id);
     const updated = await service.variantsChanged(ctx, product);
     await writeAudit(deps.audit, ctx, {
       operation: 'variant.delete',

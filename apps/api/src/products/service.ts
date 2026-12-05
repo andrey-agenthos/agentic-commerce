@@ -308,7 +308,13 @@ export function productService(deps: ProductDependencies) {
     context: OperationContext,
     before: ProductRow,
     changes: Partial<typeof schema.product.$inferInsert>,
-    options: { audit: string },
+    options: {
+      audit: string;
+      /** The event type; `product.updated` by default. */
+      event?: string;
+      /** Changes of values that are not columns of the product (attributes). */
+      extraChanges?: Record<string, [unknown, unknown]>;
+    },
   ): Promise<ProductRow> {
     const [after] = await db
       .update(schema.product)
@@ -320,7 +326,7 @@ export function productService(deps: ProductDependencies) {
       .where(eq(schema.product.id, before.id))
       .returning();
     if (!after) throw new ApiError({ code: 'NOT_FOUND' });
-    const diff = diffFields(before, after, PRODUCT_CHANGE_FIELDS);
+    const diff = { ...diffFields(before, after, PRODUCT_CHANGE_FIELDS), ...options.extraChanges };
     await writeAudit(deps.audit, context, {
       operation: options.audit,
       action: 'update',
@@ -329,7 +335,13 @@ export function productService(deps: ProductDependencies) {
       after,
     });
     if (Object.keys(diff).length > 0) {
-      await emit(context, 'product.updated', after.id, await snapshot(after), diff);
+      await emit(
+        context,
+        options.event ?? 'product.updated',
+        after.id,
+        await snapshot(after),
+        diff,
+      );
     }
     return after;
   }
