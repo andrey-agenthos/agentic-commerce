@@ -243,8 +243,15 @@
     {
       "idx": 34,
       "version": "7",
-      "when": 1796492980025,
-      "tag": "0034_product_channel_listings",
+      "when": 1796492898371,
+      "tag": "0034_saved_view_user_preference",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796493831630,
+      "tag": "0035_product_channel_listings",
       "breakpoints": true
     }
   ]

@@ -1,6 +1,7 @@
 import { defineMessage } from '../shared/i18n';
 
 export const shellMessages = {
+  recentGroup: defineMessage({ key: 'shell.palette_recent', source: 'Recent' }),
   appName: defineMessage({ key: 'shell.app_name', source: 'Commerce' }),
   skipToContent: defineMessage({ key: 'shell.skip_to_content', source: 'Skip to content' }),
   loading: defineMessage({ key: 'shell.loading', source: 'Loading…' }),

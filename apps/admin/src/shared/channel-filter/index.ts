@@ -11,9 +11,4 @@ export {
   type StoredChannelFilter,
 } from './logic';
 export { channelFilterMessages } from './messages';
-export {
-  ChannelFilterProvider,
-  localChannelFilterStorage,
-  useChannelFilter,
-  type ChannelFilterStorage,
-} from './provider';
+export { ChannelFilterProvider, useChannelFilter, type ChannelFilterStorage } from './provider';

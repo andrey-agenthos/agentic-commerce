@@ -26,11 +26,12 @@ import {
   TabsTrigger,
   inputClass,
 } from '../../../shared/ui';
+import { SimulatorTab } from '../components/simulator-tab';
 import { taxClassesQuery, taxRatesQuery } from '../api/queries';
 import { taxMessages as m } from '../lib/messages';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/taxes');
-const TABS = ['classes', 'rates'] as const;
+const TABS = ['classes', 'rates', 'simulator'] as const;
 const DEFAULT_COLUMN = 'default';
 
 type ClassForm = {
@@ -265,7 +266,11 @@ export function TaxesPage() {
         <Tabs
           value={tab}
           onValueChange={(value) => {
-            void navigate({ search: { tab: value === 'rates' ? 'rates' : 'classes' } });
+            void navigate({
+              search: {
+                tab: value === 'rates' || value === 'simulator' ? value : 'classes',
+              },
+            });
           }}
         >
           <TabsList>
@@ -288,6 +293,8 @@ export function TaxesPage() {
         </p>
       ) : null}
       {!canWrite ? <p className="text-muted-fg px-6 pt-4 text-sm">{t(m.readOnly)}</p> : null}
+
+      {tab === 'simulator' ? <SimulatorTab classes={classes.items} /> : null}
 
       {tab === 'rates' ? (
         <section className="p-6">
@@ -366,7 +373,7 @@ export function TaxesPage() {
             </div>
           ) : null}
         </section>
-      ) : (
+      ) : tab === 'classes' ? (
         <section className="p-6">
           {classes.items.length === 0 ? (
             <p className="text-muted-fg text-sm">{t(m.classes.empty)}</p>
@@ -444,7 +451,7 @@ export function TaxesPage() {
             </table>
           )}
         </section>
-      )}
+      ) : null}
 
       <Dialog
         open={form !== null}

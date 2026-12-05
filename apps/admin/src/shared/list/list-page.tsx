@@ -1,3 +1,4 @@
+import { SAVED_VIEW_RESOURCES, type SavedViewResource } from '@commerce/contracts';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { Download } from 'lucide-react';
@@ -6,6 +7,8 @@ import { useAccess } from '../access';
 import { useChannelFilter } from '../channel-filter';
 import { useT } from '../i18n';
 import { Button, EmptyPanel, ErrorPanel, PageHeader, Tabs, TabsList, TabsTrigger } from '../ui';
+import { preferencesQuery, savePreference } from '../preferences';
+import { isPristine, savedViewsQuery, viewToSearch, ViewTabs } from '../views';
 import { BulkBar } from './bulk-bar';
 import { defaultColumnKeys, resolveColumns } from './columns';
 import {
@@ -61,8 +64,8 @@ export type ListPageProps<Row extends ListRow> = {
 export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
   const {
     definition,
-    search,
-    onSearchChange,
+    search: urlSearch,
+    onSearchChange: emitSearch,
     environmentId,
     base,
     formatting,
@@ -82,6 +85,45 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
   const [visibleColumns, setVisibleColumns] = useState(() => defaultColumnKeys(definition));
   const [density, setDensity] = useState<Density>('compact');
   const [searchKey, setSearchKey] = useState(0);
+
+  const resource = (
+    definition.resourceKey in SAVED_VIEW_RESOURCES ? definition.resourceKey : null
+  ) as SavedViewResource | null;
+  const viewsQuery = useQuery({
+    ...savedViewsQuery(api, environmentId, resource ?? 'orders'),
+    enabled: resource !== null,
+    retry: false,
+  });
+  const views = viewsQuery.data?.items ?? [];
+  const defaultViewId = viewsQuery.data?.default_view_id ?? null;
+  const pinsQuery = useQuery({
+    ...preferencesQuery(api, environmentId, ['nav.pinned']),
+    enabled: resource !== null,
+    retry: false,
+  });
+  const pins = (pinsQuery.data?.values['nav.pinned'] ?? []) as { type: string; ref: string }[];
+  const queryClient = useQueryClient();
+  // A view (or the default) supplies the state while the URL has none; "all" opts out (F25.5).
+  const wantedViewId = urlSearch.view ?? (isPristine(urlSearch) ? defaultViewId : null);
+  const derivedView =
+    wantedViewId && wantedViewId !== 'all' && isPristine(urlSearch)
+      ? views.find((view) => view.id === wantedViewId)
+      : undefined;
+  const search: ListSearch = derivedView
+    ? { ...urlSearch, ...viewToSearch(derivedView) }
+    : urlSearch;
+  const activeViewId =
+    derivedView?.id ?? (urlSearch.view && urlSearch.view !== 'all' ? urlSearch.view : 'all');
+  /** From here on the URL carries the whole state, so a cleared filter stays cleared. */
+  const onSearchChange = (patch: Partial<ListSearch>) => {
+    if (!derivedView) {
+      emitSearch(patch);
+      return;
+    }
+    const materialized: Partial<ListSearch> = { ...viewToSearch(derivedView), ...patch };
+    for (const key of ['filter', 'sort', 'q'] as const) materialized[key] ??= '';
+    emitSearch(materialized);
+  };
 
   // The header filter is the default channel of the list; removing the chip sets "" (this visit only),
   // and a restricted user always gets their channels (BR-F25-04, AC-F25-04).
@@ -232,6 +274,47 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
           </Tabs>
         ) : null}
       </PageHeader>
+      {resource !== null && (views.length > 0 || can('dashboard:read')) ? (
+        <ViewTabs
+          api={api}
+          environmentId={environmentId}
+          resourceKey={resource}
+          views={views}
+          defaultViewId={defaultViewId}
+          activeId={activeViewId}
+          state={state}
+          columns={visibleColumns}
+          density={density}
+          pinnedIds={pins.filter((pin) => pin.type === 'saved_view').map((pin) => pin.ref)}
+          onTogglePin={(view) => {
+            const pinned = pins.some((pin) => pin.type === 'saved_view' && pin.ref === view.id);
+            const next = pinned
+              ? pins.filter((pin) => !(pin.type === 'saved_view' && pin.ref === view.id))
+              : [...pins, { type: 'saved_view', ref: view.id, label: view.name }];
+            // A failed save puts the server's list back through the refetch.
+            void savePreference(api, environmentId, queryClient, 'nav.pinned', next)
+              .catch(() => undefined)
+              .then(() => pinsQuery.refetch());
+          }}
+          onSelect={(view) => {
+            if (view === null) {
+              change({
+                view: 'all',
+                filter: undefined,
+                sort: undefined,
+                q: undefined,
+                channel: clearedChannel,
+              });
+              return;
+            }
+            const viewState = viewToSearch(view);
+            change({ ...viewState });
+            const keys = view.definition.columns.map((column) => column.key);
+            if (keys.length > 0) setVisibleColumns(keys);
+            if (view.definition.density) setDensity(view.definition.density);
+          }}
+        />
+      ) : null}
       <ListToolbar
         definition={definition}
         state={state}

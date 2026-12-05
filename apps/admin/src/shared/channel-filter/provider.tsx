@@ -23,6 +23,8 @@ type ChannelFilterValue = {
   /** The default `channel` list parameter. */
   param: string | undefined;
   toggle: (slug: string) => void;
+  /** Narrows the filter to this one channel. */
+  only: (slug: string) => void;
   clear: () => void;
   /** Saves this selection for another environment, by slug, before switching to it (F25 12.3). */
   carryTo: (environmentId: string, targetChannels: readonly { slug: string }[]) => void;
@@ -46,11 +48,13 @@ export function ChannelFilterProvider({
   storage,
   children,
 }: ProviderProps) {
-  const [stored, setStored] = useState(() => storage.read(environmentId));
+  // What the user chose this visit wins; until then the saved selection, which may arrive late.
+  const [override, setOverride] = useState<StoredChannelFilter | null>(null);
+  const stored = override ?? storage.read(environmentId);
   const resolved = resolveChannelFilter(stored, channels, scope);
 
   function commit(next: StoredChannelFilter) {
-    setStored(next);
+    setOverride(next);
     storage.write(environmentId, next);
   }
 
@@ -61,6 +65,11 @@ export function ChannelFilterProvider({
     param: channelParam(resolved, scope.restricted),
     toggle: (slug) => {
       commit(toggleChannel(resolved, slug));
+    },
+    only: (slug) => {
+      commit(
+        resolved.allowed.length <= 1 ? ALL_CHANNELS : { mode: 'selected', channel_slugs: [slug] },
+      );
     },
     clear: () => {
       if (!scope.restricted) commit(ALL_CHANNELS);
@@ -83,27 +92,3 @@ export function ChannelFilterProvider({
 export function useChannelFilter(): ChannelFilterValue | null {
   return use(ChannelFilterContext);
 }
-
-const KEY = (environmentId: string) => `commerce.channel_filter.${environmentId}`;
-
-/** Browser storage per environment; a stand-in until `user_preference` (F25.5) lands. */
-export const localChannelFilterStorage: ChannelFilterStorage = {
-  read: (environmentId) => {
-    try {
-      const raw = localStorage.getItem(KEY(environmentId));
-      const parsed = raw === null ? null : (JSON.parse(raw) as StoredChannelFilter);
-      return parsed?.mode === 'selected' && Array.isArray(parsed.channel_slugs)
-        ? parsed
-        : ALL_CHANNELS;
-    } catch {
-      return ALL_CHANNELS;
-    }
-  },
-  write: (environmentId, value) => {
-    try {
-      localStorage.setItem(KEY(environmentId), JSON.stringify(value));
-    } catch {
-      // Private mode: the selection lasts for the visit.
-    }
-  },
-};

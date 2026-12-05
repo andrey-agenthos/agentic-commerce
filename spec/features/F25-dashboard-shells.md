@@ -171,6 +171,8 @@ Indexes: `ix_svw_resource (environment_id, resource_key, visibility, sort_order)
 
 Indexes: `uq_user_pref (user_id, coalesce(organization_id, '00000000-0000-0000-0000-000000000000'), coalesce(environment_id, '00000000-0000-0000-0000-000000000000'), key)`. Limits: ≤ 300 keys per (user, environment).
 
+> **Implementation note (F25.5).** `user_preference` is built as an **E table** (`environment_id` NOT NULL, RLS by environment, primary key `(environment_id, user_id, key)`): the TN-04 catalog check (06 TN-02) fails any table with an `environment_id` column but no isolation policy, so one table cannot hold rows without an environment. It stores the keys of scope **E**. The **G** and **O** keys (`ui.*`, `nav.last_*`, `assistant.panel`, `notifications.org_alerts`) need a table without a tenant column and are added by the slice that first reads them; until then `user_preference.set/get` answer `PREFERENCE_SCOPE_INVALID` for them. `saved_view.definition.filter` is validated for shape only until the list registry (§8.3) exists on the API side; the dashboard list framework validates field names.
+
 #### 5.2.1 Preference key catalog
 
 | Key | Scope | Value schema | Default |
@@ -1058,6 +1060,8 @@ Modal (large): title "This {entity} was changed by {actor} {relative time}". Tab
 ### 12.12 Command palette (⌘K / Ctrl+K)
 
 Overlay (640 px wide, top 15 % of viewport): input with placeholder "Search or type a command…"; mode hints (`>` actions, `/` go to, `?` ask assistant). Result groups with headings (Recent, Orders, Customers, Products, Variants, Pages, Navigation, Actions, Apps). Each result: icon, title, subtitle (e.g. "#1042 · anna@example.com · 1 249,00 zł · Paid"), right-aligned shortcut hint or entity type. Keys: ↑/↓ move, Enter open, ⌘Enter open in new tab, Tab cycles groups, Esc closes. Footer: "Ask the assistant: '{query}'" (when `assistant:use`). Empty query shows recent items and suggested actions for the current page. No results: "No results for 'xyz' — search in Products / Orders / Customers" quick links + ask assistant.
+
+> **Implementation note (F25.12).** Built: the overlay (cmdk, 640 px), `>` action mode and `/` go-to mode, ranking (prefix 1.0, word prefix 0.8, subsequence 0.5, diacritics folded, recency boost for recents) and grouping (recent → entity hits → pages → actions, 30 results), recent visits from `nav.recent` (empty box shows five, a query at most three), suggested actions on an empty box, ⌘/Ctrl+Enter in a new tab, Tab to the next group, and "Search in Orders / Products / Customers" links when nothing matches. Actions are a client registry with a permission and a condition each (create channel, notification preferences, organization dashboard, theme, channel filter). Not built yet because their owners do not exist: the F22 `admin_search.query` source (the palette takes a `searchEntities` function, so the F22 slice or a module's list search plugs in without touching the overlay), the server `command.actions` operation and app `command_palette.action` mounts (F04.21), the `?` assistant hand-off and footer (assistant), and `search.recent_queries`. Entity results carry a `visit` payload; opening one records it in `nav.recent`.
 
 ### 12.13 Notification inbox
 

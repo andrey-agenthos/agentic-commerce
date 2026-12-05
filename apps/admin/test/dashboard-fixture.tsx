@@ -294,6 +294,9 @@ export function fakeApi({
     }
     const extra = handle?.(url, init);
     if (extra) return Promise.resolve(extra);
+    // The taxes screen (F12) opens on these two lists; the shell tests only need it to render.
+    if (url.startsWith('/env/api/tax-class/list')) return json(200, { items: [] });
+    if (url.startsWith('/env/api/tax-rate/list')) return json(200, { items: [] });
     return json(404, {
       errors: [{ code: 'NOT_FOUND', message: 'x', message_key: 'x' }],
       request_id: 'r',
