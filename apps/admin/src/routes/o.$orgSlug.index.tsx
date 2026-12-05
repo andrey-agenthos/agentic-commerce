@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { OrgHomePage } from '../app/pages/org-home-page';
+import { OrganizationOverviewPage } from '../features/organizations';
 
 export const Route = createFileRoute('/o/$orgSlug/')({
-  component: OrgHomePage,
+  component: OrganizationOverviewPage,
 });

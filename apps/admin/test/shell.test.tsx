@@ -79,9 +79,8 @@ describe('routes', () => {
 
   it('renders the organization dashboard', async () => {
     renderDashboard('/o/demo');
-    expect(await screen.findByRole('link', { name: 'Shop' })).toHaveAttribute(
-      'href',
-      '/demo/webshop/production',
-    );
+    expect(
+      await screen.findByRole('link', { name: 'Open dashboard of Shop · Production' }),
+    ).toHaveAttribute('href', '/demo/webshop/production');
   });
 });

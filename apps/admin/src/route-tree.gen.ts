@@ -10,15 +10,39 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccountRouteImport } from './routes/account'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as AccountIndexRouteImport } from './routes/account.index'
+import { Route as AccountAppearanceRouteImport } from './routes/account.appearance'
+import { Route as AccountNotificationsRouteImport } from './routes/account.notifications'
+import { Route as AccountOrganizationsRouteImport } from './routes/account.organizations'
+import { Route as AccountProfileRouteImport } from './routes/account.profile'
+import { Route as AccountSecurityRouteImport } from './routes/account.security'
+import { Route as AccountSessionsRouteImport } from './routes/account.sessions'
+import { Route as AccountTokensRouteImport } from './routes/account.tokens'
 import { Route as OOrgSlugRouteImport } from './routes/o.$orgSlug'
 import { Route as OnboardingOrganizationRouteImport } from './routes/onboarding.organization'
 import { Route as OrgSlugStoreSlugEnvSlugRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug'
 import { Route as OOrgSlugIndexRouteImport } from './routes/o.$orgSlug.index'
 import { Route as OOrgSlugSplatRouteImport } from './routes/o.$orgSlug.$'
+import { Route as OOrgSlugApiKeysRouteImport } from './routes/o.$orgSlug.api-keys'
+import { Route as OOrgSlugAuditLogRouteImport } from './routes/o.$orgSlug.audit-log'
 import { Route as OOrgSlugRolesRouteImport } from './routes/o.$orgSlug.roles'
+import { Route as OOrgSlugSettingsRouteImport } from './routes/o.$orgSlug.settings'
 import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.index'
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
+import { Route as OOrgSlugBillingIndexRouteImport } from './routes/o.$orgSlug.billing.index'
+import { Route as OOrgSlugBillingInvoicesRouteImport } from './routes/o.$orgSlug.billing.invoices'
+import { Route as OOrgSlugBillingPaymentRouteImport } from './routes/o.$orgSlug.billing.payment'
+import { Route as OOrgSlugBillingUsageRouteImport } from './routes/o.$orgSlug.billing.usage'
+import { Route as OOrgSlugMembersIndexRouteImport } from './routes/o.$orgSlug.members.index'
+import { Route as OOrgSlugMembersMemberIdRouteImport } from './routes/o.$orgSlug.members.$memberId'
+import { Route as OOrgSlugSecurityIndexRouteImport } from './routes/o.$orgSlug.security.index'
+import { Route as OOrgSlugSecurityPoliciesRouteImport } from './routes/o.$orgSlug.security.policies'
+import { Route as OOrgSlugSecuritySsoRouteImport } from './routes/o.$orgSlug.security.sso'
+import { Route as OOrgSlugStoresIndexRouteImport } from './routes/o.$orgSlug.stores.index'
+import { Route as OOrgSlugStoresStoreSlugRouteImport } from './routes/o.$orgSlug.stores.$storeSlug'
+import { Route as OOrgSlugStoresNewRouteImport } from './routes/o.$orgSlug.stores.new'
 import { Route as OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.account.notifications'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
@@ -42,10 +66,55 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccountRoute = AccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AccountIndexRoute = AccountIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AccountRoute,
+} as any)
+const AccountAppearanceRoute = AccountAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
+  getParentRoute: () => AccountRoute,
+} as any)
+const AccountNotificationsRoute = AccountNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => AccountRoute,
+} as any)
+const AccountOrganizationsRoute = AccountOrganizationsRouteImport.update({
+  id: '/organizations',
+  path: '/organizations',
+  getParentRoute: () => AccountRoute,
+} as any)
+const AccountProfileRoute = AccountProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => AccountRoute,
+} as any)
+const AccountSecurityRoute = AccountSecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => AccountRoute,
+} as any)
+const AccountSessionsRoute = AccountSessionsRouteImport.update({
+  id: '/sessions',
+  path: '/sessions',
+  getParentRoute: () => AccountRoute,
+} as any)
+const AccountTokensRoute = AccountTokensRouteImport.update({
+  id: '/tokens',
+  path: '/tokens',
+  getParentRoute: () => AccountRoute,
 } as any)
 const OOrgSlugRoute = OOrgSlugRouteImport.update({
   id: '/o/$orgSlug',
@@ -72,9 +141,24 @@ const OOrgSlugSplatRoute = OOrgSlugSplatRouteImport.update({
   path: '/$',
   getParentRoute: () => OOrgSlugRoute,
 } as any)
+const OOrgSlugApiKeysRoute = OOrgSlugApiKeysRouteImport.update({
+  id: '/api-keys',
+  path: '/api-keys',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugAuditLogRoute = OOrgSlugAuditLogRouteImport.update({
+  id: '/audit-log',
+  path: '/audit-log',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
 const OOrgSlugRolesRoute = OOrgSlugRolesRouteImport.update({
   id: '/roles',
   path: '/roles',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugSettingsRoute = OOrgSlugSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => OOrgSlugRoute,
 } as any)
 const OrgSlugStoreSlugEnvSlugIndexRoute =
@@ -89,6 +173,67 @@ const OrgSlugStoreSlugEnvSlugSplatRoute =
     path: '/$',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OOrgSlugBillingIndexRoute = OOrgSlugBillingIndexRouteImport.update({
+  id: '/billing/',
+  path: '/billing/',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugBillingInvoicesRoute = OOrgSlugBillingInvoicesRouteImport.update({
+  id: '/billing/invoices',
+  path: '/billing/invoices',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugBillingPaymentRoute = OOrgSlugBillingPaymentRouteImport.update({
+  id: '/billing/payment',
+  path: '/billing/payment',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugBillingUsageRoute = OOrgSlugBillingUsageRouteImport.update({
+  id: '/billing/usage',
+  path: '/billing/usage',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugMembersIndexRoute = OOrgSlugMembersIndexRouteImport.update({
+  id: '/members/',
+  path: '/members/',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugMembersMemberIdRoute = OOrgSlugMembersMemberIdRouteImport.update({
+  id: '/members/$memberId',
+  path: '/members/$memberId',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugSecurityIndexRoute = OOrgSlugSecurityIndexRouteImport.update({
+  id: '/security/',
+  path: '/security/',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugSecurityPoliciesRoute =
+  OOrgSlugSecurityPoliciesRouteImport.update({
+    id: '/security/policies',
+    path: '/security/policies',
+    getParentRoute: () => OOrgSlugRoute,
+  } as any)
+const OOrgSlugSecuritySsoRoute = OOrgSlugSecuritySsoRouteImport.update({
+  id: '/security/sso',
+  path: '/security/sso',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugStoresIndexRoute = OOrgSlugStoresIndexRouteImport.update({
+  id: '/stores/',
+  path: '/stores/',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugStoresStoreSlugRoute = OOrgSlugStoresStoreSlugRouteImport.update({
+  id: '/stores/$storeSlug',
+  path: '/stores/$storeSlug',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugStoresNewRoute = OOrgSlugStoresNewRouteImport.update({
+  id: '/stores/new',
+  path: '/stores/new',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
 const OrgSlugStoreSlugEnvSlugAccountNotificationsRoute =
   OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport.update({
     id: '/account/notifications',
@@ -194,15 +339,39 @@ const OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account': typeof AccountRouteWithChildren
   '/sign-in': typeof SignInRoute
+  '/account/appearance': typeof AccountAppearanceRoute
+  '/account/notifications': typeof AccountNotificationsRoute
+  '/account/organizations': typeof AccountOrganizationsRoute
+  '/account/profile': typeof AccountProfileRoute
+  '/account/security': typeof AccountSecurityRoute
+  '/account/sessions': typeof AccountSessionsRoute
+  '/account/tokens': typeof AccountTokensRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/onboarding/organization': typeof OnboardingOrganizationRoute
+  '/account/': typeof AccountIndexRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
+  '/o/$orgSlug/api-keys': typeof OOrgSlugApiKeysRoute
+  '/o/$orgSlug/audit-log': typeof OOrgSlugAuditLogRoute
   '/o/$orgSlug/roles': typeof OOrgSlugRolesRoute
+  '/o/$orgSlug/settings': typeof OOrgSlugSettingsRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
+  '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
+  '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
+  '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
+  '/o/$orgSlug/members/$memberId': typeof OOrgSlugMembersMemberIdRoute
+  '/o/$orgSlug/security/policies': typeof OOrgSlugSecurityPoliciesRoute
+  '/o/$orgSlug/security/sso': typeof OOrgSlugSecuritySsoRoute
+  '/o/$orgSlug/stores/$storeSlug': typeof OOrgSlugStoresStoreSlugRoute
+  '/o/$orgSlug/stores/new': typeof OOrgSlugStoresNewRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/o/$orgSlug/billing/': typeof OOrgSlugBillingIndexRoute
+  '/o/$orgSlug/members/': typeof OOrgSlugMembersIndexRoute
+  '/o/$orgSlug/security/': typeof OOrgSlugSecurityIndexRoute
+  '/o/$orgSlug/stores/': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
@@ -224,12 +393,35 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/sign-in': typeof SignInRoute
+  '/account/appearance': typeof AccountAppearanceRoute
+  '/account/notifications': typeof AccountNotificationsRoute
+  '/account/organizations': typeof AccountOrganizationsRoute
+  '/account/profile': typeof AccountProfileRoute
+  '/account/security': typeof AccountSecurityRoute
+  '/account/sessions': typeof AccountSessionsRoute
+  '/account/tokens': typeof AccountTokensRoute
   '/onboarding/organization': typeof OnboardingOrganizationRoute
+  '/account': typeof AccountIndexRoute
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
+  '/o/$orgSlug/api-keys': typeof OOrgSlugApiKeysRoute
+  '/o/$orgSlug/audit-log': typeof OOrgSlugAuditLogRoute
   '/o/$orgSlug/roles': typeof OOrgSlugRolesRoute
+  '/o/$orgSlug/settings': typeof OOrgSlugSettingsRoute
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
+  '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
+  '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
+  '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
+  '/o/$orgSlug/members/$memberId': typeof OOrgSlugMembersMemberIdRoute
+  '/o/$orgSlug/security/policies': typeof OOrgSlugSecurityPoliciesRoute
+  '/o/$orgSlug/security/sso': typeof OOrgSlugSecuritySsoRoute
+  '/o/$orgSlug/stores/$storeSlug': typeof OOrgSlugStoresStoreSlugRoute
+  '/o/$orgSlug/stores/new': typeof OOrgSlugStoresNewRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/o/$orgSlug/billing': typeof OOrgSlugBillingIndexRoute
+  '/o/$orgSlug/members': typeof OOrgSlugMembersIndexRoute
+  '/o/$orgSlug/security': typeof OOrgSlugSecurityIndexRoute
+  '/o/$orgSlug/stores': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
@@ -251,15 +443,39 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/account': typeof AccountRouteWithChildren
   '/sign-in': typeof SignInRoute
+  '/account/appearance': typeof AccountAppearanceRoute
+  '/account/notifications': typeof AccountNotificationsRoute
+  '/account/organizations': typeof AccountOrganizationsRoute
+  '/account/profile': typeof AccountProfileRoute
+  '/account/security': typeof AccountSecurityRoute
+  '/account/sessions': typeof AccountSessionsRoute
+  '/account/tokens': typeof AccountTokensRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/onboarding/organization': typeof OnboardingOrganizationRoute
+  '/account/': typeof AccountIndexRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
+  '/o/$orgSlug/api-keys': typeof OOrgSlugApiKeysRoute
+  '/o/$orgSlug/audit-log': typeof OOrgSlugAuditLogRoute
   '/o/$orgSlug/roles': typeof OOrgSlugRolesRoute
+  '/o/$orgSlug/settings': typeof OOrgSlugSettingsRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
+  '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
+  '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
+  '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
+  '/o/$orgSlug/members/$memberId': typeof OOrgSlugMembersMemberIdRoute
+  '/o/$orgSlug/security/policies': typeof OOrgSlugSecurityPoliciesRoute
+  '/o/$orgSlug/security/sso': typeof OOrgSlugSecuritySsoRoute
+  '/o/$orgSlug/stores/$storeSlug': typeof OOrgSlugStoresStoreSlugRoute
+  '/o/$orgSlug/stores/new': typeof OOrgSlugStoresNewRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/o/$orgSlug/billing/': typeof OOrgSlugBillingIndexRoute
+  '/o/$orgSlug/members/': typeof OOrgSlugMembersIndexRoute
+  '/o/$orgSlug/security/': typeof OOrgSlugSecurityIndexRoute
+  '/o/$orgSlug/stores/': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
@@ -282,15 +498,39 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account'
     | '/sign-in'
+    | '/account/appearance'
+    | '/account/notifications'
+    | '/account/organizations'
+    | '/account/profile'
+    | '/account/security'
+    | '/account/sessions'
+    | '/account/tokens'
     | '/o/$orgSlug'
     | '/onboarding/organization'
+    | '/account/'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
+    | '/o/$orgSlug/api-keys'
+    | '/o/$orgSlug/audit-log'
     | '/o/$orgSlug/roles'
+    | '/o/$orgSlug/settings'
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
+    | '/o/$orgSlug/billing/invoices'
+    | '/o/$orgSlug/billing/payment'
+    | '/o/$orgSlug/billing/usage'
+    | '/o/$orgSlug/members/$memberId'
+    | '/o/$orgSlug/security/policies'
+    | '/o/$orgSlug/security/sso'
+    | '/o/$orgSlug/stores/$storeSlug'
+    | '/o/$orgSlug/stores/new'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/o/$orgSlug/billing/'
+    | '/o/$orgSlug/members/'
+    | '/o/$orgSlug/security/'
+    | '/o/$orgSlug/stores/'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
@@ -312,12 +552,35 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/sign-in'
+    | '/account/appearance'
+    | '/account/notifications'
+    | '/account/organizations'
+    | '/account/profile'
+    | '/account/security'
+    | '/account/sessions'
+    | '/account/tokens'
     | '/onboarding/organization'
+    | '/account'
     | '/o/$orgSlug/$'
+    | '/o/$orgSlug/api-keys'
+    | '/o/$orgSlug/audit-log'
     | '/o/$orgSlug/roles'
+    | '/o/$orgSlug/settings'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
+    | '/o/$orgSlug/billing/invoices'
+    | '/o/$orgSlug/billing/payment'
+    | '/o/$orgSlug/billing/usage'
+    | '/o/$orgSlug/members/$memberId'
+    | '/o/$orgSlug/security/policies'
+    | '/o/$orgSlug/security/sso'
+    | '/o/$orgSlug/stores/$storeSlug'
+    | '/o/$orgSlug/stores/new'
     | '/$orgSlug/$storeSlug/$envSlug'
+    | '/o/$orgSlug/billing'
+    | '/o/$orgSlug/members'
+    | '/o/$orgSlug/security'
+    | '/o/$orgSlug/stores'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
@@ -338,15 +601,39 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/account'
     | '/sign-in'
+    | '/account/appearance'
+    | '/account/notifications'
+    | '/account/organizations'
+    | '/account/profile'
+    | '/account/security'
+    | '/account/sessions'
+    | '/account/tokens'
     | '/o/$orgSlug'
     | '/onboarding/organization'
+    | '/account/'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
+    | '/o/$orgSlug/api-keys'
+    | '/o/$orgSlug/audit-log'
     | '/o/$orgSlug/roles'
+    | '/o/$orgSlug/settings'
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
+    | '/o/$orgSlug/billing/invoices'
+    | '/o/$orgSlug/billing/payment'
+    | '/o/$orgSlug/billing/usage'
+    | '/o/$orgSlug/members/$memberId'
+    | '/o/$orgSlug/security/policies'
+    | '/o/$orgSlug/security/sso'
+    | '/o/$orgSlug/stores/$storeSlug'
+    | '/o/$orgSlug/stores/new'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/o/$orgSlug/billing/'
+    | '/o/$orgSlug/members/'
+    | '/o/$orgSlug/security/'
+    | '/o/$orgSlug/stores/'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
@@ -368,6 +655,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountRoute: typeof AccountRouteWithChildren
   SignInRoute: typeof SignInRoute
   OOrgSlugRoute: typeof OOrgSlugRouteWithChildren
   OnboardingOrganizationRoute: typeof OnboardingOrganizationRoute
@@ -383,12 +671,75 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/account': {
+      id: '/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in': {
       id: '/sign-in'
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/account/': {
+      id: '/account/'
+      path: '/'
+      fullPath: '/account/'
+      preLoaderRoute: typeof AccountIndexRouteImport
+      parentRoute: typeof AccountRoute
+    }
+    '/account/appearance': {
+      id: '/account/appearance'
+      path: '/appearance'
+      fullPath: '/account/appearance'
+      preLoaderRoute: typeof AccountAppearanceRouteImport
+      parentRoute: typeof AccountRoute
+    }
+    '/account/notifications': {
+      id: '/account/notifications'
+      path: '/notifications'
+      fullPath: '/account/notifications'
+      preLoaderRoute: typeof AccountNotificationsRouteImport
+      parentRoute: typeof AccountRoute
+    }
+    '/account/organizations': {
+      id: '/account/organizations'
+      path: '/organizations'
+      fullPath: '/account/organizations'
+      preLoaderRoute: typeof AccountOrganizationsRouteImport
+      parentRoute: typeof AccountRoute
+    }
+    '/account/profile': {
+      id: '/account/profile'
+      path: '/profile'
+      fullPath: '/account/profile'
+      preLoaderRoute: typeof AccountProfileRouteImport
+      parentRoute: typeof AccountRoute
+    }
+    '/account/security': {
+      id: '/account/security'
+      path: '/security'
+      fullPath: '/account/security'
+      preLoaderRoute: typeof AccountSecurityRouteImport
+      parentRoute: typeof AccountRoute
+    }
+    '/account/sessions': {
+      id: '/account/sessions'
+      path: '/sessions'
+      fullPath: '/account/sessions'
+      preLoaderRoute: typeof AccountSessionsRouteImport
+      parentRoute: typeof AccountRoute
+    }
+    '/account/tokens': {
+      id: '/account/tokens'
+      path: '/tokens'
+      fullPath: '/account/tokens'
+      preLoaderRoute: typeof AccountTokensRouteImport
+      parentRoute: typeof AccountRoute
     }
     '/o/$orgSlug': {
       id: '/o/$orgSlug'
@@ -425,11 +776,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgSlugSplatRouteImport
       parentRoute: typeof OOrgSlugRoute
     }
+    '/o/$orgSlug/api-keys': {
+      id: '/o/$orgSlug/api-keys'
+      path: '/api-keys'
+      fullPath: '/o/$orgSlug/api-keys'
+      preLoaderRoute: typeof OOrgSlugApiKeysRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/audit-log': {
+      id: '/o/$orgSlug/audit-log'
+      path: '/audit-log'
+      fullPath: '/o/$orgSlug/audit-log'
+      preLoaderRoute: typeof OOrgSlugAuditLogRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
     '/o/$orgSlug/roles': {
       id: '/o/$orgSlug/roles'
       path: '/roles'
       fullPath: '/o/$orgSlug/roles'
       preLoaderRoute: typeof OOrgSlugRolesRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/settings': {
+      id: '/o/$orgSlug/settings'
+      path: '/settings'
+      fullPath: '/o/$orgSlug/settings'
+      preLoaderRoute: typeof OOrgSlugSettingsRouteImport
       parentRoute: typeof OOrgSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/': {
@@ -445,6 +817,90 @@ declare module '@tanstack/react-router' {
       fullPath: '/$orgSlug/$storeSlug/$envSlug/$'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSplatRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/o/$orgSlug/billing/': {
+      id: '/o/$orgSlug/billing/'
+      path: '/billing'
+      fullPath: '/o/$orgSlug/billing/'
+      preLoaderRoute: typeof OOrgSlugBillingIndexRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/billing/invoices': {
+      id: '/o/$orgSlug/billing/invoices'
+      path: '/billing/invoices'
+      fullPath: '/o/$orgSlug/billing/invoices'
+      preLoaderRoute: typeof OOrgSlugBillingInvoicesRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/billing/payment': {
+      id: '/o/$orgSlug/billing/payment'
+      path: '/billing/payment'
+      fullPath: '/o/$orgSlug/billing/payment'
+      preLoaderRoute: typeof OOrgSlugBillingPaymentRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/billing/usage': {
+      id: '/o/$orgSlug/billing/usage'
+      path: '/billing/usage'
+      fullPath: '/o/$orgSlug/billing/usage'
+      preLoaderRoute: typeof OOrgSlugBillingUsageRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/members/': {
+      id: '/o/$orgSlug/members/'
+      path: '/members'
+      fullPath: '/o/$orgSlug/members/'
+      preLoaderRoute: typeof OOrgSlugMembersIndexRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/members/$memberId': {
+      id: '/o/$orgSlug/members/$memberId'
+      path: '/members/$memberId'
+      fullPath: '/o/$orgSlug/members/$memberId'
+      preLoaderRoute: typeof OOrgSlugMembersMemberIdRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/security/': {
+      id: '/o/$orgSlug/security/'
+      path: '/security'
+      fullPath: '/o/$orgSlug/security/'
+      preLoaderRoute: typeof OOrgSlugSecurityIndexRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/security/policies': {
+      id: '/o/$orgSlug/security/policies'
+      path: '/security/policies'
+      fullPath: '/o/$orgSlug/security/policies'
+      preLoaderRoute: typeof OOrgSlugSecurityPoliciesRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/security/sso': {
+      id: '/o/$orgSlug/security/sso'
+      path: '/security/sso'
+      fullPath: '/o/$orgSlug/security/sso'
+      preLoaderRoute: typeof OOrgSlugSecuritySsoRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/stores/': {
+      id: '/o/$orgSlug/stores/'
+      path: '/stores'
+      fullPath: '/o/$orgSlug/stores/'
+      preLoaderRoute: typeof OOrgSlugStoresIndexRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/stores/$storeSlug': {
+      id: '/o/$orgSlug/stores/$storeSlug'
+      path: '/stores/$storeSlug'
+      fullPath: '/o/$orgSlug/stores/$storeSlug'
+      preLoaderRoute: typeof OOrgSlugStoresStoreSlugRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/stores/new': {
+      id: '/o/$orgSlug/stores/new'
+      path: '/stores/new'
+      fullPath: '/o/$orgSlug/stores/new'
+      preLoaderRoute: typeof OOrgSlugStoresNewRouteImport
+      parentRoute: typeof OOrgSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/account/notifications': {
       id: '/$orgSlug/$storeSlug/$envSlug/account/notifications'
@@ -568,16 +1024,71 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AccountRouteChildren {
+  AccountAppearanceRoute: typeof AccountAppearanceRoute
+  AccountNotificationsRoute: typeof AccountNotificationsRoute
+  AccountOrganizationsRoute: typeof AccountOrganizationsRoute
+  AccountProfileRoute: typeof AccountProfileRoute
+  AccountSecurityRoute: typeof AccountSecurityRoute
+  AccountSessionsRoute: typeof AccountSessionsRoute
+  AccountTokensRoute: typeof AccountTokensRoute
+  AccountIndexRoute: typeof AccountIndexRoute
+}
+
+const AccountRouteChildren: AccountRouteChildren = {
+  AccountAppearanceRoute: AccountAppearanceRoute,
+  AccountNotificationsRoute: AccountNotificationsRoute,
+  AccountOrganizationsRoute: AccountOrganizationsRoute,
+  AccountProfileRoute: AccountProfileRoute,
+  AccountSecurityRoute: AccountSecurityRoute,
+  AccountSessionsRoute: AccountSessionsRoute,
+  AccountTokensRoute: AccountTokensRoute,
+  AccountIndexRoute: AccountIndexRoute,
+}
+
+const AccountRouteWithChildren =
+  AccountRoute._addFileChildren(AccountRouteChildren)
+
 interface OOrgSlugRouteChildren {
   OOrgSlugSplatRoute: typeof OOrgSlugSplatRoute
+  OOrgSlugApiKeysRoute: typeof OOrgSlugApiKeysRoute
+  OOrgSlugAuditLogRoute: typeof OOrgSlugAuditLogRoute
   OOrgSlugRolesRoute: typeof OOrgSlugRolesRoute
+  OOrgSlugSettingsRoute: typeof OOrgSlugSettingsRoute
   OOrgSlugIndexRoute: typeof OOrgSlugIndexRoute
+  OOrgSlugBillingInvoicesRoute: typeof OOrgSlugBillingInvoicesRoute
+  OOrgSlugBillingPaymentRoute: typeof OOrgSlugBillingPaymentRoute
+  OOrgSlugBillingUsageRoute: typeof OOrgSlugBillingUsageRoute
+  OOrgSlugMembersMemberIdRoute: typeof OOrgSlugMembersMemberIdRoute
+  OOrgSlugSecurityPoliciesRoute: typeof OOrgSlugSecurityPoliciesRoute
+  OOrgSlugSecuritySsoRoute: typeof OOrgSlugSecuritySsoRoute
+  OOrgSlugStoresStoreSlugRoute: typeof OOrgSlugStoresStoreSlugRoute
+  OOrgSlugStoresNewRoute: typeof OOrgSlugStoresNewRoute
+  OOrgSlugBillingIndexRoute: typeof OOrgSlugBillingIndexRoute
+  OOrgSlugMembersIndexRoute: typeof OOrgSlugMembersIndexRoute
+  OOrgSlugSecurityIndexRoute: typeof OOrgSlugSecurityIndexRoute
+  OOrgSlugStoresIndexRoute: typeof OOrgSlugStoresIndexRoute
 }
 
 const OOrgSlugRouteChildren: OOrgSlugRouteChildren = {
   OOrgSlugSplatRoute: OOrgSlugSplatRoute,
+  OOrgSlugApiKeysRoute: OOrgSlugApiKeysRoute,
+  OOrgSlugAuditLogRoute: OOrgSlugAuditLogRoute,
   OOrgSlugRolesRoute: OOrgSlugRolesRoute,
+  OOrgSlugSettingsRoute: OOrgSlugSettingsRoute,
   OOrgSlugIndexRoute: OOrgSlugIndexRoute,
+  OOrgSlugBillingInvoicesRoute: OOrgSlugBillingInvoicesRoute,
+  OOrgSlugBillingPaymentRoute: OOrgSlugBillingPaymentRoute,
+  OOrgSlugBillingUsageRoute: OOrgSlugBillingUsageRoute,
+  OOrgSlugMembersMemberIdRoute: OOrgSlugMembersMemberIdRoute,
+  OOrgSlugSecurityPoliciesRoute: OOrgSlugSecurityPoliciesRoute,
+  OOrgSlugSecuritySsoRoute: OOrgSlugSecuritySsoRoute,
+  OOrgSlugStoresStoreSlugRoute: OOrgSlugStoresStoreSlugRoute,
+  OOrgSlugStoresNewRoute: OOrgSlugStoresNewRoute,
+  OOrgSlugBillingIndexRoute: OOrgSlugBillingIndexRoute,
+  OOrgSlugMembersIndexRoute: OOrgSlugMembersIndexRoute,
+  OOrgSlugSecurityIndexRoute: OOrgSlugSecurityIndexRoute,
+  OOrgSlugStoresIndexRoute: OOrgSlugStoresIndexRoute,
 }
 
 const OOrgSlugRouteWithChildren = OOrgSlugRoute._addFileChildren(
@@ -653,6 +1164,7 @@ const OrgSlugStoreSlugEnvSlugRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountRoute: AccountRouteWithChildren,
   SignInRoute: SignInRoute,
   OOrgSlugRoute: OOrgSlugRouteWithChildren,
   OnboardingOrganizationRoute: OnboardingOrganizationRoute,

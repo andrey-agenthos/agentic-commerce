@@ -58,10 +58,7 @@ describe('admin design alignment (spec/design/admin-ui)', () => {
     renderDashboard('/demo/webshop/production', { permissions: ['orders:read'] });
     await screen.findByRole('navigation', { name: 'Main navigation' });
     await user.click(screen.getByRole('button', { name: 'Account menu' }));
-    expect(await screen.findByRole('menuitem', { name: 'Account settings' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    expect(await screen.findByRole('menuitem', { name: 'Account settings' })).toBeEnabled();
     await user.click(screen.getByRole('menuitem', { name: 'Dark' }));
     expect(document.documentElement).toHaveClass('t-dark');
     expect(window.localStorage.getItem('ui.theme')).toBe('dark');
