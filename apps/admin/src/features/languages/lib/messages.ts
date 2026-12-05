@@ -49,6 +49,24 @@ export const languageMessages = {
       'Translations written in this language are no longer shown. Languages that fall back to it lose that fallback.',
     ),
   },
+  makeDefault: {
+    action: m('make_default.action', 'Make default'),
+    title: m('make_default.title', 'Make {name} the default language?'),
+    body: m(
+      'make_default.body',
+      'The texts of products, pages and other content in this language become the source texts, and the current source texts move to the old default language. Other translations turn outdated unless you mark them up to date.',
+    ),
+    markUpToDate: m(
+      'make_default.mark_up_to_date',
+      'Keep the other translations marked as up to date',
+    ),
+    tooLow: m(
+      'make_default.too_low',
+      'This language covers too little of the content yet. Switch anyway?',
+    ),
+    force: m('make_default.force', 'Switch anyway'),
+    confirm: m('make_default.confirm', 'Change default language'),
+  },
   failed: m('failed', 'The change was not saved.'),
   readOnly: m('read_only', 'You can view the languages but not change them.'),
 } as const;

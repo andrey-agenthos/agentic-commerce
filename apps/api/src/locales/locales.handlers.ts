@@ -3,6 +3,7 @@ import {
   encodePublicId,
   type EnvironmentLocale,
   type environmentLocaleAdd,
+  type environmentLocaleChangeDefault,
   type environmentLocaleList,
   type environmentLocaleRemove,
   type environmentLocaleUpdate,
@@ -26,6 +27,10 @@ const MESSAGES = {
   LOCALE_FALLBACK_CYCLE: ['The fallback would lead back to the language itself.', 422],
   LOCALE_IN_USE_BY_CHANNEL: ['A channel still uses this language.', 409],
   DEFAULT_LOCALE: ['The default language cannot be changed this way.', 409],
+  DEFAULT_LOCALE_COVERAGE_TOO_LOW: [
+    'The new default language does not cover enough of the content yet.',
+    409,
+  ],
   DEFAULT_LOCALE_CHANGE_REQUIRES_OPERATION: [
     'The default language changes with environment_locale.change_default.',
     409,
@@ -150,7 +155,11 @@ export function localesHandlers(deps: LocalesDependencies) {
 
   async function announce(
     context: OperationContext,
-    type: 'environment_locale.added' | 'environment_locale.updated' | 'environment_locale.removed',
+    type:
+      | 'environment_locale.added'
+      | 'environment_locale.updated'
+      | 'environment_locale.removed'
+      | 'environment_locale.default_changed',
     locale: string,
     data: unknown,
   ): Promise<void> {
@@ -315,5 +324,61 @@ export function localesHandlers(deps: LocalesDependencies) {
     return { ok: true };
   };
 
-  return { list, add, update, remove };
+  const changeDefault: OperationHandler<typeof environmentLocaleChangeDefault> = async (
+    input,
+    context,
+  ) => {
+    const environment = environmentOf(context);
+    const target = await load(input.locale, 'locale', true);
+    if (target.is_default || !target.is_active) {
+      throw new ApiError({
+        code: 'INVALID',
+        field: 'locale',
+        details: { reason: target.is_default ? 'already_default' : 'locale_inactive' },
+      });
+    }
+    const previous = (
+      await db
+        .select()
+        .from(schema.environmentLocale)
+        .where(sql`${schema.environmentLocale.is_default}`)
+        .for('update')
+    )[0] as Row;
+    const coverage = await deps.swap.coverage(target.locale);
+    const low = Object.entries(coverage).filter(([, percent]) => percent !== null && percent < 95);
+    if (low.length > 0 && input.force !== true) {
+      throw localeError('DEFAULT_LOCALE_COVERAGE_TOO_LOW', 'locale', { coverage });
+    }
+    const swapped = await deps.swap.swap({
+      environmentId: environment.id,
+      actor: actorOf(context),
+      from: previous.locale,
+      to: target.locale,
+      markExistingUpToDate: input.mark_existing_up_to_date === true,
+    });
+    const actor = context.principal.actor;
+    // The unique index allows one default: clear the old flag first.
+    await db
+      .update(schema.environmentLocale)
+      .set({ is_default: false, updated_by_type: actor.type, updated_by_id: actor.id })
+      .where(sql`${schema.environmentLocale.locale} = ${previous.locale}`);
+    const updated = await db
+      .update(schema.environmentLocale)
+      .set({
+        is_default: true,
+        is_active: true,
+        fallback_locale: null,
+        updated_by_type: actor.type,
+        updated_by_id: actor.id,
+      })
+      .where(sql`${schema.environmentLocale.locale} = ${target.locale}`)
+      .returning();
+    const row = updated[0] as Row;
+    const data = { from: previous.locale, to: target.locale, swapped };
+    await announce(context, 'environment_locale.default_changed', target.locale, data);
+    await audit(context, 'environment_locale.change_default', 'update', target, row);
+    return { bulk_operation_id: null, status: 'completed' as const, ...data };
+  };
+
+  return { list, add, update, remove, changeDefault };
 }

@@ -90,6 +90,32 @@ export const environmentLocaleRemove = registry.define({
   destructive: true,
 });
 
+export const environmentLocaleChangeDefault = registry.define({
+  name: 'environment_locale.change_default',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Change the default language',
+  summary:
+    'Makes another language the source language: the base values of every translatable entity and the translations in the new language swap places, in one transaction. Refused when the new language covers less than 95 % of the key entity types, unless `force` is set.',
+  input: z.object({
+    locale: Locale,
+    force: z.boolean().optional(),
+    /** Rewrite the source hash of the other translations so they do not turn outdated. */
+    mark_existing_up_to_date: z.boolean().optional(),
+  }),
+  output: z.object({
+    /** F23 bulk operations track this once they exist; the swap completes within the request. */
+    bulk_operation_id: z.string().nullable(),
+    status: z.literal('completed'),
+    from: z.string(),
+    to: z.string(),
+    swapped: z.record(z.string(), z.number().int()),
+  }),
+  permissions: ['settings:write', 'translations:write'],
+  http: { path: '/environment-locale/{locale}/change-default' },
+  destructive: true,
+});
+
 const EVENT = {
   emitterModule: 'F05',
   subjectType: 'environment_locale',
@@ -131,4 +157,17 @@ export const environmentLocaleRemoved = eventRegistry.define({
   description: 'A language was removed from the environment.',
   data: z.object({ locale: z.string() }),
   sample: { locale: 'de-DE' },
+});
+
+export const environmentLocaleDefaultChanged = eventRegistry.define({
+  type: 'environment_locale.default_changed',
+  ...EVENT,
+  description:
+    'The default (source) language changed and the base values of the translatable entities were swapped.',
+  data: z.object({
+    from: z.string(),
+    to: z.string(),
+    swapped: z.record(z.string(), z.number().int()),
+  }),
+  sample: { from: 'en', to: 'de-DE', swapped: { attribute: 12 } },
 });
