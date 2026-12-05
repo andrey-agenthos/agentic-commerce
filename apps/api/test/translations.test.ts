@@ -71,8 +71,6 @@ async function call(
   });
   return { status: response.statusCode, body: response.json<Json>() };
 }
-const admin = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: Json) =>
-  call(writer, method, `/admin/api${url}`, body);
 const errorOf = (body: Json) =>
   (body['errors'] as { code: string; field?: string; details?: Json }[])[0] as {
     code: string;
@@ -397,7 +395,11 @@ describe('translation core (F05.9)', () => {
     });
     expect(skipped.body['results']).toEqual([
       { index: 0, ok: true },
-      { index: 1, ok: false, error: expect.objectContaining({ code: 'FIELD_NOT_TRANSLATABLE' }) },
+      {
+        index: 1,
+        ok: false,
+        error: expect.objectContaining({ code: 'FIELD_NOT_TRANSLATABLE' }) as unknown,
+      },
     ]);
     expect(
       (await getTranslations('store_settings', 'store_settings', 'de-DE')).body['translations'],

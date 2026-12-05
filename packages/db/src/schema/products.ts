@@ -476,12 +476,7 @@ export const productMedia = pgTable(
     check('product_media_sort_order', sql`${t.sort_order} >= 0`),
     check('product_media_alt_length', sql`char_length(${t.alt}) <= 250`),
     check('product_media_caption_length', sql`char_length(${t.caption}) <= 500`),
-    uniqueIndex('ux_pmd_product_asset_role').on(
-      t.environment_id,
-      t.product_id,
-      t.asset_id,
-      t.role,
-    ),
+    uniqueIndex('ux_pmd_product_asset_role').on(t.environment_id, t.product_id, t.asset_id, t.role),
     index('ix_pmd_product_sort').on(t.environment_id, t.product_id, t.sort_order),
     index('ix_pmd_asset').on(t.environment_id, t.asset_id),
   ],

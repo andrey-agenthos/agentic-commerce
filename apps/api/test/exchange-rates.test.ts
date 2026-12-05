@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
+import { closeDatabase, configureDatabase, db, newId, runInScope, schema } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -33,7 +33,6 @@ const environments: EnvironmentResolver = {
 let database: TestDatabase;
 let app: NestFastifyApplication;
 let writer: string;
-let reader: string;
 
 async function seedKey(kind: EnvironmentKeyKind, permissions: string[] | null): Promise<string> {
   const generated = generateToken(kind, 'live');
@@ -145,7 +144,7 @@ beforeAll(async () => {
     'channels:read',
     'channels:write',
   ]);
-  reader = await seedKey('restricted', ['settings:read']);
+  await seedKey('restricted', ['settings:read']);
 });
 
 afterAll(async () => {

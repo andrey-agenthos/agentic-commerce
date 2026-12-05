@@ -13,7 +13,7 @@ const SlackTarget = z
     user: z.string().min(1).max(64).optional(),
   })
   .refine((value) => (value.channel === undefined) !== (value.user === undefined), {
-    message: 'Give either a channel or a user.',
+    error: 'Give either a channel or a user.',
   });
 
 export const StaffAlertTypeSchema = z.object({

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
+import { closeDatabase, configureDatabase, db, newId, runInScope, schema } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -32,8 +32,6 @@ const environments: EnvironmentResolver = {
 
 let database: TestDatabase;
 let app: NestFastifyApplication;
-let writer: string;
-let reader: string;
 
 async function seedKey(kind: EnvironmentKeyKind, permissions: string[] | null): Promise<string> {
   const generated = generateToken(kind, 'live');
@@ -58,31 +56,6 @@ async function seedKey(kind: EnvironmentKeyKind, permissions: string[] | null): 
   );
   return generated.token;
 }
-
-type Json = Record<string, unknown>;
-async function call(
-  token: string | undefined,
-  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
-  url: string,
-  body?: Json,
-): Promise<{ status: number; body: Json }> {
-  const response = await app.inject({
-    method,
-    url,
-    remoteAddress: '203.0.113.9',
-    headers: { host: '127.0.0.1', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    ...(body ? { payload: body } : {}),
-  });
-  return { status: response.statusCode, body: response.json<Json>() };
-}
-const admin = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: Json) =>
-  call(writer, method, `/admin/api${url}`, body);
-const errorOf = (body: Json) =>
-  (body['errors'] as { code: string; field?: string; details?: Json }[])[0] as {
-    code: string;
-    field?: string;
-    details?: Json;
-  };
 
 const inEnvironment = <T>(fn: () => Promise<T>) =>
   runInScope({ kind: 'environment', organizationId: orgId, environmentId: env.id }, fn);
@@ -139,13 +112,13 @@ beforeAll(async () => {
   );
   await app.init();
   await app.listen({ port: 0, host: '0.0.0.0' });
-  writer = await seedKey('restricted', [
+  await seedKey('restricted', [
     'settings:read',
     'settings:write',
     'channels:read',
     'channels:write',
   ]);
-  reader = await seedKey('restricted', ['settings:read']);
+  await seedKey('restricted', ['settings:read']);
 });
 
 afterAll(async () => {
@@ -234,7 +207,7 @@ describe('staff notification preferences (F05.13)', () => {
     const bad = (item: Record<string, unknown>) =>
       failure(() =>
         inEnvironment(() =>
-          handlers.update({ items: [{ alert_type: 'order.new', ...item }] } as never, run),
+          handlers.update({ items: [{ alert_type: 'order.new', ...item }] }, run),
         ),
       );
     expect(await bad({ slack: true })).toMatchObject({

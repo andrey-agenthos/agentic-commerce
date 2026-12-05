@@ -76,7 +76,7 @@ describe('staff alert preferences screen (F05 §12.15)', () => {
     const { sent } = render();
     await user.click(await screen.findByRole('checkbox', { name: 'New order: Email' }));
     expect(sent[0]).toMatchObject({
-      url: expect.stringContaining('/staff-notification-preference'),
+      url: expect.stringContaining('/staff-notification-preference') as string,
       body: { items: [{ alert_type: 'order.new', email: true }] },
     });
     const total = screen.getByLabelText('Minimum order total');

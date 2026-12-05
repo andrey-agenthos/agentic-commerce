@@ -28,7 +28,6 @@ const environments: EnvironmentResolver = {
 let database: TestDatabase;
 let app: NestFastifyApplication;
 let writer: string;
-let reader: string;
 
 async function seedKey(kind: EnvironmentKeyKind, permissions: string[] | null): Promise<string> {
   const generated = generateToken(kind, 'live');
@@ -70,8 +69,6 @@ async function call(
   });
   return { status: response.statusCode, body: response.json<Json>() };
 }
-const admin = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: Json) =>
-  call(writer, method, `/admin/api${url}`, body);
 const errorOf = (body: Json) =>
   (body['errors'] as { code: string; field?: string; details?: Json }[])[0] as {
     code: string;
@@ -143,7 +140,7 @@ beforeAll(async () => {
     'translations:write',
     'translations:publish',
   ]);
-  reader = await seedKey('restricted', [
+  await seedKey('restricted', [
     'settings:read',
     'attributes:read',
     'translations:read',
