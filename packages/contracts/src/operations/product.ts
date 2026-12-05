@@ -1,0 +1,503 @@
+// F07 §9 products and variants (slice F07.1: core). Handlers: apps/api/src/products.
+import { z } from 'zod';
+import { eventRegistry } from '../events.js';
+import { registry } from './registry.js';
+
+const Json = z.record(z.string(), z.unknown());
+const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
+/** `prd_…`, `slug:<slug>` or `ext:<external_reference>`. */
+const ProductReference = z.string().min(1).max(300);
+/** `var_…`, `sku:<sku>` or `ext:<external_reference>`. */
+const VariantReference = z.string().min(1).max(300);
+/** A decimal string such as `"1.250"` (never a JSON number, 01 §6). */
+const Decimal = z.string().regex(/^\d+(\.\d+)?$/, 'decimal');
+
+export const WEIGHT_INPUT_UNITS = ['g', 'kg', 'lb', 'oz'] as const;
+export const DIMENSION_INPUT_UNITS = ['mm', 'cm', 'm', 'in', 'ft'] as const;
+export const PRODUCT_STATUS_VALUES = ['draft', 'active', 'archived'] as const;
+export const GTIN_FORMAT_VALUES = ['gtin_8', 'upc_a', 'ean_13', 'gtin_14'] as const;
+
+/** Variants per `product.create` call and per product (F07 §14.1). */
+export const MAX_VARIANTS_PER_CREATE = 100;
+export const MAX_VARIANTS_PER_PRODUCT = 2000;
+/** Days a soft-deleted product can be restored (BR-F07-49). */
+export const PRODUCT_RESTORE_DAYS = 30;
+
+export const WeightInput = z.object({
+  value: Decimal,
+  unit: z.enum(WEIGHT_INPUT_UNITS),
+});
+export const DimensionsInput = z.object({
+  length: Decimal.optional(),
+  width: Decimal.optional(),
+  height: Decimal.optional(),
+  unit: z.enum(DIMENSION_INPUT_UNITS),
+});
+export const QuantityLimitsInput = z.object({
+  min_per_order: z.number().int().min(1).optional(),
+  max_per_order: Nullable(z.number().int().min(1)),
+  increment: z.number().int().min(1).optional(),
+  max_per_customer: Nullable(z.number().int().min(1)),
+});
+export const PreorderInput = z.object({
+  enabled: z.boolean().optional(),
+  end_at: Nullable(z.iso.datetime({ offset: true })),
+  global_threshold: Nullable(z.number().int().min(0)),
+  ships_on: Nullable(z.iso.date()),
+});
+export const SeoInput = z.object({
+  title: Nullable(z.string().max(70)),
+  description: Nullable(z.string().max(300)),
+  keywords: z.array(z.string().min(1).max(64)).max(20).optional(),
+  og_image: Nullable(z.string().max(100)),
+  canonical_url: Nullable(z.url().max(2048)),
+  noindex: z.boolean().optional(),
+  structured_data_overrides: Json.optional(),
+});
+
+export const ProductWarningSchema = z.object({
+  code: z.string(),
+  field: z.string().optional(),
+  details: Json.optional(),
+});
+export type ProductWarning = z.infer<typeof ProductWarningSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Variant
+
+const variantFields = {
+  sku: Nullable(z.string().max(64)),
+  name: Nullable(z.string().max(250)),
+  gtin: Nullable(z.string().max(32)),
+  isbn: Nullable(z.string().max(32)),
+  mpn: Nullable(z.string().max(70)),
+  weight: Nullable(WeightInput),
+  dimensions: Nullable(DimensionsInput),
+  track_inventory: z.boolean().optional(),
+  quantity_limits: QuantityLimitsInput.optional(),
+  preorder: PreorderInput.optional(),
+  is_shipping_required: Nullable(z.boolean()),
+  is_open_amount: z.boolean().optional(),
+  external_reference: Nullable(z.string().min(1).max(255)),
+  metadata: Json.optional(),
+  private_metadata: Json.optional(),
+};
+
+/** Variants cannot have variants (BR-F07-05): the key is declared only to be refused. */
+const noNestedVariants = z.never().optional();
+
+export const VariantInputSchema = z.object({
+  ...variantFields,
+  variants: noNestedVariants,
+});
+
+export const VariantSchema = z.object({
+  id: z.string(),
+  product_id: z.string(),
+  sku: z.string().nullable(),
+  name: z.string().nullable(),
+  /** The name shown to people: the explicit one, or the product name for a single-variant product (§8.5). */
+  display_name: z.string(),
+  sort_order: z.number().int(),
+  is_default: z.boolean(),
+  selection_signature: z.string().nullable(),
+  gtin: z.string().nullable(),
+  gtin_format: z.enum(GTIN_FORMAT_VALUES).nullable(),
+  isbn: z.string().nullable(),
+  isbn13: z.string().nullable(),
+  mpn: z.string().nullable(),
+  weight_grams: z.string().nullable(),
+  effective_weight_grams: z.string(),
+  dimensions_mm: z.object({
+    length: z.string().nullable(),
+    width: z.string().nullable(),
+    height: z.string().nullable(),
+  }),
+  track_inventory: z.boolean(),
+  quantity_limits: z.object({
+    min_per_order: z.number().int(),
+    max_per_order: z.number().int().nullable(),
+    increment: z.number().int(),
+    max_per_customer: z.number().int().nullable(),
+  }),
+  preorder: z.object({
+    enabled: z.boolean(),
+    end_at: z.iso.datetime().nullable(),
+    global_threshold: z.number().int().nullable(),
+    ships_on: z.string().nullable(),
+  }),
+  is_shipping_required: z.boolean().nullable(),
+  is_open_amount: z.boolean(),
+  external_reference: z.string().nullable(),
+  deleted_at: z.iso.datetime().nullable(),
+  metadata: Json,
+  private_metadata: Json,
+  version: z.number().int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type Variant = z.infer<typeof VariantSchema>;
+
+export const VariantResultSchema = VariantSchema.extend({
+  warnings: z.array(ProductWarningSchema),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Product
+
+const productFields = {
+  name: z.string().min(1).max(250).optional(),
+  slug: z.string().min(1).max(255).optional(),
+  short_description: Nullable(z.string().max(500)),
+  /** A rich text document (01 §5), `product.description` policy. */
+  description: Nullable(Json),
+  primary_category: Nullable(z.string().max(100)),
+  brand: Nullable(z.string().max(100)),
+  tax_class: Nullable(z.string().max(100)),
+  weight: Nullable(WeightInput),
+  seo: SeoInput.optional(),
+  search_keywords: z.array(z.string().min(1).max(64)).max(50).optional(),
+  search_boost: z.number().int().min(-10).max(10).optional(),
+  is_gift_card_physical: z.boolean().optional(),
+  external_reference: Nullable(z.string().min(1).max(255)),
+  metadata: Json.optional(),
+  private_metadata: Json.optional(),
+};
+
+export const ProductTypeSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(['standard', 'gift_card', 'bundle', 'digital', 'service']),
+  has_variants: z.boolean(),
+});
+
+export const ProductSchema = z.object({
+  id: z.string(),
+  product_type: ProductTypeSummarySchema,
+  name: z.string(),
+  slug: z.string(),
+  description: Json.nullable(),
+  description_plaintext: z.string().nullable(),
+  short_description: z.string().nullable(),
+  status: z.enum(PRODUCT_STATUS_VALUES),
+  status_changed_at: z.iso.datetime(),
+  primary_category: z.string().nullable(),
+  brand: z.string().nullable(),
+  tax_class: z.string().nullable(),
+  default_variant_id: z.string().nullable(),
+  weight_grams: z.string().nullable(),
+  /** `weight_grams` in the store's weight unit (BR-F07-25). */
+  weight_display: z.object({ value: z.string(), unit: z.enum(WEIGHT_INPUT_UNITS) }).nullable(),
+  seo: z.object({
+    title: z.string().nullable(),
+    description: z.string().nullable(),
+    keywords: z.array(z.string()),
+    og_image: z.string().nullable(),
+    canonical_url: z.string().nullable(),
+    noindex: z.boolean(),
+    structured_data_overrides: Json,
+  }),
+  search_keywords: z.array(z.string()),
+  search_boost: z.number().int(),
+  rating: z.object({ average: z.string().nullable(), count: z.number().int() }),
+  is_gift_card_physical: z.boolean(),
+  available_variant_count: z.number().int(),
+  missing_required_count: z.number().int(),
+  external_reference: z.string().nullable(),
+  archived_at: z.iso.datetime().nullable(),
+  first_published_at: z.iso.datetime().nullable(),
+  deleted_at: z.iso.datetime().nullable(),
+  purge_after: z.iso.datetime().nullable(),
+  /** The first 100 non-deleted variants in order. */
+  variants: z.array(VariantSchema),
+  variants_count: z.number().int(),
+  metadata: Json,
+  private_metadata: Json,
+  version: z.number().int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type Product = z.infer<typeof ProductSchema>;
+
+export const ProductResultSchema = ProductSchema.extend({
+  warnings: z.array(ProductWarningSchema),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Product operations
+
+export const productCreate = registry.define({
+  name: 'product.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a product',
+  summary:
+    'Creates a draft product with its variants in one transaction. A product type without variants gets its single default variant automatically; a type with selection attributes needs at least one variant. Products carry no price: prices live on channel listings.',
+  input: z.object({
+    ...productFields,
+    product_type: z.string().min(1).max(300),
+    name: z.string().min(1).max(250),
+    variants: z.array(VariantInputSchema).max(MAX_VARIANTS_PER_CREATE).optional(),
+    /** The position in `variants`, or `sku:<sku>` of one of them; the first by default. */
+    default_variant: z.union([z.number().int().min(0), z.string().min(1).max(100)]).optional(),
+  }),
+  output: ProductResultSchema,
+  permissions: ['products:write'],
+});
+
+export const productGet = registry.define({
+  name: 'product.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a product',
+  summary:
+    'One product with its first 100 variants, by id, `slug:<slug>` or `ext:<external_reference>`.',
+  input: z.object({ id: ProductReference }),
+  output: ProductSchema,
+  permissions: ['products:read'],
+});
+
+export const productUpdate = registry.define({
+  name: 'product.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a product',
+  summary:
+    'Patches the product. The slug only changes when `regenerate_slug` is true or a slug is given. Variants are edited with the variant operations.',
+  input: z.object({
+    id: ProductReference,
+    ...productFields,
+    regenerate_slug: z.boolean().optional(),
+  }),
+  output: ProductResultSchema,
+  permissions: ['products:write'],
+});
+
+export const productDelete = registry.define({
+  name: 'product.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Delete a product',
+  summary:
+    'Soft-deletes the product and its variants. They can be restored for 30 days; the slug and SKUs are free again immediately.',
+  input: z.object({ id: ProductReference }),
+  output: z.object({
+    id: z.string(),
+    deleted_at: z.iso.datetime(),
+    purge_after: z.iso.datetime(),
+  }),
+  permissions: ['products:delete'],
+  destructive: true,
+});
+
+export const productRestore = registry.define({
+  name: 'product.restore',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Restore a deleted product',
+  summary:
+    'Restores a product deleted less than 30 days ago, as a draft. A slug or SKU taken in the meantime gets a `-restored` suffix and a warning.',
+  input: z.object({ id: ProductReference }),
+  output: ProductResultSchema,
+  permissions: ['products:delete'],
+  idempotent: true,
+});
+
+export const productSetDefaultVariant = registry.define({
+  name: 'product.set_default_variant',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Set the default variant',
+  summary: 'Chooses the variant that is pre-selected on the product page.',
+  input: z.object({ id: ProductReference, variant: VariantReference }),
+  output: ProductSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
+
+export const productReorderVariants = registry.define({
+  name: 'product.reorder_variants',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reorder the variants of a product',
+  summary: 'Sets the order of all non-deleted variants; the list must name every one of them.',
+  input: z.object({
+    id: ProductReference,
+    variant_ids: z.array(VariantReference).min(1).max(MAX_VARIANTS_PER_PRODUCT),
+  }),
+  output: ProductSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Variant operations
+
+export const variantGet = registry.define({
+  name: 'variant.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a variant',
+  summary: 'One variant by id, `sku:<sku>` or `ext:<external_reference>`.',
+  input: z.object({ id: VariantReference }),
+  output: VariantSchema,
+  permissions: ['products:read'],
+});
+
+export const variantCreate = registry.define({
+  name: 'variant.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a variant',
+  summary:
+    'Adds a variant to a product whose type allows several. A product type without variants has exactly one.',
+  input: z.object({ product: ProductReference, ...variantFields, variants: noNestedVariants }),
+  output: VariantResultSchema,
+  permissions: ['products:write'],
+});
+
+export const variantUpdate = registry.define({
+  name: 'variant.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a variant',
+  summary: 'Patches the variant.',
+  input: z.object({ id: VariantReference, ...variantFields, variants: noNestedVariants }),
+  output: VariantResultSchema,
+  permissions: ['products:write'],
+});
+
+export const variantDelete = registry.define({
+  name: 'variant.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Delete a variant',
+  summary:
+    'Soft-deletes the variant. The last variant of a product cannot be deleted. When the default variant goes, the first remaining one becomes the default.',
+  input: z.object({ id: VariantReference }),
+  output: z.object({ id: z.string() }),
+  permissions: ['products:delete'],
+  destructive: true,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Events (§10)
+
+/** The product snapshot of the events: no private metadata, variants only as ids. */
+export const ProductEventSchema = ProductSchema.omit({
+  private_metadata: true,
+  variants: true,
+}).extend({ variant_ids: z.array(z.string()) });
+
+export const VariantEventSchema = VariantSchema.omit({ private_metadata: true });
+
+const SAMPLE_TIME = '2026-12-02T10:00:00.000Z';
+const SAMPLE_PRODUCT = {
+  id: 'prd_sample',
+  product_type: {
+    id: 'pty_sample',
+    name: 'Apparel',
+    kind: 'standard' as const,
+    has_variants: true,
+  },
+  name: 'Classic Tee',
+  slug: 'classic-tee',
+  description: null,
+  description_plaintext: null,
+  short_description: null,
+  status: 'draft' as const,
+  status_changed_at: SAMPLE_TIME,
+  primary_category: null,
+  brand: null,
+  tax_class: null,
+  default_variant_id: 'var_sample',
+  weight_grams: null,
+  weight_display: null,
+  seo: {
+    title: null,
+    description: null,
+    keywords: [],
+    og_image: null,
+    canonical_url: null,
+    noindex: false,
+    structured_data_overrides: {},
+  },
+  search_keywords: [],
+  search_boost: 0,
+  rating: { average: null, count: 0 },
+  is_gift_card_physical: false,
+  available_variant_count: 1,
+  missing_required_count: 0,
+  external_reference: null,
+  archived_at: null,
+  first_published_at: null,
+  deleted_at: null,
+  purge_after: null,
+  variants_count: 1,
+  variant_ids: ['var_sample'],
+  metadata: {},
+  version: 1,
+  created_at: SAMPLE_TIME,
+  updated_at: SAMPLE_TIME,
+};
+const SAMPLE_VARIANT = {
+  id: 'var_sample',
+  product_id: 'prd_sample',
+  sku: 'CLASSIC-TEE-RED-M',
+  name: null,
+  display_name: 'Classic Tee',
+  sort_order: 0,
+  is_default: true,
+  selection_signature: null,
+  gtin: null,
+  gtin_format: null,
+  isbn: null,
+  isbn13: null,
+  mpn: null,
+  weight_grams: null,
+  effective_weight_grams: '0',
+  dimensions_mm: { length: null, width: null, height: null },
+  track_inventory: true,
+  quantity_limits: { min_per_order: 1, max_per_order: null, increment: 1, max_per_customer: null },
+  preorder: { enabled: false, end_at: null, global_threshold: null, ships_on: null },
+  is_shipping_required: null,
+  is_open_amount: false,
+  external_reference: null,
+  deleted_at: null,
+  metadata: {},
+  version: 1,
+  created_at: SAMPLE_TIME,
+  updated_at: SAMPLE_TIME,
+};
+
+const productEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F07',
+    subjectType: 'product',
+    description,
+    data: ProductEventSchema,
+    sample: SAMPLE_PRODUCT,
+    requiredPermission: 'products:read',
+  });
+const variantEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F07',
+    subjectType: 'product_variant',
+    description,
+    data: VariantEventSchema,
+    sample: SAMPLE_VARIANT,
+    requiredPermission: 'products:read',
+  });
+
+export const productCreated = productEvent('product.created', 'A product was created.');
+export const productUpdated = productEvent(
+  'product.updated',
+  'A product changed (fields, variant order or default variant); `changes` lists the scalar fields.',
+);
+export const productDeleted = productEvent('product.deleted', 'A product was soft-deleted.');
+export const productRestored = productEvent('product.restored', 'A deleted product was restored.');
+export const variantCreated = variantEvent('variant.created', 'A variant was created.');
+export const variantUpdated = variantEvent('variant.updated', 'A variant changed.');
+export const variantDeleted = variantEvent('variant.deleted', 'A variant was soft-deleted.');

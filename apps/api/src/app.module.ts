@@ -19,6 +19,7 @@ import { StaffNotificationsModule } from './staff-notifications/staff-notificati
 import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
 import { TranslationsModule } from './translations/translations.module.js';
 import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
+import { ProductsModule, type ProductsModuleOptions } from './products/products.module.js';
 import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
 import { RichTextModule } from './rich-text/rich-text.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
@@ -54,6 +55,7 @@ export class AppModule implements OnApplicationShutdown {
       /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
       attributes?: AttributesModuleOptions;
       media?: MediaModuleOptions;
+      products?: ProductsModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
@@ -62,8 +64,17 @@ export class AppModule implements OnApplicationShutdown {
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, access, provisioning, i18n, attributes, media, ...gatewayOptions } =
-      options;
+    const {
+      mcp,
+      organizations,
+      access,
+      provisioning,
+      i18n,
+      attributes,
+      media,
+      products,
+      ...gatewayOptions
+    } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
       module: AppModule,
@@ -93,6 +104,7 @@ export class AppModule implements OnApplicationShutdown {
               StaffNotificationsModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
+              ProductsModule.forRoot(products),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

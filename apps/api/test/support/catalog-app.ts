@@ -1,0 +1,166 @@
+import 'reflect-metadata';
+import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
+import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
+import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { generateToken, hashToken, type EnvironmentKeyKind } from '../../src/api-keys/token.js';
+import { createApp } from '../../src/app.js';
+import { DEVELOPMENT_API_KEY_PEPPER } from '../../src/config.js';
+import type { EnvironmentResolver, ResolvedEnvironment } from '../../src/gateway/ports.js';
+import type { ProductsModuleOptions } from '../../src/products/products.module.js';
+
+export type Json = Record<string, unknown>;
+export type ApiResult = { status: number; body: Json };
+
+/**
+ * A running API with one organization, store and environment, for the catalog tests (F07):
+ * `call`, `seedKey`, `inEnvironment` and the helpers to create attributes and product types.
+ */
+export type CatalogApp = Awaited<ReturnType<typeof startCatalogApp>>;
+
+export async function startCatalogApp(options: {
+  slug: string;
+  products?: ProductsModuleOptions;
+  attributes?: Parameters<typeof createApp>[1] extends infer O
+    ? O extends { attributes?: infer A }
+      ? A
+      : never
+    : never;
+}) {
+  const orgId = newId();
+  const storeId = newId();
+  const env: ResolvedEnvironment = {
+    id: newId(),
+    organizationId: orgId,
+    storeId,
+    kind: 'production',
+    status: 'active',
+  };
+  const environments: EnvironmentResolver = {
+    byHost: (host) => Promise.resolve(host === '127.0.0.1' ? env : null),
+    byId: (id) => Promise.resolve(id === env.id ? env : null),
+  };
+  const database: TestDatabase = await startTestDatabase();
+  configureDatabase({ appUrl: database.appUrl, platformUrl: database.platformUrl });
+  await ensureEventPartitions();
+  await seedEventTypes();
+  await runInScope({ kind: 'platform' }, () =>
+    db.insert(schema.organization).values({
+      id: orgId,
+      name: 'Org',
+      slug: `${options.slug}-org`,
+      primary_email: 'o@example.com',
+      default_region_code: 'eu-central',
+      home_region_code: 'eu-central',
+    }),
+  );
+  await runInScope({ kind: 'organization', organizationId: orgId }, async () => {
+    await db.insert(schema.store).values({
+      id: storeId,
+      organization_id: orgId,
+      name: 'Shop',
+      slug: 'shop',
+      default_region_code: 'eu-central',
+    });
+    await db.insert(schema.environment).values({
+      id: env.id,
+      organization_id: orgId,
+      store_id: storeId,
+      name: 'Production',
+      slug: 'production',
+      type: 'production',
+      region_code: 'eu-central',
+      platform_version: '1.0.0',
+    });
+  });
+  const unlimited = {
+    take: () =>
+      Promise.resolve({ allowed: true, remaining: 1000, resetSeconds: 0, retryAfterSeconds: 0 }),
+  };
+  const app: NestFastifyApplication = await createApp(
+    { logLevel: 'silent', platformDomain: 'example.test' },
+    {
+      environments,
+      rateLimitStore: unlimited,
+      ...(options.products ? { products: options.products } : {}),
+      ...(options.attributes ? { attributes: options.attributes } : {}),
+    },
+  );
+  await app.init();
+  await app.listen({ port: 0, host: '0.0.0.0' });
+
+  const inEnvironment = <T>(fn: () => Promise<T>) =>
+    runInScope({ kind: 'environment', organizationId: orgId, environmentId: env.id }, fn);
+
+  async function seedKey(permissions: string[]): Promise<string> {
+    const kind: EnvironmentKeyKind = 'restricted';
+    const generated = generateToken(kind, 'live');
+    await runInScope({ kind: 'organization', organizationId: orgId }, () =>
+      db.insert(schema.apiKey).values({
+        id: newId(),
+        organization_id: orgId,
+        store_id: storeId,
+        environment_id: env.id,
+        kind,
+        mode: 'live',
+        name: `seed ${String(permissions.length)} ${permissions[0] ?? ''}`.slice(0, 100),
+        token_prefix: generated.prefix as 'sk_live_',
+        token_hint: generated.hint,
+        secret_hash: hashToken(generated.token, DEVELOPMENT_API_KEY_PEPPER),
+        hash_key_id: 'v1',
+        permissions,
+      }),
+    );
+    return generated.token;
+  }
+
+  async function call(
+    token: string | undefined,
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    url: string,
+    body?: Json,
+    surface: 'admin' | 'storefront' = 'admin',
+  ): Promise<ApiResult> {
+    const response = await app.inject({
+      method,
+      url: `/${surface}/api${url}`,
+      remoteAddress: '203.0.113.9',
+      headers: { host: '127.0.0.1', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      ...(body ? { payload: body } : {}),
+    });
+    return { status: response.statusCode, body: response.json<Json>() };
+  }
+
+  const eventsOf = (type: string) =>
+    inEnvironment(() =>
+      db
+        .select()
+        .from(schema.domainEvent)
+        .where(sql`${schema.domainEvent.type} = ${type}`),
+    );
+
+  return {
+    env,
+    orgId,
+    app,
+    database,
+    call,
+    seedKey,
+    inEnvironment,
+    eventsOf,
+    async stop() {
+      await app.close().catch(() => undefined);
+      await closeDatabase().catch(() => undefined);
+      await database.stop();
+    },
+  };
+}
+
+export const errorOf = (result: ApiResult) =>
+  (result.body['errors'] as { code: string; field?: string; details?: Json }[] | undefined)?.[0];
+export const errorsOf = (result: ApiResult) =>
+  (result.body['errors'] as { code: string; field?: string; details?: Json }[] | undefined) ?? [];
+
+let counter = 0;
+/** A unique name, so tests do not collide on slugs. */
+export const uniqueName = (base: string) => `${base} ${String((counter += 1))}`;
