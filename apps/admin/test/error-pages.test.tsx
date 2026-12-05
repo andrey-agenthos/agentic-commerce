@@ -24,7 +24,13 @@ describe('permission-gated routes (AC-F25-28)', () => {
   });
 
   it('renders the page with taxes:read', async () => {
-    renderDashboard('/demo/webshop/production/settings/taxes', { permissions: ['taxes:read'] });
+    renderDashboard('/demo/webshop/production/settings/taxes', {
+      permissions: ['taxes:read'],
+      handle: (url) =>
+        url.includes('/tax-class/list') || url.includes('/tax-rate/list')
+          ? new Response(JSON.stringify({ items: [] }), { status: 200 })
+          : undefined,
+    });
     expect(await screen.findByRole('heading', { name: 'Taxes' })).toBeInTheDocument();
   });
 

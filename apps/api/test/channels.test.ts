@@ -920,11 +920,11 @@ describe('settings providers (F05.4, AC-F05-05, AC-F05-06)', () => {
     const created = await create({
       ...PL,
       name: 'No modules',
-      settings_overrides: { channel_tax_config: { strategy: 'flat_rates' } },
+      settings_overrides: { channel_payment_settings: { capture: 'manual' } },
     });
     expect(errorOf(created.body)).toMatchObject({
       code: 'INVALID',
-      field: 'settings_overrides.channel_tax_config',
+      field: 'settings_overrides.channel_payment_settings',
     });
     const assigned = await create({ ...PL, name: 'No modules', warehouse_ids: ['wh_1'] });
     expect(errorOf(assigned.body)).toMatchObject({ code: 'INVALID', field: 'warehouse_ids' });
@@ -958,8 +958,8 @@ describe('settings providers (F05.4, AC-F05-05, AC-F05-06)', () => {
   it('reports the defaults of the registered modules and the assignable parts', async () => {
     const response = await admin('GET', '/channel/settings-defaults?channel_type=pos');
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({
-      providers: [],
+    expect(response.body).toMatchObject({
+      providers: [{ table: 'channel_tax_config', module: 'F12' }],
       assignments: { warehouses: false, shipping_zones: false, payment_methods: false },
     });
   });

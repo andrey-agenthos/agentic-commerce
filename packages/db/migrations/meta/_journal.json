@@ -236,8 +236,15 @@
     {
       "idx": 33,
       "version": "7",
-      "when": 1796492306770,
-      "tag": "0033_saved_view_user_preference",
+      "when": 1796492221468,
+      "tag": "0033_channel_tax_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796492898371,
+      "tag": "0034_saved_view_user_preference",
       "breakpoints": true
     }
   ]

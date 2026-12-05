@@ -6,16 +6,20 @@ import {
   PRODUCT_RESTORE_DAYS,
   productError,
   MAX_VARIANTS_PER_PRODUCT,
+  type productActivate,
+  type productArchive,
   type productCreate,
   type productDelete,
   type productGet,
   type productReorderVariants,
   type productRestore,
   type productSetDefaultVariant,
+  type productUnarchive,
   type productUpdate,
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
+import { attributeIntegration } from './attribute-integration.js';
 import type { ProductDependencies } from './ports.js';
 import {
   diffFields,
@@ -50,8 +54,34 @@ type Warnings = { code: string; field?: string; details?: Record<string, unknown
 
 const DAY_MS = 86_400_000;
 
+/** §7.1: the status changes a product may make on its own (deletion has its own operations). */
+const TRANSITIONS: Record<schema.ProductStatus, readonly schema.ProductStatus[]> = {
+  draft: ['active', 'archived'],
+  active: ['draft', 'archived'],
+  archived: ['draft'],
+};
+
+function requirePublish(context: Parameters<typeof environmentOf>[0]): void {
+  if (!context.principal.permissions.has('products:publish')) {
+    throw new ApiError({ code: 'PERMISSION_DENIED', details: { required: ['products:publish'] } });
+  }
+}
+
+function assertTransition(from: schema.ProductStatus, to: schema.ProductStatus): void {
+  if (!TRANSITIONS[from].includes(to)) {
+    throw new ApiError({ code: 'STATE_TRANSITION', details: { from, to } });
+  }
+}
+
+const statusColumns = (to: schema.ProductStatus, now: Date) => ({
+  status: to,
+  status_changed_at: now,
+  archived_at: to === 'archived' ? now : null,
+});
+
 export function productHandlers(deps: ProductDependencies) {
   const service = productService(deps);
+  const integration = attributeIntegration(deps);
 
   /** Inserts the variants of a new product in order; returns the rows. */
   async function insertVariants(
@@ -77,6 +107,7 @@ export function productHandlers(deps: ProductDependencies) {
 
   const create: OperationHandler<typeof productCreate> = async (input, context) => {
     const environment = environmentOf(context);
+    if (input.status === 'active') requirePublish(context);
     const settings = await deps.settings.read(environment.id);
     const type = await findType(environment.id, input.product_type);
     const issues = new Issues();
@@ -176,9 +207,34 @@ export function productHandlers(deps: ProductDependencies) {
     if (!row) throw new ApiError({ code: 'INTERNAL' });
     const variants = await insertVariants(context, row, columns, 0);
     const defaultVariant = variants[defaultIndex] as schema.ProductVariantRow;
+
+    // F06 assignments, then the selection signature of each variant (BR-F07-04).
+    await integration.setValues(context, { kind: 'product', id: row.id }, input.attributes);
+    for (const [index, variant] of variants.entries()) {
+      await integration.setValues(
+        context,
+        { kind: 'variant', id: variant.id },
+        variantInputs[index]?.attributes,
+      );
+    }
+    const selectionIssues = new Issues();
+    await integration.settleSelection(
+      type,
+      row.id,
+      variants.map((variant, index) => ({ row: variant, prefix: `variants[${String(index)}]` })),
+      selectionIssues,
+    );
+    selectionIssues.throwIfAny();
+    if (input.status === 'active') await integration.publishGate(row, settings);
+    await integration.refreshMissing(row.id);
+
     const [saved] = await db
       .update(schema.product)
-      .set({ default_variant_id: defaultVariant.id, available_variant_count: variants.length })
+      .set({
+        default_variant_id: defaultVariant.id,
+        available_variant_count: variants.length,
+        ...(input.status === 'active' ? statusColumns('active', now) : {}),
+      })
       .where(eq(schema.product.id, row.id))
       .returning();
     const product = saved as ProductRow;
@@ -224,6 +280,11 @@ export function productHandlers(deps: ProductDependencies) {
     const type = await typeOf(current.product_type_id);
     const issues = new Issues();
     const changes = await productFieldColumns(environment.id, input, type, issues);
+    const target = input.status;
+    if (target !== undefined && target !== current.status) {
+      requirePublish(context);
+      assertTransition(current.status, target);
+    }
 
     if (input.name !== undefined) {
       const name = normalizeText(input.name);
@@ -251,11 +312,59 @@ export function productHandlers(deps: ProductDependencies) {
     }
     issues.throwIfAny();
 
+    const attributeChanges = await integration.setValues(
+      context,
+      { kind: 'product', id: current.id },
+      input.attributes,
+    );
+    if (target !== undefined && target !== current.status) {
+      if (target === 'active') {
+        // The gate sees what this call changes (name, slug, category) and the values just set.
+        await integration.publishGate(
+          { ...current, ...changes } as ProductRow,
+          await deps.settings.read(environment.id),
+        );
+      }
+      Object.assign(changes, statusColumns(target, deps.now()));
+    }
+    if (input.attributes !== undefined) await integration.refreshMissing(current.id);
+
     const after = await service.patchProduct(context, current, changes, {
       audit: 'product.update',
+      extraChanges:
+        Object.keys(attributeChanges).length > 0 ? { attributes: [null, attributeChanges] } : {},
     });
     return service.result(after);
   };
+
+  /** Moves the product to `to` (§7.1); the same status again is a no-op. */
+  async function move(
+    input: { id: string },
+    context: Parameters<typeof environmentOf>[0],
+    to: schema.ProductStatus,
+    audit: string,
+    event?: string,
+  ) {
+    const environment = environmentOf(context);
+    const current = await findProduct(environment.id, input.id, { lock: true, field: 'id' });
+    if (current.status === to) return service.result(current);
+    assertTransition(current.status, to);
+    if (to === 'active') {
+      await integration.publishGate(current, await deps.settings.read(environment.id));
+    }
+    const after = await service.patchProduct(context, current, statusColumns(to, deps.now()), {
+      audit,
+      ...(event ? { event } : {}),
+    });
+    return service.result(after);
+  }
+
+  const activate: OperationHandler<typeof productActivate> = (input, context) =>
+    move(input, context, 'active', 'product.activate');
+  const archive: OperationHandler<typeof productArchive> = (input, context) =>
+    move(input, context, 'archived', 'product.archive', 'product.archived');
+  const unarchive: OperationHandler<typeof productUnarchive> = (input, context) =>
+    move(input, context, 'draft', 'product.unarchive');
 
   const remove: OperationHandler<typeof productDelete> = async (input, context) => {
     const environment = environmentOf(context);
@@ -527,6 +636,9 @@ export function productHandlers(deps: ProductDependencies) {
     restore,
     setDefaultVariant,
     reorderVariants,
+    activate,
+    archive,
+    unarchive,
     service,
     insertVariants,
   };

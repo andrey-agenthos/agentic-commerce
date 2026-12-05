@@ -15,6 +15,9 @@ import { ChannelsModule } from './channels/channels.module.js';
 import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
 import { TaxesModule } from './taxes/taxes.module.js';
+import { ChannelSettingsRegistry } from './channels/providers.js';
+import { ChannelTaxSettingsProvider } from './taxes/channel-tax.js';
+import { NoTaxProviders } from './taxes/ports.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
 import { SavedViewsModule } from './saved-views/saved-views.module.js';
 import { StaffNotificationsModule } from './staff-notifications/staff-notifications.module.js';
@@ -97,7 +100,11 @@ export class AppModule implements OnApplicationShutdown {
                 channels: new DbChannelCodes(),
                 locales: new DbEnvironmentLocales(),
               }),
-              ChannelsModule.forRoot(),
+              ChannelsModule.forRoot({
+                providers: new ChannelSettingsRegistry().register(
+                  new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() }),
+                ),
+              }),
               LocalesModule.forRoot({
                 swap: new DbDefaultLocaleSwap({ audit: new DatabaseAuditWriter() }),
               }),

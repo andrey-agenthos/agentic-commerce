@@ -19,6 +19,8 @@ import { StoreSwitcher } from './components/store-switcher';
 import { shellMessages } from './messages';
 import { useServerChannelFilterStorage } from './server-channel-filter';
 import { useEnvironmentSwitch } from './use-environment-switch';
+// Modules that mount screens in other features' registries (channel tabs, F05 §12.10) register on import.
+import '../features/taxes';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 

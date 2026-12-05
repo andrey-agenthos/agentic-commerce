@@ -92,6 +92,7 @@ export async function startCatalogApp(options: {
   const inEnvironment = <T>(fn: () => Promise<T>) =>
     runInScope({ kind: 'environment', organizationId: orgId, environmentId: env.id }, fn);
 
+  let keySequence = 0;
   async function seedKey(permissions: string[]): Promise<string> {
     const kind: EnvironmentKeyKind = 'restricted';
     const generated = generateToken(kind, 'live');
@@ -103,7 +104,7 @@ export async function startCatalogApp(options: {
         environment_id: env.id,
         kind,
         mode: 'live',
-        name: `seed ${String(permissions.length)} ${permissions[0] ?? ''}`.slice(0, 100),
+        name: `seed ${String(++keySequence)} ${permissions[0] ?? ''}`.slice(0, 100),
         token_prefix: generated.prefix as 'sk_live_',
         token_hint: generated.hint,
         secret_hash: hashToken(generated.token, DEVELOPMENT_API_KEY_PEPPER),
