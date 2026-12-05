@@ -1012,9 +1012,9 @@ Prefix → regex table (excerpt; full table in code, aligned with F03): `AT U\d{
 ```
 defaults_for(channel, type, default_country):
   eu = country(default_country).is_eu_member
-  gross_countries = EU ∪ {GB, NO, CH, IS, AU, NZ, ZA, JP, …}        # VAT/GST-inclusive retail markets
+  gross_countries = EU ∪ {GB, NO, CH, IS, AU, NZ, ZA, JP, BA, RS, ME, MK, AL, XK, …}   # VAT/GST-inclusive retail markets (Western Balkans incl. Bosnia and Herzegovina, 90 §K2)
   entered_gross = default_country in gross_countries and type not in {b2b}
-  strategy = (default_country in {US, CA} and an active tax app exists) ? tax_app : flat_rates
+  strategy = flat_rates      # until F04 apps exist; then (default_country in {US, CA} and an active tax app exists) ? tax_app : flat_rates
   return { charge_taxes: true, prices_entered_with_tax: entered_gross, display_gross_prices: entered_gross,
            gross_price_basis: stable_gross, zero_rated_gross_handling: remove_reference_tax,
            strategy, tax_app_id: (strategy == tax_app ? the single active tax app : null),
