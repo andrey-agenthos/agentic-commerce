@@ -23,6 +23,7 @@ import {
   type ActorType,
 } from '../columns.js';
 import { newId } from '../id.js';
+import { channel } from './channels.js';
 import { country, countrySubdivision } from './reference-data.js';
 import { environment } from './tenancy.js';
 
@@ -230,6 +231,83 @@ export const taxConfiguration = pgTable(
     check(
       'tax_configuration_oss_member_state',
       sql`not ${t.oss_registered} or ${t.oss_member_state} is not null`,
+    ),
+  ],
+);
+
+export const TAX_STRATEGIES = ['flat_rates', 'tax_app'] as const;
+export const GROSS_PRICE_BASES = ['stable_gross', 'stable_net'] as const;
+export const ZERO_RATED_GROSS_HANDLING = ['remove_reference_tax', 'keep_gross'] as const;
+
+/** `country_exceptions` of F12 §5.4.1. */
+export type CountryException = {
+  country: string;
+  charge_taxes?: boolean | undefined;
+  strategy?: (typeof TAX_STRATEGIES)[number] | undefined;
+  tax_app_id?: string | null | undefined;
+  tax_integration_connection_id?: string | null | undefined;
+  display_gross_prices?: boolean | undefined;
+  shipping_tax_mode?: (typeof SHIPPING_TAX_MODES)[number] | undefined;
+  tax_app_failure_policy?: (typeof TAX_APP_FAILURE_POLICIES)[number] | undefined;
+};
+
+// F12 §5.4, slice F12.2. `tax_app_id` and `tax_integration_connection_id` are plain uuids until
+// F04 `app` and F24 `integration_connection` exist to reference.
+export const channelTaxConfig = pgTable(
+  'channel_tax_config',
+  {
+    channel_id: uuid('channel_id')
+      .primaryKey()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    charge_taxes: boolean('charge_taxes').notNull().default(true),
+    prices_entered_with_tax: boolean('prices_entered_with_tax').notNull(),
+    display_gross_prices: boolean('display_gross_prices').notNull(),
+    gross_price_basis: text('gross_price_basis', { enum: GROSS_PRICE_BASES })
+      .notNull()
+      .default('stable_gross'),
+    zero_rated_gross_handling: text('zero_rated_gross_handling', {
+      enum: ZERO_RATED_GROSS_HANDLING,
+    })
+      .notNull()
+      .default('remove_reference_tax'),
+    strategy: text('strategy', { enum: TAX_STRATEGIES }).notNull().default('flat_rates'),
+    tax_app_id: uuid('tax_app_id'),
+    tax_integration_connection_id: uuid('tax_integration_connection_id'),
+    tax_app_failure_policy: text('tax_app_failure_policy', { enum: TAX_APP_FAILURE_POLICIES }),
+    shipping_tax_mode: text('shipping_tax_mode', { enum: SHIPPING_TAX_MODES }),
+    reverse_charge_enabled: boolean('reverse_charge_enabled'),
+    country_exceptions: jsonb('country_exceptions')
+      .$type<CountryException[]>()
+      .notNull()
+      .default([]),
+    ...taxConfigurationStandard,
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('ix_ctc_env').on(t.environment_id),
+    oneOf('channel_tax_config_strategy_enum', t.strategy, TAX_STRATEGIES),
+    oneOf('channel_tax_config_gross_basis_enum', t.gross_price_basis, GROSS_PRICE_BASES),
+    oneOf(
+      'channel_tax_config_zero_rated_enum',
+      t.zero_rated_gross_handling,
+      ZERO_RATED_GROSS_HANDLING,
+    ),
+    check(
+      'channel_tax_config_failure_policy_enum',
+      sql`${t.tax_app_failure_policy} is null or ${t.tax_app_failure_policy} in ('block', 'fallback_flat_rates')`,
+    ),
+    check(
+      'channel_tax_config_shipping_mode_enum',
+      sql`${t.shipping_tax_mode} is null or ${t.shipping_tax_mode} in ('tax_class', 'weighted_by_lines')`,
+    ),
+    check(
+      'channel_tax_config_one_provider',
+      sql`${t.tax_app_id} is null or ${t.tax_integration_connection_id} is null`,
+    ),
+    check(
+      'channel_tax_config_exceptions_array',
+      sql`jsonb_typeof(${t.country_exceptions}) = 'array'`,
     ),
   ],
 );

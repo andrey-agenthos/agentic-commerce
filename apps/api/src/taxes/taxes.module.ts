@@ -5,6 +5,9 @@ import {
   taxClassList,
   taxClassSetDefault,
   taxClassUpdate,
+  channelTaxConfigGet,
+  channelTaxConfigUpdate,
+  taxAppListAvailable,
   taxConfigurationGet,
   taxConfigurationUpdate,
   taxRateDelete,
@@ -16,7 +19,14 @@ import {
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
-import { NoTaxClassReferences, type TaxesDependencies } from './ports.js';
+import {
+  NoChannelPriceListings,
+  NoTaxClassReferences,
+  NoTaxModeConversion,
+  NoTaxProviders,
+  type TaxesDependencies,
+} from './ports.js';
+import { channelTaxHandlers } from './channel-tax.js';
 import { taxesHandlers } from './taxes.handlers.js';
 
 const TAXES_DEPENDENCIES = Symbol('TAXES_DEPENDENCIES');
@@ -34,6 +44,9 @@ export class TaxesModule implements OnModuleInit {
     const resolved: TaxesDependencies = {
       audit: deps.audit ?? new DatabaseAuditWriter(),
       references: deps.references ?? new NoTaxClassReferences(),
+      providers: deps.providers ?? new NoTaxProviders(),
+      listings: deps.listings ?? new NoChannelPriceListings(),
+      conversion: deps.conversion ?? new NoTaxModeConversion(),
     };
     return {
       module: TaxesModule,
@@ -56,5 +69,9 @@ export class TaxesModule implements OnModuleInit {
     this.handlers.implement(taxRateEuReference, h.euReference);
     this.handlers.implement(taxConfigurationGet, h.configurationGet);
     this.handlers.implement(taxConfigurationUpdate, h.configurationUpdate);
+    const c = channelTaxHandlers(this.deps);
+    this.handlers.implement(channelTaxConfigGet, c.get);
+    this.handlers.implement(channelTaxConfigUpdate, c.update);
+    this.handlers.implement(taxAppListAvailable, c.availableApps);
   }
 }

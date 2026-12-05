@@ -488,3 +488,134 @@ export const taxConfigurationUpdated = eventRegistry.define({
   data: z.object({ changes: z.array(z.string()) }),
   sample: { changes: ['eu_rate_basis'] },
 });
+
+// ---- F12.2 channel tax config (§5.4, §9.2) --------------------------------------------------
+
+export const TAX_STRATEGIES = ['flat_rates', 'tax_app'] as const;
+export const GROSS_PRICE_BASES = ['stable_gross', 'stable_net'] as const;
+export const ZERO_RATED_GROSS_HANDLING = ['remove_reference_tax', 'keep_gross'] as const;
+export const PRICE_CONVERSIONS = ['keep_amounts', 'convert_at_default_country_rate'] as const;
+
+/** §5.4.1: the keys a country exception may override. */
+export const CountryExceptionSchema = z.strictObject({
+  country: Country,
+  charge_taxes: z.boolean().optional(),
+  strategy: z.enum(TAX_STRATEGIES).optional(),
+  tax_app_id: z.string().min(1).max(100).nullable().optional(),
+  tax_integration_connection_id: z.string().min(1).max(100).nullable().optional(),
+  display_gross_prices: z.boolean().optional(),
+  shipping_tax_mode: z.enum(SHIPPING_TAX_MODES).optional(),
+  tax_app_failure_policy: z.enum(TAX_APP_FAILURE_POLICIES).optional(),
+});
+export type CountryExceptionInput = z.infer<typeof CountryExceptionSchema>;
+
+export const EffectiveCountryConfigSchema = z.object({
+  country: z.string(),
+  charge_taxes: z.boolean(),
+  strategy: z.enum(TAX_STRATEGIES),
+  display_gross_prices: z.boolean(),
+  shipping_tax_mode: z.enum(SHIPPING_TAX_MODES),
+  tax_app_failure_policy: z.enum(TAX_APP_FAILURE_POLICIES),
+  reverse_charge_enabled: z.boolean(),
+  /** Rate of the default tax class at today's date; null when no rate is configured. */
+  standard_rate: z.string().nullable(),
+  has_exception: z.boolean(),
+});
+
+export const ChannelTaxConfigSchema = z.object({
+  channel_id: z.string(),
+  charge_taxes: z.boolean(),
+  prices_entered_with_tax: z.boolean(),
+  display_gross_prices: z.boolean(),
+  gross_price_basis: z.enum(GROSS_PRICE_BASES),
+  zero_rated_gross_handling: z.enum(ZERO_RATED_GROSS_HANDLING),
+  strategy: z.enum(TAX_STRATEGIES),
+  tax_app_id: z.string().nullable(),
+  tax_integration_connection_id: z.string().nullable(),
+  tax_app_failure_policy: z.enum(TAX_APP_FAILURE_POLICIES).nullable(),
+  shipping_tax_mode: z.enum(SHIPPING_TAX_MODES).nullable(),
+  reverse_charge_enabled: z.boolean().nullable(),
+  country_exceptions: z.array(CountryExceptionSchema),
+  version: z.number().int(),
+  updated_at: z.iso.datetime(),
+});
+export type ChannelTaxConfig = z.infer<typeof ChannelTaxConfigSchema>;
+
+export const channelTaxConfigGet = registry.define({
+  name: 'channel_tax_config.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get the tax settings of a channel',
+  summary:
+    'The channel tax configuration (gross or net prices, display, strategy, exceptions) with the effective settings per country the channel sells to.',
+  input: z.object({ channel_id: Id }),
+  output: ChannelTaxConfigSchema.extend({
+    effective_by_country: z.array(EffectiveCountryConfigSchema),
+  }),
+  permissions: ['taxes:read'],
+  http: { method: 'GET', path: '/channel/{channel_id}/tax-config' },
+});
+
+export const channelTaxConfigUpdate = registry.define({
+  name: 'channel_tax_config.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Change the tax settings of a channel',
+  summary:
+    'Changes any subset of the channel tax settings. Switching `prices_entered_with_tax` on a channel that has listings needs `price_conversion`: `keep_amounts` leaves the amounts (they change meaning), `convert_at_default_country_rate` recomputes them. Country exceptions are replaced as a whole.',
+  input: z.object({
+    channel_id: Id,
+    charge_taxes: z.boolean().optional(),
+    prices_entered_with_tax: z.boolean().optional(),
+    display_gross_prices: z.boolean().optional(),
+    gross_price_basis: z.enum(GROSS_PRICE_BASES).optional(),
+    zero_rated_gross_handling: z.enum(ZERO_RATED_GROSS_HANDLING).optional(),
+    strategy: z.enum(TAX_STRATEGIES).optional(),
+    tax_app_id: Nullable(Id),
+    tax_integration_connection_id: Nullable(Id),
+    tax_app_failure_policy: z.enum(TAX_APP_FAILURE_POLICIES).nullable().optional(),
+    shipping_tax_mode: z.enum(SHIPPING_TAX_MODES).nullable().optional(),
+    reverse_charge_enabled: z.boolean().nullable().optional(),
+    country_exceptions: z.array(CountryExceptionSchema).max(250).optional(),
+    price_conversion: z.enum(PRICE_CONVERSIONS).optional(),
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: ChannelTaxConfigSchema.extend({ bulk_operation_id: z.string().nullable() }),
+  permissions: ['taxes:write'],
+  supportsExpectedVersion: true,
+  destructive: true,
+  http: { path: '/channel/{channel_id}/tax-config' },
+});
+
+export const taxAppListAvailable = registry.define({
+  name: 'tax_app.list_available',
+  surface: 'admin',
+  kind: 'get',
+  title: 'List tax apps and connections',
+  summary:
+    'Apps and integration connections that can calculate taxes for a channel. Empty until F04 apps and F24 connectors exist.',
+  input: z.object({}),
+  output: z.object({
+    items: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        kind: z.enum(['app', 'connection']),
+        status: z.string(),
+        provider_keys: z.array(z.string()),
+      }),
+    ),
+  }),
+  permissions: ['taxes:read'],
+  http: { method: 'GET', path: '/tax-app/available' },
+});
+
+export const channelTaxConfigUpdated = eventRegistry.define({
+  type: 'channel_tax_config.updated',
+  ...EVENT,
+  subjectType: 'channel_tax_config',
+  channelScoped: true,
+  description: 'The tax settings of a channel changed; `changes` lists the fields.',
+  data: z.object({ channel_id: z.string(), changes: z.array(z.string()) }),
+  sample: { channel_id: 'chn_sample', changes: ['prices_entered_with_tax'] },
+});
