@@ -38,6 +38,8 @@ import {
   type McpSettings,
   type McpSettingsReader,
 } from './ports.js';
+import { ConfirmationTokens } from './confirmation.js';
+import { ENTITLEMENT_MONTHLY_HARD_CAP, type McpQuota } from './quota.js';
 import type { McpRecorder } from './recorder.js';
 import { createSdkServer } from './server.js';
 import { McpSession, newSessionId } from './session.js';
@@ -48,6 +50,7 @@ import { generateTools } from './tools.js';
 export const MCP_CONFIG = Symbol('MCP_CONFIG');
 export const MCP_RECORDER = Symbol('MCP_RECORDER');
 export const MCP_SETTINGS = Symbol('MCP_SETTINGS');
+export const MCP_QUOTA = Symbol('MCP_QUOTA');
 
 /** The path of the environment endpoint on the environment host (9.1). */
 export const MCP_PATH = '/mcp';
@@ -97,6 +100,7 @@ function isInitialize(body: unknown): body is InitializeBody {
 @Injectable()
 export class McpEndpoint implements OnModuleDestroy {
   readonly #sessions = new Map<string, McpSession>();
+  readonly #confirmations = new ConfirmationTokens();
   readonly #tools;
   readonly #sweeper: NodeJS.Timeout;
 
@@ -110,6 +114,7 @@ export class McpEndpoint implements OnModuleDestroy {
     @Inject(MCP_CONFIG) private readonly config: McpConfig,
     @Inject(MCP_RECORDER) private readonly recorder: McpRecorder,
     @Inject(MCP_SETTINGS) private readonly settings: McpSettingsReader,
+    @Inject(MCP_QUOTA) private readonly quota: McpQuota,
     private readonly gateway: Gateway,
   ) {
     this.#tools = new Map(generateTools(registry).map((tool) => [tool.name, tool]));
@@ -369,6 +374,7 @@ export class McpEndpoint implements OnModuleDestroy {
         ip: request.ip,
         userAgent: headerValue(request, 'user-agent') ?? null,
         callsPerMinute,
+        clientCapabilities: body.params?.capabilities ?? {},
       },
       {
         gateway: this.gateway,
@@ -376,6 +382,9 @@ export class McpEndpoint implements OnModuleDestroy {
         tools: this.#tools,
         recorder: this.recorder,
         documentationBaseUrl: this.gatewayConfig.documentationBaseUrl,
+        confirmations: this.#confirmations,
+        policy: async (target) =>
+          (await this.settings.read(target.environment.id)).confirmationPolicy,
         admitCall: (target) => this.admitCall(target),
         onError: (error, what) => {
           this.report(error, what);
@@ -460,6 +469,7 @@ export class McpEndpoint implements OnModuleDestroy {
 
   /** The per-session call bucket (9.5.8): 60 a minute with a burst of 20, from the plan. */
   private async admitCall(session: McpSession): Promise<void> {
+    await this.admitQuota(session);
     try {
       const burst = Math.min(CALL_BURST, session.callsPerMinute);
       const taken = await this.limits.take(
@@ -478,6 +488,27 @@ export class McpEndpoint implements OnModuleDestroy {
       if (error instanceof ApiError) throw error;
       // A failing store never takes MCP down (04 §5.1).
       this.report(error, 'rate limit store unavailable, call not limited');
+    }
+  }
+
+  /** The monthly hard cap of trial plans (9.5.8): `QUOTA_EXCEEDED` with the time the meter resets. */
+  private async admitQuota(session: McpSession): Promise<void> {
+    try {
+      const cap = await this.entitlements.number(
+        session.environment.organizationId,
+        ENTITLEMENT_MONTHLY_HARD_CAP,
+      );
+      const resetsAt = await this.quota.admit(session.environment, cap);
+      if (resetsAt) {
+        throw new ApiError({
+          code: 'QUOTA_EXCEEDED',
+          details: { meter: 'mcp_calls', limit: cap, resets_at: resetsAt.toISOString() },
+        });
+      }
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      // Counting must not take MCP down; the call goes through unmetered.
+      this.report(error, 'mcp quota could not be checked, call not limited');
     }
   }
 

@@ -151,6 +151,9 @@ importers:
       '@commerce/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@commerce/events':
+        specifier: workspace:*
+        version: link:../../packages/events
       '@swc/core':
         specifier: 1.16.22
         version: 1.16.22

@@ -35,6 +35,7 @@ export const EVENT_ACTOR_TYPES = [
   'customer',
   'system',
   'automation',
+  'agent',
 ] as const;
 export type EventActorType = (typeof EVENT_ACTOR_TYPES)[number];
 
