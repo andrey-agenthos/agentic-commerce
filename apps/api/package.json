@@ -15,6 +15,7 @@
     "@commerce/auth": "workspace:*",
     "@commerce/contracts": "workspace:*",
     "@commerce/db": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-fastify": "12.6.3",

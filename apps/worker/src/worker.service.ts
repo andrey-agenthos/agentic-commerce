@@ -1,5 +1,9 @@
 import { eventRegistry, type EventRegistry } from '@commerce/contracts';
-import { purgeExpiredIdempotency } from '@commerce/db';
+import {
+  ensureMcpToolCallPartitions,
+  expireMcpSessions,
+  purgeExpiredIdempotency,
+} from '@commerce/db';
 import {
   BullMqBus,
   createRedis,
@@ -49,6 +53,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
 
     await seedEventTypes(registry);
     await ensureEventPartitions();
+    await ensureMcpToolCallPartitions();
 
     this.#redis = createRedis(this.config.redisUrl);
     this.#bus = new BullMqBus(
@@ -87,10 +92,12 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
   }
 
   /** Partitions ahead and the idempotency purge. Also called hourly. */
-  async runMaintenance(): Promise<{ partitions: number; purged: number }> {
+  async runMaintenance(): Promise<{ partitions: number; purged: number; expiredSessions: number }> {
     const partitions = (await ensureEventPartitions()).length;
+    await ensureMcpToolCallPartitions();
     const purged = await purgeExpiredIdempotency();
-    return { partitions, purged };
+    const expiredSessions = await expireMcpSessions();
+    return { partitions, purged, expiredSessions };
   }
 
   async onApplicationShutdown(): Promise<void> {

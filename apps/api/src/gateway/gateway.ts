@@ -52,6 +52,20 @@ import {
 } from './tokens.js';
 import { RateLimiter, rateLimitHeaders, type RateLimitStore } from './rate-limit.js';
 
+/** What `Gateway.invoke` needs of a call that did not arrive as an HTTP request of its own. */
+export type InvokeCall = {
+  principal: Principal;
+  environment: ResolvedEnvironment;
+  /** The operation's input as the caller sent it, before validation. */
+  input: unknown;
+  requestId: string;
+  apiVersion: string;
+  ip: string;
+  userAgent: string | null;
+  /** Set for calls made on someone's behalf, such as an MCP session (`actor_via`, BR-F04-92). */
+  via?: Record<string, unknown>;
+};
+
 type HostKind = 'environment' | 'organization';
 type Route = { surface: Surface; prefix: string; hostKind: HostKind };
 
@@ -375,6 +389,85 @@ export class Gateway implements OnApplicationBootstrap {
       }
     }
     return reply.status(operation.http.success).send(body);
+  }
+
+  /**
+   * Runs an Admin operation for a caller that is not an HTTP request of its own, the MCP server
+   * (F04.16). The caller has authenticated and chosen the environment; this does what `handle`
+   * does from the permission check on: validation, rate limit and query cost, the handler inside
+   * its scope, and output stripping. Idempotency keys do not apply: a tool call is not retried by
+   * the transport.
+   */
+  async invoke(operation: Operation, call: InvokeCall): Promise<unknown> {
+    const { principal, environment } = call;
+    const missing = operation.permissions.filter((code) => !principal.permissions.has(code));
+    if (missing.length > 0) {
+      throw new ApiError({
+        code: 'PERMISSION_DENIED',
+        details: { missing_permissions: missing, reason: 'missing_permissions' },
+      });
+    }
+    const parsed = operation.input.safeParse(call.input);
+    if (!parsed.success) throw zodErrorToApiError(parsed.error, call.input);
+    const input = parsed.data;
+
+    const estimatedCost = estimateQueryCost(operation, input);
+    const admission = await this.#limiter.admit({
+      surface: operation.surface,
+      principal,
+      environment,
+      ip: call.ip,
+    });
+    if (admission) await this.#limiter.charge(admission, estimatedCost);
+
+    const handler = this.handlers.get(operation.name);
+    if (!handler) throw new Error(`Operation "${operation.name}" has no handler.`);
+    const scope: Scope =
+      operation.access !== 'permissions'
+        ? { kind: 'platform' }
+        : {
+            kind: 'environment',
+            organizationId: environment.organizationId,
+            environmentId: environment.id,
+          };
+    const context: OperationContext = {
+      requestId: call.requestId,
+      principal,
+      scope,
+      environment,
+      apiVersion: call.apiVersion,
+      cursors: this.#cursors,
+      request: { ip: call.ip, userAgent: call.userAgent, cookieHeader: undefined },
+      // Response headers have no place in a tool result.
+      response: { append: () => undefined },
+      ...(call.via ? { via: call.via } : {}),
+    };
+    const outcome = await runInScope(scope, async () => {
+      try {
+        const value = await handler(input, context);
+        return { ok: true as const, result: operation.output.parse(value) };
+      } catch (error) {
+        if (error instanceof CommittedFailure) return { ok: false as const, error: error.error };
+        throw error;
+      }
+    });
+    if (!outcome.ok) throw outcome.error;
+    if (admission?.costKey) {
+      const actual = Math.min(actualQueryCost(operation, input, outcome.result), estimatedCost);
+      await this.#limiter.refund(admission, estimatedCost - actual);
+    }
+    return outcome.result;
+  }
+
+  /** The API version a caller without a version header gets: the environment's default (8.15). */
+  resolveVersion(environment: ResolvedEnvironment, principal: Principal): string {
+    return resolveApiVersion({
+      header: undefined,
+      pinned: principal.pinnedApiVersion,
+      environmentDefault: environment.defaultApiVersion,
+      allowUnstable: environment.kind !== 'production',
+      documentationBaseUrl: this.config.documentationBaseUrl,
+    }).version;
   }
 
   /** 4xx answers are stored; 5xx, RATE_LIMITED and crashes release the key (BR-F04-42). */

@@ -13,6 +13,8 @@ import type { GatewayOptions } from './gateway/gateway.module.js';
 import { SessionAuthenticator } from './identity/session-authenticator.js';
 import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
+import { McpEndpoint } from './mcp/endpoint.js';
+import type { McpOptions } from './mcp/mcp.module.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -29,7 +31,7 @@ export async function createApp(
         'cursorSigningKey' | 'apiKeyPepper' | 'dashboardOrigins' | 'redisUrl' | 'auth'
       >
     >,
-  options: GatewayOptions & { authRuntime?: AuthRuntime } = {},
+  options: GatewayOptions & { authRuntime?: AuthRuntime; mcp?: McpOptions } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
     pepper: config.apiKeyPepper ?? { id: 'v1', secret: DEVELOPMENT_API_KEY_PEPPER },
@@ -64,7 +66,7 @@ export async function createApp(
     options.rateLimitStore ?? (redis ? new RedisRateLimitStore(redis) : undefined);
   const gatewayBase: GatewayOptions = { ...options };
   delete (gatewayBase as { authRuntime?: AuthRuntime }).authRuntime;
-  const gatewayOptions: GatewayOptions = {
+  const gatewayOptions: GatewayOptions & { mcp?: McpOptions } = {
     ...gatewayBase,
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
@@ -95,6 +97,7 @@ export async function createApp(
   );
   app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl));
   app.get(Gateway).register(adapter.getInstance());
+  if (platform) app.get(McpEndpoint).register(adapter.getInstance());
   if (redis)
     app
       .getHttpAdapter()

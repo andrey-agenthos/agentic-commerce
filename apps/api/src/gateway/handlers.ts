@@ -43,6 +43,8 @@ export type OperationContext = {
   response: ResponseHeaders;
   /** Signs and verifies the pagination cursors of this deployment (8.7). */
   cursors: CursorCodec;
+  /** Who the caller acts through, e.g. `{ mcp_session_id }`; handlers pass it as `actorVia` to `emitEvent` (BR-F04-92). */
+  via?: Record<string, unknown>;
 };
 
 export type OperationHandler<O extends Operation> = (

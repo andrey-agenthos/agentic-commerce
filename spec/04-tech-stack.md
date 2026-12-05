@@ -37,7 +37,7 @@
 | Media storage & transforms | Cloudflare R2 + Cloudflare Images | Decided |
 | Edge / CDN for APIs | None at launch | Decided |
 | Identity & auth | Better Auth (server-side sessions, staff and shoppers) + own OAuth 2.1 layer for MCP clients; rules in `06-auth-and-tenancy.md` | Decided |
-| MCP server | `@modelcontextprotocol/sdk` (TypeScript), tools generated from the operation registry | Default |
+| MCP server | `@modelcontextprotocol/sdk` 1.32.x (TypeScript): the low-level `Server` with `StreamableHTTPServerTransport` on Fastify, one per session, tools generated from the operation registry (`McpServer`'s register-a-tool API cannot express a tool list that differs per session) | Decided (F04.16) |
 | Platform email | Resend, behind a provider-agnostic transport (§6.2) | Decided |
 | Email templates | MJML + LiquidJS | Decided |
 | Platform billing | Stripe Billing + Meters | Decided |
