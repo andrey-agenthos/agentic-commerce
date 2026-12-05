@@ -53,7 +53,17 @@ export class GatewayModule {
         OperationHandlers,
         Gateway,
       ],
-      exports: [OperationHandlers, Gateway],
+      // The MCP server (F04.16) takes the same collaborators as the gateway.
+      exports: [
+        OperationHandlers,
+        Gateway,
+        GATEWAY_CONFIG,
+        OPERATION_REGISTRY,
+        AUTHENTICATOR,
+        ENVIRONMENT_RESOLVER,
+        ENTITLEMENT_READER,
+        RATE_LIMIT_STORE,
+      ],
     };
   }
 }

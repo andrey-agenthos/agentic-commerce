@@ -6,6 +6,7 @@ import {
   customType,
   date,
   index,
+  inet,
   integer,
   jsonb,
   pgTable,
@@ -198,5 +199,124 @@ export const eventConsumerCursor = pgTable(
   (t) => [
     tenantIsolation('environment'),
     primaryKey({ columns: [t.environment_id, t.consumer_key] }),
+  ],
+);
+
+export const MCP_ENDPOINTS = ['environment', 'organization'] as const;
+export const MCP_AUTH_TYPES = ['oauth', 'api_key', 'pat', 'dashboard'] as const;
+export const MCP_SESSION_STATUSES = ['active', 'closed', 'expired', 'terminated'] as const;
+export const MCP_END_REASONS = [
+  'client_closed',
+  'idle_timeout',
+  'max_lifetime',
+  'terminated_by_admin',
+  'credential_revoked',
+] as const;
+
+/**
+ * F04 §5.15 (O/E): one MCP connection. `environment_id` is NULL on the organization endpoint
+ * until `environment_select`, so isolation is by organization like `api_key`. The credential
+ * foreign keys of the spec are plain uuids until their tables exist (PAT F04.4, OAuth F04.12).
+ */
+export const mcpSession = pgTable(
+  'mcp_session',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    organization_id: organizationId(),
+    environment_id: uuid('environment_id'),
+    endpoint: text('endpoint', { enum: MCP_ENDPOINTS }).notNull(),
+    auth_type: text('auth_type', { enum: MCP_AUTH_TYPES }).notNull(),
+    user_account_id: uuid('user_account_id'),
+    api_key_id: uuid('api_key_id'),
+    pat_id: uuid('pat_id'),
+    oauth_client_id: uuid('oauth_client_id'),
+    oauth_token_family_id: uuid('oauth_token_family_id'),
+    client_name: text('client_name'),
+    client_version: text('client_version'),
+    protocol_version: text('protocol_version').notNull(),
+    client_capabilities: jsonb('client_capabilities')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    toolsets: text('toolsets').array().notNull(),
+    read_only: boolean('read_only').notNull().default(false),
+    granted_permissions: text('granted_permissions').array().notNull(),
+    narrowed_permissions: text('narrowed_permissions').array(),
+    status: text('status', { enum: MCP_SESSION_STATUSES }).notNull().default('active'),
+    end_reason: text('end_reason', { enum: MCP_END_REASONS }),
+    tool_call_count: integer('tool_call_count').notNull().default(0),
+    mutation_count: integer('mutation_count').notNull().default(0),
+    error_count: integer('error_count').notNull().default(0),
+    ip: inet('ip'),
+    user_agent: text('user_agent'),
+    started_at: timestamptz('started_at').notNull().defaultNow(),
+    last_activity_at: timestamptz('last_activity_at').notNull().defaultNow(),
+    ended_at: timestamptz('ended_at'),
+  },
+  (t) => [
+    tenantIsolation('organization'),
+    index('mcp_session_started_idx').on(t.organization_id, t.environment_id, t.started_at.desc()),
+    index('mcp_session_status_idx').on(t.environment_id, t.status, t.last_activity_at),
+    index('mcp_session_user_idx').on(t.user_account_id, t.started_at.desc()),
+  ],
+);
+
+export const MCP_TOOL_KINDS = ['read', 'write', 'destructive'] as const;
+export const MCP_CONFIRMATIONS = [
+  'not_required',
+  'requested',
+  'confirmed_elicitation',
+  'confirmed_token',
+  'declined',
+  'expired',
+] as const;
+export const MCP_CALL_STATUSES = [
+  'success',
+  'error',
+  'confirmation_required',
+  'denied',
+  'rate_limited',
+] as const;
+
+/**
+ * F04 §5.16 (O/E), partitioned monthly by `started_at`. The partitioning clause, the partitions
+ * and `create_mcp_tool_call_partition(month)` are in migration 0009, which Drizzle cannot express
+ * (columns and indexes below match it). The primary key contains the partition key.
+ */
+export const mcpToolCall = pgTable(
+  'mcp_tool_call',
+  {
+    id: uuid('id').$defaultFn(newId).notNull(),
+    organization_id: organizationId(),
+    environment_id: uuid('environment_id'),
+    mcp_session_id: uuid('mcp_session_id').notNull(),
+    sequence: integer('sequence').notNull(),
+    tool_name: text('tool_name').notNull(),
+    operation_names: text('operation_names').array().notNull(),
+    is_composite: boolean('is_composite').notNull().default(false),
+    kind: text('kind', { enum: MCP_TOOL_KINDS }).notNull(),
+    arguments: jsonb('arguments').$type<unknown>().notNull(),
+    arguments_hash: bytea('arguments_hash').notNull(),
+    dry_run: boolean('dry_run').notNull().default(false),
+    confirmation: text('confirmation', { enum: MCP_CONFIRMATIONS })
+      .notNull()
+      .default('not_required'),
+    status: text('status', { enum: MCP_CALL_STATUSES }).notNull(),
+    error_code: text('error_code'),
+    result_summary: jsonb('result_summary').$type<Record<string, unknown>>(),
+    result_bytes: integer('result_bytes'),
+    domain_event_count: integer('domain_event_count').notNull().default(0),
+    audit_log_entry_ids: uuid('audit_log_entry_ids').array(),
+    request_id: text('request_id').notNull(),
+    cost_units: integer('cost_units').notNull().default(1),
+    started_at: timestamptz('started_at').notNull(),
+    duration_ms: integer('duration_ms'),
+  },
+  (t) => [
+    tenantIsolation('organization'),
+    primaryKey({ columns: [t.id, t.started_at] }),
+    index('mcp_tool_call_started_idx').on(t.organization_id, t.environment_id, t.started_at.desc()),
+    index('mcp_tool_call_session_idx').on(t.mcp_session_id, t.sequence),
+    index('mcp_tool_call_tool_idx').on(t.environment_id, t.tool_name, t.started_at.desc()),
   ],
 );
