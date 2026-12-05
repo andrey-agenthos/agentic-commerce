@@ -5,6 +5,7 @@ const m = (key: string, source: string) => defineMessage({ key: `languages.${key
 export const languageMessages = {
   title: m('title', 'Languages'),
   add: m('add', 'Add language'),
+  translationsLink: m('translations_link', 'Translations'),
   columns: {
     language: m('column.language', 'Language'),
     default: m('column.default', 'Default'),

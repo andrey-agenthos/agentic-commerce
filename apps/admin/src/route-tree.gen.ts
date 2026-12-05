@@ -28,10 +28,13 @@ import { Route as OrgSlugStoreSlugEnvSlugSettingsLanguagesRouteImport } from './
 import { Route as OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.legal'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.numbering'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.taxes'
+import { Route as OrgSlugStoreSlugEnvSlugTranslationsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.translations.index'
 import { Route as OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.upgrade.$feature'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.$channelId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.new'
+import { Route as OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.translations.$entityType.index'
+import { Route as OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.translations.$entityType.$entityId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -139,6 +142,12 @@ const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
     path: '/settings/taxes',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugTranslationsIndexRoute =
+  OrgSlugStoreSlugEnvSlugTranslationsIndexRouteImport.update({
+    id: '/translations/',
+    path: '/translations/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute =
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport.update({
     id: '/upgrade/$feature',
@@ -163,6 +172,18 @@ const OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute =
     path: '/settings/channels/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute =
+  OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRouteImport.update({
+    id: '/translations/$entityType/',
+    path: '/translations/$entityType/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute =
+  OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRouteImport.update({
+    id: '/translations/$entityType/$entityId',
+    path: '/translations/$entityType/$entityId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -185,9 +206,12 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -208,9 +232,12 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/$entityType': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -234,9 +261,12 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -261,9 +291,12 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -284,9 +317,12 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
+    | '/$orgSlug/$storeSlug/$envSlug/translations'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType'
   id:
     | '__root__'
     | '/'
@@ -309,9 +345,12 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
+    | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -457,6 +496,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/translations/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/translations/'
+      path: '/translations'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/translations/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': {
       id: '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
       path: '/upgrade/$feature'
@@ -483,6 +529,20 @@ declare module '@tanstack/react-router' {
       path: '/settings/channels/new'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
+      path: '/translations/$entityType'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
+      path: '/translations/$entityType/$entityId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
   }
@@ -517,9 +577,12 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
 }
 
 const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren =
@@ -546,12 +609,18 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute,
     OrgSlugStoreSlugEnvSlugOrdersIndexRoute:
       OrgSlugStoreSlugEnvSlugOrdersIndexRoute,
+    OrgSlugStoreSlugEnvSlugTranslationsIndexRoute:
+      OrgSlugStoreSlugEnvSlugTranslationsIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute:
       OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute:
       OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute,
+    OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute:
+      OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute:
       OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute,
+    OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute:
+      OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute,
   }
 
 const OrgSlugStoreSlugEnvSlugRouteWithChildren =

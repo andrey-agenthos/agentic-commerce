@@ -58,6 +58,9 @@ export const translationGet = registry.define({
   output: z.object({
     source: Fields,
     source_hash: z.string(),
+    /** The maximum length of each translatable field. */
+    field_limits: z.record(z.string(), z.number().int()),
+    display_name: z.string(),
     translations: z.array(EntityTranslationSchema),
   }),
   permissions: ['translations:read'],
