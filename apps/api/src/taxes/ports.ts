@@ -89,8 +89,22 @@ export type TaxesDependencies = {
   providers: TaxProviders;
   listings: ChannelPriceListings;
   conversion: TaxModeConversion;
+  classes: TaxClassResolver;
 };
 
 export type TaxClassRow = typeof schema.taxClass.$inferSelect;
 export type TaxRateRow = typeof schema.taxClassCountryRate.$inferSelect;
 export type TaxConfigurationRow = typeof schema.taxConfiguration.$inferSelect;
+
+/**
+ * The tax class of variants (F07 §tax class resolution: variant → product → product type →
+ * environment default). Variants without an answer fall back to the default class.
+ */
+export interface TaxClassResolver {
+  forVariants(variantIds: readonly string[]): Promise<Map<string, string>>;
+}
+export class NoTaxClassResolver implements TaxClassResolver {
+  forVariants(): Promise<Map<string, string>> {
+    return Promise.resolve(new Map<string, string>());
+  }
+}

@@ -13,7 +13,7 @@ import type { OperationContext } from '../src/gateway/handlers.js';
 import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../src/gateway/ports.js';
-import { NoTaxProviders } from '../src/taxes/ports.js';
+import { NoTaxClassResolver, NoTaxProviders } from '../src/taxes/ports.js';
 import { provisionStoreSettings } from '../src/store-settings/provisioning.js';
 
 const orgId = newId();
@@ -290,6 +290,7 @@ describe('price conversion on a mode switch (BR-F12-12)', () => {
       providers: new NoTaxProviders(),
       listings: { count: () => Promise.resolve(listings) },
       conversion,
+      classes: new NoTaxClassResolver(),
     });
 
   it('demands a decision when listings exist, then hands the mode to the conversion', async () => {
@@ -350,5 +351,85 @@ describe('readiness and clone', () => {
     expect((await config(cloned.body['id'] as string)).body).toMatchObject({
       display_gross_prices: false,
     });
+  });
+});
+
+describe('tax.calculate, tax.simulate and the display estimate (F12.3)', () => {
+  let pl: string;
+  beforeAll(async () => {
+    expect((await admin('PATCH', '/tax-configuration', { origin_country: 'PL' })).status).toBe(200);
+    expect((await admin('POST', '/tax-rate/prefill-eu', { overwrite: true })).status).toBe(200);
+    pl = await channel('Calc PL', 'EUR', 'PL');
+  });
+  const calc = (body: Json, path = '/tax/calculate') =>
+    admin('POST', path, { channel_id: pl, ...body });
+
+  it('AC-F12-01 and AC-F12-03: domestic, then OSS to Germany', async () => {
+    const domestic = await calc({
+      address: { country: 'PL' },
+      lines: [{ id: 'l1', tax_class_id: 'standard', total: '123.00' }],
+    });
+    expect(domestic.status).toBe(200);
+    expect((domestic.body['lines'] as Json[])[0]).toMatchObject({
+      tax_amount: '23.00',
+      total_net: '100.00',
+      tax_scheme: 'domestic',
+    });
+    const oss = await calc({
+      address: { country: 'DE' },
+      lines: [{ id: 'l1', tax_class_id: 'standard', total: '123.00' }],
+    });
+    expect((oss.body['lines'] as Json[])[0]).toMatchObject({
+      tax_amount: '19.64',
+      total_net: '103.36',
+      tax_scheme: 'oss',
+      tax_country: 'DE',
+    });
+    expect(oss.body['source']).toBe('flat_rates');
+  });
+
+  it('AC-F12-13: a gift card line is not taxable', async () => {
+    const response = await calc({
+      address: { country: 'PL' },
+      lines: [
+        { id: 'card', kind: 'gift_card', total: '50.00' },
+        { id: 'shirt', total: '123.00' },
+      ],
+    });
+    const lines = response.body['lines'] as Json[];
+    expect(lines[0]).toMatchObject({ tax_scheme: 'not_taxable', tax_amount: '0.00' });
+    expect(lines[1]).toMatchObject({ tax_amount: '23.00' });
+  });
+
+  it('simulates with a trace, and estimates the display price', async () => {
+    const simulated = await admin('POST', '/tax/simulate', {
+      channel_id: pl,
+      address: { country: 'DE' },
+      lines: [{ tax_class_id: 'reduced', total: '107.00' }],
+    });
+    expect(simulated.status).toBe(200);
+    expect((simulated.body['trace'] as Json[]).map((step) => step['step'])).toContain('scheme');
+    expect((simulated.body['lines'] as Json[])[0]).toMatchObject({ tax_rate: '7.0000' });
+    const estimate = await admin('POST', '/tax/estimate-display-price', {
+      channel_id: pl,
+      country: 'DE',
+      items: [{ amount: '123.00', tax_class_id: 'standard' }],
+    });
+    expect(estimate.body['items']).toEqual([
+      { gross: '123.00', net: '103.36', display: '123.00', tax_rate: '19.0000', is_estimate: true },
+    ]);
+  });
+
+  it('refuses an unknown class and a malformed amount', async () => {
+    const unknown = await calc({
+      address: { country: 'PL' },
+      lines: [{ id: 'l1', tax_class_id: 'nope', total: '1.00' }],
+    });
+    expect(errorOf(unknown.body).code).toBe('INVALID');
+    const bad = await calc({
+      address: { country: 'PL' },
+      lines: [{ id: 'l1', total: 'abc' }],
+    });
+    expect(bad.status).toBe(422);
   });
 });

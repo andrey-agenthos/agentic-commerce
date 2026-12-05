@@ -2,6 +2,7 @@ import { taxClassList, taxRateList } from '@commerce/contracts';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { CHANNEL } from './channel-fixture';
 import { renderDashboard } from './dashboard-fixture';
 
 const usage = { product_types: 0, products: 2, shipping_methods: 0 };
@@ -53,6 +54,60 @@ const RATES = taxRateList.output.parse({
   ],
 });
 
+const CHANNELS = {
+  items: [CHANNEL],
+  page_info: {
+    has_next_page: false,
+    has_previous_page: false,
+    start_cursor: null,
+    end_cursor: null,
+  },
+};
+const SIMULATION = {
+  status: 'ok',
+  source: 'flat_rates',
+  is_estimate: false,
+  currency: 'BAM',
+  lines: [
+    {
+      id: 'line_1',
+      total_net: '100.00',
+      total_gross: '117.00',
+      tax_amount: '17.00',
+      tax_rate: '17.0000',
+      unit_net: '100.00',
+      unit_gross: '117.00',
+      tax_class_id: 'txc_a',
+      tax_class_name: 'Standard',
+      tax_country: 'BA',
+      tax_subdivision: null,
+      tax_scheme: 'domestic',
+      tax_breakdown: {
+        source: 'flat_rates',
+        provider: null,
+        scheme: 'domestic',
+        country: 'BA',
+        subdivision: null,
+        tax_class: { id: 'txc_a', name: 'Standard', rate_category: 'standard' },
+        rate: '17.0000',
+        jurisdictions: [],
+        taxable_amount: '100.00',
+        tax_amount: '17.00',
+        currency: 'BAM',
+        exemption: null,
+        reverse_charge: null,
+        components: null,
+        calculated_at: '2026-12-02T10:00:00.000Z',
+      },
+    },
+  ],
+  shipping: null,
+  totals: { net: '100.00', tax: '17.00', gross: '117.00' },
+  summary: [],
+  warnings: [],
+  trace: [],
+};
+
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
 function render(permissions: string[], path = '/demo/webshop/production/settings/taxes') {
@@ -62,6 +117,15 @@ function render(permissions: string[], path = '/demo/webshop/production/settings
     handle: (url, init) => {
       if (url.includes('/tax-class/list')) return json(200, CLASSES);
       if (url.includes('/tax-rate/list')) return json(200, RATES);
+      if (url.includes('/tax/simulate')) {
+        const call = JSON.parse((init?.body as string | undefined) ?? '{}') as Record<
+          string,
+          unknown
+        >;
+        sent.push({ url, body: call });
+        return json(200, SIMULATION);
+      }
+      if (url.includes('/channel')) return json(200, CHANNELS);
       if (init?.method && init.method !== 'GET') {
         sent.push({
           url,
@@ -105,6 +169,25 @@ describe('taxes screen (F12 §12.4)', () => {
     await screen.findByLabelText('BA Default rate');
     expect(sent.find((item) => item.url.endsWith('/tax-rate/upsert'))?.body).toEqual({
       items: [{ tax_class_id: null, country_code: 'BA', rate: '18' }],
+    });
+  });
+
+  it('simulates a calculation and shows the scheme and totals (§12.7)', async () => {
+    const user = userEvent.setup();
+    const sent = render(
+      ['taxes:read', 'channels:read'],
+      '/demo/webshop/production/settings/taxes?tab=simulator',
+    );
+    await user.selectOptions(await screen.findByLabelText('Channel'), 'chn_1');
+    await user.type(screen.getByLabelText('Country'), 'ba');
+    await user.type(screen.getByLabelText('Total 1'), '117.00');
+    await user.click(screen.getByRole('button', { name: 'Calculate' }));
+    expect(await screen.findByText('Domestic')).toBeInTheDocument();
+    expect(screen.getAllByText('17.00').length).toBeGreaterThan(0);
+    expect(sent.find((item) => item.url.includes('/tax/simulate'))?.body).toMatchObject({
+      channel_id: 'chn_1',
+      address: { country: 'BA' },
+      lines: [{ total: '117.00', quantity: 1 }],
     });
   });
 });
