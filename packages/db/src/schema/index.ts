@@ -6,3 +6,4 @@
 //   environmentId() / organizationId(), standardColumns(), tenantIsolation('environment' | 'organization').
 export * from './developer-platform.js';
 export * from './api-keys.js';
+export * from './localization.js';
