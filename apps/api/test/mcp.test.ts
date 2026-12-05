@@ -22,16 +22,20 @@ import { generateToken, hashToken, type EnvironmentKeyKind } from '../src/api-ke
 import { createApp } from '../src/app.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
 import { OperationHandlers } from '../src/gateway/handlers.js';
-import type { EntitlementReader, EnvironmentResolver } from '../src/gateway/ports.js';
+import type {
+  EntitlementReader,
+  EnvironmentResolver,
+  ResolvedEnvironment,
+} from '../src/gateway/ports.js';
 
 const orgA = newId();
 const orgB = newId();
-const envA = {
+const envA: ResolvedEnvironment = {
   id: newId(),
   organizationId: orgA,
   storeId: newId(),
-  kind: 'production' as const,
-  status: 'active' as const,
+  kind: 'production',
+  status: 'active',
 };
 // A second organization on another host, whose plan allows two MCP calls a minute.
 const envB = {
@@ -41,7 +45,7 @@ const envB = {
   storeId: newId(),
   kind: 'staging' as const,
 };
-const HOSTS: Record<string, typeof envA> = { '127.0.0.1': envA, localhost: envB };
+const HOSTS: Record<string, ResolvedEnvironment> = { '127.0.0.1': envA, localhost: envB };
 const environments: EnvironmentResolver = {
   byHost: (host) => Promise.resolve(HOSTS[host] ?? null),
   byId: (id) => Promise.resolve(Object.values(HOSTS).find((env) => env.id === id) ?? null),
@@ -80,7 +84,11 @@ let database: TestDatabase;
 let app: NestFastifyApplication;
 let port: number;
 
-type Seed = { kind?: EnvironmentKeyKind; environment?: typeof envA; permissions?: string[] };
+type Seed = {
+  kind?: EnvironmentKeyKind;
+  environment?: ResolvedEnvironment;
+  permissions?: string[];
+};
 
 async function seedKey(seed: Seed = {}): Promise<{ token: string; id: string }> {
   const environment = seed.environment ?? envA;
@@ -160,7 +168,7 @@ beforeAll(async () => {
   );
   const handlers = app.get(OperationHandlers);
   handlers.implement(whoAmI, (_input, context) =>
-    Promise.resolve({ via: context.via ?? null, actor: `${context.principal.actor.type}` }),
+    Promise.resolve({ via: context.via ?? null, actor: context.principal.actor.type }),
   );
   handlers.implement(huge, () => Promise.resolve({ data: 'x'.repeat(200_000) }));
   await app.init();
@@ -217,9 +225,7 @@ describe('authentication and transport (AC-F04-07)', () => {
   it('refuses a key of another environment and an unknown host', async () => {
     const other = await seedKey({ environment: envB });
     await expect(connect(other.token)).rejects.toThrow(/invalid_token/);
-    const response = await fetch(`http://${'[::1]'}:${port}/mcp`, { method: 'POST' }).catch(
-      () => null,
-    );
+    const response = await fetch(`http://[::1]:${port}/mcp`, { method: 'POST' }).catch(() => null);
     expect(response === null || response.status === 404).toBe(true);
   });
 
@@ -421,7 +427,9 @@ describe('session tools', () => {
       permissions: ['api_keys:read'],
     });
     expect(narrowed.result.isError).toBeUndefined();
-    await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+    await vi.waitFor(() => {
+      expect(changed).toHaveBeenCalled();
+    });
     const after = toolNames((await client.listTools()).tools);
     expect(after).toContain('api_key_list');
     expect(after).not.toContain('api_key_create');
@@ -504,7 +512,7 @@ describe('executing operations (AC-F04-37, BR-F04-92)', () => {
     expect(created.result.structuredContent).toBeDefined();
 
     const who = await run(client, 'webhook_who_am_i', {});
-    expect(who.body['via']).toEqual({ mcp_session_id: expect.stringMatching(/^mcs_/) });
+    expect(who.body['via']).toEqual({ mcp_session_id: expect.stringMatching(/^mcs_/) as string });
     expect(who.body['actor']).toBe('api_key');
 
     const calls = await vi.waitFor(async () => {
