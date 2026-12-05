@@ -64,6 +64,13 @@
       "when": 1796458768619,
       "tag": "0008_reference_data_2026_12",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796461862735,
+      "tag": "0009_core_tenancy",
+      "breakpoints": true
     }
   ]
 }
