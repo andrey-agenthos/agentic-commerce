@@ -151,12 +151,15 @@ type FakeApiOptions = {
   permissions?: string[];
   /** Answer `dashboard.context` with this status instead (an error envelope). */
   contextFailure?: { status: number; code: string; details?: Record<string, unknown> };
+  /** Answers other operations; return undefined to fall through to the 404. */
+  handle?: (url: string, init?: RequestInit) => Response | undefined;
 };
 
 /** A fetch that answers the two `dashboard.*` operations and records every request. */
 export function fakeApi({
   permissions = ['orders:read'],
   contextFailure,
+  handle,
   navigation,
 }: FakeApiOptions = {}) {
   const urls: string[] = [];
@@ -183,6 +186,8 @@ export function fakeApi({
       const environmentId = new Headers(init?.headers).get('X-Environment') ?? '';
       return json(200, contextFor(environmentId, permissions));
     }
+    const extra = handle?.(url, init);
+    if (extra) return Promise.resolve(extra);
     return json(404, {
       errors: [{ code: 'NOT_FOUND', message: 'x', message_key: 'x' }],
       request_id: 'r',

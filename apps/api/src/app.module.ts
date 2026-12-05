@@ -9,6 +9,7 @@ import { developmentDirectory } from './dashboard/development-directory.js';
 import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
+import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { I18nModule } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -42,7 +43,7 @@ export class AppModule implements OnApplicationShutdown {
           : []),
         // Reference data belongs to the platform registry only, like the key operations.
         ...(options.registry === undefined
-          ? [ReferenceDataModule.forRoot(), I18nModule.forRoot()]
+          ? [ReferenceDataModule.forRoot(), I18nModule.forRoot(), StoreSettingsModule.forRoot()]
           : []),
         ...(auth === undefined ? [] : [IdentityModule.forRoot(auth)]),
         // The MCP server generates its tools from the platform registry.

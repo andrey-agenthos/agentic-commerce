@@ -17,6 +17,11 @@ import { Route as OOrgSlugSplatRouteImport } from './routes/o.$orgSlug.$'
 import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.index'
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.data-retention'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.general'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.legal'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.numbering'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.taxes'
 import { Route as OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.upgrade.$feature'
 
@@ -63,6 +68,36 @@ const OrgSlugStoreSlugEnvSlugOrdersIndexRoute =
     path: '/orders/',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsBrandingRoute =
+  OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport.update({
+    id: '/settings/branding',
+    path: '/settings/branding',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute =
+  OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport.update({
+    id: '/settings/data-retention',
+    path: '/settings/data-retention',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsGeneralRoute =
+  OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport.update({
+    id: '/settings/general',
+    path: '/settings/general',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsLegalRoute =
+  OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport.update({
+    id: '/settings/legal',
+    path: '/settings/legal',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsNumberingRoute =
+  OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport.update({
+    id: '/settings/numbering',
+    path: '/settings/numbering',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
   OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport.update({
     id: '/settings/taxes',
@@ -84,6 +119,11 @@ export interface FileRoutesByFullPath {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -94,6 +134,11 @@ export interface FileRoutesByTo {
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -107,6 +152,11 @@ export interface FileRoutesById {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -121,6 +171,11 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/general'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
@@ -131,6 +186,11 @@ export interface FileRouteTypes {
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/general'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
@@ -143,6 +203,11 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/general'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
@@ -212,6 +277,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/branding': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+      path: '/settings/branding'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+      path: '/settings/data-retention'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/general': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/general'
+      path: '/settings/general'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/general'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/legal': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+      path: '/settings/legal'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/legal'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/numbering': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
+      path: '/settings/numbering'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/taxes': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
       path: '/settings/taxes'
@@ -246,6 +346,11 @@ const OOrgSlugRouteWithChildren = OOrgSlugRoute._addFileChildren(
 interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  OrgSlugStoreSlugEnvSlugSettingsGeneralRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  OrgSlugStoreSlugEnvSlugSettingsLegalRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  OrgSlugStoreSlugEnvSlugSettingsNumberingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -255,6 +360,16 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
   {
     OrgSlugStoreSlugEnvSlugSplatRoute: OrgSlugStoreSlugEnvSlugSplatRoute,
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
+      OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
+    OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute:
+      OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute,
+    OrgSlugStoreSlugEnvSlugSettingsGeneralRoute:
+      OrgSlugStoreSlugEnvSlugSettingsGeneralRoute,
+    OrgSlugStoreSlugEnvSlugSettingsLegalRoute:
+      OrgSlugStoreSlugEnvSlugSettingsLegalRoute,
+    OrgSlugStoreSlugEnvSlugSettingsNumberingRoute:
+      OrgSlugStoreSlugEnvSlugSettingsNumberingRoute,
     OrgSlugStoreSlugEnvSlugSettingsTaxesRoute:
       OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
     OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute:
