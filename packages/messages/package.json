@@ -16,6 +16,10 @@
       "types": "./dist/tooling.d.ts",
       "default": "./dist/tooling.js"
     },
+    "./pseudo": {
+      "types": "./dist/catalog/pseudo.d.ts",
+      "default": "./dist/catalog/pseudo.js"
+    },
     "./runtime": {
       "types": "./dist/runtime/index.d.ts",
       "default": "./dist/runtime/index.js"

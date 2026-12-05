@@ -23,6 +23,11 @@ export interface TranslatorOptions {
   readonly timeZone?: string;
   /** Compiled texts of the UI language, fallbacks merged in. */
   readonly lookup: MessageLookup;
+  /**
+   * Applied to the English source of a message the catalog lacks (the compiled-in last resort).
+   * The dashboard sets it for pseudo-locales, so an uncatalogued string is still visibly pseudo.
+   */
+  readonly transformSource?: (source: string) => string;
   /** Called once per missing key (the sampled `i18n.missing_key` event, BR-F26-21). */
   readonly onMissing?: (key: string) => void;
 }
@@ -58,6 +63,7 @@ export class Translator {
   readonly formatting: FormatOptions;
   readonly #lookup: MessageLookup;
   readonly #onMissing: ((key: string) => void) | undefined;
+  readonly #transformSource: ((source: string) => string) | undefined;
   readonly #compiled = new Map<string, Compiled>();
   readonly #reported = new Set<string>();
 
@@ -69,6 +75,7 @@ export class Translator {
     };
     this.#lookup = options.lookup;
     this.#onMissing = options.onMissing;
+    this.#transformSource = options.transformSource;
   }
 
   /** Whether the catalog has the key. */
@@ -118,7 +125,7 @@ export class Translator {
     const found = this.#lookup(key);
     if (found !== undefined) return found;
     this.#missing(key);
-    return source;
+    return this.#transformSource?.(source) ?? source;
   }
 
   #missing(key: string): void {

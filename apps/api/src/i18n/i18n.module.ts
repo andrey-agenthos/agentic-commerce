@@ -1,6 +1,7 @@
 import {
   ApiError,
   renderErrorMessages,
+  uiI18nBootstrap,
   uiI18nLocales,
   uiI18nRender,
   type ErrorBody,
@@ -13,6 +14,7 @@ import type { ErrorLocalizer } from '../gateway/errors.js';
 import { ERROR_LOCALIZER } from '../gateway/tokens.js';
 import { CatalogService } from './catalog-service.js';
 import { MemoryCatalogStorage, type CatalogStorage } from './catalog-storage.js';
+import { lookupLocale, parseAcceptLanguage } from './negotiation.js';
 import { ServerMessages } from './server-messages.js';
 
 export type I18nModuleOptions = {
@@ -76,6 +78,31 @@ export class I18nModule implements OnModuleInit {
           completeness_dashboard: row.completeness['_dashboard'] ?? 0,
           is_pseudo: row.is_pseudo,
         })),
+      };
+    });
+
+    this.handlers.implement(uiI18nBootstrap, async (input, context) => {
+      const rows = await this.catalogs.usableLocales('dashboard');
+      const codes = rows.map((row) => row.code);
+      if (input.locale !== undefined && !codes.includes(input.locale)) {
+        throw new ApiError({ code: 'LOCALE_NOT_SUPPORTED', field: 'locale' });
+      }
+      // F26.5 puts the user's and the organization's language in front of this (§8.1).
+      const language =
+        input.locale ??
+        lookupLocale(parseAcceptLanguage(context.request.acceptLanguage), codes) ??
+        'en';
+      const location = await this.messages.catalogLocation(language);
+      return {
+        ui_language: language,
+        formatting_locale: language,
+        timezone: null,
+        numbering_system: null,
+        direction: rows.find((row) => row.code === language)?.direction ?? 'ltr',
+        platform_version: location?.version ?? null,
+        manifest_url: location?.manifestUrl ?? null,
+        overrides: null,
+        fallback_chain: [...(location?.fallbackChain ?? [])],
       };
     });
 

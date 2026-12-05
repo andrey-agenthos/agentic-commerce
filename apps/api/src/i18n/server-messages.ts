@@ -121,6 +121,22 @@ export class ServerMessages {
     return manifest;
   }
 
+  /** Where the catalogs of `language` are published, for `ui_i18n.bootstrap`; `undefined` while there are none. */
+  async catalogLocation(
+    language: string,
+  ): Promise<
+    { version: string; manifestUrl: string; fallbackChain: readonly string[] } | undefined
+  > {
+    const version = this.#version();
+    const manifest = await this.#manifest(language);
+    if (version === undefined || manifest === undefined) return undefined;
+    return {
+      version,
+      manifestUrl: this.#options.storage.url(manifestPath(version, language)),
+      fallbackChain: manifest.fallback_chain,
+    };
+  }
+
   async #namespace(language: string, namespace: string): Promise<Readonly<Record<string, string>>> {
     const version = this.#version();
     const manifest = await this.#manifest(language);

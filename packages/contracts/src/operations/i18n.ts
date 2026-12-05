@@ -77,3 +77,35 @@ export const uiI18nRender = registry.define({
   access: 'authenticated',
   permissions: [],
 });
+
+export const UiI18nBootstrapOutputSchema = z.object({
+  ui_language: z.string(),
+  /** BCP 47 tag the dashboard formats numbers, money, dates and lists with (BR-F26-12). */
+  formatting_locale: z.string(),
+  /** IANA zone; `null` means the dashboard uses the user's or store's own. */
+  timezone: z.string().nullable(),
+  /** `latn` forces Latin digits; `null` follows the locale. */
+  numbering_system: z.string().nullable(),
+  direction: z.enum(['ltr', 'rtl']),
+  /** The platform version whose catalogs `manifest_url` serves; `null` while no catalog is published. */
+  platform_version: z.string().nullable(),
+  manifest_url: z.string().nullable(),
+  /** Terminology overrides of the caller's organization (F26.7). */
+  overrides: z.object({ etag: z.string(), url: z.string() }).nullable(),
+  fallback_chain: z.array(z.string()),
+});
+export type UiI18nBootstrap = z.infer<typeof UiI18nBootstrapOutputSchema>;
+
+export const uiI18nBootstrap = registry.define({
+  name: 'ui_i18n.bootstrap',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Bootstrap the dashboard language',
+  summary:
+    'Resolves the UI language of the dashboard and returns where its message catalogs are published (F26 §9.1). A requested locale must be usable; without one the Accept-Language header decides.',
+  input: z.object({ locale: z.string().max(35).optional() }),
+  output: UiI18nBootstrapOutputSchema,
+  http: { method: 'POST', path: '/ui-i18n/bootstrap' },
+  access: 'authenticated',
+  permissions: [],
+});

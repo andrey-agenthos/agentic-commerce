@@ -4,7 +4,11 @@ import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { param } from '@commerce/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { newId } from '@commerce/db';
+import { generateToken, hashToken } from '../src/api-keys/token.js';
 import { createApp } from '../src/app.js';
+import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
+import type { EnvironmentResolver } from '../src/gateway/ports.js';
 import { CatalogService } from '../src/i18n/catalog-service.js';
 import { MemoryCatalogStorage } from '../src/i18n/catalog-storage.js';
 import { lookupLocale, parseAcceptLanguage } from '../src/i18n/negotiation.js';
@@ -16,6 +20,22 @@ const VERSION = '1.0.0';
 let database: TestDatabase;
 const storage = new MemoryCatalogStorage('https://cdn.example.test');
 const service = new CatalogService(storage);
+
+const orgId = newId();
+const env = {
+  id: newId(),
+  organizationId: orgId,
+  storeId: newId(),
+  kind: 'production' as const,
+  status: 'active' as const,
+};
+const environments: EnvironmentResolver = {
+  byHost: (host) => Promise.resolve(host === 'a.eu.example.test' ? env : null),
+  byId: (id) => Promise.resolve(id === env.id ? env : null),
+};
+let app: NestFastifyApplication;
+let token: string;
+
 const nbsp = (text: string) => text.replaceAll(/\s/g, String.fromCodePoint(32));
 
 const seedMessage = (key: string, source: string) =>
@@ -70,9 +90,35 @@ beforeAll(async () => {
   );
   const report = await service.build({ version: VERSION, publish: true });
   expect(report.entries.filter((e) => e.result === 'failed')).toEqual([]);
+  app = await createApp(
+    { logLevel: 'silent', platformDomain: 'example.test' },
+    { environments, i18n: { storage, version: VERSION } },
+  );
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+  const generated = generateToken('restricted', 'live');
+  await runInScope({ kind: 'organization', organizationId: orgId }, () =>
+    db.insert(schema.apiKey).values({
+      id: newId(),
+      organization_id: orgId,
+      store_id: env.storeId,
+      environment_id: env.id,
+      kind: 'restricted',
+      mode: 'live',
+      name: 'seed restricted',
+      token_prefix: generated.prefix as 'sk_live_',
+      token_hint: generated.hint,
+      secret_hash: hashToken(generated.token, DEVELOPMENT_API_KEY_PEPPER),
+      hash_key_id: 'v1',
+      permissions: [],
+      status: 'active',
+    }),
+  );
+  token = generated.token;
 });
 
 afterAll(async () => {
+  await app.close().catch(() => undefined);
   await closeDatabase().catch(() => undefined);
   await database.stop();
 });
@@ -173,20 +219,6 @@ describe('server rendering (F26.4)', () => {
 });
 
 describe('error envelope (BR-F26-24)', () => {
-  let app: NestFastifyApplication;
-
-  beforeAll(async () => {
-    app = await createApp(
-      { logLevel: 'silent', platformDomain: 'example.test' },
-      { i18n: { storage, version: VERSION } },
-    );
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
-  });
-  afterAll(async () => {
-    await app.close().catch(() => undefined);
-  });
-
   const notFound = async (acceptLanguage?: string) => {
     const response = await app.inject({
       method: 'GET',
@@ -211,5 +243,65 @@ describe('error envelope (BR-F26-24)', () => {
     for (const header of [undefined, 'de-DE,de;q=0.9', 'pl;q=0']) {
       expect((await notFound(header))?.message).toBe('The resource does not exist.');
     }
+  });
+});
+
+describe('ui_i18n.bootstrap and ui_i18n.render', () => {
+  const post = async (path: string, body: unknown, language?: string) => {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/admin/api/ui-i18n/${path}`,
+      remoteAddress: '203.0.113.9',
+      headers: {
+        host: 'a.eu.example.test',
+        authorization: `Bearer ${token}`,
+        ...(language === undefined ? {} : { 'accept-language': language }),
+      },
+      payload: body as object,
+    });
+    return { status: response.statusCode, body: response.json<Record<string, unknown>>() };
+  };
+
+  it('bootstraps the requested language with where its catalogs are published', async () => {
+    const { status, body } = await post('bootstrap', { locale: 'pl' });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      ui_language: 'pl',
+      formatting_locale: 'pl',
+      direction: 'ltr',
+      platform_version: VERSION,
+      manifest_url: 'https://cdn.example.test/i18n/1.0.0/pl/manifest.json',
+    });
+  });
+
+  it('falls back to Accept-Language, then English, and refuses an unusable locale', async () => {
+    expect((await post('bootstrap', {}, 'pl-PL,pl;q=0.8')).body['ui_language']).toBe('pl');
+    expect((await post('bootstrap', {}, 'de')).body['ui_language']).toBe('en');
+    const refused = await post('bootstrap', { locale: 'en-XA' });
+    expect(refused.status).toBe(400);
+  });
+
+  it('renders a stored message with typed params, in a language the caller may use', async () => {
+    const { status, body } = await post('render', {
+      message_key: 'activity.order.paid',
+      locale: 'pl',
+      params: {
+        order: { kind: 'entity_ref', entity_type: 'order', id: 'ord_1', label: '#7' },
+        amount: { kind: 'money', amount: '10', currency: 'PLN' },
+        status: { kind: 'enum_ref', enum: 'orders.payment_status', value: 'refunded' },
+      },
+    });
+    expect(status).toBe(200);
+    expect(nbsp(String(body['text']))).toBe('Zamówienie #7 zostało opłacone: 10,00 zł (Zwrócone)');
+    expect(body['locale']).toBe('pl');
+  });
+
+  it('answers unknown keys with 404 and a missing placeholder with 422', async () => {
+    expect((await post('render', { message_key: 'activity.nope.nope' })).status).toBe(404);
+    const mismatch = await post('render', { message_key: 'activity.order.paid', params: {} });
+    expect(mismatch.status).toBe(422);
+    expect((await post('render', { message_key: 'errors.NOT_FOUND', locale: 'xx' })).status).toBe(
+      400,
+    );
   });
 });
