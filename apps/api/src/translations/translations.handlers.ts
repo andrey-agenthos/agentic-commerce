@@ -191,6 +191,15 @@ export async function writeTranslationRow(
   );
 }
 
+/** Text of a database value: strings and primitives as they are, anything else (null, objects) as empty. */
+function asText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  return '';
+}
+
 export function translationsHandlers(deps: TranslationsDependencies) {
   const sourceColumns = (reg: TranslatableEntity, alias: string) =>
     sql.join(
@@ -211,7 +220,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
 
   async function loadSource(reg: TranslatableEntity, uuid: string): Promise<Source | null> {
     const live = reg.liveCondition ? sql` and ${sql.raw(reg.liveCondition)}` : sql``;
-    const { rows } = await db.execute<Record<string, unknown>>(
+    const { rows } = await db.execute(
       sql`select s.${ident(reg.sourceId)}::text as "__id", s.${ident(reg.displayField)} as "__display",
                  ${sourceColumns(reg, 's')}
           from ${ident(reg.sourceTable)} s
@@ -219,7 +228,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
     );
     const row = rows[0];
     if (!row) return null;
-    return { uuid, display: String(row['__display'] ?? ''), values: valuesOf(reg, row) };
+    return { uuid, display: asText(row['__display']), values: valuesOf(reg, row) };
   }
 
   const translationColumns = (reg: TranslatableEntity) =>
@@ -240,7 +249,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
 
   function storedOf(reg: TranslatableEntity, row: Record<string, unknown>): StoredTranslation {
     return {
-      locale: String(row['__locale']),
+      locale: asText(row['__locale']),
       values: valuesOf(reg, row),
       translated_by: row['__translated_by'] as 'human' | 'machine',
       status: row['__status'] as 'draft' | 'published',
@@ -257,7 +266,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
     lock = false,
   ): Promise<StoredTranslation[]> {
     const only = locale === undefined ? sql`` : sql` and t."locale" = ${locale}`;
-    const { rows } = await db.execute<Record<string, unknown>>(
+    const { rows } = await db.execute(
       sql`select ${translationColumns(reg)}
           from ${ident(reg.translationTable)} t
           where t.${ident(reg.translationId)} = ${uuid}::uuid${only}
@@ -643,7 +652,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
       reg.fields.map((field) => sql`t.${ident(field.name)} as ${ident(`t_${field.name}`)}`),
       sql`, `,
     );
-    const { rows } = await db.execute<Record<string, unknown>>(
+    const { rows } = await db.execute(
       sql`select s.${ident(reg.sourceId)}::text as "__id", s.${ident(reg.displayField)} as "__display",
                  ${sourceColumns(reg, 's')},
                  t."locale" as "__locale", t."translated_by" as "__translated_by", t."status" as "__status",
@@ -663,10 +672,10 @@ export function translationsHandlers(deps: TranslationsDependencies) {
         translatedValues[field.name] = typeof value === 'string' ? value : null;
       }
       const stored: StoredTranslation | null =
-        row['__locale'] == null
+        row['__locale'] === null || row['__locale'] === undefined
           ? null
           : {
-              locale: String(row['__locale']),
+              locale: asText(row['__locale']),
               values: translatedValues,
               translated_by: row['__translated_by'] as 'human' | 'machine',
               status: row['__status'] as 'draft' | 'published',
@@ -676,7 +685,7 @@ export function translationsHandlers(deps: TranslationsDependencies) {
             };
       return {
         uuid: String(row['__id']),
-        display: String(row['__display'] ?? ''),
+        display: asText(row['__display']),
         values: valuesOf(reg, row),
         stored,
       };

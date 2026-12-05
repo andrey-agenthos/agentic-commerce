@@ -9,6 +9,12 @@ import {
   type EffectivePreference,
 } from '../src/staff-alerts.js';
 
+const requireAlertType = (key: string) => {
+  const type = staffAlertType(key);
+  if (!type) throw new Error(`Unknown staff alert type ${key}`);
+  return type;
+};
+
 const member = (
   userId: string,
   channelIds: string[] | null,
@@ -50,15 +56,15 @@ describe('recipient resolver (F05 §8.9)', () => {
       [
         'muted',
         {
-          ...defaultPreference(staffAlertType('order.new')!),
+          ...defaultPreference(requireAlertType('order.new')),
           muted_until: new Date('2026-12-05T12:00:00Z'),
         },
       ],
-      ['filtered', { ...defaultPreference(staffAlertType('order.new')!), channel_ids: ['pl'] }],
+      ['filtered', { ...defaultPreference(requireAlertType('order.new')), channel_ids: ['pl'] }],
       [
         'expired',
         {
-          ...defaultPreference(staffAlertType('order.new')!),
+          ...defaultPreference(requireAlertType('order.new')),
           muted_until: new Date('2026-12-04T12:00:00Z'),
           email: true,
         },
@@ -80,7 +86,7 @@ describe('recipient resolver (F05 §8.9)', () => {
   });
 
   it('applies the thresholds of the alert (min_total, rating, warehouses)', () => {
-    const base = defaultPreference(staffAlertType('order.new')!);
+    const base = defaultPreference(requireAlertType('order.new'));
     const high = new Map([['a', { ...base, config: { min_total: '150.00' } }]]);
     expect(
       resolveRecipients({
@@ -101,7 +107,7 @@ describe('recipient resolver (F05 §8.9)', () => {
     const review = new Map([
       [
         'a',
-        { ...defaultPreference(staffAlertType('review.submitted')!), config: { max_rating: 2 } },
+        { ...defaultPreference(requireAlertType('review.submitted')), config: { max_rating: 2 } },
       ],
     ]);
     const reviewer = member('a', null, ['reviews:read']);

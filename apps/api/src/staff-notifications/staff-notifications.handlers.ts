@@ -102,7 +102,7 @@ export function staffNotificationsHandlers(deps: StaffNotificationsDependencies)
       in_app: row.in_app,
       email: row.email,
       slack: row.slack,
-      slack_target: row.slack_target as StaffNotificationPreference['slack_target'],
+      slack_target: row.slack_target,
       delivery: row.delivery,
       channel_ids: row.channel_ids?.map((id) => encodePublicId('chn', id)) ?? null,
       config: row.config,

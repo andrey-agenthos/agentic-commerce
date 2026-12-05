@@ -95,7 +95,7 @@ export function exchangeRatesHandlers(deps: ExchangeRatesDependencies) {
   }
 
   async function settingsOf(): Promise<ExchangeRateSettings> {
-    return withDefaults((await storeRow()).exchange_rate_settings as Record<string, unknown>);
+    return withDefaults((await storeRow()).exchange_rate_settings);
   }
 
   async function activeCurrencies(codes: readonly string[], field: string): Promise<void> {
@@ -194,8 +194,8 @@ export function exchangeRatesHandlers(deps: ExchangeRatesDependencies) {
         display: `${row.base_currency}/${row.quote_currency}`,
       },
       actor: context.principal.actor,
-      before: action === 'delete' ? (row as unknown as Record<string, unknown>) : null,
-      after: action === 'delete' ? null : (row as unknown as Record<string, unknown>),
+      before: action === 'delete' ? row : null,
+      after: action === 'delete' ? null : row,
       requestId: context.requestId,
       ip: context.request.ip,
       userAgent: context.request.userAgent,
@@ -246,9 +246,9 @@ export function exchangeRatesHandlers(deps: ExchangeRatesDependencies) {
     await db
       .update(schema.storeSettings)
       .set({
-        exchange_rate_settings: next as unknown as Record<string, unknown>,
+        exchange_rate_settings: next,
         version: sql`${schema.storeSettings.version} + 1`,
-        updated_by_type: context.principal.actor.type as 'user',
+        updated_by_type: context.principal.actor.type,
         updated_by_id: context.principal.actor.id,
       })
       .where(sql`${schema.storeSettings.environment_id} = ${before.environment_id}`);
