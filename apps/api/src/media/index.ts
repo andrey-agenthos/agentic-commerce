@@ -4,3 +4,6 @@ export { refreshFolderStats } from './folders.js';
 export { provisionMedia } from './provisioning.js';
 export { MediaModule, type MediaModuleOptions } from './media.module.js';
 export type { MediaDependencies, MediaLocales, MediaUsages } from './ports.js';
+export { expireUploadSessions } from './expiry.js';
+export { InMemoryMediaStorage } from './storage.memory.js';
+export type { MediaEntitlements, MediaPipeline, MediaStorage } from './ports.js';

@@ -143,3 +143,73 @@ export function randomPathToken(randomBytes: (size: number) => Uint8Array): stri
 export function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Uploads (F09.2)
+
+type MimeMatrix = Record<string, readonly string[]>;
+const MIME_KIND_ORDER = ['image', 'video', 'audio', 'document', 'model_3d', 'other'] as const;
+
+function mimeMatches(pattern: string, mime: string): boolean {
+  return pattern.endsWith('*') ? mime.startsWith(pattern.slice(0, -1)) : pattern === mime;
+}
+
+/**
+ * The kind a MIME type belongs to under the environment's allow-list (§8.1.1, §8.1.2), or null
+ * when no kind allows it. `application/octet-stream` is only in `other`.
+ */
+export function kindOfMime(
+  allowed: MimeMatrix,
+  mime: string,
+): (typeof MIME_KIND_ORDER)[number] | null {
+  const type = mime.split(';')[0]?.trim().toLowerCase() ?? '';
+  for (const kind of MIME_KIND_ORDER) {
+    if ((allowed[kind] ?? []).some((pattern) => mimeMatches(pattern, type))) return kind;
+  }
+  return null;
+}
+
+/** The object-store key part of a filename: no path, no control or odd characters, ≤ 120. */
+export function storageFilename(filename: string): string {
+  const base = (filename.split(/[/\\]/).pop() ?? '').normalize('NFKC');
+  const cleaned = base.replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^[._]+/, '');
+  const extension = /\.[A-Za-z0-9]{1,10}$/.exec(cleaned)?.[0] ?? '';
+  const stem = cleaned.slice(0, cleaned.length - extension.length).slice(0, 110 - extension.length);
+  return `${stem === '' ? 'file' : stem}${extension.toLowerCase()}`;
+}
+
+export function extensionOf(filename: string): string | null {
+  const match = /\.([A-Za-z0-9]{1,10})$/.exec(filename);
+  return match?.[1] ? match[1].toLowerCase() : null;
+}
+
+const MIB = 1024 * 1024;
+export const MULTIPART_MIN_PART = 5 * MIB;
+export const MULTIPART_MAX_PART = 100 * MIB;
+export const MULTIPART_MAX_PARTS = 10_000;
+
+/** §8.1.5: part size and count of a multipart upload; null when no valid plan exists. */
+export function multipartPlan(
+  declaredBytes: number,
+  requestedPartSize?: number,
+): { partSize: number; partCount: number } | null {
+  const partSize =
+    requestedPartSize ??
+    Math.ceil(
+      Math.min(
+        MULTIPART_MAX_PART,
+        Math.max(8 * MIB, Math.ceil(declaredBytes / MULTIPART_MAX_PARTS)),
+      ) / MIB,
+    ) * MIB;
+  if (partSize < MULTIPART_MIN_PART || partSize > MULTIPART_MAX_PART) return null;
+  const partCount = Math.max(1, Math.ceil(declaredBytes / partSize));
+  return partCount > MULTIPART_MAX_PARTS ? null : { partSize, partCount };
+}
+
+/** The numbers 1..count that `parts` does not cover. */
+export function missingParts(count: number, parts: readonly { n: number }[]): number[] {
+  const have = new Set(parts.map((part) => part.n));
+  const missing: number[] = [];
+  for (let n = 1; n <= count; n += 1) if (!have.has(n)) missing.push(n);
+  return missing;
+}

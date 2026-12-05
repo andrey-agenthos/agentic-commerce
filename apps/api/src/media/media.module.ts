@@ -14,7 +14,16 @@ import {
   assetTranslate,
   assetTranslations,
   assetUpdate,
+  assetUploadInline,
   mediaSettingsGet,
+  uploadSessionCancel,
+  uploadSessionComplete,
+  uploadSessionCreate,
+  uploadSessionGet,
+  uploadSessionGetPartUrls,
+  uploadSessionList,
+  uploadSessionReportParts,
+  uploadSessionRetry,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { DatabaseAuditWriter } from '../audit/writer.js';
@@ -22,12 +31,13 @@ import type { AuditWriter } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { folderHandlers, settingsHandlers, tagHandlers } from './folders.handlers.js';
 import { assetHandlers } from './media.handlers.js';
+import { uploadHandlers } from './uploads.handlers.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
 
 const MEDIA_OPTIONS = Symbol('MEDIA_OPTIONS');
 export type MediaModuleOptions = Partial<MediaDependencies> & { audit?: AuditWriter };
 
-/** Binds the F09.1 operations: assets, folders, tags, translations and media settings. */
+/** Binds the F09.1 operations (assets, folders, tags, translations, media settings) and the F09.2 upload sessions. */
 @Module({})
 export class MediaModule implements OnModuleInit {
   constructor(
@@ -45,6 +55,7 @@ export class MediaModule implements OnModuleInit {
     const assets = assetHandlers(deps, audit);
     const folders = folderHandlers(audit);
     const tags = tagHandlers(audit);
+    const uploads = uploadHandlers(deps, audit);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
     h.implement(assetList, assets.list);
@@ -62,5 +73,14 @@ export class MediaModule implements OnModuleInit {
     h.implement(assetTagRename, tags.rename);
     h.implement(assetTagDelete, tags.delete);
     h.implement(mediaSettingsGet, settingsHandlers.get);
+    h.implement(uploadSessionCreate, uploads.create);
+    h.implement(uploadSessionGet, uploads.get);
+    h.implement(uploadSessionList, uploads.list);
+    h.implement(uploadSessionGetPartUrls, uploads.getPartUrls);
+    h.implement(uploadSessionReportParts, uploads.reportParts);
+    h.implement(uploadSessionComplete, uploads.complete);
+    h.implement(uploadSessionCancel, uploads.cancel);
+    h.implement(uploadSessionRetry, uploads.retry);
+    h.implement(assetUploadInline, uploads.uploadInline);
   }
 }

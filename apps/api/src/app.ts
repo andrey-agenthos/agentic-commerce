@@ -27,6 +27,7 @@ import { AccessResolver, OrganizationContextAuthenticator } from './access/index
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
+import type { MediaModuleOptions } from './media/media.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
@@ -61,6 +62,8 @@ export async function createApp(
     access?: AccessResolver;
     /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
     i18n?: I18nModuleOptions;
+    /** F09: the object store, plan limits and pipeline behind the media library; tests bring their own. */
+    media?: MediaModuleOptions;
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {},
 ): Promise<NestFastifyApplication> {
@@ -118,6 +121,8 @@ export async function createApp(
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
     i18n?: I18nModuleOptions;
+    /** F09: the object store, plan limits and pipeline behind the media library; tests bring their own. */
+    media?: MediaModuleOptions;
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {
     ...gatewayBase,
