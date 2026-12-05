@@ -1,4 +1,5 @@
 import { newRequestId, registry as platformRegistry } from '@commerce/contracts';
+import { Redis } from 'ioredis';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
@@ -8,6 +9,7 @@ import { DEVELOPMENT_API_KEY_PEPPER, DEVELOPMENT_CURSOR_KEY, type ApiConfig } fr
 import { ApiExceptionFilter } from './gateway/errors.js';
 import { Gateway } from './gateway/gateway.js';
 import type { GatewayOptions } from './gateway/gateway.module.js';
+import { RedisRateLimitStore } from './gateway/rate-limit.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -18,7 +20,7 @@ export const BODY_LIMIT_BYTES = 1_048_576;
  */
 export async function createApp(
   config: Pick<ApiConfig, 'logLevel' | 'platformDomain'> &
-    Partial<Pick<ApiConfig, 'cursorSigningKey' | 'apiKeyPepper' | 'dashboardOrigins'>>,
+    Partial<Pick<ApiConfig, 'cursorSigningKey' | 'apiKeyPepper' | 'dashboardOrigins' | 'redisUrl'>>,
   options: GatewayOptions = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -31,7 +33,15 @@ export async function createApp(
     (options.registry === undefined
       ? new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry))
       : undefined);
-  const gatewayOptions: GatewayOptions = { ...options, ...(authenticator && { authenticator }) };
+  // Buckets are shared by every API instance through Redis; without it they live in this process.
+  const redis = config.redisUrl ? new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) : null;
+  const rateLimitStore =
+    options.rateLimitStore ?? (redis ? new RedisRateLimitStore(redis) : undefined);
+  const gatewayOptions: GatewayOptions = {
+    ...options,
+    ...(authenticator && { authenticator }),
+    ...(rateLimitStore && { rateLimitStore }),
+  };
   const silent = config.logLevel === 'silent';
   const documentationBaseUrl = `https://docs.${config.platformDomain}`;
   const adapter = new FastifyAdapter({
@@ -56,6 +66,11 @@ export async function createApp(
   );
   app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl));
   app.get(Gateway).register(adapter.getInstance());
+  if (redis)
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onClose', () => void redis.quit());
   app.enableShutdownHooks();
   return app;
 }

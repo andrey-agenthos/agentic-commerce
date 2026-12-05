@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { ExpectedVersionSchema } from './list.js';
+import type { OperationCost } from './query-cost.js';
 
 /**
  * The operation registry (04 §4.2): every Admin, Storefront and Org operation is defined once, as
@@ -74,6 +75,8 @@ export type OperationDefinition<I extends OperationInput, O extends z.ZodType> =
   /** MCP toolsets the tool belongs to (R-02). */
   toolsets?: readonly string[];
   mcp?: { exclude?: boolean; notes?: string };
+  /** Query cost (8.5): overrides and relations the estimator needs. Defaults follow from `kind` and `bulk`. */
+  cost?: OperationCost;
 };
 
 /** A registered operation: every optional field resolved. */
@@ -81,8 +84,9 @@ export type Operation<
   I extends OperationInput = OperationInput,
   O extends z.ZodType = z.ZodType,
 > = Readonly<
-  Required<Omit<OperationDefinition<I, O>, 'http' | 'mcp'>> & {
+  Required<Omit<OperationDefinition<I, O>, 'http' | 'mcp' | 'cost'>> & {
     http: HttpBinding;
+    cost: OperationCost;
     mcp: { exclude: boolean; notes: string };
   }
 >;
@@ -216,6 +220,7 @@ export function defineOperation<
     stepUp: def.stepUp ?? false,
     toolsets: def.toolsets ?? [],
     mcp: { exclude: def.mcp?.exclude ?? false, notes: def.mcp?.notes ?? '' },
+    cost: def.cost ?? {},
   };
 }
 

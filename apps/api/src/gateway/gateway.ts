@@ -4,7 +4,9 @@ import {
   ORG_HOST_ENV_BASE_PATH,
   SURFACE_BASE_PATH,
   buildOpenApiDocument,
+  actualQueryCost,
   decodePublicId,
+  estimateQueryCost,
   isValidClientRequestId,
   parseIfMatch,
   pathParameterNames,
@@ -33,17 +35,21 @@ import {
 } from './idempotency.js';
 import type {
   Authenticator,
+  EntitlementReader,
   EnvironmentResolver,
   Principal,
   ResolvedEnvironment,
 } from './ports.js';
 import {
   AUTHENTICATOR,
+  ENTITLEMENT_READER,
   ENVIRONMENT_RESOLVER,
   GATEWAY_CONFIG,
   OPERATION_REGISTRY,
+  RATE_LIMIT_STORE,
   type GatewayConfig,
 } from './tokens.js';
+import { RateLimiter, rateLimitHeaders, type RateLimitStore } from './rate-limit.js';
 
 type HostKind = 'environment' | 'organization';
 type Route = { surface: Surface; prefix: string; hostKind: HostKind };
@@ -79,21 +85,28 @@ function headerValue(request: FastifyRequest, name: string): string | undefined 
  * The API gateway: request ids, error envelope, host and surface routing, environment and scope
  * resolution, API version, permission check, validation and dispatch to the operation's handler.
  * Routes are generated from the registry, so no module writes one by hand (04 §8 rule 1).
- * Authentication, idempotency, lists, rate limits and audit arrive with later F04/F02 slices and
- * plug in at the marked steps of `handle`.
+ * Authentication, idempotency, lists and rate limits are in; audit arrives with F02 and plugs in
+ * at the marked steps of `handle`.
  */
 @Injectable()
 export class Gateway implements OnApplicationBootstrap {
   readonly #cursors: CursorCodec;
+  readonly #limiter: RateLimiter;
 
   constructor(
     @Inject(GATEWAY_CONFIG) private readonly config: GatewayConfig,
     @Inject(OPERATION_REGISTRY) private readonly registry: OperationRegistry,
     @Inject(ENVIRONMENT_RESOLVER) private readonly environments: EnvironmentResolver,
     @Inject(AUTHENTICATOR) private readonly authenticator: Authenticator,
+    @Inject(ENTITLEMENT_READER) entitlements: EntitlementReader,
+    @Inject(RATE_LIMIT_STORE) store: RateLimitStore,
     private readonly handlers: OperationHandlers,
   ) {
     this.#cursors = createCursorCodec(config.cursorSigningKey);
+    this.#limiter = new RateLimiter(store, entitlements, (error) => {
+      // Rate limits are not worth an outage: a failing store lets requests through.
+      console.error('rate limit store unavailable, request not limited', error);
+    });
   }
 
   onApplicationBootstrap(): void {
@@ -234,7 +247,29 @@ export class Gateway implements OnApplicationBootstrap {
     // 6. Input: query or body, with path parameters taking precedence.
     const input = this.parseInput(operation, request);
 
-    // 7. Run the handler inside the scope the principal and environment define.
+    // 7. Rate limit (8.4) and query cost (8.5). A request that is invalid or too expensive is
+    // refused before anything is charged; the rest pays one request token and its estimated cost
+    // up-front, and gets the difference back once the real cost is known.
+    const costed = operation.surface !== 'org';
+    const estimatedCost = costed ? estimateQueryCost(operation, input) : null;
+    const admission = await this.#limiter.admit({
+      surface: operation.surface,
+      principal,
+      environment,
+      ip: request.ip,
+    });
+    if (admission) {
+      void reply.headers(rateLimitHeaders(admission));
+      if (estimatedCost !== null) {
+        await this.#limiter.charge(admission, estimatedCost);
+        void reply.headers({
+          ...rateLimitHeaders(admission),
+          'X-Query-Cost-Estimated': String(estimatedCost),
+        });
+      }
+    }
+
+    // 8. Run the handler inside the scope the principal and environment define.
     const handler = this.handlers.get(operation.name);
     if (!handler) throw new Error(`Operation "${operation.name}" has no handler.`);
     const scope: Scope = environment
@@ -276,7 +311,7 @@ export class Gateway implements OnApplicationBootstrap {
       }
     }
 
-    // 8. Only declared output fields leave the server (BR-F04-51).
+    // 9. Only declared output fields leave the server (BR-F04-51).
     let body: unknown;
     try {
       body = await runInScope(scope, async () => {
@@ -298,6 +333,11 @@ export class Gateway implements OnApplicationBootstrap {
       throw error;
     }
     void reply.headers(version.headers);
+    if (admission?.costKey && estimatedCost !== null) {
+      const actual = Math.min(actualQueryCost(operation, input, body), estimatedCost);
+      await this.#limiter.refund(admission, estimatedCost - actual);
+      void reply.headers({ ...rateLimitHeaders(admission), 'X-Query-Cost': String(actual) });
+    }
     if (operation.surface !== 'storefront') {
       void reply.header('Cache-Control', 'no-store');
       // A resource carrying `version` is lockable: hand back the validator for If-Match.
