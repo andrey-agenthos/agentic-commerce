@@ -211,6 +211,13 @@
       "when": 1796484125265,
       "tag": "0029_store_settings_translation",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796487460626,
+      "tag": "0030_staff_notification_preference",
+      "breakpoints": true
     }
   ]
 }

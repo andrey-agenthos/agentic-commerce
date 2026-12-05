@@ -30,6 +30,8 @@ import './exchange-rates.js';
 export * from './exchange-rates.js';
 import './translations.js';
 export * from './translations.js';
+import './staff-notifications.js';
+export * from './staff-notifications.js';
 import './attribute.js';
 export * from './attribute.js';
 import './attribute-group.js';
