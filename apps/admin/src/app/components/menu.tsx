@@ -2,10 +2,16 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { ReactNode } from 'react';
 import { cn } from '../../shared/ui';
 
-type MenuProps = { label: string; trigger: ReactNode; children: ReactNode; className?: string };
+type MenuProps = {
+  label: string;
+  trigger: ReactNode;
+  children: ReactNode;
+  className?: string;
+  side?: 'top' | 'bottom';
+};
 
 /** A popover menu on the Radix primitive (keyboard, focus and ARIA come with it, FE-48). */
-export function Menu({ label, trigger, children, className }: MenuProps) {
+export function Menu({ label, trigger, children, className, side = 'bottom' }: MenuProps) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
@@ -20,6 +26,7 @@ export function Menu({ label, trigger, children, className }: MenuProps) {
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="start"
+          side={side}
           sideOffset={6}
           className="bg-bg border-border z-50 min-w-56 rounded-lg border p-1 shadow-lg"
         >
@@ -31,6 +38,12 @@ export function Menu({ label, trigger, children, className }: MenuProps) {
 }
 
 type MenuItemProps = { onSelect: () => void; disabled?: boolean; children: ReactNode };
+
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenu.Label className="text-muted-fg px-2 py-1 text-xs">{children}</DropdownMenu.Label>
+  );
+}
 
 export function MenuItem({ onSelect, disabled = false, children }: MenuItemProps) {
   return (

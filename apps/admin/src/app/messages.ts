@@ -35,6 +35,13 @@ export const shellMessages = {
   }),
   commandPages: defineMessage({ key: 'shell.command_pages', source: 'Pages' }),
   commandStores: defineMessage({ key: 'shell.command_stores', source: 'Stores' }),
+  userMenu: defineMessage({ key: 'shell.user_menu', source: 'Account menu' }),
+  accountSettings: defineMessage({ key: 'shell.account_settings', source: 'Account settings' }),
+  signOut: defineMessage({ key: 'shell.sign_out', source: 'Sign out' }),
+  theme: defineMessage({ key: 'shell.theme', source: 'Theme' }),
+  themeSystem: defineMessage({ key: 'shell.theme_system', source: 'System' }),
+  themeLight: defineMessage({ key: 'shell.theme_light', source: 'Light' }),
+  themeDark: defineMessage({ key: 'shell.theme_dark', source: 'Dark' }),
   signedInAs: defineMessage({ key: 'shell.signed_in_as', source: 'Signed in as {name}' }),
   pages: {
     homeTitle: defineMessage({ key: 'pages.home.title', source: 'Home' }),

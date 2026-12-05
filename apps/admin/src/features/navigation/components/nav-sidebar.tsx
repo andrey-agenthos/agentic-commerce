@@ -21,8 +21,8 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
   const router = useRouter();
   const { pathname } = useLocation();
   const { collapsed } = useSidebar();
-  // Sections the user folded; every section starts open. In the icon rail nothing is folded.
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  // Sections the user opened; every section starts folded. In the icon rail nothing is folded.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const active = activeItemKey(
     navigation.sections.flatMap((section) => section.items),
     location,
@@ -45,7 +45,7 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
         const heading = navSectionMessages[section.key];
         const headingId = `nav-section-${section.key}`;
         const SectionIcon = sectionIcon(section.key);
-        const isFolded = !collapsed && section.key !== 'home' && folded.has(section.key);
+        const isFolded = !collapsed && section.key !== 'home' && !opened.has(section.key);
         return (
           <section key={section.key} aria-labelledby={headingId} className="mt-3 first:mt-0">
             {section.key === 'home' ? null : (
@@ -54,10 +54,10 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
                   type="button"
                   aria-expanded={!isFolded}
                   onClick={() => {
-                    const next = new Set(folded);
-                    if (isFolded) next.delete(section.key);
-                    else next.add(section.key);
-                    setFolded(next);
+                    const next = new Set(opened);
+                    if (isFolded) next.add(section.key);
+                    else next.delete(section.key);
+                    setOpened(next);
                   }}
                   className="text-muted-fg hover:bg-subtle hover:text-fg flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm font-medium"
                 >
