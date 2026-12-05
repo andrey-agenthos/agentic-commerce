@@ -4,3 +4,4 @@ export { refreshFolderStats } from './folders.js';
 export { provisionMedia } from './provisioning.js';
 export { MediaModule, type MediaModuleOptions } from './media.module.js';
 export type { MediaDependencies, MediaLocales, MediaUsages } from './ports.js';
+export { lookupAssetFacts } from './lookup.js';
