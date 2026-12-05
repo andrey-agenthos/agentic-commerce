@@ -14,6 +14,8 @@ import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
+import { DatabaseAuditWriter } from './audit/writer.js';
+import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
 import { TranslationsModule } from './translations/translations.module.js';
 import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
 import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
@@ -82,7 +84,9 @@ export class AppModule implements OnApplicationShutdown {
                 locales: new DbEnvironmentLocales(),
               }),
               ChannelsModule.forRoot(),
-              LocalesModule.forRoot(),
+              LocalesModule.forRoot({
+                swap: new DbDefaultLocaleSwap({ audit: new DatabaseAuditWriter() }),
+              }),
               ExchangeRatesModule.forRoot(),
               TranslationsModule.forRoot(),
               AttributesModule.forRoot(attributes),

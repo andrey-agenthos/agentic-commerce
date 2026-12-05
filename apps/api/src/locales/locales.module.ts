@@ -1,5 +1,6 @@
 import {
   environmentLocaleAdd,
+  environmentLocaleChangeDefault,
   environmentLocaleList,
   environmentLocaleRemove,
   environmentLocaleUpdate,
@@ -8,7 +9,7 @@ import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/c
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { localesHandlers } from './locales.handlers.js';
-import { UnlimitedLocales, type LocalesDependencies } from './ports.js';
+import { NoDefaultLocaleSwap, UnlimitedLocales, type LocalesDependencies } from './ports.js';
 
 const LOCALES_DEPENDENCIES = Symbol('LOCALES_DEPENDENCIES');
 
@@ -24,6 +25,7 @@ export class LocalesModule implements OnModuleInit {
     const resolved: LocalesDependencies = {
       audit: deps.audit ?? new DatabaseAuditWriter(),
       limits: deps.limits ?? new UnlimitedLocales(),
+      swap: deps.swap ?? new NoDefaultLocaleSwap(),
     };
     return {
       module: LocalesModule,
@@ -37,5 +39,6 @@ export class LocalesModule implements OnModuleInit {
     this.handlers.implement(environmentLocaleAdd, h.add);
     this.handlers.implement(environmentLocaleUpdate, h.update);
     this.handlers.implement(environmentLocaleRemove, h.remove);
+    this.handlers.implement(environmentLocaleChangeDefault, h.changeDefault);
   }
 }

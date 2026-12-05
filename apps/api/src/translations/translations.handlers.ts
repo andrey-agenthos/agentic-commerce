@@ -71,7 +71,7 @@ type CoverageItem = {
  */
 const COVERAGE_TTL_MS = 60_000;
 const coverageCache = new Map<string, { at: number; item: CoverageItem }>();
-const invalidateCoverage = (environmentId: string): void => {
+export const invalidateCoverage = (environmentId: string): void => {
   for (const key of coverageCache.keys()) {
     if (key.startsWith(`${environmentId}|`)) coverageCache.delete(key);
   }
@@ -140,6 +140,56 @@ const publicIdOf = (reg: TranslatableEntity, uuid: string): string =>
   reg.prefix === null ? STORE_SETTINGS_ID : encodePublicId(reg.prefix, uuid);
 
 const toIso = (value: unknown): string => new Date(value as string | Date).toISOString();
+
+export async function writeTranslationRow(
+  scope: { environmentId: string; actor: { type: string; id: string | null } },
+  reg: TranslatableEntity,
+  uuid: string,
+  locale: string,
+  values: Values,
+  status: 'draft' | 'published',
+  hash: string,
+): Promise<void> {
+  const actor = scope.actor;
+  const columns: { name: string; value: ReturnType<typeof sql> }[] = [];
+  columns.push({ name: 'environment_id', value: sql`${scope.environmentId}::uuid` });
+  if (reg.translationId !== 'environment_id') {
+    columns.push({ name: reg.translationId, value: sql`${uuid}::uuid` });
+  }
+  columns.push({ name: 'locale', value: sql`${locale}` });
+  for (const field of reg.fields) {
+    columns.push({ name: field.name, value: sql`${values[field.name] ?? null}` });
+  }
+  columns.push(
+    { name: 'translated_by', value: sql`'human'` },
+    { name: 'status', value: sql`${status}` },
+    { name: 'source_hash', value: sql`${hash}` },
+    { name: 'updated_at', value: sql`now()` },
+  );
+  if (reg.hasUpdatedBy) {
+    columns.push(
+      { name: 'updated_by_type', value: sql`${actor.type}` },
+      { name: 'updated_by_id', value: sql`${actor.id}::uuid` },
+    );
+  }
+  const updates = columns
+    .filter((column) => !reg.conflict.includes(column.name))
+    .map((column) => sql`${ident(column.name)} = excluded.${ident(column.name)}`);
+  await db.execute(
+    sql`insert into ${ident(reg.translationTable)} (${sql.join(
+      columns.map((column) => ident(column.name)),
+      sql`, `,
+    )})
+        values (${sql.join(
+          columns.map((column) => column.value),
+          sql`, `,
+        )})
+        on conflict (${sql.join(
+          reg.conflict.map((name) => ident(name)),
+          sql`, `,
+        )}) do update set ${sql.join(updates, sql`, `)}`,
+  );
+}
 
 export function translationsHandlers(deps: TranslationsDependencies) {
   const sourceColumns = (reg: TranslatableEntity, alias: string) =>
@@ -299,57 +349,6 @@ export function translationsHandlers(deps: TranslationsDependencies) {
     expected_updated_at?: string | undefined;
   };
 
-  async function writeRow(
-    context: OperationContext,
-    reg: TranslatableEntity,
-    uuid: string,
-    locale: string,
-    values: Values,
-    status: 'draft' | 'published',
-    hash: string,
-  ): Promise<void> {
-    const environment = environmentOf(context);
-    const actor = actorOf(context);
-    const columns: { name: string; value: ReturnType<typeof sql> }[] = [];
-    columns.push({ name: 'environment_id', value: sql`${environment.id}::uuid` });
-    if (reg.translationId !== 'environment_id') {
-      columns.push({ name: reg.translationId, value: sql`${uuid}::uuid` });
-    }
-    columns.push({ name: 'locale', value: sql`${locale}` });
-    for (const field of reg.fields) {
-      columns.push({ name: field.name, value: sql`${values[field.name] ?? null}` });
-    }
-    columns.push(
-      { name: 'translated_by', value: sql`'human'` },
-      { name: 'status', value: sql`${status}` },
-      { name: 'source_hash', value: sql`${hash}` },
-      { name: 'updated_at', value: sql`now()` },
-    );
-    if (reg.hasUpdatedBy) {
-      columns.push(
-        { name: 'updated_by_type', value: sql`${actor.type}` },
-        { name: 'updated_by_id', value: sql`${actor.id}::uuid` },
-      );
-    }
-    const updates = columns
-      .filter((column) => !reg.conflict.includes(column.name))
-      .map((column) => sql`${ident(column.name)} = excluded.${ident(column.name)}`);
-    await db.execute(
-      sql`insert into ${ident(reg.translationTable)} (${sql.join(
-        columns.map((column) => ident(column.name)),
-        sql`, `,
-      )})
-          values (${sql.join(
-            columns.map((column) => column.value),
-            sql`, `,
-          )})
-          on conflict (${sql.join(
-            reg.conflict.map((name) => ident(name)),
-            sql`, `,
-          )}) do update set ${sql.join(updates, sql`, `)}`,
-    );
-  }
-
   async function upsertOne(
     input: UpsertInput,
     context: OperationContext,
@@ -403,7 +402,15 @@ export function translationsHandlers(deps: TranslationsDependencies) {
         field.name in patch ? (patch[field.name] ?? null) : (existing?.values[field.name] ?? null);
     }
     const hash = sourceHash(source.values);
-    await writeRow(context, reg, uuid, locale, values, status, hash);
+    await writeTranslationRow(
+      { environmentId: environmentOf(context).id, actor: actorOf(context) },
+      reg,
+      uuid,
+      locale,
+      values,
+      status,
+      hash,
+    );
     invalidateCoverage(environmentOf(context).id);
 
     const changed = reg.fields
@@ -774,5 +781,16 @@ export function translationsHandlers(deps: TranslationsDependencies) {
     return { items };
   };
 
-  return { get, list, upsert, bulkUpsert, publish, unpublish, remove, markUpToDate, coverage };
+  return {
+    get,
+    list,
+    upsert,
+    bulkUpsert,
+    publish,
+    unpublish,
+    remove,
+    markUpToDate,
+    coverage,
+    internals: { loadRows, loadTranslations },
+  };
 }

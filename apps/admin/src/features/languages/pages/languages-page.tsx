@@ -1,6 +1,7 @@
 import { ApiRequestError, callOperation } from '@commerce/api-client';
 import {
   environmentLocaleAdd,
+  environmentLocaleChangeDefault,
   environmentLocaleRemove,
   environmentLocaleUpdate,
   type EnvironmentLocale,
@@ -43,6 +44,9 @@ export function LanguagesPage() {
   const [removing, setRemoving] = useState<EnvironmentLocale | null>(null);
   const [fields, setFields] = useState({ locale: '', display_name: '', fallback_locale: '' });
   const [problem, setProblem] = useState<string | null>(null);
+  const [promoting, setPromoting] = useState<EnvironmentLocale | null>(null);
+  const [tooLow, setTooLow] = useState(false);
+  const [keepCurrent, setKeepCurrent] = useState(false);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: key });
   const failure = (error: unknown) => {
@@ -89,6 +93,24 @@ export function LanguagesPage() {
       setRemoving(null);
     },
     onError: failure,
+  });
+
+  const promote = useMutation({
+    mutationFn: (force: boolean) =>
+      callOperation(client, environmentLocaleChangeDefault, {
+        locale: promoting?.locale ?? '',
+        ...(force ? { force: true } : {}),
+        ...(keepCurrent ? { mark_existing_up_to_date: true } : {}),
+      }),
+    onSuccess: async () => {
+      await refresh();
+      setPromoting(null);
+    },
+    onError: (error) => {
+      if (error instanceof ApiRequestError && error.code === 'DEFAULT_LOCALE_COVERAGE_TOO_LOW') {
+        setTooLow(true);
+      } else failure(error);
+    },
   });
 
   const open = (next: Editing) => {
@@ -210,6 +232,18 @@ export function LanguagesPage() {
                         >
                           {t(language.is_active ? m.actions.deactivate : m.actions.activate)}
                         </Button>
+                        {language.is_active && can(dashboard.permissions, 'translations:write') ? (
+                          <Button
+                            onClick={() => {
+                              setProblem(null);
+                              setTooLow(false);
+                              setKeepCurrent(false);
+                              setPromoting(language);
+                            }}
+                          >
+                            {t(m.makeDefault.action)}
+                          </Button>
+                        ) : null}
                         <Button
                           onClick={() => {
                             setProblem(null);
@@ -255,6 +289,49 @@ export function LanguagesPage() {
             : input('fallback_locale', m.form.fallback, m.form.fallbackHint)}
           {problem ? (
             <p role="alert" className="text-bad-fg text-xs">
+              {problem}
+            </p>
+          ) : null}
+        </div>
+      </Dialog>
+      <Dialog
+        open={promoting !== null}
+        onOpenChange={(next) => {
+          if (!next) setPromoting(null);
+        }}
+        title={t(m.makeDefault.title, { name: promoting?.effective_name ?? '' })}
+        footer={
+          <Button
+            variant="primary"
+            disabled={promote.isPending}
+            onClick={() => {
+              setProblem(null);
+              promote.mutate(tooLow);
+            }}
+          >
+            {t(tooLow ? m.makeDefault.force : m.makeDefault.confirm)}
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-3 text-sm">
+          <p>{t(m.makeDefault.body)}</p>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={keepCurrent}
+              onChange={(event) => {
+                setKeepCurrent(event.target.checked);
+              }}
+            />
+            {t(m.makeDefault.markUpToDate)}
+          </label>
+          {tooLow ? (
+            <p role="alert" className="text-bad-fg">
+              {t(m.makeDefault.tooLow)}
+            </p>
+          ) : null}
+          {problem ? (
+            <p role="alert" className="text-bad-fg">
               {problem}
             </p>
           ) : null}

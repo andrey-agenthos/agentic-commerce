@@ -41,6 +41,29 @@ function render(permissions: string[]) {
           url,
           body: init.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {},
         });
+        if (url.endsWith('/change-default')) {
+          const forced = (sent.at(-1)?.body['force'] as boolean | undefined) === true;
+          if (!forced) {
+            return json(409, {
+              errors: [
+                {
+                  code: 'DEFAULT_LOCALE_COVERAGE_TOO_LOW',
+                  message: 'Not enough coverage.',
+                  message_key: 'x',
+                },
+              ],
+              request_id: 'r',
+              documentation_url: 'd',
+            });
+          }
+          return json(200, {
+            bulk_operation_id: null,
+            status: 'completed',
+            from: 'en',
+            to: 'de-DE',
+            swapped: {},
+          });
+        }
         if (init.method === 'PATCH' && url.endsWith('/de-DE')) {
           return json(409, {
             errors: [
@@ -101,5 +124,19 @@ describe('languages screen (F05 §12.12)', () => {
   it('shows the 403 page without settings:read', async () => {
     render(['orders:read']);
     expect(await screen.findByText(/don't have access/)).toBeInTheDocument();
+  });
+});
+
+describe('change the default language (F05.14)', () => {
+  it('asks twice when the language covers too little, then switches', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(['settings:read', 'settings:write', 'translations:write']);
+    const row = (await screen.findByText('German (Germany)')).closest('tr') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Make default' }));
+    await user.click(screen.getByRole('button', { name: 'Change default language' }));
+    expect(await screen.findByText(/covers too little/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Switch anyway' }));
+    await screen.findByRole('button', { name: 'Add language' });
+    expect(sent.map((call) => call.body)).toEqual([{}, { force: true }]);
   });
 });
