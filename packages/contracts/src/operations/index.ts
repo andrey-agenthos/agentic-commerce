@@ -14,3 +14,5 @@ import './organization.js';
 export * from './organization.js';
 import './role.js';
 export * from './role.js';
+import './access.js';
+export * from './access.js';

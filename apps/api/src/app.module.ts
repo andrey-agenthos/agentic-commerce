@@ -17,6 +17,8 @@ import {
   OrganizationsModule,
   type OrganizationsModuleOptions,
 } from './organizations/organizations.module.js';
+import { AccessModule, AccessResolver } from './access/index.js';
+import { AllowAllEntitlements } from './entitlements/ports.js';
 import { RolesModule } from './roles/roles.module.js';
 
 @Module({})
@@ -30,13 +32,15 @@ export class AppModule implements OnApplicationShutdown {
     options: GatewayOptions & {
       mcp?: McpOptions;
       organizations?: OrganizationsModuleOptions;
+      access?: AccessResolver;
     } = {},
     keys?: ApiKeyOptions,
     dashboard: DashboardDirectory = developmentDirectory,
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, ...gatewayOptions } = options;
+    const { mcp, organizations, access, ...gatewayOptions } = options;
+    const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
       module: AppModule,
       imports: [
@@ -50,7 +54,11 @@ export class AppModule implements OnApplicationShutdown {
         // Reference data belongs to the platform registry only, like the key operations.
         ...(options.registry === undefined ? [ReferenceDataModule.forRoot()] : []),
         ...(options.registry === undefined
-          ? [OrganizationsModule.forRoot(organizations), RolesModule.forRoot()]
+          ? [
+              OrganizationsModule.forRoot({ access: resolver, ...organizations }),
+              RolesModule.forRoot(),
+              AccessModule.forRoot(resolver),
+            ]
           : []),
         ...(auth === undefined ? [] : [IdentityModule.forRoot(auth)]),
         // The MCP server generates its tools from the platform registry.

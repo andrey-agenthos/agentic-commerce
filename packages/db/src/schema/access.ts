@@ -12,7 +12,14 @@ import {
   type PgColumn,
 } from 'drizzle-orm/pg-core';
 import { organizationId, standardColumns, tenantIsolation, timestamptz } from '../columns.js';
-import { organization, platformRelease } from './tenancy.js';
+import { userAccount } from './identity.js';
+import {
+  environment,
+  organization,
+  organizationMember,
+  platformRelease,
+  store,
+} from './tenancy.js';
 
 // F02 roles and permissions (slice F02.3). Spec: features/F02 §5.4–5.6, §11. `permission` is the
 // static catalog (class G, seeded by migration `0014_permission_catalog_seed` from §11.2), `role`
@@ -20,6 +27,16 @@ import { organization, platformRelease } from './tenancy.js';
 // → role.id` and the "org codes only on org-level roles" trigger are added by hand in the migration.
 
 const std = standardColumns();
+const stdNoMetadata = {
+  id: std.id,
+  created_at: std.created_at,
+  updated_at: std.updated_at,
+  created_by_type: std.created_by_type,
+  created_by_id: std.created_by_id,
+  updated_by_type: std.updated_by_type,
+  updated_by_id: std.updated_by_id,
+  version: std.version,
+};
 
 function oneOf(name: string, column: PgColumn | SQL, values: readonly string[]) {
   const list = sql.raw(values.map((value) => `'${value}'`).join(', '));
@@ -129,5 +146,78 @@ export const rolePermission = pgTable(
     tenantIsolation('organization'),
     primaryKey({ columns: [t.role_id, t.permission_code] }),
     index('ix_role_permission_code').on(t.permission_code),
+  ],
+);
+
+export const ASSIGNMENT_SCOPES = ['organization', 'store', 'environment'] as const;
+export type AssignmentScope = (typeof ASSIGNMENT_SCOPES)[number];
+export const ASSIGNMENT_SOURCES = ['manual', 'invitation', 'jit', 'scim', 'system'] as const;
+export type AssignmentSource = (typeof ASSIGNMENT_SOURCES)[number];
+
+const ZERO_UUID = sql.raw(`'00000000-0000-0000-0000-000000000000'::uuid`);
+
+export const roleAssignment = pgTable(
+  'role_assignment',
+  {
+    ...stdNoMetadata,
+    organization_id: organizationId().references(() => organization.id, { onDelete: 'cascade' }),
+    member_id: uuid('member_id')
+      .notNull()
+      .references(() => organizationMember.id, { onDelete: 'cascade' }),
+    role_id: uuid('role_id')
+      .notNull()
+      .references(() => role.id, { onDelete: 'restrict' }),
+    scope_type: text('scope_type', { enum: ASSIGNMENT_SCOPES }).notNull(),
+    store_id: uuid('store_id').references(() => store.id, { onDelete: 'cascade' }),
+    environment_id: uuid('environment_id').references(() => environment.id, {
+      onDelete: 'cascade',
+    }),
+    /** NULL = all environment types. Only for organization and store scope. */
+    environment_types: text('environment_types').array(),
+    /** NULL = all channels. Only for environment scope; the channel table arrives with F05. */
+    channel_ids: uuid('channel_ids').array(),
+    expires_at: timestamptz('expires_at'),
+    source: text('source', { enum: ASSIGNMENT_SOURCES }).notNull().default('manual'),
+    source_ref: text('source_ref'),
+    granted_by_user_id: uuid('granted_by_user_id').references(() => userAccount.id),
+  },
+  (t) => [
+    tenantIsolation('organization'),
+    oneOf('role_assignment_scope_enum', t.scope_type, ASSIGNMENT_SCOPES),
+    oneOf('role_assignment_source_enum', t.source, ASSIGNMENT_SOURCES),
+    check(
+      'role_assignment_scope_columns',
+      sql`(${t.scope_type} = 'store') = (${t.store_id} is not null)
+        and (${t.scope_type} = 'environment') = (${t.environment_id} is not null)`,
+    ),
+    check(
+      'role_assignment_types_scope',
+      sql`${t.environment_types} is null or (${t.scope_type} <> 'environment'
+        and ${t.environment_types} <@ array['production','staging','development','sandbox']::text[])`,
+    ),
+    check(
+      'role_assignment_channels_scope',
+      sql`${t.channel_ids} is null or (${t.scope_type} = 'environment'
+        and cardinality(${t.channel_ids}) <= 50)`,
+    ),
+    index('ix_role_assignment_member').on(t.member_id),
+    index('ix_role_assignment_role').on(t.organization_id, t.role_id),
+    index('ix_role_assignment_store')
+      .on(t.store_id)
+      .where(sql`${t.store_id} is not null`),
+    index('ix_role_assignment_environment')
+      .on(t.environment_id)
+      .where(sql`${t.environment_id} is not null`),
+    index('ix_role_assignment_expiry')
+      .on(t.expires_at)
+      .where(sql`${t.expires_at} is not null`),
+    uniqueIndex('ux_role_assignment').on(
+      t.member_id,
+      t.role_id,
+      t.scope_type,
+      sql`coalesce(${t.store_id}, ${ZERO_UUID})`,
+      sql`coalesce(${t.environment_id}, ${ZERO_UUID})`,
+      t.source,
+    ),
   ],
 );

@@ -11,6 +11,8 @@ export type ApiClientOptions = {
   baseUrl: string;
   /** Environment for Admin operations (`env_…`), sent as `X-Environment` (the SPA lives on the org host). */
   environmentId?: string | undefined;
+  /** Organization (`org_…` or slug) for organization operations, sent as `X-Organization` (F02.4). */
+  organization?: string | undefined;
   /** Extra headers, such as the session credential. */
   headers?: Readonly<Record<string, string>> | undefined;
   fetch?: typeof fetch | undefined;
@@ -71,6 +73,9 @@ export async function callOperation<O extends Operation>(
   const headers: Record<string, string> = { accept: 'application/json', ...options.headers };
   if (operation.surface === 'admin' && options.environmentId) {
     headers['X-Environment'] = options.environmentId;
+  }
+  if (operation.surface === 'org' && options.organization) {
+    headers['X-Organization'] = options.organization;
   }
   if (!isRead) headers['content-type'] = 'application/json';
 

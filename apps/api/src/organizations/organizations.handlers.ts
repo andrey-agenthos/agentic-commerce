@@ -18,6 +18,7 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, inArray, narrowToOrganization, ne, newId, schema, sql } from '@commerce/db';
 import { emitOrganizationEvent } from '@commerce/events';
+import type { AccessResolver } from '../access/resolver.js';
 import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
@@ -41,6 +42,8 @@ const COLUMNS: SortColumns = { id: sql`o.id`, name: sql`o.name` };
 
 export type OrganizationDeps = {
   roles: OrganizationRoles;
+  /** Fills `org_role`, `owner_count` and `my_permissions` (F02.4). */
+  access?: AccessResolver | undefined;
   audit: AuditWriter;
   options: OrganizationOptions;
 };
@@ -150,7 +153,7 @@ export function organizationHandlers(deps: OrganizationDeps): {
   get: OperationHandler<typeof organizationGet>;
   update: OperationHandler<typeof organizationUpdate>;
 } {
-  const { roles, audit, options } = deps;
+  const { roles, audit, options, access } = deps;
   const now = options.now ?? (() => new Date());
   const maxOwned = options.maxOwnedOrganizations ?? ORGS_OWNED_PER_USER_MAX;
   const cooldownDays = options.slugChangeCooldownDays ?? SLUG_CHANGE_COOLDOWN_DAYS;
@@ -172,8 +175,9 @@ export function organizationHandlers(deps: OrganizationDeps): {
         id: string;
         name: string;
         status: 'active' | 'suspended';
+        member_id: string;
       }>(sql`
-        select o.id, o.name, m.status
+        select o.id, o.name, m.status, m.member_id
           from scope_resolution.memberships_of_user(${userId}::uuid) m
           join organization o on o.id = m.organization_id
          where o.status <> 'deleted'
@@ -187,14 +191,27 @@ export function organizationHandlers(deps: OrganizationDeps): {
           ? []
           : await db.select().from(schema.organization).where(inArray(schema.organization.id, ids));
       const byId = new Map(rows.map((row) => [row.id, row]));
+      const roleRows = await db.execute<{
+        organization_id: string;
+        role_id: string;
+        role_key: string | null;
+        role_name: string;
+      }>(sql`select * from scope_resolution.org_roles_of_user(${userId}::uuid)`);
+      const orgRoles = new Map(
+        roleRows.rows.map((r) => [
+          r.organization_id,
+          { id: encodePublicId('rol', r.role_id), key: r.role_key, name: r.role_name },
+        ]),
+      );
       const items: OrganizationMembership[] = [];
       for (const entry of page.items) {
         const row = byId.get(entry.id);
         if (!row) continue;
+        const orgRole = orgRoles.get(entry.id);
         items.push({
           organization: presentOrganization(row),
           membership_status: entry.status,
-          org_role: null,
+          org_role: orgRole ?? null,
           stores_count: 0,
         });
       }
@@ -343,6 +360,16 @@ export function organizationHandlers(deps: OrganizationDeps): {
         const userId = callingUserId(context);
         const membership = await membershipOf(userId, row.id);
         if (!membership) throw notFound();
+        if (access && membership.status === 'active') {
+          // The call is in a platform scope: narrow it to read the organization's own tables.
+          await narrowToOrganization(row.id);
+          const grant = await access.effectivePermissions(userId, row.id);
+          return {
+            ...presentOrganization(row),
+            owner_count: await access.ownerCount(row.id),
+            my_permissions: [...grant.keys()].sort(),
+          };
+        }
       } else if (principal.organizationId !== row.id) {
         throw notFound();
       }

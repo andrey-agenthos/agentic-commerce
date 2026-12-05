@@ -153,3 +153,4 @@ export * from './event-declarations/index.js';
 export * from './operations/organization.js';
 export * from './operations/role.js';
 export * from './permissions/index.js';
+export * from './operations/access.js';

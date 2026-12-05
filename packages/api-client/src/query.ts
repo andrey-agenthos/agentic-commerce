@@ -14,7 +14,12 @@ export function operationQueryOptions<O extends Operation>(
   input: z.input<O['input']>,
 ) {
   return queryOptions({
-    queryKey: [operation.name, client.environmentId ?? null, input] as const,
+    queryKey: [
+      operation.name,
+      client.organization ?? null,
+      client.environmentId ?? null,
+      input,
+    ] as const,
     queryFn: ({ signal }): Promise<z.output<O['output']>> =>
       callOperation(client, operation, input, { signal }),
   });

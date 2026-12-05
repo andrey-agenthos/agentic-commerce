@@ -36,6 +36,19 @@ export class DatabaseRoles implements OrganizationRoles {
         })),
       ),
     );
-    // The creator becomes Owner through a role assignment in F02.4 (BR-F02-02).
+    // BR-F02-02: the creator is the Owner.
+    const owner = roles.find(({ definition }) => definition.key === 'owner');
+    if (owner) {
+      await db.insert(schema.roleAssignment).values({
+        organization_id: input.organizationId,
+        member_id: input.ownerMemberId,
+        role_id: owner.id,
+        scope_type: 'organization',
+        source: 'system',
+        granted_by_user_id: input.actor.id,
+        created_by_type: input.actor.type,
+        created_by_id: input.actor.id,
+      });
+    }
   }
 }

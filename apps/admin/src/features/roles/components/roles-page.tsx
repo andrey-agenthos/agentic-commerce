@@ -1,16 +1,19 @@
 import type { Permission, Role } from '@commerce/contracts';
 import { expandImplied } from '@commerce/contracts';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { useRouter } from '@tanstack/react-router';
+import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
 import { permissionCatalogQuery, rolesQuery } from '../api/queries';
 import { roleMessages } from '../messages';
 
+const orgRoute = getRouteApi('/o/$orgSlug/roles');
+
 /** Read-only role editor (F02.3, §12.14): roles on the left, the permissions of one on the right. */
 export function RolesPage() {
   const t = useT();
-  const api = useRouter().options.context.api;
+  const { orgSlug } = orgRoute.useParams();
+  const api = { ...useRouter().options.context.api, organization: orgSlug };
   const roles = useSuspenseQuery(rolesQuery(api)).data.items;
   const catalog = useSuspenseQuery(permissionCatalogQuery(api)).data.items;
   const [selectedId, setSelectedId] = useState<string | undefined>(roles[0]?.id);

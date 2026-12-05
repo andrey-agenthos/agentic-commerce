@@ -113,6 +113,27 @@
       "when": 1796466166894,
       "tag": "0015_permission_catalog_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796466682135,
+      "tag": "0016_special_sway",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796466690973,
+      "tag": "0017_role_assignment_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796466919767,
+      "tag": "0018_scope_resolution_org_roles",
+      "breakpoints": true
     }
   ]
 }
