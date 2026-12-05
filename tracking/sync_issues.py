@@ -300,6 +300,7 @@ def write_mapping(plan: Plan) -> None:
 NETWORK_ERRORS = (
     "timed out", "timeout", "connection reset", "connection refused", "eof",
     "tls handshake", "no such host", "http 502", "http 503", "http 504",
+    "error connecting", "network is unreachable", "check your internet",
 )
 
 
