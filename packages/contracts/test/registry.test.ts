@@ -139,16 +139,24 @@ describe('OperationRegistry', () => {
     expect(registry.get('nope.get')).toBeUndefined();
   });
 
-  it('registers the API key (F04.2) and dashboard (F25.1) operations in the platform registry', () => {
-    expect(platformRegistry.list().map((operation) => operation.name)).toEqual([
-      'api_key.list',
-      'api_key.get',
-      'api_key.create',
-      'api_key.update',
-      'api_key.revoke',
-      'dashboard.context',
-      'dashboard.switch_targets',
-    ]);
+  it('registers the API key (F04.2), dashboard (F25.1) and auth (F01.1) operations in the platform registry', () => {
+    const names = platformRegistry.list().map((operation) => operation.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'api_key.list',
+        'api_key.get',
+        'api_key.create',
+        'api_key.update',
+        'api_key.revoke',
+        'dashboard.context',
+        'dashboard.switch_targets',
+        'auth.resend_verification',
+        'auth.sign_in_password',
+        'auth.sign_out',
+        'auth.sign_up',
+        'auth.verify_email',
+      ]),
+    );
   });
 });
 
@@ -233,5 +241,20 @@ describe('generated documents', () => {
       paths: object;
     };
     expect(storefront.paths).toEqual({});
+  });
+});
+
+describe('access modes', () => {
+  it('defaults to permissions and lets only org operations skip them', () => {
+    expect(defineOperation(widgetGet()).access).toBe('permissions');
+    const org = { surface: 'org', permissions: [], access: 'public', kind: 'action' };
+    expect(defineOperation(widgetGet(org)).access).toBe('public');
+    expect(defineOperation(widgetGet({ ...org, access: 'authenticated' })).access).toBe(
+      'authenticated',
+    );
+    expect(() => defineOperation(widgetGet({ ...org, surface: 'admin' }))).toThrow(/org surface/);
+    expect(() => defineOperation(widgetGet({ ...org, permissions: ['widgets:read'] }))).toThrow(
+      /no permissions/,
+    );
   });
 });

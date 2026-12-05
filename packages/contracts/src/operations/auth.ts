@@ -1,0 +1,94 @@
+import { z } from 'zod';
+import { registry } from './registry.js';
+
+// F01 §9.2 pre-authentication operations and the session operations of slice F01.1. They live on
+// the organization API (§9.1). Credentials never become MCP tools (§9.1), hence `mcp.exclude`.
+
+const Email = z.string().min(1).max(254);
+/** Generous on purpose: the policy of BR-F01-10 (12 to 128 characters) is applied by the handler. */
+const Password = z.string().min(1).max(1024);
+const Timestamp = z.iso.datetime();
+
+const PRE_AUTH = {
+  surface: 'org',
+  kind: 'action',
+  access: 'public',
+  permissions: [],
+  mcp: { exclude: true, notes: 'Credential operations are never MCP tools (F01 §9.1).' },
+} as const;
+
+export const authSignUp = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.sign_up',
+  title: 'Sign up',
+  summary:
+    'Creates a user with email and password and sends the verification email. The answer is the same when the email already has an account.',
+  input: z.object({
+    email: Email,
+    password: Password,
+    full_name: z.string().trim().min(1).max(128),
+    accept_terms: z.literal(true),
+    terms_version: z.string().min(1).max(64),
+    marketing_opt_in: z.boolean().default(false),
+    dashboard_language: z.string().min(2).max(35).optional(),
+    timezone: z.string().min(1).max(64).optional(),
+  }),
+  output: z.object({ status: z.literal('verification_sent') }),
+});
+
+export const authResendVerification = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.resend_verification',
+  title: 'Resend verification email',
+  summary: 'Sends a new verification link to an unverified account. Always succeeds.',
+  input: z.object({ email: Email }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
+export const authVerifyEmail = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.verify_email',
+  title: 'Verify email',
+  summary:
+    'Confirms the email address with the emailed token. Signs the user in when the link is opened in the browser that signed up.',
+  input: z.object({ token: z.string().min(1).max(256) }),
+  output: z.object({
+    status: z.literal('verified'),
+    signed_in: z.boolean(),
+    session_id: z.string().optional(),
+    session_expires_at: Timestamp.optional(),
+    csrf_token: z.string().optional(),
+  }),
+});
+
+export const authSignInPassword = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.sign_in_password',
+  title: 'Sign in with password',
+  summary:
+    'Signs in with email and password and sets the session cookie. Later slices add the MFA and password-change outcomes.',
+  input: z.object({
+    email: Email,
+    password: Password,
+    remember: z.boolean().default(true),
+  }),
+  output: z.object({
+    status: z.literal('signed_in'),
+    session_id: z.string(),
+    session_expires_at: Timestamp,
+    csrf_token: z.string(),
+  }),
+});
+
+export const authSignOut = registry.define({
+  surface: 'org',
+  kind: 'action',
+  access: 'authenticated',
+  permissions: [],
+  name: 'auth.sign_out',
+  title: 'Sign out',
+  summary: 'Ends the current session and clears its cookie.',
+  input: z.object({}),
+  output: z.object({ ok: z.literal(true) }),
+  mcp: { exclude: true, notes: 'Credential operations are never MCP tools (F01 §9.1).' },
+});

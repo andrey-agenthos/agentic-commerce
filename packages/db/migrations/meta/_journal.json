@@ -43,6 +43,13 @@
       "when": 1796457818940,
       "tag": "0005_ui_localization",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796458414366,
+      "tag": "0006_identity_core",
+      "breakpoints": true
     }
   ]
 }
