@@ -37,6 +37,7 @@ import {
   FACET_DISPLAYS,
   FACETABLE_TYPES,
   freeSlug,
+  groupFits,
   isPredefined,
   MAX_SLUG_LENGTH,
   parseInputConfig,
@@ -206,14 +207,22 @@ export function attributeHandlers(deps: AttributeDependencies) {
     if (RESERVED_ATTRIBUTE_SLUGS.has(slug)) throw invalid('slug', 'reserved');
   }
 
+  /** A group id to its raw id; the group must exist and accept this attribute family (§5.5 `applies_to`). */
   async function resolveGroup(
     groupId: string | null | undefined,
+    family: schema.AttributeType,
   ): Promise<string | null | undefined> {
     if (groupId === undefined || groupId === null) return groupId;
     const id = decodePublicId('atg', groupId);
     if (!id) throw invalid('group_id', 'invalid_id');
-    const found = await deps.groups.lookup([id]);
-    if (!found.has(id)) throw notFound('group_id');
+    const group = (await deps.groups.lookup([id])).get(id);
+    if (!group) throw notFound('group_id');
+    if (!groupFits(group.appliesTo, family)) {
+      throw invalid('group_id', 'group_not_applicable', {
+        applies_to: group.appliesTo,
+        attribute_type: family,
+      });
+    }
     return id;
   }
 
@@ -466,7 +475,7 @@ export function attributeHandlers(deps: AttributeDependencies) {
     }
     if (input.external_reference)
       await assertExternalFree(environment.id, input.external_reference);
-    const groupId = await resolveGroup(input.group_id);
+    const groupId = await resolveGroup(input.group_id, input.attribute_type);
 
     const actor = {
       created_by_type: context.principal.actor.type,
@@ -688,7 +697,8 @@ export function attributeHandlers(deps: AttributeDependencies) {
     if (input.help_text !== undefined) changes.help_text = input.help_text;
     if (input.placeholder !== undefined) changes.placeholder = input.placeholder;
     if (input.group_id !== undefined)
-      changes.attribute_group_id = (await resolveGroup(input.group_id)) ?? null;
+      changes.attribute_group_id =
+        (await resolveGroup(input.group_id, current.attribute_type)) ?? null;
     if (input.unit_system !== undefined) changes.unit_system = input.unit_system;
     if (input.unit !== undefined) changes.unit = input.unit;
     if (input.unit_label !== undefined) changes.unit_label = input.unit_label;

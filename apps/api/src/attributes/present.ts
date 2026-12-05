@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { encodePublicId, type Attribute, type AttributeValue } from '@commerce/contracts';
+import {
+  encodePublicId,
+  type Attribute,
+  type AttributeGroup,
+  type AttributeValue,
+} from '@commerce/contracts';
 import { db, inArray, schema } from '@commerce/db';
 import type { GroupInfo } from './ports.js';
 
@@ -148,6 +153,69 @@ export function presentValue(
         translated_by: t.translated_by,
         is_outdated: t.source_hash !== hash,
       })),
+    metadata: row.metadata,
+    private_metadata: row.private_metadata,
+    version: row.version,
+    created_at: iso(row.created_at),
+    updated_at: iso(row.updated_at),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Attribute groups (F06.4)
+
+type GroupRow = schema.AttributeGroupRow;
+type GroupTranslationRow = typeof schema.attributeGroupTranslation.$inferSelect;
+
+/** F06 §5.6 `source_hash`: the default-locale texts a group translation was made from. */
+export const groupSourceHash = (row: Pick<GroupRow, 'name' | 'description'>) =>
+  sha256([row.name, row.description]);
+
+export async function loadGroupTranslations(
+  ids: readonly string[],
+): Promise<Map<string, GroupTranslationRow[]>> {
+  const map = new Map<string, GroupTranslationRow[]>();
+  if (ids.length === 0) return map;
+  const rows = await db
+    .select()
+    .from(schema.attributeGroupTranslation)
+    .where(inArray(schema.attributeGroupTranslation.attribute_group_id, [...ids]));
+  for (const row of rows) {
+    const list = map.get(row.attribute_group_id) ?? [];
+    list.push(row);
+    map.set(row.attribute_group_id, list);
+  }
+  return map;
+}
+
+export const presentGroupTranslation = (t: GroupTranslationRow, hash: string) => ({
+  locale: t.locale,
+  name: t.name,
+  description: t.description,
+  status: t.status,
+  translated_by: t.translated_by,
+  is_outdated: t.source_hash !== hash,
+});
+
+export function presentGroup(
+  row: GroupRow,
+  translations: readonly GroupTranslationRow[] = [],
+  attributeCount = 0,
+): AttributeGroup {
+  const hash = groupSourceHash(row);
+  return {
+    id: encodePublicId('atg', row.id),
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    sort_order: row.sort_order,
+    is_collapsed_by_default: row.is_collapsed_by_default,
+    visible_in_storefront: row.visible_in_storefront,
+    applies_to: row.applies_to,
+    attribute_count: attributeCount,
+    translations: [...translations]
+      .sort((a, b) => a.locale.localeCompare(b.locale))
+      .map((t) => presentGroupTranslation(t, hash)),
     metadata: row.metadata,
     private_metadata: row.private_metadata,
     version: row.version,

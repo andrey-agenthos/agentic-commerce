@@ -10,6 +10,12 @@ import {
   attributeGet,
   attributeList,
   attributeTranslate,
+  attributeGroupCreate,
+  attributeGroupDelete,
+  attributeGroupList,
+  attributeGroupReorder,
+  attributeGroupTranslate,
+  attributeGroupUpdate,
   attributeUpdate,
   attributeValueArchive,
   attributeValueBulkCreate,
@@ -27,9 +33,10 @@ import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { attributeHandlers } from './attribute.handlers.js';
+import { groupHandlers } from './group.handlers.js';
+import { DatabaseAttributeGroups } from './groups.js';
 import {
   AnyLocale,
-  NoGroups,
   NoReferenceTargets,
   UnverifiedAssets,
   UtcStoreContext,
@@ -43,7 +50,7 @@ export type AttributesModuleOptions = Partial<AttributeDependencies>;
 
 /**
  * Binds the `attribute.*` and `attribute_value.*` operations (F06.1). F09 (swatch assets), F05.7
- * (locales) and F06.4 (groups) pass their ports to `forRoot` when they land.
+ * (locales) pass their ports to `forRoot` when they land; the `attribute_group.*` operations (F06.4) are bound here too.
  */
 @Module({})
 export class AttributesModule implements OnModuleInit {
@@ -57,7 +64,7 @@ export class AttributesModule implements OnModuleInit {
     const deps: AttributeDependencies = {
       assets: options.assets ?? new UnverifiedAssets(),
       locales: options.locales ?? new AnyLocale(),
-      groups: options.groups ?? new NoGroups(),
+      groups: options.groups ?? new DatabaseAttributeGroups(),
       store: options.store ?? new UtcStoreContext(),
       targets: options.targets ?? new NoReferenceTargets(),
       audit,
@@ -74,6 +81,7 @@ export class AttributesModule implements OnModuleInit {
   onModuleInit(): void {
     const a = attributeHandlers(this.deps);
     const v = valueHandlers(this.deps);
+    const g = groupHandlers(this.deps);
     this.handlers.implement(attributeList, a.list);
     this.handlers.implement(attributeGet, a.get);
     this.handlers.implement(attributeCreate, a.create);
@@ -86,6 +94,12 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(attributeBulkDelete, a.bulkDelete);
     this.handlers.implement(attributeTranslate, a.translate);
     this.handlers.implement(attributeBulkTranslate, a.bulkTranslate);
+    this.handlers.implement(attributeGroupList, g.list);
+    this.handlers.implement(attributeGroupCreate, g.create);
+    this.handlers.implement(attributeGroupUpdate, g.update);
+    this.handlers.implement(attributeGroupReorder, g.reorder);
+    this.handlers.implement(attributeGroupDelete, g.delete);
+    this.handlers.implement(attributeGroupTranslate, g.translate);
     this.handlers.implement(attributeValueList, v.list);
     this.handlers.implement(attributeValueCreate, v.create);
     this.handlers.implement(attributeValueBulkCreate, v.bulkCreate);

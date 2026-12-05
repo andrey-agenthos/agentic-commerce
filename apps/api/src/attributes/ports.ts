@@ -68,13 +68,18 @@ export class AnyLocale implements AttributeLocales {
 }
 export const ATTRIBUTE_LOCALES = Symbol('ATTRIBUTE_LOCALES');
 
-export type GroupInfo = { id: string; slug: string; name: string };
-/** F06.4 `attribute_group`: the default group of an attribute. */
+export type GroupInfo = {
+  id: string;
+  slug: string;
+  name: string;
+  appliesTo: schema.AttributeGroupAppliesTo;
+};
+/** The default group of an attribute (F06.4 `attribute_group`). */
 export interface AttributeGroups {
   /** The groups among `ids` that exist, keyed by id. */
   lookup(ids: readonly string[]): Promise<Map<string, GroupInfo>>;
 }
-/** No groups exist before F06.4. */
+/** A stand-in with no groups, for tests of modules that do not need them. */
 export class NoGroups implements AttributeGroups {
   lookup(): Promise<Map<string, GroupInfo>> {
     return Promise.resolve(new Map<string, GroupInfo>());

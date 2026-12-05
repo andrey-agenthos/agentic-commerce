@@ -421,3 +421,28 @@ export function readDefault(
   }
   return undefined;
 }
+
+/** Whether a group with this `applies_to` can hold attributes of the family (§5.5). */
+export function groupFits(
+  appliesTo: schema.AttributeGroupAppliesTo,
+  family: schema.AttributeType,
+): boolean {
+  switch (appliesTo) {
+    case 'any':
+      return true;
+    case 'both':
+      return family !== 'customer_type';
+    case 'product_type':
+    case 'page_type':
+    case 'customer_type':
+      return appliesTo === family;
+  }
+}
+
+/** The attribute families a group with this `applies_to` cannot hold. */
+export const familiesOutside = (
+  appliesTo: schema.AttributeGroupAppliesTo,
+): schema.AttributeType[] =>
+  (['product_type', 'page_type', 'customer_type'] as const).filter(
+    (family) => !groupFits(appliesTo, family),
+  );

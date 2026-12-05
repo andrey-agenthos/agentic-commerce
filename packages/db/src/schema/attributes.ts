@@ -20,7 +20,7 @@ import { environment } from './tenancy.js';
 // F06 §5 attributes and values (slice F06.1). The tables carry every column of the spec, so the
 // later slices (free-value types F06.2, reference types F06.3) only add behaviour. Foreign keys to
 // tables other modules own (`asset`, `product`, `product_variant`, `category`, `collection`, `page`,
-// `brand`, `attribute_group`) are plain uuid columns until those tables exist; the module that
+// `brand`) are plain uuid columns until those tables exist; the module that
 // lands them adds the constraint in its own migration.
 
 export const ATTRIBUTE_TYPES = ['product_type', 'page_type', 'customer_type'] as const;
@@ -89,11 +89,74 @@ export type FacetDisplay = (typeof FACET_DISPLAYS)[number];
 export const ATTRIBUTE_TRANSLATION_STATUSES = ['draft', 'published'] as const;
 export const TRANSLATED_BY = ['human', 'machine'] as const;
 
+export const ATTRIBUTE_GROUP_APPLIES_TO = [
+  'product_type',
+  'page_type',
+  'customer_type',
+  'both',
+  'any',
+] as const;
+export type AttributeGroupAppliesTo = (typeof ATTRIBUTE_GROUP_APPLIES_TO)[number];
+
 export type RangeBucket = {
   from?: string | undefined;
   to?: string | undefined;
   label?: string | undefined;
 };
+
+/** F06 §5.5: dashboard sections and storefront specification groups. */
+export const attributeGroup = pgTable(
+  'attribute_group',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description'),
+    sort_order: integer('sort_order').notNull().default(0),
+    is_collapsed_by_default: boolean('is_collapsed_by_default').notNull().default(false),
+    visible_in_storefront: boolean('visible_in_storefront').notNull().default(true),
+    applies_to: text('applies_to', { enum: ATTRIBUTE_GROUP_APPLIES_TO })
+      .notNull()
+      .default('product_type'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('attribute_group_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 100`),
+    check('attribute_group_slug_length', sql`char_length(${t.slug}) BETWEEN 1 AND 100`),
+    check('attribute_group_description_length', sql`char_length(${t.description}) <= 500`),
+    uniqueIndex('ux_attribute_group_slug').on(t.environment_id, t.slug),
+    index('ix_attribute_group_sort').on(t.environment_id, t.sort_order),
+  ],
+);
+
+/** F06 §5.6 (new in the registry, OQ-F06-01). */
+export const attributeGroupTranslation = pgTable(
+  'attribute_group_translation',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    attribute_group_id: uuid('attribute_group_id')
+      .notNull()
+      .references(() => attributeGroup.id, { onDelete: 'cascade' }),
+    locale: text('locale').notNull(),
+    name: text('name'),
+    description: text('description'),
+    translated_by: text('translated_by', { enum: TRANSLATED_BY }).notNull().default('human'),
+    status: text('status', { enum: ATTRIBUTE_TRANSLATION_STATUSES }).notNull().default('published'),
+    source_hash: text('source_hash').notNull(),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.attribute_group_id, t.locale] }),
+    check('attribute_group_translation_name_length', sql`char_length(${t.name}) <= 100`),
+    check(
+      'attribute_group_translation_description_length',
+      sql`char_length(${t.description}) <= 500`,
+    ),
+    index('ix_attribute_group_translation_locale').on(t.environment_id, t.locale),
+  ],
+);
 
 export const attribute = pgTable(
   'attribute',
@@ -118,8 +181,9 @@ export const attribute = pgTable(
     description: text('description'),
     help_text: text('help_text'),
     placeholder: text('placeholder'),
-    /** FK to `attribute_group` is added by F06.4. */
-    attribute_group_id: uuid('attribute_group_id'),
+    attribute_group_id: uuid('attribute_group_id').references(() => attributeGroup.id, {
+      onDelete: 'set null',
+    }),
     unit_system: text('unit_system', { enum: UNIT_SYSTEMS }).notNull().default('none'),
     unit: text('unit'),
     unit_label: text('unit_label'),
@@ -466,4 +530,5 @@ export const attributeValueTranslation = pgTable(
 );
 
 export type AttributeRow = typeof attribute.$inferSelect;
+export type AttributeGroupRow = typeof attributeGroup.$inferSelect;
 export type AttributeValueRow = typeof attributeValue.$inferSelect;

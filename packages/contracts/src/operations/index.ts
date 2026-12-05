@@ -24,3 +24,5 @@ import './tenancy.js';
 export * from './tenancy.js';
 import './attribute.js';
 export * from './attribute.js';
+import './attribute-group.js';
+export * from './attribute-group.js';
