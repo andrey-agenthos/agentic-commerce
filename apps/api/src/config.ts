@@ -48,6 +48,8 @@ export type ApiConfig = {
   redisUrl: string | undefined;
   turnstileSecretKey: string | undefined;
   hibpEnabled: boolean;
+  /** F02.13: how often this process looks for environment operations to run (ms); 0 turns the poller off. */
+  provisioningPollMs: number;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
   auth?: {
     secret: string;
@@ -97,6 +99,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     turnstileSecretKey: parsed.TURNSTILE_SECRET_KEY,
     hibpEnabled:
       (parsed.HIBP_ENABLED ?? (parsed.NODE_ENV === 'production' ? 'true' : 'false')) === 'true',
+    provisioningPollMs: 2000,
     logLevel: parsed.LOG_LEVEL,
     ...(secret === undefined
       ? {}

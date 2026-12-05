@@ -20,3 +20,5 @@ import './store-settings.js';
 export * from './store-settings.js';
 import './i18n.js';
 export * from './i18n.js';
+import './tenancy.js';
+export * from './tenancy.js';

@@ -576,3 +576,112 @@ export const organizationEventSubjectCounter = pgTable(
     primaryKey({ columns: [t.organization_id, t.subject_id] }),
   ],
 );
+
+export const ENVIRONMENT_OPERATION_TYPES = [
+  'provision',
+  'clone',
+  'reset',
+  'snapshot',
+  'restore',
+  'delete',
+  'purge',
+  'upgrade',
+  'promote_config',
+  'maintenance',
+  'change_type',
+] as const;
+export type EnvironmentOperationType = (typeof ENVIRONMENT_OPERATION_TYPES)[number];
+export const ENVIRONMENT_OPERATION_STATUSES = [
+  'pending',
+  'scheduled',
+  'running',
+  'awaiting_input',
+  'succeeded',
+  'failed',
+  'canceled',
+  'rolled_back',
+] as const;
+export type EnvironmentOperationStatus = (typeof ENVIRONMENT_OPERATION_STATUSES)[number];
+
+/** One entry of `environment_operation.steps` (§5.11). */
+export type OperationStep = {
+  key: string;
+  status: 'pending' | 'running' | 'succeeded' | 'failed';
+  started_at: string | null;
+  finished_at: string | null;
+  items_done: number | null;
+  items_total: number | null;
+};
+
+/**
+ * F02 §5.11 (class O). One row per long-running change of an environment; F02.13 writes
+ * `provision` rows. `lease_owner`, `lease_expires_at` and `attempts` are the worker lease of §8.8
+ * (3 attempts, backoff 10 s / 60 s / 300 s); `scheduled_for` doubles as the retry time. The
+ * spec's `(environment_id, type, idempotency_key)` uniqueness and the single mutating operation
+ * per environment are partial unique indexes.
+ */
+export const environmentOperation = pgTable(
+  'environment_operation',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    organization_id: organizationId().references(() => organization.id),
+    store_id: uuid('store_id')
+      .notNull()
+      .references(() => store.id),
+    environment_id: uuid('environment_id')
+      .notNull()
+      .references(() => environment.id),
+    source_environment_id: uuid('source_environment_id').references(() => environment.id),
+    /** FK → environment_snapshot.id is added by F02.15. */
+    snapshot_id: uuid('snapshot_id'),
+    pre_operation_snapshot_id: uuid('pre_operation_snapshot_id'),
+    type: text('type', { enum: ENVIRONMENT_OPERATION_TYPES }).notNull(),
+    status: text('status', { enum: ENVIRONMENT_OPERATION_STATUSES }).notNull().default('pending'),
+    params: jsonb('params').$type<Record<string, unknown>>().notNull().default({}),
+    steps: jsonb('steps').$type<OperationStep[]>().notNull().default([]),
+    progress_percent: integer('progress_percent').notNull().default(0),
+    result: jsonb('result').$type<Record<string, unknown>>(),
+    warnings: jsonb('warnings').$type<Record<string, unknown>[]>().notNull().default([]),
+    error_code: text('error_code'),
+    error_message: text('error_message'),
+    scheduled_for: timestamptz('scheduled_for'),
+    started_at: timestamptz('started_at'),
+    finished_at: timestamptz('finished_at'),
+    expires_at: timestamptz('expires_at'),
+    requested_by_type: text('requested_by_type').$type<ActorType>().notNull(),
+    requested_by_id: uuid('requested_by_id'),
+    idempotency_key: text('idempotency_key'),
+    is_mutating: boolean('is_mutating').notNull(),
+    lease_owner: text('lease_owner'),
+    lease_expires_at: timestamptz('lease_expires_at'),
+    attempts: integer('attempts').notNull().default(0),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    updated_at: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdateFn(() => new Date()),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    tenantIsolation('organization'),
+    index('ix_environment_operation_env').on(t.environment_id, sql`${t.created_at} desc`),
+    index('ix_environment_operation_org').on(t.organization_id, sql`${t.created_at} desc`),
+    index('ix_environment_operation_due')
+      .on(t.status, t.scheduled_for)
+      .where(sql`${t.status} in ('pending','scheduled')`),
+    uniqueIndex('ux_environment_operation_mutating')
+      .on(t.environment_id)
+      .where(sql`${t.is_mutating} and ${t.status} in ('pending','running','awaiting_input')`),
+    uniqueIndex('ux_environment_operation_idempotency')
+      .on(t.environment_id, t.type, t.idempotency_key)
+      .where(sql`${t.idempotency_key} is not null`),
+    index('ix_environment_operation_source')
+      .on(t.source_environment_id)
+      .where(sql`${t.status} in ('running','awaiting_input')`),
+    check('environment_operation_progress_range', sql`${t.progress_percent} between 0 and 100`),
+    oneOf('environment_operation_type_enum', t.type, ENVIRONMENT_OPERATION_TYPES),
+    oneOf('environment_operation_status_enum', t.status, ENVIRONMENT_OPERATION_STATUSES),
+  ],
+);

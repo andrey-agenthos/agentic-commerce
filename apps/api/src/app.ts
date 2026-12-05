@@ -25,6 +25,8 @@ import type { McpOptions } from './mcp/mcp.module.js';
 import { AccessResolver, OrganizationContextAuthenticator } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
+import { DatabaseEnvironmentResolver } from './environments/resolver.js';
+import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -45,6 +47,7 @@ export async function createApp(
         | 'auth'
         | 'turnstileSecretKey'
         | 'hibpEnabled'
+        | 'provisioningPollMs'
       >
     >,
   options: GatewayOptions & {
@@ -52,6 +55,7 @@ export async function createApp(
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
+    provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -96,6 +100,7 @@ export async function createApp(
             new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
           ),
           accessResolver,
+          options.environments ?? new DatabaseEnvironmentResolver(config.platformDomain),
         )
       : undefined);
   const rateLimitStore =
@@ -106,9 +111,22 @@ export async function createApp(
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
     access?: AccessResolver;
+    provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
   } = {
     ...gatewayBase,
     access: accessResolver,
+    // F02.13: the platform finds environments in the database; a test with its own registry brings its own.
+    ...(platform && options.environments === undefined
+      ? { environments: new DatabaseEnvironmentResolver(config.platformDomain) }
+      : {}),
+    ...(platform
+      ? {
+          provisioning: {
+            ...(config.provisioningPollMs ? { pollMs: config.provisioningPollMs } : {}),
+            ...options.provisioning,
+          },
+        }
+      : {}),
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
   };
