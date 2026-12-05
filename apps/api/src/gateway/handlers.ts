@@ -1,0 +1,53 @@
+import type { Operation, OperationRegistry } from '@commerce/contracts';
+import type { Scope } from '@commerce/db';
+import { Injectable } from '@nestjs/common';
+import type { z } from 'zod';
+import type { Principal, ResolvedEnvironment } from './ports.js';
+
+/** What a handler knows about the request. The scope is already open around it (06 TN-08). */
+export type OperationContext = {
+  /** `req_…`; also the `correlation_id` of every event the handler emits (BR-F04-40). */
+  requestId: string;
+  principal: Principal;
+  scope: Scope;
+  /** The environment of the request; null for organization operations. */
+  environment: ResolvedEnvironment | null;
+  apiVersion: string;
+};
+
+export type OperationHandler<O extends Operation> = (
+  input: z.output<O['input']>,
+  context: OperationContext,
+) => Promise<z.input<O['output']>>;
+
+/**
+ * Where modules bind the code of their operations. The contract lives in `@commerce/contracts`;
+ * the handler lives with the module that owns it. A module calls `implement` from `onModuleInit`.
+ */
+@Injectable()
+export class OperationHandlers {
+  readonly #byName = new Map<string, OperationHandler<Operation>>();
+
+  implement<O extends Operation>(operation: O, handler: OperationHandler<O>): void {
+    if (this.#byName.has(operation.name)) {
+      throw new Error(`Operation "${operation.name}" already has a handler.`);
+    }
+    this.#byName.set(operation.name, handler);
+  }
+
+  get(name: string): OperationHandler<Operation> | undefined {
+    return this.#byName.get(name);
+  }
+
+  /** Fails startup when an operation is declared but nothing serves it, or the reverse. */
+  assertComplete(registry: OperationRegistry): void {
+    const declared = new Set(registry.list().map((operation) => operation.name));
+    const missing = [...declared].filter((name) => !this.#byName.has(name));
+    const orphaned = [...this.#byName.keys()].filter((name) => !declared.has(name));
+    if (missing.length > 0 || orphaned.length > 0) {
+      throw new Error(
+        `Operation registry and handlers disagree. Without handler: [${missing.join(', ')}]. Without operation: [${orphaned.join(', ')}].`,
+      );
+    }
+  }
+}

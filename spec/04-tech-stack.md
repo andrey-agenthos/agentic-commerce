@@ -118,7 +118,7 @@ TypeScript `strict`. One module per feature (F01–F27). Platform services (S-xx
 
 The spec describes every operation as *name, input, output, permission, side effects/events, errors* (01 §11). `packages/contracts` defines each one once, as Zod schemas plus metadata. From that registry we generate:
 
-1. **Fastify routes** (Admin `/admin/v1/...`, Storefront `/storefront/v1/...`) with validation, the permission check, the audit hook and the error envelope (`message_key` + `params`, C-22 d).
+1. **Fastify routes** (Admin `/admin/api/...`, Storefront `/storefront/api/...`, Org `/org/api/...`, as in F04 §9.1; the API version is the `API-Version` header, not a path segment, F04 §8.15) with validation, the permission check, the audit hook and the error envelope (`message_key` + `params`, C-22 d).
 2. **OpenAPI 3.1** documents for the API Playground (C-19 a) and for public docs.
 3. **The typed TS client** and TanStack Query hooks for `apps/admin`.
 4. **MCP tools** (JSON Schema from Zod), including the R-02 `essentials` toolset and `operation_search` / `operation_describe` / `operation_execute`.

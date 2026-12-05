@@ -6,6 +6,8 @@ const ApiEnv = z.object({
   API_PORT: z.coerce.number().int().positive().optional(),
   PORT: z.coerce.number().int().positive().optional(),
   API_HOST: z.string().default('0.0.0.0'),
+  // `{platform}` of spec F04 9.1: the organization API host is api.{platform}.
+  PLATFORM_DOMAIN: z.string().min(1).default('localhost'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -13,6 +15,7 @@ export type ApiConfig = {
   databaseUrlApp: string;
   port: number;
   host: string;
+  platformDomain: string;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
 };
 
@@ -22,6 +25,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     databaseUrlApp: parsed.DATABASE_URL_APP,
     port: parsed.API_PORT ?? parsed.PORT ?? 4000,
     host: parsed.API_HOST,
+    platformDomain: parsed.PLATFORM_DOMAIN.toLowerCase(),
     logLevel: parsed.LOG_LEVEL,
   };
 }

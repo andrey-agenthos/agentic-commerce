@@ -1,0 +1,4 @@
+// Each module adds one line here, after its slice defines operations in `./<module>.ts`:
+//   import './product.js';
+// Importing the file registers its operations in `registry`.
+export { registry } from './registry.js';

@@ -1,0 +1,11 @@
+export const GATEWAY_CONFIG = Symbol('GATEWAY_CONFIG');
+export const OPERATION_REGISTRY = Symbol('OPERATION_REGISTRY');
+export const ENVIRONMENT_RESOLVER = Symbol('ENVIRONMENT_RESOLVER');
+export const AUTHENTICATOR = Symbol('AUTHENTICATOR');
+
+export type GatewayConfig = {
+  /** `{platform}` of 9.1: the organization host is `api.{platform}`. */
+  platformDomain: string;
+  /** `https://docs.{platform}`, the base of `documentation_url`. */
+  documentationBaseUrl: string;
+};
