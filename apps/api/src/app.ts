@@ -30,6 +30,7 @@ import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
+import type { AttributesModuleOptions } from './attributes/attributes.module.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -62,6 +63,8 @@ export async function createApp(
     /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
     i18n?: I18nModuleOptions;
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
+    /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
+    attributes?: AttributesModuleOptions;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -119,6 +122,7 @@ export async function createApp(
     access?: AccessResolver;
     i18n?: I18nModuleOptions;
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
+    attributes?: AttributesModuleOptions;
   } = {
     ...gatewayBase,
     access: accessResolver,

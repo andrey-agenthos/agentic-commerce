@@ -155,6 +155,27 @@
       "when": 1796475285985,
       "tag": "0021_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796475378302,
+      "tag": "0022_attributes_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796477828570,
+      "tag": "0023_attribute_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796478252537,
+      "tag": "0024_product_types",
+      "breakpoints": true
     }
   ]
 }

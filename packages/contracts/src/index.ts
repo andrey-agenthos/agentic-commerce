@@ -168,3 +168,7 @@ export * from './navigation/index.js';
 export * from './operations/i18n.js';
 export * from './operations/tenancy.js';
 export * from './url-templates.js';
+export { ATTRIBUTE_ERRORS, attributeError, type AttributeErrorCode } from './attribute-errors.js';
+export * from './operations/attribute.js';
+export * from './operations/attribute-group.js';
+export * from './operations/product-type.js';
