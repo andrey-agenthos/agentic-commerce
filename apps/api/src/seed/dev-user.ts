@@ -1,8 +1,8 @@
-import { hashPassword } from '@commerce/auth';
-import { closeDatabase, configureDatabase, db, runInScope, schema, sql } from '@commerce/db';
+import { closeDatabase, configureDatabase } from '@commerce/db';
+import { seedDemoTenant, seedDevUser } from './dev-seed.js';
 
-// Local development only: one verified staff user to sign in with. The organization, store and
-// environments the dashboard shows come from `dashboard/development-directory.ts` until F02.
+// Local development only: one verified staff user to sign in with, and a demo organization, store
+// and environments for that user (F02.13). Both are idempotent.
 
 const email = (process.env.SEED_USER_EMAIL ?? 'dev@example.com').trim().toLowerCase();
 const password = process.env.SEED_USER_PASSWORD ?? 'Commerce-dev-2026!';
@@ -17,71 +17,13 @@ if (process.env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '::1'].
 
 configureDatabase({ appUrl, applicationName: 'seed-dev' });
 try {
-  const passwordHash = await hashPassword(password);
-  const now = new Date();
-  const outcome = await runInScope({ kind: 'platform' }, async () => {
-    const [existing] = await db
-      .select({ id: schema.userAccount.id })
-      .from(schema.userAccount)
-      .where(
-        sql`${schema.userAccount.email} = ${email} and ${schema.userAccount.status} <> 'deleted'`,
-      )
-      .limit(1);
-
-    const fields = {
-      status: 'active' as const,
-      email_verified_at: true,
-      password_set_at: now,
-      // Marks the password as checked, so the first sign-in does not call the breach corpus.
-      password_breach_checked_at: now,
-      must_change_password: false,
-      failed_login_count: 0,
-      locked_until: null,
-    };
-    let userId: string;
-    if (existing) {
-      userId = existing.id;
-      await db
-        .update(schema.userAccount)
-        .set({ ...fields, full_name: fullName })
-        .where(sql`${schema.userAccount.id} = ${userId}`);
-    } else {
-      const [created] = await db
-        .insert(schema.userAccount)
-        .values({
-          ...fields,
-          email,
-          full_name: fullName,
-          timezone: 'Europe/Sarajevo',
-          terms_accepted_at: now,
-          terms_version: 'dev',
-        })
-        .returning({ id: schema.userAccount.id });
-      if (!created) throw new Error('The user was not created.');
-      userId = created.id;
-    }
-
-    const updated = await db
-      .update(schema.userIdentity)
-      .set({ password_hash: passwordHash, provider_email: email, provider_email_verified: true })
-      .where(
-        sql`${schema.userIdentity.user_account_id} = ${userId} and ${schema.userIdentity.provider} = 'credential'`,
-      )
-      .returning({ id: schema.userIdentity.id });
-    if (updated.length === 0) {
-      await db.insert(schema.userIdentity).values({
-        user_account_id: userId,
-        provider: 'credential',
-        provider_subject: userId,
-        provider_email: email,
-        provider_email_verified: true,
-        password_hash: passwordHash,
-      });
-    }
-    return existing ? 'updated' : 'created';
-  });
+  const { userId, outcome } = await seedDevUser({ email, password, fullName });
   console.log(`Dev user ${outcome}: ${email}`);
   if (!process.env.SEED_USER_PASSWORD) console.log(`Password: ${password}`);
+  const tenant = await seedDemoTenant(userId);
+  console.log(
+    `Demo tenant ${tenant.outcome}: /o/demo, store "webshop", ${String(tenant.environmentIds.length)} environments`,
+  );
 } finally {
   await closeDatabase();
 }

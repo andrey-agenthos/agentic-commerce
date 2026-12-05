@@ -27,6 +27,7 @@ export {
   MCP_IDLE_TIMEOUT_MINUTES,
   MCP_MAX_LIFETIME_HOURS,
   MCP_PARTITION_MONTHS_AHEAD,
+  ensureAuditPartitions,
   ensureMcpToolCallPartitions,
   expireMcpSessions,
   purgeExpiredIdempotency,

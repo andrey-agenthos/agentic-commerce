@@ -12,3 +12,4 @@ export * from './localization.js';
 export * from './tenancy.js';
 export * from './access.js';
 export * from './store-settings.js';
+export * from './audit.js';

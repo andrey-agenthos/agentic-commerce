@@ -18,7 +18,7 @@ export class DenyAllAuthenticator implements Authenticator {
   }
 }
 
-/** Until F02.13 there are no environments to find. */
+/** For tests and bare runs: no environment is known (the real resolver is `DatabaseEnvironmentResolver`). */
 export class NoEnvironmentResolver implements EnvironmentResolver {
   byHost(): Promise<null> {
     return Promise.resolve(null);
