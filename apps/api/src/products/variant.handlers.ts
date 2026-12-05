@@ -7,12 +7,14 @@ import {
   type variantCreate,
   type variantDelete,
   type variantGet,
+  type variantSetMedia,
   type variantUpdate,
   type variantUpdateChannelListings,
 } from '@commerce/contracts';
 import { and, db, eq, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
 import { attributeIntegration } from './attribute-integration.js';
+import type { MediaService } from './media.js';
 import { viewerOf, type ListingService } from './listings.js';
 import type { Viewer } from './listing-present.js';
 import type { ProductDependencies } from './ports.js';
@@ -43,6 +45,7 @@ export function variantHandlers(
   deps: ProductDependencies,
   service: ProductService,
   listings: ListingService,
+  media: MediaService,
 ) {
   const integration = attributeIntegration(deps);
   async function context(variant: VariantRow) {
@@ -295,7 +298,21 @@ export function variantHandlers(
     return { id: encodePublicId('var', deleted.id) };
   };
 
-  return { get, create, update, updateChannelListings, delete: remove };
+  const setMedia: OperationHandler<typeof variantSetMedia> = async (input, ctx) => {
+    const environment = environmentOf(ctx);
+    const variant = await findVariant(environment.id, input.id, { lock: true, field: 'id' });
+    const { product } = await context(variant);
+    const outcome = await media.setVariantMedia(ctx, product, variant, input.product_media_ids);
+    const fresh = await findVariant(environment.id, input.id);
+    if (outcome.before.join() !== outcome.after.join()) {
+      await emit(ctx, 'variant.updated', fresh.id, await service.variantSnapshot(fresh, product), {
+        media: [outcome.before, outcome.after],
+      });
+    }
+    return { ...(await present(fresh, viewerOf(ctx))), warnings: [] };
+  };
+
+  return { get, create, update, updateChannelListings, setMedia, delete: remove };
 }
 
 const productIdOf = (variant: VariantRow): string => productId(variant.product_id);

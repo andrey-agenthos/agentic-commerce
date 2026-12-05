@@ -1,18 +1,23 @@
 import {
   productActivate,
+  productAddMedia,
   productArchive,
   productCreate,
   productDelete,
   productGet,
+  productRemoveMedia,
+  productReorderMedia,
   productReorderVariants,
   productRestore,
   productSetDefaultVariant,
   productUnarchive,
   productUpdate,
   productUpdateChannelListings,
+  productUpdateMedia,
   variantCreate,
   variantDelete,
   variantGet,
+  variantSetMedia,
   variantUpdate,
   variantUpdateChannelListings,
 } from '@commerce/contracts';
@@ -23,6 +28,7 @@ import { OperationHandlers } from '../gateway/handlers.js';
 import {
   DatabaseCatalogSettings,
   KeyChannelAccess,
+  NoAssetUsages,
   NoPublishChecks,
   PendingAttributeAssignments,
   type ProductDependencies,
@@ -40,6 +46,7 @@ export function resolveProductDependencies(
 ): ProductDependencies {
   const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
   return {
+    assetUsages: options.assetUsages ?? new NoAssetUsages(),
     settings: options.settings ?? new DatabaseCatalogSettings(),
     channels: options.channels ?? new KeyChannelAccess(),
     assignments: options.assignments ?? new PendingAttributeAssignments(),
@@ -74,7 +81,7 @@ export class ProductsModule implements OnModuleInit {
 
   onModuleInit(): void {
     const p = productHandlers(this.deps);
-    const v = variantHandlers(this.deps, p.service, p.listings);
+    const v = variantHandlers(this.deps, p.service, p.listings, p.media);
     this.handlers.implement(productCreate, p.create);
     this.handlers.implement(productGet, p.get);
     this.handlers.implement(productUpdate, p.update);
@@ -87,6 +94,11 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(productArchive, p.archive);
     this.handlers.implement(productUnarchive, p.unarchive);
     this.handlers.implement(productReorderVariants, p.reorderVariants);
+    this.handlers.implement(productAddMedia, p.addMedia);
+    this.handlers.implement(productUpdateMedia, p.updateMedia);
+    this.handlers.implement(productRemoveMedia, p.removeMedia);
+    this.handlers.implement(productReorderMedia, p.reorderMedia);
+    this.handlers.implement(variantSetMedia, v.setMedia);
     this.handlers.implement(variantGet, v.get);
     this.handlers.implement(variantCreate, v.create);
     this.handlers.implement(variantUpdate, v.update);

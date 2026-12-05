@@ -216,7 +216,30 @@ export class KeyChannelAccess implements ChannelAccess {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Asset usage (BR-F07-42)
+
+/**
+ * F09.5 `asset_usage`: the index of where an asset is referenced, which blocks hard deletes.
+ * F07 reports the whole set of assets a product uses whenever its media change. The index is
+ * not built yet, so the default does nothing.
+ */
+export interface AssetUsages {
+  sync(
+    entity: { type: 'product'; id: string },
+    field: 'media',
+    assetIds: readonly string[],
+  ): Promise<void>;
+}
+
+export class NoAssetUsages implements AssetUsages {
+  sync(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 export type ProductDependencies = {
+  assetUsages: AssetUsages;
   settings: CatalogSettingsReader;
   channels: ChannelAccess;
   assignments: AttributeAssignments;
