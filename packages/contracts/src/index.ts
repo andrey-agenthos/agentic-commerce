@@ -5,6 +5,17 @@ export {
   type ApiVersionCatalog,
   type ResolvedApiVersion,
 } from './api-version.js';
+export {
+  RESERVED_SLUGS,
+  SLUG_LIMITS,
+  SLUG_PATTERN,
+  checkSlug,
+  generateSlug,
+  slugify,
+  type SlugKind,
+  type SlugOptions,
+  type SlugProblem,
+} from './slug.js';
 export { ERROR_MESSAGES } from './error-messages.js';
 export {
   ApiError,
