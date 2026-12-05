@@ -1,6 +1,5 @@
 import 'reflect-metadata';
-import { EU_REFERENCE_COUNTRIES, decodePublicId } from '@commerce/contracts';
-import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
+import { closeDatabase, configureDatabase, db, newId, runInScope, schema } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -9,16 +8,12 @@ import { generateToken, hashToken, type EnvironmentKeyKind } from '../src/api-ke
 import { NoopAuditWriter } from '../src/audit/ports.js';
 import { createApp } from '../src/app.js';
 import { channelTaxHandlers } from '../src/taxes/channel-tax.js';
-import {
-  NoTaxClassReferences,
-  type TaxModeConversion,
-  type TaxProviders,
-} from '../src/taxes/ports.js';
+import { NoTaxClassReferences, type TaxModeConversion } from '../src/taxes/ports.js';
 import type { OperationContext } from '../src/gateway/handlers.js';
 import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../src/gateway/ports.js';
-import { NoTaxModeConversion, NoTaxProviders } from '../src/taxes/ports.js';
+import { NoTaxProviders } from '../src/taxes/ports.js';
 import { provisionStoreSettings } from '../src/store-settings/provisioning.js';
 
 const orgId = newId();
@@ -292,7 +287,7 @@ describe('price conversion on a mode switch (BR-F12-12)', () => {
     channelTaxHandlers({
       audit: new NoopAuditWriter(),
       references: new NoTaxClassReferences(),
-      providers: new NoTaxProviders() as TaxProviders,
+      providers: new NoTaxProviders(),
       listings: { count: () => Promise.resolve(listings) },
       conversion,
     });

@@ -229,8 +229,15 @@
     {
       "idx": 32,
       "version": "7",
-      "when": 1796491630338,
-      "tag": "0032_channel_tax_config",
+      "when": 1796491803077,
+      "tag": "0032_products_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796492221468,
+      "tag": "0033_channel_tax_config",
       "breakpoints": true
     }
   ]
