@@ -77,6 +77,10 @@ export class InMemoryMediaStorage implements MediaStorage {
     });
   }
 
+  get(key: string): Promise<Uint8Array | null> {
+    return Promise.resolve(this.objects.get(key)?.body ?? null);
+  }
+
   put(key: string, body: Uint8Array, contentType: string): Promise<void> {
     this.objects.set(key, { body, contentType });
     return Promise.resolve();

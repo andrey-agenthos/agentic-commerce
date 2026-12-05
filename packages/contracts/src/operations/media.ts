@@ -607,7 +607,7 @@ export const mediaSettingsGet = registry.define({
 // ---------------------------------------------------------------------------------------------
 // Events (F09 §10.1)
 
-const SAMPLE_ASSET: Asset = {
+export const SAMPLE_ASSET: Asset = {
   id: 'ast_0000000000000000000000',
   kind: 'image',
   status: 'pending_upload',

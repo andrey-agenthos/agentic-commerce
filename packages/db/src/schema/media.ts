@@ -216,6 +216,8 @@ export const UPLOAD_STATUSES = [
   'awaiting_app',
 ] as const;
 export type UploadStatus = (typeof UPLOAD_STATUSES)[number];
+export const PIPELINE_STATES = ['queued', 'running', 'done', 'failed'] as const;
+export type PipelineState = (typeof PIPELINE_STATES)[number];
 export type UploadPart = { n: number; etag: string; bytes: number; uploaded_at: string };
 export const DELETE_POLICIES = ['block', 'detach'] as const;
 export const LICENSE_EXPIRY_ACTIONS = ['warn', 'block_delivery'] as const;
@@ -506,6 +508,12 @@ export const assetVersion = pgTable(
       onDelete: 'set null',
     }),
     change_note: text('change_note'),
+    /** F09.3 job state: the worker claims `queued` versions, and `running` ones whose lock expired. */
+    pipeline_state: text('pipeline_state', { enum: PIPELINE_STATES }).notNull().default('queued'),
+    pipeline_attempt: integer('pipeline_attempt').notNull().default(0),
+    pipeline_next_at: timestamptz('pipeline_next_at'),
+    pipeline_locked_until: timestamptz('pipeline_locked_until'),
+    pipeline_started_at: timestamptz('pipeline_started_at'),
     is_current: boolean('is_current').notNull().default(false),
     replaced_at: timestamptz('replaced_at'),
     purge_after: timestamptz('purge_after'),
@@ -526,6 +534,10 @@ export const assetVersion = pgTable(
       .where(sql`${t.purge_after} is not null`),
     oneOf('asset_version_storage_class_enum', t.storage_class, STORAGE_CLASSES),
     oneOf('asset_version_scan_status_enum', t.scan_status, SCAN_STATUSES),
+    oneOf('asset_version_pipeline_state_enum', t.pipeline_state, PIPELINE_STATES),
+    index('asset_version_pipeline_idx')
+      .on(t.pipeline_state, t.pipeline_next_at)
+      .where(sql`${t.pipeline_state} in ('queued', 'running')`),
     check('asset_version_number_positive', sql`${t.version_number} >= 1`),
     check(
       'asset_version_change_note_length',

@@ -48,7 +48,7 @@ export const sessionId = (uuid: string): string => encodePublicId('upl', uuid);
 export function presentSession(row: SessionRow): UploadSession {
   const total = row.declared_bytes ?? 0;
   const progress =
-    row.status === 'completed'
+    row.status === 'completed' || row.status === 'verifying'
       ? 100
       : total === 0
         ? 0
@@ -636,18 +636,18 @@ export async function completeSession(
       })
       .where(eq(schema.asset.id, asset.id));
   }
+  // The session stays `verifying` until the pipeline (F09.3) has checked, scanned and cleaned
+  // the file; the pipeline completes or fails it (§7.2).
   const done = await updateSession(
     session.id,
     {
-      status: 'completed',
+      status: 'verifying',
       received_bytes: stat.bytes,
-      completed_at: deps.now(),
       ...(dedupe ? { dedupe_result: dedupe } : {}),
     },
     context,
   );
   await refreshFolderStats([asset.folder_id]);
-  await emitSession('upload_session.completed', done, context);
   await auditWrite(audit, context, {
     operation: 'upload_session.complete',
     action: 'update',
