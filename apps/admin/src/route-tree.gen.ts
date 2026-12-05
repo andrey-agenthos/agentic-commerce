@@ -22,6 +22,7 @@ import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgS
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.data-retention'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.exchange-rates'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.general'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsLanguagesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.languages'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.legal'
@@ -102,6 +103,12 @@ const OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute =
     path: '/settings/data-retention',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute =
+  OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRouteImport.update({
+    id: '/settings/exchange-rates',
+    path: '/settings/exchange-rates',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsGeneralRoute =
   OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport.update({
     id: '/settings/general',
@@ -170,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/languages': typeof OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
@@ -192,6 +200,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/languages': typeof OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
@@ -217,6 +226,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/languages': typeof OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/legal': typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
@@ -243,6 +253,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
     | '/$orgSlug/$storeSlug/$envSlug/settings/general'
     | '/$orgSlug/$storeSlug/$envSlug/settings/languages'
     | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
@@ -265,6 +276,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
     | '/$orgSlug/$storeSlug/$envSlug/settings/general'
     | '/$orgSlug/$storeSlug/$envSlug/settings/languages'
     | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
@@ -289,6 +301,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
     | '/$orgSlug/$storeSlug/$envSlug/settings/general'
     | '/$orgSlug/$storeSlug/$envSlug/settings/languages'
     | '/$orgSlug/$storeSlug/$envSlug/settings/legal'
@@ -402,6 +415,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
+      path: '/settings/exchange-rates'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/general': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/general'
       path: '/settings/general'
@@ -489,6 +509,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   OrgSlugStoreSlugEnvSlugSettingsGeneralRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute
   OrgSlugStoreSlugEnvSlugSettingsLegalRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
@@ -509,6 +530,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
     OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute:
       OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute,
+    OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute:
+      OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute,
     OrgSlugStoreSlugEnvSlugSettingsGeneralRoute:
       OrgSlugStoreSlugEnvSlugSettingsGeneralRoute,
     OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute:
