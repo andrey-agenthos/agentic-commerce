@@ -17,7 +17,8 @@
 | Client state | Zustand | Decided |
 | UI components | shadcn/ui + Radix UI, Tailwind CSS v4 | Given · Default (Tailwind v4) |
 | Forms | React Hook Form + Zod | Decided |
-| Tables | TanStack Virtual for windowing; the table model is the F25.4 list registry (no TanStack Table) | Decided; amended by F25.4 |
+| Tables | TanStack Table (headless, the DataTable of the design, §5 of `design/admin-ui/README.md`) fed by the F25.4 list registry; TanStack Virtual for windowing | Decided; amended by F25.4, restored by the design alignment |
+| Admin typography, icons, command menu | Geist and Geist Mono (`@fontsource-variable`), lucide-react, cmdk (shadcn Command), class-variance-authority | Decided (design alignment) |
 | Charts | Recharts via shadcn Charts | Decided |
 | Rich text | Tiptap (ProseMirror JSON in `jsonb`) | Decided |
 | Automation canvas | React Flow (xyflow) + elkjs auto-layout | Decided · Default (elkjs) |
@@ -101,12 +102,13 @@ Exact versions are pinned (`.npmrc` `save-exact`); upgrades are their own PRs.
 - **TanStack Query** is the only cache of server data, fed by the generated `api-client` hooks. Mutations invalidate by operation tags that come from the registry.
 - **Zustand** holds editor-local state: the journey canvas, the F27 layout editor, the command menu and the unsaved-changes guard (BR-F25-51). Server data is never copied into Zustand.
 - **React Hook Form + Zod.** Forms use the same Zod schemas as the API, from `packages/contracts`. The F06 attribute editors (14 input types) are RHF field components chosen from the product type schema.
-- **TanStack Virtual** windows every F25 list page past 100 rows. Sort, filter, pagination, column configuration and bulk selection are server-driven and already described by the F25 §8.3 list registry, so F25.4 renders a plain `<table>` from it instead of adding TanStack Table (its v8 instance is not React Compiler friendly and would duplicate the registry).
+- **TanStack Table + TanStack Virtual.** The list page renders the F25 §8.3 list registry through TanStack Table (v8, headless: column model, header and row-selection state; sort, filter and paging stay server-driven in the URL, so it runs with `manual*` options), as the accepted design asks (`design/admin-ui/README.md` §5, DataTable). F25.4 had dropped it because the v8 instance is not React Compiler friendly; the table component opts out of compilation with `'use no memo'` (FE-70), the same way the Virtual call does. TanStack Virtual windows every list page past 100 rows.
 - **Recharts (shadcn Charts)** for the home widgets, F22 reports and campaign results. If paths/Sankey (F22.29) or very dense heatmaps outgrow it, Apache ECharts may be added for those charts only (record the change in §9).
 - **Tiptap** stores ProseMirror JSON in `jsonb`. The server renders it to HTML (storefront) and Markdown (F21 `content.markdown`) with the same extension set. Embedded assets sync through S-06 `asset_usage`.
 - **React Flow (xyflow)** for the F19 journey canvas. Custom nodes are plain React styled with shadcn. elkjs auto-layouts branches. The canvas edits a journey *definition* document; Temporal executes it (§5.3).
 - **i18next + `i18next-icu`**: F26 requires ICU MessageFormat sources, so the ICU plugin is mandatory. `packages/messages` (F26.1) validates and extracts messages with `@formatjs/icu-messageformat-parser`, the parser `i18next-icu` already uses through `intl-messageformat`, so the validator and the runtime agree on the syntax. The runtime calls `intl-messageformat` directly (what `i18next-icu` wraps) instead of i18next: catalog bundles already contain their fallbacks (F26 §8.5), so resolution is one lookup and i18next's namespace, fallback and backend machinery would only duplicate it; the same renderer then serves the API. Catalog bundles are loaded per UI language from R2. A CI lint rejects string literals in JSX (01 §17).
 - **React 19 + React Compiler.** The compiler memoizes components and hooks, so code does not use `useMemo`/`useCallback`/`memo` by default. Coding rules for components, hooks, effects, state ownership and the feature folder layout are in `05-frontend-conventions.md`, enforced by the `packages/config` ESLint preset (05 §9).
+- **Admin look and feel** (`design/admin-ui/README.md`): shadcn/ui components on Radix primitives (`@radix-ui/react-tabs`, `-checkbox`, `-slot`, `-dialog`, `-popover`, `-dropdown-menu`), **Geist** and **Geist Mono** self-hosted through `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (no third-party font request), **lucide-react** icons, **cmdk** for the ⌘K command menu (shadcn Command) and **class-variance-authority** for component variants. Versions pinned exactly (`.npmrc`).
 - **Default (not interviewed):** dnd-kit for drag-and-drop (F27 sections, menus, media ordering); lucide-react icons (shadcn default); `Intl.*` for formatting, with no date library unless one is needed.
 
 ---
@@ -229,6 +231,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 ---
 
 ## 9. Open decisions
+
+**Decided since the first draft:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |
 |---|---|---|---|

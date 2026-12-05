@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState, type SubmitEvent } from 'react';
 import { useT } from '../../../shared/i18n';
+import { Button, Input, inputClass } from '../../../shared/ui';
 import { createOrganization } from '../api/queries';
 import { organizationMessages } from '../messages';
 
@@ -40,11 +41,11 @@ export function CreateOrganizationForm() {
 
   return (
     <form onSubmit={submit} className="mx-auto flex max-w-md flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold">{t(messages.title)}</h1>
+      <h1 className="text-base font-semibold">{t(messages.title)}</h1>
       <p className="text-muted-fg text-sm">{t(messages.intro)}</p>
       <label className="flex flex-col gap-1 text-sm">
         {t(messages.name)}
-        <input
+        <Input
           required
           minLength={2}
           maxLength={80}
@@ -52,18 +53,16 @@ export function CreateOrganizationForm() {
           onChange={(event) => {
             setName(event.target.value);
           }}
-          className="border-border rounded-md border px-2 py-1"
         />
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t(messages.slug)}
-        <input
+        <Input
           maxLength={48}
           value={slug}
           onChange={(event) => {
             setSlug(event.target.value);
           }}
-          className="border-border rounded-md border px-2 py-1"
         />
       </label>
       <label className="flex flex-col gap-1 text-sm">
@@ -73,24 +72,20 @@ export function CreateOrganizationForm() {
           onChange={(event) => {
             setRegion(event.target.value);
           }}
-          className="border-border rounded-md border px-2 py-1"
+          className={inputClass}
         >
           <option value="eu-central">{t(messages.regionEu)}</option>
           <option value="us-east">{t(messages.regionUs)}</option>
         </select>
       </label>
       {mutation.isError ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-bad-fg text-sm">
           {t(messages.failed, { reason })}
         </p>
       ) : null}
-      <button
-        type="submit"
-        disabled={mutation.isPending}
-        className="bg-accent text-accent-fg rounded-md px-3 py-2 text-sm font-medium"
-      >
+      <Button type="submit" variant="primary" disabled={mutation.isPending}>
         {t(mutation.isPending ? messages.submitting : messages.submit)}
-      </button>
+      </Button>
     </form>
   );
 }

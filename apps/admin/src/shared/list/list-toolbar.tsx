@@ -1,43 +1,74 @@
+import { Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { ColumnChooser } from './column-chooser';
-import type { ListColumn, AnyListDefinition } from './definition';
+import { KEY_SEARCH, Kbd, inputClass } from '../ui';
+import type { AnyListDefinition } from './definition';
+import { DisplayMenu } from './display-menu';
 import { AddFilter, FilterChipView } from './filter-builder';
 import type { FilterChip, ListState } from './list-state';
-import { GLYPH_CLOSE } from './glyphs';
-import { listMessages } from './messages';
 import type { Density } from './list-table';
+import { listMessages } from './messages';
 
 const SEARCH_DEBOUNCE_MS = 300;
-const buttonClass = 'border-border rounded border px-3 py-1.5 text-sm';
 
 function SearchBox({ value, onCommit }: { value: string; onCommit: (value: string) => void }) {
   const t = useT();
   const [draft, setDraft] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // A timer is outside React: stop it with the component.
+  const field = useRef<HTMLInputElement>(null);
+  // A timer and a key listener are outside React: stop them with the component.
   useEffect(
     () => () => {
       clearTimeout(timer.current);
     },
     [],
   );
+  // `/` focuses the search from anywhere outside a text field (design README §2).
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable === true;
+      if (event.key !== '/' || typing || event.metaKey || event.ctrlKey || event.altKey) return;
+      event.preventDefault();
+      field.current?.focus();
+    };
+    document.addEventListener('keydown', listener);
+    return () => {
+      document.removeEventListener('keydown', listener);
+    };
+  }, []);
   return (
-    <input
-      type="search"
-      aria-label={t(listMessages.search)}
-      placeholder={t(listMessages.searchPlaceholder)}
-      value={draft}
-      className="border-border bg-panel w-64 rounded border px-2 py-1.5 text-sm"
-      onChange={(event) => {
-        const next = event.target.value;
-        setDraft(next);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => {
-          onCommit(next);
-        }, SEARCH_DEBOUNCE_MS);
-      }}
-    />
+    <div className="relative w-64">
+      <Search
+        aria-hidden="true"
+        className="text-muted-fg pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+      />
+      <input
+        ref={field}
+        type="search"
+        aria-label={t(listMessages.search)}
+        placeholder={t(listMessages.searchPlaceholder)}
+        value={draft}
+        className={`${inputClass} peer h-7 pr-7 pl-8 [&::-webkit-search-cancel-button]:appearance-none`}
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => {
+            onCommit(next);
+          }, SEARCH_DEBOUNCE_MS);
+        }}
+      />
+      {draft === '' ? (
+        <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 peer-focus:hidden">
+          <Kbd>{KEY_SEARCH}</Kbd>
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -48,8 +79,6 @@ type ListToolbarProps = {
   channelLabel: string | null;
   /** A channel-restricted user cannot clear the channel (BR-F25-04). */
   channelLocked: boolean;
-  sortFields: readonly ListColumn[];
-  effectiveSort: readonly { field: string; direction: 'asc' | 'desc' }[];
   visibleColumns: readonly string[];
   density: Density;
   searchKey: number;
@@ -57,20 +86,19 @@ type ListToolbarProps = {
   onChips: (chips: FilterChip[]) => void;
   onClearChannel: () => void;
   onClearAll: () => void;
-  onSortChange: (field: string | null, direction: 'asc' | 'desc') => void;
   onColumns: (columns: string[]) => void;
   onDensity: (density: Density) => void;
-  onRefresh: () => void;
 };
 
-/** Search, filter builder with chips, column chooser, density, sort menu, refresh (12.5). */
+/**
+ * Row 2 of the list page (design README §2): search (`/`), the chips of the applied filters,
+ * "+ Filter" and Display (columns and density). Chips appear only for applied filters.
+ */
 export function ListToolbar({
   definition,
   state,
   channelLabel,
   channelLocked,
-  sortFields,
-  effectiveSort,
   visibleColumns,
   density,
   searchKey,
@@ -78,128 +106,72 @@ export function ListToolbar({
   onChips,
   onClearChannel,
   onClearAll,
-  onSortChange,
   onColumns,
   onDensity,
-  onRefresh,
 }: ListToolbarProps) {
   const t = useT();
   const active = state.chips.length > 0 || state.q !== '' || (!!state.channel && !channelLocked);
-  const current = effectiveSort[0];
   return (
-    <div className="flex flex-col gap-2 px-4 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchBox key={searchKey} value={state.q} onCommit={onSearch} />
-        <AddFilter
-          fields={definition.filterFields}
-          onApply={(chip) => {
-            onChips([...state.chips, chip]);
-          }}
-        />
-        <span className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1 text-sm">
-            <span className="sr-only">{t(listMessages.sortBy)}</span>
-            <select
-              className="border-border bg-panel rounded border px-2 py-1.5"
-              aria-label={t(listMessages.sortBy)}
-              value={state.sort[0]?.field ?? ''}
-              onChange={(event) => {
-                onSortChange(
-                  event.target.value === '' ? null : event.target.value,
-                  current?.direction ?? 'asc',
-                );
-              }}
-            >
-              <option value="">{t(listMessages.defaultSort)}</option>
-              {sortFields.map((column) => (
-                <option key={column.key} value={column.key}>
-                  {column.labelText ?? t(column.label)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className={buttonClass}
-            aria-label={t(listMessages.sortDirection)}
-            disabled={state.sort.length === 0}
-            onClick={() => {
-              if (current)
-                onSortChange(current.field, current.direction === 'asc' ? 'desc' : 'asc');
+    <div className="border-border flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
+      <SearchBox key={searchKey} value={state.q} onCommit={onSearch} />
+      <ul aria-label={t(listMessages.activeFilters)} className="flex flex-wrap items-center gap-2">
+        {state.chips.map((chip, index) => (
+          <FilterChipView
+            key={`${chip.field}:${chip.op}:${JSON.stringify(chip.value)}`}
+            chip={chip}
+            fields={definition.filterFields}
+            onChange={(next) => {
+              onChips(state.chips.map((item, at) => (at === index ? next : item)));
             }}
-          >
-            {t(current?.direction === 'desc' ? listMessages.descending : listMessages.ascending)}
-          </button>
-          <ColumnChooser definition={definition} visible={visibleColumns} onChange={onColumns} />
-          <label className="flex items-center gap-1 text-sm">
-            <span className="sr-only">{t(listMessages.density)}</span>
-            <select
-              className="border-border bg-panel rounded border px-2 py-1.5"
-              aria-label={t(listMessages.density)}
-              value={density}
-              onChange={(event) => {
-                onDensity(event.target.value as Density);
-              }}
-            >
-              <option value="comfortable">{t(listMessages.densityComfortable)}</option>
-              <option value="compact">{t(listMessages.densityCompact)}</option>
-            </select>
-          </label>
-          <button type="button" className={buttonClass} onClick={onRefresh}>
-            {t(listMessages.refresh)}
-          </button>
-        </span>
-      </div>
-      {active || channelLabel ? (
-        <ul
-          aria-label={t(listMessages.activeFilters)}
-          className="flex flex-wrap items-center gap-2"
-        >
-          {state.chips.map((chip, index) => (
-            <FilterChipView
-              key={`${chip.field}:${chip.op}:${JSON.stringify(chip.value)}`}
-              chip={chip}
-              fields={definition.filterFields}
-              onChange={(next) => {
-                onChips(state.chips.map((item, at) => (at === index ? next : item)));
-              }}
-              onRemove={() => {
-                onChips(state.chips.filter((_, at) => at !== index));
-              }}
-            />
-          ))}
-          {channelLabel ? (
-            <li className="bg-subtle flex items-center rounded-full py-1 pl-3 text-sm">
-              {t(listMessages.channelChip, { channel: channelLabel })}
-              {channelLocked ? (
-                <span className="pr-3" />
-              ) : (
-                <button
-                  type="button"
-                  aria-label={t(listMessages.removeFilter, {
-                    filter: t(listMessages.channelChip, { channel: channelLabel }),
-                  })}
-                  className="hover:bg-border ml-1 rounded-full px-2"
-                  onClick={onClearChannel}
-                >
-                  {GLYPH_CLOSE}
-                </button>
-              )}
-            </li>
-          ) : null}
-          {active ? (
-            <li>
+            onRemove={() => {
+              onChips(state.chips.filter((_, at) => at !== index));
+            }}
+          />
+        ))}
+        {channelLabel ? (
+          <li className="border-accent/40 text-accent-fg flex h-7 items-center rounded-full border bg-[color-mix(in_oklab,var(--accent)_10%,var(--bg))] pl-2.5 text-xs font-medium">
+            {t(listMessages.channelChip, { channel: channelLabel })}
+            {channelLocked ? (
+              <span className="pr-2.5" />
+            ) : (
               <button
                 type="button"
-                className="text-muted-fg text-sm underline"
-                onClick={onClearAll}
+                aria-label={t(listMessages.removeFilter, {
+                  filter: t(listMessages.channelChip, { channel: channelLabel }),
+                })}
+                className="hover:bg-accent/15 rounded-full px-1.5 py-1"
+                onClick={onClearChannel}
               >
-                {t(listMessages.clearAll)}
+                <X aria-hidden="true" className="size-3" />
               </button>
-            </li>
-          ) : null}
-        </ul>
+            )}
+          </li>
+        ) : null}
+      </ul>
+      <AddFilter
+        fields={definition.filterFields}
+        onApply={(chip) => {
+          onChips([...state.chips, chip]);
+        }}
+      />
+      {active ? (
+        <button
+          type="button"
+          className="text-muted-fg hover:text-fg text-xs underline"
+          onClick={onClearAll}
+        >
+          {t(listMessages.clearAll)}
+        </button>
       ) : null}
+      <span className="ml-auto">
+        <DisplayMenu
+          definition={definition}
+          visibleColumns={visibleColumns}
+          density={density}
+          onColumns={onColumns}
+          onDensity={onDensity}
+        />
+      </span>
     </div>
   );
 }

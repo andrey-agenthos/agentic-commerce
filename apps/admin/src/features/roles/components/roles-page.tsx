@@ -4,6 +4,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
+import { PageHeader } from '../../../shared/ui';
 import { permissionCatalogQuery, rolesQuery } from '../api/queries';
 import { roleMessages } from '../messages';
 
@@ -20,28 +21,30 @@ export function RolesPage() {
   const selected = roles.find((role) => role.id === selectedId) ?? roles[0];
 
   return (
-    <div className="grid grid-cols-[16rem_1fr] gap-6 p-6">
-      <nav aria-label={t(roleMessages.listLabel)}>
-        <h1 className="mb-3 text-xl font-semibold">{t(roleMessages.title)}</h1>
-        <ul className="flex flex-col gap-1">
-          {roles.map((role) => (
-            <li key={role.id}>
-              <button
-                type="button"
-                aria-current={role.id === selected?.id ? 'true' : undefined}
-                onClick={() => {
-                  setSelectedId(role.id);
-                }}
-                className="hover:bg-subtle aria-[current=true]:bg-subtle w-full rounded-md px-2 py-1.5 text-left text-sm"
-              >
-                {role.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      {selected ? <RoleDetail role={selected} catalog={catalog} /> : null}
-    </div>
+    <>
+      <PageHeader title={t(roleMessages.title)} />
+      <div className="grid grid-cols-[16rem_1fr] gap-6 p-4">
+        <nav aria-label={t(roleMessages.listLabel)}>
+          <ul className="flex flex-col gap-1">
+            {roles.map((role) => (
+              <li key={role.id}>
+                <button
+                  type="button"
+                  aria-current={role.id === selected?.id ? 'true' : undefined}
+                  onClick={() => {
+                    setSelectedId(role.id);
+                  }}
+                  className="hover:bg-subtle aria-[current=true]:bg-subtle w-full rounded-md px-2 py-1.5 text-left text-sm"
+                >
+                  {role.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        {selected ? <RoleDetail role={selected} catalog={catalog} /> : null}
+      </div>
+    </>
   );
 }
 

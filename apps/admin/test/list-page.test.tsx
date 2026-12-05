@@ -17,7 +17,9 @@ describe('list page framework (F25.4)', () => {
     const link = screen.getByRole('link', { name: '1001' });
     expect(link).toHaveAttribute('href', '/demo/webshop/production/orders/ord_1');
     expect(screen.getAllByText(/19\.99/)).toHaveLength(3);
-    expect(screen.getAllByText('Paid')).toHaveLength(1);
+    const grid = screen.getByRole('grid', { name: 'Orders table' });
+    expect(within(grid).getAllByText('Paid')).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: /^Paid/ })).toBeInTheDocument();
   });
 
   it('shows 10,000+ past the plateau', async () => {
@@ -56,6 +58,27 @@ describe('list page framework (F25.4)', () => {
     await user.click(
       screen.getByRole('button', { name: 'Remove filter: Payment is Paid, Unpaid' }),
     );
+    await waitFor(() => {
+      expect(view.searchRef.current.filter).toBeUndefined();
+    });
+  });
+
+  it('filters from a status tab, with a count per tab, and returns with All', async () => {
+    const user = userEvent.setup();
+    const view = renderList({ respond: () => ok(page(three, { total: 7 })) });
+    await screen.findByText('1001');
+    expect(await screen.findByRole('tab', { name: 'All7' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.click(screen.getByRole('tab', { name: /^Paid/ }));
+    await waitFor(() => {
+      expect(view.urls.at(-1)?.searchParams.get('filter')).toBe(
+        '{"charge_status":{"in":["paid"]}}',
+      );
+    });
+    expect(screen.getByRole('tab', { name: /^Paid/ })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: /^All/ }));
     await waitFor(() => {
       expect(view.searchRef.current.filter).toBeUndefined();
     });
@@ -162,7 +185,7 @@ describe('list page framework (F25.4)', () => {
     const user = userEvent.setup();
     renderList({ respond: () => ok(page(three)) });
     await screen.findByText('1001');
-    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(screen.getByRole('button', { name: 'Display' }));
     await user.click(screen.getByRole('checkbox', { name: 'Tags' }));
     expect(await screen.findAllByText('vip')).toHaveLength(3);
     await user.click(screen.getByRole('button', { name: 'Move Tags up' }));
@@ -171,9 +194,11 @@ describe('list page framework (F25.4)', () => {
     expect(await screen.findByText('E1')).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'Customer' }));
     expect(screen.queryByText('Customer 1')).not.toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Row density' }), 'compact');
-    expect(screen.getByRole('combobox', { name: 'Row density' })).toHaveValue('compact');
+    await user.click(screen.getByRole('button', { name: 'Comfortable' }));
+    expect(screen.getByRole('button', { name: 'Comfortable' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('offers export only with the permission and a handler, prefilled with the list state', async () => {

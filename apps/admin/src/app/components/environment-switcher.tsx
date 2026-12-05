@@ -1,6 +1,7 @@
 import type { DashboardContext, SwitchTargets } from '@commerce/contracts';
 import type { StoreLocation } from '../../features/dashboard';
 import { useT } from '../../shared/i18n';
+import { cn, useSidebar } from '../../shared/ui';
 import { shellMessages } from '../messages';
 import { useEnvironmentSwitch } from '../use-environment-switch';
 import { EnvironmentPill } from './environment-pill';
@@ -24,6 +25,7 @@ export function EnvironmentSwitcher({
 }: EnvironmentSwitcherProps) {
   const t = useT();
   const switchEnvironment = useEnvironmentSwitch();
+  const { collapsed } = useSidebar();
   const environments = targets.environments.filter(
     (environment) => environment.store_id === storeId,
   );
@@ -31,6 +33,7 @@ export function EnvironmentSwitcher({
   return (
     <Menu
       label={t(shellMessages.environmentSwitcherLabel)}
+      className={cn('px-1.5 py-0.5', collapsed && 'justify-center px-0')}
       trigger={<EnvironmentPill type={current.type} />}
     >
       {environments.map((environment) => {

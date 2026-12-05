@@ -20,7 +20,8 @@ export type ColumnType =
   | 'progress'
   | 'country';
 
-export type StatusTone = 'ok' | 'warn' | 'bad' | 'info' | 'neutral';
+import type { StatusTone } from '../ui/status-badge';
+export type { StatusTone };
 
 export type ListColumn = {
   /** Dotted path into the row; `metadata.<key>` for a metadata column. */
@@ -114,6 +115,11 @@ export type ListDefinition<Row extends ListRow = ListRow> = {
   pageSizes?: readonly number[];
   /** Pages with more rows than this render a window of them (FE-72, default 100). */
   virtualizeAfter?: number;
+  /**
+   * Status tabs under the title (design README §2): All plus one tab per option of this
+   * `multi_select` filter field. A tab is a filter on that field, so it lives in the URL.
+   */
+  statusTabs?: { field: string };
   /** Users can add `metadata.<key>` columns. */
   metadataColumns?: boolean;
   bulkActions?: readonly BulkActionDef[];

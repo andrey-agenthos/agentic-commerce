@@ -91,24 +91,24 @@ export function BulkBar({
     <>
       <section
         aria-label={t(listMessages.bulkBar)}
-        className="bg-panel border-border sticky bottom-0 z-20 flex flex-wrap items-center gap-3 border-t px-4 py-2 text-sm shadow-lg"
+        className="bg-inverse-bg text-inverse-fg glow-bulk-bar absolute bottom-16 left-1/2 z-20 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg py-1.5 pr-2 pl-2 text-sm"
       >
-        <span>
+        <span className="bg-accent glow-selected rounded-full px-2.5 py-0.5 text-xs font-medium text-white">
           {allMatching
             ? t(listMessages.allMatchingSelected, { count: formatNumber(count) })
             : t(listMessages.selected, { count: formatNumber(count) })}
         </span>
         {showSelectAll ? (
-          <button type="button" className="text-accent underline" onClick={onSelectAllMatching}>
+          <button type="button" className="underline" onClick={onSelectAllMatching}>
             {t(listMessages.selectAllMatching, { count: formatNumber(totalMatching) })}
           </button>
         ) : null}
-        <span className="flex gap-2">
+        <span className="flex gap-1">
           {actions.map((action) => (
             <button
               key={action.key}
               type="button"
-              className={`rounded border px-3 py-1 ${action.destructive ? 'border-bad-fg text-bad-fg' : 'border-border'}`}
+              className={`rounded-md px-2.5 py-1 font-medium hover:bg-white/10 ${action.destructive ? 'text-bulk-danger' : ''}`}
               onClick={() => {
                 setNotice(null);
                 if (action.destructive) setPending(action);
@@ -119,7 +119,11 @@ export function BulkBar({
             </button>
           ))}
         </span>
-        <button type="button" className="text-muted-fg ml-auto underline" onClick={onClear}>
+        <button
+          type="button"
+          className="ml-2 rounded-md px-2 py-1 opacity-70 hover:bg-white/10 hover:opacity-100"
+          onClick={onClear}
+        >
           {t(listMessages.clearSelection)}
         </button>
         {notice ? <Status notice={notice} /> : null}
@@ -152,7 +156,7 @@ function Status({ notice }: { notice: Notice }) {
   return (
     <p
       role={notice.tone === 'bad' ? 'alert' : 'status'}
-      className={`px-4 py-2 text-sm ${notice.tone === 'bad' ? 'text-bad-fg' : 'text-ok-fg'}`}
+      className={`bg-bg border-border absolute bottom-16 left-1/2 z-20 -translate-x-1/2 rounded-lg border px-3 py-2 text-sm ${notice.tone === 'bad' ? 'text-bad-fg' : 'text-ok-fg'}`}
     >
       {notice.text}
     </p>

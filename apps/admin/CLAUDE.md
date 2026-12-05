@@ -1,6 +1,6 @@
 # apps/admin — the dashboards (org + store)
 
-Vite SPA, React 19 with the React Compiler, TanStack Router and Query, Tailwind v4. **The rules are in `spec/05-frontend-conventions.md`; read it before your first change here.** The feature spec is `spec/features/F25-dashboard-shells.md`, the design tokens are in `spec/design/admin-ui/`.
+Vite SPA, React 19 with the React Compiler, TanStack Router and Query, Tailwind v4. **The rules are in `spec/05-frontend-conventions.md`; read it before your first change here.** The feature spec is `spec/features/F25-dashboard-shells.md`, **the accepted design is `spec/design/admin-ui/README.md` (principles, page anatomy, tokens, shadcn/ui component mapping) with `tokens.css`, `prototype/` and `canvas/`: read it before touching any UI.**
 
 ## The five principles (05 §1)
 
@@ -9,6 +9,13 @@ Vite SPA, React 19 with the React Compiler, TanStack Router and Query, Tailwind 
 3. **Render is pure.** Side effects go in event handlers, loaders, mutations, or an effect that synchronizes with something outside React. No effect to derive state, reset on a prop change (use `key`), or answer a click.
 4. **The React Compiler memoizes.** No `useMemo`/`useCallback`/`memo` unless a measurement or a non-compiled library needs it, with a comment saying which.
 5. **Features are vertical slices with one public surface.** `features/<resource>/index.ts` is the only thing another feature imports. `shared/` never imports from `features/`. Code moves to `shared/` when a second feature needs it.
+
+## Design (spec/design/admin-ui/README.md)
+
+- shadcn/ui on Radix: build UI from `shared/ui` (Button, Input, Checkbox, Tabs, StatusBadge, PageHeader, Popover, Dialog); add the missing primitive there, not inline. Lists use TanStack Table (`shared/list`), ⌘K is cmdk (`app/components/command-palette.tsx`).
+- Quiet monochrome zinc; **colour only for status** (`StatusBadge`: ok/warn/bad/info, draft and archived grey); **glow (`glow-selected`, `glow-focus`, `glow-bulk-bar`) only for selected or focused**; primary button solid black (`variant="primary"`), never `bg-accent`.
+- The sidebar is the near-black `.sb-dark` frame (`app/components/sidebar-frame.tsx`); there is no top header. Every page starts with `PageHeader` (row 1: sidebar toggle, title, tabs, actions); lists add one filter row (row 2), then the table fills the viewport with fixed header and footer.
+- Geist and Geist Mono (`num` utility for SKUs, prices, counts), body 13 px, row density 44/56 px.
 
 ## Layout (05 §3)
 
