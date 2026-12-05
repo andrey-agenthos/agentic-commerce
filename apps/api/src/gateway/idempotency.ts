@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { ApiError } from '@commerce/contracts';
-import { db, runCrossEnv, runInScope, sql, type Scope } from '@commerce/db';
+import { db, runInScope, sql, type Scope } from '@commerce/db';
 import { canonicalJson } from '../canonical.js';
 
 /**
@@ -157,13 +157,5 @@ export function releaseIdempotent(scope: Scope, claim: IdempotencyClaim): Promis
     await db.execute(
       sql`delete from idempotency_record where ${identity(claim)} and status = 'in_progress'`,
     );
-  });
-}
-
-/** Deletes expired records of every organization. The worker (F04.8) runs it periodically. */
-export function purgeExpiredIdempotency(): Promise<number> {
-  return runCrossEnv('idempotency_purge', async () => {
-    const result = await db.execute(sql`delete from idempotency_record where expires_at < now()`);
-    return result.rowCount ?? 0;
   });
 }

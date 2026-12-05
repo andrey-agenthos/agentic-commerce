@@ -29,6 +29,13 @@
       "when": 1796456377204,
       "tag": "0003_scope_resolution_api_key",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796457415409,
+      "tag": "0004_domain_events",
+      "breakpoints": true
     }
   ]
 }
