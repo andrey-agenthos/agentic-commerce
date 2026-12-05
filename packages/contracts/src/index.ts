@@ -37,12 +37,14 @@ export {
   type JsonSchema,
 } from './json-schema.js';
 export {
+  ACCESS_MODES,
   OPERATION_KINDS,
   OperationRegistry,
   SURFACES,
   createRegistry,
   defineOperation,
   mcpToolName,
+  type AccessMode,
   type HttpBinding,
   type HttpMethod,
   type Operation,
@@ -51,4 +53,11 @@ export {
   type OperationKind,
   type Surface,
 } from './registry.js';
+export {
+  authResendVerification,
+  authSignInPassword,
+  authSignOut,
+  authSignUp,
+  authVerifyEmail,
+} from './operations/auth.js';
 export { registry } from './operations/index.js';

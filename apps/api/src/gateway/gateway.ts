@@ -17,12 +17,13 @@ import { runInScope, type Scope } from '@commerce/db';
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sendError } from './errors.js';
-import { OperationHandlers } from './handlers.js';
-import type {
-  Authenticator,
-  EnvironmentResolver,
-  Principal,
-  ResolvedEnvironment,
+import { CommittedFailure, OperationHandlers } from './handlers.js';
+import {
+  ANONYMOUS_PRINCIPAL,
+  type Authenticator,
+  type EnvironmentResolver,
+  type Principal,
+  type ResolvedEnvironment,
 } from './ports.js';
 import {
   AUTHENTICATOR,
@@ -170,16 +171,20 @@ export class Gateway implements OnApplicationBootstrap {
       if (!hostEnvironment) throw new ApiError({ code: 'NOT_FOUND' });
     }
 
-    // 2. The credential. Nothing below runs without a principal.
-    const principal = await this.authenticator.authenticate({
-      method: request.method,
-      path: request.url.split('?')[0] ?? request.url,
-      headers: request.headers,
-      surface: operation.surface,
-      hostKind: route.hostKind,
-      environment: hostEnvironment,
-      ip: request.ip,
-    });
+    // 2. The credential. Nothing below runs without a principal; public operations (F01 §9.2,
+    //    `access: 'public'`) take the anonymous one.
+    const principal =
+      operation.access === 'public'
+        ? ANONYMOUS_PRINCIPAL
+        : await this.authenticator.authenticate({
+            method: request.method,
+            path: request.url.split('?')[0] ?? request.url,
+            headers: request.headers,
+            surface: operation.surface,
+            hostKind: route.hostKind,
+            environment: hostEnvironment,
+            ip: request.ip,
+          });
 
     // 3. The environment of the request, never taken from the body (06 TN-08).
     const environment = await this.selectEnvironment(
@@ -220,26 +225,47 @@ export class Gateway implements OnApplicationBootstrap {
     // 7. Run the handler inside the scope the principal and environment define.
     const handler = this.handlers.get(operation.name);
     if (!handler) throw new Error(`Operation "${operation.name}" has no handler.`);
-    const scope: Scope = environment
-      ? {
-          kind: 'environment',
-          organizationId: environment.organizationId,
-          environmentId: environment.id,
-        }
-      : { kind: 'organization', organizationId: principal.organizationId };
-    const result = await runInScope(scope, () =>
-      handler(input, {
-        requestId: request.id,
-        principal,
-        scope,
-        environment,
-        apiVersion: version.version,
-      }),
-    );
+    // Public and session-only operations act on global (G) tables: the platform scope (06 §2.2).
+    const scope: Scope =
+      operation.access !== 'permissions'
+        ? { kind: 'platform' }
+        : environment
+          ? {
+              kind: 'environment',
+              organizationId: environment.organizationId,
+              environmentId: environment.id,
+            }
+          : { kind: 'organization', organizationId: principal.organizationId };
+    const responseHeaders: [string, string][] = [];
+    const outcome = await runInScope(scope, async () => {
+      try {
+        const value = await handler(input, {
+          requestId: request.id,
+          principal,
+          scope,
+          environment,
+          apiVersion: version.version,
+          request: {
+            ip: request.ip,
+            userAgent: headerValue(request, 'User-Agent') ?? null,
+            cookieHeader: headerValue(request, 'Cookie'),
+          },
+          response: { append: (name, value) => void responseHeaders.push([name, value]) },
+        });
+        return { ok: true as const, value };
+      } catch (error) {
+        // A refusal that keeps its writes: commit the transaction, then fail below.
+        if (error instanceof CommittedFailure) return { ok: false as const, error: error.error };
+        throw error;
+      }
+    });
+    if (!outcome.ok) throw outcome.error;
+    const result = outcome.value;
 
     // 8. Only declared output fields leave the server (BR-F04-51).
     const body = operation.output.parse(result);
     void reply.headers(version.headers);
+    for (const [name, value] of responseHeaders) void reply.header(name, value);
     if (operation.surface !== 'storefront') void reply.header('Cache-Control', 'no-store');
     return reply.status(operation.http.success).send(body);
   }

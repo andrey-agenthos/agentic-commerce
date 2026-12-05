@@ -1,8 +1,33 @@
-import type { Operation, OperationRegistry } from '@commerce/contracts';
+import type { ApiError, Operation, OperationRegistry } from '@commerce/contracts';
 import type { Scope } from '@commerce/db';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { Principal, ResolvedEnvironment } from './ports.js';
+
+/** What a handler may read of the HTTP request, for operations that start sessions (F01). */
+export type RequestDetails = {
+  ip: string;
+  userAgent: string | null;
+  /** The raw `Cookie` header. */
+  cookieHeader: string | undefined;
+};
+
+/** Headers a handler adds to a successful response, such as `Set-Cookie`. */
+export type ResponseHeaders = {
+  append(name: string, value: string): void;
+};
+
+/**
+ * Throw this from a handler to fail the request but keep what the handler wrote: the transaction
+ * commits, then the gateway answers with `error`. For a refusal that must leave a trace, such as
+ * the `login.failed` security event (F01 §8.1). An ordinary `ApiError` rolls everything back.
+ */
+export class CommittedFailure extends Error {
+  constructor(readonly error: ApiError) {
+    super(error.message, { cause: error });
+    this.name = 'CommittedFailure';
+  }
+}
 
 /** What a handler knows about the request. The scope is already open around it (06 TN-08). */
 export type OperationContext = {
@@ -13,6 +38,8 @@ export type OperationContext = {
   /** The environment of the request; null for organization operations. */
   environment: ResolvedEnvironment | null;
   apiVersion: string;
+  request: RequestDetails;
+  response: ResponseHeaders;
 };
 
 export type OperationHandler<O extends Operation> = (

@@ -38,6 +38,20 @@ export type Principal = {
   permissions: ReadonlySet<string>;
   /** `api_key.api_version` or `app.api_version` (8.15). */
   pinnedApiVersion?: string;
+  /** Set when the credential is a dashboard session cookie (F01, 06 §5); `actor.id` is the user. */
+  session?: { id: string; userId: string };
+};
+
+/** `Principal.organizationId` of a credential that belongs to no organization (a dashboard session). */
+export const NO_ORGANIZATION_ID = '00000000-0000-0000-0000-000000000000';
+
+/** Who calls an operation with `access: 'public'` (F01.1): nobody, with no permissions. */
+export const ANONYMOUS_PRINCIPAL: Principal = {
+  actor: { type: 'system', id: null },
+  organizationId: NO_ORGANIZATION_ID,
+  environmentId: null,
+  environmentAccess: [],
+  permissions: new Set(),
 };
 
 export type AuthRequest = {

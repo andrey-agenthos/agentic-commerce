@@ -32,6 +32,10 @@ handlers.implement(storeSettingsGet, async (input, context) => {
 
 Startup fails if an operation has no handler or the reverse. Never write a route by hand.
 
+## Access modes
+
+`access` defaults to `permissions`: the caller needs the listed permission codes. Org-surface operations may instead declare `authenticated` (any valid session) or `public` (no credential) with no permissions; the gateway runs them in the platform scope. Only the F01 auth operations use these.
+
 ## What you get
 
 - **Routes** on `/admin/api` (environment host), `/env/api` (org host with `X-Environment`), `/storefront/api`, `/org/api`. The default binding follows from `kind` (`get` → `GET /{resource}/{id}`, `create` → `POST /{resource}`, …); override with `http`. GET input is the flat query string (use `z.coerce`); other input is the JSON body. Path parameters win over body keys.

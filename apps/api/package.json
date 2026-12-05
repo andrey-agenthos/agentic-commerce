@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@commerce/auth": "workspace:*",
     "@commerce/contracts": "workspace:*",
     "@commerce/db": "workspace:*",
     "@nestjs/common": "12.6.3",

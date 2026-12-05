@@ -26,6 +26,16 @@ export const OPERATION_KINDS = [
 ] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
+/**
+ * Who may call an operation. `permissions` (the default): a credential that holds every code in
+ * `permissions`. `authenticated`: any valid credential, no permission code (the `me.*` and
+ * `auth.sign_out` operations act on the caller themselves). `public`: no credential (the
+ * pre-authentication `auth.*` operations of F01 §9.2). Both of the last two run in the platform
+ * scope and live on the `org` surface.
+ */
+export const ACCESS_MODES = ['permissions', 'authenticated', 'public'] as const;
+export type AccessMode = (typeof ACCESS_MODES)[number];
+
 const READ_KINDS: readonly OperationKind[] = ['get', 'list', 'read_action'];
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -56,6 +66,8 @@ export type OperationDefinition<I extends OperationInput, O extends z.ZodType> =
   output: O;
   /** Required permission codes, `<resource>:<action>` (01 §10). All must be held (S-02). */
   permissions: readonly string[];
+  /** Default `permissions`. See `ACCESS_MODES`. */
+  access?: AccessMode;
   http?: Partial<HttpBinding>;
   /** Defaults to true for reads, update and delete; false otherwise (8.18 idempotentHint). */
   idempotent?: boolean;
@@ -155,8 +167,15 @@ export function defineOperation<I extends OperationInput, O extends z.ZodType>(
       fail(`"${permission}" is not a <resource>:<action> permission code.`);
     }
   }
-  if (def.surface !== 'storefront' && def.permissions.length === 0) {
-    fail('Admin and Org operations declare at least one permission (S-02).');
+  const access = def.access ?? 'permissions';
+  if (access === 'permissions') {
+    if (def.surface !== 'storefront' && def.permissions.length === 0) {
+      fail('Admin and Org operations declare at least one permission (S-02).');
+    }
+  } else {
+    if (def.surface !== 'org')
+      fail(`access "${access}" is only for operations on the org surface.`);
+    if (def.permissions.length > 0) fail(`access "${access}" operations declare no permissions.`);
   }
 
   const derived = deriveHttp(def);
@@ -184,6 +203,7 @@ export function defineOperation<I extends OperationInput, O extends z.ZodType>(
     input: def.input,
     output: def.output,
     permissions: def.permissions,
+    access,
     http,
     idempotent: def.idempotent ?? (readOnly || def.kind === 'update' || def.kind === 'delete'),
     destructive: def.destructive ?? false,

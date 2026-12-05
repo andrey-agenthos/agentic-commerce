@@ -139,8 +139,19 @@ describe('OperationRegistry', () => {
     expect(registry.get('nope.get')).toBeUndefined();
   });
 
-  it('starts the platform registry empty', () => {
-    expect(platformRegistry.list()).toEqual([]);
+  it('holds only the F01.1 auth operations so far', () => {
+    expect(
+      platformRegistry
+        .list()
+        .map((operation) => operation.name)
+        .sort(),
+    ).toEqual([
+      'auth.resend_verification',
+      'auth.sign_in_password',
+      'auth.sign_out',
+      'auth.sign_up',
+      'auth.verify_email',
+    ]);
   });
 });
 
@@ -225,5 +236,20 @@ describe('generated documents', () => {
       paths: object;
     };
     expect(storefront.paths).toEqual({});
+  });
+});
+
+describe('access modes', () => {
+  it('defaults to permissions and lets only org operations skip them', () => {
+    expect(defineOperation(widgetGet()).access).toBe('permissions');
+    const org = { surface: 'org', permissions: [], access: 'public', kind: 'action' };
+    expect(defineOperation(widgetGet(org)).access).toBe('public');
+    expect(defineOperation(widgetGet({ ...org, access: 'authenticated' })).access).toBe(
+      'authenticated',
+    );
+    expect(() => defineOperation(widgetGet({ ...org, surface: 'admin' }))).toThrow(/org surface/);
+    expect(() => defineOperation(widgetGet({ ...org, permissions: ['widgets:read'] }))).toThrow(
+      /no permissions/,
+    );
   });
 });

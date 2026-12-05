@@ -99,7 +99,9 @@ type CatalogRow = {
  * The TN-04 catalog check: every table in `public` with an `environment_id` or `organization_id`
  * column must have RLS enabled and exactly one policy, `tenant_isolation`, on the right setting in
  * both USING and WITH CHECK. A table with `environment_id NOT NULL` is an E table; otherwise O.
- * Partitions are checked too, because querying a partition directly skips the parent's policies.
+ * A nullable `organization_id` (such as `security_event`'s, a G table that only mentions an organization)
+ * does not make a table tenant data. Partitions are checked too, because querying a partition
+ * directly skips the parent's policies.
  */
 export async function findTenantIsolationViolations(
   client: pg.Client,
@@ -118,7 +120,7 @@ export async function findTenantIsolationViolations(
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
      GROUP BY c.oid, c.relname, c.relrowsecurity
-    HAVING bool_or(a.attname IN ('environment_id', 'organization_id'))
+    HAVING bool_or(a.attname IN ('environment_id', 'organization_id') AND a.attnotnull)
      ORDER BY c.relname`);
 
   const violations: TenantIsolationViolation[] = [];
