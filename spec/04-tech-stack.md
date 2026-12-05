@@ -17,7 +17,7 @@
 | Client state | Zustand | Decided |
 | UI components | shadcn/ui + Radix UI, Tailwind CSS v4 | Given · Default (Tailwind v4) |
 | Forms | React Hook Form + Zod | Decided |
-| Tables | TanStack Table + TanStack Virtual | Decided |
+| Tables | TanStack Virtual for windowing; the table model is the F25.4 list registry (no TanStack Table) | Decided; amended by F25.4 |
 | Charts | Recharts via shadcn Charts | Decided |
 | Rich text | Tiptap (ProseMirror JSON in `jsonb`) | Decided |
 | Automation canvas | React Flow (xyflow) + elkjs auto-layout | Decided · Default (elkjs) |
@@ -101,7 +101,7 @@ Exact versions are pinned (`.npmrc` `save-exact`); upgrades are their own PRs.
 - **TanStack Query** is the only cache of server data, fed by the generated `api-client` hooks. Mutations invalidate by operation tags that come from the registry.
 - **Zustand** holds editor-local state: the journey canvas, the F27 layout editor, the command menu and the unsaved-changes guard (BR-F25-51). Server data is never copied into Zustand.
 - **React Hook Form + Zod.** Forms use the same Zod schemas as the API, from `packages/contracts`. The F06 attribute editors (14 input types) are RHF field components chosen from the product type schema.
-- **TanStack Table + Virtual** for every F25 list page: server-side sort, filter and pagination, column configuration, bulk selection.
+- **TanStack Virtual** windows every F25 list page past 100 rows. Sort, filter, pagination, column configuration and bulk selection are server-driven and already described by the F25 §8.3 list registry, so F25.4 renders a plain `<table>` from it instead of adding TanStack Table (its v8 instance is not React Compiler friendly and would duplicate the registry).
 - **Recharts (shadcn Charts)** for the home widgets, F22 reports and campaign results. If paths/Sankey (F22.29) or very dense heatmaps outgrow it, Apache ECharts may be added for those charts only (record the change in §9).
 - **Tiptap** stores ProseMirror JSON in `jsonb`. The server renders it to HTML (storefront) and Markdown (F21 `content.markdown`) with the same extension set. Embedded assets sync through S-06 `asset_usage`.
 - **React Flow (xyflow)** for the F19 journey canvas. Custom nodes are plain React styled with shadcn. elkjs auto-layouts branches. The canvas edits a journey *definition* document; Temporal executes it (§5.3).
