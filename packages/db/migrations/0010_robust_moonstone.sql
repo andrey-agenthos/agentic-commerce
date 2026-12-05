@@ -65,7 +65,8 @@ CREATE INDEX "mcp_tool_call_started_idx" ON "mcp_tool_call" USING btree ("organi
 CREATE INDEX "mcp_tool_call_session_idx" ON "mcp_tool_call" USING btree ("mcp_session_id","sequence");--> statement-breakpoint
 CREATE INDEX "mcp_tool_call_tool_idx" ON "mcp_tool_call" USING btree ("environment_id","tool_name","started_at" DESC NULLS LAST);--> statement-breakpoint
 CREATE POLICY "tenant_isolation" ON "mcp_session" AS PERMISSIVE FOR ALL TO public USING (organization_id = (SELECT nullif(current_setting('app.organization_id', true), '')::uuid)) WITH CHECK (organization_id = (SELECT nullif(current_setting('app.organization_id', true), '')::uuid));--> statement-breakpoint
-CREATE POLICY "tenant_isolation" ON "mcp_tool_call" AS PERMISSIVE FOR ALL TO public USING (organization_id = (SELECT nullif(current_setting('app.organization_id', true), '')::uuid)) WITH CHECK (organization_id = (SELECT nullif(current_setting('app.organization_id', true), '')::uuid));--> statement-breakpoint
+CREATE POLICY "tenant_isolation" ON "mcp_tool_call" AS PERMISSIVE FOR ALL TO public USING (organization_id = (SELECT nullif(current_setting('app.organization_id', true), '')::uuid)) WITH CHECK (organization_id = (SELECT nullif(current_setting('app.organization_id', true), '')::uuid));
+--> statement-breakpoint
 -- mcp_tool_call is partitioned by month (F04 5.16). Each partition needs its own RLS policy
 -- (06 TN-02/TN-04); SECURITY DEFINER lets the worker (commerce_app) add partitions.
 CREATE FUNCTION create_mcp_tool_call_partition(month date) RETURNS text
