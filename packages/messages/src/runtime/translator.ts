@@ -203,9 +203,10 @@ export class Translator {
     );
     try {
       const out = compiled.format<string>({
-        ...this.#values(params, depth),
         ...tags,
         br: () => '\n',
+        // Last: a placeholder named like a tag (`{code}`) is a value, not the tag renderer.
+        ...this.#values(params, depth),
       });
       return Array.isArray(out) ? out.join('') : out;
     } catch (error) {
@@ -230,8 +231,8 @@ export class Translator {
     }
     try {
       const out = compiled.format<T | string>({
-        ...this.#values(params, depth),
         ...handlers,
+        ...this.#values(params, depth),
       } as Record<string, PrimitiveType>);
       return Array.isArray(out) ? out : [out];
     } catch (error) {
