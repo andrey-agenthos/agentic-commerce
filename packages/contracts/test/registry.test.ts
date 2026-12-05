@@ -139,8 +139,14 @@ describe('OperationRegistry', () => {
     expect(registry.get('nope.get')).toBeUndefined();
   });
 
-  it('starts the platform registry empty', () => {
-    expect(platformRegistry.list()).toEqual([]);
+  it('registers the API key operations of F04.2 in the platform registry', () => {
+    expect(platformRegistry.list().map((operation) => operation.name)).toEqual([
+      'api_key.list',
+      'api_key.get',
+      'api_key.create',
+      'api_key.update',
+      'api_key.revoke',
+    ]);
   });
 });
 

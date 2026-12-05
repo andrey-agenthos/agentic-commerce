@@ -1,15 +1,30 @@
 import { Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
 import { closeDatabase } from '@commerce/db';
+import { registry as platformRegistry } from '@commerce/contracts';
+import { ApiKeysModule } from './api-keys/api-keys.module.js';
+import type { ApiKeyOptions } from './api-keys/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { HealthController } from './health/health.controller.js';
 
 @Module({})
 export class AppModule implements OnApplicationShutdown {
-  static register(config: GatewayConfig, options: GatewayOptions = {}): DynamicModule {
+  /**
+   * `keys` turns on the environment API keys (F04.2) for the platform registry. A test with its
+   * own registry leaves it out: the key operations belong to the platform registry only.
+   */
+  static register(
+    config: GatewayConfig,
+    options: GatewayOptions = {},
+    keys?: ApiKeyOptions,
+  ): DynamicModule {
+    const withKeys = keys !== undefined && options.registry === undefined;
     return {
       module: AppModule,
-      imports: [GatewayModule.forRoot(config, options)],
+      imports: [
+        GatewayModule.forRoot(config, options),
+        ...(withKeys ? [ApiKeysModule.forRoot({ keys, registry: platformRegistry })] : []),
+      ],
       controllers: [HealthController],
     };
   }

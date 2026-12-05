@@ -2,3 +2,5 @@
 //   import './product.js';
 // Importing the file registers its operations in `registry`.
 export { registry } from './registry.js';
+import './api-key.js';
+export * from './api-key.js';

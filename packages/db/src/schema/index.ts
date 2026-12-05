@@ -5,3 +5,4 @@
 // Environment (E) and organization (O) tables use the helpers in `../columns.ts`:
 //   environmentId() / organizationId(), standardColumns(), tenantIsolation('environment' | 'organization').
 export * from './developer-platform.js';
+export * from './api-keys.js';
