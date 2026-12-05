@@ -1,0 +1,91 @@
+import {
+  attributeBulkCreate,
+  attributeBulkDelete,
+  attributeBulkTranslate,
+  attributeBulkUpdate,
+  attributeBulkUpsert,
+  attributeChangeSlug,
+  attributeCreate,
+  attributeDelete,
+  attributeGet,
+  attributeList,
+  attributeTranslate,
+  attributeUpdate,
+  attributeValueArchive,
+  attributeValueBulkCreate,
+  attributeValueBulkDelete,
+  attributeValueCreate,
+  attributeValueDelete,
+  attributeValueList,
+  attributeValueReorder,
+  attributeValueTranslate,
+  attributeValueUnarchive,
+  attributeValueUpdate,
+} from '@commerce/contracts';
+import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
+import { DatabaseAuditWriter } from '../audit/writer.js';
+import { OperationHandlers } from '../gateway/handlers.js';
+import { attributeHandlers } from './attribute.handlers.js';
+import { AnyLocale, NoGroups, UnverifiedAssets, type AttributeDependencies } from './ports.js';
+import { valueHandlers } from './value.handlers.js';
+
+const ATTRIBUTE_DEPENDENCIES = Symbol('ATTRIBUTE_DEPENDENCIES');
+
+export type AttributesModuleOptions = Partial<AttributeDependencies>;
+
+/**
+ * Binds the `attribute.*` and `attribute_value.*` operations (F06.1). F09 (swatch assets), F05.7
+ * (locales) and F06.4 (groups) pass their ports to `forRoot` when they land.
+ */
+@Module({})
+export class AttributesModule implements OnModuleInit {
+  constructor(
+    @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
+    @Inject(ATTRIBUTE_DEPENDENCIES) private readonly deps: AttributeDependencies,
+  ) {}
+
+  static forRoot(options: AttributesModuleOptions = {}): DynamicModule {
+    const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
+    const deps: AttributeDependencies = {
+      assets: options.assets ?? new UnverifiedAssets(),
+      locales: options.locales ?? new AnyLocale(),
+      groups: options.groups ?? new NoGroups(),
+      audit,
+    };
+    return {
+      module: AttributesModule,
+      providers: [
+        { provide: ATTRIBUTE_DEPENDENCIES, useValue: deps },
+        { provide: AUDIT_WRITER, useValue: audit },
+      ],
+    };
+  }
+
+  onModuleInit(): void {
+    const a = attributeHandlers(this.deps);
+    const v = valueHandlers(this.deps);
+    this.handlers.implement(attributeList, a.list);
+    this.handlers.implement(attributeGet, a.get);
+    this.handlers.implement(attributeCreate, a.create);
+    this.handlers.implement(attributeUpdate, a.update);
+    this.handlers.implement(attributeChangeSlug, a.changeSlug);
+    this.handlers.implement(attributeDelete, a.delete);
+    this.handlers.implement(attributeBulkCreate, a.bulkCreate);
+    this.handlers.implement(attributeBulkUpsert, a.bulkUpsert);
+    this.handlers.implement(attributeBulkUpdate, a.bulkUpdate);
+    this.handlers.implement(attributeBulkDelete, a.bulkDelete);
+    this.handlers.implement(attributeTranslate, a.translate);
+    this.handlers.implement(attributeBulkTranslate, a.bulkTranslate);
+    this.handlers.implement(attributeValueList, v.list);
+    this.handlers.implement(attributeValueCreate, v.create);
+    this.handlers.implement(attributeValueBulkCreate, v.bulkCreate);
+    this.handlers.implement(attributeValueUpdate, v.update);
+    this.handlers.implement(attributeValueReorder, v.reorder);
+    this.handlers.implement(attributeValueArchive, v.archive);
+    this.handlers.implement(attributeValueUnarchive, v.unarchive);
+    this.handlers.implement(attributeValueDelete, v.delete);
+    this.handlers.implement(attributeValueBulkDelete, v.bulkDelete);
+    this.handlers.implement(attributeValueTranslate, v.translate);
+  }
+}

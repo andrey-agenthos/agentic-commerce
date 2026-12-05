@@ -317,7 +317,7 @@ Indexes:
 - `UNIQUE (environment_id, attribute_id, reference_product_id) WHERE reference_product_id IS NOT NULL` (and one each for the other five reference_* columns): one shared row per target
 - `UNIQUE (environment_id, attribute_id, boolean_value) WHERE value_kind = 'boolean'`
 - `UNIQUE (environment_id, attribute_id, unique_key) WHERE unique_key IS NOT NULL` (D: is_unique)
-- `UNIQUE (environment_id, attribute_id, owner_product_id) WHERE owner_product_id IS NOT NULL AND value_kind <> 'rich_text'` and the same for variant/page. Note: an owner has ≤ 1 owned row per attribute because all owned types are single-valued.
+- `UNIQUE (environment_id, attribute_id, owner_product_id) WHERE owner_product_id IS NOT NULL` and the same for variant/page, with no exception for `rich_text`: an owner has ≤ 1 owned row per attribute because all owned types, rich text included, are single-valued (F06.1 builds it this way; an earlier draft excluded `rich_text`).
 - `(environment_id, attribute_id, sort_order)` (picker ordering)
 - `(environment_id, attribute_id, numeric_value_base) WHERE numeric_value_base IS NOT NULL` (range facets / sort)
 - `(environment_id, attribute_id, date_value)`, `(environment_id, attribute_id, date_time_value)`

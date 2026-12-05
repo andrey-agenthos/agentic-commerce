@@ -148,6 +148,13 @@
       "when": 1796468977357,
       "tag": "0020_environment_operation",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796475378302,
+      "tag": "0021_attributes_values",
+      "breakpoints": true
     }
   ]
 }
