@@ -222,8 +222,22 @@
     {
       "idx": 31,
       "version": "7",
-      "when": 1796491495026,
-      "tag": "0031_saved_view_user_preference",
+      "when": 1796490311277,
+      "tag": "0031_tax_data_model",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796491803077,
+      "tag": "0032_products_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796492306770,
+      "tag": "0033_saved_view_user_preference",
       "breakpoints": true
     }
   ]

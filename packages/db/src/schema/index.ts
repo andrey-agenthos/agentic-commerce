@@ -20,3 +20,5 @@ export * from './exchange-rates.js';
 export * from './translations.js';
 export * from './staff-notifications.js';
 export * from './ui-state.js';
+export * from './products.js';
+export * from './taxes.js';

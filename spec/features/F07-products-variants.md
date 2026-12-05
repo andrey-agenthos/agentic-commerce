@@ -186,7 +186,7 @@ Purpose: the product container. Soft-deleted.
 | primary_category_id | uuid | Y | NULL | FK → category.id (F08) ON DELETE SET NULL (F08 reassigns first) | Canonical category (breadcrumbs, canonical URL) |
 | brand_id | uuid | Y | NULL | FK → brand.id (F08) ON DELETE SET NULL | |
 | tax_class_id | uuid | Y | NULL | FK → tax_class.id (F12) ON DELETE SET NULL | Override; NULL ⇒ inherit `product_type.tax_class_id` |
-| default_variant_id | uuid | Y | NULL | FK → product_variant.id DEFERRABLE INITIALLY DEFERRED, ON DELETE SET NULL | Pre-selected/only variant; NULL only transiently inside a create transaction |
+| default_variant_id | uuid | Y | NULL | FK → product_variant.id (not deferrable: the create transaction inserts the product, then its variants, then sets this column), ON DELETE SET NULL | Pre-selected/only variant; NULL only transiently inside a create transaction |
 | weight_grams | numeric(12,3) | Y | NULL | ≥ 0, ≤ 10 000 000 | Product default weight; variant weight overrides; falls back to `product_type.default_weight_grams` |
 | seo_title **[T]** | text | Y | NULL | ≤ 70 | 01 §13 |
 | seo_description **[T]** | text | Y | NULL | ≤ 300 | 01 §13 |
@@ -280,7 +280,7 @@ Purpose: sellable unit. Soft-deleted.
 | preorder_global_threshold | integer | Y | NULL | ≥ 0 | Max preorder units across channels (F10 enforces) |
 | preorder_ships_on | date | Y | NULL | | Expected ship date shown on storefront |
 | is_shipping_required | boolean | Y | NULL | | NULL ⇒ from type (and product for gift cards); explicit false allowed only for kinds that allow it (§6) |
-| allows_custom_amount | boolean | N | false | only when kind=gift_card | Gift card custom amount variant (§8.15) |
+| is_open_amount | boolean | N | false | only when kind=gift_card | Gift card open-amount variant (§8.15; renamed from `allows_custom_amount` per 03 C-08) |
 | external_reference | text | Y | NULL | ≤ 255; unique partial (env, external_reference) WHERE NOT NULL AND deleted_at IS NULL | |
 | deleted_at | timestamptz | Y | NULL | | |
 | deleted_by | actor_ref | Y | NULL | | |
@@ -369,8 +369,8 @@ Purpose: variant price & availability per channel — **the only catalog price**
 | prior_price_override_amount | numeric(19,4) | Y | NULL | ≥ 0 | Manual override (imported history, legal advice); used instead of computed if set |
 | is_available_for_purchase | boolean | N | true | | Per-variant per-channel kill switch |
 | preorder_quantity_threshold | integer | Y | NULL | ≥ 0 | Channel preorder cap (F10 enforces) |
-| custom_amount_min_amount | numeric(19,4) | Y | NULL | > 0; only if variant.allows_custom_amount | Gift card custom amount lower bound |
-| custom_amount_max_amount | numeric(19,4) | Y | NULL | ≥ min | Upper bound |
+| open_amount_min | numeric(19,4) | Y | NULL | > 0; only if variant.is_open_amount | Gift card custom amount lower bound |
+| open_amount_max | numeric(19,4) | Y | NULL | ≥ min | Upper bound |
 | price_updated_at | timestamptz | Y | NULL | | Last change of price_amount |
 | ＋ standard columns | | | | | |
 
@@ -727,7 +727,7 @@ erDiagram
 
 - **BR-F07-53** **service**: `is_shipping_required = false` forced (type-level); variants cannot set it to true (`INVALID`). `track_inventory` defaults false. Weight optional and ignored for shipping.
 - **BR-F07-54** **digital**: shipping forced false; every variant that is purchasable must have a `digital_content` row (publish gate extension: `DIGITAL_CONTENT_MISSING` when making a digital variant purchasable). `track_inventory` defaults false.
-- **BR-F07-55** **gift_card**: each fixed-denomination variant's price in a channel is its face value in that channel currency. A variant with `allows_custom_amount=true` requires `custom_amount_min_amount` and `custom_amount_max_amount` on every vcl where it is purchasable (`CUSTOM_AMOUNT_BOUNDS_REQUIRED`); `price_amount` must be within bounds. Max 1 custom-amount variant per product. Gift-card products are never subject to catalogue promotions (F13 excludes them) and never subject to Omnibus. On fulfillment, F18 asks F13 to issue a gift card per unit with the paid face value. `is_shipping_required` = `product.is_gift_card_physical`.
+- **BR-F07-55** **gift_card**: each fixed-denomination variant's price in a channel is its face value in that channel currency. A variant with `is_open_amount=true` requires `open_amount_min` and `open_amount_max` on every vcl where it is purchasable (`CUSTOM_AMOUNT_BOUNDS_REQUIRED`); `price_amount` must be within bounds. Max 1 custom-amount variant per product. Gift-card products are never subject to catalogue promotions (F13 excludes them) and never subject to Omnibus. On fulfillment, F18 asks F13 to issue a gift card per unit with the paid face value. `is_shipping_required` = `product.is_gift_card_physical`.
 - **BR-F07-56** **bundle**: product of `kind=bundle`; each variant is a bundle SKU whose components are defined in F11 `bundle_component`. F07 treats bundle variants like any variant for pricing and listings; stock availability is derived by F10/F11 from components (bundle variants have `track_inventory = false` by default); a bundle variant cannot be purchasable unless F11 reports ≥ 1 component (`BUNDLE_HAS_NO_COMPONENTS`, checked via F11 service in the publish gate).
 - **BR-F07-57** **standard**: shipping per type; `track_inventory` default from store setting (default true).
 - **BR-F07-60** Only kind `digital` products may have `digital_content` (`DIGITAL_CONTENT_NOT_ALLOWED`). (Hybrid "physical + digital download" is out of scope v1; see OQ.)
@@ -875,7 +875,7 @@ function is_purchasable(variant, channel, now):
     if vcl is null: return (false, 'VARIANT_NOT_IN_CHANNEL')
     if vcl.price_amount is null: return (false, 'NO_PRICE')
     if not vcl.is_available_for_purchase: return (false, 'DISABLED')
-    if kind(variant) == 'gift_card' and variant.allows_custom_amount and (vcl.custom_amount_min_amount is null or vcl.custom_amount_max_amount is null):
+    if kind(variant) == 'gift_card' and variant.is_open_amount and (vcl.open_amount_min is null or vcl.open_amount_max is null):
         return (false, 'CUSTOM_AMOUNT_BOUNDS_MISSING')
     return (true, null)
 ```
@@ -1295,7 +1295,7 @@ Automatic fulfillment: when `automatic_fulfillment` is effective and the order b
 ### 8.15 Gift card products
 
 - Denominations = variants with fixed `price_amount` per channel (e.g. 50/100/200 PLN; 10/25/50 EUR). Selection attribute recommended: "Amount" (dropdown) — not mandatory; has_variants=true types for gift cards typically have one selection attribute.
-- Custom amount variant: `allows_custom_amount = true`; vcl bounds per channel. F15 accepts `custom_amount` on the checkout line for such variants only, validates `min ≤ amount ≤ max` and currency scale, and uses it as the line unit price (`checkout_line` custom price).
+- Custom amount variant: `is_open_amount = true`; vcl bounds per channel. F15 accepts `custom_amount` on the checkout line for such variants only, validates `min ≤ amount ≤ max` and currency scale, and uses it as the line unit price (`checkout_line` custom price).
 - Issuing: on fulfillment of a gift-card line (F18; e-cards auto-fulfil when paid), F13 creates one `gift_card` per unit with `initial_balance` = face value = undiscounted unit price of the line (a discount on a gift-card purchase never reduces its face value), `source_order_line_id`, recipient from line metadata (`gift_card.recipient_email`, `message`, `send_at` — fields captured by F15 as line metadata with these reserved keys).
 - Excluded from catalogue promotions and vouchers by default (F13 enforces), from loyalty earn (F20 decides), and from Omnibus.
 
@@ -1440,11 +1440,11 @@ Conventions per 01 §11: operations named `<resource>.<verb>`, MCP tool `resourc
   "quantity_limits": { "min_per_order": 1, "max_per_order": 10, "increment": 1, "max_per_customer": null },
   "preorder": { "enabled": false, "end_at": null, "global_threshold": null, "ships_on": null },
   "is_shipping_required": null,
-  "allows_custom_amount": false,
+  "is_open_amount": false,
   "channel_listings": [
     { "channel": "chn_pl", "price": "79.00", "compare_at": "99.00", "cost": "21.50",
       "is_available_for_purchase": true, "preorder_quantity_threshold": null,
-      "custom_amount_min": null, "custom_amount_max": null, "prior_price_override": null }
+      "open_amount_min": null, "open_amount_max": null, "prior_price_override": null }
   ],
   "stocks": [ { "warehouse": "wh_main", "quantity": 25 } ],
   "media": ["pmd_… | asset:ast_1"],

@@ -1,5 +1,5 @@
 {
-  "id": "636c66cf-de9b-4b02-bb6a-d6eda11a485f",
+  "id": "813eb400-036b-40c0-81ef-bd44d90dedec",
   "prevId": "0a4ea99f-3394-4583-b049-b151a662c9d6",
   "version": "7",
   "dialect": "postgresql",
@@ -16257,8 +16257,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.saved_view": {
-      "name": "saved_view",
+    "public.tax_class": {
+      "name": "tax_class",
       "schema": "",
       "columns": {
         "id": {
@@ -16333,14 +16333,14 @@
           "notNull": true,
           "default": "current_setting('app.environment_id')::uuid"
         },
-        "resource_key": {
-          "name": "resource_key",
+        "name": {
+          "name": "name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "code": {
+          "name": "code",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -16351,57 +16351,26 @@
           "primaryKey": false,
           "notNull": false
         },
-        "owner_user_id": {
-          "name": "owner_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "visibility": {
-          "name": "visibility",
+        "rate_category": {
+          "name": "rate_category",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'private'"
+          "default": "'custom'"
         },
-        "shared_role_ids": {
-          "name": "shared_role_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "is_system": {
-          "name": "is_system",
+        "is_default": {
+          "name": "is_default",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
         },
-        "definition": {
-          "name": "definition",
+        "tax_app_codes": {
+          "name": "tax_app_codes",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
-        },
-        "definition_schema_version": {
-          "name": "definition_schema_version",
-          "type": "integer",
-          "primaryKey": false,
           "notNull": true,
-          "default": 1
-        },
-        "icon": {
-          "name": "icon",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "color": {
-          "name": "color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
+          "default": "'{}'::jsonb"
         },
         "sort_order": {
           "name": "sort_order",
@@ -16409,86 +16378,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "external_reference": {
+          "name": "external_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
-        "ix_svw_resource": {
-          "name": "ix_svw_resource",
+        "uq_tax_class_name": {
+          "name": "uq_tax_class_name",
           "columns": [
             {
               "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "resource_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "visibility",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sort_order",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_svw_owner": {
-          "name": "ix_svw_owner",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "owner_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "resource_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uq_svw_name_private": {
-          "name": "uq_svw_name_private",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "owner_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "resource_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -16501,13 +16404,12 @@
             }
           ],
           "isUnique": true,
-          "where": "\"saved_view\".\"visibility\" = 'private'",
           "concurrently": false,
           "method": "btree",
           "with": {}
         },
-        "uq_svw_name_shared": {
-          "name": "uq_svw_name_shared",
+        "uq_tax_class_code": {
+          "name": "uq_tax_class_code",
           "columns": [
             {
               "expression": "environment_id",
@@ -16516,29 +16418,60 @@
               "nulls": "last"
             },
             {
-              "expression": "resource_key",
+              "expression": "code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_tax_class_default": {
+          "name": "uq_tax_class_default",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tax_class\".\"is_default\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_tax_class_extref": {
+          "name": "uq_tax_class_extref",
+          "columns": [
+            {
+              "expression": "environment_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "lower(\"name\")",
+              "expression": "external_reference",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"saved_view\".\"visibility\" = 'shared'",
+          "where": "\"tax_class\".\"external_reference\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "saved_view_environment_id_environment_id_fk": {
-          "name": "saved_view_environment_id_environment_id_fk",
-          "tableFrom": "saved_view",
+        "tax_class_environment_id_environment_id_fk": {
+          "name": "tax_class_environment_id_environment_id_fk",
+          "tableFrom": "tax_class",
           "tableTo": "environment",
           "columnsFrom": [
             "environment_id"
@@ -16547,19 +16480,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "saved_view_owner_user_id_user_account_id_fk": {
-          "name": "saved_view_owner_user_id_user_account_id_fk",
-          "tableFrom": "saved_view",
-          "tableTo": "user_account",
-          "columnsFrom": [
-            "owner_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -16578,29 +16498,35 @@
         }
       },
       "checkConstraints": {
-        "saved_view_visibility": {
-          "name": "saved_view_visibility",
-          "value": "\"saved_view\".\"visibility\" in ('private', 'shared')"
+        "tax_class_rate_category_enum": {
+          "name": "tax_class_rate_category_enum",
+          "value": "\"tax_class\".\"rate_category\" IN ('standard', 'reduced', 'reduced_alt', 'super_reduced', 'parking', 'zero', 'exempt', 'not_taxable', 'custom')"
         },
-        "saved_view_name_length": {
-          "name": "saved_view_name_length",
-          "value": "char_length(\"saved_view\".\"name\") between 1 and 80"
+        "tax_class_name_length": {
+          "name": "tax_class_name_length",
+          "value": "char_length(\"tax_class\".\"name\") between 1 and 100"
         },
-        "saved_view_definition_size": {
-          "name": "saved_view_definition_size",
-          "value": "pg_column_size(\"saved_view\".\"definition\") <= 32768"
+        "tax_class_code_length": {
+          "name": "tax_class_code_length",
+          "value": "char_length(\"tax_class\".\"code\") between 1 and 64"
         },
-        "saved_view_color": {
-          "name": "saved_view_color",
-          "value": "\"saved_view\".\"color\" is null or \"saved_view\".\"color\" ~ '^#[0-9A-Fa-f]{6}$'"
+        "tax_class_description_length": {
+          "name": "tax_class_description_length",
+          "value": "char_length(\"tax_class\".\"description\") <= 500"
         }
       },
       "isRLSEnabled": false
     },
-    "public.user_preference": {
-      "name": "user_preference",
+    "public.tax_class_country_rate": {
+      "name": "tax_class_country_rate",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
         "environment_id": {
           "name": "environment_id",
           "type": "uuid",
@@ -16608,23 +16534,73 @@
           "notNull": true,
           "default": "current_setting('app.environment_id')::uuid"
         },
-        "user_id": {
-          "name": "user_id",
+        "tax_class_id": {
+          "name": "tax_class_id",
           "type": "uuid",
           "primaryKey": false,
+          "notNull": false
+        },
+        "country_code": {
+          "name": "country_code",
+          "type": "char(2)",
+          "primaryKey": false,
           "notNull": true
         },
-        "key": {
-          "name": "key",
+        "subdivision_code": {
+          "name": "subdivision_code",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "value": {
-          "name": "value",
-          "type": "jsonb",
+        "rate": {
+          "name": "rate",
+          "type": "numeric(7, 4)",
           "primaryKey": false,
           "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "jurisdiction_name": {
+          "name": "jurisdiction_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
+        "reference_version": {
+          "name": "reference_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
@@ -16632,13 +16608,110 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "created_by_type": {
+          "name": "created_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_type": {
+          "name": "updated_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_id": {
+          "name": "updated_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "uq_tccr": {
+          "name": "uq_tccr",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"tax_class_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "country_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"subdivision_code\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"valid_from\", '-infinity'::date)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ix_tccr_lookup": {
+          "name": "ix_tccr_lookup",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "country_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tax_class_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subdivision_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "user_preference_environment_id_environment_id_fk": {
-          "name": "user_preference_environment_id_environment_id_fk",
-          "tableFrom": "user_preference",
+        "tax_class_country_rate_environment_id_environment_id_fk": {
+          "name": "tax_class_country_rate_environment_id_environment_id_fk",
+          "tableFrom": "tax_class_country_rate",
           "tableTo": "environment",
           "columnsFrom": [
             "environment_id"
@@ -16649,27 +16722,388 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "user_preference_user_id_user_account_id_fk": {
-          "name": "user_preference_user_id_user_account_id_fk",
-          "tableFrom": "user_preference",
-          "tableTo": "user_account",
+        "tax_class_country_rate_tax_class_id_tax_class_id_fk": {
+          "name": "tax_class_country_rate_tax_class_id_tax_class_id_fk",
+          "tableFrom": "tax_class_country_rate",
+          "tableTo": "tax_class",
           "columnsFrom": [
-            "user_id"
+            "tax_class_id"
           ],
           "columnsTo": [
             "id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "tax_class_country_rate_country_code_country_code_fk": {
+          "name": "tax_class_country_rate_country_code_country_code_fk",
+          "tableFrom": "tax_class_country_rate",
+          "tableTo": "country",
+          "columnsFrom": [
+            "country_code"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_class_country_rate_subdivision_code_country_subdivision_code_fk": {
+          "name": "tax_class_country_rate_subdivision_code_country_subdivision_code_fk",
+          "tableFrom": "tax_class_country_rate",
+          "tableTo": "country_subdivision",
+          "columnsFrom": [
+            "subdivision_code"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation": {
+          "name": "tenant_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
+          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
+        }
+      },
+      "checkConstraints": {
+        "tax_class_country_rate_range": {
+          "name": "tax_class_country_rate_range",
+          "value": "\"tax_class_country_rate\".\"rate\" >= 0 and \"tax_class_country_rate\".\"rate\" <= 100"
+        },
+        "tax_class_country_rate_window": {
+          "name": "tax_class_country_rate_window",
+          "value": "\"tax_class_country_rate\".\"valid_until\" is null or \"tax_class_country_rate\".\"valid_from\" is null or \"tax_class_country_rate\".\"valid_until\" > \"tax_class_country_rate\".\"valid_from\""
+        },
+        "tax_class_country_rate_source_enum": {
+          "name": "tax_class_country_rate_source_enum",
+          "value": "\"tax_class_country_rate\".\"source\" IN ('manual', 'eu_reference', 'import')"
+        },
+        "tax_class_country_rate_label_length": {
+          "name": "tax_class_country_rate_label_length",
+          "value": "char_length(\"tax_class_country_rate\".\"label\") <= 64"
+        },
+        "tax_class_country_rate_jurisdiction_length": {
+          "name": "tax_class_country_rate_jurisdiction_length",
+          "value": "char_length(\"tax_class_country_rate\".\"jurisdiction_name\") <= 128"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tax_configuration": {
+      "name": "tax_configuration",
+      "schema": "",
+      "columns": {
+        "environment_id": {
+          "name": "environment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "current_setting('app.environment_id')::uuid"
+        },
+        "default_tax_class_id": {
+          "name": "default_tax_class_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "default_shipping_tax_class_id": {
+          "name": "default_shipping_tax_class_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gift_card_tax_class_id": {
+          "name": "gift_card_tax_class_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shipping_tax_mode": {
+          "name": "shipping_tax_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'tax_class'"
+        },
+        "origin_country": {
+          "name": "origin_country",
+          "type": "char(2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origin_subdivision": {
+          "name": "origin_subdivision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "eu_rate_basis": {
+          "name": "eu_rate_basis",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'destination'"
+        },
+        "oss_registered": {
+          "name": "oss_registered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "oss_member_state": {
+          "name": "oss_member_state",
+          "type": "char(2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ioss_registered": {
+          "name": "ioss_registered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "eu_distance_sales_threshold_alert": {
+          "name": "eu_distance_sales_threshold_alert",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "vat_registrations": {
+          "name": "vat_registrations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "reverse_charge_enabled": {
+          "name": "reverse_charge_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "vat_validation_mode": {
+          "name": "vat_validation_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'vies'"
+        },
+        "vat_validation_unavailable_policy": {
+          "name": "vat_validation_unavailable_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'charge_tax'"
+        },
+        "vat_validation_cache_days": {
+          "name": "vat_validation_cache_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 30
+        },
+        "missing_rate_policy": {
+          "name": "missing_rate_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'zero'"
+        },
+        "tax_app_timeout_ms": {
+          "name": "tax_app_timeout_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10000
+        },
+        "tax_app_failure_policy": {
+          "name": "tax_app_failure_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'block'"
+        },
+        "exemption_requires_review": {
+          "name": "exemption_requires_review",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by_type": {
+          "name": "created_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_type": {
+          "name": "updated_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_id": {
+          "name": "updated_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "private_metadata": {
+          "name": "private_metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tax_configuration_environment_id_environment_id_fk": {
+          "name": "tax_configuration_environment_id_environment_id_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "environment",
+          "columnsFrom": [
+            "environment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_origin_country_country_code_fk": {
+          "name": "tax_configuration_origin_country_country_code_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "country",
+          "columnsFrom": [
+            "origin_country"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_origin_subdivision_country_subdivision_code_fk": {
+          "name": "tax_configuration_origin_subdivision_country_subdivision_code_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "country_subdivision",
+          "columnsFrom": [
+            "origin_subdivision"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_oss_member_state_country_code_fk": {
+          "name": "tax_configuration_oss_member_state_country_code_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "country",
+          "columnsFrom": [
+            "oss_member_state"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_default_class_fk": {
+          "name": "tax_configuration_default_class_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "tax_class",
+          "columnsFrom": [
+            "default_tax_class_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_shipping_class_fk": {
+          "name": "tax_configuration_shipping_class_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "tax_class",
+          "columnsFrom": [
+            "default_shipping_tax_class_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "tax_configuration_gift_card_class_fk": {
+          "name": "tax_configuration_gift_card_class_fk",
+          "tableFrom": "tax_configuration",
+          "tableTo": "tax_class",
+          "columnsFrom": [
+            "gift_card_tax_class_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "user_preference_environment_id_user_id_key_pk": {
-          "name": "user_preference_environment_id_user_id_key_pk",
+        "tax_configuration_environment_id_pk": {
+          "name": "tax_configuration_environment_id_pk",
           "columns": [
-            "environment_id",
-            "user_id",
-            "key"
+            "environment_id"
           ]
         }
       },
@@ -16687,9 +17121,41 @@
         }
       },
       "checkConstraints": {
-        "user_preference_value_size": {
-          "name": "user_preference_value_size",
-          "value": "pg_column_size(\"user_preference\".\"value\") <= 16384"
+        "tax_configuration_shipping_mode_enum": {
+          "name": "tax_configuration_shipping_mode_enum",
+          "value": "\"tax_configuration\".\"shipping_tax_mode\" IN ('tax_class', 'weighted_by_lines')"
+        },
+        "tax_configuration_eu_rate_basis_enum": {
+          "name": "tax_configuration_eu_rate_basis_enum",
+          "value": "\"tax_configuration\".\"eu_rate_basis\" IN ('destination', 'origin')"
+        },
+        "tax_configuration_vat_mode_enum": {
+          "name": "tax_configuration_vat_mode_enum",
+          "value": "\"tax_configuration\".\"vat_validation_mode\" IN ('off', 'format_only', 'vies')"
+        },
+        "tax_configuration_vat_unavailable_enum": {
+          "name": "tax_configuration_vat_unavailable_enum",
+          "value": "\"tax_configuration\".\"vat_validation_unavailable_policy\" IN ('charge_tax', 'accept_format_valid', 'block_checkout')"
+        },
+        "tax_configuration_missing_rate_enum": {
+          "name": "tax_configuration_missing_rate_enum",
+          "value": "\"tax_configuration\".\"missing_rate_policy\" IN ('zero', 'use_country_default', 'error')"
+        },
+        "tax_configuration_failure_policy_enum": {
+          "name": "tax_configuration_failure_policy_enum",
+          "value": "\"tax_configuration\".\"tax_app_failure_policy\" IN ('block', 'fallback_flat_rates')"
+        },
+        "tax_configuration_cache_days": {
+          "name": "tax_configuration_cache_days",
+          "value": "\"tax_configuration\".\"vat_validation_cache_days\" between 1 and 365"
+        },
+        "tax_configuration_timeout": {
+          "name": "tax_configuration_timeout",
+          "value": "\"tax_configuration\".\"tax_app_timeout_ms\" between 1000 and 20000"
+        },
+        "tax_configuration_oss_member_state": {
+          "name": "tax_configuration_oss_member_state",
+          "value": "not \"tax_configuration\".\"oss_registered\" or \"tax_configuration\".\"oss_member_state\" is not null"
         }
       },
       "isRLSEnabled": false

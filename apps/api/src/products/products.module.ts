@@ -1,0 +1,68 @@
+import {
+  productCreate,
+  productDelete,
+  productGet,
+  productReorderVariants,
+  productRestore,
+  productSetDefaultVariant,
+  productUpdate,
+  variantCreate,
+  variantDelete,
+  variantGet,
+  variantUpdate,
+} from '@commerce/contracts';
+import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
+import { DatabaseAuditWriter } from '../audit/writer.js';
+import { OperationHandlers } from '../gateway/handlers.js';
+import { DatabaseCatalogSettings, type ProductDependencies } from './ports.js';
+import { productHandlers } from './product.handlers.js';
+import { variantHandlers } from './variant.handlers.js';
+
+const PRODUCT_DEPENDENCIES = Symbol('PRODUCT_DEPENDENCIES');
+
+export type ProductsModuleOptions = Partial<ProductDependencies>;
+
+/**
+ * Binds the `product.*` and `variant.*` operations (F07). Ports of modules that are not merged
+ * yet (F06 assignment service, F08, F10) come in through `forRoot`; until then stubs stand in.
+ */
+@Module({})
+export class ProductsModule implements OnModuleInit {
+  constructor(
+    @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
+    @Inject(PRODUCT_DEPENDENCIES) private readonly deps: ProductDependencies,
+  ) {}
+
+  static forRoot(options: ProductsModuleOptions = {}): DynamicModule {
+    const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
+    const deps: ProductDependencies = {
+      settings: options.settings ?? new DatabaseCatalogSettings(),
+      audit,
+      now: options.now ?? (() => new Date()),
+    };
+    return {
+      module: ProductsModule,
+      providers: [
+        { provide: PRODUCT_DEPENDENCIES, useValue: deps },
+        { provide: AUDIT_WRITER, useValue: audit },
+      ],
+    };
+  }
+
+  onModuleInit(): void {
+    const p = productHandlers(this.deps);
+    const v = variantHandlers(this.deps, p.service);
+    this.handlers.implement(productCreate, p.create);
+    this.handlers.implement(productGet, p.get);
+    this.handlers.implement(productUpdate, p.update);
+    this.handlers.implement(productDelete, p.delete);
+    this.handlers.implement(productRestore, p.restore);
+    this.handlers.implement(productSetDefaultVariant, p.setDefaultVariant);
+    this.handlers.implement(productReorderVariants, p.reorderVariants);
+    this.handlers.implement(variantGet, v.get);
+    this.handlers.implement(variantCreate, v.create);
+    this.handlers.implement(variantUpdate, v.update);
+    this.handlers.implement(variantDelete, v.delete);
+  }
+}

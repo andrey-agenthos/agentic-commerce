@@ -28,6 +28,7 @@ import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { MediaModuleOptions } from './media/media.module.js';
+import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
@@ -68,6 +69,8 @@ export async function createApp(
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
     attributes?: AttributesModuleOptions;
+    /** F07: the ports of the product module (settings, assignments); tests inject fakes. */
+    products?: ProductsModuleOptions;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -128,6 +131,7 @@ export async function createApp(
     media?: MediaModuleOptions;
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     attributes?: AttributesModuleOptions;
+    products?: ProductsModuleOptions;
   } = {
     ...gatewayBase,
     access: accessResolver,

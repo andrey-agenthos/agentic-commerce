@@ -14,12 +14,14 @@ import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
+import { TaxesModule } from './taxes/taxes.module.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
 import { SavedViewsModule } from './saved-views/saved-views.module.js';
 import { StaffNotificationsModule } from './staff-notifications/staff-notifications.module.js';
 import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
 import { TranslationsModule } from './translations/translations.module.js';
 import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
+import { ProductsModule, type ProductsModuleOptions } from './products/products.module.js';
 import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
 import { RichTextModule } from './rich-text/rich-text.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
@@ -55,6 +57,7 @@ export class AppModule implements OnApplicationShutdown {
       /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
       attributes?: AttributesModuleOptions;
       media?: MediaModuleOptions;
+      products?: ProductsModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
@@ -63,8 +66,17 @@ export class AppModule implements OnApplicationShutdown {
     auth?: AuthRuntime,
   ): DynamicModule {
     const withKeys = keys !== undefined && options.registry === undefined;
-    const { mcp, organizations, access, provisioning, i18n, attributes, media, ...gatewayOptions } =
-      options;
+    const {
+      mcp,
+      organizations,
+      access,
+      provisioning,
+      i18n,
+      attributes,
+      media,
+      products,
+      ...gatewayOptions
+    } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     return {
       module: AppModule,
@@ -90,11 +102,13 @@ export class AppModule implements OnApplicationShutdown {
                 swap: new DbDefaultLocaleSwap({ audit: new DatabaseAuditWriter() }),
               }),
               ExchangeRatesModule.forRoot(),
+              TaxesModule.forRoot(),
               TranslationsModule.forRoot(),
               StaffNotificationsModule.forRoot(),
               SavedViewsModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
+              ProductsModule.forRoot(products),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

@@ -1,6 +1,7 @@
 import { DbEnvironmentLocales } from '../channels/db-ports.js';
 import { provisionMedia } from '../media/provisioning.js';
 import { provisionStoreSettings } from '../store-settings/provisioning.js';
+import { provisionTaxes } from '../taxes/provisioning.js';
 
 /**
  * F02 §8.6: every module that owns environment-scoped tables registers a provider. F02.13 needs
@@ -98,7 +99,22 @@ export const mediaProvider: EnvironmentDataProvider = {
   },
 };
 
+/** F12 §5.1, §5.3: the seeded tax classes and the tax configuration. */
+export const taxesProvider: EnvironmentDataProvider = {
+  key: 'F12.taxes',
+  module: 'F12',
+  entityTypes: ['tax_class', 'tax_class_country_rate', 'tax_configuration'],
+  scopeGroup: 'configuration',
+  dependsOn: ['F05.store_settings'],
+  async seed() {
+    await provisionTaxes();
+  },
+};
+
 /** The providers of the modules that exist. */
 export function defaultProviders(): ProviderRegistry {
-  return new ProviderRegistry().register(storeSettingsProvider).register(mediaProvider);
+  return new ProviderRegistry()
+    .register(storeSettingsProvider)
+    .register(mediaProvider)
+    .register(taxesProvider);
 }
