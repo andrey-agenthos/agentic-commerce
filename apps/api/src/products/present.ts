@@ -4,7 +4,13 @@ import {
   type Product,
   type Variant,
 } from '@commerce/contracts';
-import { db, schema, sql } from '@commerce/db';
+import { db, inArray, schema, sql } from '@commerce/db';
+import {
+  NO_VIEWER,
+  presentProductListing,
+  presentVariantListing,
+  type Viewer,
+} from './listing-present.js';
 import { fromGrams, isbn13Of } from './rules.js';
 
 type ProductRow = schema.ProductRow;
@@ -28,7 +34,67 @@ export type ProductContext = {
   type: Pick<TypeRow, 'default_weight_grams'>;
 };
 
-export function presentVariant(row: VariantRow, context: ProductContext): Variant {
+/** The listings of a product and of its variants, loaded once for an output (F07.3). */
+export type ListingData = {
+  productListings: schema.ProductChannelListingRow[];
+  variantListings: schema.VariantChannelListingRow[];
+  /** Decimals of each currency in use. */
+  decimals: ReadonlyMap<string, number>;
+  now: Date;
+  viewer: Viewer;
+};
+
+export const NO_LISTINGS: ListingData = {
+  productListings: [],
+  variantListings: [],
+  decimals: new Map(),
+  now: new Date(0),
+  viewer: NO_VIEWER,
+};
+
+export async function loadListings(
+  productRowId: string,
+  variantIds: readonly string[],
+  now: Date,
+  viewer: Viewer,
+): Promise<ListingData> {
+  const productListings = await db
+    .select()
+    .from(schema.productChannelListing)
+    .where(sql`${schema.productChannelListing.product_id} = ${productRowId}`)
+    .orderBy(schema.productChannelListing.created_at, schema.productChannelListing.id);
+  const variantListings =
+    variantIds.length === 0
+      ? []
+      : await db
+          .select()
+          .from(schema.variantChannelListing)
+          .where(inArray(schema.variantChannelListing.variant_id, [...variantIds]))
+          .orderBy(schema.variantChannelListing.created_at, schema.variantChannelListing.id);
+  const codes = [...new Set(productListings.map((listing) => listing.currency))];
+  const rows =
+    codes.length === 0
+      ? []
+      : await db
+          .select({ code: schema.currency.code, decimals: schema.currency.decimals })
+          .from(schema.currency)
+          .where(inArray(schema.currency.code, codes));
+  return {
+    productListings,
+    variantListings,
+    decimals: new Map(rows.map((row) => [row.code, row.decimals])),
+    now,
+    viewer,
+  };
+}
+
+const decimalsOf = (data: ListingData, currency: string) => data.decimals.get(currency) ?? 2;
+
+export function presentVariant(
+  row: VariantRow,
+  context: ProductContext,
+  listings: ListingData = NO_LISTINGS,
+): Variant {
   const effective =
     row.weight_grams ?? context.product.weight_grams ?? context.type.default_weight_grams ?? '0';
   return {
@@ -69,6 +135,19 @@ export function presentVariant(row: VariantRow, context: ProductContext): Varian
     is_open_amount: row.is_open_amount,
     external_reference: row.external_reference,
     deleted_at: isoOrNull(row.deleted_at),
+    channel_listings: listings.variantListings
+      .filter((listing) => listing.variant_id === row.id)
+      .map((listing) =>
+        presentVariantListing(listing, {
+          variant: row,
+          productListing: listings.productListings.find(
+            (candidate) => candidate.channel_id === listing.channel_id,
+          ),
+          now: listings.now,
+          decimals: decimalsOf(listings, listing.currency),
+          viewer: listings.viewer,
+        }),
+      ),
     metadata: row.metadata,
     private_metadata: row.private_metadata,
     version: row.version,
@@ -84,11 +163,13 @@ export type ProductPresentation = {
   variants: readonly VariantRow[];
   variantsCount: number;
   weightUnit: (typeof schema.WEIGHT_UNITS)[number];
+  listings?: ListingData;
 };
 
 export function presentProduct(input: ProductPresentation): Product {
   const { row, type } = input;
   const context: ProductContext = { product: row, type };
+  const listings = input.listings ?? NO_LISTINGS;
   const purgeAfter =
     row.deleted_at === null
       ? null
@@ -137,7 +218,10 @@ export function presentProduct(input: ProductPresentation): Product {
     first_published_at: isoOrNull(row.first_published_at),
     deleted_at: isoOrNull(row.deleted_at),
     purge_after: isoOrNull(purgeAfter),
-    variants: input.variants.map((variant) => presentVariant(variant, context)),
+    channel_listings: listings.productListings.map((listing) =>
+      presentProductListing(listing, listings.now, decimalsOf(listings, listing.currency)),
+    ),
+    variants: input.variants.map((variant) => presentVariant(variant, context, listings)),
     variants_count: input.variantsCount,
     metadata: row.metadata,
     private_metadata: row.private_metadata,

@@ -9,10 +9,12 @@ import {
   productSetDefaultVariant,
   productUnarchive,
   productUpdate,
+  productUpdateChannelListings,
   variantCreate,
   variantDelete,
   variantGet,
   variantUpdate,
+  variantUpdateChannelListings,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
@@ -20,6 +22,7 @@ import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
   DatabaseCatalogSettings,
+  KeyChannelAccess,
   NoPublishChecks,
   PendingAttributeAssignments,
   type ProductDependencies,
@@ -30,6 +33,21 @@ import { variantHandlers } from './variant.handlers.js';
 const PRODUCT_DEPENDENCIES = Symbol('PRODUCT_DEPENDENCIES');
 
 export type ProductsModuleOptions = Partial<ProductDependencies>;
+
+/** The options with the real adapters (or stubs, for modules not built yet) filled in. */
+export function resolveProductDependencies(
+  options: ProductsModuleOptions = {},
+): ProductDependencies {
+  const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
+  return {
+    settings: options.settings ?? new DatabaseCatalogSettings(),
+    channels: options.channels ?? new KeyChannelAccess(),
+    assignments: options.assignments ?? new PendingAttributeAssignments(),
+    checks: options.checks ?? new NoPublishChecks(),
+    audit,
+    now: options.now ?? (() => new Date()),
+  };
+}
 
 /**
  * Binds the `product.*` and `variant.*` operations (F07). Ports of modules that are not merged
@@ -43,14 +61,8 @@ export class ProductsModule implements OnModuleInit {
   ) {}
 
   static forRoot(options: ProductsModuleOptions = {}): DynamicModule {
-    const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
-    const deps: ProductDependencies = {
-      settings: options.settings ?? new DatabaseCatalogSettings(),
-      assignments: options.assignments ?? new PendingAttributeAssignments(),
-      checks: options.checks ?? new NoPublishChecks(),
-      audit,
-      now: options.now ?? (() => new Date()),
-    };
+    const deps = resolveProductDependencies(options);
+    const audit = deps.audit;
     return {
       module: ProductsModule,
       providers: [
@@ -62,13 +74,15 @@ export class ProductsModule implements OnModuleInit {
 
   onModuleInit(): void {
     const p = productHandlers(this.deps);
-    const v = variantHandlers(this.deps, p.service);
+    const v = variantHandlers(this.deps, p.service, p.listings);
     this.handlers.implement(productCreate, p.create);
     this.handlers.implement(productGet, p.get);
     this.handlers.implement(productUpdate, p.update);
     this.handlers.implement(productDelete, p.delete);
     this.handlers.implement(productRestore, p.restore);
     this.handlers.implement(productSetDefaultVariant, p.setDefaultVariant);
+    this.handlers.implement(productUpdateChannelListings, p.updateChannelListings);
+    this.handlers.implement(variantUpdateChannelListings, v.updateChannelListings);
     this.handlers.implement(productActivate, p.activate);
     this.handlers.implement(productArchive, p.archive);
     this.handlers.implement(productUnarchive, p.unarchive);

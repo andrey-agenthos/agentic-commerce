@@ -16,10 +16,12 @@ import {
   type productSetDefaultVariant,
   type productUnarchive,
   type productUpdate,
+  type productUpdateChannelListings,
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
 import { attributeIntegration } from './attribute-integration.js';
+import { listingService, viewerOf } from './listings.js';
 import type { ProductDependencies } from './ports.js';
 import {
   diffFields,
@@ -82,6 +84,7 @@ const statusColumns = (to: schema.ProductStatus, now: Date) => ({
 export function productHandlers(deps: ProductDependencies) {
   const service = productService(deps);
   const integration = attributeIntegration(deps);
+  const listings = listingService(deps, service, integration);
 
   /** Inserts the variants of a new product in order; returns the rows. */
   async function insertVariants(
@@ -265,12 +268,45 @@ export function productHandlers(deps: ProductDependencies) {
         await service.variantSnapshot(variant, product),
       );
     }
-    return service.result(product, warnings);
+
+    // Channel listings last: the product and its variants exist, `product.created` is out.
+    if (input.channel_listings !== undefined && input.channel_listings.length > 0) {
+      await listings.updateProductListings(
+        context,
+        product,
+        { add_or_update: input.channel_listings },
+        { field: 'channel_listings', operation: 'product.create' },
+      );
+    }
+    for (const [index, variant] of variants.entries()) {
+      const items = variantInputs[index]?.channel_listings;
+      if (items === undefined || items.length === 0) continue;
+      warnings.push(
+        ...(await listings.updateVariantListings(
+          context,
+          product,
+          variant,
+          { add_or_update: items },
+          { field: `variants[${String(index)}].channel_listings`, operation: 'product.create' },
+        )),
+      );
+    }
+    if (input.status === 'active') {
+      await listings.refreshVisibility(context, product.id, { cause: 'status' });
+    }
+    return service.result(
+      await findProduct(environment.id, encodePublicId('prd', product.id)),
+      warnings,
+      viewerOf(context),
+    );
   };
 
   const get: OperationHandler<typeof productGet> = async (input, context) => {
     const environment = environmentOf(context);
-    return service.present(await findProduct(environment.id, input.id, { field: 'id' }));
+    return service.present(
+      await findProduct(environment.id, input.id, { field: 'id' }),
+      viewerOf(context),
+    );
   };
 
   const update: OperationHandler<typeof productUpdate> = async (input, context) => {
@@ -329,12 +365,40 @@ export function productHandlers(deps: ProductDependencies) {
     }
     if (input.attributes !== undefined) await integration.refreshMissing(current.id);
 
-    const after = await service.patchProduct(context, current, changes, {
+    const patched = await service.patchProduct(context, current, changes, {
       audit: 'product.update',
       extraChanges:
         Object.keys(attributeChanges).length > 0 ? { attributes: [null, attributeChanges] } : {},
     });
-    return service.result(after);
+    if (input.channel_listings !== undefined) {
+      await listings.updateProductListings(
+        context,
+        patched,
+        { add_or_update: input.channel_listings },
+        { field: 'channel_listings', operation: 'product.update' },
+      );
+    }
+    if (target !== undefined && target !== current.status) {
+      await listings.refreshVisibility(context, patched.id, { cause: 'status' });
+    }
+    return service.result(await findProduct(environment.id, input.id), [], viewerOf(context));
+  };
+
+  const updateChannelListings: OperationHandler<typeof productUpdateChannelListings> = async (
+    input,
+    context,
+  ) => {
+    const environment = environmentOf(context);
+    const current = await findProduct(environment.id, input.id, { lock: true, field: 'id' });
+    const outcome = await listings.updateProductListings(context, current, input, {
+      field: 'add_or_update',
+      operation: 'product.update_channel_listings',
+    });
+    return service.result(
+      await findProduct(environment.id, input.id),
+      outcome.warnings,
+      viewerOf(context),
+    );
   };
 
   /** Moves the product to `to` (§7.1); the same status again is a no-op. */
@@ -347,7 +411,7 @@ export function productHandlers(deps: ProductDependencies) {
   ) {
     const environment = environmentOf(context);
     const current = await findProduct(environment.id, input.id, { lock: true, field: 'id' });
-    if (current.status === to) return service.result(current);
+    if (current.status === to) return service.result(current, [], viewerOf(context));
     assertTransition(current.status, to);
     if (to === 'active') {
       await integration.publishGate(current, await deps.settings.read(environment.id));
@@ -356,7 +420,8 @@ export function productHandlers(deps: ProductDependencies) {
       audit,
       ...(event ? { event } : {}),
     });
-    return service.result(after);
+    await listings.refreshVisibility(context, after.id, { cause: 'status' });
+    return service.result(await findProduct(environment.id, input.id), [], viewerOf(context));
   }
 
   const activate: OperationHandler<typeof productActivate> = (input, context) =>
@@ -394,6 +459,7 @@ export function productHandlers(deps: ProductDependencies) {
       .where(eq(schema.product.id, current.id))
       .returning();
     const deleted = row as ProductRow;
+    await listings.refreshVisibility(context, deleted.id, { cause: 'delete' });
     await writeAudit(deps.audit, context, {
       operation: 'product.delete',
       action: 'delete',
@@ -533,7 +599,7 @@ export function productHandlers(deps: ProductDependencies) {
         diffFields(variants[index] as object, variant, ['deleted_at', 'sku', 'external_reference']),
       );
     }
-    return service.result(after, warnings);
+    return service.result(after, warnings, viewerOf(context));
   };
 
   const setDefaultVariant: OperationHandler<typeof productSetDefaultVariant> = async (
@@ -553,7 +619,7 @@ export function productHandlers(deps: ProductDependencies) {
             { default_variant_id: variant.id },
             { audit: 'product.update' },
           );
-    return service.present(after);
+    return service.present(after, viewerOf(context));
   };
 
   const reorderVariants: OperationHandler<typeof productReorderVariants> = async (
@@ -625,7 +691,7 @@ export function productHandlers(deps: ProductDependencies) {
         ids.map((id) => encodePublicId('var', id)),
       ],
     });
-    return service.present(after);
+    return service.present(after, viewerOf(context));
   };
 
   return {
@@ -636,6 +702,8 @@ export function productHandlers(deps: ProductDependencies) {
     restore,
     setDefaultVariant,
     reorderVariants,
+    updateChannelListings,
+    listings,
     activate,
     archive,
     unarchive,
