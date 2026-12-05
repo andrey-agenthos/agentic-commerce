@@ -23,6 +23,8 @@ type ChannelFilterValue = {
   /** The default `channel` list parameter. */
   param: string | undefined;
   toggle: (slug: string) => void;
+  /** Narrows the filter to this one channel. */
+  only: (slug: string) => void;
   clear: () => void;
   /** Saves this selection for another environment, by slug, before switching to it (F25 12.3). */
   carryTo: (environmentId: string, targetChannels: readonly { slug: string }[]) => void;
@@ -63,6 +65,11 @@ export function ChannelFilterProvider({
     param: channelParam(resolved, scope.restricted),
     toggle: (slug) => {
       commit(toggleChannel(resolved, slug));
+    },
+    only: (slug) => {
+      commit(
+        resolved.allowed.length <= 1 ? ALL_CHANNELS : { mode: 'selected', channel_slugs: [slug] },
+      );
     },
     clear: () => {
       if (!scope.restricted) commit(ALL_CHANNELS);

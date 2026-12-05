@@ -3,14 +3,15 @@ import { Building2 } from 'lucide-react';
 import { useState } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { dashboardContextQuery, pageTitle, switchTargetsQuery } from '../features/dashboard';
-import { navigationQuery, NavSidebar, navTargets, PinnedNav } from '../features/navigation';
+import { navigationQuery, NavSidebar, PinnedNav } from '../features/navigation';
 import { AccessProvider } from '../shared/access';
 import { ChannelFilterControl, ChannelFilterProvider } from '../shared/channel-filter';
 import { useNavPreferences } from '../shared/preferences';
 import { SidebarProvider } from '../shared/ui';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { LanguageSync, useT } from '../shared/i18n';
-import { CommandPalette, useCommandShortcut } from './components/command-palette';
+import { useCommandShortcut } from './components/command-palette';
+import { StorePalette } from './components/store-palette';
 import { EnvironmentBanner } from './components/environment-banner';
 import { EnvironmentSwitcher } from './components/environment-switcher';
 import { SidebarFrame, SidebarLabel } from './components/sidebar-frame';
@@ -58,24 +59,6 @@ export function StoreShell() {
     (environment) => environment.store_id === storeId && environment.type === 'production',
   );
   const banner = context.environment.banner;
-  const recents = navPreferences.recent.map((item) => ({
-    id: `recent:${item.entity_type}:${item.entity_id}`,
-    label: item.label,
-    group: t(shellMessages.recentGroup),
-    run: () => {
-      void router.navigate({ href: item.route });
-    },
-  }));
-  const entries = [
-    ...recents,
-    ...navTargets(navigation, location, t).map((target) => ({
-      ...target,
-      run: () => {
-        void router.navigate({ href: target.href });
-      },
-    })),
-  ];
-
   return (
     <SidebarProvider>
       <div className="flex h-screen flex-col">
@@ -165,7 +148,14 @@ export function StoreShell() {
                 <Outlet />
               </main>
             </div>
-            <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} entries={entries} />
+            <StorePalette
+              open={paletteOpen}
+              onOpenChange={setPaletteOpen}
+              navigation={navigation}
+              location={location}
+              recent={navPreferences.recent}
+              onVisit={navPreferences.recordVisit}
+            />
           </ChannelFilterProvider>
         </AccessProvider>
       </div>
