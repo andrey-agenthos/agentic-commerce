@@ -46,6 +46,8 @@ import './upload-sessions.js';
 export * from './upload-sessions.js';
 import './media-pipeline.js';
 export * from './media-pipeline.js';
+import './saved-views.js';
+export * from './saved-views.js';
 import './product.js';
 export * from './product.js';
 import './taxes.js';

@@ -171,6 +171,8 @@ Indexes: `ix_svw_resource (environment_id, resource_key, visibility, sort_order)
 
 Indexes: `uq_user_pref (user_id, coalesce(organization_id, '00000000-0000-0000-0000-000000000000'), coalesce(environment_id, '00000000-0000-0000-0000-000000000000'), key)`. Limits: ≤ 300 keys per (user, environment).
 
+> **Implementation note (F25.5).** `user_preference` is built as an **E table** (`environment_id` NOT NULL, RLS by environment, primary key `(environment_id, user_id, key)`): the TN-04 catalog check (06 TN-02) fails any table with an `environment_id` column but no isolation policy, so one table cannot hold rows without an environment. It stores the keys of scope **E**. The **G** and **O** keys (`ui.*`, `nav.last_*`, `assistant.panel`, `notifications.org_alerts`) need a table without a tenant column and are added by the slice that first reads them; until then `user_preference.set/get` answer `PREFERENCE_SCOPE_INVALID` for them. `saved_view.definition.filter` is validated for shape only until the list registry (§8.3) exists on the API side; the dashboard list framework validates field names.
+
 #### 5.2.1 Preference key catalog
 
 | Key | Scope | Value schema | Default |

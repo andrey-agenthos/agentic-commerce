@@ -46,11 +46,13 @@ export function ChannelFilterProvider({
   storage,
   children,
 }: ProviderProps) {
-  const [stored, setStored] = useState(() => storage.read(environmentId));
+  // What the user chose this visit wins; until then the saved selection, which may arrive late.
+  const [override, setOverride] = useState<StoredChannelFilter | null>(null);
+  const stored = override ?? storage.read(environmentId);
   const resolved = resolveChannelFilter(stored, channels, scope);
 
   function commit(next: StoredChannelFilter) {
-    setStored(next);
+    setOverride(next);
     storage.write(environmentId, next);
   }
 
@@ -83,27 +85,3 @@ export function ChannelFilterProvider({
 export function useChannelFilter(): ChannelFilterValue | null {
   return use(ChannelFilterContext);
 }
-
-const KEY = (environmentId: string) => `commerce.channel_filter.${environmentId}`;
-
-/** Browser storage per environment; a stand-in until `user_preference` (F25.5) lands. */
-export const localChannelFilterStorage: ChannelFilterStorage = {
-  read: (environmentId) => {
-    try {
-      const raw = localStorage.getItem(KEY(environmentId));
-      const parsed = raw === null ? null : (JSON.parse(raw) as StoredChannelFilter);
-      return parsed?.mode === 'selected' && Array.isArray(parsed.channel_slugs)
-        ? parsed
-        : ALL_CHANNELS;
-    } catch {
-      return ALL_CHANNELS;
-    }
-  },
-  write: (environmentId, value) => {
-    try {
-      localStorage.setItem(KEY(environmentId), JSON.stringify(value));
-    } catch {
-      // Private mode: the selection lasts for the visit.
-    }
-  },
-};

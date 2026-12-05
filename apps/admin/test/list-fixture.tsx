@@ -62,7 +62,7 @@ export type Harness = {
 
 type Options = {
   definition?: ListDefinition<Order>;
-  respond: (url: URL) => { status: number; body: unknown };
+  respond: (url: URL, init?: RequestInit) => { status: number; body: unknown };
   permissions?: string[];
   initialSearch?: ListSearch;
   environmentType?: string;
@@ -87,10 +87,10 @@ export function renderList({
     exported: [],
     searchRef: { current: initialSearch },
   };
-  const fetchFn = (input: string | URL | Request): Promise<Response> => {
+  const fetchFn = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://x');
     harness.urls.push(url);
-    const { status, body } = respond(url);
+    const { status, body } = respond(url, init);
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   };
   const api: ApiClientOptions = { baseUrl: '', fetch: fetchFn };

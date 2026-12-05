@@ -19,6 +19,7 @@ import { ChannelSettingsRegistry } from './channels/providers.js';
 import { ChannelTaxSettingsProvider } from './taxes/channel-tax.js';
 import { NoTaxProviders } from './taxes/ports.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
+import { SavedViewsModule } from './saved-views/saved-views.module.js';
 import { StaffNotificationsModule } from './staff-notifications/staff-notifications.module.js';
 import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
 import { TranslationsModule } from './translations/translations.module.js';
@@ -111,6 +112,7 @@ export class AppModule implements OnApplicationShutdown {
               TaxesModule.forRoot(),
               TranslationsModule.forRoot(),
               StaffNotificationsModule.forRoot(),
+              SavedViewsModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
               ProductsModule.forRoot(products),

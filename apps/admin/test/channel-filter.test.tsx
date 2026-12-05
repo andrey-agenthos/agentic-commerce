@@ -133,7 +133,9 @@ describe('the control', () => {
     await waitFor(() => {
       expect(urls.some((url) => url.searchParams.get('channel') === 'pl')).toBe(true);
     });
-    expect(urls.every((url) => url.searchParams.get('channel') === 'pl')).toBe(true);
+    const listRequests = urls.filter((url) => url.pathname.endsWith('/order'));
+    expect(listRequests.length).toBeGreaterThan(0);
+    expect(listRequests.every((url) => url.searchParams.get('channel') === 'pl')).toBe(true);
     // The chip cannot be removed.
     expect(
       screen.queryByRole('button', { name: /Remove filter: Channel/ }),
