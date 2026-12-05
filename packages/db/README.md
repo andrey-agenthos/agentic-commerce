@@ -26,6 +26,11 @@ await runInScope({ kind: 'environment', organizationId, environmentId }, async (
 3. `pnpm db:generate`, review the SQL, commit it. Never edit an applied migration.
 4. The TN-04 catalog test (`test/scope.test.ts`) fails if an E or O table has no RLS or a wrong policy.
 
+## Reference data
+
+Global tables (class G, no RLS): `country`, `country_subdivision`, `currency` (F05.1). They are seeded by migrations
+generated from public datasets; see `reference-data/README.md` for sources and how to release an update.
+
 ## Tests
 
 `@commerce/db/testing` starts Postgres 17 in a container, creates the roles and applies all migrations:

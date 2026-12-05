@@ -22,6 +22,10 @@ export const storeSettingsGet = registry.define({
 });
 ```
 
+An Admin or Org operation that any authenticated principal may call (reference data, catalogs) sets `authenticated: true`
+instead of `permissions`. Storefront operations have no permissions. An operation has one surface, so a read exposed on
+both is defined twice (`country.list`, `storefront_country.list`); see `operations/reference-data.ts`.
+
 Then bind its code in the module that owns it, from `onModuleInit`:
 
 ```ts

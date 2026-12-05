@@ -1301,17 +1301,46 @@ Translatable field types returned by `translation.get` carry `kind` and `max_len
 
 | Op | Input | Output | Permission | Notes |
 |---|---|---|---|---|
-| `country.list` | `filter {is_eu_member?, is_active?, codes[]}`, `locale?` | Country[] incl. address rules | authenticated (any Admin principal); Storefront: publishable key | localized names via `locale` |
-| `country.get` | `code`, `locale?` | Country + subdivisions | same | |
-| `country_subdivision.list` | `country_code`, `locale?` | Subdivision[] | same | |
-| `currency.list` / `currency.get` | | Currency[] | same | |
-| `address.validate` | Address VO, `channel_id?` | `{ valid, normalized, errors: [{field, code}] }` | same; Storefront allowed | Codes: `REQUIRED`, `POSTAL_CODE_INVALID`, `SUBDIVISION_INVALID`, `COUNTRY_NOT_IN_CHANNEL`; F24 provider validation if configured (`validation_status`) |
-| `address.format` | Address VO, `style: multiline\|single_line\|label`, `locale?` | `{ lines[] }` | same | Uses `address_format` |
+| `country.list` | `is_eu_member?`, `is_active?`, `codes?` (array, or comma-separated in a query), `locale?` | `{ items: Country[] }` incl. address rules, sorted by localized name | authenticated (any Admin principal) | `is_active` defaults to active only; `false` lists the inactive ones. Storefront twin takes `channel?` (slug) and then returns only that channel's countries in `sort_order` |
+| `country.get` | `id` (alpha-2, any case), `locale?` | Country + `subdivisions` (selectable, in picker order) | same | `NOT_FOUND` |
+| `country_subdivision.list` | `country_code`, `selectable?`, `locale?` | `{ items: Subdivision[] }` (all active, or only the selectable ones) | same | |
+| `currency.list` / `currency.get` | `is_active?` (default true), `locale?` / `id` | `{ items: Currency[] }` / Currency | same | Inactive = funds, metals and test codes (BOV, XAU, XXX …) |
+| `address.validate` | `address` (Address VO), `channel_id?` (Storefront twin: `channel?` slug) | `{ valid, normalized, errors: [{field, code}] }` | same; Storefront allowed | Codes: `REQUIRED`, `POSTAL_CODE_INVALID`, `SUBDIVISION_INVALID`, `COUNTRY_NOT_IN_CHANNEL`, and `INVALID` for an unknown or inactive country. `normalized` only when `valid`. F24 provider validation if configured (`validation_status`). Unknown channel: `CHANNEL_NOT_FOUND` (404) |
+| `address.format` | `address`, `style: multiline\|single_line\|label` (default `multiline`), `locale?` | `{ lines[] }` | same | Uses `address_format`; unknown country `INVALID` |
 | `exchange_rate.list` | `filter {base, quote, from, to, source}` | ExchangeRate[] | `settings:read` | |
 | `exchange_rate.latest` | `base`, `quotes[]`, `at?` | `[{base, quote, rate, effective_from, derived: bool}]` | `settings:read` | §8.7 |
 | `exchange_rate.create` | `base, quote, rate, effective_from?, note?` | ExchangeRate | `settings:write` | `exchange_rate.updated`; errors `EXCHANGE_RATE_INVALID` |
 | `exchange_rate.delete` | `base, quote, effective_from` | `{ok}` | `settings:write` | `DEPENDENCY` |
 | `exchange_rate.sync_now` | — | `{job_id}` | `settings:write` | `EXCHANGE_RATE_PROVIDER_NOT_CONFIGURED` |
+
+**Reference data rules (F05.1).**
+
+- **One name per surface.** An operation has one surface, so each reference operation exists twice with the same input, output and path: `country.list` on Admin and `storefront_country.list` on the Storefront (likewise `country.get`, `country_subdivision.list`, `currency.list`, `currency.get`, `address.validate`, `address.format`). Storefront twins are not MCP tools. Admin reads need no permission (`authenticated: true` in the registry): any credential of the environment may read them.
+- **Read-only, global, cached.** The tables are class G (06 §2.2): no tenant column, no RLS, no writes at runtime. The API caches them in memory for 5 minutes. Rows change only through a seed migration generated for a platform release (`data_version` = generation date); the generator is `packages/db/scripts/build-reference-data.mjs` and its sources are listed in `packages/db/reference-data/README.md`.
+- **Required fields** come from `country.required_fields`; an empty value is `REQUIRED` with `field` = the Address field. Google's `N`/`O` letters (name, organization) are not required here, `first_name`/`last_name` stay conditional (01 §5.1).
+- **Postal code.** Trim, apply `postal_code_normalization`, then match `^(?:postal_code_regex)$`. `strip` is a character class to delete, `insert_space_at` is the position after which a space goes (negative: before the last *n* characters, GB `SW1A 1AA`), `uppercase` is applied first. No normalizer ever invents characters: Poland has none, so `00001` is `POSTAL_CODE_INVALID` with no suggestion and `00-001` is valid. A country without `postal_code_regex` accepts any value. When the chosen subdivision has `postal_code_regex` (a prefix pattern, US/CA/BR/JP), the postal code must also match it.
+- **Subdivision.** Only a country with *selectable* subdivisions (Google lists a closed set: US, CA, AU, BR, IN, MX, JP, IE …) is checked: the value may be the ISO 3166-2 code, its suffix or short code (`CA`), the English name or the local name (case and accents ignored) and is normalized to the ISO 3166-2 code (`US-CA`). No match is `SUBDIVISION_INVALID`; a required one that is empty is `REQUIRED`. Elsewhere the value is kept as free text. Subdivision `type` is ISO's type as a slug (`voivodeship`, `autonomous_community`, `state`), `parent_code` carries the hierarchy (ES provinces under communities).
+- **Format.** `address_format` (or `address_latin_format` when every character of the address is Latin) with Google's tokens; empty parts and the separators beside them are dropped; two street lines become two lines; fields in `uppercase_fields` are shown upper case (US city and state, FR city); `%S` shows the subdivision short code when it has one. `single_line` joins the lines with `, `; `label` is upper case and ends with the country name in `locale`; the other styles leave the country out.
+- **Channel limit.** `channel_id` / `channel` limits to that channel's `channel_country` rows; F05.3 provides the lookup. Until it does every channel is unknown.
+
+#### 9.4.1 Address form component (spec for F25.7)
+
+One component, `AddressForm`, used by customer address books, checkout (storefront-ready markup), warehouse, store legal address, draft orders and billing. It renders and validates the Address value object (01 §5.1) from the country rules; it contains no per-country code.
+
+| Aspect | Rule |
+|---|---|
+| Props | `value: Address`, `onChange(address)`, `countries?: string[]` (restrict, e.g. channel countries; default `country.list`), `defaultCountry`, `mode: 'shipping'\|'billing'\|'company'` (`company` shows company name and `vat_id`, hides first/last name unless required), `channelId?`, `disabled`, `errors?` (server errors by field), `onValidated?(result)` |
+| Data | `country.list` (once, cached by the client), `country.get(code)` when the country changes (rules + selectable subdivisions). No other fetches. |
+| Field order | Country select first, then the fields of `address_format` in the order its tokens appear (`%N` first/last name, `%O` company, `%A` street 1 and 2, `%D` city area, `%C` city, `%S` subdivision, `%Z` postal code), then phone. Fields absent from the format are not shown (e.g. no postal code for Ireland's rules without `%Z`). |
+| Labels | `postal_code_label` (postal code / ZIP / PIN / Eircode / postcode), `subdivision_label`, `city_label`: each is an F26 message `address.label.<kind>.<value>`. Placeholders use `postal_code_examples[0]`. No literal strings in the component (01 §17). |
+| Required | A field is marked required when it is in `required_fields`; the form shows `REQUIRED` locally before any call. |
+| Subdivision | A select (searchable) of `subdivisions` when the country has any; otherwise a free text input. Value stored is the ISO 3166-2 code. |
+| Postal code | Normalize on blur with `postal_code_normalization` (same rules as the server, §9.4), validate against `postal_code_regex`, show `POSTAL_CODE_INVALID` with the example. |
+| Server check | On blur of the last required field, call `address.validate` once (debounced; not while another request is in flight). Show returned `errors` under their fields; when `normalized` differs from the input, offer "Use suggested address" (`Did you mean 00-001 Warszawa?`). `onValidated` receives the result; the caller decides whether to block saving (`validation_status` stays the caller's, F24). |
+| Country change | Keep values of fields that exist in the new layout, clear `country_area`, re-run local validation. |
+| Preview | Optional read-only block using `address.format` (`multiline`) for confirmation screens. |
+| Accessibility | Every input has a visible label, `autocomplete` tokens (`address-line1`, `address-line2`, `address-level1/2`, `postal-code`, `country`, `tel`, `organization`), errors via `aria-describedby`, focus moves to the first invalid field on submit, country and subdivision selects are keyboard searchable. |
+| Tests (F25.7 a11y suite) | Poland (postal before city), US (state select, ZIP), GB (postcode, uppercase normalize), JP (native order), IE (no required postal code), a country with `requires_subdivision` and no list. |
 
 ### 9.5 Staff notification preferences (Admin)
 

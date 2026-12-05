@@ -57,6 +57,12 @@ export type OperationDefinition<I extends OperationInput, O extends z.ZodType> =
   output: O;
   /** Required permission codes, `<resource>:<action>` (01 §10). All must be held (S-02). */
   permissions: readonly string[];
+  /**
+   * An Admin or Org operation that any authenticated principal may call ("any authenticated" in
+   * the specs: reference data, catalogs). Lets `permissions` be empty; without it an empty list
+   * is a mistake (S-02).
+   */
+  authenticated?: boolean;
   http?: Partial<HttpBinding>;
   /** Defaults to true for reads, update and delete; false otherwise (8.18 idempotentHint). */
   idempotent?: boolean;
@@ -168,8 +174,13 @@ export function defineOperation<
       fail(`"${permission}" is not a <resource>:<action> permission code.`);
     }
   }
-  if (def.surface !== 'storefront' && def.permissions.length === 0) {
-    fail('Admin and Org operations declare at least one permission (S-02).');
+  if (def.surface !== 'storefront' && def.permissions.length === 0 && def.authenticated !== true) {
+    fail(
+      'Admin and Org operations declare at least one permission or `authenticated: true` (S-02).',
+    );
+  }
+  if (def.authenticated === true && def.permissions.length > 0) {
+    fail('`authenticated` means no permission is required; remove `permissions` or the flag.');
   }
 
   const derived = deriveHttp(def);
@@ -205,6 +216,7 @@ export function defineOperation<
     input,
     output: def.output,
     permissions: def.permissions,
+    authenticated: def.authenticated ?? false,
     http,
     idempotent: def.idempotent ?? (readOnly || def.kind === 'update' || def.kind === 'delete'),
     destructive: def.destructive ?? false,

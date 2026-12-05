@@ -92,6 +92,11 @@ describe('defineOperation', () => {
     ['an empty summary', { summary: ' ' }, /title and summary/],
     ['a bad permission', { permissions: ['widgets'] }, /permission code/],
     ['no admin permission', { permissions: [] }, /at least one permission/],
+    [
+      'authenticated with permissions',
+      { authenticated: true, permissions: ['widgets:read'] },
+      /no permission is required/,
+    ],
     ['an unknown path param', { http: { path: '/widget/{sku}' } }, /\{sku\}/],
     ['a relative path', { http: { path: 'widget' } }, /start with/],
     ['a repeated path param', { http: { path: '/w/{id}/{id}' } }, /twice/],
@@ -105,6 +110,11 @@ describe('defineOperation', () => {
     expect(() =>
       defineOperation(widgetGet({ surface: 'storefront', permissions: [] })),
     ).not.toThrow();
+  });
+
+  it('lets an authenticated operation declare no permission', () => {
+    const operation = defineOperation(widgetGet({ authenticated: true, permissions: [] }));
+    expect(operation).toMatchObject({ authenticated: true, permissions: [] });
   });
 
   it('names the MCP tool like the operation', () => {
@@ -140,13 +150,25 @@ describe('OperationRegistry', () => {
   });
 
   it('registers the API key operations of F04.2 in the platform registry', () => {
-    expect(platformRegistry.list().map((operation) => operation.name)).toEqual([
-      'api_key.list',
-      'api_key.get',
-      'api_key.create',
-      'api_key.update',
-      'api_key.revoke',
-    ]);
+    // Other modules add theirs; this only pins what F04.2 promised.
+    expect(platformRegistry.list().map((operation) => operation.name)).toEqual(
+      expect.arrayContaining([
+        'api_key.list',
+        'api_key.get',
+        'api_key.create',
+        'api_key.update',
+        'api_key.revoke',
+      ]),
+    );
+  });
+
+  it('registers the reference data operations of F05.1 on both surfaces', () => {
+    const names = platformRegistry.list().map((operation) => operation.name);
+    for (const name of ['country.list', 'country.get', 'currency.get', 'address.validate']) {
+      expect(platformRegistry.get(name)).toMatchObject({ surface: 'admin', authenticated: true });
+      expect(names).toContain(`storefront_${name}`);
+      expect(platformRegistry.get(`storefront_${name}`)).toMatchObject({ surface: 'storefront' });
+    }
   });
 });
 

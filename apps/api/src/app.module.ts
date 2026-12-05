@@ -5,6 +5,7 @@ import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import type { ApiKeyOptions } from './api-keys/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
+import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
 
 @Module({})
@@ -24,6 +25,8 @@ export class AppModule implements OnApplicationShutdown {
       imports: [
         GatewayModule.forRoot(config, options),
         ...(withKeys ? [ApiKeysModule.forRoot({ keys, registry: platformRegistry })] : []),
+        // Reference data belongs to the platform registry only, like the key operations.
+        ...(options.registry === undefined ? [ReferenceDataModule.forRoot()] : []),
       ],
       controllers: [HealthController],
     };

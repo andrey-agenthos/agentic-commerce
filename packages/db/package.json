@@ -25,7 +25,8 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "generate": "drizzle-kit generate",
-    "migrate": "drizzle-kit migrate"
+    "migrate": "drizzle-kit migrate",
+    "reference-data": "node scripts/build-reference-data.mjs"
   },
   "peerDependencies": {
     "@testcontainers/postgresql": "*"
