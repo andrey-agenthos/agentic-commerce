@@ -1,3 +1,4 @@
+import { createAuthRuntime, type AuthRuntime } from '@commerce/auth';
 import { newRequestId, registry as platformRegistry } from '@commerce/contracts';
 import { Redis } from 'ioredis';
 import { NestFactory } from '@nestjs/core';
@@ -9,6 +10,8 @@ import { DEVELOPMENT_API_KEY_PEPPER, DEVELOPMENT_CURSOR_KEY, type ApiConfig } fr
 import { ApiExceptionFilter } from './gateway/errors.js';
 import { Gateway } from './gateway/gateway.js';
 import type { GatewayOptions } from './gateway/gateway.module.js';
+import { SessionAuthenticator } from './identity/session-authenticator.js';
+import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
@@ -20,25 +23,49 @@ export const BODY_LIMIT_BYTES = 1_048_576;
  */
 export async function createApp(
   config: Pick<ApiConfig, 'logLevel' | 'platformDomain'> &
-    Partial<Pick<ApiConfig, 'cursorSigningKey' | 'apiKeyPepper' | 'dashboardOrigins' | 'redisUrl'>>,
-  options: GatewayOptions = {},
+    Partial<
+      Pick<
+        ApiConfig,
+        'cursorSigningKey' | 'apiKeyPepper' | 'dashboardOrigins' | 'redisUrl' | 'auth'
+      >
+    >,
+  options: GatewayOptions & { authRuntime?: AuthRuntime } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
     pepper: config.apiKeyPepper ?? { id: 'v1', secret: DEVELOPMENT_API_KEY_PEPPER },
     dashboardOrigins: config.dashboardOrigins ?? [],
   };
-  // Environment API keys authenticate every request unless a test supplies its own authenticator.
+  const platform = options.registry === undefined;
+  // The identity operations belong to the platform registry; a test registry has none of them.
+  const auth = platform
+    ? (options.authRuntime ??
+      createAuthRuntime({
+        // Without configuration (tests, bare local runs) the secret is ephemeral: sessions die with the process.
+        secret: config.auth?.secret ?? randomBytes(32).toString('hex'),
+        apiBaseUrl: config.auth?.apiBaseUrl ?? `http://${config.platformDomain}`,
+        dashboardBaseUrl: config.auth?.dashboardBaseUrl ?? 'http://localhost:3000',
+        secureCookies: config.auth?.secureCookies ?? false,
+        allowedOrigins: config.auth?.allowedOrigins ?? ['http://localhost:3000'],
+      }))
+    : undefined;
+  // A dashboard session cookie authenticates first; every other request falls through to the
+  // environment API keys (F04.2). A test can supply its own authenticator.
   const authenticator =
     options.authenticator ??
-    (options.registry === undefined
-      ? new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry))
+    (platform && auth
+      ? new SessionAuthenticator(
+          auth,
+          new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
+        )
       : undefined);
   // Buckets are shared by every API instance through Redis; without it they live in this process.
   const redis = config.redisUrl ? new Redis(config.redisUrl, { maxRetriesPerRequest: 1 }) : null;
   const rateLimitStore =
     options.rateLimitStore ?? (redis ? new RedisRateLimitStore(redis) : undefined);
+  const gatewayBase: GatewayOptions = { ...options };
+  delete (gatewayBase as { authRuntime?: AuthRuntime }).authRuntime;
   const gatewayOptions: GatewayOptions = {
-    ...options,
+    ...gatewayBase,
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
   };
@@ -60,6 +87,8 @@ export async function createApp(
       },
       gatewayOptions,
       keys,
+      undefined,
+      auth,
     ),
     adapter,
     { logger: silent ? false : ['fatal', 'error', 'warn', 'log'] },

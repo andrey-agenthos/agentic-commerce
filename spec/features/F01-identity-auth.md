@@ -188,7 +188,8 @@ Federated identities linked to a user.
 |---|---|---|---|---|---|
 | id | uuid | N | uuidv7 | PK | |
 | user_account_id | uuid | N | | FK → user_account.id ON DELETE CASCADE | |
-| provider | enum(google\|github\|microsoft\|saml\|oidc) | N | | | |
+| provider | enum(credential\|google\|github\|microsoft\|saml\|oidc) | N | | | *(amended, F01.1)* `credential` is the user's password row (`provider_subject` = the user id) |
+| password_hash | text | Y | | argon2id PHC string | *(amended, F01.1)* Only on the `credential` row; NULL elsewhere. Written by F01.1 sign-up and by the password-change flows |
 | sso_connection_id | uuid | Y | | FK → sso_connection.id ON DELETE CASCADE; required iff provider ∈ (saml, oidc) | |
 | provider_subject | text | N | | ≤ 512 | Google `sub`, GitHub numeric id, Microsoft `oid`+`tid`, SAML NameID (persistent), OIDC `sub` |
 | provider_email | citext | Y | | | Email asserted by provider at last sign-in |
@@ -219,7 +220,7 @@ One signed-in device/browser. *(amended, 06 §5.3)* This is Better Auth's sessio
 | reauthenticated_at | timestamptz | Y | | | Last step-up |
 | last_refreshed_at | timestamptz | N | now() | | Idle-timeout anchor: last time the idle timeout was extended (at most once per `SESSION_UPDATE_AGE`) |
 | idle_timeout_minutes | integer | N | 720 | 15–10080 | Effective at creation (platform/remember-me) |
-| expires_at | timestamptz | N | | | authenticated_at + absolute |
+| expires_at | timestamptz | N | | | authenticated_at + absolute. *(amended, F01.1)* Better Auth's `expiresAt` maps here and is the absolute lifetime; the idle timeout is enforced by the session guard from `last_refreshed_at` + `idle_timeout_minutes` (BR-F01-40; 06 AU-12) |
 | is_remembered | boolean | N | true | | "Keep me signed in" |
 | device_id | uuid | N | | | Long-lived first-party cookie `cdid` (HttpOnly, 2 y); used for new-device detection |
 | device_name | text | Y | | ≤ 100 | User-editable label |
@@ -299,7 +300,7 @@ One-time tokens. Raw token only in the emailed URL; DB stores SHA-256.
 | id | uuid | N | uuidv7 | PK | |
 | user_account_id | uuid | Y | | FK → user_account.id ON DELETE CASCADE | NULL only for `signup_email_verification` before account creation is not used (accounts created first) — kept nullable for `webauthn_challenge` of discoverable sign-in |
 | purpose | enum(email_verification\|password_reset\|magic_link\|email_change\|email_change_revert\|account_unlock\|account_deletion_confirm\|webauthn_challenge\|mfa_pending\|step_up_link) | N | | | |
-| token_hash | bytea | N | | UNIQUE | SHA-256(token) where token = 32 random bytes base64url |
+| token_hash | bytea | N | | UNIQUE | SHA-256(token) where token = 32 random bytes base64url. *(amended, F01.1)* This table is ours, not Better Auth's `verification` table; the emailed link carries the raw token (`{DASHBOARD_BASE_URL}/verify-email?token=`) |
 | email | citext | Y | | | Target email (new email for `email_change`, old for revert) |
 | payload | jsonb | N | '{}' | ≤ 4 KB | e.g. `{ "challenge": "...", "rp_id": "...", "type": "authentication" }`, `{ "old_email": "...", "new_email": "..." }`, `{ "redirect_to": "/org/…" }` |
 | session_id | uuid | Y | | FK → user_session.id ON DELETE CASCADE | Binds magic link / mfa_pending / challenge to the browser that requested it (same `device_id` required, see BR-F01-18) |
@@ -1811,7 +1812,7 @@ All emails: sender `no-reply@<platform>`; no tracking pixels; links on platform 
 
 | Slice | Name | Scope | Depends on |
 |---|---|---|---|
-| **F01.1** | User model & password auth core | `user_account`, `user_token`, `user_session`, `security_event` tables; sign-up (email/password), verification, sign-in, sign-out, Better Auth staff instance on the scoped transaction (06 §3–5), cookie sessions with idle/absolute lifetimes, argon2id, password policy (length/score/history), generic errors; platform mailer adapter; emails `email_verification`, `signup_existing_account` | Platform infra (DB, KMS, mailer) |
+| **F01.1** | User model & password auth core | `user_account`, `user_identity` (`credential` row only), `user_token`, `user_session`, `security_event` tables (`security_event` partitioned monthly, 36 partitions created in the migration plus a default partition; the sweeper that creates later ones is F01.13); sign-up (email/password), verification, sign-in, sign-out, Better Auth staff instance on the scoped transaction (06 §3–5), cookie sessions with idle/absolute lifetimes, argon2id, password policy (length/score/history), generic errors; platform mailer adapter; emails `email_verification`, `signup_existing_account` | Platform infra (DB, KMS, mailer) |
 | **F01.2** | Abuse protection | Rate-limit buckets (BR-F01-21), progressive lockout & unlock emails, credential-stuffing challenge mode + CAPTCHA adapter, timing equalization, HIBP k-anonymity check with cache & fail-open recheck | F01.1 |
 | **F01.3** | Password reset, magic link, email change | Reset flow, magic link incl. cross-device approval & polling, email change confirm/revert, "This wasn't me", `must_change_password` | F01.1 |
 | **F01.4** | Social OAuth | Google, GitHub, Microsoft sign-in/sign-up/link; `user_identity`; linking rules BR-F01-17, E3; connected accounts API; `LAST_LOGIN_METHOD` | F01.1 |

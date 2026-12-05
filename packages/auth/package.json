@@ -1,0 +1,40 @@
+{
+  "name": "@commerce/auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@commerce/contracts": "workspace:*",
+    "@commerce/db": "workspace:*",
+    "@node-rs/argon2": "2.2.2",
+    "@zxcvbn-ts/core": "4.3.0",
+    "@zxcvbn-ts/language-common": "4.2.0",
+    "@zxcvbn-ts/language-en": "4.1.2",
+    "better-auth": "1.7.29",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@commerce/config": "workspace:*",
+    "@testcontainers/postgresql": "12.2.2",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

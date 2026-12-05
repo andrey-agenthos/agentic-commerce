@@ -28,6 +28,16 @@ export const OPERATION_KINDS = [
 ] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
+/**
+ * Who may call an operation. `permissions` (the default): a credential that holds every code in
+ * `permissions`. `authenticated`: any valid credential, no permission code (the `me.*` and
+ * `auth.sign_out` operations act on the caller themselves). `public`: no credential (the
+ * pre-authentication `auth.*` operations of F01 §9.2). Both of the last two run in the platform
+ * scope; `public` lives on the `org` surface, `authenticated` on `org` or `admin` (global reference data).
+ */
+export const ACCESS_MODES = ['permissions', 'authenticated', 'public'] as const;
+export type AccessMode = (typeof ACCESS_MODES)[number];
+
 const READ_KINDS: readonly OperationKind[] = ['get', 'list', 'read_action'];
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -58,12 +68,8 @@ export type OperationDefinition<I extends OperationInput, O extends z.ZodType> =
   output: O;
   /** Required permission codes, `<resource>:<action>` (01 §10). All must be held (S-02). */
   permissions: readonly string[];
-  /**
-   * An Admin or Org operation that any authenticated principal may call ("any authenticated" in
-   * the specs: reference data, catalogs). Lets `permissions` be empty; without it an empty list
-   * is a mistake (S-02).
-   */
-  authenticated?: boolean;
+  /** Default `permissions`. See `ACCESS_MODES`. */
+  access?: AccessMode;
   http?: Partial<HttpBinding>;
   /** Defaults to true for reads, update and delete; false otherwise (8.18 idempotentHint). */
   idempotent?: boolean;
@@ -178,13 +184,18 @@ export function defineOperation<
       fail(`"${permission}" is not a <resource>:<action> permission code.`);
     }
   }
-  if (def.surface !== 'storefront' && def.permissions.length === 0 && def.authenticated !== true) {
-    fail(
-      'Admin and Org operations declare at least one permission or `authenticated: true` (S-02).',
-    );
-  }
-  if (def.authenticated === true && def.permissions.length > 0) {
-    fail('`authenticated` means no permission is required; remove `permissions` or the flag.');
+  const access = def.access ?? 'permissions';
+  if (access === 'permissions') {
+    if (def.surface !== 'storefront' && def.permissions.length === 0) {
+      fail('Admin and Org operations declare at least one permission (S-02).');
+    }
+  } else {
+    // Reference data (F05.1) is read on the admin surface by any credential, in platform scope.
+    if (def.surface === 'storefront' || (access === 'public' && def.surface !== 'org'))
+      fail(
+        `access "${access}" is only for operations on the org surface${access === 'authenticated' ? ' or the admin surface' : ''}.`,
+      );
+    if (def.permissions.length > 0) fail(`access "${access}" operations declare no permissions.`);
   }
 
   const derived = deriveHttp(def);
@@ -220,7 +231,7 @@ export function defineOperation<
     input,
     output: def.output,
     permissions: def.permissions,
-    authenticated: def.authenticated ?? false,
+    access,
     http,
     idempotent: def.idempotent ?? (readOnly || def.kind === 'update' || def.kind === 'delete'),
     destructive: def.destructive ?? false,

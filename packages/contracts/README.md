@@ -22,7 +22,7 @@ export const storeSettingsGet = registry.define({
 });
 ```
 
-An Admin or Org operation that any authenticated principal may call (reference data, catalogs) sets `authenticated: true`
+An Admin or Org operation that any authenticated principal may call (reference data, catalogs) sets `access: 'authenticated'`
 instead of `permissions`. Storefront operations have no permissions. An operation has one surface, so a read exposed on
 both is defined twice (`country.list`, `storefront_country.list`); see `operations/reference-data.ts`.
 
@@ -35,6 +35,10 @@ handlers.implement(storeSettingsGet, async (input, context) => {
 ```
 
 Startup fails if an operation has no handler or the reverse. Never write a route by hand.
+
+## Access modes
+
+`access` defaults to `permissions`: the caller needs the listed permission codes. Org-surface operations may instead declare `authenticated` (any valid session) or `public` (no credential) with no permissions; the gateway runs them in the platform scope. Only the F01 auth operations use these.
 
 ## What you get
 

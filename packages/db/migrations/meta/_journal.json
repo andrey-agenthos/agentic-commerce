@@ -47,15 +47,22 @@
     {
       "idx": 6,
       "version": "7",
-      "when": 1796458606987,
-      "tag": "0006_reference_data_tables",
+      "when": 1796458414366,
+      "tag": "0006_identity_core",
       "breakpoints": true
     },
     {
       "idx": 7,
       "version": "7",
-      "when": 1796458607415,
-      "tag": "0007_reference_data_2026_12",
+      "when": 1796458768201,
+      "tag": "0007_reference_data_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796458768619,
+      "tag": "0008_reference_data_2026_12",
       "breakpoints": true
     }
   ]

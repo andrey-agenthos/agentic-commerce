@@ -23,7 +23,7 @@ import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
 import { sendError } from './errors.js';
-import { OperationHandlers, type OperationContext } from './handlers.js';
+import { CommittedFailure, OperationHandlers, type OperationContext } from './handlers.js';
 import {
   beginIdempotent,
   completeIdempotent,
@@ -33,12 +33,13 @@ import {
   validateIdempotencyKey,
   type IdempotencyClaim,
 } from './idempotency.js';
-import type {
-  Authenticator,
-  EntitlementReader,
-  EnvironmentResolver,
-  Principal,
-  ResolvedEnvironment,
+import {
+  ANONYMOUS_PRINCIPAL,
+  type Authenticator,
+  type EntitlementReader,
+  type EnvironmentResolver,
+  type Principal,
+  type ResolvedEnvironment,
 } from './ports.js';
 import {
   AUTHENTICATOR,
@@ -200,16 +201,20 @@ export class Gateway implements OnApplicationBootstrap {
       if (!hostEnvironment) throw new ApiError({ code: 'NOT_FOUND' });
     }
 
-    // 2. The credential. Nothing below runs without a principal.
-    const principal = await this.authenticator.authenticate({
-      method: request.method,
-      path: request.url.split('?')[0] ?? request.url,
-      headers: request.headers,
-      surface: operation.surface,
-      hostKind: route.hostKind,
-      environment: hostEnvironment,
-      ip: request.ip,
-    });
+    // 2. The credential. Nothing below runs without a principal; public operations (F01 §9.2,
+    //    `access: 'public'`) take the anonymous one.
+    const principal =
+      operation.access === 'public'
+        ? ANONYMOUS_PRINCIPAL
+        : await this.authenticator.authenticate({
+            method: request.method,
+            path: request.url.split('?')[0] ?? request.url,
+            headers: request.headers,
+            surface: operation.surface,
+            hostKind: route.hostKind,
+            environment: hostEnvironment,
+            ip: request.ip,
+          });
 
     // 3. The environment of the request, never taken from the body (06 TN-08).
     const environment = await this.selectEnvironment(
@@ -272,13 +277,18 @@ export class Gateway implements OnApplicationBootstrap {
     // 8. Run the handler inside the scope the principal and environment define.
     const handler = this.handlers.get(operation.name);
     if (!handler) throw new Error(`Operation "${operation.name}" has no handler.`);
-    const scope: Scope = environment
-      ? {
-          kind: 'environment',
-          organizationId: environment.organizationId,
-          environmentId: environment.id,
-        }
-      : { kind: 'organization', organizationId: principal.organizationId };
+    // Public and session-only operations act on global (G) tables: the platform scope (06 §2.2).
+    const scope: Scope =
+      operation.access !== 'permissions'
+        ? { kind: 'platform' }
+        : environment
+          ? {
+              kind: 'environment',
+              organizationId: environment.organizationId,
+              environmentId: environment.id,
+            }
+          : { kind: 'organization', organizationId: principal.organizationId };
+    const responseHeaders: [string, string][] = [];
     const context: OperationContext = {
       requestId: request.id,
       principal,
@@ -286,13 +296,20 @@ export class Gateway implements OnApplicationBootstrap {
       environment,
       apiVersion: version.version,
       cursors: this.#cursors,
+      request: {
+        ip: request.ip,
+        userAgent: headerValue(request, 'User-Agent') ?? null,
+        cookieHeader: headerValue(request, 'Cookie'),
+      },
+      response: { append: (name, value) => void responseHeaders.push([name, value]) },
     };
 
     // Idempotency (8.6): mutations sent with a key run once; reads ignore the header.
     const rawKey = headerValue(request, 'idempotency-key');
     const mutates = !['get', 'list', 'read_action'].includes(operation.kind);
     let claim: IdempotencyClaim | undefined;
-    if (rawKey !== undefined && mutates) {
+    // Credential operations (platform scope) are never stored for replay.
+    if (rawKey !== undefined && mutates && scope.kind !== 'platform') {
       validateIdempotencyKey(rawKey);
       claim = {
         organizationId: scope.organizationId,
@@ -314,8 +331,16 @@ export class Gateway implements OnApplicationBootstrap {
     // 9. Only declared output fields leave the server (BR-F04-51).
     let body: unknown;
     try {
-      body = await runInScope(scope, async () => {
-        const result = operation.output.parse(await handler(input, context));
+      const outcome = await runInScope(scope, async () => {
+        let value: Awaited<ReturnType<typeof handler>>;
+        try {
+          value = await handler(input, context);
+        } catch (error) {
+          // A refusal that keeps its writes: commit the transaction, then fail below.
+          if (error instanceof CommittedFailure) return { ok: false as const, error: error.error };
+          throw error;
+        }
+        const result = operation.output.parse(value);
         // Stored in the handler's transaction: the response commits with its effects.
         if (claim) {
           const ref = (result as { id?: unknown } | null)?.id;
@@ -326,13 +351,16 @@ export class Gateway implements OnApplicationBootstrap {
             typeof ref === 'string' ? ref : null,
           );
         }
-        return result;
+        return { ok: true as const, result };
       });
+      if (!outcome.ok) throw outcome.error;
+      body = outcome.result;
     } catch (error) {
       if (claim) await this.settleFailedIdempotent(scope, claim, error, request);
       throw error;
     }
     void reply.headers(version.headers);
+    for (const [name, value] of responseHeaders) void reply.header(name, value);
     if (admission?.costKey && estimatedCost !== null) {
       const actual = Math.min(actualQueryCost(operation, input, body), estimatedCost);
       await this.#limiter.refund(admission, estimatedCost - actual);

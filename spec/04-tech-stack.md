@@ -89,6 +89,8 @@ Exact versions are pinned (`.npmrc` `save-exact`); upgrades are their own PRs.
 | Drizzle | `drizzle-orm` 0.45.4, `drizzle-kit` 0.31 | The version the Better Auth spike verified (06 AU-06). 1.0 is still beta. |
 | ESLint | 10, flat config, `typescript-eslint` strict-type-checked | Base preset in `packages/config/eslint/base.js`. |
 | Vitest | 5 | Testcontainers 12, `postgres:17-alpine`. |
+| Password hashing | `@node-rs/argon2` 2.2.2 (argon2id, 64 MiB, 3 passes, 1 lane) | Native binding with prebuilt binaries; F01 BR-F01-11. Added in F01.1. |
+| Password strength | `@zxcvbn-ts/core` 4.3.0 with `language-common` and `language-en` | zxcvbn score ≥ 3 (F01 BR-F01-10). Added in F01.1. |
 | Prettier | 3, `singleQuote`, `printWidth: 100` | **Default** (not interviewed). |
 
 ---

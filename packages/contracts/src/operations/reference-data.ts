@@ -164,7 +164,7 @@ const FormatAddress = {
 };
 const FormattedAddress = z.object({ lines: z.array(z.string()) });
 
-const READ = { authenticated: true as const, permissions: [] as const };
+const READ = { access: 'authenticated' as const, permissions: [] as const };
 
 // -- Admin -------------------------------------------------------------------------------------
 

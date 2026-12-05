@@ -100,12 +100,14 @@ export {
   type RelationCost,
 } from './query-cost.js';
 export {
+  ACCESS_MODES,
   OPERATION_KINDS,
   OperationRegistry,
   SURFACES,
   createRegistry,
   defineOperation,
   mcpToolName,
+  type AccessMode,
   type HttpBinding,
   type HttpMethod,
   type Operation,
@@ -115,6 +117,13 @@ export {
   type WithExpectedVersion,
   type Surface,
 } from './registry.js';
+export {
+  authResendVerification,
+  authSignInPassword,
+  authSignOut,
+  authSignUp,
+  authVerifyEmail,
+} from './operations/auth.js';
 export { registry } from './operations/index.js';
 export * from './operations/api-key.js';
 export * from './operations/reference-data.js';

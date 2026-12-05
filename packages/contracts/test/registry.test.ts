@@ -92,11 +92,6 @@ describe('defineOperation', () => {
     ['an empty summary', { summary: ' ' }, /title and summary/],
     ['a bad permission', { permissions: ['widgets'] }, /permission code/],
     ['no admin permission', { permissions: [] }, /at least one permission/],
-    [
-      'authenticated with permissions',
-      { authenticated: true, permissions: ['widgets:read'] },
-      /no permission is required/,
-    ],
     ['an unknown path param', { http: { path: '/widget/{sku}' } }, /\{sku\}/],
     ['a relative path', { http: { path: 'widget' } }, /start with/],
     ['a repeated path param', { http: { path: '/w/{id}/{id}' } }, /twice/],
@@ -106,15 +101,16 @@ describe('defineOperation', () => {
     expect(() => defineOperation(widgetGet(overrides))).toThrow(message);
   });
 
+  it('lets an admin operation be open to any authenticated credential', () => {
+    expect(defineOperation(widgetGet({ access: 'authenticated', permissions: [] })).access).toBe(
+      'authenticated',
+    );
+  });
+
   it('lets a storefront operation declare no permission', () => {
     expect(() =>
       defineOperation(widgetGet({ surface: 'storefront', permissions: [] })),
     ).not.toThrow();
-  });
-
-  it('lets an authenticated operation declare no permission', () => {
-    const operation = defineOperation(widgetGet({ authenticated: true, permissions: [] }));
-    expect(operation).toMatchObject({ authenticated: true, permissions: [] });
   });
 
   it('names the MCP tool like the operation', () => {
@@ -149,9 +145,9 @@ describe('OperationRegistry', () => {
     expect(registry.get('nope.get')).toBeUndefined();
   });
 
-  it('registers the API key (F04.2) and dashboard (F25.1) operations in the platform registry', () => {
-    // Other modules add theirs; this only pins what F04.2 promised.
-    expect(platformRegistry.list().map((operation) => operation.name)).toEqual(
+  it('registers the API key (F04.2), dashboard (F25.1) and auth (F01.1) operations in the platform registry', () => {
+    const names = platformRegistry.list().map((operation) => operation.name);
+    expect(names).toEqual(
       expect.arrayContaining([
         'api_key.list',
         'api_key.get',
@@ -160,6 +156,11 @@ describe('OperationRegistry', () => {
         'api_key.revoke',
         'dashboard.context',
         'dashboard.switch_targets',
+        'auth.resend_verification',
+        'auth.sign_in_password',
+        'auth.sign_out',
+        'auth.sign_up',
+        'auth.verify_email',
       ]),
     );
   });
@@ -167,7 +168,10 @@ describe('OperationRegistry', () => {
   it('registers the reference data operations of F05.1 on both surfaces', () => {
     const names = platformRegistry.list().map((operation) => operation.name);
     for (const name of ['country.list', 'country.get', 'currency.get', 'address.validate']) {
-      expect(platformRegistry.get(name)).toMatchObject({ surface: 'admin', authenticated: true });
+      expect(platformRegistry.get(name)).toMatchObject({
+        surface: 'admin',
+        access: 'authenticated',
+      });
       expect(names).toContain(`storefront_${name}`);
       expect(platformRegistry.get(`storefront_${name}`)).toMatchObject({ surface: 'storefront' });
     }
@@ -255,5 +259,20 @@ describe('generated documents', () => {
       paths: object;
     };
     expect(storefront.paths).toEqual({});
+  });
+});
+
+describe('access modes', () => {
+  it('defaults to permissions and lets only org operations skip them', () => {
+    expect(defineOperation(widgetGet()).access).toBe('permissions');
+    const org = { surface: 'org', permissions: [], access: 'public', kind: 'action' };
+    expect(defineOperation(widgetGet(org)).access).toBe('public');
+    expect(defineOperation(widgetGet({ ...org, access: 'authenticated' })).access).toBe(
+      'authenticated',
+    );
+    expect(() => defineOperation(widgetGet({ ...org, surface: 'admin' }))).toThrow(/org surface/);
+    expect(() => defineOperation(widgetGet({ ...org, permissions: ['widgets:read'] }))).toThrow(
+      /no permissions/,
+    );
   });
 });
