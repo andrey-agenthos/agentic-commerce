@@ -37,7 +37,13 @@ export function Menu({ label, trigger, children, className, side = 'bottom' }: M
   );
 }
 
-type MenuItemProps = { onSelect: () => void; disabled?: boolean; children: ReactNode };
+type MenuItemProps = {
+  onSelect: () => void;
+  disabled?: boolean;
+  /** Indented under the label above it, for a nested choice. */
+  nested?: boolean;
+  children: ReactNode;
+};
 
 export function MenuLabel({ children }: { children: ReactNode }) {
   return (
@@ -45,12 +51,15 @@ export function MenuLabel({ children }: { children: ReactNode }) {
   );
 }
 
-export function MenuItem({ onSelect, disabled = false, children }: MenuItemProps) {
+export function MenuItem({ onSelect, disabled = false, nested = false, children }: MenuItemProps) {
   return (
     <DropdownMenu.Item
       disabled={disabled}
       onSelect={onSelect}
-      className="data-[highlighted]:bg-subtle data-[disabled]:text-muted-fg flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm outline-none data-[disabled]:cursor-not-allowed"
+      className={cn(
+        'data-[highlighted]:bg-subtle data-[disabled]:text-muted-fg flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm outline-none data-[disabled]:cursor-not-allowed',
+        nested && 'pl-5',
+      )}
     >
       {children}
     </DropdownMenu.Item>

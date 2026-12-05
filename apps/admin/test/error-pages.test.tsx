@@ -26,7 +26,7 @@ describe('permission-gated routes (AC-F25-28)', () => {
   it('keeps the header around a 403 inside the store', async () => {
     renderDashboard('/demo/webshop/production/settings/taxes', { permissions: [] });
     await screen.findByRole('heading', { name: /don't have access/ });
-    expect(screen.getByRole('button', { name: 'Switch environment' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch store or environment' })).toBeInTheDocument();
   });
 });
 

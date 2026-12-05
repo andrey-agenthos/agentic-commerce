@@ -1,5 +1,4 @@
-import { getRouteApi, Link, Outlet, useMatches, useRouter } from '@tanstack/react-router';
-import { Building2 } from 'lucide-react';
+import { getRouteApi, Outlet, useMatches, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { dashboardContextQuery, pageTitle, switchTargetsQuery } from '../features/dashboard';
@@ -10,8 +9,7 @@ import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { LanguageSync, useT } from '../shared/i18n';
 import { CommandPalette, useCommandShortcut } from './components/command-palette';
 import { EnvironmentBanner } from './components/environment-banner';
-import { EnvironmentSwitcher } from './components/environment-switcher';
-import { SidebarFrame, SidebarLabel } from './components/sidebar-frame';
+import { SidebarFrame } from './components/sidebar-frame';
 import { SidebarTools, SidebarUser } from './components/sidebar-tools';
 import { StoreSwitcher } from './components/store-switcher';
 import { shellMessages } from './messages';
@@ -89,23 +87,17 @@ export function StoreShell() {
           <div className="flex min-h-0 flex-1">
             <SidebarFrame
               top={
-                <>
-                  {organization ? (
-                    <StoreSwitcher
-                      targets={targets}
-                      organization={organization}
-                      currentStoreId={storeId}
-                      storeName={context.store_settings.store_name}
-                    />
-                  ) : null}
-                  <EnvironmentSwitcher
+                organization ? (
+                  <StoreSwitcher
                     targets={targets}
+                    organization={organization}
                     location={location}
-                    storeId={storeId}
+                    currentStoreId={storeId}
+                    storeName={context.store_settings.store_name}
                     current={context.environment}
                     channels={context.channels}
                   />
-                </>
+                ) : null
               }
               tools={
                 <SidebarTools
@@ -114,19 +106,7 @@ export function StoreShell() {
                   }}
                 />
               }
-              bottom={
-                <>
-                  <Link
-                    to="/o/$orgSlug"
-                    params={{ orgSlug: location.orgSlug }}
-                    className="text-muted-fg hover:bg-subtle hover:text-fg flex h-8 items-center gap-2.5 rounded-md px-2 text-sm"
-                  >
-                    <Building2 aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
-                    <SidebarLabel>{t(shellMessages.organization)}</SidebarLabel>
-                  </Link>
-                  <SidebarUser name={context.user.name} />
-                </>
-              }
+              bottom={<SidebarUser name={context.user.name} />}
             >
               <NavSidebar navigation={navigation} location={location} />
             </SidebarFrame>

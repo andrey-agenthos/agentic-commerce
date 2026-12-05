@@ -10,8 +10,7 @@ describe('admin design alignment (spec/design/admin-ui)', () => {
     const sidebar = nav.closest('aside');
     expect(sidebar).toHaveClass('sb-dark');
     const side = within(sidebar as HTMLElement);
-    expect(side.getByRole('button', { name: 'Switch store' })).toBeInTheDocument();
-    expect(side.getByRole('button', { name: 'Switch environment' })).toBeInTheDocument();
+    expect(side.getByRole('button', { name: 'Switch store or environment' })).toBeInTheDocument();
     expect(side.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
     expect(side.getByRole('button', { name: 'Search' })).toBeInTheDocument();
     // No top header any more: the page header carries the title.
