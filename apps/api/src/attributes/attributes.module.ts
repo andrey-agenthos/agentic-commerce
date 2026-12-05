@@ -30,6 +30,7 @@ import { attributeHandlers } from './attribute.handlers.js';
 import {
   AnyLocale,
   NoGroups,
+  NoReferenceTargets,
   UnverifiedAssets,
   UtcStoreContext,
   type AttributeDependencies,
@@ -58,6 +59,7 @@ export class AttributesModule implements OnModuleInit {
       locales: options.locales ?? new AnyLocale(),
       groups: options.groups ?? new NoGroups(),
       store: options.store ?? new UtcStoreContext(),
+      targets: options.targets ?? new NoReferenceTargets(),
       audit,
     };
     return {

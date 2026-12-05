@@ -29,6 +29,8 @@ export const SUPPORTED_INPUT_TYPES: ReadonlySet<InputType> = new Set([
   'file',
   'url',
   'email',
+  'reference',
+  'multi_reference',
 ]);
 
 export const PREDEFINED_TYPES: readonly InputType[] = ['dropdown', 'multiselect', 'swatch'];
@@ -292,7 +294,27 @@ const CONFIG_SCHEMAS: Partial<Record<InputType, z.ZodType<Record<string, unknown
   email: z.strictObject({
     allowed_domains: z.array(domainPattern).min(1).max(100).optional(),
   }),
+  reference: z.strictObject({ allow_self_reference: z.boolean().default(false) }),
+  multi_reference: z
+    .strictObject({
+      min_values: z.number().int().min(0).max(100).default(0),
+      max_values: z.number().int().min(1).max(100).default(100),
+      allow_self_reference: z.boolean().default(false),
+    })
+    .refine((config) => config.min_values <= config.max_values, {
+      error: 'min_values must not exceed max_values',
+      path: ['min_values'],
+    }),
 };
+
+export const isReferenceType = (type: InputType): boolean =>
+  type === 'reference' || type === 'multi_reference';
+
+/** The public prefix of the ids `reference_type_ids` holds for an entity type, or undefined when it holds none. */
+export function typeIdPrefix(entityType: schema.EntityType): 'pty' | 'ptp' | undefined {
+  if (entityType === 'product' || entityType === 'product_variant') return 'pty';
+  return entityType === 'page' ? 'ptp' : undefined;
+}
 
 /**
  * The unit rules of §5.1: units belong to numeric attributes, a catalog system needs a unit of

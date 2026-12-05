@@ -208,7 +208,14 @@ export async function writeAudit(
   });
 }
 
-export function actorOf(context: OperationContext): { type: EventActorType; id: string | null } {
+/** What an event needs of its cause: a request, or a consumer acting as the system. */
+export type EventContext = {
+  requestId: string;
+  principal: { actor: { type: string; id: string | null } };
+  via?: Record<string, unknown> | undefined;
+};
+
+export function actorOf(context: EventContext): { type: EventActorType; id: string | null } {
   return {
     type: context.principal.actor.type as EventActorType,
     id: context.principal.actor.id,
@@ -216,7 +223,7 @@ export function actorOf(context: OperationContext): { type: EventActorType; id: 
 }
 
 export async function emit(
-  context: OperationContext,
+  context: EventContext,
   type: string,
   subjectId: string,
   data: unknown,

@@ -1,3 +1,4 @@
+import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 
 /** What F09 `asset` tells F06 about an asset used as a swatch image (§5.13.3). */
@@ -81,6 +82,59 @@ export class NoGroups implements AttributeGroups {
 }
 export const ATTRIBUTE_GROUPS = Symbol('ATTRIBUTE_GROUPS');
 
+export type ReferenceEntity = schema.EntityType;
+/** What F06 caches and checks about a reference target (§5.13.11). Ids are raw uuids. */
+export type ReferenceTarget = {
+  id: string;
+  entityType: ReferenceEntity;
+  /** Product: its slug. Variant: product slug + "-" + SKU slug. */
+  slug: string;
+  /** Product name, "Product – Variant", category, collection, page title or brand name. */
+  name: string;
+  /** `product_type_id` (product, variant) or `page_type_id` (page); null for the others. */
+  typeId: string | null;
+  /** A variant's product. */
+  productId: string | null;
+};
+
+/**
+ * The owners of the target entities (F07 products and variants, F08 categories, collections and
+ * brands, F21 pages) implement this and pass it to `AttributesModule.forRoot`. Until they are
+ * merged nothing resolves, so no reference value can be saved.
+ */
+export interface ReferenceTargets {
+  /** `prd_…`, `slug:red-tee` or `ext:ERP-1`; null when it is not in the environment or is soft-deleted. */
+  resolve(entityType: ReferenceEntity, reference: string): Promise<ReferenceTarget | null>;
+  /** The current facts of targets that still exist, by raw id. */
+  describe(
+    entityType: ReferenceEntity,
+    ids: readonly string[],
+  ): Promise<Map<string, ReferenceTarget>>;
+  /** The ids a shopper may see in the channel (published products, collections and pages; BR-F06-39). */
+  visibleIn(
+    entityType: ReferenceEntity,
+    ids: readonly string[],
+    channel: string,
+  ): Promise<Set<string>>;
+  /** Which of the product type (product, variant) or page type (page) ids exist. */
+  existingTypes(entityType: ReferenceEntity, typeIds: readonly string[]): Promise<Set<string>>;
+}
+export class NoReferenceTargets implements ReferenceTargets {
+  resolve(): Promise<ReferenceTarget | null> {
+    return Promise.resolve(null);
+  }
+  describe(): Promise<Map<string, ReferenceTarget>> {
+    return Promise.resolve(new Map<string, ReferenceTarget>());
+  }
+  visibleIn(): Promise<Set<string>> {
+    return Promise.resolve(new Set<string>());
+  }
+  /** Accepts the ids as given: product types arrive with F06.5, page types with F21. */
+  existingTypes(_entityType: ReferenceEntity, typeIds: readonly string[]): Promise<Set<string>> {
+    return Promise.resolve(new Set(typeIds));
+  }
+}
+
 /** What validation needs to know about the store: the time zone relative dates are read in (F05 `store_settings`). */
 export interface AttributeStoreContext {
   timezone(): Promise<string>;
@@ -102,5 +156,6 @@ export type AttributeDependencies = {
   locales: AttributeLocales;
   groups: AttributeGroups;
   store: AttributeStoreContext;
+  targets: ReferenceTargets;
   audit: AuditWriter;
 };

@@ -226,6 +226,7 @@ const AttributeCreateFields = z.object({
 const AttributeUpdateFields = z.object({
   name: z.string().min(1).max(255).optional(),
   slug: z.string().min(1).max(100).optional(),
+  entity_type: z.enum(ENTITY_TYPE_VALUES).optional(),
   reference_type_ids: z.array(z.string().max(100)).max(100).optional(),
   ...attributeFields,
 });

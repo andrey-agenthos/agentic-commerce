@@ -66,7 +66,9 @@ export function presentAttribute(
     attribute_type: row.attribute_type,
     input_type: row.input_type,
     entity_type: row.entity_type,
-    reference_type_ids: row.reference_type_ids.map((id) => encodePublicId('pty', id)),
+    reference_type_ids: row.reference_type_ids.map((id) =>
+      encodePublicId(row.entity_type === 'page' ? 'ptp' : 'pty', id),
+    ),
     name: row.name,
     slug: row.slug,
     previous_slugs: row.previous_slugs,

@@ -46,6 +46,8 @@ import {
   slugBase,
   SUPPORTED_INPUT_TYPES,
   UNIQUE_ALLOWED_TYPES,
+  isReferenceType,
+  typeIdPrefix,
   unitIssue,
 } from './rules.js';
 import { predicateToSql, type FilterColumns } from './sql-filter.js';
@@ -148,6 +150,7 @@ const CHANGE_FIELDS = [
   'facet_display',
   'range_buckets',
   'external_reference',
+  'entity_type',
   'reference_type_ids',
   'metadata',
 ] as const;
@@ -214,6 +217,32 @@ export function attributeHandlers(deps: AttributeDependencies) {
     return id;
   }
 
+  /** `pty_…` / `ptp_…` ids to raw ids, checked against the types that exist (§5.1 `reference_type_ids`). */
+  async function resolveTypeIds(
+    entityType: schema.EntityType | null,
+    ids: readonly string[] | undefined,
+  ): Promise<string[]> {
+    if (ids === undefined || ids.length === 0) return [];
+    const prefix = entityType === null ? undefined : typeIdPrefix(entityType);
+    if (entityType === null || prefix === undefined) {
+      throw invalid('reference_type_ids', 'not_applicable');
+    }
+    const raw: string[] = [];
+    ids.forEach((id, index) => {
+      const decoded = decodePublicId(prefix, id);
+      if (!decoded) throw invalid(`reference_type_ids[${String(index)}]`, 'invalid_id');
+      if (!raw.includes(decoded)) raw.push(decoded);
+    });
+    const existing = await deps.targets.existingTypes(entityType, raw);
+    const missing = raw.filter((id) => !existing.has(id));
+    if (missing.length > 0) {
+      throw invalid('reference_type_ids', 'unknown_type', {
+        ids: missing.map((id) => encodePublicId(prefix, id)),
+      });
+    }
+    return raw;
+  }
+
   type State = {
     attribute_type: schema.AttributeType;
     input_type: schema.InputType;
@@ -237,8 +266,25 @@ export function attributeHandlers(deps: AttributeDependencies) {
   function validateState(state: State): Record<string, unknown> {
     const type = state.input_type;
     if (!SUPPORTED_INPUT_TYPES.has(type)) throw invalid('input_type', 'input_type_not_available');
-    if (state.entity_type !== null) throw invalid('entity_type', 'not_applicable');
-    if (state.reference_type_ids.length > 0) throw invalid('reference_type_ids', 'not_applicable');
+    if (isReferenceType(type)) {
+      const entity = state.entity_type;
+      if (entity === null) throw invalid('entity_type', 'required_for_reference');
+      // BR-F06-41: customers hold no category or collection references.
+      if (
+        state.attribute_type === 'customer_type' &&
+        (entity === 'category' || entity === 'collection')
+      ) {
+        throw invalid('entity_type', 'not_allowed_for_customer_attribute');
+      }
+      if (state.reference_type_ids.length > 0 && typeIdPrefix(entity) === undefined) {
+        throw invalid('reference_type_ids', 'not_applicable');
+      }
+    } else {
+      if (state.entity_type !== null) throw invalid('entity_type', 'not_applicable');
+      if (state.reference_type_ids.length > 0) {
+        throw invalid('reference_type_ids', 'not_applicable');
+      }
+    }
     const parsed = parseInputConfig(type, state.input_config);
     if ('issues' in parsed) {
       throw new ApiError(
@@ -362,7 +408,9 @@ export function attributeHandlers(deps: AttributeDependencies) {
     assertFamilyPermission(context, input.attribute_type);
     const type = input.input_type;
 
-    const referenceTypeIds = input.reference_type_ids ?? [];
+    const referenceTypeIds = isReferenceType(type)
+      ? await resolveTypeIds(input.entity_type ?? null, input.reference_type_ids)
+      : (input.reference_type_ids ?? []);
     const state: State = {
       attribute_type: input.attribute_type,
       input_type: type,
@@ -432,8 +480,8 @@ export function attributeHandlers(deps: AttributeDependencies) {
         environment_id: environment.id,
         attribute_type: state.attribute_type,
         input_type: type,
-        entity_type: null,
-        reference_type_ids: [],
+        entity_type: state.entity_type,
+        reference_type_ids: [...state.reference_type_ids],
         name: input.name.trim(),
         slug,
         description: input.description ?? null,
@@ -530,7 +578,33 @@ export function attributeHandlers(deps: AttributeDependencies) {
     const nullable = <T>(value: T | null | undefined, fallback: T | null): T | null =>
       value === undefined ? fallback : value;
 
-    if (hasOwn(input, 'reference_type_ids')) throw invalid('reference_type_ids', 'not_applicable');
+    const referencing = isReferenceType(current.input_type);
+    if (!referencing && (hasOwn(input, 'reference_type_ids') || hasOwn(input, 'entity_type'))) {
+      throw invalid(
+        hasOwn(input, 'entity_type') ? 'entity_type' : 'reference_type_ids',
+        'not_applicable',
+      );
+    }
+    // BR-F06-04: the target entity is fixed once a value row exists; the type filter may be narrowed or widened.
+    let entityType = current.entity_type;
+    if (
+      referencing &&
+      input.entity_type !== undefined &&
+      input.entity_type !== current.entity_type
+    ) {
+      const held = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n from attribute_value where attribute_id = ${current.id}`,
+      );
+      if (Number(held.rows[0]?.n) > 0) throw invalid('entity_type', 'locked_by_values');
+      entityType = input.entity_type;
+    }
+    const typeIds = referencing
+      ? hasOwn(input, 'reference_type_ids')
+        ? await resolveTypeIds(entityType, input.reference_type_ids)
+        : entityType === current.entity_type
+          ? current.reference_type_ids
+          : []
+      : current.reference_type_ids;
 
     let visible = input.visible_in_storefront ?? current.visible_in_storefront;
     let filterable = input.filterable_in_storefront ?? current.filterable_in_storefront;
@@ -543,7 +617,7 @@ export function attributeHandlers(deps: AttributeDependencies) {
     const next: State = {
       attribute_type: current.attribute_type,
       input_type: current.input_type,
-      entity_type: current.entity_type,
+      entity_type: entityType,
       unit_system: input.unit_system ?? current.unit_system,
       unit: nullable(input.unit, current.unit),
       unit_label: nullable(input.unit_label, current.unit_label),
@@ -556,7 +630,7 @@ export function attributeHandlers(deps: AttributeDependencies) {
       value_sort: input.value_sort ?? current.value_sort,
       facet_display: input.facet_display ?? current.facet_display,
       range_buckets: nullable(input.range_buckets, current.range_buckets),
-      reference_type_ids: current.reference_type_ids,
+      reference_type_ids: typeIds,
     };
     const config = validateState(next);
 
@@ -629,6 +703,10 @@ export function attributeHandlers(deps: AttributeDependencies) {
     if (input.available_in_grid !== undefined) changes.available_in_grid = input.available_in_grid;
     if (input.storefront_search_weight !== undefined) {
       changes.storefront_search_weight = input.storefront_search_weight;
+    }
+    if (entityType !== current.entity_type) changes.entity_type = entityType;
+    if (JSON.stringify(typeIds) !== JSON.stringify(current.reference_type_ids)) {
+      changes.reference_type_ids = [...typeIds];
     }
     if (input.is_unique !== undefined) changes.is_unique = input.is_unique;
     if (input.value_sort !== undefined) changes.value_sort = input.value_sort;
