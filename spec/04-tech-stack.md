@@ -65,7 +65,7 @@ apps/
 packages/
   events/             Outbox: emitEvent, relay, BullMQ bus, consumer SDK, event type seeding (F04.8)
   contracts/          Zod schemas + operation registry (the single source of the API surface)
-  api-client/         Generated typed TS client + TanStack Query hooks used by admin
+  api-client/         Typed TS client + TanStack Query options used by admin (F25.1 ships a small hand-written one over the operation registry; the F04 generator replaces it, keeping the query-key shape)
   db/                 Drizzle schema, migrations, RLS policies, seed data
   messages/           F26 message catalogs (ICU source), lint rules, compiled bundles
   ui/                 shadcn/ui components, tokens from spec/design/admin-ui

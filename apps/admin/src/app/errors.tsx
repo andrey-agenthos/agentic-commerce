@@ -1,0 +1,38 @@
+import { ApiRequestError } from '@commerce/api-client';
+import { useRouter } from '@tanstack/react-router';
+import { ForbiddenError } from '../features/dashboard';
+import { shellMessages } from './messages';
+import { useT } from '../shared/i18n';
+import { ForbiddenPage } from './pages/forbidden-page';
+import { MaintenancePage } from './pages/maintenance-page';
+import { ServerErrorPage } from './pages/server-error-page';
+
+type RouteErrorProps = { error: unknown };
+
+/** The router's default error component: one place that maps a failure to its page (FE-47). */
+export function RouteError({ error }: RouteErrorProps) {
+  const router = useRouter();
+  const t = useT();
+  if (error instanceof ForbiddenError) {
+    return <ForbiddenPage permission={error.permission} section={t(error.section)} />;
+  }
+  if (error instanceof ApiRequestError && error.code === 'PERMISSION_DENIED') {
+    return <ForbiddenPage permission={null} section={t(shellMessages.organization)} />;
+  }
+  if (error instanceof ApiRequestError && error.code === 'ENVIRONMENT_UNAVAILABLE') {
+    return <MaintenancePage status={statusOf(error)} />;
+  }
+  return (
+    <ServerErrorPage
+      requestId={error instanceof ApiRequestError ? error.requestId : null}
+      onRetry={() => void router.invalidate()}
+    />
+  );
+}
+
+function statusOf(error: ApiRequestError): string {
+  const details = error.body?.errors[0]?.details;
+  const status =
+    details && typeof details === 'object' ? (details as { status?: unknown }).status : null;
+  return typeof status === 'string' ? status : 'unavailable';
+}

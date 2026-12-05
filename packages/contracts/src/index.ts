@@ -108,3 +108,4 @@ export {
 } from './registry.js';
 export { registry } from './operations/index.js';
 export * from './operations/api-key.js';
+export * from './operations/dashboard.js';

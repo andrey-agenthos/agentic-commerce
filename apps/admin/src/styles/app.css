@@ -1,0 +1,65 @@
+@import 'tailwindcss';
+/* The design tokens of the accepted admin UI (spec/design/admin-ui). One source: edit them there. */
+@import '../../../../spec/design/admin-ui/tokens.css';
+
+/* Environment colours are theme-aware tokens (F25 12.19). Production uses the shared red dot. */
+.t-light {
+  --sandbox-bg: #f5f3ff;
+  --sandbox-fg: #6d28d9;
+  --sandbox-dot: #8b5cf6;
+}
+.t-dark {
+  --sandbox-bg: rgba(139, 92, 246, 0.14);
+  --sandbox-fg: #a78bfa;
+  --sandbox-dot: #8b5cf6;
+}
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-fg: var(--fg);
+  --color-muted-fg: var(--muted-fg);
+  --color-subtle: var(--subtle);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-fg: var(--ok-fg);
+  --color-ok-dot: var(--ok-dot);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-fg: var(--warn-fg);
+  --color-warn-dot: var(--warn-dot);
+  --color-bad-bg: var(--bad-bg);
+  --color-bad-fg: var(--bad-fg);
+  --color-bad-dot: var(--bad-dot);
+  --color-info-bg: var(--info-bg);
+  --color-info-fg: var(--info-fg);
+  --color-info-dot: var(--info-dot);
+  --color-sandbox-bg: var(--sandbox-bg);
+  --color-sandbox-fg: var(--sandbox-fg);
+  --color-sandbox-dot: var(--sandbox-dot);
+}
+
+html {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus-visible);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

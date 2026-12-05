@@ -33,14 +33,16 @@ apps/api            NestJS 12 on Fastify (ESM). Health probes and the gateway (s
 apps/worker         NestJS standalone (F04.8): outbox relay, event consumers (BullMQ), partition and purge jobs. Modules add their
                     consumers in src/consumers/index.ts.
 packages/contracts  Zod schemas, operation registry, error model, ids, OpenAPI generation (the one place an operation is defined)
-packages/config     tsconfig presets and the base ESLint preset (the React preset comes with F25.1)
+packages/config     tsconfig presets, the base ESLint preset and the React preset (05 §9, `@commerce/config/eslint/react`)
+apps/admin          Vite SPA, org + store dashboards (F25), React Compiler; read `apps/admin/CLAUDE.md` before touching it
+packages/api-client Typed client over the operation registry + TanStack Query options (hand-written until F04 generates it)
 packages/events     emitEvent (the only way to publish a domain event), relay, BullMQ bus, consumer SDK, event type seeding
 packages/db         Drizzle schema + migrations, scoped transaction, test harness (@commerce/db/testing)
 spec/               the specification
 tracking/           slice → track → GitHub issue mapping
 ```
 
-Created by later slices, not by hand: `apps/admin` with the React lint preset and `apps/admin/CLAUDE.md` (F25.1), `packages/messages` (F26.1), `packages/auth` (F01.1). Layout target: `04-tech-stack.md` §2.
+Created by later slices, not by hand: `packages/messages` (F26.1), `packages/auth` (F01.1). Layout target: `04-tech-stack.md` §2.
 
 ## Commands
 

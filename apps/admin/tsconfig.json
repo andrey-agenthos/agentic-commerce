@@ -1,0 +1,7 @@
+{
+  "extends": "@commerce/config/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["vite/client", "@testing-library/jest-dom"]
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

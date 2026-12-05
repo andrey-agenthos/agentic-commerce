@@ -4,3 +4,5 @@
 export { registry } from './registry.js';
 import './api-key.js';
 export * from './api-key.js';
+import './dashboard.js';
+export * from './dashboard.js';

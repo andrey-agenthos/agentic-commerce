@@ -1,0 +1,45 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import type { ReactNode } from 'react';
+
+type MenuProps = { label: string; trigger: ReactNode; children: ReactNode };
+
+/** A header popover menu on the Radix primitive (keyboard, focus and ARIA come with it, FE-48). */
+export function Menu({ label, trigger, children }: MenuProps) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        aria-label={label}
+        className="hover:bg-subtle flex items-center gap-2 rounded-md px-2 py-1 text-sm font-medium"
+      >
+        {trigger}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="start"
+          sideOffset={6}
+          className="bg-bg border-border z-50 min-w-56 rounded-lg border p-1 shadow-lg"
+        >
+          {children}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+type MenuItemProps = { onSelect: () => void; disabled?: boolean; children: ReactNode };
+
+export function MenuItem({ onSelect, disabled = false, children }: MenuItemProps) {
+  return (
+    <DropdownMenu.Item
+      disabled={disabled}
+      onSelect={onSelect}
+      className="data-[highlighted]:bg-subtle data-[disabled]:text-muted-fg flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm outline-none data-[disabled]:cursor-not-allowed"
+    >
+      {children}
+    </DropdownMenu.Item>
+  );
+}
+
+export function MenuSeparator() {
+  return <DropdownMenu.Separator className="bg-border my-1 h-px" />;
+}
