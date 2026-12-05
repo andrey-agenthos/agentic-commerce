@@ -5,6 +5,11 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { dashboardContextQuery, pageTitle, switchTargetsQuery } from '../features/dashboard';
 import { navigationQuery, NavSidebar, navTargets } from '../features/navigation';
 import { AccessProvider } from '../shared/access';
+import {
+  ChannelFilterControl,
+  ChannelFilterProvider,
+  localChannelFilterStorage,
+} from '../shared/channel-filter';
 import { SidebarProvider } from '../shared/ui';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { LanguageSync, useT } from '../shared/i18n';
@@ -86,55 +91,68 @@ export function StoreShell() {
           />
         ) : null}
         <AccessProvider permissions={context.permissions}>
-          <div className="flex min-h-0 flex-1">
-            <SidebarFrame
-              top={
-                <>
-                  {organization ? (
-                    <StoreSwitcher
+          <ChannelFilterProvider
+            key={environmentId}
+            environmentId={environmentId}
+            channels={context.channels}
+            scope={context.channel_scope}
+            storage={localChannelFilterStorage}
+          >
+            <div className="flex min-h-0 flex-1">
+              <SidebarFrame
+                top={
+                  <>
+                    {organization ? (
+                      <StoreSwitcher
+                        targets={targets}
+                        organization={organization}
+                        currentStoreId={storeId}
+                        storeName={context.store_settings.store_name}
+                      />
+                    ) : null}
+                    <EnvironmentSwitcher
                       targets={targets}
-                      organization={organization}
-                      currentStoreId={storeId}
-                      storeName={context.store_settings.store_name}
+                      location={location}
+                      storeId={storeId}
+                      current={context.environment}
+                      channels={context.channels}
                     />
-                  ) : null}
-                  <EnvironmentSwitcher
-                    targets={targets}
-                    location={location}
-                    storeId={storeId}
-                    current={context.environment}
-                    channels={context.channels}
+                    <ChannelFilterControl />
+                  </>
+                }
+                tools={
+                  <SidebarTools
+                    onSearch={() => {
+                      setPaletteOpen(true);
+                    }}
                   />
-                </>
-              }
-              tools={
-                <SidebarTools
-                  onSearch={() => {
-                    setPaletteOpen(true);
-                  }}
-                />
-              }
-              bottom={
-                <>
-                  <Link
-                    to="/o/$orgSlug"
-                    params={{ orgSlug: location.orgSlug }}
-                    className="text-muted-fg hover:bg-subtle hover:text-fg flex h-8 items-center gap-2.5 rounded-md px-2 text-sm"
-                  >
-                    <Building2 aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
-                    <SidebarLabel>{t(shellMessages.organization)}</SidebarLabel>
-                  </Link>
-                  <SidebarUser name={context.user.name} />
-                </>
-              }
-            >
-              <NavSidebar navigation={navigation} location={location} />
-            </SidebarFrame>
-            <main id="main" className="min-w-0 flex-1 overflow-y-auto">
-              <Outlet />
-            </main>
-          </div>
-          <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} entries={entries} />
+                }
+                bottom={
+                  <>
+                    <Link
+                      to="/o/$orgSlug"
+                      params={{ orgSlug: location.orgSlug }}
+                      className="text-muted-fg hover:bg-subtle hover:text-fg flex h-8 items-center gap-2.5 rounded-md px-2 text-sm"
+                    >
+                      <Building2
+                        aria-hidden="true"
+                        className="size-4 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <SidebarLabel>{t(shellMessages.organization)}</SidebarLabel>
+                    </Link>
+                    <SidebarUser name={context.user.name} />
+                  </>
+                }
+              >
+                <NavSidebar navigation={navigation} location={location} />
+              </SidebarFrame>
+              <main id="main" className="min-w-0 flex-1 overflow-y-auto">
+                <Outlet />
+              </main>
+            </div>
+            <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} entries={entries} />
+          </ChannelFilterProvider>
         </AccessProvider>
       </div>
     </SidebarProvider>
