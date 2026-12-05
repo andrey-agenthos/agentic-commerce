@@ -5,7 +5,7 @@ import { TaxesPage, taxClassesQuery, taxMessages, taxRatesQuery } from '../featu
 
 export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/settings/taxes')({
   validateSearch: z.object({
-    tab: z.enum(['classes', 'rates']).catch('classes'),
+    tab: z.enum(['classes', 'rates', 'simulator']).catch('classes'),
   }),
   staticData: { title: taxMessages.title },
   beforeLoad: ({ context }) => requirePermission(context, 'taxes:read', taxMessages.title),

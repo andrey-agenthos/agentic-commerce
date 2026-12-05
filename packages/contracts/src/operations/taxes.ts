@@ -619,3 +619,203 @@ export const channelTaxConfigUpdated = eventRegistry.define({
   data: z.object({ channel_id: z.string(), changes: z.array(z.string()) }),
   sample: { channel_id: 'chn_sample', changes: ['prices_entered_with_tax'] },
 });
+
+// F12 §8.2–8.5, §8.10, §9.2 and §9.4 (slice F12.3): the flat-rate engine. The operations are the
+// module-to-module surface F15 and F18 call (`tax.calculate`), the display estimate F07, F11 and
+// F22 call, and the Simulator of the dashboard (`tax.simulate`, with a trace).
+export const TAX_SCHEMES = [
+  'domestic',
+  'oss',
+  'origin_distance',
+  'reverse_charge',
+  'export',
+  'exempt',
+  'not_taxable',
+  'no_tax',
+  'tax_app',
+] as const;
+export const TAX_RESULT_SOURCES = [
+  'flat_rates',
+  'tax_app',
+  'fallback_flat_rates',
+  'manual',
+] as const;
+export const TAX_PURPOSES = ['estimate', 'calculation'] as const;
+
+const Amount = z.string().regex(/^-?\d{1,14}(\.\d{1,4})?$/);
+const TaxAddress = z.strictObject({
+  country: Country,
+  country_area: Subdivision.nullable().optional(),
+  postal_code: z.string().max(20).nullable().optional(),
+});
+
+export const TaxLineInputSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  /** Resolved by the caller (F07); else the default class, or the gift card class for `gift_card`. */
+  tax_class_id: Nullable(Id),
+  kind: z.enum(['standard', 'gift_card']).optional(),
+  quantity: z.number().int().min(1).max(1_000_000).default(1),
+  /** Post-discount line total in the channel's entry basis (01 §6.3 steps 2–4). */
+  total: Amount,
+  is_shipping_required: z.boolean().optional(),
+});
+export const TaxShippingInputSchema = z.strictObject({
+  tax_class_id: Nullable(Id),
+  total: Amount,
+});
+
+const TaxCalculationFields = {
+  channel_id: Id,
+  address: TaxAddress,
+  lines: z.array(TaxLineInputSchema).min(1).max(500),
+  shipping: TaxShippingInputSchema.optional(),
+  tax_point_date: IsoDate.optional(),
+  purpose: z.enum(TAX_PURPOSES).default('calculation'),
+  trace: z.boolean().optional(),
+};
+
+export const TaxJurisdictionSchema = z.object({
+  name: z.string(),
+  type: z.string(),
+  rate: z.string(),
+  amount: z.string(),
+  label: z.string().nullable(),
+});
+export const TaxComponentSchema = z.object({
+  rate: z.string(),
+  taxable_amount: z.string(),
+  tax_amount: z.string(),
+  tax_class_id: z.string().nullable(),
+});
+/** The TaxBreakdown of §5.13 for one line or the shipping. */
+export const TaxBreakdownSchema = z.object({
+  source: z.enum(TAX_RESULT_SOURCES),
+  provider: z.string().nullable(),
+  scheme: z.enum(TAX_SCHEMES),
+  country: z.string(),
+  subdivision: z.string().nullable(),
+  tax_class: z
+    .object({ id: z.string().nullable(), name: z.string(), rate_category: z.string() })
+    .nullable(),
+  rate: z.string(),
+  jurisdictions: z.array(TaxJurisdictionSchema),
+  taxable_amount: z.string(),
+  tax_amount: z.string(),
+  currency: z.string(),
+  exemption: z.record(z.string(), z.unknown()).nullable(),
+  reverse_charge: z.record(z.string(), z.unknown()).nullable(),
+  components: z.array(TaxComponentSchema).nullable(),
+  calculated_at: z.string(),
+});
+export const TaxLineResultSchema = z.object({
+  id: z.string(),
+  total_net: z.string(),
+  total_gross: z.string(),
+  tax_amount: z.string(),
+  tax_rate: z.string(),
+  unit_net: z.string().nullable(),
+  unit_gross: z.string().nullable(),
+  tax_class_id: z.string().nullable(),
+  tax_class_name: z.string(),
+  tax_country: z.string(),
+  tax_subdivision: z.string().nullable(),
+  tax_scheme: z.enum(TAX_SCHEMES),
+  tax_breakdown: TaxBreakdownSchema,
+});
+export const TaxSummaryRowSchema = z.object({
+  scheme: z.enum(TAX_SCHEMES),
+  country: z.string(),
+  rate: z.string(),
+  taxable: z.string(),
+  tax: z.string(),
+});
+export const TaxResultSchema = z.object({
+  status: z.enum(['ok', 'failed']),
+  source: z.enum(TAX_RESULT_SOURCES),
+  is_estimate: z.boolean(),
+  currency: z.string(),
+  lines: z.array(TaxLineResultSchema),
+  shipping: TaxLineResultSchema.nullable(),
+  totals: z.object({ net: z.string(), tax: z.string(), gross: z.string() }),
+  summary: z.array(TaxSummaryRowSchema),
+  warnings: z.array(z.object({ code: z.string(), details: z.record(z.string(), z.unknown()) })),
+  trace: z
+    .array(z.object({ step: z.string(), detail: z.record(z.string(), z.unknown()) }))
+    .nullable(),
+});
+export type TaxResult = z.infer<typeof TaxResultSchema>;
+export type TaxBreakdown = z.infer<typeof TaxBreakdownSchema>;
+
+export const taxCalculate = registry.define({
+  name: 'tax.calculate',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Calculate taxes',
+  summary:
+    'Taxes of a set of lines and the shipping with the flat rates of the channel: the scheme (domestic, OSS, origin, export, exempt…), rate, tax, net and gross per line, the totals and a summary per scheme, country and rate. Line totals are in the channel entry basis, after discounts. Module-to-module; exposed read-only for debugging.',
+  input: z.object(TaxCalculationFields),
+  output: TaxResultSchema,
+  permissions: ['taxes:read'],
+  http: { method: 'POST', path: '/tax/calculate' },
+});
+
+export const taxSimulate = registry.define({
+  name: 'tax.simulate',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Simulate a tax calculation',
+  summary:
+    'The same calculation with a trace of the decisions: the configuration overlay, the scheme chosen per line and the rate row used. Lines name a variant or a tax class.',
+  input: z.object({
+    channel_id: Id,
+    address: TaxAddress,
+    lines: z
+      .array(
+        z.strictObject({
+          variant_id: Nullable(Id),
+          tax_class_id: Nullable(Id),
+          kind: z.enum(['standard', 'gift_card']).optional(),
+          quantity: z.number().int().min(1).max(1_000_000).default(1),
+          total: Amount,
+        }),
+      )
+      .min(1)
+      .max(100),
+    shipping: TaxShippingInputSchema.optional(),
+    tax_point_date: IsoDate.optional(),
+    use_tax_app: z.boolean().optional(),
+  }),
+  output: TaxResultSchema,
+  permissions: ['taxes:read'],
+  http: { method: 'POST', path: '/tax/simulate' },
+});
+
+export const taxEstimateDisplayPrice = registry.define({
+  name: 'tax.estimate_display_price',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Estimate the display price',
+  summary:
+    'Gross, net and the displayed price of amounts in the channel entry basis, with the flat rate of the country (the channel default country when omitted). Tax apps are never called; the result is flagged as an estimate.',
+  input: z.object({
+    channel_id: Id,
+    country: Country.optional(),
+    items: z
+      .array(z.strictObject({ amount: Amount, tax_class_id: Nullable(Id) }))
+      .min(1)
+      .max(500),
+  }),
+  output: z.object({
+    items: z.array(
+      z.object({
+        gross: z.string(),
+        net: z.string(),
+        display: z.string(),
+        tax_rate: z.string(),
+        is_estimate: z.boolean(),
+      }),
+    ),
+  }),
+  permissions: ['taxes:read'],
+  http: { method: 'POST', path: '/tax/estimate-display-price' },
+});

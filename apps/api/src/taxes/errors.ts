@@ -21,6 +21,7 @@ const MESSAGES = {
     'Changing how prices are entered needs a decision for the existing prices.',
     409,
   ],
+  TAX_RATE_MISSING: ['No tax rate is configured for this class and country.', 422],
   COUNTRY_EXCEPTION_DUPLICATE: ['This country already has an exception.', 422],
   OSS_MEMBER_STATE_REQUIRED: ['OSS registration needs the member state of identification.', 422],
   ORIGIN_NOT_EU: ['OSS registration needs an origin country that is an EU member state.', 422],

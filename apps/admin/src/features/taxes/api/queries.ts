@@ -1,4 +1,5 @@
 import {
+  channelList,
   channelTaxConfigGet,
   taxAppListAvailable,
   taxClassList,
@@ -29,4 +30,8 @@ export function channelTaxConfigQuery(
 
 export function taxAppsQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(operationQueryOptions({ ...client, environmentId }, taxAppListAvailable, {}));
+}
+
+export function simulatorChannelsQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(operationQueryOptions({ ...client, environmentId }, channelList, {}));
 }

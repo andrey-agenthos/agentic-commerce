@@ -86,7 +86,7 @@ export async function channelTaxDefaults(
   };
 }
 
-async function taxConfiguration() {
+export async function taxConfiguration() {
   const row = (await db.select().from(schema.taxConfiguration).limit(1))[0];
   if (row) return row;
   const { provisionTaxes } = await import('./provisioning.js');
@@ -393,40 +393,38 @@ export class ChannelTaxSettingsProvider implements ChannelSettingsProvider {
   }
 }
 
-export function channelTaxHandlers(deps: TaxesDependencies) {
-  async function loadChannel(ref: string): Promise<ChannelRow> {
-    const id = decodePublicId('chn', ref);
-    const row = (
-      await db
-        .select()
-        .from(schema.channel)
-        .where(
-          id === undefined
-            ? sql`${schema.channel.slug} = ${ref}`
-            : sql`${schema.channel.id} = ${id}`,
-        )
-        .limit(1)
-    )[0];
-    if (!row)
-      throw new ApiError({
-        code: 'NOT_FOUND',
-        field: 'channel_id',
-        details: { resource: 'channel' },
-      });
-    return row;
-  }
-
-  async function configOf(channel: ChannelRow, lock = false): Promise<Row> {
-    const query = db
+export async function loadChannel(ref: string): Promise<ChannelRow> {
+  const id = decodePublicId('chn', ref);
+  const row = (
+    await db
       .select()
-      .from(schema.channelTaxConfig)
-      .where(sql`${schema.channelTaxConfig.channel_id} = ${channel.id}`)
-      .limit(1);
-    const row = (await (lock ? query.for('update') : query))[0];
-    // A channel created before F12.2 shipped gets its row on first use.
-    return row ?? insertDefaults(channel);
-  }
+      .from(schema.channel)
+      .where(
+        id === undefined ? sql`${schema.channel.slug} = ${ref}` : sql`${schema.channel.id} = ${id}`,
+      )
+      .limit(1)
+  )[0];
+  if (!row)
+    throw new ApiError({
+      code: 'NOT_FOUND',
+      field: 'channel_id',
+      details: { resource: 'channel' },
+    });
+  return row;
+}
 
+export async function channelConfigOf(channel: ChannelRow, lock = false): Promise<Row> {
+  const query = db
+    .select()
+    .from(schema.channelTaxConfig)
+    .where(sql`${schema.channelTaxConfig.channel_id} = ${channel.id}`)
+    .limit(1);
+  const row = (await (lock ? query.for('update') : query))[0];
+  // A channel created before F12.2 shipped gets its row on first use.
+  return row ?? insertDefaults(channel);
+}
+
+export function channelTaxHandlers(deps: TaxesDependencies) {
   async function effective(row: Row, channel: ChannelRow) {
     const env = await taxConfiguration();
     const countries = (
@@ -476,13 +474,13 @@ export function channelTaxHandlers(deps: TaxesDependencies) {
 
   const get: OperationHandler<typeof channelTaxConfigGet> = async (input) => {
     const channel = await loadChannel(input.channel_id);
-    const row = await configOf(channel);
+    const row = await channelConfigOf(channel);
     return { ...present(row), effective_by_country: await effective(row, channel) };
   };
 
   const update: OperationHandler<typeof channelTaxConfigUpdate> = async (input, context) => {
     const channel = await loadChannel(input.channel_id);
-    const current = await configOf(channel, true);
+    const current = await channelConfigOf(channel, true);
     assertExpectedVersion(current.version, input.expected_version);
     const patch: Partial<Insert> = {};
     const changed: string[] = [];
