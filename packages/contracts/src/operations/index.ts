@@ -12,3 +12,5 @@ import './dashboard.js';
 export * from './dashboard.js';
 import './organization.js';
 export * from './organization.js';
+import './role.js';
+export * from './role.js';

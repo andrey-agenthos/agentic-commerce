@@ -151,3 +151,5 @@ export * from './operations/reference-data.js';
 export * from './operations/dashboard.js';
 export * from './event-declarations/index.js';
 export * from './operations/organization.js';
+export * from './operations/role.js';
+export * from './permissions/index.js';

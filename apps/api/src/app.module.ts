@@ -17,6 +17,7 @@ import {
   OrganizationsModule,
   type OrganizationsModuleOptions,
 } from './organizations/organizations.module.js';
+import { RolesModule } from './roles/roles.module.js';
 
 @Module({})
 export class AppModule implements OnApplicationShutdown {
@@ -48,7 +49,9 @@ export class AppModule implements OnApplicationShutdown {
           : []),
         // Reference data belongs to the platform registry only, like the key operations.
         ...(options.registry === undefined ? [ReferenceDataModule.forRoot()] : []),
-        ...(options.registry === undefined ? [OrganizationsModule.forRoot(organizations)] : []),
+        ...(options.registry === undefined
+          ? [OrganizationsModule.forRoot(organizations), RolesModule.forRoot()]
+          : []),
         ...(auth === undefined ? [] : [IdentityModule.forRoot(auth)]),
         // The MCP server generates its tools from the platform registry.
         ...(options.registry === undefined ? [McpModule.forRoot(mcp)] : []),

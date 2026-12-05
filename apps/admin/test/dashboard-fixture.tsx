@@ -161,6 +161,57 @@ export function fakeApi({ permissions = ['orders:read'], contextFailure }: FakeA
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status }));
     if (url.startsWith('/org/api/dashboard/switch-targets')) return json(200, TARGETS);
+    if (url.startsWith('/org/api/permission')) {
+      return json(200, {
+        items: ['orders:read', 'orders:refund', 'products:read'].map((code, sort) => ({
+          code,
+          resource: code.split(':')[0],
+          action: code.split(':')[1],
+          scope: 'environment',
+          module: 'F18',
+          group_key: code.startsWith('orders') ? 'orders' : 'catalog',
+          name: `Name of ${code}`,
+          description: '',
+          implies: code === 'orders:refund' ? ['orders:read'] : [],
+          is_sensitive: code === 'orders:refund',
+          is_channel_scoped: false,
+          requires_entitlement: null,
+          is_grantable_to_users: true,
+          available: true,
+          sort,
+        })),
+      });
+    }
+    if (url.startsWith('/org/api/role')) {
+      const role = (id: string, name: string, codes: string[], superAccess = false) => ({
+        id,
+        level: 'store',
+        key: null,
+        is_system: !superAccess,
+        name,
+        description: null,
+        color: null,
+        has_super_access: superAccess,
+        system_version: 1,
+        assignment_count: 2,
+        permission_codes: codes,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+        version: 1,
+      });
+      return json(200, {
+        items: [
+          role('rol_1', 'Order manager', ['orders:refund']),
+          role('rol_2', 'Owner', [], true),
+        ],
+        page_info: {
+          has_next_page: false,
+          has_previous_page: false,
+          start_cursor: null,
+          end_cursor: null,
+        },
+      });
+    }
     if (url.startsWith('/org/api/organization') && init?.method === 'POST') {
       return json(201, { ...ORGANIZATION, name: 'Fresh', slug: 'fresh' });
     }

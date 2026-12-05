@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, Outlet, useRouter } from '@tanstack/react-router';
 import { switchTargetsQuery } from '../features/dashboard';
+import { roleMessages } from '../features/roles';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { useT } from '../shared/i18n';
 import { OrganizationSwitcher } from './components/organization-switcher';
@@ -30,6 +31,9 @@ export function OrgShell() {
           {t(shellMessages.appName)}
         </Link>
         <OrganizationSwitcher currentSlug={orgSlug} />
+        <Link to="/o/$orgSlug/roles" params={{ orgSlug }} className="text-sm">
+          {t(roleMessages.title)}
+        </Link>
       </header>
       <main id="main" className="flex-1">
         <Outlet />

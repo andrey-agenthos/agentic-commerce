@@ -7,9 +7,9 @@ import {
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER, NoopAuditWriter, type AuditWriter } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { DatabaseRoles } from '../roles/system-roles.js';
 import { organizationHandlers } from './organizations.handlers.js';
 import {
-  NoRolesYet,
   ORGANIZATION_OPTIONS,
   ORGANIZATION_ROLES,
   type OrganizationOptions,
@@ -36,7 +36,7 @@ export class OrganizationsModule implements OnModuleInit {
     return {
       module: OrganizationsModule,
       providers: [
-        { provide: ORGANIZATION_ROLES, useValue: roles ?? new NoRolesYet() },
+        { provide: ORGANIZATION_ROLES, useValue: roles ?? new DatabaseRoles() },
         { provide: AUDIT_WRITER, useValue: audit ?? new NoopAuditWriter() },
         { provide: ORGANIZATION_OPTIONS, useValue: rest },
       ],
