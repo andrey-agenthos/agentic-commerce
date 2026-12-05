@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { decodePublicId, encodePublicId } from '@commerce/contracts';
+import { ApiError, decodePublicId, encodePublicId } from '@commerce/contracts';
 import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
@@ -10,7 +10,12 @@ import { createApp } from '../src/app.js';
 import { NoopAuditWriter } from '../src/audit/ports.js';
 import { channelsHandlers } from '../src/channels/channels.handlers.js';
 import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
+import { resolveChannelsDependencies } from '../src/channels/channels.module.js';
 import { NoChannelUsage, UnlimitedChannels } from '../src/channels/ports.js';
+import {
+  ChannelSettingsRegistry,
+  type ChannelSettingsProvider,
+} from '../src/channels/providers.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../src/config.js';
 import type { OperationContext } from '../src/gateway/handlers.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../src/gateway/ports.js';
@@ -309,12 +314,14 @@ describe('channel.create', () => {
   });
 
   it('stops at the plan limit (AC-F05-27)', async () => {
-    const handlers = channelsHandlers({
-      audit: new NoopAuditWriter(),
-      limits: { maxChannels: () => Promise.resolve(3) },
-      usage: new NoChannelUsage(),
-      readiness: [],
-    });
+    const handlers = channelsHandlers(
+      resolveChannelsDependencies({
+        audit: new NoopAuditWriter(),
+        limits: { maxChannels: () => Promise.resolve(3) },
+        usage: new NoChannelUsage(),
+        readiness: [],
+      }),
+    );
     const context = {
       environment: env,
       principal: { actor: { type: 'user', id: null } },
@@ -554,19 +561,26 @@ describe('activation (AC-F05-02, AC-F05-07, AC-F05-10)', () => {
   });
 
   it('blocks activation when a contributed check is blocking (CHANNEL_NOT_READY)', async () => {
-    const handlers = channelsHandlers({
-      audit: new NoopAuditWriter(),
-      limits: new UnlimitedChannels(),
-      usage: new NoChannelUsage(),
-      readiness: [
-        {
-          check: () =>
-            Promise.resolve([
-              { key: 'settings.tax', level: 'blocking', message: 'No tax config.', fix_link: null },
-            ]),
-        },
-      ],
-    });
+    const handlers = channelsHandlers(
+      resolveChannelsDependencies({
+        audit: new NoopAuditWriter(),
+        limits: new UnlimitedChannels(),
+        usage: new NoChannelUsage(),
+        readiness: [
+          {
+            check: () =>
+              Promise.resolve([
+                {
+                  key: 'settings.tax',
+                  level: 'blocking',
+                  message: 'No tax config.',
+                  fix_link: null,
+                },
+              ]),
+          },
+        ],
+      }),
+    );
     const context = {
       environment: env,
       principal: { actor: { type: 'user', id: null } },
@@ -583,15 +597,17 @@ describe('activation (AC-F05-02, AC-F05-07, AC-F05-10)', () => {
 
 describe('currency lock (AC-F05-08)', () => {
   it('refuses a currency change when the channel has orders', async () => {
-    const handlers = channelsHandlers({
-      audit: new NoopAuditWriter(),
-      limits: new UnlimitedChannels(),
-      usage: {
-        counts: () =>
-          Promise.resolve({ orders: 3, checkouts: 0, payment_transactions: 0, price_lists: 0 }),
-      },
-      readiness: [],
-    });
+    const handlers = channelsHandlers(
+      resolveChannelsDependencies({
+        audit: new NoopAuditWriter(),
+        limits: new UnlimitedChannels(),
+        usage: {
+          counts: () =>
+            Promise.resolve({ orders: 3, checkouts: 0, payment_transactions: 0, price_lists: 0 }),
+        },
+        readiness: [],
+      }),
+    );
     const context = {
       environment: env,
       principal: { actor: { type: 'user', id: null } },
@@ -778,5 +794,232 @@ describe('events and audit', () => {
   it('id round trips', () => {
     const id = newId();
     expect(decodePublicId('chn', encodePublicId('chn', id))).toBe(id);
+  });
+});
+
+describe('settings providers (F05.4, AC-F05-05, AC-F05-06)', () => {
+  const context = {
+    environment: env,
+    principal: { actor: { type: 'user', id: null } },
+    requestId: 'req_providers',
+    request: { ip: '203.0.113.9', userAgent: null },
+  } as unknown as OperationContext;
+  const input = (name: string, extra: Json = {}) =>
+    ({ name, currency_code: 'PLN', countries: ['PL'], ...extra }) as Parameters<
+      ReturnType<typeof channelsHandlers>['create']
+    >[0];
+  const channelCount = async () =>
+    (
+      await inEnvironment(() =>
+        db.execute<{ n: number }>(sql`select count(*)::int as n from channel`),
+      )
+    ).rows[0]?.n;
+
+  function provider(
+    table: string,
+    module: string,
+    calls: string[],
+    extra: Partial<ChannelSettingsProvider> = {},
+  ): ChannelSettingsProvider {
+    return {
+      table,
+      module,
+      isOneToOne: true,
+      defaultsFor: ({ channelType }) => ({ from: module, channelType }),
+      create: (_channel, values) => {
+        calls.push(`${table}:${JSON.stringify(values)}`);
+        return Promise.resolve();
+      },
+      clone: (_source, target) => {
+        calls.push(`clone:${table}:${target.slug}`);
+        return Promise.resolve();
+      },
+      reference: () => Promise.resolve(`${table}-row`),
+      ...extra,
+    };
+  }
+
+  it('creates one row per provider in module order, defaults under the overrides', async () => {
+    const calls: string[] = [];
+    const providers = new ChannelSettingsRegistry();
+    for (const [table, module] of [
+      ['channel_order_settings', 'F18'],
+      ['channel_inventory_settings', 'F10'],
+      ['channel_payment_settings', 'F16'],
+      ['channel_tax_config', 'F12'],
+      ['channel_checkout_settings', 'F15'],
+    ] as const) {
+      providers.register(provider(table, module, calls));
+    }
+    const handlers = channelsHandlers(resolveChannelsDependencies({ providers }));
+    const created = await inEnvironment(() =>
+      handlers.create(
+        input('Providers one', {
+          channel_type: 'b2b',
+          settings_overrides: { channel_tax_config: { display_gross_prices: false } },
+        }),
+        context,
+      ),
+    );
+    expect(calls.map((call) => call.split(':')[0])).toEqual([
+      'channel_inventory_settings',
+      'channel_tax_config',
+      'channel_checkout_settings',
+      'channel_payment_settings',
+      'channel_order_settings',
+    ]);
+    expect(calls[1]).toBe(
+      'channel_tax_config:{"from":"F12","channelType":"b2b","display_gross_prices":false}',
+    );
+    expect(created.settings).toMatchObject({
+      channel_tax_config: 'channel_tax_config-row',
+      channel_order_settings: 'channel_order_settings-row',
+    });
+    expect(created.bulk_operation_id).toBeNull();
+  });
+
+  it('undoes the channel and the earlier providers when one fails, naming the table (AC-F05-06)', async () => {
+    const providers = new ChannelSettingsRegistry()
+      .register(
+        provider('channel_inventory_settings', 'F10', [], {
+          create: async () => {
+            await db.insert(schema.environmentLocale).values({
+              environment_id: env.id,
+              locale: 'xx',
+              is_active: true,
+              is_default: false,
+              sort_order: 99,
+            });
+          },
+        }),
+      )
+      .register(
+        provider('channel_tax_config', 'F12', [], {
+          create: () =>
+            Promise.reject(new ApiError({ code: 'INVALID', field: 'strategy', details: {} })),
+        }),
+      );
+    const handlers = channelsHandlers(resolveChannelsDependencies({ providers }));
+    const before = await channelCount();
+    await expect(
+      inEnvironment(() => handlers.create(input('Providers fail'), context)),
+    ).rejects.toMatchObject({
+      items: [{ code: 'INVALID', field: 'settings_overrides.channel_tax_config.strategy' }],
+    });
+    expect(await channelCount()).toBe(before);
+    const locale = await inEnvironment(() =>
+      db
+        .select()
+        .from(schema.environmentLocale)
+        .where(sql`locale = 'xx'`),
+    );
+    expect(locale).toHaveLength(0);
+  });
+
+  it('refuses overrides and assignments no module handles yet', async () => {
+    const created = await create({
+      ...PL,
+      name: 'No modules',
+      settings_overrides: { channel_tax_config: { strategy: 'flat_rates' } },
+    });
+    expect(errorOf(created.body)).toMatchObject({
+      code: 'INVALID',
+      field: 'settings_overrides.channel_tax_config',
+    });
+    const assigned = await create({ ...PL, name: 'No modules', warehouse_ids: ['wh_1'] });
+    expect(errorOf(assigned.body)).toMatchObject({ code: 'INVALID', field: 'warehouse_ids' });
+  });
+
+  it('hands the assignments to the module that owns them', async () => {
+    const seen: string[] = [];
+    const handlers = channelsHandlers(
+      resolveChannelsDependencies({
+        assignments: {
+          warehouses: (_channel, ids) => {
+            seen.push(`wh:${ids.join(',')}`);
+            return Promise.resolve();
+          },
+          paymentMethods: (_channel, ids) => {
+            seen.push(`pm:${ids.join(',')}`);
+            return Promise.resolve();
+          },
+        },
+      }),
+    );
+    await inEnvironment(() =>
+      handlers.create(
+        input('Assigned', { warehouse_ids: ['a', 'b'], payment_method_ids: ['card'] }),
+        context,
+      ),
+    );
+    expect(seen).toEqual(['wh:a,b', 'pm:card']);
+  });
+
+  it('reports the defaults of the registered modules and the assignable parts', async () => {
+    const response = await admin('GET', '/channel/settings-defaults?channel_type=pos');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      providers: [],
+      assignments: { warehouses: false, shipping_zones: false, payment_methods: false },
+    });
+  });
+
+  it('keeps a created channel when the activation that was asked for is refused', async () => {
+    const handlers = channelsHandlers(
+      resolveChannelsDependencies({
+        readiness: [
+          {
+            check: () =>
+              Promise.resolve([
+                { key: 'x', level: 'blocking', message: 'No payment method', fix_link: null },
+              ]),
+          },
+        ],
+      }),
+    );
+    const created = await inEnvironment(() =>
+      handlers.create(input('Activate me', { activate: true }), context),
+    );
+    expect(created.status).toBe('inactive');
+    expect(created.activation).toMatchObject({
+      activated: false,
+      error: { code: 'CHANNEL_NOT_READY' },
+    });
+  });
+
+  it('duplicates markets, locales and templates and clones the module settings', async () => {
+    const calls: string[] = [];
+    const providers = new ChannelSettingsRegistry().register(
+      provider('channel_tax_config', 'F12', calls),
+    );
+    const handlers = channelsHandlers(resolveChannelsDependencies({ providers }));
+    const source = await create({
+      ...PL,
+      name: 'Dup source',
+      color: '#112233',
+      url_templates: { product: '{base_url}/p/{product_slug}' },
+    });
+    const sourceId = source.body['id'] as string;
+    const copy = await inEnvironment(() =>
+      handlers.duplicate({ id: sourceId, name: 'Dup copy' }, context),
+    );
+    expect(copy).toMatchObject({
+      name: 'Dup copy',
+      status: 'inactive',
+      is_default: false,
+      currency_code: 'PLN',
+      color: '#112233',
+      url_templates: { product: '{base_url}/p/{product_slug}' },
+      countries: [{ code: 'PL' }],
+    });
+    expect(copy.slug).toBe('dup-copy');
+    expect(calls).toEqual(['clone:channel_tax_config:dup-copy']);
+    const other = await admin('POST', `/channel/${sourceId}/duplicate`, {
+      name: 'Dup euro',
+      currency_code: 'EUR',
+    });
+    expect(errorOf(other.body)).toMatchObject({ code: 'INVALID', field: 'currency_code' });
+    const http = await admin('POST', `/channel/${sourceId}/duplicate`, { name: 'Dup http' });
+    expect(http.status).toBe(200);
   });
 });

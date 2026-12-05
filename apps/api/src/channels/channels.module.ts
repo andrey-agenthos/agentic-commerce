@@ -1,6 +1,8 @@
 import {
   channelActivate,
   channelCreate,
+  channelDuplicate,
+  channelSettingsDefaults,
   channelDeactivate,
   channelGet,
   channelList,
@@ -19,10 +21,27 @@ import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/c
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { channelsHandlers } from './channels.handlers.js';
+import { ChannelSettingsRegistry, NoListingCopier } from './providers.js';
 import { NoChannelUsage, UnlimitedChannels, type ChannelsDependencies } from './ports.js';
 import { storefrontChannelHandlers } from './storefront.handlers.js';
 
 const CHANNELS_DEPENDENCIES = Symbol('CHANNELS_DEPENDENCIES');
+
+/** Fills what a caller leaves out with the stubs of 91 rule 3. */
+export function resolveChannelsDependencies(
+  deps: Partial<ChannelsDependencies> = {},
+): ChannelsDependencies {
+  const providers = deps.providers ?? new ChannelSettingsRegistry();
+  return {
+    audit: deps.audit ?? new DatabaseAuditWriter(),
+    limits: deps.limits ?? new UnlimitedChannels(),
+    usage: deps.usage ?? new NoChannelUsage(),
+    readiness: [...(deps.readiness ?? []), providers.readiness()],
+    providers,
+    assignments: deps.assignments ?? {},
+    copier: deps.copier ?? new NoListingCopier(),
+  };
+}
 
 /** Binds the `channel.*` operations and the Storefront channel and shop reads (F05.3). */
 @Module({})
@@ -32,14 +51,9 @@ export class ChannelsModule implements OnModuleInit {
     @Inject(CHANNELS_DEPENDENCIES) private readonly deps: ChannelsDependencies,
   ) {}
 
-  /** Later slices pass the plan limit (F03), usage (F18…) and readiness contributors (F05.4). */
+  /** Later slices pass the plan limit (F03), usage (F18…), the settings providers of F10/F12/F15/F16/F18 and the assignment ports. */
   static forRoot(deps: Partial<ChannelsDependencies> = {}): DynamicModule {
-    const resolved: ChannelsDependencies = {
-      audit: deps.audit ?? new DatabaseAuditWriter(),
-      limits: deps.limits ?? new UnlimitedChannels(),
-      usage: deps.usage ?? new NoChannelUsage(),
-      readiness: deps.readiness ?? [],
-    };
+    const resolved = resolveChannelsDependencies(deps);
     return {
       module: ChannelsModule,
       providers: [{ provide: CHANNELS_DEPENDENCIES, useValue: resolved }],
@@ -51,6 +65,8 @@ export class ChannelsModule implements OnModuleInit {
     this.handlers.implement(channelList, h.list);
     this.handlers.implement(channelGet, h.get);
     this.handlers.implement(channelCreate, h.create);
+    this.handlers.implement(channelDuplicate, h.duplicate);
+    this.handlers.implement(channelSettingsDefaults, h.settingsDefaults);
     this.handlers.implement(channelUpdate, h.update);
     this.handlers.implement(channelSetCountries, h.setCountries);
     this.handlers.implement(channelSetLocales, h.setLocales);

@@ -12,8 +12,11 @@ import {
   type ListSpec,
   type Predicate,
   type Readiness,
+  type ChannelCreated,
   type channelActivate,
   type channelCreate,
+  type channelDuplicate,
+  type channelSettingsDefaults,
   type channelDeactivate,
   type channelGet,
   type channelList,
@@ -168,7 +171,8 @@ export function channelsHandlers(deps: ChannelsDependencies) {
     const resolved = members ?? (await membersOf(row.id));
     const store = await storeRow();
     const usage = await deps.usage.counts(row.id);
-    return presentChannel(row, resolved, store.default_url_templates, usage.orders > 0);
+    const presented = presentChannel(row, resolved, store.default_url_templates, usage.orders > 0);
+    return { ...presented, settings: await deps.providers.references(row.id) };
   }
 
   async function activeCountries(codes: readonly string[]): Promise<void> {
@@ -449,7 +453,14 @@ export function channelsHandlers(deps: ChannelsDependencies) {
     return { items, page_info: page.page_info };
   };
 
-  const create: OperationHandler<typeof channelCreate> = async (input, context) => {
+  type CreateInput = Parameters<OperationHandler<typeof channelCreate>>[0];
+
+  /** §8.2; with `source` the providers clone its settings instead of creating them (duplicate). */
+  async function createChannel(
+    input: CreateInput,
+    context: OperationContext,
+    source?: ChannelRow,
+  ): Promise<{ row: ChannelRow; result: Channel }> {
     const environment = environmentOf(context);
     const production = environment.kind === 'production';
     const store = await storeRow();
@@ -499,6 +510,21 @@ export function channelsHandlers(deps: ChannelsDependencies) {
 
     checkStorefront(input, production);
     checkTemplates(input.url_templates ?? {}, production);
+
+    const overrides = input.settings_overrides ?? {};
+    for (const table of deps.providers.unknownTables(overrides)) {
+      throw invalid(`settings_overrides.${table}`, 'provider_not_registered');
+    }
+    const assignments: [string, readonly string[] | undefined, string][] = [
+      ['warehouse_ids', input.warehouse_ids, 'warehouses'],
+      ['shipping_zone_ids', input.shipping_zone_ids, 'shippingZones'],
+      ['payment_method_ids', input.payment_method_ids, 'paymentMethods'],
+    ];
+    for (const [field, ids, port] of assignments) {
+      if (ids && ids.length > 0 && !deps.assignments[port as keyof typeof deps.assignments]) {
+        throw invalid(field, 'module_not_available');
+      }
+    }
 
     const slug =
       input.slug ?? (await freeValue(nameSlug(input.name) || 'channel', 'slug', (v) => v));
@@ -573,13 +599,116 @@ export function channelsHandlers(deps: ChannelsDependencies) {
       })),
     );
 
+    if (source) {
+      await deps.providers.clone(source, row);
+    } else {
+      await deps.providers.create(
+        row,
+        {
+          channelType: row.channel_type,
+          defaultCountry: row.default_country,
+          currencyCode: row.currency_code,
+          storeSettings: store,
+        },
+        overrides,
+      );
+      await deps.assignments.warehouses?.(row, input.warehouse_ids ?? []);
+      await deps.assignments.shippingZones?.(row, input.shipping_zone_ids ?? []);
+      await deps.assignments.paymentMethods?.(row, input.payment_method_ids ?? []);
+    }
+
     const members = await membersOf(row.id);
     const result = await view(row, members);
     await announce(context, 'channel.created', result);
     for (const locale of locales)
       await announceLocale(context, 'channel.locale_added', row.id, locale);
-    await audit(context, 'channel.create', 'create', null, { row, members });
-    return result;
+    await audit(
+      context,
+      source ? 'channel.duplicate' : 'channel.create',
+      'create',
+      null,
+      { row, members },
+      source ? { source_channel_id: source.id } : {},
+    );
+    return { row, result };
+  }
+
+  const create: OperationHandler<typeof channelCreate> = async (input, context) => {
+    const { row, result } = await createChannel(input, context);
+    if (!input.activate) return { ...result, bulk_operation_id: null, activation: null };
+    return { ...(await tryActivate(row, context, result)), bulk_operation_id: null };
+  };
+
+  /** `activate` after create: a refused activation leaves the created, inactive channel (§8.2). */
+  async function tryActivate(
+    row: ChannelRow,
+    context: OperationContext,
+    created: Channel,
+  ): Promise<Omit<ChannelCreated, 'bulk_operation_id'>> {
+    try {
+      const activated: Channel & { readiness?: unknown } = await activateRow(row, context);
+      delete activated.readiness;
+      return { ...activated, activation: { activated: true, error: null } };
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      const first = error.items[0];
+      return {
+        ...created,
+        activation: {
+          activated: false,
+          error: { code: first?.code ?? 'INVALID', message: error.message },
+        },
+      };
+    }
+  }
+
+  const duplicate: OperationHandler<typeof channelDuplicate> = async (input, context) => {
+    const source = await load(input.id);
+    if (input.currency_code !== undefined && input.currency_code !== source.currency_code) {
+      // A different currency needs the listing price strategy of F05.5.
+      throw invalid('currency_code', 'price_strategy_required');
+    }
+    const members = await membersOf(source.id);
+    const { row, result } = await createChannel(
+      {
+        name: input.name,
+        ...(input.slug === undefined ? {} : { slug: input.slug }),
+        ...(input.code === undefined ? {} : { code: input.code }),
+        channel_type: source.channel_type,
+        description: source.description,
+        currency_code: source.currency_code,
+        countries: members.countries.map((country) => country.code),
+        default_country: source.default_country,
+        locales: members.locales,
+        default_locale: source.default_locale,
+        timezone: source.timezone,
+        url_templates: source.url_templates,
+        color: source.color,
+        metadata: source.metadata,
+      },
+      context,
+      source,
+    );
+    const bulk = input.copy_listings ? await deps.copier.copy(source, row, {}) : null;
+    return { ...result, bulk_operation_id: bulk, activation: null };
+  };
+
+  const settingsDefaults: OperationHandler<typeof channelSettingsDefaults> = async (input) => {
+    const store = await storeRow();
+    const providers = await deps.providers.defaults({
+      channelType: input.channel_type ?? 'online_store',
+      defaultCountry: input.default_country ?? store.default_country,
+      currencyCode: input.currency_code ?? '',
+      storeSettings: store,
+    });
+    return {
+      providers,
+      assignments: {
+        warehouses: deps.assignments.warehouses !== undefined,
+        shipping_zones: deps.assignments.shippingZones !== undefined,
+        payment_methods: deps.assignments.paymentMethods !== undefined,
+      },
+    };
   };
 
   /** The first free `value`, then `value-2`, … (or the code variant `PL2`). */
@@ -848,9 +977,11 @@ export function channelsHandlers(deps: ChannelsDependencies) {
     return result;
   };
 
-  const activate: OperationHandler<typeof channelActivate> = async (input, context) => {
+  const activate: OperationHandler<typeof channelActivate> = async (input, context) =>
+    activateRow(await load(input.id, { lock: true }), context);
+
+  async function activateRow(current: ChannelRow, context: OperationContext) {
     const environment = environmentOf(context);
-    const current = await load(input.id, { lock: true });
     if (current.status === 'deleting') throw channelError('CHANNEL_BEING_DELETED');
     const members = await membersOf(current.id);
     if (current.status === 'active') {
@@ -894,7 +1025,7 @@ export function channelsHandlers(deps: ChannelsDependencies) {
       { row, members },
     );
     return { ...result, readiness };
-  };
+  }
 
   const deactivate: OperationHandler<typeof channelDeactivate> = async (input, context) => {
     const current = await load(input.id, { lock: true });
@@ -1040,6 +1171,8 @@ export function channelsHandlers(deps: ChannelsDependencies) {
     get,
     list,
     create,
+    duplicate,
+    settingsDefaults,
     update,
     setCountries,
     setLocales,

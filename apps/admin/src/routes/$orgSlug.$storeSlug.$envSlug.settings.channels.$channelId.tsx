@@ -5,7 +5,7 @@ import { ChannelPage, channelMessages, channelQuery } from '../features/channels
 
 export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId')({
   validateSearch: z.object({
-    tab: z.enum(['general', 'markets', 'storefront']).catch('general'),
+    tab: z.string().min(1).max(40).catch('general'),
   }),
   staticData: { title: channelMessages.title },
   beforeLoad: ({ context }) => requirePermission(context, 'channels:read', channelMessages.title),

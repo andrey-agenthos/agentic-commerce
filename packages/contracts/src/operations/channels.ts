@@ -73,6 +73,20 @@ export const ChannelSchema = z.object({
 });
 export type Channel = z.infer<typeof ChannelSchema>;
 
+const ChannelAssignmentIds = z.array(z.string().min(1).max(100)).max(100);
+
+/** `channel.create` and `channel.duplicate`: the channel, the async listing copy and how `activate` went. */
+export const ChannelCreatedSchema = ChannelSchema.extend({
+  bulk_operation_id: z.string().nullable(),
+  activation: z
+    .object({
+      activated: z.boolean(),
+      error: z.object({ code: z.string(), message: z.string() }).nullable(),
+    })
+    .nullable(),
+});
+export type ChannelCreated = z.infer<typeof ChannelCreatedSchema>;
+
 export const ReadinessCheckSchema = z.object({
   key: z.string(),
   level: z.enum(['blocking', 'warning', 'ok']),
@@ -139,10 +153,73 @@ export const channelCreate = registry.define({
     sort_order: z.number().int().min(0).max(100000).optional(),
     external_reference: Nullable(z.string().min(1).max(128)),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    /** Per settings table (`channel_tax_config`…), merged over the module's defaults (§8.2). */
+    settings_overrides: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+    warehouse_ids: ChannelAssignmentIds.optional(),
+    shipping_zone_ids: ChannelAssignmentIds.optional(),
+    payment_method_ids: ChannelAssignmentIds.optional(),
+    /** Activates after creating; a failing readiness check leaves the channel created and inactive. */
+    activate: z.boolean().optional(),
   }),
-  output: ChannelSchema,
+  output: ChannelCreatedSchema,
   permissions: ['channels:write'],
   http: { path: '/channel' },
+});
+
+export const channelDuplicate = registry.define({
+  name: 'channel.duplicate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Duplicate a channel',
+  summary:
+    'Creates an inactive channel from an existing one: markets, locales, URL templates and every module setting the source has. A different currency needs the price strategy of F05.5 and is refused until then.',
+  input: z.object({
+    id: z.string().min(1),
+    name: z.string().min(1).max(100),
+    slug: Slug.optional(),
+    code: Code.optional(),
+    copy_listings: z.boolean().optional(),
+    currency_code: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
+  }),
+  output: ChannelCreatedSchema,
+  permissions: ['channels:write'],
+  http: { path: '/channel/{id}/duplicate' },
+});
+
+export const channelSettingsDefaults = registry.define({
+  name: 'channel.settings_defaults',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Defaults of the channel settings',
+  summary:
+    'What each registered module would start its per-channel settings with for a channel type and country, and which assignments (warehouses, shipping zones, payment methods) can be made. Used by the create wizard.',
+  input: z.object({
+    channel_type: ChannelTypeSchema.optional(),
+    default_country: Country.optional(),
+    currency_code: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
+  }),
+  output: z.object({
+    providers: z.array(
+      z.object({
+        table: z.string(),
+        module: z.string(),
+        defaults: z.record(z.string(), z.unknown()),
+      }),
+    ),
+    assignments: z.object({
+      warehouses: z.boolean(),
+      shipping_zones: z.boolean(),
+      payment_methods: z.boolean(),
+    }),
+  }),
+  permissions: ['channels:read'],
+  http: { method: 'GET', path: '/channel/settings-defaults' },
 });
 
 export const channelUpdate = registry.define({

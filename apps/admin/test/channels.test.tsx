@@ -1,43 +1,10 @@
-import { channelGet } from '@commerce/contracts';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { defineMessage } from '../src/shared/i18n';
+import { registerChannelTab } from '../src/features/channels';
+import { CHANNEL } from './channel-fixture';
 import { renderDashboard } from './dashboard-fixture';
-
-const CHANNEL = channelGet.output.parse({
-  id: 'chn_1',
-  name: 'Bosnia shop',
-  slug: 'ba',
-  code: 'BA',
-  channel_type: 'online_store',
-  description: null,
-  currency_code: 'BAM',
-  default_country: 'BA',
-  default_locale: 'bs',
-  countries: [{ code: 'BA', name: 'Bosnia and Herzegovina' }],
-  locales: ['bs'],
-  status: 'inactive',
-  status_reason: null,
-  first_activated_at: null,
-  activated_at: null,
-  deactivated_at: null,
-  is_default: true,
-  timezone: null,
-  storefront_base_url: null,
-  url_templates: {},
-  effective_url_templates: {},
-  allowed_origins: [],
-  owner_app_id: null,
-  color: null,
-  sort_order: 0,
-  external_reference: null,
-  has_orders: false,
-  settings: {},
-  version: 2,
-  metadata: {},
-  created_at: '2026-01-01T00:00:00.000Z',
-  updated_at: '2026-01-01T00:00:00.000Z',
-});
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -106,5 +73,23 @@ describe('channel detail', () => {
   it('shows the 403 page without channels:read', async () => {
     render(DETAIL, ['orders:read']);
     expect(await screen.findByText(/don't have access/)).toBeInTheDocument();
+  });
+});
+
+describe('module tabs on the channel detail', () => {
+  it('mounts a registered tab for users with its permission only', async () => {
+    registerChannelTab({
+      key: 'fulfilment',
+      label: defineMessage({ key: 'test.fulfilment', source: 'Fulfilment' }),
+      permission: 'warehouses:read',
+      component: ({ channel }) => <p>Warehouses of {channel.name}</p>,
+    });
+    const view = render(`${DETAIL}?tab=fulfilment`, ['channels:read', 'warehouses:read']);
+    expect(await screen.findByText('Warehouses of Bosnia shop')).toBeInTheDocument();
+    view.unmount();
+    render(`${DETAIL}?tab=fulfilment`, ['channels:read']);
+    await screen.findByRole('heading', { name: 'Bosnia shop' });
+    expect(screen.queryByRole('tab', { name: 'Fulfilment' })).toBeNull();
+    expect(screen.queryByText('Warehouses of Bosnia shop')).toBeNull();
   });
 });

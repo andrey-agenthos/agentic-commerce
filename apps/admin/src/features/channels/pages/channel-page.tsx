@@ -4,17 +4,28 @@ import {
   URL_TEMPLATE_KEYS,
   channelActivate,
   channelDeactivate,
+  channelDuplicate,
   channelSetCountries,
   channelSetDefault,
   channelSetLocales,
   channelUpdate,
   type Channel,
 } from '@commerce/contracts';
+import { useState } from 'react';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
-import { Button, PageHeader, StatusBadge, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
+import {
+  Button,
+  Dialog,
+  PageHeader,
+  inputClass,
+  StatusBadge,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '../../../shared/ui';
 import { channelQuery } from '../api/queries';
 import { ChannelForm, type ChannelField } from '../components/channel-form';
 import {
@@ -26,12 +37,13 @@ import {
   storefrontValues,
 } from '../lib/convert';
 import { channelMessages as m } from '../lib/messages';
+import { channelTabs } from '../lib/tab-registry';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
 const TABS = ['general', 'markets', 'storefront'] as const;
-export type ChannelTab = (typeof TABS)[number];
+export type ChannelDetailTab = (typeof TABS)[number];
 
 export function ChannelPage() {
   const t = useT();
@@ -63,6 +75,19 @@ export function ChannelPage() {
       remember(next);
     },
   });
+  const [duplicating, setDuplicating] = useState(false);
+  const [copyName, setCopyName] = useState('');
+  const duplicate = useMutation({
+    mutationFn: () => callOperation(client, channelDuplicate, { id: channel.id, name: copyName }),
+    onSuccess: async (copy) => {
+      void queryClient.invalidateQueries({ queryKey: ['channel.list'] });
+      await navigate({ params: { channelId: copy.id }, search: { tab: 'general' } });
+      setDuplicating(false);
+    },
+  });
+  const extraTabs = channelTabs().filter(
+    (extra) => extra.permission === undefined || can(dashboard.permissions, extra.permission),
+  );
   const blockers =
     lifecycle.error instanceof ApiRequestError
       ? (lifecycle.error.body?.errors ?? []).flatMap((item) => {
@@ -177,6 +202,14 @@ export function ChannelPage() {
         actions={
           canWrite ? (
             <>
+              <Button
+                onClick={() => {
+                  setCopyName('');
+                  setDuplicating(true);
+                }}
+              >
+                {t(m.duplicate.action)}
+              </Button>
               {!channel.is_default ? (
                 <Button
                   disabled={lifecycle.isPending}
@@ -220,13 +253,18 @@ export function ChannelPage() {
         <Tabs
           value={tab}
           onValueChange={(value) => {
-            void navigate({ search: { tab: value as ChannelTab } });
+            void navigate({ search: { tab: value } });
           }}
         >
           <TabsList>
             {TABS.map((name) => (
               <TabsTrigger key={name} value={name}>
                 {t(m.tabs[name])}
+              </TabsTrigger>
+            ))}
+            {extraTabs.map((extra) => (
+              <TabsTrigger key={extra.key} value={extra.key}>
+                {t(extra.label)}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -276,6 +314,48 @@ export function ChannelPage() {
           save={(values, changed) => update(storefrontPayload(values, changed))}
         />
       ) : null}
+      {extraTabs.map((extra) =>
+        tab === extra.key ? (
+          <extra.component key={extra.key} channel={channel} canWrite={canWrite} />
+        ) : null,
+      )}
+      <Dialog
+        open={duplicating}
+        onOpenChange={setDuplicating}
+        title={t(m.duplicate.title)}
+        description={t(m.duplicate.body)}
+        footer={
+          <Button
+            variant="primary"
+            disabled={duplicate.isPending || copyName.trim() === ''}
+            onClick={() => {
+              duplicate.mutate();
+            }}
+          >
+            {t(m.duplicate.submit)}
+          </Button>
+        }
+      >
+        <label htmlFor="channel-copy-name" className="text-sm font-medium">
+          {t(m.fields.name)}
+        </label>
+        <input
+          id="channel-copy-name"
+          type="text"
+          className={inputClass}
+          value={copyName}
+          onChange={(event) => {
+            setCopyName(event.target.value);
+          }}
+        />
+        {duplicate.error ? (
+          <p role="alert" className="text-bad-fg mt-2 text-xs">
+            {duplicate.error instanceof ApiRequestError
+              ? duplicate.error.message
+              : t(m.actions.failed)}
+          </p>
+        ) : null}
+      </Dialog>
     </>
   );
 }

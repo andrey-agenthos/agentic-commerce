@@ -1,6 +1,11 @@
 import type { Readiness } from '@commerce/contracts';
 import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
+import type {
+  ChannelAssignments,
+  ChannelListingCopier,
+  ChannelSettingsRegistry,
+} from './providers.js';
 
 type ChannelRow = typeof schema.channel.$inferSelect;
 export type ReadinessCheck = Readiness['checks'][number];
@@ -45,4 +50,9 @@ export type ChannelsDependencies = {
   limits: ChannelLimits;
   usage: ChannelUsage;
   readiness: readonly ChannelReadinessContributor[];
+  /** Per-channel settings of F10/F12/F15/F16/F18 and the other modules' channel rows (F05.4). */
+  providers: ChannelSettingsRegistry;
+  /** Warehouses, shipping zones and payment methods the wizard assigns; absent until F10/F17/F16. */
+  assignments: ChannelAssignments;
+  copier: ChannelListingCopier;
 };
