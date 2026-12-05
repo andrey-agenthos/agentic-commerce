@@ -19,6 +19,7 @@ import { Route as OOrgSlugSplatRouteImport } from './routes/o.$orgSlug.$'
 import { Route as OOrgSlugRolesRouteImport } from './routes/o.$orgSlug.roles'
 import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.index'
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
+import { Route as OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.account.notifications'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.data-retention'
@@ -86,6 +87,12 @@ const OrgSlugStoreSlugEnvSlugSplatRoute =
   OrgSlugStoreSlugEnvSlugSplatRouteImport.update({
     id: '/$',
     path: '/$',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugAccountNotificationsRoute =
+  OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport.update({
+    id: '/account/notifications',
+    path: '/account/notifications',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugOrdersIndexRoute =
@@ -196,6 +203,7 @@ export interface FileRoutesByFullPath {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
@@ -222,6 +230,7 @@ export interface FileRoutesByTo {
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
@@ -251,6 +260,7 @@ export interface FileRoutesById {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
@@ -281,6 +291,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
     | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
@@ -307,6 +318,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug'
+    | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
     | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
@@ -335,6 +347,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
+    | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
     | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
@@ -431,6 +444,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/$'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSplatRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/account/notifications': {
+      id: '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+      path: '/account/notifications'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/orders/': {
@@ -567,6 +587,7 @@ const OOrgSlugRouteWithChildren = OOrgSlugRoute._addFileChildren(
 interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
+  OrgSlugStoreSlugEnvSlugAccountNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
   OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
@@ -589,6 +610,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
   {
     OrgSlugStoreSlugEnvSlugSplatRoute: OrgSlugStoreSlugEnvSlugSplatRoute,
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
+    OrgSlugStoreSlugEnvSlugAccountNotificationsRoute:
+      OrgSlugStoreSlugEnvSlugAccountNotificationsRoute,
     OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
       OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
     OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute:

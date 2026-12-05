@@ -166,6 +166,8 @@ export * from './operations/channels.js';
 export * from './operations/locales.js';
 export * from './operations/exchange-rates.js';
 export * from './operations/translations.js';
+export * from './operations/staff-notifications.js';
+export * from './staff-alerts.js';
 export * from './exchange-rates.js';
 export * from './locales.js';
 export * from './operations/media.js';
