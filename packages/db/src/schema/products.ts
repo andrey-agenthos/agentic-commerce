@@ -438,6 +438,104 @@ export const variantChannelListing = pgTable(
   ],
 );
 
+export const MEDIA_ROLES = [
+  'gallery',
+  'thumbnail',
+  'hero',
+  'swatch',
+  'size_chart',
+  'video',
+  'model_3d',
+] as const;
+export type MediaRole = (typeof MEDIA_ROLES)[number];
+
+/** F07 §5.8 `product_media` (prefix `pmd`): an asset of the library used by a product in a role. */
+export const productMedia = pgTable(
+  'product_media',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_id: uuid('product_id')
+      .notNull()
+      .references(() => product.id, { onDelete: 'cascade' }),
+    asset_id: uuid('asset_id')
+      .notNull()
+      .references(() => asset.id, { onDelete: 'restrict' }),
+    role: text('role', { enum: MEDIA_ROLES }).notNull().default('gallery'),
+    sort_order: integer('sort_order').notNull().default(0),
+    alt: text('alt'),
+    caption: text('caption'),
+    is_hidden_from_gallery: boolean('is_hidden_from_gallery').notNull().default(false),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'product_media_role_enum',
+      sql`${t.role} IN ('gallery', 'thumbnail', 'hero', 'swatch', 'size_chart', 'video', 'model_3d')`,
+    ),
+    check('product_media_sort_order', sql`${t.sort_order} >= 0`),
+    check('product_media_alt_length', sql`char_length(${t.alt}) <= 250`),
+    check('product_media_caption_length', sql`char_length(${t.caption}) <= 500`),
+    uniqueIndex('ux_pmd_product_asset_role').on(
+      t.environment_id,
+      t.product_id,
+      t.asset_id,
+      t.role,
+    ),
+    index('ix_pmd_product_sort').on(t.environment_id, t.product_id, t.sort_order),
+    index('ix_pmd_asset').on(t.environment_id, t.asset_id),
+  ],
+);
+
+/** F07 §5.9 `product_media_translation`: alt text and caption per locale. */
+export const productMediaTranslation = pgTable(
+  'product_media_translation',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_media_id: uuid('product_media_id')
+      .notNull()
+      .references(() => productMedia.id, { onDelete: 'cascade' }),
+    locale: text('locale').notNull(),
+    alt: text('alt'),
+    caption: text('caption'),
+    translated_by: text('translated_by', { enum: CONTENT_TRANSLATED_BY })
+      .notNull()
+      .default('human'),
+    status: text('status', { enum: CONTENT_TRANSLATION_STATUSES }).notNull().default('published'),
+    source_hash: text('source_hash').notNull(),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+    updated_by_type: text('updated_by_type').$type<ActorType>(),
+    updated_by_id: uuid('updated_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.product_media_id, t.locale] }),
+    check('product_media_translation_alt_length', sql`char_length(${t.alt}) <= 250`),
+    check('product_media_translation_caption_length', sql`char_length(${t.caption}) <= 500`),
+  ],
+);
+
+/** F07 §5.10 `variant_media`: the subset of the product media shown for a variant, in order. */
+export const variantMedia = pgTable(
+  'variant_media',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    product_media_id: uuid('product_media_id')
+      .notNull()
+      .references(() => productMedia.id, { onDelete: 'cascade' }),
+    sort_order: integer('sort_order').notNull().default(0),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.variant_id, t.product_media_id] }),
+    index('ix_vm_media').on(t.environment_id, t.product_media_id),
+  ],
+);
+
 export const PRICE_KINDS = ['price', 'discounted_price', 'compare_at'] as const;
 export type PriceKind = (typeof PRICE_KINDS)[number];
 export const PRICE_SOURCES = [
@@ -514,6 +612,9 @@ export const variantPriceHistory = pgTable(
 );
 
 export type ProductRow = typeof product.$inferSelect;
+export type ProductMediaRow = typeof productMedia.$inferSelect;
+export type ProductMediaTranslationRow = typeof productMediaTranslation.$inferSelect;
+export type VariantMediaRow = typeof variantMedia.$inferSelect;
 export type VariantPriceHistoryRow = typeof variantPriceHistory.$inferSelect;
 export type ProductVariantRow = typeof productVariant.$inferSelect;
 export type ProductChannelListingRow = typeof productChannelListing.$inferSelect;

@@ -7,21 +7,26 @@ import {
   productError,
   MAX_VARIANTS_PER_PRODUCT,
   type productActivate,
+  type productAddMedia,
   type productArchive,
   type productCreate,
   type productDelete,
   type productGet,
+  type productRemoveMedia,
+  type productReorderMedia,
   type productReorderVariants,
   type productRestore,
   type productSetDefaultVariant,
   type productUnarchive,
   type productUpdate,
   type productUpdateChannelListings,
+  type productUpdateMedia,
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
 import { attributeIntegration } from './attribute-integration.js';
 import { listingService, viewerOf } from './listings.js';
+import { mediaService } from './media.js';
 import type { ProductDependencies } from './ports.js';
 import {
   diffFields,
@@ -85,6 +90,7 @@ export function productHandlers(deps: ProductDependencies) {
   const service = productService(deps);
   const integration = attributeIntegration(deps);
   const listings = listingService(deps, service, integration);
+  const media = mediaService(deps);
 
   /** Inserts the variants of a new product in order; returns the rows. */
   async function insertVariants(
@@ -401,6 +407,27 @@ export function productHandlers(deps: ProductDependencies) {
     );
   };
 
+  /** Runs a media change on the locked product and returns the product as the API shows it. */
+  async function changeMedia(
+    input: { id: string },
+    context: Parameters<typeof environmentOf>[0],
+    change: (product: ProductRow) => Promise<ProductRow>,
+  ) {
+    const environment = environmentOf(context);
+    const current = await findProduct(environment.id, input.id, { lock: true, field: 'id' });
+    await change(current);
+    return service.result(await findProduct(environment.id, input.id), [], viewerOf(context));
+  }
+
+  const addMedia: OperationHandler<typeof productAddMedia> = (input, context) =>
+    changeMedia(input, context, (product) => media.add(context, product, input.items));
+  const updateMedia: OperationHandler<typeof productUpdateMedia> = (input, context) =>
+    changeMedia(input, context, (product) => media.update(context, product, input));
+  const removeMedia: OperationHandler<typeof productRemoveMedia> = (input, context) =>
+    changeMedia(input, context, (product) => media.remove(context, product, input.media_ids));
+  const reorderMedia: OperationHandler<typeof productReorderMedia> = (input, context) =>
+    changeMedia(input, context, (product) => media.reorder(context, product, input.media_ids));
+
   /** Moves the product to `to` (§7.1); the same status again is a no-op. */
   async function move(
     input: { id: string },
@@ -703,6 +730,11 @@ export function productHandlers(deps: ProductDependencies) {
     setDefaultVariant,
     reorderVariants,
     updateChannelListings,
+    addMedia,
+    updateMedia,
+    removeMedia,
+    reorderMedia,
+    media,
     listings,
     activate,
     archive,

@@ -2,9 +2,11 @@ import {
   encodePublicId,
   PRODUCT_RESTORE_DAYS,
   type Product,
+  type ProductMedia,
   type Variant,
 } from '@commerce/contracts';
-import { db, inArray, schema, sql } from '@commerce/db';
+import { db, eq, inArray, schema, sql } from '@commerce/db';
+import { lookupAssetFacts } from '../media/index.js';
 import {
   NO_VIEWER,
   presentProductListing,
@@ -42,6 +44,12 @@ export type ListingData = {
   decimals: ReadonlyMap<string, number>;
   now: Date;
   viewer: Viewer;
+  /** Media of the product in order, the media of its variants and what the assets are (F07.5). */
+  productMedia: schema.ProductMediaRow[];
+  mediaTranslations: schema.ProductMediaTranslationRow[];
+  variantMedia: schema.VariantMediaRow[];
+  /** By asset uuid. */
+  assets: ReadonlyMap<string, { kind: string; trashed: boolean }>;
 };
 
 export const NO_LISTINGS: ListingData = {
@@ -50,6 +58,10 @@ export const NO_LISTINGS: ListingData = {
   decimals: new Map(),
   now: new Date(0),
   viewer: NO_VIEWER,
+  productMedia: [],
+  mediaTranslations: [],
+  variantMedia: [],
+  assets: new Map(),
 };
 
 export async function loadListings(
@@ -79,12 +91,99 @@ export async function loadListings(
           .select({ code: schema.currency.code, decimals: schema.currency.decimals })
           .from(schema.currency)
           .where(inArray(schema.currency.code, codes));
+  const productMedia = await db
+    .select()
+    .from(schema.productMedia)
+    .where(eq(schema.productMedia.product_id, productRowId))
+    .orderBy(schema.productMedia.sort_order, schema.productMedia.id);
+  const mediaIds = productMedia.map((row) => row.id);
+  const mediaTranslations =
+    mediaIds.length === 0
+      ? []
+      : await db
+          .select()
+          .from(schema.productMediaTranslation)
+          .where(inArray(schema.productMediaTranslation.product_media_id, mediaIds))
+          .orderBy(schema.productMediaTranslation.locale);
+  const variantMedia =
+    variantIds.length === 0 || mediaIds.length === 0
+      ? []
+      : await db
+          .select()
+          .from(schema.variantMedia)
+          .where(inArray(schema.variantMedia.variant_id, [...variantIds]))
+          .orderBy(schema.variantMedia.sort_order);
+  const publicAssets = [...new Set(productMedia.map((row) => encodePublicId('ast', row.asset_id)))];
+  const facts = await lookupAssetFacts(publicAssets);
+  const assets = new Map<string, { kind: string; trashed: boolean }>();
+  for (const row of productMedia) {
+    const fact = facts.get(encodePublicId('ast', row.asset_id));
+    if (fact) assets.set(row.asset_id, { kind: fact.kind, trashed: fact.trashed });
+  }
   return {
     productListings,
     variantListings,
     decimals: new Map(rows.map((row) => [row.code, row.decimals])),
     now,
     viewer,
+    productMedia,
+    mediaTranslations,
+    variantMedia,
+    assets,
+  };
+}
+
+export function presentProductMedia(row: schema.ProductMediaRow, data: ListingData): ProductMedia {
+  const fact = data.assets.get(row.asset_id);
+  return {
+    id: encodePublicId('pmd', row.id),
+    asset: encodePublicId('ast', row.asset_id),
+    role: row.role,
+    sort_order: row.sort_order,
+    alt: row.alt,
+    caption: row.caption,
+    is_hidden_from_gallery: row.is_hidden_from_gallery,
+    asset_kind: fact?.kind ?? null,
+    is_asset_missing: fact === undefined || fact.trashed,
+    translations: data.mediaTranslations
+      .filter((translation) => translation.product_media_id === row.id)
+      .map((translation) => ({
+        locale: translation.locale,
+        alt: translation.alt,
+        caption: translation.caption,
+        status: translation.status,
+        translated_by: translation.translated_by,
+      })),
+    version: row.version,
+    created_at: iso(row.created_at),
+    updated_at: iso(row.updated_at),
+  };
+}
+
+const usableImage = (row: schema.ProductMediaRow, data: ListingData): boolean => {
+  const fact = data.assets.get(row.asset_id);
+  return fact !== undefined && !fact.trashed && fact.kind === 'image';
+};
+
+/** BR-F07-43: the thumbnail role, else the first gallery image. An asset id, or null. */
+export function productThumbnail(data: ListingData): string | null {
+  const chosen =
+    data.productMedia.find((row) => row.role === 'thumbnail' && usableImage(row, data)) ??
+    data.productMedia.find((row) => row.role === 'gallery' && usableImage(row, data));
+  return chosen ? encodePublicId('ast', chosen.asset_id) : null;
+}
+
+/** BR-F07-43/44: the media of a variant, and its first image, else the product thumbnail. */
+function variantMediaOf(variantRowId: string, data: ListingData) {
+  const links = data.variantMedia.filter((link) => link.variant_id === variantRowId);
+  const rows = links.flatMap((link) => {
+    const row = data.productMedia.find((candidate) => candidate.id === link.product_media_id);
+    return row ? [row] : [];
+  });
+  const first = rows.find((row) => usableImage(row, data));
+  return {
+    media: rows.map((row) => encodePublicId('pmd', row.id)),
+    thumbnail: first ? encodePublicId('ast', first.asset_id) : productThumbnail(data),
   };
 }
 
@@ -135,6 +234,7 @@ export function presentVariant(
     is_open_amount: row.is_open_amount,
     external_reference: row.external_reference,
     deleted_at: isoOrNull(row.deleted_at),
+    ...variantMediaOf(row.id, listings),
     channel_listings: listings.variantListings
       .filter((listing) => listing.variant_id === row.id)
       .map((listing) =>
@@ -221,6 +321,8 @@ export function presentProduct(input: ProductPresentation): Product {
     channel_listings: listings.productListings.map((listing) =>
       presentProductListing(listing, listings.now, decimalsOf(listings, listing.currency)),
     ),
+    media: listings.productMedia.map((media) => presentProductMedia(media, listings)),
+    thumbnail: productThumbnail(listings),
     variants: input.variants.map((variant) => presentVariant(variant, context, listings)),
     variants_count: input.variantsCount,
     metadata: row.metadata,

@@ -165,6 +165,70 @@ export const VariantChannelListingSchema = z.object({
 export type VariantChannelListing = z.infer<typeof VariantChannelListingSchema>;
 
 // ---------------------------------------------------------------------------------------------
+// Media (F07 §5.8–5.10)
+
+export const MEDIA_ROLE_VALUES = [
+  'gallery',
+  'thumbnail',
+  'hero',
+  'swatch',
+  'size_chart',
+  'video',
+  'model_3d',
+] as const;
+/** Media of one product, and of one variant (BR-F07-41). */
+export const MAX_MEDIA_PER_PRODUCT = 250;
+export const MAX_MEDIA_PER_VARIANT = 50;
+
+export const ProductMediaTranslationInputSchema = z.object({
+  locale: z.string().min(2).max(35),
+  alt: Nullable(z.string().max(250)),
+  caption: Nullable(z.string().max(500)),
+  status: z.enum(['draft', 'published']).optional(),
+  translated_by: z.enum(['human', 'machine']).optional(),
+});
+
+export const ProductMediaInputSchema = z.object({
+  /** Public id of an asset of the library (`ast_…`), ready to use. */
+  asset: z.string().min(1).max(100),
+  role: z.enum(MEDIA_ROLE_VALUES).optional(),
+  alt: Nullable(z.string().max(250)),
+  caption: Nullable(z.string().max(500)),
+  /** Position in the product's media; the media goes last when omitted. */
+  sort_order: z.number().int().min(0).optional(),
+  is_hidden_from_gallery: z.boolean().optional(),
+  /** Variants (ids, `sku:…` or `ext:…`) that also show this media. */
+  variants: z.array(z.string().min(1).max(300)).max(MAX_VARIANTS_PER_PRODUCT).optional(),
+});
+
+export const ProductMediaSchema = z.object({
+  id: z.string(),
+  asset: z.string(),
+  role: z.enum(MEDIA_ROLE_VALUES),
+  sort_order: z.number().int(),
+  alt: z.string().nullable(),
+  caption: z.string().nullable(),
+  is_hidden_from_gallery: z.boolean(),
+  /** What the asset is (`image`, `video`, …), absent when the asset is gone. */
+  asset_kind: z.string().nullable(),
+  /** The asset was moved to the trash: the dashboard shows a placeholder (EC-11). */
+  is_asset_missing: z.boolean(),
+  translations: z.array(
+    z.object({
+      locale: z.string(),
+      alt: z.string().nullable(),
+      caption: z.string().nullable(),
+      status: z.enum(['draft', 'published']),
+      translated_by: z.enum(['human', 'machine']),
+    }),
+  ),
+  version: z.number().int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type ProductMedia = z.infer<typeof ProductMediaSchema>;
+
+// ---------------------------------------------------------------------------------------------
 // Variant
 
 const variantFields = {
@@ -237,6 +301,10 @@ export const VariantSchema = z.object({
   external_reference: z.string().nullable(),
   deleted_at: z.iso.datetime().nullable(),
   channel_listings: z.array(VariantChannelListingSchema),
+  /** Product media shown for this variant, in order (BR-F07-44); empty means the product gallery. */
+  media: z.array(z.string()),
+  /** Asset of the first image of `media`, else of the product (BR-F07-43). */
+  thumbnail: z.string().nullable(),
   metadata: Json,
   private_metadata: Json,
   version: z.number().int(),
@@ -319,6 +387,9 @@ export const ProductSchema = z.object({
   purge_after: z.iso.datetime().nullable(),
   /** The first 100 non-deleted variants in order. */
   channel_listings: z.array(ProductChannelListingSchema),
+  media: z.array(ProductMediaSchema),
+  /** Asset of the thumbnail role, else of the first gallery image (BR-F07-43). */
+  thumbnail: z.string().nullable(),
   variants: z.array(VariantSchema),
   variants_count: z.number().int(),
   metadata: Json,
@@ -453,6 +524,22 @@ export const variantUpdateChannelListings = registry.define({
   idempotent: true,
 });
 
+export const variantSetMedia = registry.define({
+  name: 'variant.set_media',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Set the media of a variant',
+  summary:
+    "Replaces the media shown for the variant with the listed product media, in this order. An empty list falls back to the product gallery. The media must belong to the variant's product.",
+  input: z.object({
+    id: VariantReference,
+    product_media_ids: z.array(z.string().min(1).max(100)).max(MAX_MEDIA_PER_PRODUCT),
+  }),
+  output: VariantResultSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
+
 export const productDelete = registry.define({
   name: 'product.delete',
   surface: 'admin',
@@ -506,6 +593,73 @@ export const productReorderVariants = registry.define({
     variant_ids: z.array(VariantReference).min(1).max(MAX_VARIANTS_PER_PRODUCT),
   }),
   output: ProductSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
+
+export const productAddMedia = registry.define({
+  name: 'product.add_media',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Add media to a product',
+  summary:
+    'Attaches assets of the library to the product in a role and optionally to variants. The asset must be ready and fit the role; roles have limits (one thumbnail, one hero, …).',
+  input: z.object({
+    id: ProductReference,
+    items: z.array(ProductMediaInputSchema).min(1).max(50),
+  }),
+  output: ProductResultSchema,
+  permissions: ['products:write'],
+  idempotent: false,
+});
+
+export const productUpdateMedia = registry.define({
+  name: 'product.update_media',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Update a media of a product',
+  summary:
+    'Changes the role, alt text, caption or gallery visibility of a media, and its translations.',
+  input: z.object({
+    id: ProductReference,
+    media: z.string().min(1).max(100),
+    role: z.enum(MEDIA_ROLE_VALUES).optional(),
+    alt: Nullable(z.string().max(250)),
+    caption: Nullable(z.string().max(500)),
+    is_hidden_from_gallery: z.boolean().optional(),
+    translations: z.array(ProductMediaTranslationInputSchema).max(100).optional(),
+  }),
+  output: ProductResultSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
+
+export const productRemoveMedia = registry.define({
+  name: 'product.remove_media',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Remove media from a product',
+  summary: 'Detaches media from the product and from its variants. The assets stay in the library.',
+  input: z.object({
+    id: ProductReference,
+    media_ids: z.array(z.string().min(1).max(100)).min(1).max(MAX_MEDIA_PER_PRODUCT),
+  }),
+  output: ProductResultSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
+
+export const productReorderMedia = registry.define({
+  name: 'product.reorder_media',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reorder the media of a product',
+  summary: 'Sets the order of all media of the product; the list must name every one of them.',
+  input: z.object({
+    id: ProductReference,
+    media_ids: z.array(z.string().min(1).max(100)).min(1).max(MAX_MEDIA_PER_PRODUCT),
+  }),
+  output: ProductResultSchema,
   permissions: ['products:write'],
   idempotent: true,
 });
@@ -615,6 +769,8 @@ const SAMPLE_PRODUCT = {
   purge_after: null,
   variants_count: 1,
   channel_listings: [],
+  media: [],
+  thumbnail: null,
   variant_ids: ['var_sample'],
   metadata: {},
   version: 1,
@@ -646,6 +802,8 @@ const SAMPLE_VARIANT = {
   external_reference: null,
   deleted_at: null,
   channel_listings: [],
+  media: [],
+  thumbnail: null,
   metadata: {},
   version: 1,
   created_at: SAMPLE_TIME,
@@ -722,6 +880,21 @@ export const productChannelListingUpdated = eventRegistry.define({
   sample: { channel_id: 'chn_sample', cause: 'edit', listing: null },
   requiredPermission: 'products:read',
 });
+export const productMediaUpdated = eventRegistry.define({
+  type: 'product.media.updated',
+  emitterModule: 'F07',
+  subjectType: 'product',
+  description: 'Media of a product was added, changed, removed or reordered.',
+  data: z.object({
+    product_id: z.string(),
+    media: z.array(z.string()),
+    added: z.array(z.string()),
+    removed: z.array(z.string()),
+  }),
+  sample: { product_id: 'prd_sample', media: ['pmd_sample'], added: ['pmd_sample'], removed: [] },
+  requiredPermission: 'products:read',
+});
+
 /** Why a price changed (F07 §9, `cause`). */
 export const PRICE_CAUSES = [
   'manual',

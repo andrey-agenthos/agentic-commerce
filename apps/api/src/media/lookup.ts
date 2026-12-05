@@ -8,7 +8,9 @@ import { db, inArray, schema } from '@commerce/db';
  */
 export async function lookupAssetFacts(
   publicIds: readonly string[],
-): Promise<Map<string, { kind: string; visibility: 'public' | 'private'; trashed: boolean }>> {
+): Promise<
+  Map<string, { kind: string; status: string; visibility: 'public' | 'private'; trashed: boolean }>
+> {
   const byUuid = new Map<string, string>();
   for (const id of publicIds) {
     const uuid = decodePublicId('ast', id);
@@ -19,6 +21,7 @@ export async function lookupAssetFacts(
     .select({
       id: schema.asset.id,
       kind: schema.asset.kind,
+      status: schema.asset.status,
       visibility: schema.asset.visibility,
       deleted_at: schema.asset.deleted_at,
     })
@@ -34,6 +37,7 @@ export async function lookupAssetFacts(
               id,
               {
                 kind: row.kind,
+                status: row.status,
                 visibility: row.visibility,
                 trashed: row.deleted_at !== null,
               },
