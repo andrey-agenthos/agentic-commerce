@@ -43,6 +43,7 @@ export class SessionAuthenticator implements Authenticator {
       permissions: new Set(),
       session: { id: session.sessionId, userId: session.userId },
       dashboardSession: true,
+      mustChangePassword: session.mustChangePassword,
     };
   }
 

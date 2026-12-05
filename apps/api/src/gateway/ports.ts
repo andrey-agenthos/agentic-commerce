@@ -42,6 +42,8 @@ export type Principal = {
   session?: { id: string; userId: string };
   /** A staff member's dashboard session (F01), as opposed to a key or token: it has its own rate-limit bucket (8.4). */
   dashboardSession?: boolean;
+  /** F01 §8.4: the user's password was found in a breach; only the change-password operations work until it is changed. */
+  mustChangePassword?: boolean;
 };
 
 /** `Principal.organizationId` of a credential that belongs to no organization (a dashboard session). */

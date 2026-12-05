@@ -74,7 +74,7 @@ const SUPERSEDING_PURPOSES: ReadonlySet<string> = new Set([
   'email_change',
 ]);
 
-/** Issues a one-time token of any purpose and returns the raw value for the emailed link. */
+/** Issues a one-time token of any purpose; returns the raw value for the emailed link and the row id. */
 export async function issueUserToken(
   runtime: AuthRuntime,
   input: {
@@ -86,44 +86,59 @@ export async function issueUserToken(
     payload?: Record<string, unknown>;
     sessionId?: string;
   },
-): Promise<string> {
+): Promise<{ token: string; id: string }> {
   const now = runtime.now();
   if (SUPERSEDING_PURPOSES.has(input.purpose)) {
-    await db
-      .update(schema.userToken)
-      .set({ consumed_at: now })
-      .where(
-        and(
-          eq(schema.userToken.user_account_id, input.userId),
-          eq(schema.userToken.purpose, input.purpose),
-          isNull(schema.userToken.consumed_at),
-        ),
-      );
+    await supersedeTokens(runtime, input.userId, input.purpose);
   }
   const token = generateToken();
-  await db.insert(schema.userToken).values({
-    user_account_id: input.userId,
-    purpose: input.purpose,
-    token_hash: hashToken(token),
-    email: input.email ?? null,
-    payload: input.payload ?? {},
-    session_id: input.sessionId ?? null,
-    requested_ip: input.ip,
-    expires_at: new Date(now.getTime() + input.ttlSeconds * 1000),
-  });
-  return token;
+  const [row] = await db
+    .insert(schema.userToken)
+    .values({
+      user_account_id: input.userId,
+      purpose: input.purpose,
+      token_hash: hashToken(token),
+      email: input.email ?? null,
+      payload: input.payload ?? {},
+      session_id: input.sessionId ?? null,
+      requested_ip: input.ip,
+      expires_at: new Date(now.getTime() + input.ttlSeconds * 1000),
+    })
+    .returning({ id: schema.userToken.id });
+  if (!row) throw new Error('The token was not stored.');
+  return { token, id: row.id };
 }
 
+/** Ends the unconsumed tokens of one purpose for a user (F01 §5.6). */
+export async function supersedeTokens(
+  runtime: AuthRuntime,
+  userId: string,
+  purpose: schema.UserTokenPurpose,
+): Promise<void> {
+  await db
+    .update(schema.userToken)
+    .set({ consumed_at: runtime.now() })
+    .where(
+      and(
+        eq(schema.userToken.user_account_id, userId),
+        eq(schema.userToken.purpose, purpose),
+        isNull(schema.userToken.consumed_at),
+      ),
+    );
+}
+
+export type UsableToken = typeof schema.userToken.$inferSelect & { user_account_id: string };
+
 /**
- * Consumes a one-time token exactly once (compare-and-set on `consumed_at`). Unknown, wrong-purpose
- * and already used tokens are `TOKEN_INVALID`, an old one is `TOKEN_EXPIRED`.
+ * Finds a token that can still be used without using it up: for flows that validate the rest of
+ * the request first (a password policy, say) and must not burn the link on a typo. Unknown,
+ * wrong-purpose, used and ownerless tokens are `TOKEN_INVALID`, an old one is `TOKEN_EXPIRED`.
  */
-export async function consumeUserToken(
+export async function findUsableToken(
   runtime: AuthRuntime,
   purpose: schema.UserTokenPurpose,
   rawToken: string,
-): Promise<typeof schema.userToken.$inferSelect & { user_account_id: string }> {
-  const now = runtime.now();
+): Promise<UsableToken> {
   const [token] = await db
     .select()
     .from(schema.userToken)
@@ -137,12 +152,27 @@ export async function consumeUserToken(
   if (!token || token.consumed_at !== null || token.user_account_id === null) {
     throw authError('TOKEN_INVALID', { field: 'token' });
   }
-  if (token.expires_at <= now) throw authError('TOKEN_EXPIRED', { field: 'token' });
+  if (token.expires_at <= runtime.now()) throw authError('TOKEN_EXPIRED', { field: 'token' });
+  return { ...token, user_account_id: token.user_account_id };
+}
+
+/** Uses a token up exactly once (compare-and-set on `consumed_at`); a lost race is `TOKEN_INVALID`. */
+export async function useToken(runtime: AuthRuntime, tokenId: string): Promise<void> {
   const consumed = await db
     .update(schema.userToken)
-    .set({ consumed_at: now })
-    .where(and(eq(schema.userToken.id, token.id), isNull(schema.userToken.consumed_at)))
+    .set({ consumed_at: runtime.now() })
+    .where(and(eq(schema.userToken.id, tokenId), isNull(schema.userToken.consumed_at)))
     .returning({ id: schema.userToken.id });
   if (consumed.length === 0) throw authError('TOKEN_INVALID', { field: 'token' });
-  return { ...token, user_account_id: token.user_account_id };
+}
+
+/** `findUsableToken` and `useToken` in one step. */
+export async function consumeUserToken(
+  runtime: AuthRuntime,
+  purpose: schema.UserTokenPurpose,
+  rawToken: string,
+): Promise<UsableToken> {
+  const token = await findUsableToken(runtime, purpose, rawToken);
+  await useToken(runtime, token.id);
+  return token;
 }

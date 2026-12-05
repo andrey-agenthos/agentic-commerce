@@ -316,6 +316,8 @@ export const USER_TOKEN_PURPOSES = [
   'email_change',
   'email_change_revert',
   'account_unlock',
+  /** F01.3: the "This wasn't me" link of password and email-change emails (§9.2 `auth.report_not_me`). */
+  'report_not_me',
   'account_deletion_confirm',
   'webauthn_challenge',
   'mfa_pending',

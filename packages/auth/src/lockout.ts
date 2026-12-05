@@ -64,7 +64,7 @@ export async function onPrimaryFailure(
       correlationId: request.requestId,
     });
     if (UNLOCK_EMAIL_AT.has(failures)) {
-      const token = await issueUserToken(runtime, {
+      const { token } = await issueUserToken(runtime, {
         userId: user.id,
         purpose: 'account_unlock',
         ttlSeconds: ACCOUNT_UNLOCK_TTL_SECONDS,

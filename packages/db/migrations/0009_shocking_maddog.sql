@@ -1,0 +1,1 @@
+ALTER TYPE "public"."user_token_purpose" ADD VALUE 'report_not_me' BEFORE 'account_deletion_confirm';
