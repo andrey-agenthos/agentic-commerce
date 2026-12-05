@@ -44,9 +44,9 @@ pnpm --filter @commerce/admin dev
 
 - **API:** reads `.env` from the repo root. Port is `API_PORT` (or `PORT`), default 4000. Probes: `GET /healthz` and `GET /readyz`.
 - **Worker:** needs Postgres (`DATABASE_URL_APP`, `DATABASE_URL_PLATFORM`) and Redis (`REDIS_URL`). It has no HTTP server; watch its log output.
-- **Admin:** Vite dev server on 5173. It proxies `/org/api` and `/env/api` to `http://localhost:3000`.
+- **Admin:** Vite dev server on 5173. It proxies the API calls to `localhost:4000` (see below).
 
-> Note: the admin proxy points at port 3000, while `.env.example` sets `API_PORT=4000` and `DASHBOARD_BASE_URL`/`AUTH_ALLOWED_ORIGINS` to `http://localhost:3000`. To run the dashboard against the API locally, set `API_PORT=3000` and point `DASHBOARD_BASE_URL` and `AUTH_ALLOWED_ORIGINS` at `http://localhost:5173` in `.env`, or change the proxy in `apps/admin/vite.config.ts`. Reconcile this in a follow-up.
+> The admin dev server proxies `/org/api` and `/env/api` to the API on `localhost:4000`, sending `Host: api.localhost` (the API picks the surface from the host, and `PLATFORM_DOMAIN=localhost`). The dashboard origin is `http://localhost:5173`; `DASHBOARD_BASE_URL` and `AUTH_ALLOWED_ORIGINS` in `.env.example` match it. If your `.env` was copied earlier, update those two values.
 
 ### Production-style run
 

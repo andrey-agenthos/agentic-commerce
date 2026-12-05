@@ -43,9 +43,9 @@ export async function createApp(
         // Without configuration (tests, bare local runs) the secret is ephemeral: sessions die with the process.
         secret: config.auth?.secret ?? randomBytes(32).toString('hex'),
         apiBaseUrl: config.auth?.apiBaseUrl ?? `http://${config.platformDomain}`,
-        dashboardBaseUrl: config.auth?.dashboardBaseUrl ?? 'http://localhost:3000',
+        dashboardBaseUrl: config.auth?.dashboardBaseUrl ?? 'http://localhost:5173',
         secureCookies: config.auth?.secureCookies ?? false,
-        allowedOrigins: config.auth?.allowedOrigins ?? ['http://localhost:3000'],
+        allowedOrigins: config.auth?.allowedOrigins ?? ['http://localhost:5173'],
       }))
     : undefined;
   // A dashboard session cookie authenticates first; every other request falls through to the

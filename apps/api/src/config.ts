@@ -69,7 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const local = platformDomain === 'localhost';
   const dashboardBaseUrl =
     parsed.DASHBOARD_BASE_URL ??
-    (local ? 'http://localhost:3000' : `https://app.${platformDomain}`);
+    (local ? 'http://localhost:5173' : `https://app.${platformDomain}`);
   const secret = parsed.BETTER_AUTH_SECRET;
   if (secret === undefined && parsed.NODE_ENV === 'production') {
     throw new Error('BETTER_AUTH_SECRET is required in production (32+ characters).');

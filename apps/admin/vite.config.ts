@@ -19,10 +19,11 @@ export default defineConfig({
   ],
   server: {
     port: 5173,
-    // The API (apps/api) serves the org host surface on :3000 in development.
+    // The API (apps/api) listens on :4000 and picks the surface from the Host header: the
+    // organization API is api.{PLATFORM_DOMAIN} (spec F04 9.1), so the proxy sends that host.
     proxy: {
-      '/org/api': 'http://localhost:3000',
-      '/env/api': 'http://localhost:3000',
+      '/org/api': { target: 'http://localhost:4000', headers: { host: 'api.localhost' } },
+      '/env/api': { target: 'http://localhost:4000', headers: { host: 'api.localhost' } },
     },
   },
   test: {
