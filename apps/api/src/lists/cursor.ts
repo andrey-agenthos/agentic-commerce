@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ApiError, type SortKey } from '@commerce/contracts';
+import { canonicalJson } from '../canonical.js';
 
 /**
  * Pagination cursors (F04 §8.7): `base64url(payload).base64url(hmac)`. Signed with a platform
@@ -29,18 +30,8 @@ export type CursorQuery = {
   sort: readonly SortKey[];
 };
 
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (typeof value === 'object' && value !== null) {
-    const entries = Object.entries(value).filter(([, v]) => v !== undefined);
-    entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
 function hash(value: unknown): string {
-  return createHash('sha256').update(canonical(value)).digest('base64url').slice(0, 22);
+  return createHash('sha256').update(canonicalJson(value)).digest('base64url').slice(0, 22);
 }
 
 export function queryHashes(query: CursorQuery): { filter_hash: string; sort_hash: string } {

@@ -8,6 +8,7 @@ import {
   isValidClientRequestId,
   parseIfMatch,
   pathParameterNames,
+  toErrorBody,
   resolveApiVersion,
   versionEtag,
   zodErrorToApiError,
@@ -20,7 +21,16 @@ import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
 import { sendError } from './errors.js';
-import { OperationHandlers } from './handlers.js';
+import { OperationHandlers, type OperationContext } from './handlers.js';
+import {
+  beginIdempotent,
+  completeIdempotent,
+  releaseIdempotent,
+  requestHash,
+  storeIdempotentError,
+  validateIdempotencyKey,
+  type IdempotencyClaim,
+} from './idempotency.js';
 import type {
   Authenticator,
   EnvironmentResolver,
@@ -234,19 +244,59 @@ export class Gateway implements OnApplicationBootstrap {
           environmentId: environment.id,
         }
       : { kind: 'organization', organizationId: principal.organizationId };
-    const result = await runInScope(scope, () =>
-      handler(input, {
-        requestId: request.id,
-        principal,
-        scope,
-        environment,
-        apiVersion: version.version,
-        cursors: this.#cursors,
-      }),
-    );
+    const context: OperationContext = {
+      requestId: request.id,
+      principal,
+      scope,
+      environment,
+      apiVersion: version.version,
+      cursors: this.#cursors,
+    };
+
+    // Idempotency (8.6): mutations sent with a key run once; reads ignore the header.
+    const rawKey = headerValue(request, 'idempotency-key');
+    const mutates = !['get', 'list', 'read_action'].includes(operation.kind);
+    let claim: IdempotencyClaim | undefined;
+    if (rawKey !== undefined && mutates) {
+      validateIdempotencyKey(rawKey);
+      claim = {
+        organizationId: scope.organizationId,
+        environmentId: environment?.id ?? null,
+        fingerprint: `${principal.actor.type}:${principal.actor.id}`,
+        key: rawKey,
+        operation: operation.name,
+        hash: requestHash(operation.name, input),
+      };
+      const decision = await beginIdempotent(scope, claim);
+      if (decision.state === 'replay') {
+        void reply.headers(version.headers);
+        void reply.header('Idempotent-Replayed', 'true');
+        if (operation.surface !== 'storefront') void reply.header('Cache-Control', 'no-store');
+        return reply.status(decision.status).type('application/json').send(decision.body);
+      }
+    }
 
     // 8. Only declared output fields leave the server (BR-F04-51).
-    const body = operation.output.parse(result);
+    let body: unknown;
+    try {
+      body = await runInScope(scope, async () => {
+        const result = operation.output.parse(await handler(input, context));
+        // Stored in the handler's transaction: the response commits with its effects.
+        if (claim) {
+          const ref = (result as { id?: unknown } | null)?.id;
+          await completeIdempotent(
+            claim,
+            operation.http.success,
+            Buffer.from(JSON.stringify(result)),
+            typeof ref === 'string' ? ref : null,
+          );
+        }
+        return result;
+      });
+    } catch (error) {
+      if (claim) await this.settleFailedIdempotent(scope, claim, error, request);
+      throw error;
+    }
     void reply.headers(version.headers);
     if (operation.surface !== 'storefront') {
       void reply.header('Cache-Control', 'no-store');
@@ -257,6 +307,35 @@ export class Gateway implements OnApplicationBootstrap {
       }
     }
     return reply.status(operation.http.success).send(body);
+  }
+
+  /** 4xx answers are stored; 5xx, RATE_LIMITED and crashes release the key (BR-F04-42). */
+  private async settleFailedIdempotent(
+    scope: Scope,
+    claim: IdempotencyClaim,
+    error: unknown,
+    request: FastifyRequest,
+  ): Promise<void> {
+    try {
+      if (
+        error instanceof ApiError &&
+        error.status < 500 &&
+        error.items[0]?.code !== 'RATE_LIMITED'
+      ) {
+        const envelope = toErrorBody(error, request.id, this.config.documentationBaseUrl);
+        await storeIdempotentError(
+          scope,
+          claim,
+          error.status,
+          Buffer.from(JSON.stringify(envelope)),
+        );
+      } else {
+        await releaseIdempotent(scope, claim);
+      }
+    } catch (failure) {
+      // The original error is what the client needs; an unreleased claim expires with its lock.
+      request.log.error({ err: failure }, 'could not settle the idempotency record');
+    }
   }
 
   private async selectEnvironment(
