@@ -384,7 +384,7 @@ describe('permissions and validation', () => {
   });
 
   it('rejects input types that later slices add', async () => {
-    const result = await post('/attribute', { name: 'Notes', input_type: 'plain_text' });
+    const result = await post('/attribute', { name: 'Related', input_type: 'reference' });
     expect(result.status).toBe(422);
   });
 

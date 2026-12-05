@@ -46,6 +46,7 @@ import {
   slugBase,
   SUPPORTED_INPUT_TYPES,
   UNIQUE_ALLOWED_TYPES,
+  unitIssue,
 } from './rules.js';
 import { predicateToSql, type FilterColumns } from './sql-filter.js';
 import {
@@ -61,6 +62,8 @@ import {
   valueEventData,
   writeAudit,
 } from './support.js';
+import { isOwnedType, applyUniqueness } from './owned.js';
+import { unwrapEnvelope, validateOwnedValue } from './validation/validate.js';
 import { insertChoiceValues } from './values.js';
 
 type AttributeRow = schema.AttributeRow;
@@ -236,9 +239,6 @@ export function attributeHandlers(deps: AttributeDependencies) {
     if (!SUPPORTED_INPUT_TYPES.has(type)) throw invalid('input_type', 'input_type_not_available');
     if (state.entity_type !== null) throw invalid('entity_type', 'not_applicable');
     if (state.reference_type_ids.length > 0) throw invalid('reference_type_ids', 'not_applicable');
-    if (state.unit_system !== 'none' || state.unit !== null || state.unit_label !== null) {
-      throw invalid('unit_system', 'unit_not_applicable');
-    }
     const parsed = parseInputConfig(type, state.input_config);
     if ('issues' in parsed) {
       throw new ApiError(
@@ -249,6 +249,8 @@ export function attributeHandlers(deps: AttributeDependencies) {
         })),
       );
     }
+    const unit = unitIssue({ ...state, input_type: type, input_config: parsed.config });
+    if (unit) throw invalid(unit.field, unit.reason);
     if (state.filterable_in_storefront) {
       if (!FACETABLE_TYPES.includes(type)) {
         throw attributeError('NOT_FILTERABLE_TYPE', 'filterable_in_storefront');
@@ -301,7 +303,18 @@ export function attributeHandlers(deps: AttributeDependencies) {
   /** §5.1 `default_value`: references an existing, non-archived value; stored with public ids. */
   async function resolveDefault(
     environmentId: string,
-    row: Pick<AttributeRow, 'id' | 'input_type' | 'input_config' | 'is_unique'>,
+    row: Pick<
+      AttributeRow,
+      | 'id'
+      | 'slug'
+      | 'input_type'
+      | 'input_config'
+      | 'is_unique'
+      | 'unit_system'
+      | 'unit'
+      | 'unit_label'
+      | 'visible_in_storefront'
+    >,
     raw: Record<string, unknown> | null | undefined,
   ): Promise<Record<string, unknown> | null> {
     if (raw === null || raw === undefined) return null;
@@ -309,6 +322,17 @@ export function attributeHandlers(deps: AttributeDependencies) {
     if (!DEFAULT_ALLOWED_TYPES.includes(type))
       throw invalid('default_value', 'not_allowed_for_type');
     if (row.is_unique) throw invalid('default_value', 'unique_attribute');
+    if (isOwnedType(type)) {
+      // §8.2: a default is an assignment of the attribute, so it passes the same validator.
+      const ctx = {
+        attribute: row,
+        field: 'default_value',
+        assets: deps.assets,
+        store: deps.store,
+      };
+      const value = await validateOwnedValue(ctx, unwrapEnvelope(ctx, raw));
+      return value.kind === 'clear' ? null : { [type]: value.normalized };
+    }
     const shape = readDefault(type, raw);
     if (!shape) throw invalid('default_value', 'invalid_shape');
     if (shape.kind === 'boolean') return { boolean: shape.value };
@@ -559,7 +583,22 @@ export function attributeHandlers(deps: AttributeDependencies) {
       }
     }
 
-    // BR-F06-06: enabling uniqueness is checked against the values owners hold (F06.2+).
+    // §8.11: units change through attribute.change_unit (F06.8) once owners hold values.
+    if (
+      isOwnedType(current.input_type) &&
+      (next.unit_system !== current.unit_system ||
+        next.unit !== current.unit ||
+        next.unit_label !== current.unit_label)
+    ) {
+      const held = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n from attribute_value where attribute_id = ${current.id}`,
+      );
+      if (Number(held.rows[0]?.n) > 0) throw invalid('unit', 'use_change_unit');
+    }
+    // BR-F06-06: enabling uniqueness is checked against the values owners hold.
+    if (next.is_unique !== current.is_unique) {
+      await applyUniqueness(context, current, next.is_unique);
+    }
     const changes: Partial<typeof schema.attribute.$inferInsert> = {};
     if (input.name !== undefined) changes.name = input.name.trim();
     if (input.slug !== undefined && input.slug !== current.slug) {
@@ -610,10 +649,13 @@ export function attributeHandlers(deps: AttributeDependencies) {
       const resolved = await resolveDefault(
         environment.id,
         {
-          id: current.id,
-          input_type: current.input_type,
+          ...current,
           input_config: config,
           is_unique: next.is_unique,
+          unit_system: next.unit_system,
+          unit: next.unit,
+          unit_label: next.unit_label,
+          visible_in_storefront: next.visible_in_storefront,
         },
         raw,
       );

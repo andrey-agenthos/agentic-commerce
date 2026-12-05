@@ -27,7 +27,13 @@ import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { attributeHandlers } from './attribute.handlers.js';
-import { AnyLocale, NoGroups, UnverifiedAssets, type AttributeDependencies } from './ports.js';
+import {
+  AnyLocale,
+  NoGroups,
+  UnverifiedAssets,
+  UtcStoreContext,
+  type AttributeDependencies,
+} from './ports.js';
 import { valueHandlers } from './value.handlers.js';
 
 const ATTRIBUTE_DEPENDENCIES = Symbol('ATTRIBUTE_DEPENDENCIES');
@@ -51,6 +57,7 @@ export class AttributesModule implements OnModuleInit {
       assets: options.assets ?? new UnverifiedAssets(),
       locales: options.locales ?? new AnyLocale(),
       groups: options.groups ?? new NoGroups(),
+      store: options.store ?? new UtcStoreContext(),
       audit,
     };
     return {

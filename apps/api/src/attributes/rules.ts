@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { slugify } from '@commerce/contracts';
 import type { schema } from '@commerce/db';
+import { isDateBound, isDateTimeBound, regexProblem } from './validation/formats.js';
+import { parseDecimal, cmp } from './validation/decimal.js';
+import { hasUnit, isCatalogSystem } from './validation/units.js';
 
 // Pure rules of F06 §5.1 and §5.13: which input types exist, what their configuration may hold,
 // which flags they allow. No database access here.
@@ -10,14 +13,22 @@ type FacetDisplay = schema.FacetDisplay;
 type SearchWeight = schema.SearchWeight;
 
 /**
- * The input types the API accepts. F06.1 serves the predefined classes; F06.2 adds the free-value
- * types and F06.3 the reference types.
+ * The input types the API accepts: the predefined classes (F06.1) and the free-value types
+ * (F06.2). F06.3 adds the reference types.
  */
 export const SUPPORTED_INPUT_TYPES: ReadonlySet<InputType> = new Set([
   'dropdown',
   'multiselect',
   'swatch',
   'boolean',
+  'plain_text',
+  'rich_text',
+  'numeric',
+  'date',
+  'date_time',
+  'file',
+  'url',
+  'email',
 ]);
 
 export const PREDEFINED_TYPES: readonly InputType[] = ['dropdown', 'multiselect', 'swatch'];
@@ -155,6 +166,31 @@ export function normalizeHex(hex: string): string | undefined {
 
 const InlinePermission = z.enum(['attributes:write', 'products:write']);
 
+const decimalText = z
+  .string()
+  .max(40)
+  .refine((text) => parseDecimal(text) !== undefined, { error: 'not_a_number' });
+const domainPattern = z
+  .string()
+  .min(1)
+  .max(253)
+  .regex(/^(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i, {
+    error: 'invalid_domain',
+  });
+const ALLOWED_BLOCKS = [
+  'paragraph',
+  'header',
+  'list',
+  'quote',
+  'delimiter',
+  'table',
+  'image',
+  'embed',
+] as const;
+const ALLOWED_INLINE = ['bold', 'italic', 'underline', 'link', 'code'] as const;
+const ASSET_KINDS = ['document', 'image', 'video', 'audio', 'model_3d', 'other'] as const;
+const MIME_PATTERN = /^(?:\*\/\*|[a-z0-9][a-z0-9.+-]*\/(?:\*|[a-z0-9][a-z0-9.+-]*))$/i;
+
 const CONFIG_SCHEMAS: Partial<Record<InputType, z.ZodType<Record<string, unknown>>>> = {
   dropdown: z.strictObject({
     allow_inline_values: z.boolean().default(true),
@@ -176,7 +212,128 @@ const CONFIG_SCHEMAS: Partial<Record<InputType, z.ZodType<Record<string, unknown
     allow_inline_values: z.literal(false).default(false),
   }),
   boolean: z.strictObject({ false_means_unset: z.boolean().default(false) }),
+  plain_text: z
+    .strictObject({
+      min_length: z.number().int().min(0).max(10000).default(0),
+      max_length: z.number().int().min(1).max(10000).default(255),
+      multiline: z.boolean().default(false),
+      regex: z.string().min(1).max(500).optional(),
+      regex_message: z.string().max(200).optional(),
+      trim: z.boolean().default(true),
+      transform: z.enum(['none', 'uppercase', 'lowercase']).default('none'),
+    })
+    .superRefine((config, context) => {
+      if (config.min_length > config.max_length) {
+        context.addIssue({ code: 'custom', path: ['min_length'], message: 'exceeds_max_length' });
+      }
+      const problem = config.regex === undefined ? undefined : regexProblem(config.regex);
+      if (problem) context.addIssue({ code: 'custom', path: ['regex'], message: problem });
+    }),
+  rich_text: z.strictObject({
+    max_length: z.number().int().min(1).max(50000).default(10000),
+    allowed_blocks: z
+      .array(z.enum(ALLOWED_BLOCKS))
+      .min(1)
+      .default(['paragraph', 'header', 'list', 'quote', 'delimiter']),
+    allowed_inline: z.array(z.enum(ALLOWED_INLINE)).default([...ALLOWED_INLINE]),
+    header_levels: z.array(z.number().int().min(1).max(6)).min(1).default([2, 3, 4]),
+  }),
+  numeric: z
+    .strictObject({
+      min: decimalText.optional(),
+      max: decimalText.optional(),
+      decimal_places: z.number().int().min(0).max(6).default(2),
+      step: decimalText.optional(),
+      integer_only: z.boolean().default(false),
+      display_unit_metric: z.string().min(1).max(16).optional(),
+      display_unit_imperial: z.string().min(1).max(16).optional(),
+    })
+    .superRefine((config, context) => {
+      const min = config.min === undefined ? undefined : parseDecimal(config.min);
+      const max = config.max === undefined ? undefined : parseDecimal(config.max);
+      if (min && max && cmp(min, max) > 0) {
+        context.addIssue({ code: 'custom', path: ['min'], message: 'exceeds_max' });
+      }
+      const step = config.step === undefined ? undefined : parseDecimal(config.step);
+      if (step && step.n <= 0n) {
+        context.addIssue({ code: 'custom', path: ['step'], message: 'must_be_positive' });
+      }
+    })
+    .transform((config) => (config.integer_only ? { ...config, decimal_places: 0 } : config)),
+  date: z.strictObject({
+    min_date: z.string().refine(isDateBound, { error: 'invalid_date_bound' }).optional(),
+    max_date: z.string().refine(isDateBound, { error: 'invalid_date_bound' }).optional(),
+  }),
+  date_time: z.strictObject({
+    min: z.string().refine(isDateTimeBound, { error: 'invalid_timestamp_bound' }).optional(),
+    max: z.string().refine(isDateTimeBound, { error: 'invalid_timestamp_bound' }).optional(),
+    precision: z.enum(['minute', 'second']).default('minute'),
+  }),
+  file: z.strictObject({
+    allowed_mime_types: z
+      .array(z.string().regex(MIME_PATTERN, { error: 'invalid_mime_type' }))
+      .min(1)
+      .max(50)
+      .default(['*/*']),
+    max_file_size_bytes: z.number().int().min(1).max(104_857_600).default(20_971_520),
+    allowed_asset_kinds: z
+      .array(z.enum(ASSET_KINDS))
+      .min(1)
+      .default([...ASSET_KINDS]),
+  }),
+  url: z.strictObject({
+    allowed_schemes: z
+      .array(z.enum(['https', 'http']))
+      .min(1)
+      .default(['https']),
+    allowed_domains: z.array(domainPattern).min(1).max(100).optional(),
+    max_length: z.number().int().min(1).max(2048).default(2048),
+  }),
+  email: z.strictObject({
+    allowed_domains: z.array(domainPattern).min(1).max(100).optional(),
+  }),
 };
+
+/**
+ * The unit rules of §5.1: units belong to numeric attributes, a catalog system needs a unit of
+ * that system, a custom system needs a label, and the display units of the config must exist.
+ */
+export function unitIssue(state: {
+  input_type: InputType;
+  unit_system: schema.UnitSystem;
+  unit: string | null;
+  unit_label: string | null;
+  input_config: Record<string, unknown>;
+}): ConfigIssue | undefined {
+  const { unit_system: system, unit, unit_label: label } = state;
+  if (state.input_type !== 'numeric') {
+    return system !== 'none' || unit !== null || label !== null
+      ? { field: 'unit_system', reason: 'unit_not_applicable' }
+      : undefined;
+  }
+  if (system === 'none') {
+    return unit !== null || label !== null
+      ? { field: unit === null ? 'unit_label' : 'unit', reason: 'unit_not_applicable' }
+      : undefined;
+  }
+  if (system === 'custom') {
+    if (unit !== null) return { field: 'unit', reason: 'unit_not_applicable' };
+    return label === null || label.trim() === '' || label.length > 32
+      ? { field: 'unit_label', reason: 'unit_label_required' }
+      : undefined;
+  }
+  if (!isCatalogSystem(system)) return { field: 'unit_system', reason: 'unknown_unit_system' };
+  if (unit === null) return { field: 'unit', reason: 'unit_required' };
+  if (!hasUnit(system, unit)) return { field: 'unit', reason: 'unknown_unit' };
+  if (label !== null) return { field: 'unit_label', reason: 'unit_not_custom' };
+  for (const key of ['display_unit_metric', 'display_unit_imperial']) {
+    const display = state.input_config[key];
+    if (typeof display === 'string' && !hasUnit(system, display)) {
+      return { field: `input_config.${key}`, reason: 'unknown_unit' };
+    }
+  }
+  return undefined;
+}
 
 export type ConfigIssue = { field: string; reason: string };
 

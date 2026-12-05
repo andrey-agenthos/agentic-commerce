@@ -525,12 +525,14 @@ export function attributeError(
   code: AttributeErrorCode,
   field?: string,
   details?: Record<string, unknown>,
+  /** A message the merchant configured (`regex_message`), shown instead of the catalog text. */
+  message?: string,
 ): ApiError {
   const entry = ATTRIBUTE_ERRORS[code];
   return new ApiError(
     {
       code,
-      message: entry.message.source,
+      message: message ?? entry.message.source,
       messageKey: entry.message.key,
       ...(field === undefined ? {} : { field }),
       ...(details === undefined ? {} : { details }),
