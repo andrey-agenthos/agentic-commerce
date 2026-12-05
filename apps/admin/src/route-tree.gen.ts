@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as OOrgSlugRouteImport } from './routes/o.$orgSlug'
+import { Route as OnboardingOrganizationRouteImport } from './routes/onboarding.organization'
 import { Route as OrgSlugStoreSlugEnvSlugRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug'
 import { Route as OOrgSlugIndexRouteImport } from './routes/o.$orgSlug.index'
 import { Route as OOrgSlugSplatRouteImport } from './routes/o.$orgSlug.$'
+import { Route as OOrgSlugRolesRouteImport } from './routes/o.$orgSlug.roles'
 import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.index'
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
@@ -41,6 +43,11 @@ const OOrgSlugRoute = OOrgSlugRouteImport.update({
   path: '/o/$orgSlug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OnboardingOrganizationRoute = OnboardingOrganizationRouteImport.update({
+  id: '/onboarding/organization',
+  path: '/onboarding/organization',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OrgSlugStoreSlugEnvSlugRoute = OrgSlugStoreSlugEnvSlugRouteImport.update({
   id: '/$orgSlug/$storeSlug/$envSlug',
   path: '/$orgSlug/$storeSlug/$envSlug',
@@ -54,6 +61,11 @@ const OOrgSlugIndexRoute = OOrgSlugIndexRouteImport.update({
 const OOrgSlugSplatRoute = OOrgSlugSplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => OOrgSlugRoute,
+} as any)
+const OOrgSlugRolesRoute = OOrgSlugRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
   getParentRoute: () => OOrgSlugRoute,
 } as any)
 const OrgSlugStoreSlugEnvSlugIndexRoute =
@@ -121,8 +133,10 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/sign-in': typeof SignInRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
+  '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
+  '/o/$orgSlug/roles': typeof OOrgSlugRolesRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
@@ -138,7 +152,9 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/sign-in': typeof SignInRoute
+  '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
+  '/o/$orgSlug/roles': typeof OOrgSlugRolesRoute
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugIndexRoute
@@ -156,8 +172,10 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/sign-in': typeof SignInRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
+  '/onboarding/organization': typeof OnboardingOrganizationRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
+  '/o/$orgSlug/roles': typeof OOrgSlugRolesRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/': typeof OrgSlugStoreSlugEnvSlugIndexRoute
@@ -176,8 +194,10 @@ export interface FileRouteTypes {
     | '/'
     | '/sign-in'
     | '/o/$orgSlug'
+    | '/onboarding/organization'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
+    | '/o/$orgSlug/roles'
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
@@ -193,7 +213,9 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/sign-in'
+    | '/onboarding/organization'
     | '/o/$orgSlug/$'
+    | '/o/$orgSlug/roles'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug'
@@ -210,8 +232,10 @@ export interface FileRouteTypes {
     | '/'
     | '/sign-in'
     | '/o/$orgSlug'
+    | '/onboarding/organization'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
+    | '/o/$orgSlug/roles'
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/'
@@ -229,6 +253,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SignInRoute: typeof SignInRoute
   OOrgSlugRoute: typeof OOrgSlugRouteWithChildren
+  OnboardingOrganizationRoute: typeof OnboardingOrganizationRoute
   OrgSlugStoreSlugEnvSlugRoute: typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
 }
 
@@ -255,6 +280,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/onboarding/organization': {
+      id: '/onboarding/organization'
+      path: '/onboarding/organization'
+      fullPath: '/onboarding/organization'
+      preLoaderRoute: typeof OnboardingOrganizationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$orgSlug/$storeSlug/$envSlug': {
       id: '/$orgSlug/$storeSlug/$envSlug'
       path: '/$orgSlug/$storeSlug/$envSlug'
@@ -274,6 +306,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/o/$orgSlug/$'
       preLoaderRoute: typeof OOrgSlugSplatRouteImport
+      parentRoute: typeof OOrgSlugRoute
+    }
+    '/o/$orgSlug/roles': {
+      id: '/o/$orgSlug/roles'
+      path: '/roles'
+      fullPath: '/o/$orgSlug/roles'
+      preLoaderRoute: typeof OOrgSlugRolesRouteImport
       parentRoute: typeof OOrgSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/': {
@@ -351,11 +390,13 @@ declare module '@tanstack/react-router' {
 
 interface OOrgSlugRouteChildren {
   OOrgSlugSplatRoute: typeof OOrgSlugSplatRoute
+  OOrgSlugRolesRoute: typeof OOrgSlugRolesRoute
   OOrgSlugIndexRoute: typeof OOrgSlugIndexRoute
 }
 
 const OOrgSlugRouteChildren: OOrgSlugRouteChildren = {
   OOrgSlugSplatRoute: OOrgSlugSplatRoute,
+  OOrgSlugRolesRoute: OOrgSlugRolesRoute,
   OOrgSlugIndexRoute: OOrgSlugIndexRoute,
 }
 
@@ -407,6 +448,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SignInRoute: SignInRoute,
   OOrgSlugRoute: OOrgSlugRouteWithChildren,
+  OnboardingOrganizationRoute: OnboardingOrganizationRoute,
   OrgSlugStoreSlugEnvSlugRoute: OrgSlugStoreSlugEnvSlugRouteWithChildren,
 }
 export const routeTree = rootRouteImport

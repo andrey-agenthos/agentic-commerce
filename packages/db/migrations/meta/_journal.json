@@ -106,6 +106,34 @@
       "when": 1796466707144,
       "tag": "0014_useful_chameleon",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796467276275,
+      "tag": "0015_organization_roles_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796467285892,
+      "tag": "0016_scope_resolution_membership",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796467286522,
+      "tag": "0017_permission_catalog_seed",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796467287069,
+      "tag": "0018_role_assignment_rules",
+      "breakpoints": true
     }
   ]
 }

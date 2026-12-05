@@ -10,4 +10,5 @@ export * from './api-keys.js';
 export * from './reference-data.js';
 export * from './localization.js';
 export * from './tenancy.js';
+export * from './access.js';
 export * from './store-settings.js';

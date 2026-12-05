@@ -8,6 +8,7 @@ export {
   type ConsumerOptions,
   type RunningConsumer,
 } from './consumer.js';
+export { emitOrganizationEvent, type EmitOrganizationInput } from './emit-organization.js';
 export { emitEvent, EventEmitError, type EmitInput, type EmittedEvent } from './emit.js';
 export { ensureEventPartitions, PARTITION_MONTHS_AHEAD } from './partitions.js';
 export { createRedis } from './redis.js';

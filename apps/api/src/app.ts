@@ -22,6 +22,9 @@ import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
 import { McpEndpoint } from './mcp/endpoint.js';
 import type { McpOptions } from './mcp/mcp.module.js';
+import { AccessResolver, OrganizationContextAuthenticator } from './access/index.js';
+import { AllowAllEntitlements } from './entitlements/ports.js';
+import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -44,7 +47,12 @@ export async function createApp(
         | 'hibpEnabled'
       >
     >,
-  options: GatewayOptions & { authRuntime?: AuthRuntime; mcp?: McpOptions } = {},
+  options: GatewayOptions & {
+    authRuntime?: AuthRuntime;
+    mcp?: McpOptions;
+    organizations?: OrganizationsModuleOptions;
+    access?: AccessResolver;
+  } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
     pepper: config.apiKeyPepper ?? { id: 'v1', secret: DEVELOPMENT_API_KEY_PEPPER },
@@ -78,20 +86,29 @@ export async function createApp(
     : undefined;
   // A dashboard session cookie authenticates first; every other request falls through to the
   // environment API keys (F04.2). A test can supply its own authenticator.
+  const accessResolver = options.access ?? new AccessResolver(new AllowAllEntitlements());
   const authenticator =
     options.authenticator ??
     (platform && auth
-      ? new SessionAuthenticator(
-          auth,
-          new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
+      ? new OrganizationContextAuthenticator(
+          new SessionAuthenticator(
+            auth,
+            new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
+          ),
+          accessResolver,
         )
       : undefined);
   const rateLimitStore =
     options.rateLimitStore ?? (redis ? new RedisRateLimitStore(redis) : undefined);
   const gatewayBase: GatewayOptions = { ...options };
   delete (gatewayBase as { authRuntime?: AuthRuntime }).authRuntime;
-  const gatewayOptions: GatewayOptions & { mcp?: McpOptions } = {
+  const gatewayOptions: GatewayOptions & {
+    mcp?: McpOptions;
+    organizations?: OrganizationsModuleOptions;
+    access?: AccessResolver;
+  } = {
     ...gatewayBase,
+    access: accessResolver,
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
   };

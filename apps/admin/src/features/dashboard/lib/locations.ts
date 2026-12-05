@@ -4,7 +4,7 @@ import type { SwitchTargets } from '@commerce/contracts';
 export type StoreLocation = { orgSlug: string; storeSlug: string; envSlug: string };
 
 /** First path segments that belong to other route trees (`/o/…` org dashboard, `/account/…`). */
-export const RESERVED_ORG_SLUGS: ReadonlySet<string> = new Set(['o', 'account']);
+export const RESERVED_ORG_SLUGS: ReadonlySet<string> = new Set(['o', 'account', 'onboarding']);
 
 export function storeHref(location: StoreLocation, rest = ''): string {
   return `/${location.orgSlug}/${location.storeSlug}/${location.envSlug}${rest}`;

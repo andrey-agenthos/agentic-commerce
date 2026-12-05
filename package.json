@@ -16,6 +16,7 @@
     "check": "pnpm format:check && turbo run lint typecheck test build && pnpm messages:check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "permissions:generate": "node scripts/generate-permission-catalog.mjs --sql && prettier --write packages/contracts/src/permissions",
     "messages:check": "node packages/messages/bin/commerce-messages.js check",
     "messages:extract": "node packages/messages/bin/commerce-messages.js extract",
     "stack:up": "docker compose up -d --wait",

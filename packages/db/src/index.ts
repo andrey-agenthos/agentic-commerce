@@ -3,6 +3,7 @@ export {
   configureDatabase,
   currentScope,
   db,
+  narrowToOrganization,
   runCrossEnv,
   runInScope,
   type ActiveScope,
@@ -33,4 +34,4 @@ export {
 export { isUuid, newId } from './id.js';
 export * as schema from './schema/index.js';
 // Re-exported so apps use the same drizzle-orm instance as packages/db.
-export { sql, type SQL } from 'drizzle-orm';
+export { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
