@@ -1141,6 +1141,12 @@ Starter templates (created attributes, all `attribute_type=page_type`):
 | `rich_text.validate` | `document`, `field_policy (owner field key)` | `{ document (normalized), plaintext, warnings, asset_refs, entity_refs }` | any authenticated admin | | `INVALID` with paths |
 | `rich_text.render_html` | `document`, `channel_id`, `locale` | `{ html }` | any authenticated admin | | |
 
+> **Implementation note (F21.1).**
+> - The block model lives in `packages/rich-text` (pure, no dependencies): catalog of §8.1.2, `normalizeDocument` (§8.1.4), `sanitizeInline`/`validateHref` (§8.1.3), `plaintextOf`, `checkReferences`, `renderHtml`. Owners call `normalizeRichText` from `apps/api/src/rich-text` with a field policy (`page.content`, `product.description`, `catalog.description`, `email.content`) so that rejections carry their path under the owner's own field name (`content.blocks[1].type`, AC-F21-06).
+> - `rich_text.validate` / `rich_text.render_html` require `assets:read` instead of "any authenticated admin": references are checked against the media library, and the gateway opens the environment scope only for permission-checked operations. They are `read_action`s at `POST /rich-text/validate` and `/rich-text/render-html`; `render_html` takes an optional `field_policy` (default `page.content`) and, until F09.4 gives asset URLs, renders media blocks as placeholders carrying `data-asset-id`. `channel_id` and `locale` are accepted for the entity-link resolution that F21.4 supplies.
+> - Rejections (422, one item per problem): `BLOCK_TYPE_UNKNOWN`, `BLOCK_TYPE_NOT_ALLOWED`, `BLOCK_NESTING_INVALID`, `COLUMNS_WIDTH_INVALID`, `EMBED_HOST_NOT_ALLOWED`, `ASSET_PRIVATE`, `ASSET_TRASHED`, `KIND_MISMATCH` (asset kind not accepted by the block), plus the standard `REQUIRED`, `INVALID`, `TOO_LONG`, `OUT_OF_RANGE`, `TOO_MANY_ITEMS`, `INVALID_REFERENCE` (also for a missing asset or entity) and `INVALID_FORMAT`; `PERMISSION_DENIED` (403) for an `html` block without `pages:write_html`. Stripped markup is a `CONTENT_STRIPPED` warning with the removed tags in `details.removed`.
+> - Script-like elements (`script`, `style`, `iframe`, `object`, `embed`, `svg`, …) are removed **with their content**, not unwrapped as the other disallowed tags are (AC-F21-06). Entity existence checks default to "exists" until F07, F08 and F21.3 provide their lookups (91 rule 3).
+
 Preview token = `base64url(page_id | exp | channel | locale | HMAC_SHA256(env_preview_key ‖ page.preview_secret, payload))`.
 
 ### 9.3 Admin — menus

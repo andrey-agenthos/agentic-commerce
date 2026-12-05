@@ -23,4 +23,6 @@ export * from './i18n.js';
 import './tenancy.js';
 export * from './tenancy.js';
 import './media.js';
+import './rich-text.js';
+export * from './rich-text.js';
 export * from './media.js';
