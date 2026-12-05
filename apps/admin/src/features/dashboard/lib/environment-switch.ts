@@ -14,8 +14,13 @@ export function mapChannelParam(
 ): string | null {
   const mapped = value
     .split(',')
-    .map((id) => source.find((channel) => channel.id === id)?.slug)
-    .map((slug) => target.find((channel) => channel.slug === slug)?.id)
+    .map((part) => {
+      // Ids differ per environment and map through the slug; a slug is already stable.
+      const byId = source.find((channel) => channel.id === part)?.slug;
+      const slug = byId ?? part;
+      const found = target.find((channel) => channel.slug === slug);
+      return found === undefined ? undefined : byId === undefined ? found.slug : found.id;
+    })
     .filter((id): id is string => id !== undefined);
   return mapped.length > 0 ? mapped.join(',') : null;
 }
