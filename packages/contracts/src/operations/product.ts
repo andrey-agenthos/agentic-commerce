@@ -72,11 +72,101 @@ export const AttributeEntrySchema = z
 const AttributeEntries = z.array(AttributeEntrySchema).max(200).optional();
 
 // ---------------------------------------------------------------------------------------------
+// Channel listings (F07.3)
+
+const IsoDateTime = z.iso.datetime({ offset: true });
+export const LISTING_AVAILABILITY_VALUES = [
+  'hidden',
+  'scheduled',
+  'coming_soon',
+  'available',
+  'expired',
+] as const;
+export const UNPURCHASABLE_REASON_VALUES = [
+  'product_not_visible',
+  'not_yet_available',
+  'variant_deleted',
+  'variant_not_in_channel',
+  'no_price',
+  'disabled',
+  'custom_amount_bounds_missing',
+] as const;
+
+export const ProductChannelListingInputSchema = z.object({
+  channel: z.string().min(1).max(100),
+  is_published: z.boolean().optional(),
+  published_at: Nullable(IsoDateTime),
+  unpublish_at: Nullable(IsoDateTime),
+  visible_in_listings: z.boolean().optional(),
+  available_for_purchase_at: Nullable(IsoDateTime),
+});
+export const VariantChannelListingInputSchema = z.object({
+  channel: z.string().min(1).max(100),
+  /** Must equal the currency of the channel; checked so a wrong guess is an error, not a conversion. */
+  currency: z.string().length(3).optional(),
+  price: Nullable(Decimal),
+  compare_at: Nullable(Decimal),
+  cost: Nullable(Decimal),
+  is_available_for_purchase: z.boolean().optional(),
+  preorder_quantity_threshold: Nullable(z.number().int().min(0)),
+  open_amount_min: Nullable(Decimal),
+  open_amount_max: Nullable(Decimal),
+});
+
+export const ProductChannelListingSchema = z.object({
+  id: z.string(),
+  channel: z.string(),
+  is_published: z.boolean(),
+  published_at: z.iso.datetime().nullable(),
+  unpublish_at: z.iso.datetime().nullable(),
+  visible_in_listings: z.boolean(),
+  available_for_purchase_at: z.iso.datetime().nullable(),
+  is_visible: z.boolean(),
+  availability: z.enum(LISTING_AVAILABILITY_VALUES),
+  currency: z.string(),
+  price_min: z.string().nullable(),
+  price_max: z.string().nullable(),
+  discounted_price_min: z.string().nullable(),
+  discounted_price_max: z.string().nullable(),
+  is_on_sale: z.boolean(),
+  price_caches_updated_at: z.iso.datetime().nullable(),
+  version: z.number().int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type ProductChannelListing = z.infer<typeof ProductChannelListingSchema>;
+
+export const VariantChannelListingSchema = z.object({
+  id: z.string(),
+  channel: z.string(),
+  currency: z.string(),
+  price: z.string().nullable(),
+  compare_at: z.string().nullable(),
+  /** Absent without `products:read_cost`. */
+  cost: z.string().nullable().optional(),
+  discounted_price: z.string().nullable(),
+  effective_price: z.string().nullable(),
+  is_available_for_purchase: z.boolean(),
+  preorder_quantity_threshold: z.number().int().nullable(),
+  open_amount_min: z.string().nullable(),
+  open_amount_max: z.string().nullable(),
+  purchasable: z.boolean(),
+  unpurchasable_reason: z.enum(UNPURCHASABLE_REASON_VALUES).nullable(),
+  price_updated_at: z.iso.datetime().nullable(),
+  version: z.number().int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type VariantChannelListing = z.infer<typeof VariantChannelListingSchema>;
+
+// ---------------------------------------------------------------------------------------------
 // Variant
 
 const variantFields = {
   /** Values of the variant attributes of the type (replace semantics per attribute, BR-F06-32). */
   attributes: AttributeEntries,
+  /** Prices and availability per channel; the product must be listed in each channel (BR-F07-16). */
+  channel_listings: z.array(VariantChannelListingInputSchema).max(50).optional(),
   sku: Nullable(z.string().max(64)),
   name: Nullable(z.string().max(250)),
   gtin: Nullable(z.string().max(32)),
@@ -141,6 +231,7 @@ export const VariantSchema = z.object({
   is_open_amount: z.boolean(),
   external_reference: z.string().nullable(),
   deleted_at: z.iso.datetime().nullable(),
+  channel_listings: z.array(VariantChannelListingSchema),
   metadata: Json,
   private_metadata: Json,
   version: z.number().int(),
@@ -222,6 +313,7 @@ export const ProductSchema = z.object({
   deleted_at: z.iso.datetime().nullable(),
   purge_after: z.iso.datetime().nullable(),
   /** The first 100 non-deleted variants in order. */
+  channel_listings: z.array(ProductChannelListingSchema),
   variants: z.array(VariantSchema),
   variants_count: z.number().int(),
   metadata: Json,
@@ -252,6 +344,7 @@ export const productCreate = registry.define({
     name: z.string().min(1).max(250),
     /** `active` runs the publish gate and needs `products:publish`. */
     status: z.enum(['draft', 'active']).optional(),
+    channel_listings: z.array(ProductChannelListingInputSchema).max(50).optional(),
     variants: z.array(VariantInputSchema).max(MAX_VARIANTS_PER_CREATE).optional(),
     /** The position in `variants`, or `sku:<sku>` of one of them; the first by default. */
     default_variant: z.union([z.number().int().min(0), z.string().min(1).max(100)]).optional(),
@@ -283,6 +376,7 @@ export const productUpdate = registry.define({
     id: ProductReference,
     ...productFields,
     regenerate_slug: z.boolean().optional(),
+    channel_listings: z.array(ProductChannelListingInputSchema).max(50).optional(),
     /** `active` runs the publish gate, `draft` takes it offline; both need `products:publish`. Archive with `product.archive`. */
     status: z.enum(['draft', 'active']).optional(),
   }),
@@ -318,6 +412,41 @@ export const productUnarchive = lifecycle(
   'Unarchive a product',
   'Brings an archived product back as a draft.',
 );
+
+export const productUpdateChannelListings = registry.define({
+  name: 'product.update_channel_listings',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Update the channel listings of a product',
+  summary:
+    'Adds or changes the product in channels (visibility, schedule, availability) and removes it from others. Publishing needs `products:publish` and runs the publish gate; removing a channel that holds priced variant listings needs `remove_variant_listings`.',
+  input: z.object({
+    id: ProductReference,
+    add_or_update: z.array(ProductChannelListingInputSchema).max(50).optional(),
+    remove_channels: z.array(z.string().min(1).max(100)).max(50).optional(),
+    remove_variant_listings: z.boolean().optional(),
+  }),
+  output: ProductResultSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
+
+export const variantUpdateChannelListings = registry.define({
+  name: 'variant.update_channel_listings',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Update the channel listings of a variant',
+  summary:
+    'Sets price, compare-at price, cost, availability and open-amount bounds of the variant per channel, and removes it from channels. The product must be listed in the channel. Cost needs `products:read_cost`; making the variant purchasable where the product is visible needs `products:publish`.',
+  input: z.object({
+    id: VariantReference,
+    add_or_update: z.array(VariantChannelListingInputSchema).max(50).optional(),
+    remove_channels: z.array(z.string().min(1).max(100)).max(50).optional(),
+  }),
+  output: VariantResultSchema,
+  permissions: ['products:write'],
+  idempotent: true,
+});
 
 export const productDelete = registry.define({
   name: 'product.delete',
@@ -480,6 +609,7 @@ const SAMPLE_PRODUCT = {
   deleted_at: null,
   purge_after: null,
   variants_count: 1,
+  channel_listings: [],
   variant_ids: ['var_sample'],
   metadata: {},
   version: 1,
@@ -510,6 +640,7 @@ const SAMPLE_VARIANT = {
   is_open_amount: false,
   external_reference: null,
   deleted_at: null,
+  channel_listings: [],
   metadata: {},
   version: 1,
   created_at: SAMPLE_TIME,
@@ -548,3 +679,55 @@ export const productRestored = productEvent('product.restored', 'A deleted produ
 export const variantCreated = variantEvent('variant.created', 'A variant was created.');
 export const variantUpdated = variantEvent('variant.updated', 'A variant changed.');
 export const variantDeleted = variantEvent('variant.deleted', 'A variant was soft-deleted.');
+
+const ListingCause = z.enum(['edit', 'status', 'schedule', 'delete', 'restore']);
+export const ProductVisibilityEventSchema = z.object({
+  channel_id: z.string(),
+  cause: ListingCause,
+  product: ProductEventSchema,
+});
+const visibilityEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F07',
+    subjectType: 'product',
+    description,
+    data: ProductVisibilityEventSchema,
+    sample: { channel_id: 'chn_sample', cause: 'edit', product: SAMPLE_PRODUCT },
+    requiredPermission: 'products:read',
+  });
+export const productPublished = visibilityEvent(
+  'product.published',
+  'A product became visible in a channel (status, listing edit or schedule).',
+);
+export const productUnpublished = visibilityEvent(
+  'product.unpublished',
+  'A product stopped being visible in a channel.',
+);
+export const productChannelListingUpdated = eventRegistry.define({
+  type: 'product.channel_listing.updated',
+  emitterModule: 'F07',
+  subjectType: 'product',
+  description: 'The listing of a product in a channel changed.',
+  data: z.object({
+    channel_id: z.string(),
+    cause: z.enum(['edit', 'schedule']),
+    listing: ProductChannelListingSchema.nullable(),
+  }),
+  sample: { channel_id: 'chn_sample', cause: 'edit', listing: null },
+  requiredPermission: 'products:read',
+});
+export const variantChannelListingUpdated = eventRegistry.define({
+  type: 'variant.channel_listing.updated',
+  emitterModule: 'F07',
+  subjectType: 'product_variant',
+  description:
+    'The price or availability of a variant in a channel changed. Cost is never included.',
+  data: z.object({
+    channel_id: z.string(),
+    product_id: z.string(),
+    listing: VariantChannelListingSchema.nullable(),
+  }),
+  sample: { channel_id: 'chn_sample', product_id: 'prd_sample', listing: null },
+  requiredPermission: 'products:read',
+});

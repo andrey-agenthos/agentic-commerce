@@ -4,7 +4,8 @@ import type { z } from 'zod';
 import type { OperationContext } from '../gateway/handlers.js';
 import { normalizeRichText } from '../rich-text/rich-text.js';
 import type { ProductDependencies } from './ports.js';
-import { loadVariants, presentProduct, presentVariant } from './present.js';
+import { NO_VIEWER, type Viewer } from './listing-present.js';
+import { loadListings, loadVariants, presentProduct, presentVariant } from './present.js';
 import {
   freeSlug,
   MAX_SLUG_LENGTH,
@@ -259,18 +260,28 @@ export function productService(deps: ProductDependencies) {
     return rows.rows.length > 0;
   }
 
-  async function present(row: ProductRow): Promise<ReturnType<typeof presentProduct>> {
+  async function present(
+    row: ProductRow,
+    viewer: Viewer = NO_VIEWER,
+  ): Promise<ReturnType<typeof presentProduct>> {
     const [type, variants, settings] = await Promise.all([
       typeOf(row.product_type_id),
       loadVariants(row.id),
       deps.settings.read(row.environment_id),
     ]);
+    const listings = await loadListings(
+      row.id,
+      variants.rows.map((variant) => variant.id),
+      deps.now(),
+      viewer,
+    );
     return presentProduct({
       row,
       type,
       variants: variants.rows,
       variantsCount: variants.count,
       weightUnit: settings.weightUnit,
+      listings,
     });
   }
 
@@ -285,11 +296,16 @@ export function productService(deps: ProductDependencies) {
 
   async function variantSnapshot(row: VariantRow, product: ProductRow) {
     const type = await typeOf(product.product_type_id);
-    return omit(presentVariant(row, { product, type }), 'private_metadata');
+    const listings = await loadListings(product.id, [row.id], deps.now(), NO_VIEWER);
+    return omit(presentVariant(row, { product, type }, listings), 'private_metadata');
   }
 
-  async function result(row: ProductRow, warnings: ProductResult['warnings'] = []) {
-    return { ...(await present(row)), warnings };
+  async function result(
+    row: ProductRow,
+    warnings: ProductResult['warnings'] = [],
+    viewer: Viewer = NO_VIEWER,
+  ) {
+    return { ...(await present(row, viewer)), warnings };
   }
 
   /** Recounts non-deleted variants into `available_variant_count`. */

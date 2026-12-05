@@ -191,8 +191,34 @@ export class NoPublishChecks implements PublishChecks {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Channel restriction (BR-F07-18)
+
+/**
+ * The channels the caller may read and write listings of, or `null` for all. F02 will give the
+ * principal a channel scope per permission; until it does, the default reads the channel
+ * restriction of the API key the call came with.
+ */
+export interface ChannelAccess {
+  allowed(context: OperationContext): Promise<ReadonlySet<string> | null>;
+}
+
+export class KeyChannelAccess implements ChannelAccess {
+  async allowed(context: OperationContext): Promise<ReadonlySet<string> | null> {
+    const actor = context.principal.actor;
+    if (actor.type !== 'api_key' || actor.id === null) return null;
+    const [row] = await db
+      .select({ ids: schema.apiKey.channel_ids })
+      .from(schema.apiKey)
+      .where(eq(schema.apiKey.id, actor.id))
+      .limit(1);
+    return row?.ids ? new Set(row.ids) : null;
+  }
+}
+
 export type ProductDependencies = {
   settings: CatalogSettingsReader;
+  channels: ChannelAccess;
   assignments: AttributeAssignments;
   checks: PublishChecks;
   audit: AuditWriter;

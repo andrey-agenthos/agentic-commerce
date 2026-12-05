@@ -119,17 +119,22 @@ export function attributeIntegration(deps: ProductDependencies) {
   async function publishGate(
     product: Pick<ProductRow, 'id' | 'name' | 'slug' | 'primary_category_id'>,
     settings: CatalogSettings,
-    scope: { variantIds?: readonly string[] } = {},
+    scope: { variantIds?: readonly string[]; skipProduct?: boolean } = {},
   ): Promise<void> {
     const issues = new Issues();
-    if (product.name.trim() === '') issues.add(new ApiError({ code: 'REQUIRED', field: 'name' }));
-    if (product.slug.trim() === '') issues.add(new ApiError({ code: 'REQUIRED', field: 'slug' }));
-    if (settings.requireCategoryOnPublish && product.primary_category_id === null) {
+    const checkProduct = scope.skipProduct !== true;
+    if (checkProduct && product.name.trim() === '') {
+      issues.add(new ApiError({ code: 'REQUIRED', field: 'name' }));
+    }
+    if (checkProduct && product.slug.trim() === '') {
+      issues.add(new ApiError({ code: 'REQUIRED', field: 'slug' }));
+    }
+    if (checkProduct && settings.requireCategoryOnPublish && product.primary_category_id === null) {
       issues.add(productError('PRIMARY_CATEGORY_REQUIRED', 'primary_category'));
     }
     const variantIds = scope.variantIds ?? [];
     const owners: AttributeOwner[] = [
-      { kind: 'product', id: product.id },
+      ...(checkProduct ? [{ kind: 'product' as const, id: product.id }] : []),
       ...variantIds.map((id) => ({ kind: 'variant' as const, id })),
     ];
     const missing = await deps.assignments.missingRequired(owners);

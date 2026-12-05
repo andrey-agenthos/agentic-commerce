@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  char,
   check,
   date,
   index,
@@ -23,6 +24,7 @@ import {
   type ActorType,
 } from '../columns.js';
 import { asset } from './media.js';
+import { channel } from './channels.js';
 import { productType } from './attributes.js';
 import { citext } from './identity.js';
 import { environment } from './tenancy.js';
@@ -319,5 +321,123 @@ export const productVariantTranslation = pgTable(
   ],
 );
 
+/** F07 §5.5 `product_channel_listing` (prefix `pcl`): where and when a product is shown. */
+export const productChannelListing = pgTable(
+  'product_channel_listing',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_id: uuid('product_id')
+      .notNull()
+      .references(() => product.id, { onDelete: 'cascade' }),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    is_published: boolean('is_published').notNull().default(false),
+    published_at: timestamptz('published_at'),
+    unpublish_at: timestamptz('unpublish_at'),
+    visible_in_listings: boolean('visible_in_listings').notNull().default(true),
+    available_for_purchase_at: timestamptz('available_for_purchase_at'),
+    is_visible_cached: boolean('is_visible_cached').notNull().default(false),
+    currency: char('currency', { length: 3 }).notNull(),
+    price_min_amount: numeric('price_min_amount', { precision: 19, scale: 4 }),
+    price_max_amount: numeric('price_max_amount', { precision: 19, scale: 4 }),
+    discounted_price_min_amount: numeric('discounted_price_min_amount', {
+      precision: 19,
+      scale: 4,
+    }),
+    discounted_price_max_amount: numeric('discounted_price_max_amount', {
+      precision: 19,
+      scale: 4,
+    }),
+    is_on_sale_cached: boolean('is_on_sale_cached').notNull().default(false),
+    price_caches_updated_at: timestamptz('price_caches_updated_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'product_channel_listing_unpublish_after_publish',
+      sql`${t.unpublish_at} IS NULL OR ${t.published_at} IS NULL OR ${t.unpublish_at} > ${t.published_at}`,
+    ),
+    uniqueIndex('ux_pcl_product_channel').on(t.environment_id, t.product_id, t.channel_id),
+    index('ix_pcl_channel_visible').on(
+      t.environment_id,
+      t.channel_id,
+      t.is_visible_cached,
+      t.visible_in_listings,
+    ),
+    index('ix_pcl_schedule_publish')
+      .on(t.environment_id, t.published_at)
+      .where(sql`${t.is_published} AND NOT ${t.is_visible_cached}`),
+    index('ix_pcl_schedule_unpublish')
+      .on(t.environment_id, t.unpublish_at)
+      .where(sql`${t.unpublish_at} IS NOT NULL AND ${t.is_visible_cached}`),
+    index('ix_pcl_channel_price').on(t.environment_id, t.channel_id, t.discounted_price_min_amount),
+  ],
+);
+
+/** F07 §5.6 `variant_channel_listing` (prefix `vcl`): the only catalog price. */
+export const variantChannelListing = pgTable(
+  'variant_channel_listing',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    product_channel_listing_id: uuid('product_channel_listing_id')
+      .notNull()
+      .references(() => productChannelListing.id, { onDelete: 'cascade' }),
+    currency: char('currency', { length: 3 }).notNull(),
+    price_amount: numeric('price_amount', { precision: 19, scale: 4 }),
+    compare_at_amount: numeric('compare_at_amount', { precision: 19, scale: 4 }),
+    cost_amount: numeric('cost_amount', { precision: 19, scale: 4 }),
+    discounted_price_amount: numeric('discounted_price_amount', { precision: 19, scale: 4 }),
+    discount_promotion_id: uuid('discount_promotion_id'),
+    discounted_price_updated_at: timestamptz('discounted_price_updated_at'),
+    reduction_started_at: timestamptz('reduction_started_at'),
+    prior_price_amount: numeric('prior_price_amount', { precision: 19, scale: 4 }),
+    prior_price_override_amount: numeric('prior_price_override_amount', {
+      precision: 19,
+      scale: 4,
+    }),
+    is_available_for_purchase: boolean('is_available_for_purchase').notNull().default(true),
+    preorder_quantity_threshold: integer('preorder_quantity_threshold'),
+    open_amount_min: numeric('open_amount_min', { precision: 19, scale: 4 }),
+    open_amount_max: numeric('open_amount_max', { precision: 19, scale: 4 }),
+    price_updated_at: timestamptz('price_updated_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'variant_channel_listing_amounts',
+      sql`(${t.price_amount} IS NULL OR (${t.price_amount} >= 0 AND ${t.price_amount} <= 999999999))
+        AND (${t.cost_amount} IS NULL OR ${t.cost_amount} >= 0)
+        AND (${t.discounted_price_amount} IS NULL OR ${t.discounted_price_amount} <= ${t.price_amount})
+        AND (${t.prior_price_override_amount} IS NULL OR ${t.prior_price_override_amount} >= 0)`,
+    ),
+    check(
+      'variant_channel_listing_open_amount',
+      sql`(${t.open_amount_min} IS NULL OR ${t.open_amount_min} > 0)
+        AND (${t.open_amount_max} IS NULL OR ${t.open_amount_min} IS NULL OR ${t.open_amount_max} >= ${t.open_amount_min})`,
+    ),
+    check(
+      'variant_channel_listing_preorder_threshold',
+      sql`${t.preorder_quantity_threshold} IS NULL OR ${t.preorder_quantity_threshold} >= 0`,
+    ),
+    uniqueIndex('ux_vcl_variant_channel').on(t.environment_id, t.variant_id, t.channel_id),
+    index('ix_vcl_channel_price').on(t.environment_id, t.channel_id, t.price_amount),
+    index('ix_vcl_pcl').on(t.environment_id, t.product_channel_listing_id),
+    index('ix_vcl_promotion')
+      .on(t.environment_id, t.discount_promotion_id)
+      .where(sql`${t.discount_promotion_id} IS NOT NULL`),
+  ],
+);
+
 export type ProductRow = typeof product.$inferSelect;
 export type ProductVariantRow = typeof productVariant.$inferSelect;
+export type ProductChannelListingRow = typeof productChannelListing.$inferSelect;
+export type VariantChannelListingRow = typeof variantChannelListing.$inferSelect;

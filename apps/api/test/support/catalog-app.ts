@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { encodePublicId } from '@commerce/contracts';
 import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
@@ -93,7 +94,7 @@ export async function startCatalogApp(options: {
     runInScope({ kind: 'environment', organizationId: orgId, environmentId: env.id }, fn);
 
   let keySequence = 0;
-  async function seedKey(permissions: string[]): Promise<string> {
+  async function seedKey(permissions: string[], channelIds?: string[]): Promise<string> {
     const kind: EnvironmentKeyKind = 'restricted';
     const generated = generateToken(kind, 'live');
     await runInScope({ kind: 'organization', organizationId: orgId }, () =>
@@ -110,9 +111,36 @@ export async function startCatalogApp(options: {
         secret_hash: hashToken(generated.token, DEVELOPMENT_API_KEY_PEPPER),
         hash_key_id: 'v1',
         permissions,
+        ...(channelIds ? { channel_ids: channelIds } : {}),
       }),
     );
     return generated.token;
+  }
+
+  /** A channel row; returns its uuid and its public id. */
+  async function seedChannel(code: string, currency: string) {
+    await inEnvironment(() =>
+      db
+        .insert(schema.environmentLocale)
+        .values({ locale: 'en', sort_order: 0 })
+        .onConflictDoNothing(),
+    );
+    const [row] = await inEnvironment(() =>
+      db
+        .insert(schema.channel)
+        .values({
+          environment_id: env.id,
+          name: code,
+          slug: code.toLowerCase(),
+          code,
+          currency_code: currency,
+          default_country: 'PL',
+          default_locale: 'en',
+        })
+        .returning({ id: schema.channel.id }),
+    );
+    const id = (row as { id: string }).id;
+    return { uuid: id, id: encodePublicId('chn', id) };
   }
 
   async function call(
@@ -147,6 +175,7 @@ export async function startCatalogApp(options: {
     database,
     call,
     seedKey,
+    seedChannel,
     inEnvironment,
     eventsOf,
     async stop() {

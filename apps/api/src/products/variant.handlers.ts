@@ -8,12 +8,15 @@ import {
   type variantDelete,
   type variantGet,
   type variantUpdate,
+  type variantUpdateChannelListings,
 } from '@commerce/contracts';
 import { and, db, eq, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
 import { attributeIntegration } from './attribute-integration.js';
+import { viewerOf, type ListingService } from './listings.js';
+import type { Viewer } from './listing-present.js';
 import type { ProductDependencies } from './ports.js';
-import { presentVariant, productId } from './present.js';
+import { loadListings, presentVariant, productId } from './present.js';
 import {
   actorColumns,
   createdColumns,
@@ -36,7 +39,11 @@ import { checkVariantUniqueness, duplicateGtinWarning, variantColumns } from './
 
 type VariantRow = schema.ProductVariantRow;
 
-export function variantHandlers(deps: ProductDependencies, service: ProductService) {
+export function variantHandlers(
+  deps: ProductDependencies,
+  service: ProductService,
+  listings: ListingService,
+) {
   const integration = attributeIntegration(deps);
   async function context(variant: VariantRow) {
     const [product] = await db
@@ -48,14 +55,15 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
     return { product: row, type: await typeOf(row.product_type_id) };
   }
 
-  const present = async (variant: VariantRow) => {
+  const present = async (variant: VariantRow, viewer: Viewer) => {
     const { product, type } = await context(variant);
-    return presentVariant(variant, { product, type });
+    const data = await loadListings(product.id, [variant.id], deps.now(), viewer);
+    return presentVariant(variant, { product, type }, data);
   };
 
   const get: OperationHandler<typeof variantGet> = async (input, ctx) => {
     const environment = environmentOf(ctx);
-    return present(await findVariant(environment.id, input.id, { field: 'id' }));
+    return present(await findVariant(environment.id, input.id, { field: 'id' }), viewerOf(ctx));
   };
 
   const create: OperationHandler<typeof variantCreate> = async (input, ctx) => {
@@ -131,8 +139,20 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
       after: variant,
     });
     await emit(ctx, 'variant.created', variant.id, await service.variantSnapshot(variant, updated));
-    const warnings = await duplicateGtinWarning(environment.id, variant.gtin, variant.id, 'gtin');
-    return { ...(await present(variant)), warnings };
+    const warnings: { code: string; field?: string; details?: Record<string, unknown> }[] =
+      await duplicateGtinWarning(environment.id, variant.gtin, variant.id, 'gtin');
+    if (input.channel_listings !== undefined && input.channel_listings.length > 0) {
+      warnings.push(
+        ...(await listings.updateVariantListings(
+          ctx,
+          updated,
+          variant,
+          { add_or_update: input.channel_listings },
+          { field: 'channel_listings', operation: 'variant.create' },
+        )),
+      );
+    }
+    return { ...(await present(variant, viewerOf(ctx))), warnings };
   };
 
   const update: OperationHandler<typeof variantUpdate> = async (input, ctx) => {
@@ -207,10 +227,35 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
         changes,
       );
     }
-    const warnings = columns.gtin
-      ? await duplicateGtinWarning(environment.id, after.gtin, after.id, 'gtin')
-      : [];
-    return { ...(await present(after)), warnings };
+    const warnings: { code: string; field?: string; details?: Record<string, unknown> }[] =
+      columns.gtin ? await duplicateGtinWarning(environment.id, after.gtin, after.id, 'gtin') : [];
+    if (input.channel_listings !== undefined && input.channel_listings.length > 0) {
+      warnings.push(
+        ...(await listings.updateVariantListings(
+          ctx,
+          product,
+          after,
+          { add_or_update: input.channel_listings },
+          { field: 'channel_listings', operation: 'variant.update' },
+        )),
+      );
+    }
+    return { ...(await present(after, viewerOf(ctx))), warnings };
+  };
+
+  const updateChannelListings: OperationHandler<typeof variantUpdateChannelListings> = async (
+    input,
+    ctx,
+  ) => {
+    const environment = environmentOf(ctx);
+    const variant = await findVariant(environment.id, input.id, { lock: true, field: 'id' });
+    const { product } = await context(variant);
+    const warnings = await listings.updateVariantListings(ctx, product, variant, input, {
+      field: 'add_or_update',
+      operation: 'variant.update_channel_listings',
+    });
+    const fresh = await findVariant(environment.id, input.id);
+    return { ...(await present(fresh, viewerOf(ctx))), warnings };
   };
 
   const remove: OperationHandler<typeof variantDelete> = async (input, ctx) => {
@@ -232,6 +277,7 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
       .returning();
     const deleted = row as VariantRow;
     await integration.refreshMissing(product.id);
+    await listings.recomputePriceCache(product.id);
     const updated = await service.variantsChanged(ctx, product);
     await writeAudit(deps.audit, ctx, {
       operation: 'variant.delete',
@@ -249,7 +295,7 @@ export function variantHandlers(deps: ProductDependencies, service: ProductServi
     return { id: encodePublicId('var', deleted.id) };
   };
 
-  return { get, create, update, delete: remove };
+  return { get, create, update, updateChannelListings, delete: remove };
 }
 
 const productIdOf = (variant: VariantRow): string => productId(variant.product_id);

@@ -239,6 +239,13 @@
       "when": 1796492221468,
       "tag": "0033_channel_tax_config",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796492980025,
+      "tag": "0034_product_channel_listings",
+      "breakpoints": true
     }
   ]
 }
