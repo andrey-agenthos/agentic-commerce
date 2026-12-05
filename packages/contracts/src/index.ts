@@ -183,3 +183,5 @@ export { ATTRIBUTE_ERRORS, attributeError, type AttributeErrorCode } from './att
 export * from './operations/attribute.js';
 export * from './operations/attribute-group.js';
 export * from './operations/product-type.js';
+export * from './operations/taxes.js';
+export * from './tax-reference.js';

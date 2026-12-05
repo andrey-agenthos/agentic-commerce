@@ -14,6 +14,7 @@ import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
+import { TaxesModule } from './taxes/taxes.module.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
 import { StaffNotificationsModule } from './staff-notifications/staff-notifications.module.js';
 import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
@@ -89,6 +90,7 @@ export class AppModule implements OnApplicationShutdown {
                 swap: new DbDefaultLocaleSwap({ audit: new DatabaseAuditWriter() }),
               }),
               ExchangeRatesModule.forRoot(),
+              TaxesModule.forRoot(),
               TranslationsModule.forRoot(),
               StaffNotificationsModule.forRoot(),
               AttributesModule.forRoot(attributes),
