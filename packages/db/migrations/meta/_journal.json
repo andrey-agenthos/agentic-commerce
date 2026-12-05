@@ -15,6 +15,20 @@
       "when": 1796455782545,
       "tag": "0001_idempotency_record",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796456367648,
+      "tag": "0002_narrow_raza",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796456377204,
+      "tag": "0003_scope_resolution_api_key",
+      "breakpoints": true
     }
   ]
 }
