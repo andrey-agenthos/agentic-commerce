@@ -71,6 +71,7 @@ packages/
   api-client/         Typed TS client + TanStack Query options used by admin (F25.1 ships a small hand-written one over the operation registry; the F04 generator replaces it, keeping the query-key shape)
   db/                 Drizzle schema, migrations, RLS policies, seed data
   messages/           F26 message catalogs (ICU source), lint rules, compiled bundles
+  rich-text/          F21.1 block model: catalog, normalization and sanitizing, plaintext projection, reference checks, HTML renderer (pure, no dependencies; F07, F08, F19, F21 import it)
   ui/                 shadcn/ui components, tokens from spec/design/admin-ui
   email/              MJML layouts, LiquidJS renderer, email transport port + adapters
   sdk-storefront/     Storefront SDK (JS core, React, Next.js): F19 analytics, F27 <LayoutZone>

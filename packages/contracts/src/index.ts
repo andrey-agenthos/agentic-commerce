@@ -166,6 +166,7 @@ export * from './operations/channels.js';
 export * from './operations/media.js';
 export * from './operations/upload-sessions.js';
 export * from './operations/media-pipeline.js';
+export * from './operations/rich-text.js';
 export * from './number-format.js';
 export * from './navigation/index.js';
 export * from './operations/i18n.js';

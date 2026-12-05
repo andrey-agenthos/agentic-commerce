@@ -31,6 +31,8 @@ export * from './attribute-group.js';
 import './product-type.js';
 export * from './product-type.js';
 import './media.js';
+import './rich-text.js';
+export * from './rich-text.js';
 export * from './media.js';
 import './upload-sessions.js';
 export * from './upload-sessions.js';

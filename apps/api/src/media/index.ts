@@ -10,3 +10,4 @@ export type { MediaEntitlements, MediaPipeline, MediaStorage } from './ports.js'
 export { MediaPipelineRunner } from './pipeline.js';
 export { ClamdScanner, EicarScanner, EICAR } from './scanner.js';
 export type { MalwareScanner } from './ports.js';
+export { lookupAssetFacts } from './lookup.js';

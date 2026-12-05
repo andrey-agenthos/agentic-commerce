@@ -14,6 +14,7 @@ import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
 import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
+import { RichTextModule } from './rich-text/rich-text.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
 import { ReferenceDataModule } from './reference-data/reference-data.module.js';
 import { HealthController } from './health/health.controller.js';
@@ -80,6 +81,7 @@ export class AppModule implements OnApplicationShutdown {
               ChannelsModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
+              RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
               EnvironmentsModule.forRoot({
