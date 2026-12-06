@@ -1,3 +1,4 @@
+import { pinCountsOf } from './pins.js';
 import { encodePublicId, type Category, type CategoryTranslation } from '@commerce/contracts';
 import { db, inArray, schema } from '@commerce/db';
 import { omit } from '../attributes/support.js';
@@ -65,7 +66,7 @@ export async function loadPresentation(rows: readonly CategoryRow[]) {
             ),
           )
           .orderBy(schema.categoryTranslation.locale),
-    pinCounts(rows.map((row) => row.id)),
+    pinCountsOf(rows.map((row) => row.id)),
   ]);
   const chain = new Map<string, Facts>(chainRows.map((row) => [row.id, row]));
   const byCategory = new Map<string, TranslationRow[]>();
@@ -75,11 +76,6 @@ export async function loadPresentation(rows: readonly CategoryRow[]) {
     byCategory.set(row.category_id, list);
   }
   return { chain, translations: byCategory, pins };
-}
-
-/** Pins per category (F08.4 fills `category_product_pin`; until then none). */
-function pinCounts(ids: readonly string[]): Promise<Map<string, number>> {
-  return Promise.resolve(new Map<string, number>(ids.map((id) => [id, 0] as const).slice(0, 0)));
 }
 
 export type Presentation = Awaited<ReturnType<typeof loadPresentation>>;

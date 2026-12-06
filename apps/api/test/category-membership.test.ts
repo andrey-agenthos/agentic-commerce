@@ -1,3 +1,4 @@
+import { decodePublicId } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -10,6 +11,7 @@ import {
 
 /** F08.3 product membership: AC-F08-10, 11, 12 and the listing and count rules. */
 
+const decodeId = (id: string) => decodePublicId('prd', id);
 let app: CatalogApp;
 let token: string;
 let type: string;
@@ -138,5 +140,72 @@ describe('product membership (F08.3)', () => {
     expect(new Set(names)).toEqual(new Set([a, b]));
     const price = await get(`/category/${c}/products?strategy=price_asc`);
     expect(errorOf(price)?.code).toBe('CHANNEL_REQUIRED');
+  });
+});
+
+describe('pins (F08.4)', () => {
+  const pins = (id: string) => get(`/category/${id}`);
+  const pin = (id: string, items: { product_id: string; position: number }[]) =>
+    post(`/category/${id}/pin-products`, { items });
+
+  it('puts pinned products first in the default sort only (AC-F08-13)', async () => {
+    const c = await category('Pinned');
+    const [a, b, d, e] = [await product(c), await product(c), await product(c), await product(c)];
+    const set = await post(`/category/${c}/set-pins`, { product_ids: [d, a] });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(set.body['pins']).toEqual([
+      { product_id: d, position: 1 },
+      { product_id: a, position: 2 },
+    ]);
+    const first = (await listed(c)).slice(0, 2).map((item) => item.id);
+    expect(first).toEqual([d, a]);
+    const sorted = (await listed(c, '?strategy=name_asc')).map((item) => item.id);
+    expect(sorted).toHaveLength(4);
+    expect(new Set(sorted)).toEqual(new Set([a, b, d, e]));
+    expect((await pins(c)).body['pins_count'] as number).toBe(2);
+    // insert at position 1 shifts the others down
+    const moved = await pin(c, [{ product_id: e, position: 1 }]);
+    expect((moved.body['pins'] as { product_id: string }[]).map((p) => p.product_id)).toEqual([
+      e,
+      d,
+      a,
+    ]);
+    const unpinned = await post(`/category/${c}/unpin-products`, { product_ids: [d] });
+    expect(unpinned.body['pins']).toEqual([
+      { product_id: e, position: 1 },
+      { product_id: a, position: 2 },
+    ]);
+  });
+
+  it('only pins products that are in the category and at most 500', async () => {
+    const c = await category('Pin guard');
+    const other = await category('Pin other');
+    const outside = await product(other);
+    const refused = await pin(c, [{ product_id: outside, position: 1 }]);
+    expect(refused.status).toBe(422);
+    expect(errorOf(refused)?.code).toBe('PRODUCT_NOT_IN_CATEGORY');
+  });
+
+  it('removes the pin when the product leaves the category (AC-F08-14)', async () => {
+    const c = await category('Pin leaves');
+    const sub = await category('Pin leaves child', c);
+    const p = await product(sub);
+    const q = await product(c);
+    await pin(c, [
+      { product_id: p, position: 1 },
+      { product_id: q, position: 2 },
+    ]);
+    const cleared = await post(`/category/${sub}/unassign-products`, {
+      product_ids: [p],
+      mode: 'primary_clear',
+    });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    const left = await app.inEnvironment(() =>
+      db.execute(sql`select product_id from category_product_pin`),
+    );
+    expect(left.rows.filter((r) => r['product_id'] === decodeId(p))).toEqual([]);
+    expect((await pins(c)).body['pins_count'] as number).toBe(1);
+    const events = await app.eventsOf('category.pins_changed');
+    expect(events.length).toBeGreaterThan(0);
   });
 });

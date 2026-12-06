@@ -17,7 +17,14 @@ export async function countMemberships(
       sql`${schema.productCategory.environment_id} = ${environmentId}
         and ${inArray(schema.productCategory.category_id, [...categoryIds])}`,
     );
-  return { additional: Number(additional?.n ?? 0), pins: 0 };
+  const [pins] = await db
+    .select({ n: sql<string>`count(*)::text` })
+    .from(schema.categoryProductPin)
+    .where(
+      sql`${schema.categoryProductPin.environment_id} = ${environmentId}
+        and ${inArray(schema.categoryProductPin.category_id, [...categoryIds])}`,
+    );
+  return { additional: Number(additional?.n ?? 0), pins: Number(pins?.n ?? 0) };
 }
 
 export async function removeMemberships(
@@ -29,6 +36,10 @@ export async function removeMemberships(
   await db.delete(schema.productCategory).where(
     sql`${schema.productCategory.environment_id} = ${environmentId}
         and ${inArray(schema.productCategory.category_id, [...categoryIds])}`,
+  );
+  await db.delete(schema.categoryProductPin).where(
+    sql`${schema.categoryProductPin.environment_id} = ${environmentId}
+        and ${inArray(schema.categoryProductPin.category_id, [...categoryIds])}`,
   );
   return counts;
 }

@@ -1,3 +1,4 @@
+import { cleanupPins } from './pins.js';
 import {
   ApiError,
   assertExpectedVersion,
@@ -139,6 +140,11 @@ export function treeHandlers(deps: CategoryDependencies) {
       await recountChildren(environment.id, [node.parent_id, newParent?.id ?? null]);
     }
     const after = await findCategory(environment.id, cat(node.id));
+    if (moved) {
+      // BR-F08-23: the old ancestors no longer hold the subtree's products, so their pins go.
+      const oldAncestors = oldPath.split('/').filter((part) => part !== '' && part !== node.id);
+      await cleanupPins(environment.id, oldAncestors, context);
+    }
     if (before) {
       const snapshotAfter = await snapshotPaths(
         environment.id,

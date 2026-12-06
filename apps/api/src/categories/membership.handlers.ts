@@ -16,6 +16,7 @@ import {
   recountCategoryCaches,
   writeAdditionalCategories,
 } from './membership.js';
+import { cleanupPins, withAncestors } from './pins.js';
 import type { CategoryDependencies } from './ports.js';
 import { findCategory, lockTree } from './tree.js';
 
@@ -119,6 +120,7 @@ export function membershipHandlers(deps: CategoryDependencies) {
       }
       updated.push(prd(productId));
     }
+    await cleanupPins(environment.id, await withAncestors(environment.id, [...touched]), context);
     await recountCategoryCaches(environment.id, [...touched]);
     await writeAudit(deps.audit, context, {
       operation: 'category.assign_products',
@@ -165,6 +167,7 @@ export function membershipHandlers(deps: CategoryDependencies) {
       }
       updated.push(prd(productId));
     }
+    await cleanupPins(environment.id, await withAncestors(environment.id, [category.id]), context);
     await recountCategoryCaches(environment.id, [category.id]);
     await writeAudit(deps.audit, context, {
       operation: 'category.unassign_products',
@@ -204,6 +207,8 @@ export function membershipHandlers(deps: CategoryDependencies) {
       const effective =
         strategy === 'default' ? await effectiveSort(environment.id, category.path) : strategy;
       const order = strategyOrder(effective, channel?.id);
+      // BR-F08-22: pins lead the default sort only.
+      const pinOrder = strategy === 'default' ? sql`pin.position asc nulls last,` : sql``;
       const rows = await db.execute<ProductRow>(sql`
         select p.id, p.name, p.slug, p.status, p.primary_category_id,
           (p.primary_category_id in ${cats}) as is_primary,
@@ -214,7 +219,7 @@ export function membershipHandlers(deps: CategoryDependencies) {
             (select pc.category_id from product_category pc
               where pc.product_id = p.id and pc.category_id in ${cats}
               order by pc.sort_order limit 1)) as via_category_id,
-          null::int as pinned_position,
+          pin.position as pinned_position,
           ${channel ? sql`coalesce(l.is_visible_cached, false)` : sql`null::boolean`} as visible
         from product p
         ${
@@ -222,12 +227,13 @@ export function membershipHandlers(deps: CategoryDependencies) {
             ? sql`left join product_channel_listing l on l.product_id = p.id and l.channel_id = ${channel.id}`
             : sql`left join product_channel_listing l on false`
         }
+        left join category_product_pin pin on pin.product_id = p.id and pin.category_id = ${category.id}
         where p.environment_id = ${environment.id} and p.deleted_at is null
           and (p.primary_category_id in ${cats}
                or exists (select 1 from product_category pc
                           where pc.product_id = p.id and pc.category_id in ${cats}))
           ${search}
-        order by ${order}
+        order by ${pinOrder} ${order}
         limit ${first + 1} offset ${offset}`);
       const items = rows.rows.slice(0, first).map((row) => ({
         id: prd(row.id),

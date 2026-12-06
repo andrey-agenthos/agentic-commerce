@@ -7,10 +7,13 @@ import {
   categoryGet,
   categoryList,
   categoryMove,
+  categoryPinProducts,
   categoryProducts,
   categoryReorder,
+  categorySetPins,
   categoryTree,
   categoryUnassignProducts,
+  categoryUnpinProducts,
   categoryUpdate,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
@@ -27,6 +30,7 @@ import {
   type CategoryDependencies,
 } from './ports.js';
 import { membershipHandlers } from './membership.handlers.js';
+import { pinHandlers } from './pins.handlers.js';
 import { treeHandlers } from './tree.handlers.js';
 
 const CATEGORY_DEPENDENCIES = Symbol('CATEGORY_DEPENDENCIES');
@@ -73,6 +77,7 @@ export class CategoriesModule implements OnModuleInit {
     const c = categoryHandlers(this.deps);
     const t = treeHandlers(this.deps);
     const m = membershipHandlers(this.deps);
+    const pins = pinHandlers(this.deps);
     this.handlers.implement(categoryList, c.list);
     this.handlers.implement(categoryGet, c.get);
     this.handlers.implement(categoryTree, c.tree);
@@ -86,5 +91,8 @@ export class CategoriesModule implements OnModuleInit {
     this.handlers.implement(categoryAssignProducts, m.assign);
     this.handlers.implement(categoryUnassignProducts, m.unassign);
     this.handlers.implement(categoryProducts, m.products);
+    this.handlers.implement(categoryPinProducts, pins.pin);
+    this.handlers.implement(categoryUnpinProducts, pins.unpin);
+    this.handlers.implement(categorySetPins, pins.set);
   }
 }

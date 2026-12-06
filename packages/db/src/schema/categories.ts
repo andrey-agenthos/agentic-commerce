@@ -10,6 +10,7 @@ import {
   primaryKey,
   smallint,
   text,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -200,3 +201,33 @@ export const productCategory = pgTable(
   ],
 );
 export type ProductCategoryRow = typeof productCategory.$inferSelect;
+
+/**
+ * F08 §5.3 `category_product_pin` (F08.4): products pinned to the top of a category listing in the
+ * default sort. Positions are dense 1..n per category (BR-F08-21); every write replaces the whole
+ * list, so the unique position index never sees a half-shifted state.
+ */
+export const categoryProductPin = pgTable(
+  'category_product_pin',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    category_id: uuid('category_id')
+      .notNull()
+      .references(() => category.id, { onDelete: 'cascade' }),
+    product_id: uuid('product_id')
+      .notNull()
+      .references(() => product.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    pinned_at: timestamptz('pinned_at').notNull().defaultNow(),
+    pinned_by_type: text('pinned_by_type').$type<ActorType>(),
+    pinned_by_id: uuid('pinned_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.category_id, t.product_id] }),
+    check('category_product_pin_position', sql`${t.position} BETWEEN 1 AND 500`),
+    unique('cpp_position_uq').on(t.category_id, t.position),
+    index('cpp_product_ix').on(t.environment_id, t.product_id),
+  ],
+);
+export type CategoryProductPinRow = typeof categoryProductPin.$inferSelect;
