@@ -51,6 +51,7 @@ const USER = {
   },
   org_requirements: [],
   managed_by_scim: false,
+  csrf_token: null,
   must_change_password: false,
   deletion_requested_at: null,
   created_at: '2025-12-01T00:00:00.000Z',

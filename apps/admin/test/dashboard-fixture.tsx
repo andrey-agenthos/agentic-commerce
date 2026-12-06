@@ -223,6 +223,7 @@ export const ME = {
   mfa: { enabled: false, default_factor_id: null, recovery_codes_remaining: 0, factors: [] },
   org_requirements: [],
   managed_by_scim: false,
+  csrf_token: null,
   must_change_password: false,
   deletion_requested_at: null,
   created_at: '2026-01-01T00:00:00.000Z',
