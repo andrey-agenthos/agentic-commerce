@@ -288,6 +288,13 @@
       "when": 1796545429428,
       "tag": "0040_audit_log_export",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796553724382,
+      "tag": "0041_mfa_factors",
+      "breakpoints": true
     }
   ]
 }

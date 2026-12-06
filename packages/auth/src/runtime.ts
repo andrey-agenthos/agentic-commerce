@@ -2,8 +2,16 @@ import { MemoryAbuseStore, type AbuseStore } from './abuse-store.js';
 import { UnavailableBreachChecker, type BreachChecker } from './breach.js';
 import { RejectingCaptchaVerifier, type CaptchaVerifier } from './captcha.js';
 import { createStaffAuth, type StaffAuth } from './staff-auth.js';
-import type { DomainEvents, PlatformMailer } from './ports.js';
-import { DroppingDomainEvents, NoopMailer } from './stand-ins.js';
+import { MemoryOrgActivityStore, type OrgActivityStore } from './org-access.js';
+import type { DomainEvents, GeoIp, PlatformMailer, SmsSender, SsoDirectory } from './ports.js';
+import { LocalSecretVault, type SecretVault } from './secrets.js';
+import {
+  DroppingDomainEvents,
+  NoSsoDirectory,
+  NoopMailer,
+  NoopSmsSender,
+  UnknownGeoIp,
+} from './stand-ins.js';
 
 export type AuthRuntimeOptions = {
   /** `BETTER_AUTH_SECRET`, at least 32 characters. Signs the session cookie and the CSRF token. */
@@ -24,6 +32,19 @@ export type AuthRuntimeOptions = {
   captcha?: CaptchaVerifier;
   /** Asks the breached-password corpus. Omitted: always `unknown`, so checks fail open (BR-F01-12). */
   breachChecker?: BreachChecker;
+  /** Keeps TOTP secrets. A local AES-GCM vault keyed from `secret` when omitted. */
+  vault?: SecretVault;
+  /** Locates addresses for the risk checks (BR-F01-46/47). Unknown locations when omitted. */
+  geo?: GeoIp;
+  /** WebAuthn relying party (BR-F01-31). Defaults to the host of `dashboardBaseUrl` and `allowedOrigins`. */
+  webauthn?: { rpId?: string; rpName?: string; origins?: readonly string[] };
+  /** `PLATFORM_SMS_MFA_ENABLED` (BR-F01-33): the SMS factor, off by default. */
+  smsMfaEnabled?: boolean;
+  sms?: SmsSender;
+  /** Enforced SSO connections (F01.9 provides it; F01.8 reads it). Nobody enforces SSO when omitted. */
+  sso?: SsoDirectory;
+  /** Last activity per (session, organization) for the org idle timeout. Memory when omitted. */
+  orgActivity?: OrgActivityStore;
   /** For tests. */
   now?: () => Date;
 };
@@ -41,6 +62,13 @@ export type AuthRuntime = {
   abuse: AbuseStore;
   captcha: CaptchaVerifier;
   breach: BreachChecker;
+  vault: SecretVault;
+  geo: GeoIp;
+  webauthn: { rpId: string; rpName: string; origins: readonly string[] };
+  smsMfaEnabled: boolean;
+  sms: SmsSender;
+  sso: SsoDirectory;
+  orgActivity: OrgActivityStore;
   now: () => Date;
 };
 
@@ -66,6 +94,17 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     abuse: options.abuseStore ?? new MemoryAbuseStore(),
     captcha: options.captcha ?? new RejectingCaptchaVerifier(),
     breach: options.breachChecker ?? new UnavailableBreachChecker(),
+    vault: options.vault ?? new LocalSecretVault(options.secret),
+    geo: options.geo ?? new UnknownGeoIp(),
+    webauthn: {
+      rpId: options.webauthn?.rpId ?? new URL(options.dashboardBaseUrl).hostname,
+      rpName: options.webauthn?.rpName ?? 'Commerce',
+      origins: options.webauthn?.origins ?? options.allowedOrigins,
+    },
+    smsMfaEnabled: options.smsMfaEnabled ?? false,
+    sms: options.sms ?? new NoopSmsSender(),
+    sso: options.sso ?? new NoSsoDirectory(),
+    orgActivity: options.orgActivity ?? new MemoryOrgActivityStore(),
     now,
   };
 }
