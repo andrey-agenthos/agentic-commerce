@@ -63,6 +63,25 @@ describe('list page framework (F25.4)', () => {
     });
   });
 
+  it('reopens the builder on the field list after applying a filter or dismissing the editor', async () => {
+    const user = userEvent.setup();
+    renderList({ respond: () => ok(page(three)) });
+    await screen.findByText('1001');
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await user.click(screen.getByRole('button', { name: 'Payment' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Paid' }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await screen.findByRole('button', { name: 'Edit filter: Payment is Paid' });
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    expect(await screen.findByRole('button', { name: 'Payment' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Paid' })).not.toBeInTheDocument();
+    // Dismissing with Escape from a field's editor also resets to the field list.
+    await user.click(screen.getByRole('button', { name: 'Payment' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    expect(await screen.findByRole('button', { name: 'Payment' })).toBeInTheDocument();
+  });
+
   it('filters from a status tab, with a count per tab, and returns with All', async () => {
     const user = userEvent.setup();
     const view = renderList({ respond: () => ok(page(three, { total: 7 })) });
