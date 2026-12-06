@@ -212,3 +212,5 @@ export * from './operations/collection.js';
 export * from './operations/storefront-collection.js';
 export * from './operations/customer.js';
 export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './customer-errors.js';
+export * from './operations/warehouse.js';
+export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './warehouse-errors.js';

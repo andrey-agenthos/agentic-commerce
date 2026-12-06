@@ -80,3 +80,5 @@ import './storefront-collection.js';
 export * from './storefront-collection.js';
 import './customer.js';
 export * from './customer.js';
+import './warehouse.js';
+export * from './warehouse.js';

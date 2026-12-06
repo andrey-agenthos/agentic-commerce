@@ -197,7 +197,7 @@ Purpose: stock location; optionally a click & collect pickup point; source of pr
 Indexes:
 - `ux_warehouse_slug (environment_id, slug) WHERE deleted_at IS NULL`
 - `ux_warehouse_name (environment_id, lower(name)) WHERE deleted_at IS NULL`
-- `ux_warehouse_extref (environment_id, external_reference) WHERE external_reference IS NOT NULL`
+- `ux_warehouse_extref (environment_id, external_reference) WHERE external_reference IS NOT NULL AND deleted_at IS NULL` (a soft-deleted warehouse frees its code)
 - `ix_warehouse_cc (environment_id, click_and_collect_option) WHERE is_active AND deleted_at IS NULL`
 - `ix_warehouse_geo (environment_id, latitude, longitude) WHERE latitude IS NOT NULL`
 
@@ -2071,6 +2071,8 @@ Table: Name, Code, Kind, Direction (Increase/Decrease/Both), Note required, Capt
 | **F10.13** Click & collect | Pickup points resolver (§8.20), storefront `availability_by_store`, transfer ETA helper with F17 | F10.5, F10.6 | AC-39, AC-40 |
 | **F10.14** External sync | `inventory.sync_levels` absolute/delta, staleness, idempotency, mastered warehouses guard, connector settings schema for F24 | F10.3, F24 framework | AC-32, AC-33 |
 | **F10.15** Valuation & reports | Valuation summary, low-stock report with days of cover, MCP composite tools | F10.3, F10.7 | Values match Σ on_hand × WAC |
+
+**Build status of F10.1 (as built):** `warehouse` and `warehouse_translation` (migration 0047); operations `warehouse.list/get/create/update/set_active/delete/bulk_delete/translate/apply_holiday_template/geocode`; events `warehouse.created/updated/deleted`; Warehouses list, create and edit screens under *Settings → Warehouses*. Differences from §9.2 as written: `warehouse.list` takes the generic `filter` predicate (fields `is_active`, `is_private`, `is_shipping_enabled`, `click_and_collect_option`, `country`, `name`, `slug`) and `search`; the `channel_id`, `shipping_zone_id` and `has_stock_of_variant_id` filters, `channel_ids[]`/`shipping_zone_ids[]` on create, `stock_summary` figures and `readiness.warnings` arrive with F10.2, F10.3 and F17 (the output fields exist and are empty/zero). Delete blockers come from a port (`WarehouseBlockers`) that F10.3, F10.9, F10.10 and F18 implement; until then none exist. `warehouse.geocode` answers `INTEGRATION_UNAVAILABLE` until F24 supplies a geocoder. Holiday templates (BA, HR, RS, DE) hold fixed-date holidays only.
 
 Parallelization: F10.1 → (F10.2 ∥ F10.3) → (F10.4 ∥ F10.5 ∥ F10.9 ∥ F10.10 ∥ F10.14) → F10.6 → F10.7 → (F10.8 ∥ F10.11 ∥ F10.13 ∥ F10.15) → F10.12.
 
