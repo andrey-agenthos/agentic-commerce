@@ -85,7 +85,7 @@ export const storefrontCategoryGet = registry.define({
       channel: Channel,
     })
     .refine((v) => [v.id, v.slug, v.slug_path].filter((x) => x !== undefined).length === 1, {
-      message: 'Exactly one of id, slug and slug_path.',
+      error: 'Exactly one of id, slug and slug_path.',
     }),
   output: StorefrontCategorySchema,
   http: { method: 'GET', path: '/category' },
@@ -126,7 +126,7 @@ export const storefrontCategoryBreadcrumbs = registry.define({
       locale: Locale,
     })
     .refine((v) => (v.id === undefined) !== (v.slug_path === undefined), {
-      message: 'Exactly one of id and slug_path.',
+      error: 'Exactly one of id and slug_path.',
     }),
   output: z.object({ items: z.array(StorefrontBreadcrumbSchema) }),
   http: { method: 'GET', path: '/category/breadcrumbs' },
