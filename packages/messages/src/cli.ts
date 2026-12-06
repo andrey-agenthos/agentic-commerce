@@ -72,11 +72,15 @@ async function main(): Promise<number> {
       console.error('extract needs --out <file>');
       return 2;
     }
-    const messages = [...extraction.messages]
+    // Stand-in declarations have no translator context yet, so they are not synced (F26 §5.3).
+    const messages = extraction.messages
+      .filter((m) => !m.legacy)
       .sort((a, b) => a.key.localeCompare(b.key, 'en'))
       .map((m) => ({
         ...Object.fromEntries(
-          Object.entries(m).filter(([name]) => !['identifier', 'file', 'line'].includes(name)),
+          Object.entries(m).filter(
+            ([name]) => !['identifier', 'file', 'line', 'legacy'].includes(name),
+          ),
         ),
         declared_at: `${m.file}:${String(m.line)}`,
       }));

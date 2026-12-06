@@ -43,6 +43,10 @@ pnpm messages:extract --out out.json      # the payload for ui_message.sync_from
 
 `check` scans `apps/*/src` and `packages/*/src` (tests excluded) and fails on: non-static declarations, bad keys, unknown namespaces, duplicate keys, invalid ICU, undeclared, unused or untyped placeholders, tags not in `allowed_tags`, missing translator context or `max_length`, and `messageKey()` of an undeclared key (F26 §8.8 items 3 and 4). Declared-but-unused keys and missing required labels (every standard error code needs `errors.<CODE>`, item 5) are warnings until F26.4 moves the gateway's English error texts into the catalog; pass `--strict-required` to make the labels errors. Item 5 for `ui_visible` enums and permission codes is added when those registries exist.
 
+### The dashboard stand-in
+
+`apps/admin/src/shared/i18n` has its own `defineMessage({ key, source })` until each module moves to this package. `check` reads it like the package's (imports resolved by path, including one-line key-prefix helpers such as ``const m = (key, source) => defineMessage({ key: `taxes.${key}`, source })``), so every dashboard message counts. For these declarations it checks static literals, key format, registered namespaces, ICU syntax, duplicates and use. It does not yet require `description`, `ui_element` or placeholders (reported as one `MESSAGE_CONTEXT_MISSING` warning), and they stay out of the `extract` payload. Namespaces and short keys that predate F26 §5.2 are listed in `LEGACY_NAMESPACES` (`src/namespaces.ts`) and reported as one `KEY_LEGACY_SHAPE` warning; any other unregistered namespace is an error. A message in an object that is indexed (`x[key]`) or enumerated (`Object.values(x)`) counts as used.
+
 On `main`, CI uploads the extraction as the `messages-extraction` artifact.
 
 ## Lint rules (F26 §8.8 item 2)

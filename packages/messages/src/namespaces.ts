@@ -73,3 +73,28 @@ const namespaceKeys = new Set(NAMESPACES.map((n) => n.key));
 export function isRegisteredNamespace(key: string): boolean {
   return namespaceKeys.has(key);
 }
+
+/**
+ * Namespaces the dashboard declared before F26 §5.2 listed them (screens built ahead of their
+ * namespace row). They are tolerated for stand-in declarations only, each one is reported by the
+ * check, and none may be added: register the namespace here and in a migration, or use a
+ * registered one. Remove an entry when its messages move.
+ */
+export const LEGACY_NAMESPACES: ReadonlySet<string> = new Set([
+  'account',
+  'channel_filter',
+  'channels',
+  'env',
+  'exchange_rates',
+  'form',
+  'inputs',
+  'languages',
+  'list',
+  'pages',
+  'roles',
+  'staff_alerts',
+  'taxes',
+  'translations',
+  'ui',
+  'views',
+]);
