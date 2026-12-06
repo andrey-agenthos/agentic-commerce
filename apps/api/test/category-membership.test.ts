@@ -1,6 +1,5 @@
 import { decodePublicId } from '@commerce/contracts';
-import { db, sql } from '@commerce/db';
-import { removeStalePins } from '../../worker/src/consumers/categories.js';
+import { db, removeStaleCategoryPins, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   errorOf,
@@ -229,7 +228,7 @@ describe('pins (F08.4)', () => {
           sql`select environment_id::text from category where id = ${decodeCategory(c)}`,
         )
       ).rows;
-      return removeStalePins(row?.environment_id ?? '');
+      return (await removeStaleCategoryPins(row?.environment_id ?? '')).length;
     });
     expect(removed).toBe(1);
     const left = await get(`/category/${c}`);
