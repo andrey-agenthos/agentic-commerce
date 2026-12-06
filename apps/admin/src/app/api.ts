@@ -6,6 +6,11 @@ import { csrfStore } from '../shared/session/csrf';
  * After a page reload the in-memory CSRF token is gone; the first write reads it again from
  * `me.get` (06 AU-13) so the session keeps working.
  */
+function requestUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
 export function withCsrfRecovery(next: typeof fetch, baseUrl: string): typeof fetch {
   let pending: Promise<void> | undefined;
   const recover = async (): Promise<void> => {
@@ -20,7 +25,7 @@ export function withCsrfRecovery(next: typeof fetch, baseUrl: string): typeof fe
   };
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase();
-    if (method !== 'GET' && !csrfStore.get() && !String(input).includes('/auth/')) {
+    if (method !== 'GET' && !csrfStore.get() && !requestUrl(input).includes('/auth/')) {
       pending ??= recover().finally(() => {
         pending = undefined;
       });
