@@ -49,6 +49,9 @@ import { Route as OOrgSlugStoresIndexRouteImport } from './routes/o.$orgSlug.sto
 import { Route as OOrgSlugStoresStoreSlugRouteImport } from './routes/o.$orgSlug.stores.$storeSlug'
 import { Route as OOrgSlugStoresNewRouteImport } from './routes/o.$orgSlug.stores.new'
 import { Route as OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.account.notifications'
+import { Route as OrgSlugStoreSlugEnvSlugCategoriesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.categories.index'
+import { Route as OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.categories.$categoryId'
+import { Route as OrgSlugStoreSlugEnvSlugCategoriesNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.categories.new'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
 import { Route as OrgSlugStoreSlugEnvSlugProductsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.index'
 import { Route as OrgSlugStoreSlugEnvSlugProductsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.new'
@@ -275,6 +278,24 @@ const OrgSlugStoreSlugEnvSlugAccountNotificationsRoute =
     path: '/account/notifications',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugCategoriesIndexRoute =
+  OrgSlugStoreSlugEnvSlugCategoriesIndexRouteImport.update({
+    id: '/categories/',
+    path: '/categories/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute =
+  OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRouteImport.update({
+    id: '/categories/$categoryId',
+    path: '/categories/$categoryId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugCategoriesNewRoute =
+  OrgSlugStoreSlugEnvSlugCategoriesNewRouteImport.update({
+    id: '/categories/new',
+    path: '/categories/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugOrdersIndexRoute =
   OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport.update({
     id: '/orders/',
@@ -443,6 +464,8 @@ export interface FileRoutesByFullPath {
   '/o/$orgSlug/security/': typeof OOrgSlugSecurityIndexRoute
   '/o/$orgSlug/stores/': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId': typeof OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/new': typeof OrgSlugStoreSlugEnvSlugCategoriesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
@@ -454,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -503,6 +527,8 @@ export interface FileRoutesByTo {
   '/o/$orgSlug/security': typeof OOrgSlugSecurityIndexRoute
   '/o/$orgSlug/stores': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId': typeof OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/new': typeof OrgSlugStoreSlugEnvSlugCategoriesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
@@ -514,6 +540,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -567,6 +594,8 @@ export interface FileRoutesById {
   '/o/$orgSlug/security/': typeof OOrgSlugSecurityIndexRoute
   '/o/$orgSlug/stores/': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId': typeof OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/new': typeof OrgSlugStoreSlugEnvSlugCategoriesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
@@ -578,6 +607,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  '/$orgSlug/$storeSlug/$envSlug/categories/': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -632,6 +662,8 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/security/'
     | '/o/$orgSlug/stores/'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
@@ -643,6 +675,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
@@ -692,6 +725,8 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/security'
     | '/o/$orgSlug/stores'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
@@ -703,6 +738,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+    | '/$orgSlug/$storeSlug/$envSlug/categories'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
     | '/$orgSlug/$storeSlug/$envSlug/products'
     | '/$orgSlug/$storeSlug/$envSlug/translations'
@@ -755,6 +791,8 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/security/'
     | '/o/$orgSlug/stores/'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
@@ -766,6 +804,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+    | '/$orgSlug/$storeSlug/$envSlug/categories/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
@@ -1074,6 +1113,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/categories/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/categories/'
+      path: '/categories'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/categories/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId'
+      path: '/categories/$categoryId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/categories/$categoryId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/categories/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/categories/new'
+      path: '/categories/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/categories/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesNewRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/orders/': {
       id: '/$orgSlug/$storeSlug/$envSlug/orders/'
       path: '/orders'
@@ -1299,6 +1359,8 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
   OrgSlugStoreSlugEnvSlugAccountNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute
+  OrgSlugStoreSlugEnvSlugCategoriesNewRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesNewRoute
   OrgSlugStoreSlugEnvSlugProductsNewRoute: typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   OrgSlugStoreSlugEnvSlugProductsTrashRoute: typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
@@ -1310,6 +1372,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsNumberingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  OrgSlugStoreSlugEnvSlugCategoriesIndexRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   OrgSlugStoreSlugEnvSlugProductsIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -1328,6 +1391,10 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
     OrgSlugStoreSlugEnvSlugAccountNotificationsRoute:
       OrgSlugStoreSlugEnvSlugAccountNotificationsRoute,
+    OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute:
+      OrgSlugStoreSlugEnvSlugCategoriesCategoryIdRoute,
+    OrgSlugStoreSlugEnvSlugCategoriesNewRoute:
+      OrgSlugStoreSlugEnvSlugCategoriesNewRoute,
     OrgSlugStoreSlugEnvSlugProductsNewRoute:
       OrgSlugStoreSlugEnvSlugProductsNewRoute,
     OrgSlugStoreSlugEnvSlugProductsTrashRoute:
@@ -1350,6 +1417,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
     OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute:
       OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute,
+    OrgSlugStoreSlugEnvSlugCategoriesIndexRoute:
+      OrgSlugStoreSlugEnvSlugCategoriesIndexRoute,
     OrgSlugStoreSlugEnvSlugOrdersIndexRoute:
       OrgSlugStoreSlugEnvSlugOrdersIndexRoute,
     OrgSlugStoreSlugEnvSlugProductsIndexRoute:
