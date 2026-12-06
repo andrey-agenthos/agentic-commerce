@@ -205,3 +205,4 @@ export * from './operations/audit-log.js';
 export * from './operations/category.js';
 export { CATEGORY_ERRORS, categoryError, type CategoryErrorCode } from './category-errors.js';
 export * from './operations/category-membership.js';
+export * from './operations/storefront-category.js';

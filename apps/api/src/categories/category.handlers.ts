@@ -31,6 +31,7 @@ import { presentMany, presentOne, snapshotOf } from './present.js';
 import { redirectsBetween, sendRedirects, snapshotPaths } from './redirects.js';
 import {
   checkCanonicalUrl,
+  checkFacetAttributes,
   checkFacetConfig,
   checkLayoutKey,
   checkName,
@@ -171,6 +172,7 @@ export function categoryHandlers(deps: CategoryDependencies) {
     if (input.default_sort !== undefined) out.default_sort = input.default_sort;
     if (input.facet_config !== undefined) {
       checkFacetConfig(input.facet_config);
+      await checkFacetAttributes(environmentId, input.facet_config);
       out.facet_config = input.facet_config;
     }
     if (input.layout_key !== undefined) {

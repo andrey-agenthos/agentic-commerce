@@ -15,6 +15,10 @@ import {
   categoryUnassignProducts,
   categoryUnpinProducts,
   categoryUpdate,
+  storefrontCategoryBreadcrumbs,
+  storefrontCategoryGet,
+  storefrontCategoryProducts,
+  storefrontCategoryTree,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
@@ -31,6 +35,7 @@ import {
 } from './ports.js';
 import { membershipHandlers } from './membership.handlers.js';
 import { pinHandlers } from './pins.handlers.js';
+import { storefrontCategoryHandlers } from './storefront.js';
 import { treeHandlers } from './tree.handlers.js';
 
 const CATEGORY_DEPENDENCIES = Symbol('CATEGORY_DEPENDENCIES');
@@ -78,6 +83,7 @@ export class CategoriesModule implements OnModuleInit {
     const t = treeHandlers(this.deps);
     const m = membershipHandlers(this.deps);
     const pins = pinHandlers(this.deps);
+    const sf = storefrontCategoryHandlers(this.handlers);
     this.handlers.implement(categoryList, c.list);
     this.handlers.implement(categoryGet, c.get);
     this.handlers.implement(categoryTree, c.tree);
@@ -94,5 +100,9 @@ export class CategoriesModule implements OnModuleInit {
     this.handlers.implement(categoryPinProducts, pins.pin);
     this.handlers.implement(categoryUnpinProducts, pins.unpin);
     this.handlers.implement(categorySetPins, pins.set);
+    this.handlers.implement(storefrontCategoryGet, sf.get);
+    this.handlers.implement(storefrontCategoryTree, sf.tree);
+    this.handlers.implement(storefrontCategoryBreadcrumbs, sf.breadcrumbs);
+    this.handlers.implement(storefrontCategoryProducts, sf.products);
   }
 }

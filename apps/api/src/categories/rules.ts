@@ -1,5 +1,6 @@
 import { ApiError, decodePublicId } from '@commerce/contracts';
 import type { FacetConfigValue } from '@commerce/contracts';
+import { db, sql } from '@commerce/db';
 import { invalid, notFound } from '../attributes/support.js';
 import { lookupAssetFacts } from '../media/index.js';
 import { normalizeRichText } from '../rich-text/rich-text.js';
@@ -93,8 +94,8 @@ export async function richDescription(
 }
 
 /**
- * The structural rules of `facet_config` (F08 §5.1.1). That an attribute exists and is filterable
- * is checked by F08.5 where the attribute catalog is available.
+ * The structural rules of `facet_config` (F08 §5.1.1); `checkFacetAttributes` covers the attribute
+ * catalog.
  */
 export function checkFacetConfig(config: FacetConfigValue, field = 'facet_config'): void {
   if (config.mode === 'inherit' && config.facets.length > 0) {
@@ -111,5 +112,30 @@ export function checkFacetConfig(config: FacetConfigValue, field = 'facet_config
     const key = `${type}|${typeof facet['attribute'] === 'string' ? facet['attribute'] : ''}`;
     if (seen.has(key)) throw invalid(`${field}.facets[${String(index)}]`, 'duplicate_facet');
     seen.add(key);
+  }
+}
+
+/**
+ * §5.1.1 `type = attribute`: the attribute (by slug or public id) exists and is filterable in the
+ * storefront (AC-F08-18).
+ */
+export async function checkFacetAttributes(
+  environmentId: string,
+  config: FacetConfigValue,
+  field = 'facet_config',
+): Promise<void> {
+  for (const [index, facet] of config.facets.entries()) {
+    if (facet['type'] !== 'attribute') continue;
+    const ref = facet['attribute'];
+    const at = `${field}.facets[${String(index)}].attribute`;
+    if (typeof ref !== 'string' || ref === '') throw invalid(at, 'required');
+    const raw = decodePublicId('atr', ref);
+    const rows = await db.execute<{ filterable: boolean }>(sql`
+      select filterable_in_storefront as filterable from attribute
+      where environment_id = ${environmentId}
+        and ${raw === undefined ? sql`slug = ${ref}` : sql`id = ${raw}`} limit 1`);
+    const found = rows.rows[0];
+    if (!found) throw invalid(at, 'attribute_not_found');
+    if (!found.filterable) throw invalid(at, 'attribute_not_filterable');
   }
 }

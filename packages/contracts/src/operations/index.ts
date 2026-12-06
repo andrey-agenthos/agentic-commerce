@@ -68,3 +68,5 @@ import './category.js';
 export * from './category.js';
 import './category-membership.js';
 export * from './category-membership.js';
+import './storefront-category.js';
+export * from './storefront-category.js';
