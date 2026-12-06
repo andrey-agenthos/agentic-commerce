@@ -12,6 +12,9 @@ import {
   categoryReorder,
   categorySetPins,
   categoryTree,
+  categoryTreeImport,
+  categorySuggestForProducts,
+  catalogFindUncategorized,
   categoryUnassignProducts,
   categoryUnpinProducts,
   categoryUpdate,
@@ -26,6 +29,7 @@ import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { DatabaseProductCategoryLinks } from '../products/category-links.js';
 import { categoryHandlers } from './category.handlers.js';
+import { compositeHandlers } from './composites.handlers.js';
 import {
   DbCategoryLocales,
   NoCategoryReferences,
@@ -83,6 +87,7 @@ export class CategoriesModule implements OnModuleInit {
     const t = treeHandlers(this.deps);
     const m = membershipHandlers(this.deps);
     const pins = pinHandlers(this.deps);
+    const comp = compositeHandlers(c);
     const sf = storefrontCategoryHandlers(this.handlers);
     this.handlers.implement(categoryList, c.list);
     this.handlers.implement(categoryGet, c.get);
@@ -100,6 +105,9 @@ export class CategoriesModule implements OnModuleInit {
     this.handlers.implement(categoryPinProducts, pins.pin);
     this.handlers.implement(categoryUnpinProducts, pins.unpin);
     this.handlers.implement(categorySetPins, pins.set);
+    this.handlers.implement(categoryTreeImport, comp.treeImport);
+    this.handlers.implement(categorySuggestForProducts, comp.suggest);
+    this.handlers.implement(catalogFindUncategorized, comp.findUncategorized);
     this.handlers.implement(storefrontCategoryGet, sf.get);
     this.handlers.implement(storefrontCategoryTree, sf.tree);
     this.handlers.implement(storefrontCategoryBreadcrumbs, sf.breadcrumbs);
