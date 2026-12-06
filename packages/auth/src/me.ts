@@ -164,7 +164,7 @@ export async function updateProfile(
   const set: Partial<typeof schema.userAccount.$inferInsert> = {};
   const changed: string[] = [];
   const apply = <K extends keyof typeof set>(key: K, value: (typeof set)[K], name: string) => {
-    if (value !== undefined && value !== user[key as keyof Account]) {
+    if (value !== undefined && value !== user[key]) {
       set[key] = value;
       changed.push(name);
     }
@@ -401,7 +401,9 @@ type EventRow = typeof schema.securityEvent.$inferSelect;
 
 /** Details that may be shown to the user: no raw addresses, no secrets (§9.4). */
 export function eventDto(row: EventRow) {
-  const { geo: _geo, ip: _ip, ...details } = row.details;
+  const details = Object.fromEntries(
+    Object.entries(row.details).filter(([key]) => key !== 'geo' && key !== 'ip'),
+  );
   return {
     id: row.id,
     type: row.type,

@@ -12,7 +12,7 @@ const ARGON2_LOW = { algorithm: 2 as never, memoryCost: 19_456, timeCost: 2, par
 
 export function generateRecoveryCode(): string {
   let code = '';
-  for (let i = 0; i < 10; i += 1) code += ALPHABET[randomInt(0, ALPHABET.length)];
+  for (let i = 0; i < 10; i += 1) code += ALPHABET[randomInt(0, ALPHABET.length)] ?? '';
   return `${code.slice(0, 5)}-${code.slice(5)}`;
 }
 
@@ -89,7 +89,7 @@ export async function useRecoveryCode(
       ),
     );
   for (const code of unused) {
-    let matches = false;
+    let matches: boolean;
     try {
       matches = await verify(code.code_hash, normalized);
     } catch {

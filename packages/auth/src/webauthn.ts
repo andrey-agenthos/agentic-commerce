@@ -232,7 +232,7 @@ export async function verifyAssertion(
 
   const response = input.assertion as AuthenticationResponseJSON;
   const credentialId =
-    typeof response?.id === 'string' ? Buffer.from(response.id, 'base64url') : undefined;
+    typeof response.id === 'string' ? Buffer.from(response.id, 'base64url') : undefined;
   if (!credentialId) throw authError('MFA_INVALID_CODE');
   const [factor] = await db
     .select()
@@ -249,7 +249,7 @@ export async function verifyAssertion(
     throw authError('MFA_INVALID_CODE');
   if (input.passwordless) {
     if (!factor.is_passwordless) throw authError('MFA_INVALID_CODE');
-    const handle = response.response?.userHandle;
+    const handle = response.response.userHandle;
     if (
       typeof handle !== 'string' ||
       factor.webauthn_user_handle === null ||
@@ -271,7 +271,7 @@ export async function verifyAssertion(
         id: toB64(factor.webauthn_credential_id as Buffer),
         publicKey: new Uint8Array(factor.webauthn_public_key),
         counter: factor.webauthn_sign_count ?? 0,
-        ...(factor.webauthn_transports ? { transports: factor.webauthn_transports as never } : {}),
+        ...(factor.webauthn_transports ? { transports: factor.webauthn_transports } : {}),
       },
     });
   } catch {

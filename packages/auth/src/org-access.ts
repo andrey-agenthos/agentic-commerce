@@ -225,7 +225,9 @@ export function denialError(denial: OrgAccessDenial): ApiError {
     case 'IP_NOT_ALLOWED':
     case 'MFA_REQUIRED':
       return new ApiError({ code: denial.code, details: denial.details });
-    default:
+    case 'MFA_ENROLLMENT_REQUIRED':
+    case 'SESSION_REAUTH_REQUIRED':
+    case 'SSO_REQUIRED':
       return authError(denial.code, { details: denial.details });
   }
 }

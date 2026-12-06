@@ -223,7 +223,8 @@ export async function stepUp(
       case 'password': {
         const credential = await findCredential(user.id);
         proven =
-          credential?.password_hash != null &&
+          credential?.password_hash !== undefined &&
+          credential.password_hash !== null &&
           input.password !== undefined &&
           (await verifyPassword(credential.password_hash, input.password));
         break;
