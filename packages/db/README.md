@@ -14,7 +14,7 @@ await runInScope({ kind: 'environment', organizationId, environmentId }, async (
 
 - `configureDatabase({ appUrl, platformUrl? })` once at process start; `closeDatabase()` on shutdown.
 - `db` throws outside `runInScope` / `runCrossEnv`. Never import `pg` or create a pool in app code (TN-06).
-- Nested `runInScope` throws. Keep slow outside calls out of the scope (TN-10).
+- Nested `runInScope` throws. Keep slow outside calls out of the scope (TN-10); email, HTTP and queue calls that must follow the saved state go in `afterCommit(fn)`, which runs after the commit and never on rollback.
 - `runCrossEnv(reason, fn)` only with a reason from `src/cross-env.ts` (TN-07).
 
 ## Adding a table

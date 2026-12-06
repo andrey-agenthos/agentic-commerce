@@ -31,5 +31,7 @@ export default defineConfig({
     include: ['test/**/*.test.{ts,tsx}'],
     setupFiles: ['./test/setup.ts'],
     css: false,
+    // Same as every other package: the 5 s default fails the first, cold-importing test of a file under turbo's default concurrency.
+    testTimeout: 30_000,
   },
 });

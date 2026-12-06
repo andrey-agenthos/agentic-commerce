@@ -317,6 +317,87 @@ describe('invitations (F02.6)', () => {
     expect(rows).toHaveLength(0);
   });
 
+  it('refuses a store role on a store the inviter does not administer (AC-F02-04 store-scoped)', async () => {
+    const fx = await createOrganization('Invites Store Scope');
+    const stores = await runInScope(
+      { kind: 'organization', organizationId: fx.organizationId },
+      async () => {
+        const made: { storeId: string; environmentId: string }[] = [];
+        for (const slug of ['s1', 's2']) {
+          const storeId = newId();
+          const environmentId = newId();
+          await db.insert(schema.store).values({
+            id: storeId,
+            organization_id: fx.organizationId,
+            name: slug,
+            slug,
+            default_region_code: 'eu-central',
+          });
+          await db.insert(schema.environment).values({
+            id: environmentId,
+            organization_id: fx.organizationId,
+            store_id: storeId,
+            name: 'Production',
+            slug: `${slug}-${storeId.slice(0, 8)}`,
+            type: 'production',
+            region_code: 'eu-central',
+            platform_version: '1.0.0',
+          });
+          made.push({ storeId, environmentId });
+        }
+        return made;
+      },
+    );
+    const [s1, s2] = stores as [(typeof stores)[number], (typeof stores)[number]];
+    // An Admin-like inviter: may invite, holds Store admin on S1 only.
+    const inviter = await addMember(fx, 'member');
+    await runInScope({ kind: 'organization', organizationId: fx.organizationId }, () =>
+      db.insert(schema.roleAssignment).values({
+        organization_id: fx.organizationId,
+        member_id: inviter.memberId,
+        role_id: fx.roles['store_admin'] as string,
+        scope_type: 'store',
+        store_id: s1.storeId,
+        source: 'manual',
+      }),
+    );
+    const storeAdmin = (storeId: string) => ({
+      role_id: role(fx, 'store_admin'),
+      scope_type: 'store',
+      store_id: encodePublicId('str', storeId),
+    });
+
+    const refused = await call(
+      'POST',
+      '/invitation',
+      fx.caller(inviter.user.id, [...ADMIN_CODES]),
+      {
+        emails: ['store-two@acme.test'],
+        assignments: [orgAssignment(fx, 'member'), storeAdmin(s2.storeId)],
+      },
+    );
+    expect(errorOf(refused)?.code).toBe('PRIVILEGE_ESCALATION');
+    const context = (errorOf(refused)?.details as Json)['context'] as Json;
+    expect(JSON.stringify(context)).toContain(encodePublicId('env', s2.environmentId));
+    expect(JSON.stringify(context)).not.toContain(encodePublicId('env', s1.environmentId));
+    const none = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, () =>
+      db.select().from(schema.invitation),
+    );
+    expect(none).toHaveLength(0);
+
+    // The same role on the store the inviter does administer is allowed.
+    const allowed = await call(
+      'POST',
+      '/invitation',
+      fx.caller(inviter.user.id, [...ADMIN_CODES]),
+      {
+        emails: ['store-one@acme.test'],
+        assignments: [orgAssignment(fx, 'member'), storeAdmin(s1.storeId)],
+      },
+    );
+    expect(allowed.status).toBe(201);
+  });
+
   it('counts pending invitations against the seat limit (AC-F02-08)', async () => {
     const fx = await createOrganization('Invites Four');
     const member = await addMember(fx, 'member');
@@ -373,6 +454,28 @@ describe('invitations (F02.6)', () => {
       { token: firstToken },
     );
     expect(old.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('limits invitation previews to 30 a minute per IP', async () => {
+    const send = (ip: string) =>
+      test.app.inject({
+        method: 'POST',
+        url: '/org/api/invitation/preview',
+        remoteAddress: ip,
+        headers: { host: ORG_HOST },
+        payload: { token: 'not-a-real-token' },
+      });
+    for (let i = 0; i < 30; i += 1) {
+      expect((await send('203.0.113.7')).statusCode).not.toBe(429);
+    }
+    const refused = await send('203.0.113.7');
+    expect(refused.statusCode).toBe(429);
+    expect(refused.json<Json>()['errors']).toMatchObject([
+      { code: 'RATE_LIMITED', details: { bucket: 'ip' } },
+    ]);
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+    // Another address has its own bucket.
+    expect((await send('203.0.113.8')).statusCode).not.toBe(429);
   });
 
   it('revokes a pending invitation', async () => {

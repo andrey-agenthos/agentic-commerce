@@ -39,7 +39,7 @@ type State = {
   platformDb: AppDatabase | undefined;
 };
 
-type Context = { tx: Transaction; scope: ActiveScope };
+type Context = { tx: Transaction; scope: ActiveScope; afterCommit: Array<() => unknown> };
 
 const storage = new AsyncLocalStorage<Context>();
 let state: State | undefined;
@@ -113,12 +113,39 @@ export async function runInScope<T>(scope: Scope, fn: () => Promise<T>): Promise
   }
   const organizationId = scope.kind === 'platform' ? '' : scope.organizationId;
   const environmentId = scope.kind === 'environment' ? scope.environmentId : '';
-  return appDb.transaction(async (tx) => {
+  const afterCommit: Array<() => unknown> = [];
+  const result = await appDb.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('app.organization_id', ${organizationId}, true), set_config('app.environment_id', ${environmentId}, true)`,
     );
-    return storage.run({ tx, scope }, fn);
+    return storage.run({ tx, scope, afterCommit }, fn);
   });
+  await runAfterCommit(afterCommit);
+  return result;
+}
+
+/**
+ * Runs `fn` once the current transaction has committed, and never when it rolls back (TN-10:
+ * email, HTTP and queue calls that must not describe state that was not saved). A failure of `fn`
+ * is logged and does not fail the caller, whose work is already committed; `fn` retries or
+ * reports itself if it must. Only valid inside `runInScope` or `runCrossEnv`.
+ */
+export function afterCommit(fn: () => unknown): void {
+  const active = storage.getStore();
+  if (!active) {
+    throw new ScopeError('afterCommit was called outside runInScope or runCrossEnv.');
+  }
+  active.afterCommit.push(fn);
+}
+
+async function runAfterCommit(callbacks: Array<() => unknown>): Promise<void> {
+  for (const callback of callbacks) {
+    try {
+      await callback();
+    } catch (error) {
+      console.error('afterCommit callback failed', error);
+    }
+  }
 }
 
 /**
@@ -138,9 +165,12 @@ export async function runCrossEnv<T>(reason: CrossEnvReason, fn: () => Promise<T
   if (storage.getStore()) {
     throw new ScopeError('runCrossEnv called inside a scope; start it from top-level job code.');
   }
-  return platformDb.transaction((tx) =>
-    storage.run({ tx, scope: { kind: 'cross_env', reason } }, fn),
+  const afterCommit: Array<() => unknown> = [];
+  const result = await platformDb.transaction((tx) =>
+    storage.run({ tx, scope: { kind: 'cross_env', reason }, afterCommit }, fn),
   );
+  await runAfterCommit(afterCommit);
+  return result;
 }
 
 /**

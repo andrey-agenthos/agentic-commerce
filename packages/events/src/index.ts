@@ -22,3 +22,10 @@ export {
   type RelayOptions,
 } from './relay.js';
 export { seedEventTypes } from './seed.js';
+export {
+  jobQueueName,
+  scheduleJobs,
+  startJobProcessor,
+  type RunningJobs,
+  type ScheduledJob,
+} from './scheduled-jobs.js';

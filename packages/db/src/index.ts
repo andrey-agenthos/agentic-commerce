@@ -1,4 +1,5 @@
 export {
+  afterCommit,
   closeDatabase,
   configureDatabase,
   currentScope,

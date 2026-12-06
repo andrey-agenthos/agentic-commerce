@@ -325,6 +325,9 @@ export class Gateway implements OnApplicationBootstrap {
     // 7. Rate limit (8.4) and query cost (8.5). A request that is invalid or too expensive is
     // refused before anything is charged; the rest pays one request token and its estimated cost
     // up-front, and gets the difference back once the real cost is known.
+    if (operation.ipRateLimitPerMinute > 0) {
+      await this.#limiter.admitIp(operation.name, request.ip, operation.ipRateLimitPerMinute);
+    }
     const costed = operation.surface !== 'org';
     const estimatedCost = costed ? estimateQueryCost(operation, input) : null;
     const admission = await this.#limiter.admit({

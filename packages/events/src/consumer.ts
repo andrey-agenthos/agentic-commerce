@@ -122,10 +122,25 @@ export function startConsumer(
     queueName(definition.key),
     async (job: Job<EventEnvelope>) => {
       const envelope = job.data;
-      await definition.handle(envelope, {
-        attempt: job.attemptsMade + 1,
-        scope: scopeOf(envelope),
-      });
+      const attempt = job.attemptsMade + 1;
+      try {
+        await definition.handle(envelope, { attempt, scope: scopeOf(envelope) });
+      } catch (error) {
+        // Record the failure here, before rethrowing, so the cursor write finishes before BullMQ
+        // schedules the retry. Doing it from the worker's `failed` event is fire-and-forget: a
+        // quick retry could then succeed and reset `error_count` first, and the late failure
+        // write would leave a recovered consumer marked failing.
+        const parked = attempt >= (job.opts.attempts ?? 1);
+        const message = error instanceof Error ? error.message : String(error);
+        await safely(() =>
+          recordProgress(definition.key, envelope, {
+            kind: parked ? 'parked' : 'failed',
+            message,
+          }),
+        );
+        if (parked) options.onParked?.(envelope, error);
+        throw error;
+      }
       await safely(() => recordProgress(definition.key, envelope, { kind: 'processed' }));
     },
     {
@@ -135,19 +150,5 @@ export function startConsumer(
     },
   );
   worker.on('error', (error) => options.onError?.(error));
-  worker.on('failed', (job, error) => {
-    if (!job) return;
-    const envelope = job.data;
-    const parked = job.attemptsMade >= (job.opts.attempts ?? 1);
-    void safely(() =>
-      recordProgress(definition.key, envelope, {
-        kind: parked ? 'parked' : 'failed',
-        message: error.message,
-      }),
-    ).then(() => {
-      if (parked) options.onParked?.(envelope, error);
-    });
-  });
-
   return { stop: () => worker.close() };
 }

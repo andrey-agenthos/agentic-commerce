@@ -30,7 +30,17 @@ import {
   roleDuplicate,
   roleUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { afterCommit, currentScope } from '@commerce/db';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import type { AccessResolver } from '../access/resolver.js';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
@@ -59,6 +69,9 @@ export type MembersModuleOptions = MemberOptions & {
 
 const MEMBER_ACCESS = Symbol('MEMBER_ACCESS');
 
+/** The name of the worker's schedule (`apps/worker/src/jobs/index.ts`). */
+export const MEMBER_SWEEP_JOB = 'members.sweep';
+
 /** The F02 step-up of a dashboard session (F01 §8.13); other credentials are not asked. */
 export function sessionStepUp(auth: AuthRuntime): StepUp {
   return {
@@ -86,8 +99,12 @@ export function resolveMemberDeps(
     sso: options.sso ?? new NoSso(),
     options,
     now: options.now ?? (() => new Date()),
+    // Inside a request or job transaction the mail leaves after the commit, so a rollback never
+    // leaves a mail about state that was not saved (TN-10); outside one it goes at once.
     send: async (message) => {
-      if (mailer) await mailer.send(message);
+      if (!mailer) return;
+      if (currentScope()) afterCommit(() => mailer.send(message));
+      else await mailer.send(message);
     },
     dashboardUrl: (path) => dashboardUrl(options, path),
   };
@@ -98,7 +115,10 @@ export function resolveMemberDeps(
  * the ownership transfer (F02.5–F02.9).
  */
 @Module({})
-export class MembersModule implements OnModuleInit {
+export class MembersModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger('members');
+  #sweeper: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(AUDIT_WRITER) private readonly audit: AuditWriter,
@@ -118,6 +138,28 @@ export class MembersModule implements OnModuleInit {
         { provide: MEMBER_ACCESS, useValue: access },
       ],
     };
+  }
+
+  /**
+   * Processes the worker's hourly `members.sweep` tick (F02 §7.3): the worker only schedules it
+   * (`apps/worker/src/jobs`); the work runs here because the mailer, the audit writer and the
+   * access cache of this process are what it needs.
+   */
+  onApplicationBootstrap(): void {
+    const connection = this.options.jobsConnection;
+    if (!connection) return;
+    const deps = resolveMemberDeps(this.options, this.access, this.entitlements, this.audit);
+    const sweeper = memberSweeper(deps);
+    this.#sweeper = startJobProcessor(MEMBER_SWEEP_JOB, () => sweeper.tick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#sweeper?.stop();
   }
 
   onModuleInit(): void {
@@ -161,7 +203,7 @@ export class MembersModule implements OnModuleInit {
   }
 }
 
-/** The hourly sweeper of expired assignments and invitations; the worker calls `tick()`. */
+/** The sweeper of expired assignments and invitations; `MembersModule` runs `tick()` on the worker's hourly job. */
 export function memberSweeperFor(options: MembersModuleOptions) {
   const deps = resolveMemberDeps(
     options,

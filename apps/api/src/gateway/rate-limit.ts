@@ -327,6 +327,31 @@ export class RateLimiter {
     }
   }
 
+  /**
+   * The per-IP bucket of a public operation (`ipRateLimitPerMinute`): one bucket per operation and
+   * client IP, refilling evenly over the minute. Throws `RATE_LIMITED` (`details.bucket = "ip"`).
+   * A failing store lets the request through, like `admit`.
+   */
+  async admitIp(operation: string, ip: string, perMinute: number): Promise<void> {
+    try {
+      const taken = await this.store.take(
+        `public:${operation}:ip:${ip}`,
+        perMinute / 60,
+        perMinute,
+        1,
+      );
+      if (taken.allowed) return;
+      const retryAfter = Math.max(1, taken.retryAfterSeconds);
+      throw new ApiError(
+        { code: 'RATE_LIMITED', details: { bucket: 'ip', retry_after: retryAfter } },
+        { headers: { 'Retry-After': String(retryAfter) } },
+      );
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      this.onStoreError(error);
+    }
+  }
+
   /** Charges the estimated cost. Throws `RATE_LIMITED` (`details.bucket = "cost"`) when the bucket cannot pay. */
   async charge(admission: Admission, cost: number): Promise<void> {
     const { costKey, limits } = admission;
