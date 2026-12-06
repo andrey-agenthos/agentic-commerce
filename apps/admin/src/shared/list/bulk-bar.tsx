@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useAccess } from '../access';
 import { useT } from '../i18n';
 import { ConfirmDialog } from '../ui';
-import type { AnyListDefinition, BulkActionDef, BulkRequest } from './definition';
+import type { AnyListDefinition, BulkActionDef, BulkRequest, ListRow } from './definition';
 import { listMessages } from './messages';
 
 const MAX_SYNC = 100;
@@ -19,6 +19,9 @@ type BulkBarProps = {
   pageFullySelected: boolean;
   pageRowCount: number;
   filterText: string | undefined;
+  extra: Readonly<Record<string, unknown>> | undefined;
+  /** The selected rows of the current page, for module dialogs. */
+  rows: readonly ListRow[];
   search: string | undefined;
   channel: string | undefined;
   environmentType: string;
@@ -40,6 +43,8 @@ export function BulkBar({
   pageFullySelected,
   pageRowCount,
   filterText,
+  extra,
+  rows,
   search,
   channel,
   environmentType,
@@ -53,17 +58,21 @@ export function BulkBar({
   const { can } = useAccess();
   const [pending, setPending] = useState<BulkActionDef | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const actions = (definition.bulkActions ?? []).filter((action) => can(action.permission));
+  const [dialogAction, setDialogAction] = useState<BulkActionDef | null>(null);
+  const actions = (definition.bulkActions ?? []).filter(
+    (action) => can(action.permission) && !(allMatching && action.idsOnly),
+  );
   const count = allMatching ? (totalMatching ?? selectedIds.length) : selectedIds.length;
   if (selectedIds.length === 0 && !allMatching) return notice ? <Status notice={notice} /> : null;
 
   const request: BulkRequest = allMatching
-    ? { kind: 'all_matching', filter: filterText, search, channel }
+    ? { kind: 'all_matching', filter: filterText, search, channel, extra }
     : { kind: 'ids', ids: selectedIds };
 
   const run = async (action: BulkActionDef) => {
     const name = t(action.label);
     try {
+      if (!action.run) return;
       const outcome = await action.run(request, { api });
       setNotice({
         tone: 'ok',
@@ -111,7 +120,8 @@ export function BulkBar({
               className={`rounded-md px-2.5 py-1 font-medium hover:bg-white/10 ${action.destructive ? 'text-bulk-danger' : ''}`}
               onClick={() => {
                 setNotice(null);
-                if (action.destructive) setPending(action);
+                if (action.dialog) setDialogAction(action);
+                else if (action.destructive) setPending(action);
                 else void run(action);
               }}
             >
@@ -128,6 +138,21 @@ export function BulkBar({
         </button>
         {notice ? <Status notice={notice} /> : null}
       </section>
+      {dialogAction?.dialog
+        ? dialogAction.dialog({
+            request,
+            rows,
+            count,
+            api,
+            onClose: () => {
+              setDialogAction(null);
+            },
+            onDone: () => {
+              setDialogAction(null);
+              onDone();
+            },
+          })
+        : null}
       {pending ? (
         <ConfirmDialog
           open

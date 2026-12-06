@@ -743,3 +743,5 @@ export function productHandlers(deps: ProductDependencies) {
     insertVariants,
   };
 }
+
+export type ProductHandlers = ReturnType<typeof productHandlers>;

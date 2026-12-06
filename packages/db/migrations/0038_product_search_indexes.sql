@@ -1,0 +1,2 @@
+CREATE INDEX "ix_product_slug_trgm" ON "product" USING gin ("environment_id","slug" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "ix_variant_sku_trgm" ON "product_variant" USING gin ("environment_id",("sku"::text) gin_trgm_ops) WHERE "product_variant"."sku" IS NOT NULL;

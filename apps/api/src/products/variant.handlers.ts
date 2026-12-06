@@ -315,4 +315,6 @@ export function variantHandlers(
   return { get, create, update, updateChannelListings, setMedia, delete: remove };
 }
 
+export type VariantHandlers = ReturnType<typeof variantHandlers>;
+
 const productIdOf = (variant: VariantRow): string => productId(variant.product_id);

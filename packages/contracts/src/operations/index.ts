@@ -52,3 +52,7 @@ import './product.js';
 export * from './product.js';
 import './taxes.js';
 export * from './taxes.js';
+import './product-catalog.js';
+export * from './product-catalog.js';
+import './storefront-product.js';
+export * from './storefront-product.js';

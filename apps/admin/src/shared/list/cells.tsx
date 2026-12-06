@@ -233,5 +233,7 @@ export function Cell({ column, value, formatting, now, href, onOpen }: CellProps
     }
     case 'text':
       return <span>{textOf(value)}</span>;
+    case 'custom':
+      return null;
   }
 }

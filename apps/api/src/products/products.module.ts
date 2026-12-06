@@ -2,9 +2,27 @@ import {
   productActivate,
   productAddMedia,
   productArchive,
+  productBulkCreate,
+  productBulkDelete,
+  productBulkPublish,
+  productBulkUnpublish,
+  productBulkUpdate,
+  productChangeType,
+  productDuplicate,
+  productPurge,
+  productVariantsGenerate,
+  variantBulkCreate,
+  variantBulkDelete,
+  variantBulkUpdate,
+  variantChannelListingBulkUpdate,
   productCreate,
   productDelete,
   productGet,
+  productList,
+  storefrontProductAvailability,
+  storefrontProductGet,
+  storefrontProductList,
+  storefrontVariantGet,
   productRemoveMedia,
   productReorderMedia,
   productReorderVariants,
@@ -17,6 +35,7 @@ import {
   variantCreate,
   variantDelete,
   variantGet,
+  variantList,
   variantSetMedia,
   variantUpdate,
   variantUpdateChannelListings,
@@ -26,15 +45,28 @@ import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
+  DatabaseAssetDelivery,
   DatabaseCatalogSettings,
+  FlatCategoryTree,
   KeyChannelAccess,
   NoAssetUsages,
+  NoAttributeFilters,
+  NoStockAvailability,
   NoPublishChecks,
   PendingAttributeAssignments,
+  UnavailableBulkOperations,
+  UnavailableStock,
   type ProductDependencies,
 } from './ports.js';
+import { bulkHandlers } from './bulk.js';
+import { typeChanger } from './change-type.js';
+import { productDuplicator } from './duplicate.js';
+import { variantGenerator } from './generator.js';
 import { productHandlers } from './product.handlers.js';
+import { productListHandlers } from './product-list.js';
+import { storefrontHandlers } from './storefront.js';
 import { variantHandlers } from './variant.handlers.js';
+import { variantListHandlers } from './variant-list.js';
 
 const PRODUCT_DEPENDENCIES = Symbol('PRODUCT_DEPENDENCIES');
 
@@ -46,10 +78,16 @@ export function resolveProductDependencies(
 ): ProductDependencies {
   const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
   return {
+    bulk: options.bulk ?? new UnavailableBulkOperations(),
+    stock: options.stock ?? new UnavailableStock(),
     assetUsages: options.assetUsages ?? new NoAssetUsages(),
     settings: options.settings ?? new DatabaseCatalogSettings(),
     channels: options.channels ?? new KeyChannelAccess(),
     assignments: options.assignments ?? new PendingAttributeAssignments(),
+    categories: options.categories ?? new FlatCategoryTree(),
+    delivery: options.delivery ?? new DatabaseAssetDelivery(),
+    availability: options.availability ?? new NoStockAvailability(),
+    attributeFilters: options.attributeFilters ?? new NoAttributeFilters(),
     checks: options.checks ?? new NoPublishChecks(),
     audit,
     now: options.now ?? (() => new Date()),
@@ -103,5 +141,33 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(variantCreate, v.create);
     this.handlers.implement(variantUpdate, v.update);
     this.handlers.implement(variantDelete, v.delete);
+    // F07.8 and F07.9
+    const bulk = bulkHandlers(this.deps, p, v, p.listings);
+    this.handlers.implement(
+      productVariantsGenerate,
+      variantGenerator(this.deps, p.service, p.listings).generate,
+    );
+    this.handlers.implement(
+      productDuplicate,
+      productDuplicator(this.deps, p.service, p.listings).duplicate,
+    );
+    this.handlers.implement(productChangeType, typeChanger(this.deps, p.service).change);
+    this.handlers.implement(productBulkUpdate, bulk.productUpdate);
+    this.handlers.implement(productBulkCreate, bulk.productCreate);
+    this.handlers.implement(productBulkDelete, bulk.productDelete);
+    this.handlers.implement(productBulkPublish, bulk.productPublish);
+    this.handlers.implement(productBulkUnpublish, bulk.productUnpublish);
+    this.handlers.implement(productPurge, bulk.purge);
+    this.handlers.implement(variantBulkCreate, bulk.variantCreate);
+    this.handlers.implement(variantBulkUpdate, bulk.variantUpdate);
+    this.handlers.implement(variantBulkDelete, bulk.variantDelete);
+    this.handlers.implement(variantChannelListingBulkUpdate, bulk.listingBulkUpdate);
+    this.handlers.implement(productList, productListHandlers(this.deps).list);
+    this.handlers.implement(variantList, variantListHandlers(this.deps).list);
+    const sf = storefrontHandlers(this.deps);
+    this.handlers.implement(storefrontProductGet, sf.get);
+    this.handlers.implement(storefrontProductList, sf.list);
+    this.handlers.implement(storefrontVariantGet, sf.variantGet);
+    this.handlers.implement(storefrontProductAvailability, sf.availability);
   }
 }

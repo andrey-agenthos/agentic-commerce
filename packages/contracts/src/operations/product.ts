@@ -831,7 +831,16 @@ const variantEvent = (type: string, description: string) =>
     requiredPermission: 'products:read',
   });
 
-export const productCreated = productEvent('product.created', 'A product was created.');
+/** `duplicated_from` (§10.1) is the id of the source product when `product.duplicate` made it. */
+export const productCreated = eventRegistry.define({
+  type: 'product.created',
+  emitterModule: 'F07',
+  subjectType: 'product',
+  description: 'A product was created.',
+  data: ProductEventSchema.extend({ duplicated_from: z.string().optional() }),
+  sample: SAMPLE_PRODUCT,
+  requiredPermission: 'products:read',
+});
 export const productUpdated = productEvent(
   'product.updated',
   'A product changed (fields, variant order or default variant); `changes` lists the scalar fields.',
