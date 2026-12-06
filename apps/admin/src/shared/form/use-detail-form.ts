@@ -9,8 +9,10 @@ import { changedFields, threeWayMerge, type FormValues } from './merge';
 /** What the framework needs from a versioned resource (BR-F25-50). */
 export type VersionedResource = { version: number };
 
-export type SaveRequest<V> = {
+export type SaveRequest<V, R = unknown> = {
   values: V;
+  /** The loaded resource the changes are measured against (nested fields saved by other operations). */
+  base: R;
   /** Top-level fields that differ from the loaded snapshot (the update's changes). */
   changed: string[];
   expectedVersion: number;
@@ -36,7 +38,7 @@ export type DetailFormOptions<V extends FieldValues, R extends VersionedResource
   /** The contract schema (FE-60), applied to `toPayload(values)`. */
   schema: z.ZodType;
   toPayload?: (values: V) => unknown;
-  save: (request: SaveRequest<V>) => Promise<R>;
+  save: (request: SaveRequest<V, R>) => Promise<R>;
   /** Reads the latest server state after a conflict (F25 8.5). */
   fetchLatest?: () => Promise<R>;
   /** Collections that merge row by row: field → row identity key. */
@@ -114,6 +116,7 @@ export function useDetailForm<V extends FieldValues, R extends VersionedResource
     try {
       const saved = await save({
         values,
+        base,
         changed: changedFields(toValues(base), values),
         expectedVersion: base.version,
         idempotencyKey,
@@ -194,6 +197,13 @@ export function useDetailForm<V extends FieldValues, R extends VersionedResource
     mergedFrom,
     conflict,
     submit,
+    /**
+     * Takes a newer server state (a status change, media saved by their own operations) as the
+     * base of the next save without touching what the user has typed.
+     */
+    adopt: (latest: R) => {
+      setLoaded(latest);
+    },
     /** Back to the loaded snapshot. */
     discard: () => {
       form.reset(toValues(loaded));

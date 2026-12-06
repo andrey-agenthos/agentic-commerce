@@ -1,6 +1,8 @@
 import type { ApiClientOptions } from '@commerce/api-client';
 import type { ComparisonOp, Operation, PermissionExpression, SortKey } from '@commerce/contracts';
+import type { ReactNode } from 'react';
 import type { MessageDescriptor } from '../i18n';
+import type { FilterChip } from './list-state';
 
 /** The column types and their default renderers (F25 8.3). */
 export type ColumnType =
@@ -18,10 +20,23 @@ export type ColumnType =
   | 'image'
   | 'boolean'
   | 'progress'
-  | 'country';
+  | 'country'
+  /** Rendered by the column's `render` (composite cells such as thumbnail + name). */
+  | 'custom';
 
 import type { StatusTone } from '../ui/status-badge';
 export type { StatusTone };
+
+/** What a custom cell renderer gets besides the row. */
+export type CellContext = {
+  formatting: Formatting;
+  now: number;
+  /** The row's detail link. */
+  href: string;
+  onOpen: (href: string) => void;
+  /** The channel the list is scoped to (first slug), when there is one. */
+  channel: string | undefined;
+};
 
 export type ListColumn = {
   /** Dotted path into the row; `metadata.<key>` for a metadata column. */
@@ -37,6 +52,8 @@ export type ListColumn = {
   minWidth?: number;
   /** The module's status map for `status` columns. */
   statuses?: Readonly<Record<string, { label: MessageDescriptor; tone: StatusTone }>>;
+  /** Renders a `custom` column; the row is the list's row type. */
+  render?: (row: ListRow, context: CellContext) => ReactNode;
 };
 
 export type FilterEditorKind =
@@ -60,7 +77,23 @@ export type BulkRequest =
       filter: string | undefined;
       search: string | undefined;
       channel: string | undefined;
+      /** Extra list input of the module's `filterMapping` (e.g. `catalog_filter`). */
+      extra: Readonly<Record<string, unknown>> | undefined;
     };
+
+/** What a bulk action's own dialog gets: the request, the selected rows of the page and the way out. */
+export type BulkDialogProps = {
+  request: BulkRequest;
+  /** The selected rows that are on the current page (all of them for an `ids` request). */
+  rows: readonly ListRow[];
+  /** Selected or matching count. */
+  count: number;
+  api: ApiClientOptions;
+  /** Closes the dialog without refreshing. */
+  onClose: () => void;
+  /** Closes it, clears the selection and refreshes the list. */
+  onDone: () => void;
+};
 
 /** `job`: more than `maxSync` items or "all matching" runs as an F23 bulk operation (12.5). */
 export type BulkOutcome = { status: 'done' } | { status: 'job'; jobId?: string };
@@ -72,7 +105,12 @@ export type BulkActionDef = {
   destructive?: boolean;
   /** Up to this many selected rows run synchronously; default 100. */
   maxSync?: number;
-  run: (request: BulkRequest, context: { api: ApiClientOptions }) => Promise<BulkOutcome>;
+  /** The action cannot run on "all matching" (it needs ids). */
+  idsOnly?: boolean;
+  /** Runs without a dialog (a destructive one gets the framework's confirmation). */
+  run?: (request: BulkRequest, context: { api: ApiClientOptions }) => Promise<BulkOutcome>;
+  /** The module's own dialog (inputs, per-item results); replaces `run`. */
+  dialog?: (props: BulkDialogProps) => ReactNode;
 };
 
 export type RowActionDef<Row> = {
@@ -119,7 +157,21 @@ export type ListDefinition<Row extends ListRow = ListRow> = {
    * Status tabs under the title (design README §2): All plus one tab per option of this
    * `multi_select` filter field. A tab is a filter on that field, so it lives in the URL.
    */
-  statusTabs?: { field: string };
+  statusTabs?: {
+    field: string;
+    /** More tabs that are a filter of their own (e.g. "Missing info"). */
+    extra?: readonly { value: string; label: MessageDescriptor; chips: readonly FilterChip[] }[];
+  };
+  /**
+   * Splits the chips into the operation's `filter` and extra inputs (`catalog_filter`); without it
+   * every chip is a predicate. `channel` is the first channel slug of the list.
+   */
+  filterMapping?: (
+    chips: readonly FilterChip[],
+    context: { channel: string | undefined },
+  ) => { filter: readonly FilterChip[]; extra: Readonly<Record<string, unknown>> };
+  /** Input sent with every request of this list (the Trash view's `include_deleted`). */
+  fixedInput?: Readonly<Record<string, unknown>>;
   /** Users can add `metadata.<key>` columns. */
   metadataColumns?: boolean;
   bulkActions?: readonly BulkActionDef[];
@@ -130,6 +182,12 @@ export type ListDefinition<Row extends ListRow = ListRow> = {
     href: (base: string) => string;
     permission: PermissionExpression;
   };
+  /** Links beside the primary action (Trash, Import). */
+  secondaryActions?: readonly {
+    label: MessageDescriptor;
+    href: (base: string) => string;
+    permission: PermissionExpression;
+  }[];
   export?: { entity: string; permission: PermissionExpression };
   emptyState: {
     title: MessageDescriptor;

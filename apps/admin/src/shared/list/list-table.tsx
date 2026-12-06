@@ -48,6 +48,7 @@ type ListTableProps<Row extends ListRow> = {
   formatting: Formatting;
   now: number;
   api: ApiClientOptions;
+  channel?: string | undefined;
   onOpen: (href: string) => void;
 };
 
@@ -79,6 +80,7 @@ export function ListTable<Row extends ListRow>({
   formatting,
   now,
   api,
+  channel,
   onOpen,
 }: ListTableProps<Row>) {
   const t = useT();
@@ -106,7 +108,15 @@ export function ListTable<Row extends ListRow>({
   const renderCell = (row: Row, column: ListColumn) => {
     const value = valueAt(row, column.key);
     const label = definition.rowLabel(row);
-    const display = (
+    const display = column.render ? (
+      column.render(row, {
+        formatting,
+        now,
+        href: definition.rowHref(row, base),
+        onOpen,
+        channel,
+      })
+    ) : (
       <Cell
         column={column}
         value={value}

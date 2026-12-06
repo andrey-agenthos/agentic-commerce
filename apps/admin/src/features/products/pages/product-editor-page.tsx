@@ -1,0 +1,219 @@
+import type { Product } from '@commerce/contracts';
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
+import { can, dashboardContextQuery } from '../../dashboard';
+import { DetailForm, DetailLayout, HistoryPanel } from '../../../shared/form';
+import { useT, type MessageDescriptor } from '../../../shared/i18n';
+import { productQuery } from '../api/queries';
+import { AttributesCard } from '../components/editor/attributes-card';
+import { AvailabilityCard } from '../components/editor/availability-card';
+import { GeneralCard } from '../components/editor/general-card';
+import { MediaCard } from '../components/editor/media-card';
+import { MetadataCard } from '../components/editor/metadata-card';
+import { OrganizationCard } from '../components/editor/organization-card';
+import { PricingCard } from '../components/editor/pricing-card';
+import { ProductHeader } from '../components/editor/product-header';
+import { SeoCard } from '../components/editor/seo-card';
+import { SummaryCard } from '../components/editor/summary-card';
+import { VariantsCard } from '../components/variants/variants-card';
+import { useProductEditor } from '../hooks/use-product-editor';
+import { useStoreContext } from '../hooks/use-channels';
+import { editorMessages as m } from '../lib/editor-messages';
+import { productMessages } from '../lib/messages';
+
+const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
+
+const FIELD_LABEL: Record<string, MessageDescriptor> = {
+  name: m.fields.name,
+  slug: m.fields.slug,
+  slug_auto: m.fields.slugAuto,
+  short_description: m.fields.shortDescription,
+  description: m.fields.description,
+  seo: m.cards.seo,
+  primary_category: m.fields.primaryCategory,
+  brand: m.fields.brand,
+  tax_class: m.fields.taxClass,
+  metadata: m.fields.publicMetadata,
+  private_metadata: m.fields.privateMetadata,
+  channel_listings: m.cards.availability,
+  variant: m.cards.pricing,
+};
+
+type EditorProps = { product: Product; mode: 'edit' | 'create' };
+
+/** The product editor (F07 §12.3) in edit mode and, with a draft product, in create mode. */
+export function ProductEditor({ product: initial, mode }: EditorProps) {
+  const t = useT();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { orgSlug, storeSlug, envSlug } = storeRoute.useParams();
+  const { environmentId } = storeRoute.useRouteContext();
+  const { api } = router.options.context;
+  const client = { ...api, environmentId };
+  const base = `/${orgSlug}/${storeSlug}/${envSlug}`;
+  const store = useStoreContext(client);
+  const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
+  const permissions = dashboard.permissions;
+  const canPublish = can(permissions, 'products:publish');
+  const canReadCost = can(permissions, 'products:read_cost');
+  const key = productQuery(api, environmentId, initial.id).queryKey;
+  const live = useQuery({
+    ...productQuery(api, environmentId, initial.id),
+    enabled: mode === 'edit',
+    initialData: initial,
+  });
+  const product = mode === 'edit' ? live.data : initial;
+  const [history, setHistory] = useState(false);
+
+  const editor = useProductEditor({
+    client,
+    environmentId,
+    product: initial,
+    mode,
+    units: { weight: store.weightUnit, dimension: store.dimensionUnit },
+    canWriteCost: canReadCost,
+  });
+  // After the first save the form is clean again; only then does leaving the page not ask to discard.
+  const createdId = mode === 'create' ? editor.loaded.id : '';
+  useEffect(() => {
+    if (createdId !== '') void router.navigate({ href: `${base}/products/${createdId}` });
+  }, [createdId, base, router]);
+  const changed = (next: Product) => {
+    queryClient.setQueryData(key, next);
+    editor.adopt(next);
+    void queryClient.invalidateQueries({ queryKey: ['product.list'] });
+  };
+  const open = (href: string) => {
+    void router.navigate({ href });
+  };
+  const channelName = (slug: string) =>
+    store.channels.find((channel) => channel.slug === slug)?.name ?? slug;
+  const ranges = Object.fromEntries(
+    product.channel_listings.flatMap((listing) =>
+      listing.price_min === null
+        ? []
+        : [
+            [
+              listing.channel,
+              listing.price_min === listing.price_max || listing.price_max === null
+                ? listing.price_min
+                : `${listing.price_min} – ${listing.price_max}`,
+            ],
+          ],
+    ),
+  );
+  const priced = new Set(
+    product.variants.flatMap((variant) =>
+      variant.channel_listings
+        .filter((entry) => entry.price !== null)
+        .map((entry) => entry.channel),
+    ),
+  );
+  const singleVariant = !product.product_type.has_variants;
+  const formatTime = (iso: string) =>
+    new Intl.DateTimeFormat(store.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
+      new Date(iso),
+    );
+
+  return (
+    <DetailForm
+      detail={editor}
+      writePermission="products:write"
+      mode={mode}
+      entity={t(productMessages.entity)}
+      labelOf={(field) => FIELD_LABEL[field] ?? m.cards.general}
+      formatWhen={formatTime}
+    >
+      <DetailLayout
+        header={
+          mode === 'edit' ? (
+            <ProductHeader
+              client={client}
+              product={product}
+              base={base}
+              channelName={channelName}
+              canWrite={can(permissions, 'products:write')}
+              canPublish={canPublish}
+              canDelete={can(permissions, 'products:delete')}
+              onChanged={changed}
+              onOpen={open}
+              onHistory={() => {
+                setHistory(true);
+              }}
+            />
+          ) : (
+            <header className="flex flex-col gap-1">
+              <h1 className="text-xl font-semibold">{t(m.newTitle)}</h1>
+              <p className="text-muted-fg text-sm">
+                {t(m.fields.productTypeLabel, { type: product.product_type.name })}
+              </p>
+            </header>
+          )
+        }
+        main={
+          <>
+            <GeneralCard />
+            <MediaCard client={client} product={product} onChanged={changed} />
+            <AttributesCard missing={product.missing_required_count} />
+            {singleVariant ? (
+              <PricingCard
+                channels={store.channels}
+                canReadCost={canReadCost}
+                locale={store.locale}
+              />
+            ) : mode === 'edit' ? (
+              <VariantsCard
+                client={client}
+                product={product}
+                channels={store.channels}
+                canReadCost={canReadCost}
+                canWrite={can(permissions, 'products:write')}
+                base={base}
+                onChanged={changed}
+                onOpen={open}
+              />
+            ) : (
+              <p className="text-muted-fg text-sm">{t(m.create.variantsAfter)}</p>
+            )}
+            <SeoCard slugEditable={mode === 'edit'} />
+            <MetadataCard />
+          </>
+        }
+        rail={
+          <>
+            <AvailabilityCard
+              channels={store.channels}
+              timeZone={store.timeZone}
+              canPublish={canPublish}
+              ranges={ranges}
+              priced={priced}
+            />
+            <OrganizationCard productType={product.product_type.name} />
+            {mode === 'edit' ? <SummaryCard product={product} locale={store.locale} /> : null}
+          </>
+        }
+      />
+      {mode === 'edit' ? (
+        <HistoryPanel
+          open={history}
+          onOpenChange={setHistory}
+          api={client}
+          entityType="product"
+          entityId={product.id}
+          formatTime={formatTime}
+        />
+      ) : null}
+    </DetailForm>
+  );
+}
+
+/** `/products/$productId`. */
+export function ProductEditorPage({ productId }: { productId: string }) {
+  const router = useRouter();
+  const { environmentId } = storeRoute.useRouteContext();
+  const { api } = router.options.context;
+  const { data } = useSuspenseQuery(productQuery(api, environmentId, productId));
+  // Another product starts a new form (the hook keeps the first resource it saw).
+  return <ProductEditor key={data.id} product={data} mode="edit" />;
+}

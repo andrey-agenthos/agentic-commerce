@@ -178,37 +178,42 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
   const tabField = definition.statusTabs
     ? definition.filterFields.find((field) => field.key === definition.statusTabs?.field)
     : undefined;
-  const otherChips = state.chips.filter((chip) => chip.field !== tabField?.key);
-  const tabChip = (value: string): FilterChip => ({
-    field: tabField?.key ?? '',
-    op: 'in',
-    value: [value],
-  });
+  const extraTabs = definition.statusTabs?.extra ?? [];
+  // One chip set per tab: a status option is `field in [value]`; an extra tab brings its own.
+  const tabs = [
+    ...(tabField?.options ?? []).map((option) => ({
+      value: option.value,
+      label: option.label,
+      chips: [{ field: tabField?.key ?? '', op: 'in', value: [option.value] }] as FilterChip[],
+    })),
+    ...extraTabs.map((tab) => ({ ...tab, chips: [...tab.chips] })),
+  ];
+  const tabFields = new Set(tabs.flatMap((tab) => tab.chips.map((chip) => chip.field)));
+  const otherChips = state.chips.filter((chip) => !tabFields.has(chip.field));
+  const sameChip = (a: FilterChip, b: FilterChip) =>
+    a.field === b.field && a.op === b.op && JSON.stringify(a.value) === JSON.stringify(b.value);
+  const tabChips = state.chips.filter((chip) => tabFields.has(chip.field));
   const activeTab =
-    tabField && state.chips.length - otherChips.length === 1
-      ? (tabField.options ?? []).find((option) =>
-          state.chips.some(
-            (chip) =>
-              chip.field === tabField.key &&
-              chip.op === 'in' &&
-              Array.isArray(chip.value) &&
-              chip.value.length === 1 &&
-              chip.value[0] === option.value,
-          ),
+    tabs.length > 0 && tabChips.length > 0
+      ? tabs.find(
+          (tab) =>
+            tab.chips.length === tabChips.length &&
+            tab.chips.every((chip) => tabChips.some((item) => sameChip(item, chip))),
         )?.value
       : undefined;
-  // One cheap query per tab for its count: the current filters with the tab's status instead.
+  // One cheap query per tab for its count: the current filters with the tab's chips instead.
   const tabCounts = useQueries({
-    queries: tabField
-      ? [undefined, ...(tabField.options ?? []).map((option) => option.value)].map((value) =>
-          listQuery(api, environmentId, definition, {
-            ...state,
-            after: undefined,
-            size: 1,
-            chips: value === undefined ? otherChips : [...otherChips, tabChip(value)],
-          }),
-        )
-      : [],
+    queries:
+      tabs.length > 0
+        ? [undefined, ...tabs].map((tab) =>
+            listQuery(api, environmentId, definition, {
+              ...state,
+              after: undefined,
+              size: 1,
+              chips: tab === undefined ? otherChips : [...otherChips, ...tab.chips],
+            }),
+          )
+        : [],
   });
 
   return (
@@ -227,6 +232,22 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
                 {t(listMessages.export)}
               </Button>
             ) : null}
+            {(definition.secondaryActions ?? [])
+              .filter((action) => can(action.permission))
+              .map((action) => (
+                <Button key={action.href(base)} asChild>
+                  <a
+                    href={action.href(base)}
+                    onClick={(event) => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
+                      event.preventDefault();
+                      onOpen(action.href(base));
+                    }}
+                  >
+                    {t(action.label)}
+                  </a>
+                </Button>
+              ))}
             {definition.primaryAction && can(definition.primaryAction.permission) ? (
               <Button asChild variant="primary">
                 <a
@@ -245,31 +266,28 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
         }
       >
         {count ? <span className="num text-muted-fg">{count}</span> : null}
-        {tabField ? (
+        {tabs.length > 0 ? (
           <Tabs
             value={activeTab ?? 'all'}
             onValueChange={(value) => {
+              const tab = tabs.find((item) => item.value === value);
               change({
-                filter: encodeFilter(
-                  value === 'all' ? otherChips : [...otherChips, tabChip(value)],
-                ),
+                filter: encodeFilter(tab ? [...otherChips, ...tab.chips] : otherChips),
               });
             }}
           >
             <TabsList aria-label={t(listMessages.statusTabs)} className="ml-2">
-              {[{ value: 'all', label: listMessages.allTab }, ...(tabField.options ?? [])].map(
-                (option, index) => {
-                  const total = tabCounts[index]?.data?.total_count;
-                  return (
-                    <TabsTrigger key={option.value} value={option.value}>
-                      {t(option.label)}
-                      {total === undefined ? null : (
-                        <span className="num opacity-70">{formatNumber(total)}</span>
-                      )}
-                    </TabsTrigger>
-                  );
-                },
-              )}
+              {[{ value: 'all', label: listMessages.allTab }, ...tabs].map((option, index) => {
+                const total = tabCounts[index]?.data?.total_count;
+                return (
+                  <TabsTrigger key={option.value} value={option.value}>
+                    {t(option.label)}
+                    {total === undefined ? null : (
+                      <span className="num opacity-70">{formatNumber(total)}</span>
+                    )}
+                  </TabsTrigger>
+                );
+              })}
             </TabsList>
           </Tabs>
         ) : null}
@@ -537,6 +555,9 @@ function ListResults<Row extends ListRow>({
   };
 
   const pageFullySelected = rows.every((row) => selected.has(row.id));
+  const mapped = definition.filterMapping?.(state.chips, {
+    channel: state.channel?.split(',')[0],
+  });
   const pageInfo = result?.page_info;
 
   return (
@@ -554,6 +575,7 @@ function ListResults<Row extends ListRow>({
         formatting={formatting}
         now={now}
         api={api}
+        channel={state.channel?.split(',')[0]}
         onOpen={onOpen}
       />
       <Pagination
@@ -599,7 +621,9 @@ function ListResults<Row extends ListRow>({
         totalMatching={result?.total_count}
         pageFullySelected={pageFullySelected}
         pageRowCount={rows.length}
-        filterText={chipsToFilterText(state.chips)}
+        filterText={chipsToFilterText(mapped?.filter ?? state.chips)}
+        extra={mapped?.extra}
+        rows={rows.filter((row) => selected.has(row.id))}
         search={state.q === '' ? undefined : state.q}
         channel={state.channel}
         environmentType={environmentType}

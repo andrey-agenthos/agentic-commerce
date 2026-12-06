@@ -14,6 +14,8 @@ export {
 } from './list-state';
 export type {
   BulkActionDef,
+  BulkDialogProps,
+  CellContext,
   BulkOutcome,
   BulkRequest,
   ColumnType,
