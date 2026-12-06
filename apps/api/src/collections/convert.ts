@@ -44,8 +44,12 @@ export async function freezeToManual(
   const ordered = members.map((member) => member.id);
   await db.execute(sql`delete from collection_product
     where environment_id = ${environmentId} and collection_id = ${collection.id}`);
-  await db.delete(schema.collectionRule).where(sql`${schema.collectionRule.collection_id} = ${collection.id}`);
-  await db.execute(sql`delete from collection_dirty_product where collection_id = ${collection.id}`);
+  await db
+    .delete(schema.collectionRule)
+    .where(sql`${schema.collectionRule.collection_id} = ${collection.id}`);
+  await db.execute(
+    sql`delete from collection_dirty_product where collection_id = ${collection.id}`,
+  );
   await applyManualOrder(environmentId, collection.id, ordered, actor);
   const [after] = await db
     .update(schema.collection)

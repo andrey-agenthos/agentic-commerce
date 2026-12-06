@@ -1,5 +1,4 @@
 import { db, sql, type SQL } from '@commerce/db';
-import type { NormalizedRule } from './rules.js';
 
 // F08 §8.7.4 compilation of rules to SQL over the product `p`. One compiled predicate serves the
 // set-based full run, the point-based incremental run (`p.id = $1`) and the live preview, so they
@@ -13,6 +12,7 @@ export type CompiledRule = {
   is_negated: boolean;
 };
 
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const list = (ids: readonly string[]) =>
   sql.join(
     ids.map((id) => sql`${id}::uuid`),
@@ -94,7 +94,7 @@ function compileRule(rule: CompiledRule, channelOverride: string | null, now: Da
       return rule.operator === 'not_in' ? sql`not ${member}` : member;
     }
     case 'name': {
-      const text = String(value['text'] ?? '');
+      const text = str(value['text']);
       switch (rule.operator) {
         case 'starts_with':
           return sql`p.name ilike ${`${like(text)}%`}`;
@@ -105,7 +105,7 @@ function compileRule(rule: CompiledRule, channelOverride: string | null, now: Da
       }
     }
     case 'sku': {
-      const text = String(value['text'] ?? '');
+      const text = str(value['text']);
       const sku = (pattern: SQL) =>
         sql`exists (select 1 from product_variant v where v.product_id = p.id and v.deleted_at is null and ${pattern})`;
       switch (rule.operator) {
@@ -143,10 +143,10 @@ function compileRule(rule: CompiledRule, channelOverride: string | null, now: Da
       }
     }
     case 'metadata': {
-      const key = String(value['key'] ?? '');
+      const key = str(value['key']);
       if (rule.operator === 'is_set') return sql`p.metadata ? ${key}`;
       if (rule.operator === 'is_not_set') return sql`not (p.metadata ? ${key})`;
-      return sql`p.metadata ->> ${key} = ${String(value['value'] ?? '')}`;
+      return sql`p.metadata ->> ${key} = ${str(value['value'])}`;
     }
     case 'variant_count': {
       const count = sql`(select count(*) from product_variant v where v.product_id = p.id and v.deleted_at is null)`;
@@ -197,7 +197,9 @@ export function compilePredicate(
   if (rules.length === 0) return sql`false`;
   const parts = rules.map((rule) => {
     const compiled = compileRule(rule, channelId, now);
-    return rule.is_negated ? sql`not coalesce(${compiled}, false)` : sql`coalesce(${compiled}, false)`;
+    return rule.is_negated
+      ? sql`not coalesce(${compiled}, false)`
+      : sql`coalesce(${compiled}, false)`;
   });
   return sql`(${sql.join(parts, match === 'all' ? sql` and ` : sql` or `)})`;
 }
@@ -239,7 +241,11 @@ export async function countMatching(
   channelId: string | null,
   visibleIn: string | null,
   sample: number,
-): Promise<{ total: number; visible: number | null; sample: { id: string; name: string; slug: string }[] }> {
+): Promise<{
+  total: number;
+  visible: number | null;
+  sample: { id: string; name: string; slug: string }[];
+}> {
   const predicate = compilePredicate(rules, match, channelId);
   const counted = await db.execute<{ total: string; visible: string | null }>(sql`
     select count(*)::text as total,

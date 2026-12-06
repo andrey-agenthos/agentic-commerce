@@ -27,14 +27,26 @@ import {
   storefrontCollectionProducts,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
-import { Inject, Logger, Module, type DynamicModule, type OnApplicationBootstrap, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { collectionHandlers } from './collection.handlers.js';
 import { memberHandlers } from './members.handlers.js';
 import { collectionMaterializer } from './materializer.js';
-import { resolveCollectionDependencies, type CollectionDependencies, type CollectionsModuleOptions } from './ports.js';
+import {
+  resolveCollectionDependencies,
+  type CollectionDependencies,
+  type CollectionsModuleOptions,
+} from './ports.js';
 import { collectionVisibilityScheduler } from './scheduler.js';
 import { storefrontCollectionHandlers } from './storefront.js';
 
@@ -54,7 +66,9 @@ export type CollectionsModuleConfig = CollectionsModuleOptions & {
  * brands, and runs the materializer and the visibility scheduler on the worker's minute tick.
  */
 @Module({})
-export class CollectionsModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+export class CollectionsModule
+  implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
+{
   readonly #log = new Logger(CollectionsModule.name);
   #running: RunningJobs | undefined;
 
@@ -87,9 +101,17 @@ export class CollectionsModule implements OnModuleInit, OnApplicationBootstrap, 
       async () => {
         const at = new Date();
         await scheduler.tick();
-        await materializer.tick({ hourly: at.getUTCMinutes() === 0, nightly: at.getUTCHours() === 3 });
+        await materializer.tick({
+          hourly: at.getUTCMinutes() === 0,
+          nightly: at.getUTCHours() === 3,
+        });
       },
-      { connection, onError: (error) => this.#log.error(error instanceof Error ? error.stack : String(error)) },
+      {
+        connection,
+        onError: (error) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      },
     );
   }
 

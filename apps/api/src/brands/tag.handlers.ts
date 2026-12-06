@@ -20,7 +20,14 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, newId, schema, sql } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
-import { diffFields, emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
+import {
+  diffFields,
+  emit,
+  environmentOf,
+  invalid,
+  notFound,
+  writeAudit,
+} from '../attributes/support.js';
 import { freeSlug, slugBase } from '../attributes/rules.js';
 import { checkSlug, optionalText } from '../categories/rules.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
@@ -153,7 +160,13 @@ export function tagHandlers(deps: BrandDependencies) {
 
   async function createTag(
     environmentId: string,
-    input: { name: string; slug?: string | undefined; is_public?: boolean | undefined; color?: string | null | undefined; description?: string | null | undefined },
+    input: {
+      name: string;
+      slug?: string | undefined;
+      is_public?: boolean | undefined;
+      color?: string | null | undefined;
+      description?: string | null | undefined;
+    },
     context: OperationContext,
   ): Promise<TagRow> {
     const name = checkTagName(input.name);
@@ -170,10 +183,13 @@ export function tagHandlers(deps: BrandDependencies) {
     let slug: string;
     if (input.slug !== undefined) {
       checkSlug(input.slug);
-      if (await slugTaken(environmentId, input.slug)) throw new ApiError({ code: 'UNIQUE', field: 'slug' });
+      if (await slugTaken(environmentId, input.slug))
+        throw new ApiError({ code: 'UNIQUE', field: 'slug' });
       slug = input.slug;
     } else {
-      slug = await freeSlug(slugBase(name, 'tag'), (candidate) => slugTaken(environmentId, candidate));
+      slug = await freeSlug(slugBase(name, 'tag'), (candidate) =>
+        slugTaken(environmentId, candidate),
+      );
     }
     const [row] = await db
       .insert(schema.tag)
@@ -201,7 +217,13 @@ export function tagHandlers(deps: BrandDependencies) {
     return row;
   }
 
-  async function deleteTags(environmentId: string, rows: readonly TagRow[], context: OperationContext, operation: string, mergedInto?: string) {
+  async function deleteTags(
+    environmentId: string,
+    rows: readonly TagRow[],
+    context: OperationContext,
+    operation: string,
+    mergedInto?: string,
+  ) {
     let untagged = 0;
     for (const row of rows) {
       const counted = await db.execute<{ n: string }>(sql`
@@ -214,7 +236,11 @@ export function tagHandlers(deps: BrandDependencies) {
         await db.execute(sql`delete from product_tag where environment_id = ${environmentId}
           and product_id = ${productId} and tag_id = ${row.id}`);
         if (mergedInto === undefined) {
-          await deps.products.reportTags(productId, { from: before, to: before.filter((id) => id !== row.id) }, context);
+          await deps.products.reportTags(
+            productId,
+            { from: before, to: before.filter((id) => id !== row.id) },
+            context,
+          );
         }
       }
       await db.delete(schema.tag).where(eq(schema.tag.id, row.id));
@@ -248,7 +274,9 @@ export function tagHandlers(deps: BrandDependencies) {
       const found = await db
         .select()
         .from(schema.tag)
-        .where(sql`${schema.tag.environment_id} = ${environmentId} and lower(${schema.tag.name}) = lower(${name})`)
+        .where(
+          sql`${schema.tag.environment_id} = ${environmentId} and lower(${schema.tag.name}) = lower(${name})`,
+        )
         .limit(1);
       let row = found[0];
       if (!row) {
@@ -263,9 +291,9 @@ export function tagHandlers(deps: BrandDependencies) {
 
   return {
     create: (async (input, context) =>
-      presentTag(await createTag(environmentOf(context).id, input, context))) satisfies OperationHandler<
-      typeof tagCreate
-    >,
+      presentTag(
+        await createTag(environmentOf(context).id, input, context),
+      )) satisfies OperationHandler<typeof tagCreate>,
 
     update: (async (input, context) => {
       const environment = environmentOf(context);
@@ -273,7 +301,10 @@ export function tagHandlers(deps: BrandDependencies) {
       const changes: Partial<typeof schema.tag.$inferInsert> = {};
       if (input.name !== undefined) {
         const name = checkTagName(input.name);
-        if (name.toLowerCase() !== current.name.toLowerCase() && (await nameTaken(environment.id, name, current.id))) {
+        if (
+          name.toLowerCase() !== current.name.toLowerCase() &&
+          (await nameTaken(environment.id, name, current.id))
+        ) {
           throw new ApiError({ code: 'UNIQUE', field: 'name' });
         }
         changes.name = name;
@@ -287,12 +318,18 @@ export function tagHandlers(deps: BrandDependencies) {
       }
       if (input.is_public !== undefined) changes.is_public = input.is_public;
       if (input.color !== undefined) changes.color = checkColor(input.color) ?? null;
-      if (input.description !== undefined) changes.description = optionalText(input.description) ?? null;
+      if (input.description !== undefined)
+        changes.description = optionalText(input.description) ?? null;
       let updated: TagRow | undefined;
       try {
         [updated] = await db
           .update(schema.tag)
-          .set({ ...changes, updated_at: new Date(), version: sql`${schema.tag.version} + 1`, ...actorColumns(context) })
+          .set({
+            ...changes,
+            updated_at: new Date(),
+            version: sql`${schema.tag.version} + 1`,
+            ...actorColumns(context),
+          })
           .where(eq(schema.tag.id, current.id))
           .returning();
       } catch (error) {
@@ -306,7 +343,13 @@ export function tagHandlers(deps: BrandDependencies) {
         before: current,
         after: updated,
       });
-      const diff = diffFields(current, updated, ['name', 'slug', 'is_public', 'color', 'description']);
+      const diff = diffFields(current, updated, [
+        'name',
+        'slug',
+        'is_public',
+        'color',
+        'description',
+      ]);
       if (Object.keys(diff).length > 0) {
         await emit(context, 'tag.updated', updated.id, presentTag(updated), diff);
       }
@@ -314,14 +357,19 @@ export function tagHandlers(deps: BrandDependencies) {
     }) satisfies OperationHandler<typeof tagUpdate>,
 
     get: (async (input, context) =>
-      presentTag(await findTag(environmentOf(context).id, input.id, { field: 'id' }))) satisfies OperationHandler<
-      typeof tagGet
-    >,
+      presentTag(
+        await findTag(environmentOf(context).id, input.id, { field: 'id' }),
+      )) satisfies OperationHandler<typeof tagGet>,
 
     list: (async (input, context) => {
       const environment = environmentOf(context);
       const list = resolveList(input, LIST_SPEC);
-      const cursorQuery = { op: 'tag.list', filter: input.filter ?? null, search: list.search, sort: list.sort };
+      const cursorQuery = {
+        op: 'tag.list',
+        filter: input.filter ?? null,
+        search: list.search,
+        sort: list.sort,
+      };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
       const search = list.search
         ? sql`(name ilike ${`%${escapeLike(list.search)}%`} or slug ilike ${`%${escapeLike(list.search)}%`})`
@@ -333,8 +381,15 @@ export function tagHandlers(deps: BrandDependencies) {
           and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}
         order by ${orderBy(list.sort, SORT_COLUMNS)}
         limit ${list.first + 1}`);
-      const cursorSort = list.sort.map((key) => (key.field === 'name' ? { ...key, field: 'name_key' } : key));
-      const page = buildPage(found.rows, { ...list, sort: cursorSort }, cursorQuery, context.cursors);
+      const cursorSort = list.sort.map((key) =>
+        key.field === 'name' ? { ...key, field: 'name_key' } : key,
+      );
+      const page = buildPage(
+        found.rows,
+        { ...list, sort: cursorSort },
+        cursorQuery,
+        context.cursors,
+      );
       let total: number | undefined;
       if (list.includeTotal) {
         const counted = await db.execute<{ n: string }>(
@@ -381,10 +436,16 @@ export function tagHandlers(deps: BrandDependencies) {
 
     merge: (async (input, context) => {
       const environment = environmentOf(context);
-      const target = await findTag(environment.id, input.target_id, { lock: true, field: 'target_id' });
+      const target = await findTag(environment.id, input.target_id, {
+        lock: true,
+        field: 'target_id',
+      });
       const sources: TagRow[] = [];
       for (const [index, ref] of input.source_ids.entries()) {
-        const source = await findTag(environment.id, ref, { lock: true, field: `source_ids[${String(index)}]` });
+        const source = await findTag(environment.id, ref, {
+          lock: true,
+          field: `source_ids[${String(index)}]`,
+        });
         if (source.id === target.id) throw categoryError('BRAND_MERGE_INVALID', 'target_id');
         if (!sources.some((s) => s.id === source.id)) sources.push(source);
       }
@@ -419,12 +480,20 @@ export function tagHandlers(deps: BrandDependencies) {
         source_ids: sourceIds.map(tg),
         products_retagged: retagged,
       });
-      return { target: presentTag(await findTag(environment.id, tg(target.id))), products_retagged: retagged };
+      return {
+        target: presentTag(await findTag(environment.id, tg(target.id))),
+        products_retagged: retagged,
+      };
     }) satisfies OperationHandler<typeof tagMerge>,
 
     bulkAssign: (async (input, context) => {
       const environment = environmentOf(context);
-      const { rows, created } = await resolveTags(environment.id, input, input.create_missing === true, context);
+      const { rows, created } = await resolveTags(
+        environment.id,
+        input,
+        input.create_missing === true,
+        context,
+      );
       const productIds = new Map<string, string>();
       for (const [index, ref] of input.product_ids.entries()) {
         const id = decodePublicId('prd', ref);
@@ -448,15 +517,18 @@ export function tagHandlers(deps: BrandDependencies) {
         }
         const added = after.filter((id) => !before.includes(id));
         if (added.length === 0) continue;
-        await db.insert(schema.productTag).values(
-          added.map((tagId) => ({
-            environment_id: environment.id,
-            product_id: productId,
-            tag_id: tagId,
-            created_by_type: context.principal.actor.type,
-            created_by_id: context.principal.actor.id,
-          })),
-        ).onConflictDoNothing();
+        await db
+          .insert(schema.productTag)
+          .values(
+            added.map((tagId) => ({
+              environment_id: environment.id,
+              product_id: productId,
+              tag_id: tagId,
+              created_by_type: context.principal.actor.type,
+              created_by_id: context.principal.actor.id,
+            })),
+          )
+          .onConflictDoNothing();
         await deps.products.reportTags(productId, { from: before, to: after }, context);
         updated.push(ref);
       }
@@ -464,7 +536,11 @@ export function tagHandlers(deps: BrandDependencies) {
       await writeAudit(deps.audit, context, {
         operation: 'tag.bulk_assign',
         action: 'update',
-        resource: { type: 'tag', id: rows[0]?.id ?? newId(), display: rows.map((r) => r.name).join(', ') },
+        resource: {
+          type: 'tag',
+          id: rows[0]?.id ?? newId(),
+          display: rows.map((r) => r.name).join(', '),
+        },
         context: { updated_count: updated.length, created_tags: created.length },
       });
       return { updated, created_tags: created.map((row) => tg(row.id)), errors };
@@ -482,7 +558,10 @@ export function tagHandlers(deps: BrandDependencies) {
         const after = before.filter((id) => !ids.includes(id));
         if (after.length === before.length) continue;
         await db.execute(sql`delete from product_tag where environment_id = ${environment.id}
-          and product_id = ${productId} and tag_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`);
+          and product_id = ${productId} and tag_id in (${sql.join(
+            ids.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})`);
         await deps.products.reportTags(productId, { from: before, to: after }, context);
         updated.push(ref);
       }
@@ -490,7 +569,11 @@ export function tagHandlers(deps: BrandDependencies) {
       await writeAudit(deps.audit, context, {
         operation: 'tag.bulk_unassign',
         action: 'update',
-        resource: { type: 'tag', id: rows[0]?.id ?? newId(), display: rows.map((r) => r.name).join(', ') },
+        resource: {
+          type: 'tag',
+          id: rows[0]?.id ?? newId(),
+          display: rows.map((r) => r.name).join(', '),
+        },
         context: { updated_count: updated.length },
       });
       return { updated };

@@ -21,7 +21,11 @@ import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/c
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { brandHandlers } from './brand.handlers.js';
-import { resolveBrandDependencies, type BrandDependencies, type BrandsModuleOptions } from './ports.js';
+import {
+  resolveBrandDependencies,
+  type BrandDependencies,
+  type BrandsModuleOptions,
+} from './ports.js';
 import { tagHandlers } from './tag.handlers.js';
 
 const BRAND_DEPENDENCIES = Symbol('BRAND_DEPENDENCIES');

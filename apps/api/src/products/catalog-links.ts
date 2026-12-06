@@ -69,7 +69,9 @@ export class DatabaseProductCatalogLinks implements ProductCatalogLinks {
       const batch = await db
         .select()
         .from(schema.product)
-        .where(sql`${inArray(schema.product.brand_id, [...from])} and ${schema.product.deleted_at} is null`)
+        .where(
+          sql`${inArray(schema.product.brand_id, [...from])} and ${schema.product.deleted_at} is null`,
+        )
         .orderBy(schema.product.id)
         .limit(500)
         .for('update');

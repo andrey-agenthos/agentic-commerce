@@ -15,10 +15,10 @@ import {
   type collectionReorderProducts,
   type collectionUnpinProducts,
 } from '@commerce/contracts';
-import { db, schema, sql } from '@commerce/db';
+import { db, schema, sql, eq } from '@commerce/db';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
-import { channelGuard, resolveChannel } from '../products/list-sql.js';
+import { channelGuard } from '../products/list-sql.js';
 import { listMembers } from './members.js';
 import type { CollectionDependencies } from './ports.js';
 import { countMatching } from './rule-sql.js';
@@ -29,7 +29,6 @@ import {
   col,
   emitProductsChanged,
   findCollection,
-  loadRules,
   manualOrder,
   pinOrder,
   prd,
@@ -38,7 +37,6 @@ import {
   writePins,
   type CollectionRow,
 } from './store.js';
-import { eq } from '@commerce/db';
 
 // F08 §9.3 products of a collection: manual membership (F08.8), pins and exclusions of smart
 // collections (F08.9), rule preview and rematerialization.
@@ -56,7 +54,8 @@ export function memberHandlers(deps: CollectionDependencies) {
 
   async function existing(ids: readonly string[], field: string): Promise<void> {
     const facts = await deps.products.find(ids);
-    for (const [index, id] of ids.entries()) if (!facts.has(id)) throw notFound(`${field}[${String(index)}]`);
+    for (const [index, id] of ids.entries())
+      if (!facts.has(id)) throw notFound(`${field}[${String(index)}]`);
   }
 
   const requireKind = (row: CollectionRow, kind: 'manual' | 'smart', field = 'id') => {
@@ -89,13 +88,18 @@ export function memberHandlers(deps: CollectionDependencies) {
     });
     await emitProductsChanged(context, row, { source: 'manual', ...change });
     if (reportProducts) {
-      for (const id of change.added) await deps.products.reportCollections(id, { from: [], to: [row.id] }, context);
-      for (const id of change.removed) await deps.products.reportCollections(id, { from: [row.id], to: [] }, context);
+      for (const id of change.added)
+        await deps.products.reportCollections(id, { from: [], to: [row.id] }, context);
+      for (const id of change.removed)
+        await deps.products.reportCollections(id, { from: [row.id], to: [] }, context);
     }
   }
 
   async function pinsOf(environmentId: string, collectionId: string) {
-    return (await pinOrder(environmentId, collectionId)).map((id, index) => ({ product_id: prd(id), position: index + 1 }));
+    return (await pinOrder(environmentId, collectionId)).map((id, index) => ({
+      product_id: prd(id),
+      position: index + 1,
+    }));
   }
 
   return {
@@ -103,12 +107,14 @@ export function memberHandlers(deps: CollectionDependencies) {
       const environment = environmentOf(context);
       const collection = await findCollection(environment.id, input.id, { field: 'id' });
       const guard = channelGuard(deps.channels, context);
-      const channel = input.channel ? await guard.resolve(environment.id, input.channel, 'channel') : undefined;
+      const channel = input.channel
+        ? await guard.resolve(environment.id, input.channel, 'channel')
+        : undefined;
       if (collection.evaluation_scope === 'per_channel' && !channel) {
         throw new ApiError({ code: 'REQUIRED', field: 'channel' });
       }
       const strategy = input.sort_strategy ?? 'default';
-      const first = input.first ?? 50;
+      const first = input.first;
       const cursorQuery = {
         op: 'collection.products',
         filter: { id: collection.id, excluded: input.include_excluded === true },
@@ -116,7 +122,9 @@ export function memberHandlers(deps: CollectionDependencies) {
         channel: channel?.id,
         sort: [{ field: strategy, direction: 'asc' as const, nulls: 'last' as const }],
       };
-      const offset = input.after ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0) : 0;
+      const offset = input.after
+        ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0)
+        : 0;
       const rows = await listMembers({
         environmentId: environment.id,
         collection,
@@ -162,7 +170,13 @@ export function memberHandlers(deps: CollectionDependencies) {
       const added = ids.filter((id) => !present.has(id));
       const skipped = ids.filter((id) => present.has(id));
       if (order.length + added.length > MAX_MANUAL_COLLECTION_PRODUCTS) {
-        throw new ApiError({ code: 'PLAN_LIMIT_EXCEEDED', details: { limit: MAX_MANUAL_COLLECTION_PRODUCTS, reason: 'products_per_manual_collection' } });
+        throw new ApiError({
+          code: 'PLAN_LIMIT_EXCEEDED',
+          details: {
+            limit: MAX_MANUAL_COLLECTION_PRODUCTS,
+            reason: 'products_per_manual_collection',
+          },
+        });
       }
       if (added.length > 0) {
         const at = Math.min(Math.max((input.position ?? order.length + 1) - 1, 0), order.length);
@@ -181,7 +195,12 @@ export function memberHandlers(deps: CollectionDependencies) {
       const order = await manualOrder(environment.id, row.id);
       const removed = ids.filter((id) => order.includes(id));
       if (removed.length > 0) {
-        await applyManualOrder(environment.id, row.id, order.filter((id) => !removed.includes(id)), context.principal.actor);
+        await applyManualOrder(
+          environment.id,
+          row.id,
+          order.filter((id) => !removed.includes(id)),
+          context.principal.actor,
+        );
         await settle(context, row, 'collection.remove_products', { added: [], removed }, true);
       }
       return { removed: removed.map(prd) };
@@ -207,7 +226,8 @@ export function memberHandlers(deps: CollectionDependencies) {
         for (const [index, move] of (input.moves ?? []).entries()) {
           const [id] = productIds([move.product_id], `moves[${String(index)}].product_id`);
           const from = next.indexOf(id as string);
-          if (from === -1) throw categoryError('PRODUCT_NOT_IN_CATEGORY', `moves[${String(index)}].product_id`);
+          if (from === -1)
+            throw categoryError('PRODUCT_NOT_IN_CATEGORY', `moves[${String(index)}].product_id`);
           next.splice(from, 1);
           next.splice(Math.min(move.position - 1, next.length), 0, id as string);
         }
@@ -215,16 +235,25 @@ export function memberHandlers(deps: CollectionDependencies) {
       const updated = next.reduce((n, id, index) => (before[index] === id ? n : n + 1), 0);
       if (updated > 0) {
         await applyManualOrder(environment.id, row.id, next, context.principal.actor);
-        await db.update(schema.collection).set({ version: sql`${schema.collection.version} + 1` }).where(eq(schema.collection.id, row.id));
+        await db
+          .update(schema.collection)
+          .set({ version: sql`${schema.collection.version} + 1` })
+          .where(eq(schema.collection.id, row.id));
         await writeAudit(deps.audit, context, {
           operation: 'collection.reorder_products',
           action: 'update',
           resource: { type: 'collection', id: row.id, display: row.name },
           context: { updated },
         });
-        await emit(context, 'collection.updated', row.id, await snapshotOf(await findCollection(environment.id, col(row.id))), {
-          product_order: [null, 'changed'],
-        });
+        await emit(
+          context,
+          'collection.updated',
+          row.id,
+          await snapshotOf(await findCollection(environment.id, col(row.id))),
+          {
+            product_order: [null, 'changed'],
+          },
+        );
       }
       return { updated };
     }) satisfies OperationHandler<typeof collectionReorderProducts>,
@@ -237,12 +266,18 @@ export function memberHandlers(deps: CollectionDependencies) {
         id: productIds([item.product_id], `items[${String(index)}].product_id`)[0] as string,
         position: item.position,
       }));
-      await existing(items.map((item) => item.id), 'items');
+      await existing(
+        items.map((item) => item.id),
+        'items',
+      );
       if (input.allow_non_matching !== true) {
         const matching = await db.execute<{ product_id: string }>(sql`
           select distinct product_id from collection_product
           where collection_id = ${row.id} and source = 'rule' and not is_excluded
-            and product_id in (${sql.join(items.map((item) => sql`${item.id}::uuid`), sql`, `)})`);
+            and product_id in (${sql.join(
+              items.map((item) => sql`${item.id}::uuid`),
+              sql`, `,
+            )})`);
         const ok = new Set(matching.rows.map((r) => r.product_id));
         for (const [index, item] of items.entries()) {
           if (!ok.has(item.id)) throw invalid(`items[${String(index)}].product_id`, 'not_matching');
@@ -255,12 +290,19 @@ export function memberHandlers(deps: CollectionDependencies) {
         if (from !== -1) order.splice(from, 1);
         order.splice(Math.min(item.position - 1, order.length), 0, item.id);
       }
-      if (order.length > MAX_COLLECTION_PINS) throw categoryError('TOO_MANY_PINS', 'items', { limit: MAX_COLLECTION_PINS });
+      if (order.length > MAX_COLLECTION_PINS)
+        throw categoryError('TOO_MANY_PINS', 'items', { limit: MAX_COLLECTION_PINS });
       // A pin replaces an exclusion of the same product.
       await db.execute(sql`delete from collection_product where collection_id = ${row.id} and is_excluded
-        and product_id in (${sql.join(items.map((item) => sql`${item.id}::uuid`), sql`, `)})`);
+        and product_id in (${sql.join(
+          items.map((item) => sql`${item.id}::uuid`),
+          sql`, `,
+        )})`);
       await writePins(environment.id, row.id, order, context.principal.actor);
-      await settle(context, row, 'collection.pin_products', { added: items.map((i) => i.id).filter((id) => !before.has(id)), removed: [] });
+      await settle(context, row, 'collection.pin_products', {
+        added: items.map((i) => i.id).filter((id) => !before.has(id)),
+        removed: [],
+      });
       return { pins: await pinsOf(environment.id, row.id) };
     }) satisfies OperationHandler<typeof collectionPinProducts>,
 
@@ -272,13 +314,24 @@ export function memberHandlers(deps: CollectionDependencies) {
       const order = await pinOrder(environment.id, row.id);
       const removed = ids.filter((id) => order.includes(id));
       if (removed.length > 0) {
-        await writePins(environment.id, row.id, order.filter((id) => !removed.includes(id)), context.principal.actor);
+        await writePins(
+          environment.id,
+          row.id,
+          order.filter((id) => !removed.includes(id)),
+          context.principal.actor,
+        );
         // A pinned non-matching member leaves with its pin.
         const stillMatching = await db.execute<{ product_id: string }>(sql`
           select distinct product_id from collection_product where collection_id = ${row.id} and source = 'rule'
-            and product_id in (${sql.join(removed.map((id) => sql`${id}::uuid`), sql`, `)})`);
+            and product_id in (${sql.join(
+              removed.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`);
         const keeps = new Set(stillMatching.rows.map((r) => r.product_id));
-        await settle(context, row, 'collection.unpin_products', { added: [], removed: removed.filter((id) => !keeps.has(id)) });
+        await settle(context, row, 'collection.unpin_products', {
+          added: [],
+          removed: removed.filter((id) => !keeps.has(id)),
+        });
       }
       return { pins: await pinsOf(environment.id, row.id) };
     }) satisfies OperationHandler<typeof collectionUnpinProducts>,
@@ -290,28 +343,39 @@ export function memberHandlers(deps: CollectionDependencies) {
       const ids = productIds(input.product_ids, 'product_ids');
       await existing(ids, 'product_ids');
       const pins = await pinOrder(environment.id, row.id);
-      const idList = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+      const idList = sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
       const wasMember = await db.execute<{ product_id: string }>(sql`
         select product_id from collection_product where collection_id = ${row.id}
         group by product_id having not bool_or(is_excluded) and product_id in (${idList})`);
-      await db.execute(sql`delete from collection_product where collection_id = ${row.id} and is_pinned and product_id in (${idList})`);
+      await db.execute(
+        sql`delete from collection_product where collection_id = ${row.id} and is_pinned and product_id in (${idList})`,
+      );
       if (ids.some((id) => pins.includes(id))) {
         const remaining = pins.filter((id) => !ids.includes(id));
         await writePins(environment.id, row.id, remaining, context.principal.actor);
       }
-      await db.insert(schema.collectionProduct).values(
-        ids.map((id) => ({
-          environment_id: environment.id,
-          collection_id: row.id,
-          product_id: id,
-          channel_id: null,
-          source: 'manual' as const,
-          is_excluded: true,
-          added_by_type: context.principal.actor.type as 'user',
-          added_by_id: context.principal.actor.id,
-        })),
-      ).onConflictDoNothing();
-      await settle(context, row, 'collection.exclude_products', { added: [], removed: wasMember.rows.map((r) => r.product_id) });
+      await db
+        .insert(schema.collectionProduct)
+        .values(
+          ids.map((id) => ({
+            environment_id: environment.id,
+            collection_id: row.id,
+            product_id: id,
+            channel_id: null,
+            source: 'manual' as const,
+            is_excluded: true,
+            added_by_type: context.principal.actor.type as 'user',
+            added_by_id: context.principal.actor.id,
+          })),
+        )
+        .onConflictDoNothing();
+      await settle(context, row, 'collection.exclude_products', {
+        added: [],
+        removed: wasMember.rows.map((r) => r.product_id),
+      });
       return { updated: ids.map(prd) };
     }) satisfies OperationHandler<typeof collectionExcludeProducts>,
 
@@ -320,7 +384,10 @@ export function memberHandlers(deps: CollectionDependencies) {
       const row = await findCollection(environment.id, input.id, { lock: true, field: 'id' });
       requireKind(row, 'smart');
       const ids = productIds(input.product_ids, 'product_ids');
-      const idList = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+      const idList = sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
       const lifted = await db.execute<{ product_id: string }>(sql`
         delete from collection_product where collection_id = ${row.id} and is_excluded and product_id in (${idList})
         returning product_id`);
@@ -351,23 +418,56 @@ export function memberHandlers(deps: CollectionDependencies) {
       if (input.evaluation_scope === 'per_channel') {
         if (channels.length === 0) throw new ApiError({ code: 'REQUIRED', field: 'channel_ids' });
         for (const [index, channel] of channels.entries()) {
-          const result = await countMatching(environment.id, rules, input.rule_match, channel.id, channel.id, index === 0 ? size : 0);
-          counts.push({ channel_id: chn(channel.id), total: result.total, visible: result.visible });
+          const result = await countMatching(
+            environment.id,
+            rules,
+            input.rule_match,
+            channel.id,
+            channel.id,
+            index === 0 ? size : 0,
+          );
+          counts.push({
+            channel_id: chn(channel.id),
+            total: result.total,
+            visible: result.visible,
+          });
           if (index === 0) sample = result.sample;
         }
       } else {
-        const total = await countMatching(environment.id, rules, input.rule_match, null, null, size);
+        const total = await countMatching(
+          environment.id,
+          rules,
+          input.rule_match,
+          null,
+          null,
+          size,
+        );
         counts.push({ channel_id: null, total: total.total, visible: null });
         sample = total.sample;
         for (const channel of channels) {
-          const result = await countMatching(environment.id, rules, input.rule_match, null, channel.id, 0);
-          counts.push({ channel_id: chn(channel.id), total: result.total, visible: result.visible });
+          const result = await countMatching(
+            environment.id,
+            rules,
+            input.rule_match,
+            null,
+            channel.id,
+            0,
+          );
+          counts.push({
+            channel_id: chn(channel.id),
+            total: result.total,
+            visible: result.visible,
+          });
         }
       }
       if (input.collection_id !== undefined) {
-        const collection = await findCollection(environment.id, input.collection_id, { field: 'collection_id' });
+        const collection = await findCollection(environment.id, input.collection_id, {
+          field: 'collection_id',
+        });
         const pins = await pinOrder(environment.id, collection.id);
-        const excluded = await db.execute<{ n: string }>(sql`select count(distinct product_id)::text as n from collection_product where collection_id = ${collection.id} and is_excluded`);
+        const excluded = await db.execute<{ n: string }>(
+          sql`select count(distinct product_id)::text as n from collection_product where collection_id = ${collection.id} and is_excluded`,
+        );
         counts[0] = {
           ...(counts[0] as (typeof counts)[number]),
           total: (counts[0]?.total ?? 0) + pins.length - Number(excluded.rows[0]?.n ?? 0),
@@ -380,18 +480,21 @@ export function memberHandlers(deps: CollectionDependencies) {
       const environment = environmentOf(context);
       const row = await findCollection(environment.id, input.id, { lock: true, field: 'id' });
       requireKind(row, 'smart');
-      if (row.materialization_status === 'running') throw categoryError('MATERIALIZATION_IN_PROGRESS', 'id');
+      if (row.materialization_status === 'running')
+        throw categoryError('MATERIALIZATION_IN_PROGRESS', 'id');
       await db
         .update(schema.collection)
-        .set({ materialization_status: 'pending', materialization_attempts: 0, materialization_retry_at: null })
+        .set({
+          materialization_status: 'pending',
+          materialization_attempts: 0,
+          materialization_retry_at: null,
+        })
         .where(eq(schema.collection.id, row.id));
       await writeAudit(deps.audit, context, {
         operation: 'collection.rematerialize',
         action: 'update',
         resource: { type: 'collection', id: row.id, display: row.name },
       });
-      void loadRules;
-      void resolveChannel;
       return { status: 'pending' as const };
     }) satisfies OperationHandler<typeof collectionRematerialize>,
   };

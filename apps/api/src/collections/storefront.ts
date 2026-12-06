@@ -26,11 +26,19 @@ const ast = (id: string | null) => (id === null ? null : encodePublicId('ast', i
 const notFound = () => new ApiError({ code: 'NOT_FOUND' });
 const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 
-const LIVE = (alias: string) => sql.raw(`${alias}.is_published
+const LIVE = (alias: string) =>
+  sql.raw(`${alias}.is_published
   and (${alias}.published_at is null or ${alias}.published_at <= now())
   and (${alias}.unpublish_at is null or ${alias}.unpublish_at > now())`);
 
-type Translation = { name: string | null; slug: string | null; description: Record<string, unknown> | null; seo_title: string | null; seo_description: string | null; background_alt?: string | null };
+type Translation = {
+  name: string | null;
+  slug: string | null;
+  description: Record<string, unknown> | null;
+  seo_title: string | null;
+  seo_description: string | null;
+  background_alt?: string | null;
+};
 
 async function cards(
   handlers: OperationHandlers,
@@ -43,7 +51,12 @@ async function cards(
   const publicIds = ids.map((id) => encodePublicId('prd', id));
   if (publicIds.length === 0) return [];
   const result = (await list(
-    { channel: input.channel, locale: input.locale, first: Math.max(1, publicIds.length), filter: { ids: publicIds } },
+    {
+      channel: input.channel,
+      locale: input.locale,
+      first: Math.max(1, publicIds.length),
+      filter: { ids: publicIds },
+    },
     context,
   )) as { items: { id: string }[] };
   const byId = new Map(result.items.map((item) => [item.id, item]));
@@ -54,7 +67,11 @@ async function cards(
 }
 
 export function storefrontCollectionHandlers(handlers: OperationHandlers) {
-  async function translationOf(table: 'collection' | 'brand', id: string, locale: string | undefined) {
+  async function translationOf(
+    table: 'collection' | 'brand',
+    id: string,
+    locale: string | undefined,
+  ) {
     if (locale === undefined) return undefined;
     const rows = await db.execute<Translation>(sql`
       select name, slug, description, seo_title, seo_description ${table === 'collection' ? sql`, background_alt` : sql``}
@@ -103,7 +120,10 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
       background_image:
         row.background_asset_id === null
           ? null
-          : { asset_id: ast(row.background_asset_id) as string, alt: t?.background_alt ?? row.background_alt },
+          : {
+              asset_id: ast(row.background_asset_id) as string,
+              alt: t?.background_alt ?? row.background_alt,
+            },
       sort_strategy: row.sort_strategy,
       seo: {
         title: t?.seo_title ?? row.seo_title,
@@ -134,11 +154,16 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
       search: input.search,
       sort: [{ field: sort, direction: 'asc' as const, nulls: 'last' as const }],
     };
-    const offset = input.after ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0) : 0;
+    const offset = input.after
+      ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0)
+      : 0;
     const search = input.search
       ? sql`and (c.name ilike ${`%${escapeLike(input.search)}%`} or c.slug ilike ${`%${escapeLike(input.search)}%`})`
       : sql``;
-    const order = sort === 'published_at' ? sql`l.published_at desc nulls last, c.id` : sql`lower(c.name), c.id`;
+    const order =
+      sort === 'published_at'
+        ? sql`l.published_at desc nulls last, c.id`
+        : sql`lower(c.name), c.id`;
     const rows = await db.execute<CollectionRow>(sql`
       select c.* from collection c
       join collection_channel_listing l on l.collection_id = c.id and l.channel_id = ${channel.id} and ${LIVE('l')}
@@ -146,7 +171,16 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
       order by ${order} limit ${input.first + 1} offset ${offset}`);
     const page = rows.rows.slice(0, input.first);
     const items = await Promise.all(
-      page.map((row) => present({ ...row, created_at: new Date(row.created_at), updated_at: new Date(row.updated_at) } as CollectionRow, input.locale)),
+      page.map((row) =>
+        present(
+          {
+            ...row,
+            created_at: new Date(row.created_at),
+            updated_at: new Date(row.updated_at),
+          },
+          input.locale,
+        ),
+      ),
     );
     const sign = (position: number) => context.cursors.sign(cursorQuery, [position]);
     return {
@@ -160,12 +194,20 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
     };
   };
 
-  const products: OperationHandler<typeof storefrontCollectionProducts> = async (input, context) => {
+  const products: OperationHandler<typeof storefrontCollectionProducts> = async (
+    input,
+    context,
+  ) => {
     const environment = environmentOf(context);
     if (input.channel === undefined) throw new ApiError({ code: 'REQUIRED', field: 'channel' });
     const channel = await resolveChannel(environment.id, input.channel, 'channel');
     const raw = decodePublicId('col', input.collection);
-    const row = await resolve(environment.id, raw === undefined ? { slug: input.collection } : { id: input.collection }, channel.id, input.locale);
+    const row = await resolve(
+      environment.id,
+      raw === undefined ? { slug: input.collection } : { id: input.collection },
+      channel.id,
+      input.locale,
+    );
     const strategy = input.sort ?? 'default';
     const cursorQuery = {
       op: 'storefront_collection.products',
@@ -174,13 +216,15 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
       channel: channel.id,
       sort: [{ field: strategy, direction: 'asc' as const, nulls: 'last' as const }],
     };
-    const offset = input.after ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0) : 0;
+    const offset = input.after
+      ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0)
+      : 0;
     const members = await listMembers({
       environmentId: environment.id,
       collection: row,
       channelId: channel.id,
       includeExcluded: false,
-      strategy: strategy as never,
+      strategy: strategy,
       storefront: true,
       limit: input.first + 1,
       offset,
@@ -202,12 +246,27 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
   // ---- brands ------------------------------------------------------------------------------
 
   type BrandRow = {
-    id: string; name: string; slug: string; description: Record<string, unknown> | null; logo_asset_id: string | null;
-    logo_dark_asset_id: string | null; banner_asset_id: string | null; website_url: string | null; country_of_origin: string | null;
-    is_featured: boolean; manufacturer_legal_name: string | null; manufacturer_address: Record<string, unknown> | null;
-    manufacturer_email: string | null; manufacturer_contact_url: string | null; eu_responsible_person: Record<string, unknown> | null;
-    seo_title: string | null; seo_description: string | null; canonical_url: string | null; noindex: boolean;
-    product_count: number; metadata: Record<string, unknown>;
+    id: string;
+    name: string;
+    slug: string;
+    description: Record<string, unknown> | null;
+    logo_asset_id: string | null;
+    logo_dark_asset_id: string | null;
+    banner_asset_id: string | null;
+    website_url: string | null;
+    country_of_origin: string | null;
+    is_featured: boolean;
+    manufacturer_legal_name: string | null;
+    manufacturer_address: Record<string, unknown> | null;
+    manufacturer_email: string | null;
+    manufacturer_contact_url: string | null;
+    eu_responsible_person: Record<string, unknown> | null;
+    seo_title: string | null;
+    seo_description: string | null;
+    canonical_url: string | null;
+    noindex: boolean;
+    product_count: number;
+    metadata: Record<string, unknown>;
   };
 
   /** Products of a brand that are active, visible and listed in the channel. */
@@ -216,11 +275,17 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
     where p.brand_id = ${brandId} and p.deleted_at is null and p.status = 'active'
       and l.is_visible_cached and l.visible_in_listings`;
 
-  async function presentBrand(row: BrandRow, locale: string | undefined, channelId: string | undefined) {
+  async function presentBrand(
+    row: BrandRow,
+    locale: string | undefined,
+    channelId: string | undefined,
+  ) {
     const t = await translationOf('brand', row.id, locale);
     let count = row.product_count;
     if (channelId !== undefined) {
-      const counted = await db.execute<{ n: string }>(sql`select count(*)::text as n ${visibleProducts(row.id, channelId)}`);
+      const counted = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n ${visibleProducts(row.id, channelId)}`,
+      );
       count = Number(counted.rows[0]?.n ?? 0);
     }
     return {
@@ -252,7 +317,11 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
     };
   }
 
-  async function resolveBrand(environmentId: string, ref: { id?: string | undefined; slug?: string | undefined }, locale: string | undefined) {
+  async function resolveBrand(
+    environmentId: string,
+    ref: { id?: string | undefined; slug?: string | undefined },
+    locale: string | undefined,
+  ) {
     let where;
     if (ref.id !== undefined) {
       const raw = decodePublicId('brd', ref.id);
@@ -271,22 +340,37 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
 
   const brandGet: OperationHandler<typeof storefrontBrandGet> = async (input, context) => {
     const environment = environmentOf(context);
-    const channel = input.channel ? await resolveChannel(environment.id, input.channel, 'channel') : undefined;
-    return presentBrand(await resolveBrand(environment.id, input, input.locale), input.locale, channel?.id);
+    const channel = input.channel
+      ? await resolveChannel(environment.id, input.channel, 'channel')
+      : undefined;
+    return presentBrand(
+      await resolveBrand(environment.id, input, input.locale),
+      input.locale,
+      channel?.id,
+    );
   };
 
   const brandList: OperationHandler<typeof storefrontBrandList> = async (input, context) => {
     const environment = environmentOf(context);
-    const channel = input.channel ? await resolveChannel(environment.id, input.channel, 'channel') : undefined;
-    if (input.only_with_products === true && !channel) throw new ApiError({ code: 'REQUIRED', field: 'channel' });
+    const channel = input.channel
+      ? await resolveChannel(environment.id, input.channel, 'channel')
+      : undefined;
+    if (input.only_with_products === true && !channel)
+      throw new ApiError({ code: 'REQUIRED', field: 'channel' });
     const sort = input.sort ?? 'name';
     const cursorQuery = {
       op: 'storefront_brand.list',
-      filter: { channel: channel?.id ?? null, featured: input.is_featured ?? null, only: input.only_with_products ?? false },
+      filter: {
+        channel: channel?.id ?? null,
+        featured: input.is_featured ?? null,
+        only: input.only_with_products ?? false,
+      },
       search: input.search,
       sort: [{ field: sort, direction: 'asc' as const, nulls: 'last' as const }],
     };
-    const offset = input.after ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0) : 0;
+    const offset = input.after
+      ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0)
+      : 0;
     const search = input.search
       ? sql`and (b.name ilike ${`%${escapeLike(input.search)}%`} or b.slug ilike ${`%${escapeLike(input.search)}%`})`
       : sql``;
@@ -296,14 +380,17 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
             where p.brand_id = b.id and p.deleted_at is null and p.status = 'active'
               and l.is_visible_cached and l.visible_in_listings)`
         : sql``;
-    const order = sort === 'sort_order' ? sql`b.sort_order, lower(b.name), b.id` : sql`lower(b.name), b.id`;
+    const order =
+      sort === 'sort_order' ? sql`b.sort_order, lower(b.name), b.id` : sql`lower(b.name), b.id`;
     const rows = await db.execute<BrandRow>(sql`
       select b.* from brand b
       where b.environment_id = ${environment.id} and b.is_visible
         ${input.is_featured === undefined ? sql`` : sql`and b.is_featured = ${input.is_featured}`}
         ${search} ${withProducts}
       order by ${order} limit ${input.first + 1} offset ${offset}`);
-    const items = await Promise.all(rows.rows.slice(0, input.first).map((row) => presentBrand(row, input.locale, channel?.id)));
+    const items = await Promise.all(
+      rows.rows.slice(0, input.first).map((row) => presentBrand(row, input.locale, channel?.id)),
+    );
     const sign = (position: number) => context.cursors.sign(cursorQuery, [position]);
     return {
       items,
@@ -316,12 +403,19 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
     };
   };
 
-  const brandProducts: OperationHandler<typeof storefrontBrandProducts> = async (input, context) => {
+  const brandProducts: OperationHandler<typeof storefrontBrandProducts> = async (
+    input,
+    context,
+  ) => {
     const environment = environmentOf(context);
     if (input.channel === undefined) throw new ApiError({ code: 'REQUIRED', field: 'channel' });
     const channel = await resolveChannel(environment.id, input.channel, 'channel');
     const raw = decodePublicId('brd', input.brand);
-    const brand = await resolveBrand(environment.id, raw === undefined ? { slug: input.brand } : { id: input.brand }, input.locale);
+    const brand = await resolveBrand(
+      environment.id,
+      raw === undefined ? { slug: input.brand } : { id: input.brand },
+      input.locale,
+    );
     const strategy: ListingStrategy = input.sort ?? 'newest';
     const cursorQuery = {
       op: 'storefront_brand.products',
@@ -330,7 +424,9 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
       channel: channel.id,
       sort: [{ field: strategy, direction: 'asc' as const, nulls: 'last' as const }],
     };
-    const offset = input.after ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0) : 0;
+    const offset = input.after
+      ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0)
+      : 0;
     const ids = await db.execute<{ id: string }>(sql`
       select p.id from product p join product_channel_listing l on l.product_id = p.id and l.channel_id = ${channel.id}
       where p.brand_id = ${brand.id} and p.deleted_at is null and p.status = 'active'

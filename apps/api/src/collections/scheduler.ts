@@ -24,7 +24,11 @@ export function collectionVisibilityScheduler(now: () => Date = () => new Date()
       let flips = 0;
       for (const item of due) {
         flips += await runInScope(
-          { kind: 'environment', organizationId: item.organization_id, environmentId: item.environment_id },
+          {
+            kind: 'environment',
+            organizationId: item.organization_id,
+            environmentId: item.environment_id,
+          },
           async () => {
             const changed = await db.execute<{
               collection_id: string;
@@ -46,15 +50,27 @@ export function collectionVisibilityScheduler(now: () => Date = () => new Date()
               where l.collection_id = next.collection_id and l.channel_id = next.channel_id
                 and l.last_visibility is distinct from next.visible
               returning l.collection_id, l.channel_id, next.visible, c.name, c.slug, l.published_at, l.unpublish_at`);
-            const context = { requestId: randomUUID(), principal: { actor: { type: 'system', id: null } } };
+            const context = {
+              requestId: randomUUID(),
+              principal: { actor: { type: 'system', id: null } },
+            };
             for (const row of changed.rows) {
-              await emit(context, row.visible ? 'collection.published' : 'collection.unpublished', row.collection_id, {
-                collection: { id: encodePublicId('col', row.collection_id), name: row.name, slug: row.slug },
-                channel_id: encodePublicId('chn', row.channel_id),
-                published_at: row.published_at ? new Date(row.published_at).toISOString() : null,
-                unpublish_at: row.unpublish_at ? new Date(row.unpublish_at).toISOString() : null,
-                reason: 'scheduled',
-              });
+              await emit(
+                context,
+                row.visible ? 'collection.published' : 'collection.unpublished',
+                row.collection_id,
+                {
+                  collection: {
+                    id: encodePublicId('col', row.collection_id),
+                    name: row.name,
+                    slug: row.slug,
+                  },
+                  channel_id: encodePublicId('chn', row.channel_id),
+                  published_at: row.published_at ? new Date(row.published_at).toISOString() : null,
+                  unpublish_at: row.unpublish_at ? new Date(row.unpublish_at).toISOString() : null,
+                  reason: 'scheduled',
+                },
+              );
             }
             return changed.rows.length;
           },

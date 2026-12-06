@@ -19,7 +19,14 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
-import { diffFields, emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
+import {
+  diffFields,
+  emit,
+  environmentOf,
+  invalid,
+  notFound,
+  writeAudit,
+} from '../attributes/support.js';
 import { freeSlug, slugBase } from '../attributes/rules.js';
 import {
   checkCanonicalUrl,
@@ -47,8 +54,33 @@ const ast = (id: string | null) => (id === null ? null : encodePublicId('ast', i
 
 /** Member states of the EU (ISO 3166-1 alpha-2); a manufacturer elsewhere needs an EU responsible person (BR-F08-53). */
 const EU_COUNTRIES = new Set([
-  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV',
-  'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE',
+  'AT',
+  'BE',
+  'BG',
+  'HR',
+  'CY',
+  'CZ',
+  'DK',
+  'EE',
+  'FI',
+  'FR',
+  'DE',
+  'GR',
+  'HU',
+  'IE',
+  'IT',
+  'LV',
+  'LT',
+  'LU',
+  'MT',
+  'NL',
+  'PL',
+  'PT',
+  'RO',
+  'SK',
+  'SI',
+  'ES',
+  'SE',
 ]);
 
 export const BRAND_CHANGE_FIELDS = [
@@ -173,7 +205,11 @@ export async function recountBrands(environmentId: string, brandIds: readonly st
 export function brandWarnings(row: BrandRow): Brand['warnings'] {
   const address = row.manufacturer_address;
   const country = address && typeof address['country'] === 'string' ? address['country'] : null;
-  if (country !== null && !EU_COUNTRIES.has(country.toUpperCase()) && row.eu_responsible_person === null) {
+  if (
+    country !== null &&
+    !EU_COUNTRIES.has(country.toUpperCase()) &&
+    row.eu_responsible_person === null
+  ) {
     return [{ code: 'GPSR_EU_RESPONSIBLE_PERSON_MISSING', field: 'eu_responsible_person' }];
   }
   return [];
@@ -250,9 +286,8 @@ export async function presentBrands(rows: readonly BrandRow[]): Promise<Brand[]>
 async function snapshotOf(row: BrandRow) {
   const [presented] = await presentBrands([row]);
   if (!presented) throw new ApiError({ code: 'INTERNAL' });
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- private metadata and warnings are dropped from events
   const { private_metadata: _private, warnings: _warnings, ...rest } = presented;
-  void _private;
-  void _warnings;
   return rest;
 }
 
@@ -294,11 +329,17 @@ export function brandHandlers(deps: BrandDependencies) {
       out.description = description.document;
       out.description_plaintext = description.plaintext;
     }
-    for (const key of ['logo_asset_id', 'logo_dark_asset_id', 'banner_asset_id', 'og_image_asset_id'] as const) {
+    for (const key of [
+      'logo_asset_id',
+      'logo_dark_asset_id',
+      'banner_asset_id',
+      'og_image_asset_id',
+    ] as const) {
       if (input[key] !== undefined) out[key] = await imageAsset(input[key], key);
     }
     if (input.website_url !== undefined) {
-      out.website_url = input.website_url === null ? null : HTTPS_URL(input.website_url, 'website_url');
+      out.website_url =
+        input.website_url === null ? null : HTTPS_URL(input.website_url, 'website_url');
     }
     if (input.country_of_origin !== undefined) {
       if (input.country_of_origin === null) out.country_of_origin = null;
@@ -342,7 +383,8 @@ export function brandHandlers(deps: BrandDependencies) {
       out.eu_responsible_person = person;
     }
     if (input.seo_title !== undefined) out.seo_title = optionalText(input.seo_title);
-    if (input.seo_description !== undefined) out.seo_description = optionalText(input.seo_description);
+    if (input.seo_description !== undefined)
+      out.seo_description = optionalText(input.seo_description);
     if (input.seo_keywords !== undefined) out.seo_keywords = input.seo_keywords;
     if (input.canonical_url !== undefined) {
       checkCanonicalUrl(input.canonical_url);
@@ -385,16 +427,19 @@ export function brandHandlers(deps: BrandDependencies) {
       const description = await richDescription(translation.description, `${field}.description`);
       const values: Partial<typeof schema.brandTranslation.$inferInsert> = {};
       if (translation.name !== undefined) {
-        values.name = translation.name === null ? null : checkName(translation.name, `${field}.name`);
+        values.name =
+          translation.name === null ? null : checkName(translation.name, `${field}.name`);
       }
       if (translation.slug !== undefined) {
-        values.slug = translation.slug === null ? null : checkSlug(translation.slug, `${field}.slug`);
+        values.slug =
+          translation.slug === null ? null : checkSlug(translation.slug, `${field}.slug`);
       }
       if (description) {
         values.description = description.document;
         values.description_plaintext = description.plaintext;
       }
-      if (translation.seo_title !== undefined) values.seo_title = optionalText(translation.seo_title);
+      if (translation.seo_title !== undefined)
+        values.seo_title = optionalText(translation.seo_title);
       if (translation.seo_description !== undefined) {
         values.seo_description = optionalText(translation.seo_description);
       }
@@ -408,7 +453,12 @@ export function brandHandlers(deps: BrandDependencies) {
       try {
         await db
           .insert(schema.brandTranslation)
-          .values({ environment_id: environmentId, brand_id: row.id, locale: translation.locale, ...written })
+          .values({
+            environment_id: environmentId,
+            brand_id: row.id,
+            locale: translation.locale,
+            ...written,
+          })
           .onConflictDoUpdate({
             target: [schema.brandTranslation.brand_id, schema.brandTranslation.locale],
             set: written,
@@ -433,7 +483,8 @@ export function brandHandlers(deps: BrandDependencies) {
         details: { limit: MAX_BRANDS_PER_ENVIRONMENT, reason: 'brands_per_environment' },
       });
     }
-    if (await taken('name', environment.id, name)) throw new ApiError({ code: 'UNIQUE', field: 'name' });
+    if (await taken('name', environment.id, name))
+      throw new ApiError({ code: 'UNIQUE', field: 'name' });
     let slug: string;
     if (input.slug !== undefined) {
       checkSlug(input.slug);
@@ -442,7 +493,9 @@ export function brandHandlers(deps: BrandDependencies) {
       }
       slug = input.slug;
     } else {
-      slug = await freeSlug(slugBase(name, 'brand'), (candidate) => taken('slug', environment.id, candidate));
+      slug = await freeSlug(slugBase(name, 'brand'), (candidate) =>
+        taken('slug', environment.id, candidate),
+      );
     }
     const fields = await fieldColumns(input, undefined, environment.id);
     const [row] = await db
@@ -478,7 +531,10 @@ export function brandHandlers(deps: BrandDependencies) {
     const changes: Partial<Insert> = await fieldColumns(input, current, environment.id);
     if (input.name !== undefined) {
       const name = checkName(input.name);
-      if (name.toLowerCase() !== current.name.toLowerCase() && (await taken('name', environment.id, name, current.id))) {
+      if (
+        name.toLowerCase() !== current.name.toLowerCase() &&
+        (await taken('name', environment.id, name, current.id))
+      ) {
         throw new ApiError({ code: 'UNIQUE', field: 'name' });
       }
       changes.name = name;
@@ -538,14 +594,21 @@ export function brandHandlers(deps: BrandDependencies) {
 
     get: (async (input, context) => {
       const environment = environmentOf(context);
-      const [out] = await presentBrands([await findBrand(environment.id, input.id, { field: 'id' })]);
+      const [out] = await presentBrands([
+        await findBrand(environment.id, input.id, { field: 'id' }),
+      ]);
       return out as Brand;
     }) satisfies OperationHandler<typeof brandGet>,
 
     list: (async (input, context) => {
       const environment = environmentOf(context);
       const list = resolveList(input, LIST_SPEC);
-      const cursorQuery = { op: 'brand.list', filter: input.filter ?? null, search: list.search, sort: list.sort };
+      const cursorQuery = {
+        op: 'brand.list',
+        filter: input.filter ?? null,
+        search: list.search,
+        sort: list.sort,
+      };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
       const search = list.search
         ? sql`(name ilike ${`%${escapeLike(list.search)}%`} or slug ilike ${`%${escapeLike(list.search)}%`})`
@@ -557,8 +620,15 @@ export function brandHandlers(deps: BrandDependencies) {
           and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}
         order by ${orderBy(list.sort, SORT_COLUMNS)}
         limit ${list.first + 1}`);
-      const cursorSort = list.sort.map((key) => (key.field === 'name' ? { ...key, field: 'name_key' } : key));
-      const page = buildPage(found.rows, { ...list, sort: cursorSort }, cursorQuery, context.cursors);
+      const cursorSort = list.sort.map((key) =>
+        key.field === 'name' ? { ...key, field: 'name_key' } : key,
+      );
+      const page = buildPage(
+        found.rows,
+        { ...list, sort: cursorSort },
+        cursorQuery,
+        context.cursors,
+      );
       let total: number | undefined;
       if (list.includeTotal) {
         const counted = await db.execute<{ n: string }>(
@@ -592,7 +662,14 @@ export function brandHandlers(deps: BrandDependencies) {
           code: 'DEPENDENCY',
           details: {
             references: [
-              { module: 'F07', entity_type: 'product', id: null, name: null, status: null, count: products },
+              {
+                module: 'F07',
+                entity_type: 'product',
+                id: null,
+                name: null,
+                status: null,
+                count: products,
+              },
             ],
             product_count: products,
           },
@@ -615,10 +692,16 @@ export function brandHandlers(deps: BrandDependencies) {
 
     merge: (async (input, context) => {
       const environment = environmentOf(context);
-      const target = await findBrand(environment.id, input.target_id, { lock: true, field: 'target_id' });
+      const target = await findBrand(environment.id, input.target_id, {
+        lock: true,
+        field: 'target_id',
+      });
       const sources: BrandRow[] = [];
       for (const [index, ref] of input.source_ids.entries()) {
-        const source = await findBrand(environment.id, ref, { lock: true, field: `source_ids[${String(index)}]` });
+        const source = await findBrand(environment.id, ref, {
+          lock: true,
+          field: `source_ids[${String(index)}]`,
+        });
         if (source.id === target.id) throw categoryError('BRAND_MERGE_INVALID', 'target_id');
         if (!sources.some((s) => s.id === source.id)) sources.push(source);
       }
@@ -652,14 +735,23 @@ export function brandHandlers(deps: BrandDependencies) {
       const environment = environmentOf(context);
       const rows: BrandRow[] = [];
       for (const [index, ref] of input.ordered_ids.entries()) {
-        rows.push(await findBrand(environment.id, ref, { lock: true, field: `ordered_ids[${String(index)}]` }));
+        rows.push(
+          await findBrand(environment.id, ref, {
+            lock: true,
+            field: `ordered_ids[${String(index)}]`,
+          }),
+        );
       }
       let updated = 0;
       for (const [position, row] of rows.entries()) {
         if (row.sort_order === position) continue;
         const [after] = await db
           .update(schema.brand)
-          .set({ sort_order: position, version: sql`${schema.brand.version} + 1`, ...actorColumns(context) })
+          .set({
+            sort_order: position,
+            version: sql`${schema.brand.version} + 1`,
+            ...actorColumns(context),
+          })
           .where(eq(schema.brand.id, row.id))
           .returning();
         if (!after) continue;
@@ -679,7 +771,8 @@ export function brandHandlers(deps: BrandDependencies) {
 
     assignProducts: (async (input, context) => {
       const environment = environmentOf(context);
-      const brand = input.id === null ? null : await findBrand(environment.id, input.id, { field: 'id' });
+      const brand =
+        input.id === null ? null : await findBrand(environment.id, input.id, { field: 'id' });
       const raw = new Map<string, string>();
       for (const [index, ref] of input.product_ids.entries()) {
         const id = decodePublicId('prd', ref);

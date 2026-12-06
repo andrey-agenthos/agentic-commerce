@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { db, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
-import { col, emitProductsChanged, loadRules, recountCollection, type CollectionRow } from './store.js';
+import {
+  col,
+  emitProductsChanged,
+  loadRules,
+  recountCollection,
+  type CollectionRow,
+} from './store.js';
 import { matchingProductIds } from './rule-sql.js';
 import { timeDependence } from './rules.js';
 
@@ -80,9 +86,15 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
         const channels = await channelsOf(row);
         const fresh = new Map<string, Set<string>>();
         for (const channel of channels) {
-          const ids = await matchingProductIds(scope.environmentId, rules, row.rule_match ?? 'all', channel, {
-            now: startedAt,
-          });
+          const ids = await matchingProductIds(
+            scope.environmentId,
+            rules,
+            row.rule_match ?? 'all',
+            channel,
+            {
+              now: startedAt,
+            },
+          );
           fresh.set(channel ?? NO_CHANNEL, new Set(ids));
         }
         // The swap: the row is locked, so nothing changes the rules between the check and the commit.
@@ -91,13 +103,13 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
           .from(schema.collection)
           .where(sql`${schema.collection.id} = ${collectionId}`)
           .for('update');
-        if (!locked) return { status: 'skipped', added: 0, removed: 0 } as RunResult;
+        if (!locked) return { status: 'skipped', added: 0, removed: 0 };
         if (locked.rules_version !== row.rules_version) {
           await db
             .update(schema.collection)
             .set({ materialization_status: 'pending' })
             .where(sql`${schema.collection.id} = ${collectionId}`);
-          return { status: 'pending', added: 0, removed: 0 } as RunResult;
+          return { status: 'pending', added: 0, removed: 0 };
         }
         const diff = await swapRuleRows(scope.environmentId, collectionId, fresh);
         await db
@@ -122,7 +134,11 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
           removed: diff.removed,
           channelIds: [...diff.channelIds],
         });
-        return { status: 'idle', added: diff.added.length, removed: diff.removed.length } as RunResult;
+        return {
+          status: 'idle',
+          added: diff.added.length,
+          removed: diff.removed.length,
+        };
       });
     } catch (error) {
       await failRun(scope, row, error, requestId);
@@ -139,7 +155,11 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
         .update(schema.collection)
         .set({
           materialization_status: 'failed',
-          materialization_error: { code: 'MATERIALIZATION_FAILED', message, at: now().toISOString() },
+          materialization_error: {
+            code: 'MATERIALIZATION_FAILED',
+            message,
+            at: now().toISOString(),
+          },
           materialization_attempts: attempts,
           materialization_retry_at: delay === undefined ? null : new Date(now().getTime() + delay),
           materialization_started_at: null,
@@ -184,7 +204,10 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
           await db.execute(sql`delete from collection_product
             where environment_id = ${environmentId} and collection_id = ${collectionId} and source = 'rule'
               and coalesce(channel_id, ${NO_CHANNEL}::uuid) = ${key}::uuid
-              and product_id in (${sql.join(removed.slice(i, i + 5000).map((id) => sql`${id}::uuid`), sql`, `)})`);
+              and product_id in (${sql.join(
+                removed.slice(i, i + 5000).map((id) => sql`${id}::uuid`),
+                sql`, `,
+              )})`);
         }
       }
       for (let i = 0; i < added.length; i += 5000) {
@@ -207,7 +230,9 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
     }
     // A product that moved between channels is neither added nor removed overall.
     diff.added = [...addedSet].filter((id) => !removedSet.has(id) && !stillMember(have, fresh, id));
-    diff.removed = [...removedSet].filter((id) => !addedSet.has(id) && !stillMember(have, fresh, id));
+    diff.removed = [...removedSet].filter(
+      (id) => !addedSet.has(id) && !stillMember(have, fresh, id),
+    );
     await db.execute(sql`update collection_product set matched_at = ${now()}
       where environment_id = ${environmentId} and collection_id = ${collectionId} and source = 'rule'`);
     return diff;
@@ -250,12 +275,19 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
         let before = false;
         let after = false;
         for (const channel of channels) {
-          const matches = (
-            await matchingProductIds(scope.environmentId, rules, row.rule_match ?? 'all', channel, {
-              productId,
-              now: now(),
-            })
-          ).length > 0;
+          const matches =
+            (
+              await matchingProductIds(
+                scope.environmentId,
+                rules,
+                row.rule_match ?? 'all',
+                channel,
+                {
+                  productId,
+                  now: now(),
+                },
+              )
+            ).length > 0;
           const has = await db.execute(sql`select 1 from collection_product
             where environment_id = ${scope.environmentId} and collection_id = ${collectionId}
               and product_id = ${productId} and source = 'rule'
@@ -337,7 +369,12 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
   /** Smart collections with a time window of at most 7 days are rebuilt every hour (§8.8.4). */
   async function markHourly(): Promise<number> {
     return runCrossEnv('collection_materialization_hourly', async () => {
-      const rows = await db.execute<{ id: string; environment_id: string; operator: string; value: Record<string, unknown> | null }>(sql`
+      const rows = await db.execute<{
+        id: string;
+        environment_id: string;
+        operator: string;
+        value: Record<string, unknown> | null;
+      }>(sql`
         select c.id, c.environment_id, r.operator, r.value from collection c
         join collection_rule r on r.collection_id = c.id
         where c.kind = 'smart' and c.materialization_status = 'idle'
@@ -346,7 +383,10 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
       for (const row of rows.rows) if (timeDependence([row]).shortWindow) ids.add(row.id);
       if (ids.size === 0) return 0;
       await db.execute(sql`update collection set materialization_status = 'pending'
-        where id in (${sql.join([...ids].map((id) => sql`${id}::uuid`), sql`, `)})`);
+        where id in (${sql.join(
+          [...ids].map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )})`);
       return ids.size;
     });
   }
@@ -363,7 +403,10 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
      */
     async tick(options: { nightly?: boolean; hourly?: boolean } = {}) {
       if (options.hourly) await markHourly();
-      const work = await dueWork({ nightly: options.nightly === true, hourly: options.hourly === true });
+      const work = await dueWork({
+        nightly: options.nightly === true,
+        hourly: options.hourly === true,
+      });
       let runs = 0;
       let driftRows = 0;
       for (const item of work.full) {
@@ -373,7 +416,9 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
           runs += 1;
           // A rebuild of an idle collection that finds changes means incremental runs missed some.
           if (options.nightly && item.status === 'idle') {
-            const rules = await runInScope({ kind: 'environment', ...scope }, () => loadRules(item.collection_id));
+            const rules = await runInScope({ kind: 'environment', ...scope }, () =>
+              loadRules(item.collection_id),
+            );
             if (!timeDependence(rules).timeDependent) driftRows += result.added + result.removed;
           }
         }
@@ -389,7 +434,12 @@ export function collectionMaterializer(now: () => Date = () => new Date()) {
           return rows.rows;
         });
         if (taken.length === 0) continue;
-        await incrementalRun(scope, item.collection_id, taken.map((row) => row.product_id), requestId);
+        await incrementalRun(
+          scope,
+          item.collection_id,
+          taken.map((row) => row.product_id),
+          requestId,
+        );
         await runInScope({ kind: 'environment', ...scope }, async () => {
           for (const row of taken) {
             await db.execute(sql`delete from collection_dirty_product

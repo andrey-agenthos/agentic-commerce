@@ -104,12 +104,7 @@ export const CollectionRuleSchema = z.object({
 });
 export type CollectionRule = z.infer<typeof CollectionRuleSchema>;
 
-export const COLLECTION_LISTING_STATES = [
-  'hidden',
-  'scheduled',
-  'live',
-  'ended',
-] as const;
+export const COLLECTION_LISTING_STATES = ['hidden', 'scheduled', 'live', 'ended'] as const;
 
 export const CollectionChannelListingSchema = z.object({
   channel: z.object({ id: z.string(), slug: z.string() }),
@@ -302,7 +297,10 @@ export const collectionBulkDelete = registry.define({
   kind: 'action',
   title: 'Delete several collections',
   summary: 'Deletes up to 100 collections one by one; failures are listed per collection.',
-  input: z.object({ ids: z.array(Reference).min(1).max(MAX_COLLECTION_BULK), force: z.boolean().optional() }),
+  input: z.object({
+    ids: z.array(Reference).min(1).max(MAX_COLLECTION_BULK),
+    force: z.boolean().optional(),
+  }),
   output: z.object({
     deleted: z.array(z.string()),
     errors: z.array(z.object({ index: z.number().int(), code: z.string() })),
@@ -461,7 +459,9 @@ export const collectionPinProducts = registry.define({
       .max(100),
     allow_non_matching: z.boolean().optional(),
   }),
-  output: z.object({ pins: z.array(z.object({ product_id: z.string(), position: z.number().int() })) }),
+  output: z.object({
+    pins: z.array(z.object({ product_id: z.string(), position: z.number().int() })),
+  }),
   permissions: ['collections:write'],
   idempotent: true,
 });
@@ -473,7 +473,9 @@ export const collectionUnpinProducts = registry.define({
   title: 'Unpin products of a smart collection',
   summary: 'Removes the pins of the products; a pinned non-matching member leaves the collection.',
   input: z.object({ id: Reference, product_ids: ProductIds }),
-  output: z.object({ pins: z.array(z.object({ product_id: z.string(), position: z.number().int() })) }),
+  output: z.object({
+    pins: z.array(z.object({ product_id: z.string(), position: z.number().int() })),
+  }),
   permissions: ['collections:write'],
   idempotent: true,
 });

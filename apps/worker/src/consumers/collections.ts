@@ -69,7 +69,9 @@ export function affectedFields(envelope: EventEnvelope): string[] | null {
 function productOf(envelope: EventEnvelope): string | undefined {
   if (envelope.type.startsWith('variant.')) {
     const data = envelope.data as { product_id?: unknown } | null;
-    return typeof data?.product_id === 'string' ? decodePublicId('prd', data.product_id) : undefined;
+    return typeof data?.product_id === 'string'
+      ? decodePublicId('prd', data.product_id)
+      : undefined;
   }
   return envelope.subject.id;
 }
@@ -96,7 +98,14 @@ export const collectionMembershipConsumer: ConsumerDefinition = {
         select c.environment_id, c.id, ${productId}::uuid, ${envelope.occurred_at}::timestamptz
         from collection c
         where c.environment_id = ${scope.environmentId} and c.kind = 'smart'
-          ${fields === null ? sql`` : sql`and c.rule_fields && ${sql`array[${sql.join(fields.map((f) => sql`${f}`), sql`, `)}]::text[]`}`}
+          ${
+            fields === null
+              ? sql``
+              : sql`and c.rule_fields && ${sql`array[${sql.join(
+                  fields.map((f) => sql`${f}`),
+                  sql`, `,
+                )}]::text[]`}`
+          }
         on conflict (collection_id, product_id)
         do update set occurred_at = greatest(collection_dirty_product.occurred_at, excluded.occurred_at)`);
     });

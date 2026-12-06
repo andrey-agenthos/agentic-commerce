@@ -7,7 +7,6 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import { emit, notFound, type EventContext } from '../attributes/support.js';
-import type { OperationContext } from '../gateway/handlers.js';
 import { ID_PREFIX, ruleFieldsOf, type NormalizedRule } from './rules.js';
 
 // Reads and writes of the collection tables that every collection operation shares.
@@ -52,7 +51,11 @@ export type ListingState = 'hidden' | 'scheduled' | 'live' | 'ended';
 
 /** §7.1 derived state of a channel listing. */
 export function listingState(
-  row: { is_published: boolean; published_at: Date | string | null; unpublish_at: Date | string | null },
+  row: {
+    is_published: boolean;
+    published_at: Date | string | null;
+    unpublish_at: Date | string | null;
+  },
   now: Date,
 ): ListingState {
   if (!row.is_published) return 'hidden';
@@ -75,7 +78,7 @@ export function rulePresentation(rule: RuleRow): Collection['rules'][number] {
       tag: 'tag',
       collection: 'collection',
     } as const
-  )[rule.field as 'brand'];
+  )[rule.field as 'brand'] as keyof typeof ID_PREFIX | undefined;
   if (value && entity && Array.isArray(value['ids'])) {
     value['ids'] = (value['ids'] as string[]).map((id) => encodePublicId(ID_PREFIX[entity], id));
   }
@@ -98,7 +101,11 @@ export async function presentCollections(
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
   const [rules, listings, translations, counts] = await Promise.all([
-    db.select().from(schema.collectionRule).where(inArray(schema.collectionRule.collection_id, ids)).orderBy(schema.collectionRule.position),
+    db
+      .select()
+      .from(schema.collectionRule)
+      .where(inArray(schema.collectionRule.collection_id, ids))
+      .orderBy(schema.collectionRule.position),
     db
       .select({
         collection_id: schema.collectionChannelListing.collection_id,
@@ -122,7 +129,10 @@ export async function presentCollections(
         count(*) filter (where is_pinned)::text as pins,
         count(*) filter (where is_excluded)::text as exclusions
       from collection_product
-      where collection_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
+      where collection_id in (${sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
       group by collection_id`),
   ]);
   const group = <T extends { collection_id: string }>(list: readonly T[]) => {
@@ -208,8 +218,8 @@ export async function presentCollection(row: CollectionRow): Promise<Collection>
 
 /** The event payload: the admin shape without private metadata. */
 export async function snapshotOf(row: CollectionRow) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the private metadata is dropped from events
   const { private_metadata: _private, ...rest } = await presentCollection(row);
-  void _private;
   return rest;
 }
 
@@ -231,7 +241,9 @@ export async function replaceRules(
   rules: readonly NormalizedRule[],
   extra: Partial<typeof schema.collection.$inferInsert> = {},
 ): Promise<void> {
-  await db.delete(schema.collectionRule).where(eq(schema.collectionRule.collection_id, collectionId));
+  await db
+    .delete(schema.collectionRule)
+    .where(eq(schema.collectionRule.collection_id, collectionId));
   if (rules.length > 0) {
     await db.insert(schema.collectionRule).values(
       rules.map((rule, position) => ({
@@ -261,7 +273,10 @@ export async function replaceRules(
 }
 
 /** `product_count`: distinct members, channel-agnostic, exclusions removed (§5.5). */
-export async function recountCollection(environmentId: string, collectionId: string): Promise<number> {
+export async function recountCollection(
+  environmentId: string,
+  collectionId: string,
+): Promise<number> {
   const result = await db.execute<{ n: string }>(sql`
     with n as (
       select 1 from collection_product
@@ -312,7 +327,14 @@ export async function applyManualOrder(
   await db.execute(sql`delete from collection_product
     where environment_id = ${environmentId} and collection_id = ${collectionId}
       and source = 'manual' and not is_excluded and not is_pinned
-      ${ordered.length > 0 ? sql`and product_id not in (${sql.join(ordered.map((id) => sql`${id}::uuid`), sql`, `)})` : sql``}`);
+      ${
+        ordered.length > 0
+          ? sql`and product_id not in (${sql.join(
+              ordered.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`
+          : sql``
+      }`);
   const chunk = 2000;
   for (let from = 0; from < ordered.length; from += chunk) {
     const part = ordered.slice(from, from + chunk);
@@ -320,7 +342,10 @@ export async function applyManualOrder(
       insert into collection_product
         (environment_id, collection_id, product_id, channel_id, source, position, added_by_type, added_by_id)
       select ${environmentId}, ${collectionId}, v.pid, null, 'manual', v.pos, ${actor.type}, ${actor.id}::uuid
-      from unnest(${sql`array[${sql.join(part.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[]`}, ${sql`array[${sql.raw(part.map((_, i) => String(from + i + 1)).join(','))}]::int[]`}) as v(pid, pos)
+      from unnest(${sql`array[${sql.join(
+        part.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )}]::uuid[]`}, ${sql`array[${sql.raw(part.map((_, i) => String(from + i + 1)).join(','))}]::int[]`}) as v(pid, pos)
       on conflict (environment_id, collection_id, product_id, coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), source)
       do update set position = excluded.position`);
   }

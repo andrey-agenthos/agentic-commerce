@@ -46,15 +46,50 @@ type FieldSpec = {
 };
 
 export const RULE_FIELD_SPECS: Record<CollectionRuleField, FieldSpec> = {
-  product_type: { channelDependent: false, operators: ['in', 'not_in'], kind: 'ids', entity: 'product_type' },
+  product_type: {
+    channelDependent: false,
+    operators: ['in', 'not_in'],
+    kind: 'ids',
+    entity: 'product_type',
+  },
   product_kind: { channelDependent: false, operators: ['in', 'not_in'], kind: 'values' },
-  category: { channelDependent: false, operators: ['in', 'not_in'], kind: 'category', entity: 'category' },
-  primary_category: { channelDependent: false, operators: ['in', 'not_in'], kind: 'category', entity: 'category' },
-  brand: { channelDependent: false, operators: ['in', 'not_in', 'is_set', 'is_not_set'], kind: 'ids', entity: 'brand' },
-  tag: { channelDependent: false, operators: ['in', 'all_of', 'not_in'], kind: 'ids', entity: 'tag' },
-  collection: { channelDependent: false, operators: ['in', 'not_in'], kind: 'ids', entity: 'collection' },
+  category: {
+    channelDependent: false,
+    operators: ['in', 'not_in'],
+    kind: 'category',
+    entity: 'category',
+  },
+  primary_category: {
+    channelDependent: false,
+    operators: ['in', 'not_in'],
+    kind: 'category',
+    entity: 'category',
+  },
+  brand: {
+    channelDependent: false,
+    operators: ['in', 'not_in', 'is_set', 'is_not_set'],
+    kind: 'ids',
+    entity: 'brand',
+  },
+  tag: {
+    channelDependent: false,
+    operators: ['in', 'all_of', 'not_in'],
+    kind: 'ids',
+    entity: 'tag',
+  },
+  collection: {
+    channelDependent: false,
+    operators: ['in', 'not_in'],
+    kind: 'ids',
+    entity: 'collection',
+  },
   // F06.6 (the assignment of attribute values to products) is not built yet.
-  attribute: { channelDependent: false, operators: [], kind: 'none', unavailable: 'attribute_rules_unavailable' },
+  attribute: {
+    channelDependent: false,
+    operators: [],
+    kind: 'none',
+    unavailable: 'attribute_rules_unavailable',
+  },
   name: { channelDependent: false, operators: ['contains', 'starts_with', 'eq'], kind: 'text' },
   sku: { channelDependent: false, operators: ['starts_with', 'eq', 'contains'], kind: 'text' },
   created_at: {
@@ -64,13 +99,22 @@ export const RULE_FIELD_SPECS: Record<CollectionRuleField, FieldSpec> = {
   },
   rating: { channelDependent: false, operators: ['gte', 'lte', 'between'], kind: 'number' },
   review_count: { channelDependent: false, operators: ['gte'], kind: 'int' },
-  metadata: { channelDependent: false, operators: ['eq', 'is_set', 'is_not_set'], kind: 'metadata' },
+  metadata: {
+    channelDependent: false,
+    operators: ['eq', 'is_set', 'is_not_set'],
+    kind: 'metadata',
+  },
   variant_count: { channelDependent: false, operators: ['gte', 'lte'], kind: 'int' },
   price: { channelDependent: true, operators: ['gte', 'lte', 'between'], kind: 'money' },
   on_sale: { channelDependent: true, operators: ['eq'], kind: 'bool' },
   discount_percent: { channelDependent: true, operators: ['gte'], kind: 'number' },
   // F10 (availability) is not built yet.
-  in_stock: { channelDependent: true, operators: [], kind: 'none', unavailable: 'in_stock_unavailable' },
+  in_stock: {
+    channelDependent: true,
+    operators: [],
+    kind: 'none',
+    unavailable: 'in_stock_unavailable',
+  },
   published_in_channel: { channelDependent: true, operators: ['eq'], kind: 'bool' },
 };
 
@@ -91,17 +135,33 @@ const TABLE: Record<NonNullable<FieldSpec['entity']>, string> = {
 const PRODUCT_KINDS = ['standard', 'gift_card', 'bundle', 'digital', 'service'];
 export const MAX_RULE_IDS = 500;
 /** Operators whose result changes with time without any product change (§8.7.4). */
-const TIME_OPERATORS = new Set<CollectionRuleOperator>(['within_last_days', 'within_next_days', 'older_than_days']);
+const TIME_OPERATORS = new Set<CollectionRuleOperator>([
+  'within_last_days',
+  'within_next_days',
+  'older_than_days',
+]);
+
+const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 const bad = (index: number, reason: string, field = 'value') =>
   categoryError('INVALID_RULE', `rules[${String(index)}].${field}`, { rule_index: index, reason });
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 
 /** A decimal string or number as a finite number in `[min, max]`. */
-function numberOf(value: unknown, index: number, field: string, min: number, max: number, integer = false): string {
-  const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
+function numberOf(
+  value: unknown,
+  index: number,
+  field: string,
+  min: number,
+  max: number,
+  integer = false,
+): string {
+  const text =
+    typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
   if (!/^-?\d+(\.\d+)?$/.test(text)) throw bad(index, 'invalid_number', field);
   const n = Number(text);
   if (!Number.isFinite(n) || n < min || n > max) throw bad(index, 'out_of_range', field);
@@ -157,7 +217,8 @@ export async function normalizeRule(
 ): Promise<NormalizedRule> {
   const spec = RULE_FIELD_SPECS[input.field];
   if (spec.unavailable !== undefined) throw bad(index, spec.unavailable, 'field');
-  if (!spec.operators.includes(input.operator)) throw bad(index, 'operator_not_allowed', 'operator');
+  if (!spec.operators.includes(input.operator))
+    throw bad(index, 'operator_not_allowed', 'operator');
   if (input.attribute !== undefined) throw bad(index, 'attribute_not_allowed', 'attribute');
 
   // BR-F08-32: channel-dependent fields name a channel in a global collection and none in a per_channel one.
@@ -168,7 +229,11 @@ export async function normalizeRule(
       if (input.channel === undefined) {
         throw invalid(`rules[${String(index)}].channel`, 'channel_required');
       }
-      const resolved = await resolveChannel(context.environmentId, input.channel, `rules[${String(index)}].channel`);
+      const resolved = await resolveChannel(
+        context.environmentId,
+        input.channel,
+        `rules[${String(index)}].channel`,
+      );
       channelId = resolved.id;
       channelCurrency = resolved.currency;
     } else if (input.channel !== undefined) {
@@ -195,7 +260,10 @@ export async function normalizeRule(
         }
         const kinds = await db.execute<{ id: string; kind: string }>(sql`
           select id, kind from collection where environment_id = ${context.environmentId}
-            and id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`);
+            and id in (${sql.join(
+              ids.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`);
         if (kinds.rows.some((row) => row.kind !== 'manual')) {
           throw invalid(`rules[${String(index)}].value.ids`, 'only_manual_collections');
         }
@@ -213,7 +281,11 @@ export async function normalizeRule(
     }
     case 'values': {
       const values = raw?.['values'];
-      if (!Array.isArray(values) || values.length === 0 || values.some((v) => typeof v !== 'string' || !PRODUCT_KINDS.includes(v))) {
+      if (
+        !Array.isArray(values) ||
+        values.length === 0 ||
+        values.some((v) => typeof v !== 'string' || !PRODUCT_KINDS.includes(v))
+      ) {
         throw bad(index, 'invalid_values', 'value.values');
       }
       value = { values: [...new Set(values as string[])] };
@@ -221,7 +293,8 @@ export async function normalizeRule(
     }
     case 'text': {
       const text = raw?.['text'];
-      if (typeof text !== 'string' || text.trim() === '' || text.length > 250) throw bad(index, 'text_required', 'value.text');
+      if (typeof text !== 'string' || text.trim() === '' || text.length > 250)
+        throw bad(index, 'text_required', 'value.text');
       value = { text: text.trim() };
       break;
     }
@@ -229,13 +302,14 @@ export async function normalizeRule(
       if (input.operator === 'within_last_days' || input.operator === 'older_than_days') {
         value = { days: Number(numberOf(raw?.['days'], index, 'value.days', 1, 3650, true)) };
       } else if (input.operator === 'between') {
-        const from = String(raw?.['from'] ?? '');
-        const to = String(raw?.['to'] ?? '');
-        if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) throw bad(index, 'invalid_date');
+        const from = textOf(raw?.['from']);
+        const to = textOf(raw?.['to']);
+        if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to)))
+          throw bad(index, 'invalid_date');
         if (Date.parse(from) > Date.parse(to)) throw bad(index, 'from_after_to');
         value = { from, to };
       } else {
-        const date = String(raw?.['date'] ?? '');
+        const date = textOf(raw?.['date']);
         if (Number.isNaN(Date.parse(date))) throw bad(index, 'invalid_date', 'value.date');
         value = { date };
       }
@@ -244,7 +318,8 @@ export async function normalizeRule(
     case 'number':
     case 'int': {
       const integer = spec.kind === 'int';
-      const max = input.field === 'rating' ? 5 : input.field === 'discount_percent' ? 100 : 1_000_000;
+      const max =
+        input.field === 'rating' ? 5 : input.field === 'discount_percent' ? 100 : 1_000_000;
       if (input.operator === 'between') {
         const from = numberOf(raw?.['from'], index, 'value.from', 0, max, integer);
         const to = numberOf(raw?.['to'], index, 'value.to', 0, max, integer);
@@ -262,7 +337,8 @@ export async function normalizeRule(
     }
     case 'money': {
       const currency = raw?.['currency'];
-      if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) throw bad(index, 'currency_required', 'value.currency');
+      if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))
+        throw bad(index, 'currency_required', 'value.currency');
       if (channelCurrency !== null && channelCurrency !== currency) {
         throw invalid(`rules[${String(index)}].value.currency`, 'currency_mismatch');
       }
@@ -278,7 +354,8 @@ export async function normalizeRule(
     }
     case 'metadata': {
       const key = raw?.['key'];
-      if (typeof key !== 'string' || key === '' || key.length > 100) throw bad(index, 'key_required', 'value.key');
+      if (typeof key !== 'string' || key === '' || key.length > 100)
+        throw bad(index, 'key_required', 'value.key');
       if (input.operator === 'eq') {
         if (typeof raw?.['value'] !== 'string') throw bad(index, 'value_required', 'value.value');
         value = { key, value: raw['value'] };
@@ -303,7 +380,8 @@ export async function normalizeRules(
   context: RuleContext,
 ): Promise<NormalizedRule[]> {
   const out: NormalizedRule[] = [];
-  for (const [index, input] of inputs.entries()) out.push(await normalizeRule(input, index, context));
+  for (const [index, input] of inputs.entries())
+    out.push(await normalizeRule(input, index, context));
   return out;
 }
 
@@ -328,5 +406,5 @@ export function timeDependence(
 
 /** The ids a rule value names, per entity (for reference lookups and rewrites). */
 export function entityOfField(field: string): NonNullable<FieldSpec['entity']> | undefined {
-  return RULE_FIELD_SPECS[field as CollectionRuleField]?.entity;
+  return (RULE_FIELD_SPECS as Partial<Record<string, FieldSpec>>)[field]?.entity;
 }
