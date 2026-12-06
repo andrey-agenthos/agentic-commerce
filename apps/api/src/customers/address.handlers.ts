@@ -82,10 +82,7 @@ const defaultsOf = (customer: schema.CustomerRow) => ({
 });
 
 export function addressHandlers(deps: CustomerDependencies) {
-  async function eventPayload(
-    row: AddressRow,
-    customer: schema.CustomerRow,
-  ): Promise<CustomerAddress> {
+  function eventPayload(row: AddressRow, customer: schema.CustomerRow): CustomerAddress {
     return presentAddress(row, defaultsOf(customer));
   }
 
@@ -162,7 +159,7 @@ export function addressHandlers(deps: CustomerDependencies) {
           },
           after: row,
         });
-        await emit(context, 'customer.address.created', row.id, await eventPayload(row, current));
+        await emit(context, 'customer.address.created', row.id, eventPayload(row, current));
       }
       return presentAddress(row, defaultsOf(current));
     }) satisfies OperationHandler<typeof customerAddressCreate>,
@@ -212,12 +209,7 @@ export function addressHandlers(deps: CustomerDependencies) {
         before: current,
         after: updated,
       });
-      await emit(
-        context,
-        'customer.address.updated',
-        current.id,
-        await eventPayload(updated, customer),
-      );
+      await emit(context, 'customer.address.updated', current.id, eventPayload(updated, customer));
       return presentAddress(updated, defaultsOf(customer));
     }) satisfies OperationHandler<typeof customerAddressUpdate>,
 
@@ -226,7 +218,7 @@ export function addressHandlers(deps: CustomerDependencies) {
       const current = await findAddress(environment.id, input.id, { lock: true });
       const customer = await customerOfAddress(environment.id, current);
       assertEditable(customer);
-      const payload = await eventPayload(current, customer);
+      const payload = eventPayload(current, customer);
       // BR-F14-03: a default pointer to the deleted address is cleared.
       const clears = {
         ...(customer.default_billing_address_id === current.id

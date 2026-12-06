@@ -77,7 +77,7 @@ export async function insertAddress(
   clean: Awaited<ReturnType<typeof cleanAddress>>,
   context: OperationContext,
 ): Promise<{ row: AddressRow; duplicate: boolean }> {
-  const hash = addressHash(clean as AddressFields);
+  const hash = addressHash(clean);
   const [existing] = await db
     .select()
     .from(schema.customerAddress)

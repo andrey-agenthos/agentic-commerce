@@ -19,7 +19,7 @@ import {
   type customerTimeline,
   type customerUpdate,
 } from '@commerce/contracts';
-import { and, db, eq, newId, schema, sql } from '@commerce/db';
+import { db, eq, newId, schema, sql } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import {
   diffFields,
@@ -156,12 +156,12 @@ function patchMetadata(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
 ): Record<string, unknown> {
-  const next = { ...current };
+  const next = new Map(Object.entries(current));
   for (const [key, value] of Object.entries(patch)) {
-    if (value === null) delete next[key];
-    else next[key] = value;
+    if (value === null) next.delete(key);
+    else next.set(key, value);
   }
-  return next;
+  return Object.fromEntries(next);
 }
 
 type ListInput = Parameters<OperationHandler<typeof customerList>>[0];
@@ -228,7 +228,6 @@ export function customerHandlers(deps: CustomerDependencies) {
   async function fieldColumns(
     input: CreateInput | UpdateInput,
     current: CustomerRow | undefined,
-    environmentId: string,
   ): Promise<Partial<Insert>> {
     const out: Partial<Insert> = {};
     if (input.first_name !== undefined) out.first_name = textOrNull(input.first_name);
@@ -279,14 +278,13 @@ export function customerHandlers(deps: CustomerDependencies) {
       metadataLimits(input.private_metadata, 'private_metadata');
       out.private_metadata = input.private_metadata;
     }
-    void environmentId;
     return out;
   }
 
   async function createOne(input: CreateInput, context: OperationContext): Promise<CustomerRow> {
     const environment = environmentOf(context);
     const email = normalizeEmail(input.email);
-    const fields = await fieldColumns(input, undefined, environment.id);
+    const fields = await fieldColumns(input, undefined);
     const source = context.principal.actor.type === 'user' ? 'admin' : 'api';
     let row: CustomerRow | undefined;
     try {
@@ -407,7 +405,7 @@ export function customerHandlers(deps: CustomerDependencies) {
     const current = await findCustomer(environment.id, input.id, { lock: true, field: 'id' });
     assertEditable(current);
     assertExpectedVersion(current.version, input.expected_version);
-    const changes = await fieldColumns(input, current, environment.id);
+    const changes = await fieldColumns(input, current);
     if (input.email !== undefined) {
       const email = normalizeEmail(input.email);
       if (email.toLowerCase() !== current.email.toLowerCase()) {
@@ -801,4 +799,3 @@ import { encodePublicId } from '@commerce/contracts';
 const encodeEvent = (id: string) => encodePublicId('cev', id);
 
 export type CustomerHandlers = ReturnType<typeof customerHandlers>;
-void and;

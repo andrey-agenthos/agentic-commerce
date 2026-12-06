@@ -94,6 +94,6 @@ export async function recordTimeline(
     order_id: extra.orderId ?? null,
     related_customer_id: extra.relatedCustomerId ?? null,
     data: extra.data ?? {},
-    ip_address: context.request.ip ?? null,
+    ip_address: context.request.ip,
   });
 }

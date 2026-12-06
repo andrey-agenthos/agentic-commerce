@@ -64,7 +64,7 @@ export function normalizeTags(raw: readonly string[], field = 'tags'): string[] 
 
 /** BR-F14-07: uppercase, no spaces; format only (validation status is set by F12/F24). */
 export function normalizeVatId(raw: string, field = 'vat_id'): string {
-  const value = raw.replaceAll(/[\s.\-]/g, '').toUpperCase();
+  const value = raw.replaceAll(/[\s.-]/g, '').toUpperCase();
   if (!/^[A-Z0-9]{4,32}$/.test(value)) throw invalid(field, 'invalid_vat_id');
   return value;
 }
