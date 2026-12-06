@@ -201,7 +201,11 @@ export type ValidSession = {
   csrfToken: string;
   authMethod: (typeof schema.SESSION_AUTH_METHODS)[number];
   aal: number;
+  mfaMethod: (typeof schema.MFA_METHODS)[number] | null;
+  /** Raw `sso_connection.id` the session signed in through, if any. */
+  ssoConnectionId: string | null;
   authenticatedAt: Date;
+  reauthenticatedAt: Date | null;
   userStatus: schema.UserStatus;
   emailVerified: boolean;
   /** §8.4: until the password is changed, only the change-password operations work. */
@@ -264,7 +268,10 @@ export async function validateSession(
     csrfToken: csrfTokenFor(session.token, runtime.secret),
     authMethod: session.auth_method,
     aal: session.aal,
+    mfaMethod: session.mfa_method,
+    ssoConnectionId: session.sso_connection_id,
     authenticatedAt: session.authenticated_at,
+    reauthenticatedAt: session.reauthenticated_at,
     userStatus: row.userStatus,
     emailVerified: row.emailVerifiedAt !== null,
     mustChangePassword: row.mustChangePassword,

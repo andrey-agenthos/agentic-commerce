@@ -41,7 +41,11 @@ export class SessionAuthenticator implements Authenticator {
       environmentId: null,
       environmentAccess: [],
       permissions: new Set(),
-      session: { id: session.sessionId, userId: session.userId },
+      session: {
+        id: session.sessionId,
+        userId: session.userId,
+        ssoConnectionId: session.ssoConnectionId,
+      },
       dashboardSession: true,
       mustChangePassword: session.mustChangePassword,
     };

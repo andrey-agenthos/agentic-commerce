@@ -13,3 +13,4 @@ export {
 } from './grant.js';
 export { ORGANIZATION_HEADER, OrganizationContextAuthenticator } from './organization-context.js';
 export { AccessResolver } from './resolver.js';
+export { OrgAccessEvaluator, type OrgAccessRequest } from './org-access.js';

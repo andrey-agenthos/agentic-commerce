@@ -1,3 +1,4 @@
+import { encodePublicId } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import type { RequestInfo } from './flows.js';
 import type { AuthRuntime } from './runtime.js';
@@ -30,7 +31,7 @@ export async function publishUserEvent(
     type: input.type,
     actor: { type: 'user' as const, id: input.actorId ?? input.userId },
     subject: { type: 'user', id: input.userId },
-    data: { user_id: input.userId, ...input.data },
+    data: { user_id: encodePublicId('usr', input.userId), ...input.data },
     correlationId: input.request.requestId,
   };
   await runtime.events.publish({ ...base, organizationId: null });

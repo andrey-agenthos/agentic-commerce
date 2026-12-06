@@ -28,6 +28,11 @@ const ApiEnv = z.object({
   REDIS_URL: z.string().min(1).optional(),
   // Cloudflare Turnstile secret for the CAPTCHA of challenge mode (F01.2). Unset: no token is accepted.
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+  // F01.5: the SMS second factor stays off unless the platform enables it (BR-F01-33).
+  PLATFORM_SMS_MFA_ENABLED: z.enum(['true', 'false']).optional(),
+  // F01.5: the WebAuthn relying party. Defaults to the host of the dashboard (BR-F01-31).
+  WEBAUTHN_RP_ID: z.string().min(1).optional(),
+  WEBAUTHN_RP_NAME: z.string().min(1).optional(),
   // Breached-password check against Have I Been Pwned (F01 §8.4). On by default in production.
   HIBP_ENABLED: z.enum(['true', 'false']).optional(),
   // F26.4: where published UI catalogs are read from (the directory `pnpm i18n build` writes, served
@@ -59,6 +64,8 @@ export type ApiConfig = {
   redisUrl: string | undefined;
   turnstileSecretKey: string | undefined;
   hibpEnabled: boolean;
+  smsMfaEnabled: boolean;
+  webauthn: { rpId?: string; rpName?: string };
   /** F02.13: how often this process looks for environment operations to run (ms); 0 turns the poller off. */
   provisioningPollMs: number;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
@@ -114,6 +121,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     turnstileSecretKey: parsed.TURNSTILE_SECRET_KEY,
     hibpEnabled:
       (parsed.HIBP_ENABLED ?? (parsed.NODE_ENV === 'production' ? 'true' : 'false')) === 'true',
+    smsMfaEnabled: parsed.PLATFORM_SMS_MFA_ENABLED === 'true',
+    webauthn: {
+      ...(parsed.WEBAUTHN_RP_ID && { rpId: parsed.WEBAUTHN_RP_ID }),
+      ...(parsed.WEBAUTHN_RP_NAME && { rpName: parsed.WEBAUTHN_RP_NAME }),
+    },
     provisioningPollMs: 2000,
     logLevel: parsed.LOG_LEVEL,
     ...(parsed.I18N_CATALOG_DIR && parsed.I18N_CATALOG_BASE_URL && parsed.PLATFORM_VERSION

@@ -39,8 +39,16 @@ export class AccessResolver {
     return currentScope() === undefined ? runInScope(scope, fn) : fn();
   }
 
+  private readonly listeners: Array<(organizationId: string) => void> = [];
+
+  /** Other caches that depend on the same changes (F01's organization access check) bust with this one. */
+  onInvalidate(listener: (organizationId: string) => void): void {
+    this.listeners.push(listener);
+  }
+
   invalidate(organizationId: string): void {
     this.versions.set(organizationId, (this.versions.get(organizationId) ?? 0) + 1);
+    for (const listener of this.listeners) listener(organizationId);
   }
 
   /** The member row of a user in an organization, whatever its status; undefined for a stranger. */

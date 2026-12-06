@@ -140,7 +140,8 @@ export type ProfileChange = {
   timezone?: string | undefined;
   dateFormat?: (typeof schema.DATE_FORMATS)[number] | undefined;
   marketingOptIn?: boolean | undefined;
-  expectedVersion: number;
+  /** Optimistic lock (BR-F04-41); omitted: the change applies to whatever version is current. */
+  expectedVersion?: number | undefined;
 };
 
 export async function updateProfile(
@@ -173,7 +174,7 @@ export async function updateProfile(
   apply('date_format', change.dateFormat, 'date_format');
   apply('marketing_opt_in', change.marketingOptIn, 'marketing_opt_in');
   if (changed.length === 0) {
-    if (change.expectedVersion !== user.version) {
+    if (change.expectedVersion !== undefined && change.expectedVersion !== user.version) {
       throw new ApiError({ code: 'CONFLICT', details: { current_version: user.version } });
     }
     return;
@@ -188,7 +189,10 @@ export async function updateProfile(
       updated_by_id: userId,
     })
     .where(
-      and(eq(schema.userAccount.id, userId), eq(schema.userAccount.version, change.expectedVersion)),
+      and(
+        eq(schema.userAccount.id, userId),
+        eq(schema.userAccount.version, change.expectedVersion ?? user.version),
+      ),
     )
     .returning({ id: schema.userAccount.id });
   if (rows.length === 0) {

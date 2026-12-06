@@ -35,3 +35,4 @@ export * from './totp.js';
 export * from './user-agent.js';
 export * from './user-events.js';
 export * from './webauthn.js';
+export * from './sms-factor.js';

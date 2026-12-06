@@ -120,7 +120,7 @@ export async function dropStalePendingFactors(runtime: AuthRuntime, userId?: str
 }
 
 /** What happens when a factor turns active (§8.7 `on_first_factor_activated`). Returns recovery codes for the first one. */
-async function onFactorActivated(
+export async function onFactorActivated(
   runtime: AuthRuntime,
   user: Account,
   factor: FactorRow,
@@ -160,7 +160,11 @@ async function onFactorActivated(
     template: 'mfa_factor_added',
     to: user.email,
     locale: user.dashboard_language,
-    params: { factor_name: factor.name, factor_type: factor.type },
+    params: {
+      factor_name: factor.name,
+      factor_type: factor.type,
+      security_url: `${runtime.dashboardBaseUrl}/account/security`,
+    },
   });
   return codes;
 }
@@ -443,7 +447,11 @@ export async function removeFactor(
     template: 'mfa_factor_removed',
     to: user.email,
     locale: user.dashboard_language,
-    params: { factor_name: factor.name, factor_type: factor.type },
+    params: {
+      factor_name: factor.name,
+      factor_type: factor.type,
+      security_url: `${runtime.dashboardBaseUrl}/account/security`,
+    },
   });
 }
 
@@ -503,7 +511,10 @@ export async function verifyRecoveryCode(
     template: 'recovery_code_used',
     to: user.email,
     locale: user.dashboard_language,
-    params: { remaining: String(remaining) },
+    params: {
+      remaining: String(remaining),
+      security_url: `${runtime.dashboardBaseUrl}/account/security`,
+    },
   });
   return remaining;
 }

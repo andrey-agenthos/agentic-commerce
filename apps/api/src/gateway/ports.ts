@@ -49,7 +49,7 @@ export type Principal = {
   /** `api_key.api_version` or `app.api_version` (8.15). */
   pinnedApiVersion?: string;
   /** Set when the credential is a dashboard session cookie (F01, 06 §5); `actor.id` is the user. */
-  session?: { id: string; userId: string };
+  session?: { id: string; userId: string; ssoConnectionId?: string | null };
   /** A staff member's dashboard session (F01), as opposed to a key or token: it has its own rate-limit bucket (8.4). */
   dashboardSession?: boolean;
   /** F01 §8.4: the user's password was found in a breach; only the change-password operations work until it is changed. */

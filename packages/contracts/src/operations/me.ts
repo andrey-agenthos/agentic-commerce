@@ -76,6 +76,7 @@ export const meGet = registry.define({
   ...SELF,
   kind: 'get',
   name: 'me.get',
+  http: { method: 'GET', path: '/me', success: 200 },
   title: 'Get my account',
   summary:
     'The signed-in user with login methods, MFA factors, recovery code count and what each organization requires of them.',
@@ -88,6 +89,7 @@ export const meUpdateProfile = registry.define({
   ...SELF,
   kind: 'update',
   name: 'me.update_profile',
+  http: { method: 'PATCH', path: '/me', success: 200 },
   title: 'Update my profile',
   summary: 'Changes the display name, phone, locale, dashboard language, timezone and date format.',
   input: z.object({
@@ -159,6 +161,7 @@ export const meStepUpOptions = registry.define({
   ...SELF,
   kind: 'get',
   name: 'me.step_up_options',
+  http: { method: 'GET', path: '/me/step-up-options', success: 200 },
   title: 'Step-up options',
   summary:
     'Which methods can re-confirm the user now, and WebAuthn request options with a `challenge_id` when a key or passkey is among them.',
@@ -207,7 +210,7 @@ export const meMfaTotpEnrollStart = registry.define({
   ...SELF,
   stepUp: true,
   kind: 'action',
-  name: 'me.mfa.totp_enroll_start',
+  name: 'me.mfa_totp_enroll_start',
   title: 'Start authenticator app setup',
   summary:
     'Creates a pending TOTP factor and returns its secret once, as text, as an otpauth URI and as a QR code (SVG).',
@@ -224,7 +227,7 @@ export const meMfaTotpEnrollStart = registry.define({
 export const meMfaTotpEnrollVerify = registry.define({
   ...SELF,
   kind: 'action',
-  name: 'me.mfa.totp_enroll_verify',
+  name: 'me.mfa_totp_enroll_verify',
   title: 'Finish authenticator app setup',
   summary:
     'Activates the pending TOTP factor with one valid code. The first factor of a user also returns the ten recovery codes, once.',
@@ -241,7 +244,7 @@ export const meMfaWebauthnRegisterStart = registry.define({
   ...SELF,
   stepUp: true,
   kind: 'action',
-  name: 'me.mfa.webauthn_register_start',
+  name: 'me.mfa_webauthn_register_start',
   title: 'Start registering a key or passkey',
   summary:
     'Registration options for a security key (second factor) or a passkey (discoverable credential with user verification).',
@@ -253,7 +256,7 @@ export const meMfaWebauthnRegisterStart = registry.define({
 export const meMfaWebauthnRegisterFinish = registry.define({
   ...SELF,
   kind: 'action',
-  name: 'me.mfa.webauthn_register_finish',
+  name: 'me.mfa_webauthn_register_finish',
   title: 'Finish registering a key or passkey',
   summary:
     'Verifies the attestation and stores the credential. The first factor of a user also returns the ten recovery codes, once.',
@@ -270,7 +273,7 @@ export const meMfaSmsEnrollStart = registry.define({
   ...SELF,
   stepUp: true,
   kind: 'action',
-  name: 'me.mfa.sms_enroll_start',
+  name: 'me.mfa_sms_enroll_start',
   title: 'Start SMS backup setup',
   summary:
     'Texts a code to the number. Disabled platform-wide unless `PLATFORM_SMS_MFA_ENABLED`; needs another active factor (BR-F01-33).',
@@ -282,7 +285,7 @@ export const meMfaSmsEnrollStart = registry.define({
 export const meMfaSmsEnrollVerify = registry.define({
   ...SELF,
   kind: 'action',
-  name: 'me.mfa.sms_enroll_verify',
+  name: 'me.mfa_sms_enroll_verify',
   title: 'Finish SMS backup setup',
   summary: 'Activates the pending SMS factor with the texted code.',
   input: z.object({ factor_id: z.string().min(1).max(64), code: z.string().min(1).max(16) }),
@@ -293,7 +296,8 @@ export const meMfaSmsEnrollVerify = registry.define({
 export const meMfaRenameFactor = registry.define({
   ...SELF,
   kind: 'update',
-  name: 'me.mfa.rename_factor',
+  name: 'me.mfa_rename_factor',
+  http: { method: 'PATCH', path: '/me/mfa-factors/{factor_id}', success: 200 },
   title: 'Rename a factor',
   summary: 'Renames a second factor.',
   input: z.object({
@@ -306,8 +310,8 @@ export const meMfaRenameFactor = registry.define({
 
 export const meMfaSetDefaultFactor = registry.define({
   ...SELF,
-  kind: 'update',
-  name: 'me.mfa.set_default_factor',
+  kind: 'action',
+  name: 'me.mfa_set_default_factor',
   title: 'Choose the default factor',
   summary: 'The factor the sign-in challenge offers first.',
   input: z.object({ factor_id: z.string().min(1).max(64) }),
@@ -319,7 +323,8 @@ export const meMfaRemoveFactor = registry.define({
   ...SELF,
   stepUp: true,
   kind: 'delete',
-  name: 'me.mfa.remove_factor',
+  name: 'me.mfa_remove_factor',
+  http: { method: 'DELETE', path: '/me/mfa-factors/{factor_id}', success: 200 },
   title: 'Remove a second factor',
   summary:
     'Removes a factor and ends every other session. Removing the last one deletes the recovery codes; blocked while an organization requires MFA past its grace period.',
@@ -332,7 +337,7 @@ export const meRecoveryCodesRegenerate = registry.define({
   ...SELF,
   stepUp: true,
   kind: 'action',
-  name: 'me.recovery_codes.regenerate',
+  name: 'me.recovery_codes_regenerate',
   title: 'Regenerate recovery codes',
   summary: 'Replaces the ten recovery codes; the old ones stop working. The codes are shown once.',
   input: z.object({}),
@@ -367,7 +372,8 @@ export type Session = z.infer<typeof SessionSchema>;
 export const meSessionsList = registry.define({
   ...SELF,
   kind: 'list',
-  name: 'me.sessions.list',
+  name: 'me_sessions.list',
+  http: { method: 'GET', path: '/me/sessions', success: 200 },
   title: 'My sessions',
   summary: 'The sessions that are active and those that ended in the last 30 days; the current one is flagged.',
   input: z.object({}),
@@ -378,7 +384,8 @@ export const meSessionsList = registry.define({
 export const meSessionsRename = registry.define({
   ...SELF,
   kind: 'update',
-  name: 'me.sessions.rename',
+  name: 'me_sessions.rename',
+  http: { method: 'PATCH', path: '/me/sessions/{session_id}', success: 200 },
   title: 'Rename a device',
   summary: 'Gives a session a name of the user\'s choice.',
   input: z.object({
@@ -392,7 +399,8 @@ export const meSessionsRename = registry.define({
 export const meSessionsRevoke = registry.define({
   ...SELF,
   kind: 'delete',
-  name: 'me.sessions.revoke',
+  name: 'me_sessions.revoke',
+  http: { method: 'DELETE', path: '/me/sessions/{session_id}', success: 200 },
   title: 'Sign a device out',
   summary: 'Ends one of the user\'s sessions; the next request with its cookie fails.',
   input: z.object({ session_id: z.string().min(1).max(64) }),
@@ -404,7 +412,8 @@ export const meSessionsRevokeAll = registry.define({
   ...SELF,
   stepUp: true,
   kind: 'action',
-  name: 'me.sessions.revoke_all',
+  name: 'me_sessions.revoke_all',
+  http: { method: 'POST', path: '/me/sessions/revoke-all', success: 200 },
   title: 'Sign out everywhere',
   summary: 'Ends every session of the user, the current one only when `include_current` is set.',
   input: z.object({ include_current: z.boolean().default(false) }),
@@ -430,7 +439,8 @@ export type SecurityEvent = z.infer<typeof SecurityEventSchema>;
 export const meSecurityEventsList = registry.define({
   ...SELF,
   kind: 'list',
-  name: 'me.security_events.list',
+  name: 'me_security_events.list',
+  http: { method: 'GET', path: '/me/security-events', success: 200 },
   title: 'My security activity',
   summary: 'The user\'s own security events, newest first.',
   input: z.object({

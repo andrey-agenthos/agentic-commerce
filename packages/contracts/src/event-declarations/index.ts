@@ -3,3 +3,4 @@ export * from './organization.js';
 export * from './tenancy.js';
 export * from './members.js';
 export * from './audit-log.js';
+export * from './identity.js';
