@@ -40,7 +40,10 @@ export const ORGANIZATION_ERRORS = {
     status: 403,
     message: 'The invitation was sent to a different email address.',
   },
-  SSO_REQUIRED: { status: 403, message: 'The organization requires single sign-on for this email.' },
+  SSO_REQUIRED: {
+    status: 403,
+    message: 'The organization requires single sign-on for this email.',
+  },
   LIMIT_REACHED: { status: 409, message: 'A platform limit was reached.' },
   TOKEN_INVALID: { status: 400, message: 'The link is not valid.' },
   TOKEN_EXPIRED: { status: 410, message: 'The link has expired.' },

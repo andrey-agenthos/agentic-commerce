@@ -37,7 +37,10 @@ export async function loadMember(id: string): Promise<{ member: MemberRow; user:
   const rows = await db
     .select({ member: schema.organizationMember, user: schema.userAccount })
     .from(schema.organizationMember)
-    .innerJoin(schema.userAccount, eq(schema.userAccount.id, schema.organizationMember.user_account_id))
+    .innerJoin(
+      schema.userAccount,
+      eq(schema.userAccount.id, schema.organizationMember.user_account_id),
+    )
     .where(eq(schema.organizationMember.id, id))
     .limit(1);
   const row = rows[0];
@@ -68,11 +71,15 @@ export async function loadAssignments(memberIds: readonly string[]): Promise<Loa
     roleIds.length === 0
       ? []
       : await db
-          .select({ role_id: schema.rolePermission.role_id, code: schema.rolePermission.permission_code })
+          .select({
+            role_id: schema.rolePermission.role_id,
+            code: schema.rolePermission.permission_code,
+          })
           .from(schema.rolePermission)
           .where(inArray(schema.rolePermission.role_id, roleIds));
   const byRole = new Map<string, string[]>();
-  for (const { role_id, code } of codes) byRole.set(role_id, [...(byRole.get(role_id) ?? []), code]);
+  for (const { role_id, code } of codes)
+    byRole.set(role_id, [...(byRole.get(role_id) ?? []), code]);
   return rows.map((r) => ({ ...r, codes: byRole.get(r.role.id) ?? [] }));
 }
 
@@ -106,7 +113,9 @@ export async function loadEnvironments(): Promise<EnvironmentRow[]> {
       status: schema.environment.status,
     })
     .from(schema.environment);
-  return rows.filter((r) => r.status !== 'deleted').map(({ id, store_id, type }) => ({ id, store_id, type }));
+  return rows
+    .filter((r) => r.status !== 'deleted')
+    .map(({ id, store_id, type }) => ({ id, store_id, type }));
 }
 
 export function presentAssignment(loaded: LoadedAssignment): RoleAssignment {
@@ -174,7 +183,11 @@ export function presentMember(
     status: member.status,
     source: member.source,
     org_role: orgRole
-      ? { id: encodePublicId('rol', orgRole.role.id), key: orgRole.role.key, name: orgRole.role.name }
+      ? {
+          id: encodePublicId('rol', orgRole.role.id),
+          key: orgRole.role.key,
+          name: orgRole.role.name,
+        }
       : null,
     store_access: mine
       .filter((a) => a.role.level === 'store' || a.assignment.scope_type !== 'organization')
@@ -239,7 +252,10 @@ export async function activeOwnerIds(): Promise<string[]> {
     .selectDistinct({ member_id: schema.roleAssignment.member_id })
     .from(schema.roleAssignment)
     .innerJoin(schema.role, eq(schema.role.id, schema.roleAssignment.role_id))
-    .innerJoin(schema.organizationMember, eq(schema.organizationMember.id, schema.roleAssignment.member_id))
+    .innerJoin(
+      schema.organizationMember,
+      eq(schema.organizationMember.id, schema.roleAssignment.member_id),
+    )
     .where(and(eq(schema.role.key, 'owner'), eq(schema.organizationMember.status, 'active')));
   return rows.map((r) => r.member_id);
 }

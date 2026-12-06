@@ -1,25 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import {
-  ApiError,
-  decodePublicId,
-  encodePublicId,
-  type memberResetMfa,
-} from '@commerce/contracts';
-import {
-  and,
-  currentScope,
-  db,
-  eq,
-  inArray,
-  newId,
-  runInScope,
-  schema,
-  sql,
-} from '@commerce/db';
+import { ApiError, decodePublicId, encodePublicId, type memberResetMfa } from '@commerce/contracts';
+import { and, currentScope, db, eq, inArray, newId, runInScope, schema, sql } from '@commerce/db';
 import { emitOrganizationEvent } from '@commerce/events';
 import type { OperationHandler } from '../gateway/handlers.js';
 import { organizationError } from '../organizations/errors.js';
-import { activeOwnerIds, loadAssignments, loadMember, lockOrganization, snapshotAssignment } from './queries.js';
+import {
+  activeOwnerIds,
+  loadAssignments,
+  loadMember,
+  lockOrganization,
+  snapshotAssignment,
+} from './queries.js';
 import { actorAccess } from './members.handlers.js';
 import { dateLabel, emit, mailUser, writeAudit, type MemberDeps } from './support.js';
 
@@ -44,13 +35,19 @@ export function resetMfaHandler(deps: MemberDeps) {
       exceptOrganizationId: org.id,
       actorUserId: actor.userId,
     });
-    if (elsewhere) throw new ApiError({ code: 'CONFLICT', details: { reason: 'mfa_required_elsewhere' } });
+    if (elsewhere)
+      throw new ApiError({ code: 'CONFLICT', details: { reason: 'mfa_required_elsewhere' } });
     await deps.mfa.resetFactors(user.id);
-    await emit(context, 'member.mfa_reset', { id: member.id }, {
-      member_id: encodePublicId('mem', member.id),
-      user_id: encodePublicId('usr', user.id),
-      by: encodePublicId('usr', actor.userId),
-    });
+    await emit(
+      context,
+      'member.mfa_reset',
+      { id: member.id },
+      {
+        member_id: encodePublicId('mem', member.id),
+        user_id: encodePublicId('usr', user.id),
+        by: encodePublicId('usr', actor.userId),
+      },
+    );
     await mailUser(deps, 'member_mfa_reset', user, { organization_name: org.name });
     await writeAudit(deps, context, {
       operation: 'member.reset_mfa',
@@ -130,14 +127,24 @@ export function memberProvisioning(deps: MemberDeps) {
           .limit(1);
         if (existing[0]) return { memberId: existing[0].id, created: false };
         const role = input.roleId
-          ? (await db.select().from(schema.role).where(eq(schema.role.id, input.roleId)).limit(1))[0]
+          ? (
+              await db.select().from(schema.role).where(eq(schema.role.id, input.roleId)).limit(1)
+            )[0]
           : await memberRole(org.id);
         if (!role) throw new ApiError({ code: 'NOT_FOUND' });
         if (role.key === 'owner' || role.level !== 'org') {
-          throw new ApiError({ code: 'INVALID', field: 'role_id', details: { reason: 'not_assignable' } });
+          throw new ApiError({
+            code: 'INVALID',
+            field: 'role_id',
+            details: { reason: 'not_assignable' },
+          });
         }
         const user = (
-          await db.select().from(schema.userAccount).where(eq(schema.userAccount.id, input.userId)).limit(1)
+          await db
+            .select()
+            .from(schema.userAccount)
+            .where(eq(schema.userAccount.id, input.userId))
+            .limit(1)
         )[0];
         if (!user) throw new ApiError({ code: 'NOT_FOUND' });
         const memberId = newId();
@@ -165,7 +172,7 @@ export function memberProvisioning(deps: MemberDeps) {
             member_id: encodePublicId('mem', memberId),
             user_id: encodePublicId('usr', user.id),
             source: input.source,
-            invitation_id: null,
+            org_role: { id: encodePublicId('rol', role.id), key: role.key, name: role.name },
           },
           actor: SYSTEM,
           correlationId: randomUUID(),
@@ -190,19 +197,24 @@ export function memberProvisioning(deps: MemberDeps) {
         const org = await lockOrganization(input.organizationId);
         const { member, user } = await loadMember(input.memberId);
         const roles = input.roleIds.length
-          ? await db.select().from(schema.role).where(inArray(schema.role.id, [...input.roleIds]))
+          ? await db
+              .select()
+              .from(schema.role)
+              .where(inArray(schema.role.id, [...input.roleIds]))
           : [];
         if (roles.some((r) => r.key === 'owner')) {
           throw new ApiError({ code: 'INVALID', field: 'role_ids', details: { reason: 'owner' } });
         }
         const before = await loadAssignments([member.id]);
         const mine = before.filter((l) => l.assignment.source === input.source);
-        const wanted = new Set(roles.map((r) => `${r.id}`));
+        const wanted = new Set(roles.map((r) => r.id));
         const removed = mine.filter((l) => !wanted.has(l.role.id));
         const have = new Set(mine.map((l) => l.role.id));
         const added = roles.filter((r) => !have.has(r.id));
         for (const l of removed) {
-          await db.delete(schema.roleAssignment).where(eq(schema.roleAssignment.id, l.assignment.id));
+          await db
+            .delete(schema.roleAssignment)
+            .where(eq(schema.roleAssignment.id, l.assignment.id));
         }
         for (const role of added) {
           await db.insert(schema.roleAssignment).values({
@@ -271,7 +283,12 @@ export function memberSweeper(deps: MemberDeps) {
           .select({ assignment: schema.roleAssignment, role: schema.role })
           .from(schema.roleAssignment)
           .innerJoin(schema.role, eq(schema.role.id, schema.roleAssignment.role_id))
-          .where(inArray(schema.roleAssignment.id, soon.rows.map((r) => r.id)));
+          .where(
+            inArray(
+              schema.roleAssignment.id,
+              soon.rows.map((r) => r.id),
+            ),
+          );
         for (const { assignment, role } of loaded) {
           const { user } = await loadMember(assignment.member_id);
           await mailUser(deps, 'member_access_expiring', user, {
@@ -290,7 +307,10 @@ export function memberSweeper(deps: MemberDeps) {
         .where(sql`${schema.roleAssignment.expires_at} <= ${at}`);
       const byMember = new Map<string, typeof due>();
       for (const row of due) {
-        byMember.set(row.assignment.member_id, [...(byMember.get(row.assignment.member_id) ?? []), row]);
+        byMember.set(row.assignment.member_id, [
+          ...(byMember.get(row.assignment.member_id) ?? []),
+          row,
+        ]);
       }
       for (const [memberId, rows] of byMember) {
         const { member, user } = await loadMember(memberId);
@@ -359,7 +379,12 @@ export function memberSweeper(deps: MemberDeps) {
       const stale = await db
         .update(schema.invitation)
         .set({ status: 'expired', updated_at: at })
-        .where(and(eq(schema.invitation.status, 'pending'), sql`${schema.invitation.expires_at} <= ${at}`))
+        .where(
+          and(
+            eq(schema.invitation.status, 'pending'),
+            sql`${schema.invitation.expires_at} <= ${at}`,
+          ),
+        )
         .returning();
       for (const row of stale) {
         await emitOrganizationEvent({

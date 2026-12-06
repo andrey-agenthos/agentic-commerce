@@ -218,7 +218,11 @@ export const mfaRequiredEmail = {
     placeholders: [
       { name: 'organization_name', type: 'string', example: 'Acme' },
       { name: 'deadline', type: 'string', example: '12 Dec 2026' },
-      { name: 'security_url', type: 'string', example: 'https://dashboard.example.test/account/security' },
+      {
+        name: 'security_url',
+        type: 'string',
+        example: 'https://dashboard.example.test/account/security',
+      },
     ],
   }),
 };

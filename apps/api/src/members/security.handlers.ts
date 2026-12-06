@@ -123,7 +123,8 @@ export function securityHandlers(deps: MemberDeps) {
     const members = rows.rows.map((r) => {
       const reasons: ('no_mfa' | 'outside_domain')[] = [];
       if (next.mfa_required && !r.mfa_enabled) reasons.push('no_mfa');
-      if (outsideAllowedDomains(r.email, next.allowed_email_domains)) reasons.push('outside_domain');
+      if (outsideAllowedDomains(r.email, next.allowed_email_domains))
+        reasons.push('outside_domain');
       return { member_id: encodePublicId('mem', r.id), email: r.email, reasons };
     });
     const affected = members.filter((m) => m.reasons.length > 0);
@@ -148,7 +149,9 @@ export function securityHandlers(deps: MemberDeps) {
           ? org.session_absolute_lifetime_hours
           : input.session_absolute_lifetime_hours,
       ip_allowlist: input.ip_allowlist ?? org.ip_allowlist,
-      allowed_email_domains: (input.allowed_email_domains ?? org.allowed_email_domains).map(canonicalDomain),
+      allowed_email_domains: (input.allowed_email_domains ?? org.allowed_email_domains).map(
+        canonicalDomain,
+      ),
       support_access_enabled: input.support_access_enabled ?? org.support_access_enabled,
     };
   }
@@ -188,7 +191,11 @@ export function securityHandlers(deps: MemberDeps) {
     const { userId } = await actorAccess(context);
     if (input.mfa_allowed_methods !== undefined) {
       const methods = next.mfa_allowed_methods;
-      if (methods.length === 1 && methods[0] === 'webauthn' && !(await deps.mfa.hasPasskey(userId))) {
+      if (
+        methods.length === 1 &&
+        methods[0] === 'webauthn' &&
+        !(await deps.mfa.hasPasskey(userId))
+      ) {
         throw invalid('mfa_allowed_methods', 'actor_has_no_passkey');
       }
     }
@@ -211,7 +218,7 @@ export function securityHandlers(deps: MemberDeps) {
     }
   }
 
-  async function transferOf(org: OrgRow) {
+  function transferOf(org: OrgRow) {
     if (!org.ownership_transfer_to_member_id || !org.ownership_transfer_expires_at) return null;
     if (org.ownership_transfer_expires_at <= now()) return null;
     return {
@@ -257,7 +264,7 @@ export function securityHandlers(deps: MemberDeps) {
   }
 
   return {
-    async updateSecurityPolicy(input, context) {
+    updateSecurityPolicy: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertTargetsThisOrganization(input.id, org.id);
       assertOrganizationWritable(org.status);
@@ -283,7 +290,10 @@ export function securityHandlers(deps: MemberDeps) {
 
       await emit(context, 'organization.updated', { id: org.id }, eventSnapshot(after), {
         changes: Object.fromEntries(
-          POLICY_FIELDS.filter((f) => policy[f] !== undefined).map((f) => [f, { from: org[f], to: after[f] }]),
+          POLICY_FIELDS.filter((f) => policy[f] !== undefined).map((f) => [
+            f,
+            { from: org[f], to: after[f] },
+          ]),
         ),
       });
       await writeAudit(deps, context, {
@@ -295,7 +305,11 @@ export function securityHandlers(deps: MemberDeps) {
         before: { ...auditSnapshot(org), ...pick(org) },
         after: { ...auditSnapshot(after), ...pick(after) },
         schema: {
-          types: { mfa_allowed_methods: 'array', ip_allowlist: 'array', allowed_email_domains: 'array' },
+          types: {
+            mfa_allowed_methods: 'array',
+            ip_allowlist: 'array',
+            allowed_email_domains: 'array',
+          },
         },
       });
 
@@ -317,7 +331,7 @@ export function securityHandlers(deps: MemberDeps) {
       return { ...presentOrganization(after), impact };
     },
 
-    async previewSecurityPolicy(input, context) {
+    previewSecurityPolicy: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertTargetsThisOrganization(input.id, org.id);
       const policy: PolicyInput = input;
@@ -325,7 +339,7 @@ export function securityHandlers(deps: MemberDeps) {
       return { impact: await impactOf(merged(org, policy)) };
     },
 
-    async transferOwnership(input, context) {
+    transferOwnership: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertTargetsThisOrganization(input.id, org.id);
       assertOrganizationWritable(org.status);
@@ -336,7 +350,7 @@ export function securityHandlers(deps: MemberDeps) {
       if (actorMember === null || !owners.includes(actorMember)) {
         throw new ApiError({ code: 'PERMISSION_DENIED', details: { reason: 'owner_required' } });
       }
-      if (await transferOf(org)) {
+      if (transferOf(org)) {
         throw new ApiError({ code: 'CONFLICT', details: { reason: 'transfer_pending' } });
       }
       const targetId = memberIdOf(input.target_member_id);
@@ -344,7 +358,10 @@ export function securityHandlers(deps: MemberDeps) {
       const rows = await db
         .select({ member: schema.organizationMember, user: schema.userAccount })
         .from(schema.organizationMember)
-        .innerJoin(schema.userAccount, eq(schema.userAccount.id, schema.organizationMember.user_account_id))
+        .innerJoin(
+          schema.userAccount,
+          eq(schema.userAccount.id, schema.organizationMember.user_account_id),
+        )
         .where(eq(schema.organizationMember.id, targetId))
         .limit(1);
       const target = rows[0];
@@ -352,8 +369,10 @@ export function securityHandlers(deps: MemberDeps) {
       if (target.member.status !== 'active') {
         throw new ApiError({ code: 'STATE_TRANSITION', details: { status: target.member.status } });
       }
-      if (target.user.email_verified_at === null) throw invalid('target_member_id', 'email_not_verified');
-      if (org.mfa_required && !target.user.mfa_enabled) throw invalid('target_member_id', 'mfa_not_enrolled');
+      if (target.user.email_verified_at === null)
+        throw invalid('target_member_id', 'email_not_verified');
+      if (org.mfa_required && !target.user.mfa_enabled)
+        throw invalid('target_member_id', 'mfa_not_enrolled');
       if (owners.includes(targetId)) throw invalid('target_member_id', 'already_owner');
       if (owners.length >= OWNERS_PER_ORG_MAX && input.demote_self_to_role_id === undefined) {
         throw invalid('target_member_id', 'owners_limit', { limit: OWNERS_PER_ORG_MAX });
@@ -362,7 +381,11 @@ export function securityHandlers(deps: MemberDeps) {
       if (input.demote_self_to_role_id !== undefined) {
         demoteTo = decodePublicId('rol', input.demote_self_to_role_id) ?? null;
         if (demoteTo === null) throw new ApiError({ code: 'NOT_FOUND' });
-        const roles = await db.select().from(schema.role).where(eq(schema.role.id, demoteTo)).limit(1);
+        const roles = await db
+          .select()
+          .from(schema.role)
+          .where(eq(schema.role.id, demoteTo))
+          .limit(1);
         const role = roles[0];
         if (!role) throw new ApiError({ code: 'NOT_FOUND' });
         if (role.level !== 'org' || role.key === 'owner') {
@@ -385,10 +408,15 @@ export function securityHandlers(deps: MemberDeps) {
         accept_url: deps.dashboardUrl(`/ownership/accept?token=${token}`),
         expires_on: dateLabel(expires),
       });
-      await emit(context, 'organization.ownership_transfer_requested', { id: org.id }, {
-        target_member_id: encodePublicId('mem', targetId),
-        expires_at: expires.toISOString(),
-      });
+      await emit(
+        context,
+        'organization.ownership_transfer_requested',
+        { id: org.id },
+        {
+          target_member_id: encodePublicId('mem', targetId),
+          expires_at: expires.toISOString(),
+        },
+      );
       await writeAudit(deps, context, {
         operation: 'organization.transfer_ownership',
         action: 'update',
@@ -401,7 +429,7 @@ export function securityHandlers(deps: MemberDeps) {
       return { pending_until: expires.toISOString() };
     },
 
-    async acceptOwnership(input, context) {
+    acceptOwnership: async (input, context) => {
       const found = await db.execute<{ organization_id: string }>(
         sql`select * from scope_resolution.organization_by_ownership_token(${hashToken(input.token)})`,
       );
@@ -439,7 +467,10 @@ export function securityHandlers(deps: MemberDeps) {
 
       // The target's previous organization role is replaced; store assignments stay.
       const previous = await orgRoleOf(target.id);
-      if (previous) await db.delete(schema.roleAssignment).where(eq(schema.roleAssignment.id, previous.assignment.id));
+      if (previous)
+        await db
+          .delete(schema.roleAssignment)
+          .where(eq(schema.roleAssignment.id, previous.assignment.id));
       await db.insert(schema.roleAssignment).values({
         organization_id: org.id,
         member_id: target.id,
@@ -466,7 +497,9 @@ export function securityHandlers(deps: MemberDeps) {
           if (owners.filter((id) => id !== requester.id).length > 0) {
             const current = await orgRoleOf(requester.id);
             if (current?.role.key === 'owner') {
-              await db.delete(schema.roleAssignment).where(eq(schema.roleAssignment.id, current.assignment.id));
+              await db
+                .delete(schema.roleAssignment)
+                .where(eq(schema.roleAssignment.id, current.assignment.id));
               await db.insert(schema.roleAssignment).values({
                 organization_id: org.id,
                 member_id: requester.id,
@@ -487,11 +520,16 @@ export function securityHandlers(deps: MemberDeps) {
         throw invalid('target_member_id', 'owners_limit', { limit: OWNERS_PER_ORG_MAX });
       }
       const after = await saveOrg(org, context, { ...clearTransfer });
-      await emit(context, 'organization.ownership_transferred', { id: org.id }, {
-        from_user_id: encodePublicId('usr', requesterId ?? ''),
-        to_user_id: encodePublicId('usr', userId ?? ''),
-        demoted_to_role_id: demotedTo ? encodePublicId('rol', demotedTo) : null,
-      });
+      await emit(
+        context,
+        'organization.ownership_transferred',
+        { id: org.id },
+        {
+          from_user_id: encodePublicId('usr', requesterId ?? ''),
+          to_user_id: encodePublicId('usr', userId),
+          demoted_to_role_id: demotedTo ? encodePublicId('rol', demotedTo) : null,
+        },
+      );
       deps.access.invalidate(org.id);
       await writeAudit(deps, context, {
         operation: 'organization.accept_ownership',
@@ -514,7 +552,7 @@ export function securityHandlers(deps: MemberDeps) {
       return presentOrganization(after);
     },
 
-    async cancelOwnershipTransfer(input, context) {
+    cancelOwnershipTransfer: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertTargetsThisOrganization(input.id, org.id);
       if (!org.ownership_transfer_to_member_id) {
@@ -534,10 +572,10 @@ export function securityHandlers(deps: MemberDeps) {
       return presentOrganization(after);
     },
 
-    async getOwnershipTransfer(input, context) {
+    getOwnershipTransfer: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertTargetsThisOrganization(input.id, org.id);
-      return { transfer: await transferOf(org) };
+      return { transfer: transferOf(org) };
     },
   } satisfies {
     updateSecurityPolicy: OperationHandler<typeof organizationUpdateSecurityPolicy>;

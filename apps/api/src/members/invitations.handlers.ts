@@ -18,10 +18,14 @@ import {
   type invitationUpdate,
 } from '@commerce/contracts';
 import { and, db, eq, narrowToOrganization, newId, schema, sql } from '@commerce/db';
-import { CommittedFailure, type OperationContext, type OperationHandler } from '../gateway/handlers.js';
+import {
+  CommittedFailure,
+  type OperationContext,
+  type OperationHandler,
+} from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { organizationError } from '../organizations/errors.js';
-import { normalizeAssignments, type NormalizedAssignment } from './assignments.js';
+import { loadRoles, normalizeAssignments, type NormalizedAssignment } from './assignments.js';
 import { checkGrant } from './escalation.js';
 import { actorAccess, escalationError, insertAssignmentValues } from './members.handlers.js';
 import {
@@ -61,10 +65,6 @@ const COLUMNS: SortColumns = {
   created_at: sql`i.created_at`,
   expires_at: sql`i.expires_at`,
 };
-
-function invalidField(field: string, reason: string): ApiError {
-  return new ApiError({ code: 'INVALID', field, details: { reason } });
-}
 
 function maskEmail(email: string): string {
   const [local = '', domain = ''] = email.split('@');
@@ -152,18 +152,33 @@ export function invitationHandlers(deps: MemberDeps) {
     });
   }
 
-  async function roleSummaryOf(assignments: readonly NormalizedAssignment[]): Promise<string> {
+  async function orgRoleName(items: readonly { role_id: string }[]): Promise<string> {
+    const ids = items.flatMap((a) => {
+      const id = decodePublicId('rol', a.role_id);
+      return id === undefined ? [] : [id];
+    });
+    const roles = await loadRoles(ids);
+    return [...roles.values()].find((r) => r.level === 'org')?.name ?? '';
+  }
+
+  function roleSummaryOf(assignments: readonly NormalizedAssignment[]): string {
     return assignments.find((a) => a.role.level === 'org')?.role.name ?? '';
   }
 
-  async function findByToken(token: string): Promise<{ row: InvitationRow; organizationId: string }> {
+  async function findByToken(
+    token: string,
+  ): Promise<{ row: InvitationRow; organizationId: string }> {
     const found = await db.execute<{ id: string; organization_id: string }>(
       sql`select * from scope_resolution.invitation_by_token(${hashToken(token)})`,
     );
     const hit = found.rows[0];
     if (!hit) throw organizationError('TOKEN_INVALID');
     await narrowToOrganization(hit.organization_id);
-    const rows = await db.select().from(schema.invitation).where(eq(schema.invitation.id, hit.id)).limit(1);
+    const rows = await db
+      .select()
+      .from(schema.invitation)
+      .where(eq(schema.invitation.id, hit.id))
+      .limit(1);
     const row = rows[0];
     if (!row) throw organizationError('TOKEN_INVALID');
     return { row, organizationId: hit.organization_id };
@@ -182,11 +197,11 @@ export function invitationHandlers(deps: MemberDeps) {
 
   return {
     // BR-F02-20.
-    async create(input, context) {
+    create: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status);
       const actor = await actorAccess(context);
-      const assignments = await normalizeAssignments(input.assignments as AssignmentInput[], {
+      const assignments = await normalizeAssignments(input.assignments, {
         now: now(),
         entitlements: deps.entitlements,
         organizationId: org.id,
@@ -217,7 +232,10 @@ export function invitationHandlers(deps: MemberDeps) {
         const member = await db
           .select({ id: schema.organizationMember.id })
           .from(schema.organizationMember)
-          .innerJoin(schema.userAccount, eq(schema.userAccount.id, schema.organizationMember.user_account_id))
+          .innerJoin(
+            schema.userAccount,
+            eq(schema.userAccount.id, schema.organizationMember.user_account_id),
+          )
           .where(eq(schema.userAccount.email, email))
           .limit(1);
         if (member.length > 0) {
@@ -246,7 +264,7 @@ export function invitationHandlers(deps: MemberDeps) {
       if (fresh.length > 0) await checkSeats(deps, org.id, fresh.length);
 
       const inviter = await userById(actor.userId);
-      const roleSummary = await roleSummaryOf(assignments);
+      const roleSummary = roleSummaryOf(assignments);
       const items: Invitation[] = [];
       for (const email of fresh) {
         const token = generateToken();
@@ -285,16 +303,21 @@ export function invitationHandlers(deps: MemberDeps) {
       return { items, skipped };
     },
 
-    async list(input, context) {
+    list: async (input, context) => {
       const list = resolveList(input, LIST_SPEC);
       const cursorQuery = {
         op: 'invitation.list',
-        filter: { status: input.status ?? null, invited_by: input.invited_by ?? null, email: input.email ?? null },
+        filter: {
+          status: input.status ?? null,
+          invited_by: input.invited_by ?? null,
+          email: input.email ?? null,
+        },
         search: list.search,
         sort: list.sort,
       };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
-      const invitedBy = input.invited_by === undefined ? undefined : decodePublicId('usr', input.invited_by);
+      const invitedBy =
+        input.invited_by === undefined ? undefined : decodePublicId('usr', input.invited_by);
       const email = input.email ? `%${input.email.replaceAll(/[%_\\]/g, '\\$&')}%` : undefined;
       // A pending invitation past its expiry is shown as expired even before the sweeper ran.
       const found = await db.execute<InvitationRow>(sql`
@@ -308,7 +331,11 @@ export function invitationHandlers(deps: MemberDeps) {
       const page = buildPage(found.rows, list, cursorQuery, context.cursors);
       const items: Invitation[] = [];
       for (const raw of page.items) {
-        const row = await db.select().from(schema.invitation).where(eq(schema.invitation.id, raw.id)).limit(1);
+        const row = await db
+          .select()
+          .from(schema.invitation)
+          .where(eq(schema.invitation.id, raw.id))
+          .limit(1);
         const loaded = row[0] as InvitationRow;
         const presented = await presentInvitation(loaded);
         items.push(
@@ -320,11 +347,15 @@ export function invitationHandlers(deps: MemberDeps) {
       return { items, page_info: page.page_info };
     },
 
-    async update(input, context) {
+    update: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status);
       const id = invitationId(input.id);
-      const rows = await db.select().from(schema.invitation).where(eq(schema.invitation.id, id)).limit(1);
+      const rows = await db
+        .select()
+        .from(schema.invitation)
+        .where(eq(schema.invitation.id, id))
+        .limit(1);
       const row = rows[0];
       if (!row) throw new ApiError({ code: 'NOT_FOUND' });
       assertExpectedVersion(row.version, input.expected_version);
@@ -333,7 +364,7 @@ export function invitationHandlers(deps: MemberDeps) {
       }
       let assignments = row.assignments;
       if (input.assignments !== undefined) {
-        const normalized = await normalizeAssignments(input.assignments as AssignmentInput[], {
+        const normalized = await normalizeAssignments(input.assignments, {
           now: now(),
           entitlements: deps.entitlements,
           organizationId: org.id,
@@ -342,10 +373,15 @@ export function invitationHandlers(deps: MemberDeps) {
         const actor = await actorAccess(context);
         const environments = await loadEnvironments();
         for (const target of normalized) {
-          const problem = checkGrant({ actor: actor.assignments, target, environments, now: now() });
+          const problem = checkGrant({
+            actor: actor.assignments,
+            target,
+            environments,
+            now: now(),
+          });
           if (problem) throw escalationError(problem);
         }
-        assignments = input.assignments as AssignmentInput[];
+        assignments = input.assignments;
       }
       const updated = (
         await db
@@ -373,11 +409,15 @@ export function invitationHandlers(deps: MemberDeps) {
     },
 
     // BR-F02-21: a new token, 7 days from now, at most 5 sends, 10 minutes apart.
-    async resend(input, context) {
+    resend: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status);
       const id = invitationId(input.id);
-      const rows = await db.select().from(schema.invitation).where(eq(schema.invitation.id, id)).limit(1);
+      const rows = await db
+        .select()
+        .from(schema.invitation)
+        .where(eq(schema.invitation.id, id))
+        .limit(1);
       const row = rows[0];
       if (!row) throw new ApiError({ code: 'NOT_FOUND' });
       const expiredRecently =
@@ -390,7 +430,10 @@ export function invitationHandlers(deps: MemberDeps) {
         throw organizationError('LIMIT_REACHED', { details: { limit: INVITATION_RESEND_MAX } });
       }
       if (now().getTime() - row.last_sent_at.getTime() < INVITATION_RESEND_MIN_MINUTES * 60_000) {
-        throw new ApiError({ code: 'RATE_LIMITED', details: { min_minutes: INVITATION_RESEND_MIN_MINUTES } });
+        throw new ApiError({
+          code: 'RATE_LIMITED',
+          details: { min_minutes: INVITATION_RESEND_MIN_MINUTES },
+        });
       }
       if (row.status === 'expired') await checkSeats(deps, org.id, 1);
       const token = generateToken();
@@ -413,16 +456,8 @@ export function invitationHandlers(deps: MemberDeps) {
           .returning()
       )[0] as InvitationRow;
       const inviter = await userById(context.principal.actor.id ?? updated.invited_by_user_id);
-      const roles = await loadAssignments([]);
-      void roles;
-      const orgRole = await db
-        .select({ name: schema.role.name })
-        .from(schema.role)
-        .where(eq(schema.role.id, decodePublicId('rol', updated.assignments.find(
-          (a) => a.role_id.startsWith('rol_'),
-        )?.role_id ?? '') ?? '00000000-0000-0000-0000-000000000000'))
-        .limit(1);
-      if (inviter) await sendInvitationEmail(updated, token, org, inviter, orgRole[0]?.name ?? '');
+      const orgRole = await orgRoleName(updated.assignments);
+      if (inviter) await sendInvitationEmail(updated, token, org, inviter, orgRole);
       await emit(context, 'invitation.resent', { id }, eventData(updated));
       await writeAudit(deps, context, {
         operation: 'invitation.resend',
@@ -435,11 +470,15 @@ export function invitationHandlers(deps: MemberDeps) {
       return presentInvitation(updated);
     },
 
-    async revoke(input, context) {
+    revoke: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status, { allowReadOnly: true });
       const id = invitationId(input.id);
-      const rows = await db.select().from(schema.invitation).where(eq(schema.invitation.id, id)).limit(1);
+      const rows = await db
+        .select()
+        .from(schema.invitation)
+        .where(eq(schema.invitation.id, id))
+        .limit(1);
       const row = rows[0];
       if (!row) throw new ApiError({ code: 'NOT_FOUND' });
       if (row.status !== 'pending') {
@@ -458,7 +497,7 @@ export function invitationHandlers(deps: MemberDeps) {
     },
 
     // 12.18: what the accept page shows before sign-in.
-    async preview(input) {
+    preview: async (input) => {
       const { row, organizationId } = await findByToken(input.token);
       const org = await orgRow(organizationId);
       const inviter = await userById(row.invited_by_user_id);
@@ -467,7 +506,9 @@ export function invitationHandlers(deps: MemberDeps) {
         .from(schema.userAccount)
         .where(eq(schema.userAccount.email, row.email))
         .limit(1);
-      const orgRoleId = row.assignments.map((a) => decodePublicId('rol', a.role_id)).filter(Boolean)[0];
+      const orgRoleId = row.assignments
+        .map((a) => decodePublicId('rol', a.role_id))
+        .filter(Boolean)[0];
       const roles = orgRoleId
         ? await db.select().from(schema.role).where(eq(schema.role.id, orgRoleId)).limit(1)
         : [];
@@ -489,7 +530,7 @@ export function invitationHandlers(deps: MemberDeps) {
     },
 
     // §8.5.
-    async accept(input, context) {
+    accept: async (input, context) => {
       const userId = actingUserId(context);
       const user = await userById(userId);
       if (!user) throw new ApiError({ code: 'UNAUTHENTICATED' });
@@ -529,7 +570,12 @@ export function invitationHandlers(deps: MemberDeps) {
       if (existing.length > 0) {
         await db
           .update(schema.invitation)
-          .set({ status: 'revoked', revoked_at: now(), version: row.version + 1, updated_at: now() })
+          .set({
+            status: 'revoked',
+            revoked_at: now(),
+            version: row.version + 1,
+            updated_at: now(),
+          })
           .where(eq(schema.invitation.id, row.id));
         throw new CommittedFailure(organizationError('ALREADY_MEMBER'));
       }
@@ -563,12 +609,17 @@ export function invitationHandlers(deps: MemberDeps) {
         created_by_id: userId,
       });
       for (const a of kept) {
-        await db
-          .insert(schema.roleAssignment)
-          .values({
-            id: newId(),
-            ...insertAssignmentValues(organizationId, memberId, a, row.invited_by_user_id, 'invitation', row.id),
-          });
+        await db.insert(schema.roleAssignment).values({
+          id: newId(),
+          ...insertAssignmentValues(
+            organizationId,
+            memberId,
+            a,
+            row.invited_by_user_id,
+            'invitation',
+            row.id,
+          ),
+        });
       }
       if (!kept.some((a) => a.role.level === 'org')) {
         const fallback = await db
@@ -606,20 +657,34 @@ export function invitationHandlers(deps: MemberDeps) {
           .returning()
       )[0] as InvitationRow;
       const orgRole = (await loadAssignments([memberId])).find((a) => a.role.level === 'org');
-      await emit(context, 'member.joined', { id: memberId }, {
-        member_id: encodePublicId('mem', memberId),
-        user_id: encodePublicId('usr', userId),
-        source: 'invitation',
-        org_role: orgRole
-          ? { id: encodePublicId('rol', orgRole.role.id), key: orgRole.role.key, name: orgRole.role.name }
-          : null,
-      });
-      await emit(context, 'invitation.accepted', { id: row.id }, {
-        invitation_id: encodePublicId('inv', row.id),
-        member_id: encodePublicId('mem', memberId),
-        user_id: encodePublicId('usr', userId),
-        dropped_assignments: dropped,
-      });
+      await emit(
+        context,
+        'member.joined',
+        { id: memberId },
+        {
+          member_id: encodePublicId('mem', memberId),
+          user_id: encodePublicId('usr', userId),
+          source: 'invitation',
+          org_role: orgRole
+            ? {
+                id: encodePublicId('rol', orgRole.role.id),
+                key: orgRole.role.key,
+                name: orgRole.role.name,
+              }
+            : null,
+        },
+      );
+      await emit(
+        context,
+        'invitation.accepted',
+        { id: row.id },
+        {
+          invitation_id: encodePublicId('inv', row.id),
+          member_id: encodePublicId('mem', memberId),
+          user_id: encodePublicId('usr', userId),
+          dropped_assignments: dropped,
+        },
+      );
       await writeAudit(deps, context, {
         operation: 'invitation.accept',
         action: 'execute',
@@ -649,7 +714,7 @@ export function invitationHandlers(deps: MemberDeps) {
       };
     },
 
-    async decline(input, context) {
+    decline: async (input, context) => {
       const { row, organizationId } = await findByToken(input.token);
       if (row.status !== 'pending') {
         throw organizationError('INVITATION_NOT_PENDING', { details: { status: row.status } });
@@ -696,9 +761,12 @@ export function invitationHandlers(deps: MemberDeps) {
         .where(eq(schema.invitation.id, row.id))
         .returning()
     )[0] as InvitationRow;
-    await emit(context, status === 'revoked' ? 'invitation.revoked' : 'invitation.declined', { id: row.id }, eventData(updated));
+    await emit(
+      context,
+      status === 'revoked' ? 'invitation.revoked' : 'invitation.declined',
+      { id: row.id },
+      eventData(updated),
+    );
     return updated;
   }
 }
-
-export { invalidField };

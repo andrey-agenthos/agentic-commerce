@@ -8,7 +8,7 @@ import {
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Entitlements } from '../src/entitlements/ports.js';
-import { memberSweeperFor } from '../src/members/index.js';
+import { memberProvisioningFor, memberSweeperFor } from '../src/members/index.js';
 import { AccessResolver } from '../src/access/index.js';
 import { AllowAllEntitlements } from '../src/entitlements/ports.js';
 import { createUser, ORG_HOST, startOrgApp, type OrgTestApp } from './support/org-app.js';
@@ -79,20 +79,28 @@ type Fixture = {
 
 async function createOrganization(name: string): Promise<Fixture> {
   const owner = await createUser();
-  const created = await call('POST', '/organization', { user: owner.id }, {
-    name,
-    default_region_code: 'eu-central',
-  });
+  const created = await call(
+    'POST',
+    '/organization',
+    { user: owner.id },
+    {
+      name,
+      default_region_code: 'eu-central',
+    },
+  );
   const org = created.body as unknown as Organization;
   const organizationId = decodePublicId('org', org.id) as string;
-  const { roles, ownerMemberId } = await runInScope({ kind: 'organization', organizationId }, async () => {
-    const rows = await db.select().from(schema.role);
-    const members = await db.select().from(schema.organizationMember);
-    return {
-      roles: Object.fromEntries(rows.filter((r) => r.key).map((r) => [r.key as string, r.id])),
-      ownerMemberId: members[0]?.id as string,
-    };
-  });
+  const { roles, ownerMemberId } = await runInScope(
+    { kind: 'organization', organizationId },
+    async () => {
+      const rows = await db.select().from(schema.role);
+      const members = await db.select().from(schema.organizationMember);
+      return {
+        roles: Object.fromEntries(rows.filter((r) => r.key).map((r) => [r.key as string, r.id])),
+        ownerMemberId: members[0]?.id as string,
+      };
+    },
+  );
   return {
     organizationId,
     orgPublic: org.id,
@@ -126,7 +134,10 @@ async function addMember(fx: Fixture, roleKey: string, fields: { email?: string 
 }
 
 const role = (fx: Fixture, key: string) => encodePublicId('rol', fx.roles[key] as string);
-const orgAssignment = (fx: Fixture, key: string) => ({ role_id: role(fx, key), scope_type: 'organization' });
+const orgAssignment = (fx: Fixture, key: string) => ({
+  role_id: role(fx, key),
+  scope_type: 'organization',
+});
 
 describe('members (F02.5)', () => {
   it('refuses self-demotion and removing the last Owner (AC-F02-02)', async () => {
@@ -147,8 +158,9 @@ describe('members (F02.5)', () => {
       fx.caller(admin.user.id, ADMIN_CODES.concat('org.members:remove')),
     );
     expect(errorOf(removal)?.code).toMatch(/LAST_OWNER|PRIVILEGE_ESCALATION/);
-    const owners = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, () =>
-      db.select().from(schema.organizationMember),
+    const owners = await runInScope(
+      { kind: 'organization', organizationId: fx.organizationId },
+      () => db.select().from(schema.organizationMember),
     );
     expect(owners).toHaveLength(2);
   });
@@ -157,9 +169,14 @@ describe('members (F02.5)', () => {
     const fx = await createOrganization('Members Two');
     const low = await addMember(fx, 'member');
     const target = await addMember(fx, 'member');
-    const response = await call('PUT', `/member/${target.publicId}/roles`, fx.caller(low.user.id, ADMIN_CODES), {
-      assignments: [orgAssignment(fx, 'admin')],
-    });
+    const response = await call(
+      'PUT',
+      `/member/${target.publicId}/roles`,
+      fx.caller(low.user.id, ADMIN_CODES),
+      {
+        assignments: [orgAssignment(fx, 'admin')],
+      },
+    );
     expect(response.status).toBe(403);
     expect(errorOf(response)?.code).toBe('PRIVILEGE_ESCALATION');
     expect((errorOf(response)?.details as Json)['missing_codes']).toBeInstanceOf(Array);
@@ -172,8 +189,9 @@ describe('members (F02.5)', () => {
       assignments: [orgAssignment(fx, 'admin')],
     });
     expect(response.status).toBe(200);
-    const events = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, () =>
-      db.select().from(schema.organizationEvent),
+    const events = await runInScope(
+      { kind: 'organization', organizationId: fx.organizationId },
+      () => db.select().from(schema.organizationEvent),
     );
     expect(events.map((e) => e.type)).toContain('member.role_changed');
     expect(test.audit.entries.some((e) => e.operation === 'member.update_roles')).toBe(true);
@@ -183,10 +201,20 @@ describe('members (F02.5)', () => {
   it('suspends and reactivates, but never the last Owner or yourself (BR-F02-25)', async () => {
     const fx = await createOrganization('Members Four');
     const target = await addMember(fx, 'member');
-    const suspend = await call('POST', `/member/${target.publicId}/suspend`, fx.caller(fx.owner.id), {});
+    const suspend = await call(
+      'POST',
+      `/member/${target.publicId}/suspend`,
+      fx.caller(fx.owner.id),
+      {},
+    );
     expect(suspend.status).toBe(200);
     expect(suspend.body['status']).toBe('suspended');
-    const again = await call('POST', `/member/${target.publicId}/reactivate`, fx.caller(fx.owner.id), {});
+    const again = await call(
+      'POST',
+      `/member/${target.publicId}/reactivate`,
+      fx.caller(fx.owner.id),
+      {},
+    );
     expect(again.body['status']).toBe('active');
     const self = await call(
       'POST',
@@ -200,9 +228,16 @@ describe('members (F02.5)', () => {
   it('lets a member leave unless they are the last Owner (BR-F02-13)', async () => {
     const fx = await createOrganization('Members Five');
     const target = await addMember(fx, 'member');
-    const left = await call('POST', '/member/leave', fx.caller(target.user.id, ['dashboard:read']), { organization_id: fx.orgPublic });
+    const left = await call(
+      'POST',
+      '/member/leave',
+      fx.caller(target.user.id, ['dashboard:read']),
+      { organization_id: fx.orgPublic },
+    );
     expect(left.status).toBe(200);
-    const last = await call('POST', '/member/leave', fx.caller(fx.owner.id, ['dashboard:read']), { organization_id: fx.orgPublic });
+    const last = await call('POST', '/member/leave', fx.caller(fx.owner.id, ['dashboard:read']), {
+      organization_id: fx.orgPublic,
+    });
     expect(errorOf(last)?.code).toBe('LAST_OWNER');
   });
 
@@ -240,10 +275,13 @@ describe('invitations (F02.6)', () => {
 
     const accepted = await call('POST', '/invitation/accept', { user: jan.id }, { token });
     expect(accepted.status).toBe(200);
-    const members = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, () =>
-      db.select().from(schema.organizationMember),
+    const members = await runInScope(
+      { kind: 'organization', organizationId: fx.organizationId },
+      () => db.select().from(schema.organizationMember),
     );
-    expect(members.some((m) => m.user_account_id === jan.id && m.source === 'invitation')).toBe(true);
+    expect(members.some((m) => m.user_account_id === jan.id && m.source === 'invitation')).toBe(
+      true,
+    );
 
     const replay = await call('POST', '/invitation/accept', { user: jan.id }, { token });
     expect(replay.status).toBeGreaterThanOrEqual(400);
@@ -259,7 +297,9 @@ describe('invitations (F02.6)', () => {
       assignments: [orgAssignment(fx, 'member')],
     });
     expect(response.status).toBe(201);
-    expect(response.body['skipped']).toEqual([{ email: 'x@gmail.test', code: 'EMAIL_DOMAIN_NOT_ALLOWED' }]);
+    expect(response.body['skipped']).toEqual([
+      { email: 'x@gmail.test', code: 'EMAIL_DOMAIN_NOT_ALLOWED' },
+    ]);
     expect((response.body['items'] as unknown[]).length).toBe(1);
   });
 
@@ -326,7 +366,12 @@ describe('invitations (F02.6)', () => {
     expect(lastCode).toBe('LIMIT_REACHED');
     expect(sent).toBe(4);
     expect(tokenOf()).not.toBe(firstToken);
-    const old = await call('POST', '/invitation/preview', { user: fx.owner.id }, { token: firstToken });
+    const old = await call(
+      'POST',
+      '/invitation/preview',
+      { user: fx.owner.id },
+      { token: firstToken },
+    );
     expect(old.status).toBeGreaterThanOrEqual(400);
   });
 
@@ -360,7 +405,9 @@ describe('custom roles (F02.7)', () => {
     });
     expect(updated.status).toBe(200);
     expect(updated.body['affected_members']).toBe(0);
-    const copy = await call('POST', `/role/${id}/duplicate`, fx.caller(fx.owner.id), { name: 'Support lead 2' });
+    const copy = await call('POST', `/role/${id}/duplicate`, fx.caller(fx.owner.id), {
+      name: 'Support lead 2',
+    });
     expect(copy.status).toBe(200);
     const dup = await call('POST', '/role', fx.caller(fx.owner.id), {
       level: 'org',
@@ -381,7 +428,9 @@ describe('custom roles (F02.7)', () => {
       permission_codes: ['org.settings:manage_security'],
     });
     expect(errorOf(escalate)?.code).toBe('PRIVILEGE_ESCALATION');
-    const system = await call('PATCH', `/role/${role(fx, 'admin')}`, fx.caller(fx.owner.id), { name: 'Boss' });
+    const system = await call('PATCH', `/role/${role(fx, 'admin')}`, fx.caller(fx.owner.id), {
+      name: 'Boss',
+    });
     expect(errorOf(system)?.code).toBe('STATE_TRANSITION');
   });
 
@@ -400,7 +449,9 @@ describe('custom roles (F02.7)', () => {
     const blocked = await call('DELETE', `/role/${id}`, fx.caller(fx.owner.id));
     expect(errorOf(blocked)?.code).toBe('DEPENDENCY');
     expect((errorOf(blocked)?.details as Json)['assignment_count']).toBe(1);
-    const moved = await call('DELETE', `/role/${id}`, fx.caller(fx.owner.id), { reassign_to_role_id: role(fx, 'member') });
+    const moved = await call('DELETE', `/role/${id}`, fx.caller(fx.owner.id), {
+      reassign_to_role_id: role(fx, 'member'),
+    });
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
   });
 
@@ -420,7 +471,11 @@ describe('custom roles (F02.7)', () => {
         permission_codes: ['org.members:read'],
       });
       expect(errorOf(refused)?.code).toBe('FEATURE_NOT_IN_PLAN');
-      const still = await call('GET', `/role/${created.body['id'] as string}`, fx.caller(fx.owner.id));
+      const still = await call(
+        'GET',
+        `/role/${created.body['id'] as string}`,
+        fx.caller(fx.owner.id),
+      );
       expect(still.status).toBe(200);
     } finally {
       limits.customRoles = true;
@@ -432,9 +487,14 @@ describe('security policy and ownership (F02.9)', () => {
   it('refuses an allowlist that excludes the caller (AC-F02-13) and previews the impact', async () => {
     const fx = await createOrganization('Security One');
     await addMember(fx, 'member');
-    const locked = await call('PUT', `/organization/${fx.orgPublic}/security-policy`, fx.caller(fx.owner.id), {
-      ip_allowlist: ['10.0.0.0/8'],
-    });
+    const locked = await call(
+      'PUT',
+      `/organization/${fx.orgPublic}/security-policy`,
+      fx.caller(fx.owner.id),
+      {
+        ip_allowlist: ['10.0.0.0/8'],
+      },
+    );
     expect(errorOf(locked)?.code).toBe('INVALID');
     expect(errorOf(locked)?.field).toBe('ip_allowlist');
     const preview = await call(
@@ -444,13 +504,20 @@ describe('security policy and ownership (F02.9)', () => {
       { mfa_required: true },
     );
     expect((preview.body['impact'] as Json)['members_without_mfa']).toBe(2);
-    const saved = await call('PUT', `/organization/${fx.orgPublic}/security-policy`, fx.caller(fx.owner.id), {
-      mfa_required: true,
-      ip_allowlist: ['127.0.0.1'],
-    });
+    const saved = await call(
+      'PUT',
+      `/organization/${fx.orgPublic}/security-policy`,
+      fx.caller(fx.owner.id),
+      {
+        mfa_required: true,
+        ip_allowlist: ['127.0.0.1'],
+      },
+    );
     expect(saved.status).toBe(200);
     expect((saved.body['security'] as Json)['mfa_required']).toBe(true);
-    expect(test.mailer.sent.filter((m) => m.template === 'organization_mfa_required').length).toBe(2);
+    expect(test.mailer.sent.filter((m) => m.template === 'organization_mfa_required').length).toBe(
+      2,
+    );
   });
 
   it('requires an Owner to transfer, then moves ownership on acceptance (AC-F02-03)', async () => {
@@ -475,20 +542,29 @@ describe('security policy and ownership (F02.9)', () => {
     expect(mail?.to).toBe(target.user.email);
     const token = new URL(String(mail?.params['accept_url'])).searchParams.get('token') as string;
 
-    const accepted = await call('POST', '/organization/accept-ownership', { user: target.user.id }, { token });
+    const accepted = await call(
+      'POST',
+      '/organization/accept-ownership',
+      { user: target.user.id },
+      { token },
+    );
     expect(accepted.status).toBe(200);
-    const roles = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, async () => {
-      const rows = await db
-        .select({ member: schema.roleAssignment.member_id, key: schema.role.key })
-        .from(schema.roleAssignment)
-        .innerJoin(schema.role, sql`${schema.role.id} = ${schema.roleAssignment.role_id}`);
-      return rows;
-    });
+    const roles = await runInScope(
+      { kind: 'organization', organizationId: fx.organizationId },
+      async () => {
+        const rows = await db
+          .select({ member: schema.roleAssignment.member_id, key: schema.role.key })
+          .from(schema.roleAssignment)
+          .innerJoin(schema.role, sql`${schema.role.id} = ${schema.roleAssignment.role_id}`);
+        return rows;
+      },
+    );
     expect(roles.find((r) => r.member === target.memberId)?.key).toBe('owner');
     expect(roles.find((r) => r.member === fx.ownerMemberId)?.key).toBe('admin');
     expect(test.mailer.sent.filter((m) => m.template === 'ownership_transferred').length).toBe(2);
-    const events = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, () =>
-      db.select().from(schema.organizationEvent),
+    const events = await runInScope(
+      { kind: 'organization', organizationId: fx.organizationId },
+      () => db.select().from(schema.organizationEvent),
     );
     expect(events.map((e) => e.type)).toContain('organization.ownership_transferred');
   });
@@ -499,24 +575,39 @@ describe('security policy and ownership (F02.9)', () => {
     await call('POST', `/organization/${fx.orgPublic}/transfer-ownership`, fx.caller(fx.owner.id), {
       target_member_id: target.publicId,
     });
-    const token = new URL(String(test.mailer.last('ownership_transfer_requested')?.params['accept_url'])).searchParams.get(
-      'token',
-    ) as string;
-    const pending = await call('GET', `/organization/${fx.orgPublic}/ownership-transfer`, fx.caller(fx.owner.id));
+    const token = new URL(
+      String(test.mailer.last('ownership_transfer_requested')?.params['accept_url']),
+    ).searchParams.get('token') as string;
+    const pending = await call(
+      'GET',
+      `/organization/${fx.orgPublic}/ownership-transfer`,
+      fx.caller(fx.owner.id),
+    );
     expect((pending.body['transfer'] as Json | null)?.['target_member_id']).toBe(target.publicId);
     const before = clock;
     clock = new Date(clock.getTime() + 73 * 3600 * 1000);
     try {
-      const late = await call('POST', '/organization/accept-ownership', { user: target.user.id }, { token });
+      const late = await call(
+        'POST',
+        '/organization/accept-ownership',
+        { user: target.user.id },
+        { token },
+      );
       expect(errorOf(late)?.code).toBe('TOKEN_EXPIRED');
-      const none = await call('GET', `/organization/${fx.orgPublic}/ownership-transfer`, fx.caller(fx.owner.id));
+      const none = await call(
+        'GET',
+        `/organization/${fx.orgPublic}/ownership-transfer`,
+        fx.caller(fx.owner.id),
+      );
       expect(none.body['transfer']).toBeNull();
     } finally {
       clock = before;
     }
     await call('POST', `/organization/${fx.orgPublic}/transfer-ownership`, fx.caller(fx.owner.id), {
       target_member_id: target.publicId,
-    }).then((r) => expect(r.status).toBe(409));
+    }).then((r) => {
+      expect(r.status).toBe(409);
+    });
     const cancelled = await call(
       'POST',
       `/organization/${fx.orgPublic}/cancel-ownership-transfer`,
@@ -532,12 +623,23 @@ describe('MFA reset and internal provisioning (F02.8)', () => {
     const fx = await createOrganization('Reset One');
     const target = await addMember(fx, 'member');
     await runInScope({ kind: 'platform' }, () =>
-      db.update(schema.userAccount).set({ mfa_enabled: true }).where(sql`id = ${target.user.id}::uuid`),
+      db
+        .update(schema.userAccount)
+        .set({ mfa_enabled: true })
+        .where(sql`id = ${target.user.id}::uuid`),
     );
-    const response = await call('POST', `/member/${target.publicId}/reset-mfa`, fx.caller(fx.owner.id), {});
+    const response = await call(
+      'POST',
+      `/member/${target.publicId}/reset-mfa`,
+      fx.caller(fx.owner.id),
+      {},
+    );
     expect(response.status).toBe(200);
     const [row] = await runInScope({ kind: 'platform' }, () =>
-      db.select().from(schema.userAccount).where(sql`id = ${target.user.id}::uuid`),
+      db
+        .select()
+        .from(schema.userAccount)
+        .where(sql`id = ${target.user.id}::uuid`),
     );
     expect(row?.mfa_enabled).toBe(false);
     expect(test.mailer.last('member_mfa_reset')?.to).toBe(target.user.email);
@@ -578,19 +680,64 @@ describe('sweeper (BR-F02-37, AC-F02-35)', () => {
     });
     const changed = await sweeper.tick();
     expect(changed).toBeGreaterThanOrEqual(2);
-    const state = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, async () => ({
-      assignments: await db
-        .select({ key: schema.role.key })
-        .from(schema.roleAssignment)
-        .innerJoin(schema.role, sql`${schema.role.id} = ${schema.roleAssignment.role_id}`)
-        .where(sql`member_id = ${target.memberId}::uuid`),
-      invitations: await db.select().from(schema.invitation),
-      events: await db.select().from(schema.organizationEvent),
-    }));
+    const state = await runInScope(
+      { kind: 'organization', organizationId: fx.organizationId },
+      async () => ({
+        assignments: await db
+          .select({ key: schema.role.key })
+          .from(schema.roleAssignment)
+          .innerJoin(schema.role, sql`${schema.role.id} = ${schema.roleAssignment.role_id}`)
+          .where(sql`member_id = ${target.memberId}::uuid`),
+        invitations: await db.select().from(schema.invitation),
+        events: await db.select().from(schema.organizationEvent),
+      }),
+    );
     expect(state.assignments.map((a) => a.key)).toEqual(['member']);
     expect(state.invitations[0]?.status).toBe('expired');
     expect(state.events.map((e) => e.type)).toEqual(
       expect.arrayContaining(['member.role_changed', 'invitation.expired']),
     );
+  });
+});
+
+describe('internal provisioning (F02.8)', () => {
+  it('provisions a JIT member with the Member role, never as Owner', async () => {
+    const fx = await createOrganization('Provision One');
+    const user = await createUser();
+    const provisioning = memberProvisioningFor({
+      access: new AccessResolver(new AllowAllEntitlements()),
+      audit: test.audit,
+      mailer: test.mailer,
+      now: () => clock,
+    });
+    const first = await provisioning.provision({
+      organizationId: fx.organizationId,
+      userId: user.id,
+      source: 'jit',
+    });
+    expect(first.created).toBe(true);
+    const again = await provisioning.provision({
+      organizationId: fx.organizationId,
+      userId: user.id,
+      source: 'jit',
+    });
+    expect(again).toEqual({ memberId: first.memberId, created: false });
+    const keys = await runInScope({ kind: 'organization', organizationId: fx.organizationId }, () =>
+      db
+        .select({ key: schema.role.key })
+        .from(schema.roleAssignment)
+        .innerJoin(schema.role, sql`${schema.role.id} = ${schema.roleAssignment.role_id}`)
+        .where(sql`member_id = ${first.memberId}::uuid`),
+    );
+    expect(keys.map((k) => k.key)).toEqual(['member']);
+    await expect(
+      provisioning.provision({
+        organizationId: fx.organizationId,
+        userId: (await createUser()).id,
+        source: 'scim',
+        roleId: fx.roles['owner'] as string,
+      }),
+    ).rejects.toMatchObject({ items: [{ code: 'INVALID', field: 'role_id' }] });
+    expect(await provisioning.ownerCount(fx.organizationId)).toBe(1);
   });
 });

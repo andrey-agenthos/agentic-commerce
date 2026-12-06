@@ -9,7 +9,13 @@ const bool = z
   .transform((value) => value === true || value === 'true');
 
 export const MemberStatusSchema = z.enum(['active', 'suspended']);
-export const MemberSourceSchema = z.enum(['owner_bootstrap', 'invitation', 'jit', 'scim', 'platform']);
+export const MemberSourceSchema = z.enum([
+  'owner_bootstrap',
+  'invitation',
+  'jit',
+  'scim',
+  'platform',
+]);
 export const AssignmentSourceSchema = z.enum(['manual', 'invitation', 'jit', 'scim', 'system']);
 export const ScopeTypeSchema = z.enum(['organization', 'store', 'environment']);
 const AssignmentEnvironmentTypeSchema = z.enum(['production', 'staging', 'development', 'sandbox']);
@@ -258,7 +264,13 @@ export const memberResetMfa = registry.define({
 
 // --- invitations (F02.6) ------------------------------------------------------------------
 
-export const InvitationStatusSchema = z.enum(['pending', 'accepted', 'declined', 'revoked', 'expired']);
+export const InvitationStatusSchema = z.enum([
+  'pending',
+  'accepted',
+  'declined',
+  'revoked',
+  'expired',
+]);
 
 export const InvitationSchema = z.object({
   id: z.string(),

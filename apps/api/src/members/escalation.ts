@@ -139,13 +139,15 @@ export function checkGrant(input: {
       };
     }
     const channelProblem = channelEscalation(grant, needed, target.channel_ids);
-    if (channelProblem) return { ...channelProblem, context: { environment_id: encodePublicId('env', env.id) } };
+    if (channelProblem)
+      return { ...channelProblem, context: { environment_id: encodePublicId('env', env.id) } };
   }
 
   // Environments created later: an organization or store assignment must be backed by one as wide.
   if (target.scope_type !== 'environment') {
     const missing = holdsViaScope(actor, needed, target, now);
-    if (missing.length > 0) return { reason: 'scope', missing_codes: missing, context: targetContext };
+    if (missing.length > 0)
+      return { reason: 'scope', missing_codes: missing, context: targetContext };
   }
   return null;
 }

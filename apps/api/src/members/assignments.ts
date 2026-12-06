@@ -32,7 +32,10 @@ function decode(prefix: string, value: string, index: number, name: string): str
 
 export async function loadRoles(ids: readonly string[]): Promise<Map<string, RoleInfo>> {
   if (ids.length === 0) return new Map();
-  const rows = await db.select().from(schema.role).where(inArray(schema.role.id, [...ids]));
+  const rows = await db
+    .select()
+    .from(schema.role)
+    .where(inArray(schema.role.id, [...ids]));
   const codes =
     rows.length === 0
       ? []
@@ -49,7 +52,8 @@ export async function loadRoles(ids: readonly string[]): Promise<Map<string, Rol
             ),
           );
   const byRole = new Map<string, string[]>();
-  for (const { role_id, code } of codes) byRole.set(role_id, [...(byRole.get(role_id) ?? []), code]);
+  for (const { role_id, code } of codes)
+    byRole.set(role_id, [...(byRole.get(role_id) ?? []), code]);
   return new Map(
     rows.map((r) => [
       r.id,
@@ -61,7 +65,7 @@ export async function loadRoles(ids: readonly string[]): Promise<Map<string, Rol
         codes: byRole.get(r.id) ?? [],
         name: r.name,
         is_system: r.is_system,
-      } as RoleInfo & { name: string; is_system: boolean },
+      },
     ]),
   );
 }
@@ -125,7 +129,8 @@ export async function normalizeAssignments(
     if (role.level === 'org' && scope !== 'organization') {
       throw invalid(index, 'scope_type', 'org_role_needs_organization_scope');
     }
-    if ((scope === 'store') !== (p.storeId !== null)) throw invalid(index, 'store_id', 'store_scope');
+    if ((scope === 'store') !== (p.storeId !== null))
+      throw invalid(index, 'store_id', 'store_scope');
     if ((scope === 'environment') !== (p.environmentId !== null)) {
       throw invalid(index, 'environment_id', 'environment_scope');
     }
@@ -163,12 +168,21 @@ export async function normalizeAssignments(
 
     if (p.channelIds !== null) {
       await assertChannels(p.environmentId as string, p.channelIds, index);
-      if (!(await options.entitlements.has(options.organizationId, 'channel_restricted_roles.enabled'))) {
+      if (
+        !(await options.entitlements.has(
+          options.organizationId,
+          'channel_restricted_roles.enabled',
+        ))
+      ) {
         // Existing restrictions may be kept or narrowed, never created or widened (BR-F02-36).
-        const held = options.existingChannelRestrictions?.get(key) ?? undefined;
+        const held = options.existingChannelRestrictions?.get(key);
         if (held === undefined || held === null || !p.channelIds.every((id) => held.includes(id))) {
           throw new ApiError(
-            { code: 'FEATURE_NOT_IN_PLAN', message: 'The plan does not include this feature.', details: { feature: 'channel_restricted_roles.enabled' } },
+            {
+              code: 'FEATURE_NOT_IN_PLAN',
+              message: 'The plan does not include this feature.',
+              details: { feature: 'channel_restricted_roles.enabled' },
+            },
             { status: 402 },
           );
         }
@@ -193,7 +207,11 @@ export async function normalizeAssignments(
     });
   }
   if (orgRoles.length > 1) {
-    throw new ApiError({ code: 'INVALID', field: 'assignments', details: { reason: 'exactly_one_org_role' } });
+    throw new ApiError({
+      code: 'INVALID',
+      field: 'assignments',
+      details: { reason: 'exactly_one_org_role' },
+    });
   }
   return out;
 }
@@ -210,5 +228,6 @@ async function assertChannels(
     )}]::uuid[])`,
   );
   const known = new Set(found.rows.map((r) => r.id));
-  if (!channelIds.every((id) => known.has(id))) throw invalid(index, 'channel_ids', 'unknown_channel');
+  if (!channelIds.every((id) => known.has(id)))
+    throw invalid(index, 'channel_ids', 'unknown_channel');
 }

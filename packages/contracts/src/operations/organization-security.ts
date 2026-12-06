@@ -10,7 +10,11 @@ const Domain = z.string().trim().toLowerCase().min(3).max(253);
 export const SecurityPolicyFields = {
   mfa_required: z.boolean().optional(),
   mfa_grace_period_days: z.number().int().min(0).max(30).optional(),
-  mfa_allowed_methods: z.array(z.enum(['totp', 'webauthn'])).min(1).max(2).optional(),
+  mfa_allowed_methods: z
+    .array(z.enum(['totp', 'webauthn']))
+    .min(1)
+    .max(2)
+    .optional(),
   session_idle_timeout_minutes: z.number().int().min(15).max(10080).nullable().optional(),
   session_absolute_lifetime_hours: z.number().int().min(1).max(2160).nullable().optional(),
   ip_allowlist: z.array(Cidr).max(100).optional(),

@@ -5,7 +5,6 @@ import {
   encodePublicId,
   resolveList,
   type ListSpec,
-  type AssignmentInput,
   type memberAddAssignment,
   type memberGet,
   type memberLeave,
@@ -22,13 +21,7 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { organizationError } from '../organizations/errors.js';
 import { normalizeAssignments, type NormalizedAssignment } from './assignments.js';
-import {
-  checkGrant,
-  isAdmin,
-  isOwner,
-  type Escalation,
-  type RoleInfo,
-} from './escalation.js';
+import { checkGrant, isOwner, type Escalation, type RoleInfo } from './escalation.js';
 import { OWNERS_PER_ORG_MAX } from './ports.js';
 import {
   activeOwnerIds,
@@ -49,12 +42,10 @@ import { checkSeats } from './seats.js';
 import {
   actingUserId,
   assertOrganizationWritable,
-  dateLabel,
   emit,
   holds,
   mailUser,
   requireCode,
-  userById,
   writeAudit,
   type MemberDeps,
 } from './support.js';
@@ -92,7 +83,9 @@ const SENSITIVE_WRITE = /^org\..+:write$/;
 
 /** BR-F02-39: Owner/Admin or any `org.*:write` code needs step-up. */
 export function isSensitiveRole(role: Pick<RoleInfo, 'key' | 'codes'>): boolean {
-  return role.key === 'owner' || role.key === 'admin' || role.codes.some((c) => SENSITIVE_WRITE.test(c));
+  return (
+    role.key === 'owner' || role.key === 'admin' || role.codes.some((c) => SENSITIVE_WRITE.test(c))
+  );
 }
 
 function labelOf(a: {
@@ -152,7 +145,11 @@ export function insertAssignmentValues(
   };
 }
 
-async function bumpMember(member: MemberRow, context: OperationContext, set: Partial<MemberRow> = {}) {
+async function bumpMember(
+  member: MemberRow,
+  context: OperationContext,
+  set: Partial<MemberRow> = {},
+) {
   const rows = await db
     .update(schema.organizationMember)
     .set({
@@ -213,7 +210,10 @@ export function memberHandlers(deps: MemberDeps) {
   async function assertCanGrantAll(
     context: OperationContext,
     assignments: readonly NormalizedAssignment[],
-  ): Promise<{ actor: Awaited<ReturnType<typeof actorAccess>>; environments: Awaited<ReturnType<typeof loadEnvironments>> }> {
+  ): Promise<{
+    actor: Awaited<ReturnType<typeof actorAccess>>;
+    environments: Awaited<ReturnType<typeof loadEnvironments>>;
+  }> {
     const actor = await actorAccess(context);
     const environments = await loadEnvironments();
     for (const target of assignments) {
@@ -229,7 +229,7 @@ export function memberHandlers(deps: MemberDeps) {
 
   const handlers = {
     // F02 §9.2. Members without `org.members:read` see only themselves.
-    async list(input, context) {
+    list: async (input, context) => {
       const list = resolveList(input, LIST_SPEC);
       const userId = actingUserId(context);
       const canRead = holds(context, 'org.members:read');
@@ -258,9 +258,12 @@ export function memberHandlers(deps: MemberDeps) {
       };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
       const roleId = input.role_id === undefined ? undefined : decodePublicId('rol', input.role_id);
-      const storeId = input.store_id === undefined ? undefined : decodePublicId('str', input.store_id);
+      const storeId =
+        input.store_id === undefined ? undefined : decodePublicId('str', input.store_id);
       const envId =
-        input.environment_id === undefined ? undefined : decodePublicId('env', input.environment_id);
+        input.environment_id === undefined
+          ? undefined
+          : decodePublicId('env', input.environment_id);
       if (
         (input.role_id !== undefined && roleId === undefined) ||
         (input.store_id !== undefined && storeId === undefined) ||
@@ -268,9 +271,7 @@ export function memberHandlers(deps: MemberDeps) {
       ) {
         throw new ApiError({ code: 'INVALID', field: 'filter' });
       }
-      const search = list.search
-        ? `%${list.search.replaceAll(/[%_\\]/g, '\\$&')}%`
-        : undefined;
+      const search = list.search ? `%${list.search.replaceAll(/[%_\\]/g, '\\$&')}%` : undefined;
       const outside = input.outside_allowed_domains;
       const found = await db.execute<{ id: string }>(sql`
         select m.id, ${COLUMNS['name']} as name, ${COLUMNS['email']} as email, m.joined_at, m.last_active_at
@@ -318,7 +319,7 @@ export function memberHandlers(deps: MemberDeps) {
       return { items, page_info: page.page_info };
     },
 
-    async get(input, context) {
+    get: async (input, context) => {
       const id = memberId(input.id);
       const userId = actingUserId(context);
       const { member, user } = await loadMember(id);
@@ -339,7 +340,7 @@ export function memberHandlers(deps: MemberDeps) {
     },
 
     // F02 §9.2 `member.update_roles`.
-    async updateRoles(input, context) {
+    updateRoles: async (input, context) => {
       const org = await orgOf(context);
       assertOrganizationWritable(org.status);
       const id = memberId(input.id);
@@ -349,11 +350,13 @@ export function memberHandlers(deps: MemberDeps) {
       const managed = existing.filter((e) =>
         ['manual', 'invitation', 'system'].includes(e.assignment.source),
       );
-      const locked = existing.filter((e) => !['manual', 'invitation', 'system'].includes(e.assignment.source));
+      const locked = existing.filter(
+        (e) => !['manual', 'invitation', 'system'].includes(e.assignment.source),
+      );
       const restrictions = new Map(
         existing.map((e) => [keyOfRow(e.assignment), e.assignment.channel_ids]),
       );
-      const desired = await normalizeAssignments(input.assignments as AssignmentInput[], {
+      const desired = await normalizeAssignments(input.assignments, {
         now: now(),
         entitlements: deps.entitlements,
         organizationId: org.id,
@@ -374,9 +377,7 @@ export function memberHandlers(deps: MemberDeps) {
         });
       }
       const currentOrg = existing.find((e) => e.role.level === 'org');
-      const desiredKeys = new Map(
-        desired.map((d) => [keyOfRow({ ...d, role_id: d.role.id }), d]),
-      );
+      const desiredKeys = new Map(desired.map((d) => [keyOfRow({ ...d, role_id: d.role.id }), d]));
       const lockedKeys = new Set(locked.map((l) => keyOfRow(l.assignment)));
 
       const removed: LoadedAssignment[] = [];
@@ -405,7 +406,11 @@ export function memberHandlers(deps: MemberDeps) {
       const losesOwner = currentOrg?.role.key === 'owner' && desiredOrg.role.key !== 'owner';
       if (losesOwner) {
         if (!isOwner(actor.assignments)) {
-          throw escalationError({ reason: 'codes', missing_codes: ['owner'], context: { organization: true } });
+          throw escalationError({
+            reason: 'codes',
+            missing_codes: ['owner'],
+            context: { organization: true },
+          });
         }
         await assertNotLastOwner(id);
       }
@@ -441,7 +446,12 @@ export function memberHandlers(deps: MemberDeps) {
       if (toAdd.length > 0) {
         await db
           .insert(schema.roleAssignment)
-          .values(toAdd.map((a) => ({ id: newId(), ...insertAssignmentValues(org.id, id, a, actorUser) })));
+          .values(
+            toAdd.map((a) => ({
+              id: newId(),
+              ...insertAssignmentValues(org.id, id, a, actorUser),
+            })),
+          );
       }
       const after = await loadAssignments([id]);
       const addedLoaded = after.filter(
@@ -465,20 +475,19 @@ export function memberHandlers(deps: MemberDeps) {
         resource: { type: 'organization_member', id, display: user.email },
         before: { assignments: existing.map((e) => labelOf(presentFlat(e))) },
         after: { assignments: after.map((e) => labelOf(presentFlat(e))) },
-        context: { schema: 'organization_member' },
+        schema: AUDIT_SCHEMA,
       });
-      void AUDIT_SCHEMA;
       return presentMemberDetail(updated, user, after, org.allowed_email_domains, {
         showNote: holds(context, 'org.members:write'),
       });
     },
 
-    async addAssignment(input, context) {
+    addAssignment: async (input, context) => {
       const org = await orgOf(context);
       assertOrganizationWritable(org.status);
       const id = memberId(input.member_id);
       const { member, user } = await loadMember(id);
-      const [normalized] = await normalizeAssignments([input.assignment as AssignmentInput], {
+      const [normalized] = await normalizeAssignments([input.assignment], {
         now: now(),
         entitlements: deps.entitlements,
         organizationId: org.id,
@@ -504,7 +513,9 @@ export function memberHandlers(deps: MemberDeps) {
             eq(schema.roleAssignment.role_id, target.role.id),
             eq(schema.roleAssignment.scope_type, target.scope_type),
             eq(schema.roleAssignment.source, 'manual'),
-            target.store_id ? eq(schema.roleAssignment.store_id, target.store_id) : sql`store_id is null`,
+            target.store_id
+              ? eq(schema.roleAssignment.store_id, target.store_id)
+              : sql`store_id is null`,
             target.environment_id
               ? eq(schema.roleAssignment.environment_id, target.environment_id)
               : sql`environment_id is null`,
@@ -519,9 +530,18 @@ export function memberHandlers(deps: MemberDeps) {
       const after = await loadAssignments([id]);
       const added = after.filter((a) => a.assignment.id === assignmentId);
       const updated = await bumpMember(member, context);
-      await announceRoleChange(deps, context, updated, user, org, { added, removed: [] }, 'manual', {
-        notify: true,
-      });
+      await announceRoleChange(
+        deps,
+        context,
+        updated,
+        user,
+        org,
+        { added, removed: [] },
+        'manual',
+        {
+          notify: true,
+        },
+      );
       await writeAudit(deps, context, {
         operation: 'member.add_assignment',
         action: 'update',
@@ -533,7 +553,7 @@ export function memberHandlers(deps: MemberDeps) {
       return presentAssignment(added[0] as LoadedAssignment);
     },
 
-    async removeAssignment(input, context) {
+    removeAssignment: async (input, context) => {
       const org = await orgOf(context);
       assertOrganizationWritable(org.status, { allowReadOnly: true });
       const assignmentId = decodePublicId('ras', input.assignment_id);
@@ -548,16 +568,17 @@ export function memberHandlers(deps: MemberDeps) {
       const { member, user } = await loadMember(row.member_id);
       const userId = actingUserId(context);
       const isSelf = member.user_account_id === userId;
-      const loaded = (await loadAssignments([member.id])).find((a) => a.assignment.id === assignmentId);
+      const loaded = (await loadAssignments([member.id])).find(
+        (a) => a.assignment.id === assignmentId,
+      );
       if (!loaded) throw new ApiError({ code: 'NOT_FOUND' });
       if (!isSelf) requireCode(context, 'org.members:write');
       if (loaded.role.level === 'org') {
-        throw new ApiError({ code: 'INVALID', field: 'assignment_id', details: { reason: 'org_role' } });
-      }
-      if (isSelf && !holds(context, 'org.members:write')) {
-        // Only the member's own store-level assignments.
-      } else if (isSelf) {
-        // Self-service removal stays store-level only (BR-F02-34).
+        throw new ApiError({
+          code: 'INVALID',
+          field: 'assignment_id',
+          details: { reason: 'org_role' },
+        });
       }
       if (['scim', 'jit'].includes(row.source)) {
         throw new ApiError({
@@ -571,9 +592,18 @@ export function memberHandlers(deps: MemberDeps) {
       }
       await db.delete(schema.roleAssignment).where(eq(schema.roleAssignment.id, assignmentId));
       const updated = await bumpMember(member, context);
-      await announceRoleChange(deps, context, updated, user, org, { added: [], removed: [loaded] }, 'manual', {
-        notify: !isSelf,
-      });
+      await announceRoleChange(
+        deps,
+        context,
+        updated,
+        user,
+        org,
+        { added: [], removed: [loaded] },
+        'manual',
+        {
+          notify: !isSelf,
+        },
+      );
       await writeAudit(deps, context, {
         operation: 'member.remove_assignment',
         action: 'update',
@@ -585,7 +615,7 @@ export function memberHandlers(deps: MemberDeps) {
       return { ok: true as const };
     },
 
-    async suspend(input, context) {
+    suspend: async (input, context) => {
       const org = await orgOf(context);
       assertOrganizationWritable(org.status, { allowReadOnly: true });
       const id = memberId(input.id);
@@ -598,7 +628,11 @@ export function memberHandlers(deps: MemberDeps) {
       await assertNotLastOwner(id);
       const target = await loadAssignments([id]);
       if (target.some((a) => a.role.key === 'owner') && !isOwner(actor.assignments)) {
-        throw escalationError({ reason: 'codes', missing_codes: ['owner'], context: { organization: true } });
+        throw escalationError({
+          reason: 'codes',
+          missing_codes: ['owner'],
+          context: { organization: true },
+        });
       }
       const updated = await bumpMember(member, context, {
         status: 'suspended',
@@ -607,11 +641,16 @@ export function memberHandlers(deps: MemberDeps) {
         suspended_by_id: context.principal.actor.id,
         suspended_reason: input.reason ?? null,
       });
-      await emit(context, 'member.suspended', { id }, {
-        member_id: encodePublicId('mem', id),
-        user_id: encodePublicId('usr', member.user_account_id),
-        reason: input.reason ?? null,
-      });
+      await emit(
+        context,
+        'member.suspended',
+        { id },
+        {
+          member_id: encodePublicId('mem', id),
+          user_id: encodePublicId('usr', member.user_account_id),
+          reason: input.reason ?? null,
+        },
+      );
       deps.access.invalidate(org.id);
       await writeAudit(deps, context, {
         operation: 'member.suspend',
@@ -624,7 +663,7 @@ export function memberHandlers(deps: MemberDeps) {
       return presentMember(updated, user, target, org.allowed_email_domains, { showNote: true });
     },
 
-    async reactivate(input, context) {
+    reactivate: async (input, context) => {
       const org = await orgOf(context);
       assertOrganizationWritable(org.status);
       const id = memberId(input.id);
@@ -640,11 +679,16 @@ export function memberHandlers(deps: MemberDeps) {
         suspended_by_id: null,
         suspended_reason: null,
       });
-      await emit(context, 'member.reactivated', { id }, {
-        member_id: encodePublicId('mem', id),
-        user_id: encodePublicId('usr', member.user_account_id),
-        reason: null,
-      });
+      await emit(
+        context,
+        'member.reactivated',
+        { id },
+        {
+          member_id: encodePublicId('mem', id),
+          user_id: encodePublicId('usr', member.user_account_id),
+          reason: null,
+        },
+      );
       deps.access.invalidate(org.id);
       await writeAudit(deps, context, {
         operation: 'member.reactivate',
@@ -659,7 +703,7 @@ export function memberHandlers(deps: MemberDeps) {
       });
     },
 
-    async remove(input, context) {
+    remove: async (input, context) => {
       const org = await orgOf(context);
       assertOrganizationWritable(org.status, { allowReadOnly: true });
       const id = memberId(input.id);
@@ -669,7 +713,11 @@ export function memberHandlers(deps: MemberDeps) {
       const target = await loadAssignments([id]);
       const targetOwner = target.some((a) => a.role.key === 'owner');
       if (targetOwner && !isOwner(actor.assignments)) {
-        throw escalationError({ reason: 'codes', missing_codes: ['owner'], context: { organization: true } });
+        throw escalationError({
+          reason: 'codes',
+          missing_codes: ['owner'],
+          context: { organization: true },
+        });
       }
       if (targetOwner || target.some((a) => a.role.key === 'admin' || a.role.has_super_access)) {
         await deps.stepUp.require(context);
@@ -679,7 +727,7 @@ export function memberHandlers(deps: MemberDeps) {
       return { ok: true as const };
     },
 
-    async leave(input, context) {
+    leave: async (input, context) => {
       const org = await orgOf(context);
       const ref = decodePublicId('org', input.organization_id);
       if (ref !== undefined && ref !== org.id) throw new ApiError({ code: 'NOT_FOUND' });
@@ -688,11 +736,19 @@ export function memberHandlers(deps: MemberDeps) {
       if (!member) throw new ApiError({ code: 'NOT_FOUND' });
       await assertNotLastOwner(member.id);
       const { user } = await loadMember(member.id);
-      await removeMember(deps, context, org, member, user, 'left', await loadAssignments([member.id]));
+      await removeMember(
+        deps,
+        context,
+        org,
+        member,
+        user,
+        'left',
+        await loadAssignments([member.id]),
+      );
       return { ok: true as const };
     },
 
-    async updateProfile(input, context) {
+    updateProfile: async (input, context) => {
       const org = await orgOf(context);
       assertOrganizationWritable(org.status);
       const id = memberId(input.id);
@@ -702,7 +758,8 @@ export function memberHandlers(deps: MemberDeps) {
       const isSelf = member.user_account_id === userId;
       const canWrite = holds(context, 'org.members:write');
       if (input.note !== undefined && !canWrite) requireCode(context, 'org.members:write');
-      if (input.title !== undefined && !isSelf && !canWrite) requireCode(context, 'org.members:write');
+      if (input.title !== undefined && !isSelf && !canWrite)
+        requireCode(context, 'org.members:write');
       const set: Partial<MemberRow> = {};
       if (input.title !== undefined) set.title = input.title;
       if (input.note !== undefined) set.note = input.note;
@@ -763,11 +820,16 @@ export async function removeMember(
   reason: 'removed' | 'left' | 'account_deleted' | 'scim',
   assignments: readonly LoadedAssignment[],
 ): Promise<void> {
-  await emit(context, 'member.removed', { id: member.id }, {
-    member_id: encodePublicId('mem', member.id),
-    user_id: encodePublicId('usr', member.user_account_id),
-    reason,
-  });
+  await emit(
+    context,
+    'member.removed',
+    { id: member.id },
+    {
+      member_id: encodePublicId('mem', member.id),
+      user_id: encodePublicId('usr', member.user_account_id),
+      reason,
+    },
+  );
   await writeAudit(deps, context, {
     operation: reason === 'left' ? 'member.leave' : 'member.remove',
     action: 'delete',
@@ -781,7 +843,4 @@ export async function removeMember(
   });
   await db.delete(schema.organizationMember).where(eq(schema.organizationMember.id, member.id));
   deps.access.invalidate(org.id);
-  void dateLabel;
-  void userById;
-  void isAdmin;
 }

@@ -54,6 +54,7 @@ beforeAll(async () => {
       retention: { retentionDays: () => Promise.resolve(retentionDays) },
       entitlements: {
         has: (_org, key) => Promise.resolve(key !== 'audit_log.export' || exportAllowed),
+        limit: () => Promise.resolve(null),
       },
       maxExportRows: 50,
     },

@@ -299,7 +299,7 @@ export const organizationMember = pgTable(
       .references(() => userAccount.id),
     status: text('status', { enum: MEMBER_STATUSES }).notNull().default('active'),
     source: text('source', { enum: MEMBER_SOURCES }).notNull(),
-    /** FK → invitation.id is added by F02.6. */
+    /** FK → invitation.id (ON DELETE SET NULL) is added by hand in migration 0039. */
     invitation_id: uuid('invitation_id'),
     scim_external_id: text('scim_external_id'),
     invited_by_user_id: uuid('invited_by_user_id').references(() => userAccount.id),

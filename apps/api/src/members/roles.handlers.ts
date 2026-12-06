@@ -4,7 +4,6 @@ import {
   assertExpectedVersion,
   decodePublicId,
   encodePublicId,
-  expandImplied,
   permissionDefinition,
   type Role,
   type roleCreate,
@@ -19,7 +18,7 @@ import { organizationError } from '../organizations/errors.js';
 import { presentRole, ROLE_SELECT } from '../roles/roles.handlers.js';
 import { checkSaveRole } from './escalation.js';
 import { actorAccess, escalationError } from './members.handlers.js';
-import { loadAssignments, lockOrganization, toAssignmentRow } from './queries.js';
+import { loadAssignments, lockOrganization } from './queries.js';
 import { assertOrganizationWritable, emit, writeAudit, type MemberDeps } from './support.js';
 
 type RoleRowFull = Parameters<typeof presentRole>[0];
@@ -117,7 +116,10 @@ export function roleMutationHandlers(deps: MemberDeps) {
     const current = count.rows[0]?.count ?? 0;
     if (current + 1 > limit) {
       throw new ApiError(
-        { code: 'PLAN_LIMIT_EXCEEDED', details: { entitlement_key: 'custom_roles.max', limit, current } },
+        {
+          code: 'PLAN_LIMIT_EXCEEDED',
+          details: { entitlement_key: 'custom_roles.max', limit, current },
+        },
         { status: 402 },
       );
     }
@@ -158,9 +160,15 @@ export function roleMutationHandlers(deps: MemberDeps) {
       created_by_type: context.principal.actor.type,
       created_by_id: context.principal.actor.id,
     });
-    await db.insert(schema.rolePermission).values(
-      input.codes.map((code) => ({ organization_id: org.id, role_id: id, permission_code: code })),
-    );
+    await db
+      .insert(schema.rolePermission)
+      .values(
+        input.codes.map((code) => ({
+          organization_id: org.id,
+          role_id: id,
+          permission_code: code,
+        })),
+      );
     const created = await loadRole(id);
     await emit(context, 'role.created', { id }, roleSnapshot(created));
     await writeAudit(deps, context, {
@@ -176,7 +184,7 @@ export function roleMutationHandlers(deps: MemberDeps) {
   }
 
   return {
-    async create(input, context) {
+    create: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status);
       await assertCustomRolesAllowed(org.id);
@@ -185,7 +193,7 @@ export function roleMutationHandlers(deps: MemberDeps) {
       return createRole(context, org, { ...input, codes }, 'role.create');
     },
 
-    async duplicate(input, context) {
+    duplicate: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status);
       await assertCustomRolesAllowed(org.id);
@@ -197,7 +205,9 @@ export function roleMutationHandlers(deps: MemberDeps) {
         codes = [
           ...new Set([
             ...codes,
-            ...PERMISSION_CATALOG.filter((p) => p.scope === 'environment' && p.is_grantable_to_users).map((p) => p.code),
+            ...PERMISSION_CATALOG.filter(
+              (p) => p.scope === 'environment' && p.is_grantable_to_users,
+            ).map((p) => p.code),
           ]),
         ];
       }
@@ -205,12 +215,18 @@ export function roleMutationHandlers(deps: MemberDeps) {
       return createRole(
         context,
         org,
-        { level: source.level, name: input.name, description: source.description, color: source.color, codes: valid },
+        {
+          level: source.level,
+          name: input.name,
+          description: source.description,
+          color: source.color,
+          codes: valid,
+        },
         'role.duplicate',
       );
     },
 
-    async update(input, context) {
+    update: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status);
       const id = roleId(input.id);
@@ -236,7 +252,11 @@ export function roleMutationHandlers(deps: MemberDeps) {
           const after = actor.assignments.map((a) =>
             a.role.id === id ? { ...a, role: { ...a.role, codes: newCodes as string[] } } : a,
           );
-          const grantBefore = computeGrant({ assignments: actor.assignments, context: {}, now: now() });
+          const grantBefore = computeGrant({
+            assignments: actor.assignments,
+            context: {},
+            now: now(),
+          });
           const grantAfter = computeGrant({ assignments: after, context: {}, now: now() });
           if (protectedCodes.some((c) => grantBefore.has(c) && !grantAfter.has(c))) {
             throw organizationError('SELF_DEMOTION');
@@ -263,7 +283,13 @@ export function roleMutationHandlers(deps: MemberDeps) {
         await db.delete(schema.rolePermission).where(eq(schema.rolePermission.role_id, id));
         await db
           .insert(schema.rolePermission)
-          .values(newCodes.map((code) => ({ organization_id: org.id, role_id: id, permission_code: code })));
+          .values(
+            newCodes.map((code) => ({
+              organization_id: org.id,
+              role_id: id,
+              permission_code: code,
+            })),
+          );
       }
       const after = await loadRole(id);
       const added = after.permission_codes.filter((c) => !before.permission_codes.includes(c));
@@ -284,7 +310,7 @@ export function roleMutationHandlers(deps: MemberDeps) {
       return { ...presentRole(after), affected_members: after.assignment_count };
     },
 
-    async delete(input, context) {
+    delete: async (input, context) => {
       const org = await lockOrganization(context.principal.organizationId);
       assertOrganizationWritable(org.status);
       const id = roleId(input.id);
@@ -318,7 +344,11 @@ export function roleMutationHandlers(deps: MemberDeps) {
             details: { reason: 'level_mismatch' },
           });
         }
-        const escalation = checkSaveRole({ actor: actor.assignments, codes: target.permission_codes, now: now() });
+        const escalation = checkSaveRole({
+          actor: actor.assignments,
+          codes: target.permission_codes,
+          now: now(),
+        });
         if (escalation) throw escalationError(escalation);
         // A member that already holds the target at the same scope keeps that one.
         await db.execute(sql`
@@ -339,13 +369,18 @@ export function roleMutationHandlers(deps: MemberDeps) {
           .from(schema.organizationMember)
           .where(inArray(schema.organizationMember.id, memberIds));
         for (const member of members) {
-          await emit(context, 'member.role_changed', { id: member.id }, {
-            member_id: encodePublicId('mem', member.id),
-            user_id: encodePublicId('usr', member.user_account_id),
-            added: [],
-            removed: [],
-            reason: 'role_deleted',
-          });
+          await emit(
+            context,
+            'member.role_changed',
+            { id: member.id },
+            {
+              member_id: encodePublicId('mem', member.id),
+              user_id: encodePublicId('usr', member.user_account_id),
+              added: [],
+              removed: [],
+              reason: 'role_deleted',
+            },
+          );
         }
       }
       await db.delete(schema.role).where(eq(schema.role.id, id));
@@ -360,8 +395,6 @@ export function roleMutationHandlers(deps: MemberDeps) {
         after: null,
         schema: ROLE_AUDIT_SCHEMA,
       });
-      void toAssignmentRow;
-      void expandImplied;
       return { ok: true as const };
     },
   } satisfies {

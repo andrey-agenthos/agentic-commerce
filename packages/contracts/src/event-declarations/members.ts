@@ -60,7 +60,10 @@ export const invitationCreated = invitationEvent(
   'invitation.created',
   'A member was invited (F03 counts the seat).',
 );
-export const invitationResent = invitationEvent('invitation.resent', 'An invitation was sent again.');
+export const invitationResent = invitationEvent(
+  'invitation.resent',
+  'An invitation was sent again.',
+);
 export const invitationRevoked = invitationEvent(
   'invitation.revoked',
   'An invitation was revoked or superseded.',
@@ -123,7 +126,13 @@ export const memberRoleChanged = eventRegistry.define({
     removed: z.array(AssignmentSnapshot),
     reason: z.enum(['manual', 'expired', 'scim', 'jit', 'channel_deleted', 'role_deleted']),
   }),
-  sample: { member_id: MEM, user_id: USR, added: [ASSIGNMENT_SAMPLE], removed: [], reason: 'manual' },
+  sample: {
+    member_id: MEM,
+    user_id: USR,
+    added: [ASSIGNMENT_SAMPLE],
+    removed: [],
+    reason: 'manual',
+  },
   requiredPermission: 'org.members:read',
 });
 
@@ -147,7 +156,10 @@ export const memberSuspended = memberStateEvent(
   'member.suspended',
   'A member was suspended (F04 revokes their organization tokens).',
 );
-export const memberReactivated = memberStateEvent('member.reactivated', 'A suspended member was reactivated.');
+export const memberReactivated = memberStateEvent(
+  'member.reactivated',
+  'A suspended member was reactivated.',
+);
 export const memberRemoved = memberStateEvent(
   'member.removed',
   'A member was removed or left (reason: removed, left, account_deleted, scim).',
@@ -190,7 +202,10 @@ function roleEvent(type: string, description: string) {
   });
 }
 export const roleCreated = roleEvent('role.created', 'A custom role was created.');
-export const roleUpdated = roleEvent('role.updated', 'A role changed its name or permission codes.');
+export const roleUpdated = roleEvent(
+  'role.updated',
+  'A role changed its name or permission codes.',
+);
 export const roleDeleted = roleEvent('role.deleted', 'A custom role was deleted.');
 
 export const organizationOwnershipTransferRequested = eventRegistry.define({
@@ -216,4 +231,3 @@ export const organizationOwnershipTransferred = eventRegistry.define({
   sample: { from_user_id: USR, to_user_id: 'usr_8TyX7mQ2nWc9RtYb1KzLpE', demoted_to_role_id: null },
   requiredPermission: 'org.settings:read',
 });
-

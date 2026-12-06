@@ -121,7 +121,11 @@ export async function mailUser(
 }
 
 export async function userById(id: string): Promise<UserRow | undefined> {
-  const rows = await db.select().from(schema.userAccount).where(eq(schema.userAccount.id, id)).limit(1);
+  const rows = await db
+    .select()
+    .from(schema.userAccount)
+    .where(eq(schema.userAccount.id, id))
+    .limit(1);
   return rows[0];
 }
 
