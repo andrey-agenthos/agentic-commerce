@@ -29,6 +29,7 @@ import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { MediaModuleOptions } from './media/media.module.js';
+import type { AuditLogModuleOptions } from './audit-log/index.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
@@ -74,6 +75,8 @@ export async function createApp(
     attributes?: AttributesModuleOptions;
     /** F07: the ports of the product module (settings, assignments); tests inject fakes. */
     products?: ProductsModuleOptions;
+    /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
+    auditLog?: AuditLogModuleOptions;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -136,6 +139,7 @@ export async function createApp(
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     attributes?: AttributesModuleOptions;
     products?: ProductsModuleOptions;
+    auditLog?: AuditLogModuleOptions;
   } = {
     ...gatewayBase,
     access: accessResolver,

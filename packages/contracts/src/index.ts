@@ -193,3 +193,4 @@ export * from './operations/storefront-product.js';
 export { PRODUCT_ERRORS, productError, type ProductErrorCode } from './product-errors.js';
 export * from './operations/taxes.js';
 export * from './tax-reference.js';
+export * from './operations/audit-log.js';

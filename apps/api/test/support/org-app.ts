@@ -9,6 +9,7 @@ import { RecordingAuditWriter } from '../../src/audit/ports.js';
 import type { AuthRequest, Authenticator, Principal } from '../../src/gateway/ports.js';
 import type { MembersModuleOptions } from '../../src/members/index.js';
 import { NoStepUp } from '../../src/members/ports.js';
+import type { AuditLogModuleOptions } from '../../src/audit-log/index.js';
 import type { OrganizationsModuleOptions } from '../../src/organizations/organizations.module.js';
 
 export const PLATFORM = 'example.test';
@@ -51,12 +52,13 @@ export async function startOrgApp(
   options: OrganizationsModuleOptions & {
     authenticator?: Authenticator;
     members?: Omit<MembersModuleOptions, 'access'>;
+    auditLog?: AuditLogModuleOptions;
   } = {},
 ): Promise<OrgTestApp> {
   const database = await startTestDatabase();
   configureDatabase({ appUrl: database.appUrl, platformUrl: database.platformUrl });
   const audit = new RecordingAuditWriter();
-  const { authenticator, members, ...organizations } = options;
+  const { authenticator, members, auditLog, ...organizations } = options;
   const mailer = new InMemoryMailer();
   const app = await createApp(
     { logLevel: 'silent', platformDomain: PLATFORM },
@@ -65,6 +67,8 @@ export async function startOrgApp(
       organizations: { audit, ...organizations },
       // The header authenticator has no real session, so the step-up check is switched off here.
       members: { audit, mailer, stepUp: new NoStepUp(), ...members },
+      // No timer in tests: they run the export worker themselves.
+      auditLog: { exportPollMs: 0, ...auditLog },
     },
   );
   await app.init();

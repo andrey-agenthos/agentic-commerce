@@ -21,6 +21,21 @@ export {
   timestamptz,
   type ActorType,
 } from './columns.js';
+export {
+  entryHash,
+  monthWindow,
+  verifyChain,
+  type ChainRow,
+  type ChainVerdict,
+  type HashedEntry,
+} from './audit-chain.js';
+export {
+  purgeAuditLog,
+  verifyAuditChains,
+  verifyAuditMonth,
+  type BrokenChain,
+  type MonthVerdict,
+} from './audit-maintenance.js';
 export { CROSS_ENV_REASONS, type CrossEnvReason } from './cross-env.js';
 export { ScopeError } from './errors.js';
 export {

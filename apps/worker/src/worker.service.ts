@@ -4,7 +4,9 @@ import {
   ensurePriceHistoryPartitions,
   ensureMcpToolCallPartitions,
   expireMcpSessions,
+  purgeAuditLog,
   purgeExpiredIdempotency,
+  verifyAuditChains,
 } from '@commerce/db';
 import {
   BullMqBus,
@@ -43,6 +45,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
   #relay: RelayLoop | undefined;
   #consumers: RunningConsumer[] = [];
   #maintenance: NodeJS.Timeout | undefined;
+  #lastAuditJobs = 0;
 
   constructor(
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
@@ -103,7 +106,32 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
     await ensurePriceHistoryPartitions();
     const purged = await purgeExpiredIdempotency();
     const expiredSessions = await expireMcpSessions();
+    await this.runAuditJobs();
     return { partitions, purged, expiredSessions };
+  }
+
+  /**
+   * BR-F02-93 retention purge and BR-F02-92 hash-chain verification, once a day however often
+   * maintenance runs. Returns what it did, or null when it was not due.
+   */
+  async runAuditJobs(
+    force = false,
+  ): Promise<{ deleted: number; chains: number; broken: number } | null> {
+    const now = Date.now();
+    if (!force && now - this.#lastAuditJobs < 24 * HOUR_MS) return null;
+    this.#lastAuditJobs = now;
+    const retentionDaysFor = this.options.auditRetentionDays ?? (() => 365);
+    const purged = await purgeAuditLog(retentionDaysFor);
+    const verified = await verifyAuditChains({
+      retentionDaysFor,
+      onBroken: (broken) => {
+        this.#log.error(
+          `Audit chain broken: organization ${broken.organizationId}, ${broken.region} ${broken.month}, entry ${broken.brokenAt} (${broken.reason})`,
+        );
+        return this.options.onAuditChainBroken?.(broken);
+      },
+    });
+    return { deleted: purged.deleted, chains: verified.chains, broken: verified.broken.length };
   }
 
   async onApplicationShutdown(): Promise<void> {

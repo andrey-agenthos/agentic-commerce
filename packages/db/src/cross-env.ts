@@ -29,6 +29,10 @@ export const CROSS_ENV_REASONS = {
     "F09.3: the media worker claims the next queued asset version of any environment (FOR UPDATE SKIP LOCKED) and then processes it inside that environment's scope.",
   product_visibility_schedule:
     "F07.3: the scheduler finds the environments whose product channel listings reached their publish or unpublish time, then flips each listing inside that environment's scope.",
+  audit_export_claim:
+    "F02.11: the audit export worker claims the next queued audit_log_export of any organization (FOR UPDATE SKIP LOCKED) and then works on it inside that organization's scope.",
+  audit_retention:
+    'F02.11: the daily job lists the organizations whose audit entries it purges (BR-F02-93) and whose hash chains it verifies (BR-F02-92), then works on each inside its organization scope.',
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

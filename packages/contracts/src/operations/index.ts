@@ -60,3 +60,5 @@ import './member.js';
 export * from './member.js';
 import './organization-security.js';
 export * from './organization-security.js';
+import './audit-log.js';
+export * from './audit-log.js';
