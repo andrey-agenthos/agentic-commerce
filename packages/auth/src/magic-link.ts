@@ -5,10 +5,11 @@ import { maskIp } from './credentials.js';
 import { MAGIC_LINK_TTL_SECONDS } from './constants.js';
 import { normalizeEmail } from './email.js';
 import { authError } from './errors.js';
-import { recordSessionStarted, type RequestInfo, type WithCookies } from './flows.js';
+import { establishSession, type SignInResult } from './establish.js';
+import type { RequestInfo, WithCookies } from './flows.js';
 import type { AuthRuntime } from './runtime.js';
 import { recordSecurityEvent } from './security-events.js';
-import { deviceCookie, deviceFrom, startSession } from './session.js';
+import { deviceCookie, deviceFrom } from './session.js';
 import { generateToken, hashToken } from './tokens.js';
 import { ApiError } from '@commerce/contracts';
 import { findUsableToken, findUserByEmail, issueUserToken, useToken } from './users.js';
@@ -20,13 +21,8 @@ export function safeReturnTo(value: string | undefined): string | undefined {
   return value;
 }
 
-export type MagicLinkSignedIn = {
-  status: 'signed_in' | 'password_change_required';
-  sessionId: string;
-  sessionExpiresAt: Date;
-  csrfToken: string;
-  returnTo: string | undefined;
-};
+/** A magic link signs in like a password does: a session, or the MFA challenge to finish first (§8.1). */
+export type MagicLinkSignedIn = SignInResult;
 
 // ---------------------------------------------------------------------------------------------
 // auth.magic_link_request
@@ -126,7 +122,7 @@ async function signInWithMagicLink(
   returnTo: string | undefined,
   request: RequestInfo,
   device: { deviceId: string; isNew: boolean },
-): Promise<WithCookies<MagicLinkSignedIn>> {
+): Promise<SignInResult> {
   const user = await userOf(userId);
   if (!user || (user.status !== 'active' && user.status !== 'pending_verification')) {
     throw authError(user?.status === 'disabled' ? 'ACCOUNT_DISABLED' : 'TOKEN_INVALID', {
@@ -149,23 +145,15 @@ async function signInWithMagicLink(
       correlationId: request.requestId,
     });
   }
-  const started = await startSession(runtime, {
-    userId: user.id,
-    authMethod: 'magic_link',
+  return establishSession(runtime, {
+    user,
+    method: 'magic_link',
     remember: true,
-    deviceId: device.deviceId,
-    isNewDevice: device.isNew,
-    client: request.client,
-  });
-  await recordSessionStarted(runtime, user.id, started.sessionId, 'magic_link', request, device);
-  return {
-    status: user.must_change_password ? 'password_change_required' : 'signed_in',
-    sessionId: started.sessionId,
-    sessionExpiresAt: started.expiresAt,
-    csrfToken: started.csrfToken,
+    device,
+    request,
+    passwordChangeRequired: user.must_change_password,
     returnTo,
-    cookies: started.cookies,
-  };
+  });
 }
 
 /**

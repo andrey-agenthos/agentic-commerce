@@ -10,6 +10,7 @@ import {
 } from './abuse.js';
 import { BREACH_RECHECK_DAYS } from './constants.js';
 import { authError, passwordPolicyError } from './errors.js';
+import { establishSession, type SignInResult } from './establish.js';
 import { clearLockout, onPrimaryFailure } from './lockout.js';
 import { normalizeEmail } from './email.js';
 import { checkPasswordPolicy, hashPassword, verifyPassword } from './password.js';
@@ -329,14 +330,8 @@ export async function recordSessionStarted(
 // ---------------------------------------------------------------------------------------------
 
 export type SignInOutcome =
-  | WithCookies<{
-      ok: true;
-      sessionId: string;
-      sessionExpiresAt: Date;
-      csrfToken: string;
-      /** `must_change_password` (BR-F01-12, §8.4): the dashboard sends the user to the change-password screen. */
-      passwordChangeRequired: boolean;
-    }>
+  /** A session, or the MFA challenge to finish first (§8.1); `password_change_required` is `must_change_password` (BR-F01-12, §8.4). */
+  | { ok: true; result: SignInResult }
   /** The caller commits what was written (the security event) and then fails with `error`. */
   | { ok: false; error: ApiError };
 
@@ -420,23 +415,15 @@ export async function signInPassword(
   if (user.failed_login_count > 0 || user.locked_until !== null) await clearLockout(user.id);
   const mustChange = await recheckBreach(runtime, user, input.password, request);
 
-  const started = await startSession(runtime, {
-    userId: user.id,
-    authMethod: 'password',
+  const result = await establishSession(runtime, {
+    user,
+    method: 'password',
     remember: input.remember,
-    deviceId: device.deviceId,
-    isNewDevice: device.isNew,
-    client: request.client,
-  });
-  await recordSessionStarted(runtime, user.id, started.sessionId, 'password', request, device);
-  return {
-    ok: true,
-    sessionId: started.sessionId,
-    sessionExpiresAt: started.expiresAt,
-    csrfToken: started.csrfToken,
+    device,
+    request,
     passwordChangeRequired: mustChange,
-    cookies: started.cookies,
-  };
+  });
+  return { ok: true, result };
 }
 
 /**

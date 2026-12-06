@@ -1,4 +1,4 @@
-import type { Member } from '@commerce/contracts';
+import type { Member, OrgMemberSecurity } from '@commerce/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -16,6 +16,7 @@ import {
 import {
   invalidateMembers,
   membersQuery,
+  membersSecurityQuery,
   runMemberAction,
   type MemberAction,
 } from '../api/queries';
@@ -47,12 +48,34 @@ export function displayName(member: Member): string {
   return member.user.full_name ?? member.user.email;
 }
 
+function MfaBadge({ enabled, state }: { enabled: boolean; state: OrgMemberSecurity | undefined }) {
+  const t = useT();
+  const format = useFormat();
+  if (!enabled && state?.mfa === 'due' && state.mfa_deadline) {
+    return (
+      <StatusBadge tone="warn">
+        {t(memberMessages.mfaDue, { date: format.date(state.mfa_deadline) })}
+      </StatusBadge>
+    );
+  }
+  if (!enabled && state?.mfa === 'required') {
+    return <StatusBadge tone="bad">{t(memberMessages.mfaOverdue)}</StatusBadge>;
+  }
+  return (
+    <StatusBadge tone={enabled ? 'ok' : 'neutral'}>
+      {t(enabled ? memberMessages.mfaOn : memberMessages.mfaOff)}
+    </StatusBadge>
+  );
+}
+
 /** The members table with its filter row and row actions (F02 12.11). */
 export function MembersPanel({ org, orgSlug, search, update }: PanelProps) {
   const t = useT();
   const format = useFormat();
   const queryClient = useQueryClient();
   const query = useQuery(membersQuery(org.api, search));
+  const security = useQuery(membersSecurityQuery(org.api));
+  const securityOf = new Map((security.data?.items ?? []).map((item) => [item.member_id, item]));
   const [pending, setPending] = useState<{ action: MemberAction; member: Member } | undefined>();
   const action = useMutation({
     mutationFn: (input: { action: MemberAction; id: string }) =>
@@ -201,9 +224,7 @@ export function MembersPanel({ org, orgSlug, search, update }: PanelProps) {
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <StatusBadge tone={member.user.has_mfa ? 'ok' : 'neutral'}>
-                          {t(member.user.has_mfa ? memberMessages.mfaOn : memberMessages.mfaOff)}
-                        </StatusBadge>
+                        <MfaBadge enabled={member.user.has_mfa} state={securityOf.get(member.id)} />
                         {member.user.sso_linked ? (
                           <StatusBadge tone="info">{t(memberMessages.ssoLinked)}</StatusBadge>
                         ) : null}

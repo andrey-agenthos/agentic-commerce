@@ -1,5 +1,6 @@
-import { requireStepUp, type AuthRuntime } from '@commerce/auth';
+import { requireStepUp, requireStepUpApproval, type AuthRuntime } from '@commerce/auth';
 import {
+  ApiError,
   invitationAccept,
   invitationCreate,
   invitationDecline,
@@ -45,7 +46,7 @@ import type { AccessResolver } from '../access/resolver.js';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { AllowAllEntitlements, ENTITLEMENTS, type Entitlements } from '../entitlements/ports.js';
-import { OperationHandlers } from '../gateway/handlers.js';
+import { CommittedFailure, OperationHandlers } from '../gateway/handlers.js';
 import { invitationHandlers } from './invitations.handlers.js';
 import { memberProvisioning, memberSweeper, resetMfaHandler } from './lifecycle.js';
 import { memberHandlers } from './members.handlers.js';
@@ -72,12 +73,35 @@ const MEMBER_ACCESS = Symbol('MEMBER_ACCESS');
 /** The name of the worker's schedule (`apps/worker/src/jobs/index.ts`). */
 export const MEMBER_SWEEP_JOB = 'members.sweep';
 
-/** The F02 step-up of a dashboard session (F01 §8.13); other credentials are not asked. */
+/**
+ * The F02 step-up (F01 §8.13): a dashboard session needs a recent, MFA-level authentication
+ * (`requireStepUp`); a token-based client acting for a user needs a one-time approval the user gave
+ * in the dashboard (BR-F01-52). API keys have no user and are not asked.
+ */
 export function sessionStepUp(auth: AuthRuntime): StepUp {
   return {
     async require(context) {
       const session = context.principal.session;
-      if (session) await requireStepUp(auth, session);
+      if (session) {
+        await requireStepUp(auth, session);
+        return;
+      }
+      const actingFor = context.principal.actingAs;
+      if (actingFor?.type !== 'user' || actingFor.id === null) return;
+      try {
+        await requireStepUpApproval(auth, {
+          userId: actingFor.id,
+          ip: context.request.ip,
+          approvalToken: context.request.stepUpApproval,
+          operation: context.operation,
+          inputHash: context.inputHash,
+          clientName: typeof context.via?.['client'] === 'string' ? context.via['client'] : null,
+        });
+      } catch (error) {
+        // The pending approval row must outlive the refusal, or there is nothing to approve.
+        if (error instanceof ApiError) throw new CommittedFailure(error);
+        throw error;
+      }
     },
   };
 }

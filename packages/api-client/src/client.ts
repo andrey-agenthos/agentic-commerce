@@ -15,6 +15,8 @@ export type ApiClientOptions = {
   organization?: string | undefined;
   /** Extra headers, such as the session credential. */
   headers?: Readonly<Record<string, string>> | undefined;
+  /** The CSRF token of the dashboard session, read on every write as `X-CSRF-Token` (06 AU-13). */
+  csrfToken?: (() => string | undefined) | undefined;
   fetch?: typeof fetch | undefined;
 };
 
@@ -35,6 +37,17 @@ export class ApiRequestError extends Error {
   get code(): string | null {
     return this.body?.errors[0]?.code ?? null;
   }
+
+  /** The `details` of the first error, when the server sent an object. */
+  get details(): Record<string, unknown> | null {
+    const details = this.body?.errors[0]?.details;
+    return details && typeof details === 'object' ? details : null;
+  }
+}
+
+/** True for the 403 that asks the user to confirm their identity again (F01 §8.13). */
+export function isStepUpRequired(error: unknown): error is ApiRequestError {
+  return error instanceof ApiRequestError && error.code === 'STEP_UP_REQUIRED';
 }
 
 function basePath(operation: Operation): string {
@@ -77,7 +90,11 @@ export async function callOperation<O extends Operation>(
   if (operation.surface === 'org' && options.organization) {
     headers['X-Organization'] = options.organization;
   }
-  if (!isRead) headers['content-type'] = 'application/json';
+  if (!isRead) {
+    headers['content-type'] = 'application/json';
+    const csrf = options.csrfToken?.();
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
 
   const send = options.fetch ?? fetch;
   const response = await send(query === '?' ? url : `${url}${query}`, {

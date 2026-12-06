@@ -8,7 +8,13 @@ import type {
 } from '../gateway/ports.js';
 import { NO_ORGANIZATION_ID } from '../gateway/ports.js';
 import { grantCodes } from './grant.js';
+import type { OrgAccessEvaluator } from './org-access.js';
 import type { AccessResolver } from './resolver.js';
+
+/** `/me`, `/me/...` and the pre-authentication `/auth/...` operations never wait for an organization's policy. */
+function isAccountPath(path: string): boolean {
+  return /\/(me|auth)(\/|$)/.test(path);
+}
 
 export const ORGANIZATION_HEADER = 'x-organization';
 export const ENVIRONMENT_HEADER = 'x-environment';
@@ -34,6 +40,7 @@ export class OrganizationContextAuthenticator implements Authenticator {
     private readonly inner: Authenticator,
     private readonly access: AccessResolver,
     private readonly environments?: EnvironmentResolver,
+    private readonly orgAccess?: OrgAccessEvaluator,
   ) {}
 
   async authenticate(request: AuthRequest): Promise<Principal> {
@@ -80,6 +87,16 @@ export class OrganizationContextAuthenticator implements Authenticator {
         : {},
     );
     if (grant.size === 0) throw new ApiError({ code: 'NOT_FOUND' });
+    // F01 §8.12: IP allowlist, SSO, MFA and the organization's session policy. The account and
+    // enrolment screens (`me*`) stay reachable so a user can meet what the organization asks.
+    if (this.orgAccess && !isAccountPath(request.path)) {
+      await this.orgAccess.require({
+        sessionId: principal.session.id,
+        userId,
+        organizationId,
+        clientIp: request.ip,
+      });
+    }
     return {
       ...principal,
       organizationId,

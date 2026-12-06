@@ -12,6 +12,7 @@ import { authError } from './errors.js';
 import type { AuthRuntime } from './runtime.js';
 import { csrfTokenFor } from './tokens.js';
 import { withSessionDraft } from './session-context.js';
+import { parseUserAgent } from './user-agent.js';
 
 /** What the gateway knows about the caller's browser. */
 export type ClientInfo = {
@@ -61,6 +62,9 @@ export async function startSession(
     deviceId: string;
     isNewDevice: boolean;
     client: ClientInfo;
+    /** Assurance level reached by the sign-in (§5.3): 2 after a second factor or a passkey. */
+    aal?: 1 | 2;
+    mfaMethod?: (typeof schema.MFA_METHODS)[number];
   },
 ): Promise<StartedSession> {
   const now = runtime.now();
@@ -80,6 +84,23 @@ export async function startSession(
     },
     () => context.internalAdapter.createSession(input.userId, !input.remember),
   );
+
+  const agent = parseUserAgent(input.client.userAgent);
+  const place = runtime.geo.lookup(input.client.ip);
+  const aal = input.aal ?? 1;
+  await db
+    .update(schema.userSession)
+    .set({
+      aal,
+      mfa_method: aal === 2 ? (input.mfaMethod ?? null) : null,
+      mfa_verified_at: aal === 2 ? now : null,
+      ua_browser: agent.browser,
+      ua_os: agent.os,
+      ua_device_type: agent.deviceType,
+      last_country: place.country,
+      last_city: place.city,
+    })
+    .where(eq(schema.userSession.id, session.id));
 
   await evictBeyondLimit(input.userId);
   await db
@@ -180,7 +201,11 @@ export type ValidSession = {
   csrfToken: string;
   authMethod: (typeof schema.SESSION_AUTH_METHODS)[number];
   aal: number;
+  mfaMethod: (typeof schema.MFA_METHODS)[number] | null;
+  /** Raw `sso_connection.id` the session signed in through, if any. */
+  ssoConnectionId: string | null;
   authenticatedAt: Date;
+  reauthenticatedAt: Date | null;
   userStatus: schema.UserStatus;
   emailVerified: boolean;
   /** §8.4: until the password is changed, only the change-password operations work. */
@@ -243,7 +268,10 @@ export async function validateSession(
     csrfToken: csrfTokenFor(session.token, runtime.secret),
     authMethod: session.auth_method,
     aal: session.aal,
+    mfaMethod: session.mfa_method,
+    ssoConnectionId: session.sso_connection_id,
     authenticatedAt: session.authenticated_at,
+    reauthenticatedAt: session.reauthenticated_at,
     userStatus: row.userStatus,
     emailVerified: row.emailVerifiedAt !== null,
     mustChangePassword: row.mustChangePassword,

@@ -364,6 +364,8 @@ export class Gateway implements OnApplicationBootstrap {
     const responseHeaders: [string, string][] = [];
     const context: OperationContext = {
       requestId: request.id,
+      operation: operation.name,
+      inputHash: requestHash(operation.name, input).toString('hex'),
       principal,
       scope,
       environment,
@@ -374,6 +376,7 @@ export class Gateway implements OnApplicationBootstrap {
         userAgent: headerValue(request, 'User-Agent') ?? null,
         cookieHeader: headerValue(request, 'Cookie'),
         acceptLanguage: headerValue(request, 'Accept-Language'),
+        stepUpApproval: headerValue(request, 'Step-Up-Approval'),
       },
       response: { append: (name, value) => void responseHeaders.push([name, value]) },
     };
@@ -512,6 +515,8 @@ export class Gateway implements OnApplicationBootstrap {
           };
     const context: OperationContext = {
       requestId: call.requestId,
+      operation: operation.name,
+      inputHash: requestHash(operation.name, input).toString('hex'),
       principal,
       scope,
       environment,

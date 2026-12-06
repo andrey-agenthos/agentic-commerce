@@ -37,10 +37,15 @@ import {
   type OrganizationsModuleOptions,
 } from './organizations/organizations.module.js';
 import { AuditLogModule, type AuditLogModuleOptions } from './audit-log/index.js';
-import { AccessModule, AccessResolver } from './access/index.js';
+import { AccessModule, AccessResolver, type OrgAccessEvaluator } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { RolesModule } from './roles/roles.module.js';
-import { MembersModule, sessionStepUp, type MembersModuleOptions } from './members/index.js';
+import {
+  DirectorySsoPolicy,
+  MembersModule,
+  sessionStepUp,
+  type MembersModuleOptions,
+} from './members/index.js';
 import {
   EnvironmentsModule,
   type EnvironmentsModuleOptions,
@@ -60,6 +65,8 @@ export class AppModule implements OnApplicationShutdown {
       /** Members, invitations, custom roles, security policy and ownership (F02.5–F02.9). */
       members?: Omit<MembersModuleOptions, 'access'>;
       access?: AccessResolver;
+      /** F01 §8.12 organization access check (the platform builds it); `me.switch_organization` runs it. */
+      orgAccess?: OrgAccessEvaluator;
       i18n?: I18nModuleOptions;
       /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
       attributes?: AttributesModuleOptions;
@@ -79,6 +86,7 @@ export class AppModule implements OnApplicationShutdown {
       organizations,
       members,
       access,
+      orgAccess,
       provisioning,
       i18n,
       attributes,
@@ -128,7 +136,13 @@ export class AppModule implements OnApplicationShutdown {
               RolesModule.forRoot(),
               MembersModule.forRoot({
                 access: resolver,
-                ...(auth === undefined ? {} : { mailer: auth.mailer, stepUp: sessionStepUp(auth) }),
+                ...(auth === undefined
+                  ? {}
+                  : {
+                      mailer: auth.mailer,
+                      stepUp: sessionStepUp(auth),
+                      sso: new DirectorySsoPolicy(auth.sso),
+                    }),
                 ...members,
               }),
               EnvironmentsModule.forRoot({
@@ -143,7 +157,7 @@ export class AppModule implements OnApplicationShutdown {
               }),
             ]
           : []),
-        ...(auth === undefined ? [] : [IdentityModule.forRoot(auth)]),
+        ...(auth === undefined ? [] : [IdentityModule.forRoot(auth, orgAccess)]),
         // The MCP server generates its tools from the platform registry.
         ...(options.registry === undefined ? [McpModule.forRoot(mcp)] : []),
       ],

@@ -5,6 +5,7 @@ export type SecurityEventInput = {
   severity?: (typeof schema.SECURITY_EVENT_SEVERITIES)[number];
   outcome?: (typeof schema.SECURITY_EVENT_OUTCOMES)[number];
   userId?: string | null;
+  organizationId?: string | null;
   emailAttempted?: string | null;
   sessionId?: string | null;
   authMethod?: string | null;
@@ -28,6 +29,7 @@ export async function recordSecurityEvent(input: SecurityEventInput): Promise<vo
     severity: input.severity ?? 'info',
     outcome: input.outcome ?? 'success',
     user_account_id: input.userId ?? null,
+    organization_id: input.organizationId ?? null,
     email_attempted: input.emailAttempted ?? null,
     session_id: input.sessionId ?? null,
     auth_method: input.authMethod ?? null,

@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   char,
+  check,
   customType,
   index,
   inet,
@@ -102,7 +104,7 @@ export const userAccount = pgTable(
     password_breach_checked_at: timestamptz('password_breach_checked_at'),
     must_change_password: boolean('must_change_password').notNull().default(false),
     mfa_enabled: boolean('mfa_enabled').notNull().default(false),
-    /** FK to user_mfa_factor.id ON DELETE SET NULL, added by F01.5 with that table. */
+    /** FK to user_mfa_factor.id ON DELETE SET NULL (migration 0041). */
     mfa_default_factor_id: uuid('mfa_default_factor_id'),
     failed_login_count: integer('failed_login_count').notNull().default(0),
     locked_until: timestamptz('locked_until'),
@@ -309,6 +311,94 @@ export const userSession = pgTable(
   ],
 );
 
+export const MFA_FACTOR_TYPES = ['totp', 'webauthn', 'sms'] as const;
+export const mfaFactorType = pgEnum('user_mfa_factor_type', MFA_FACTOR_TYPES);
+export const MFA_FACTOR_STATUSES = ['pending', 'active', 'disabled'] as const;
+export const mfaFactorStatus = pgEnum('user_mfa_factor_status', MFA_FACTOR_STATUSES);
+export const TOTP_ALGORITHMS = ['sha1', 'sha256'] as const;
+export const totpAlgorithm = pgEnum('user_mfa_factor_totp_algorithm', TOTP_ALGORITHMS);
+
+/**
+ * F01 §5.4: a second factor of a user: one TOTP app, up to ten WebAuthn credentials (security keys
+ * and passkeys) and, when the platform enables it, one SMS number. Better Auth's two-factor plugin
+ * keeps one secret per user, so verification of factors is our code (06 AT-03). The TOTP secret is
+ * a `SecretVault` reference, never the secret itself.
+ */
+export const userMfaFactor = pgTable(
+  'user_mfa_factor',
+  {
+    id: std.id,
+    user_account_id: uuid('user_account_id')
+      .notNull()
+      .references(() => userAccount.id, { onDelete: 'cascade' }),
+    type: mfaFactorType('type').notNull(),
+    status: mfaFactorStatus('status').notNull().default('pending'),
+    name: text('name').notNull(),
+    totp_secret_ref: text('totp_secret_ref'),
+    totp_algorithm: totpAlgorithm('totp_algorithm'),
+    totp_digits: smallint('totp_digits'),
+    totp_period_seconds: smallint('totp_period_seconds'),
+    /** Replay protection: the last accepted time-step counter (§8.5). */
+    totp_last_used_step: bigint('totp_last_used_step', { mode: 'number' }),
+    webauthn_credential_id: bytea('webauthn_credential_id'),
+    /** COSE key as stored by `@simplewebauthn/server` (`credential.publicKey`). */
+    webauthn_public_key: bytea('webauthn_public_key'),
+    webauthn_sign_count: bigint('webauthn_sign_count', { mode: 'number' }),
+    webauthn_aaguid: uuid('webauthn_aaguid'),
+    webauthn_transports: text('webauthn_transports').array(),
+    webauthn_backup_eligible: boolean('webauthn_backup_eligible'),
+    webauthn_backed_up: boolean('webauthn_backed_up'),
+    /** 32 random bytes per user, the same for all of a user's credentials. */
+    webauthn_user_handle: bytea('webauthn_user_handle'),
+    /** A discoverable credential with user verification: it may be the primary sign-in (a passkey). */
+    is_passwordless: boolean('is_passwordless').notNull().default(false),
+    sms_phone: text('sms_phone'),
+    last_used_at: timestamptz('last_used_at'),
+    last_used_ip: inet('last_used_ip'),
+    created_at: std.created_at,
+    updated_at: std.updated_at,
+    created_by_type: std.created_by_type,
+    created_by_id: std.created_by_id,
+    updated_by_type: std.updated_by_type,
+    updated_by_id: std.updated_by_id,
+    version: std.version,
+  },
+  (t) => [
+    index('ix_user_mfa_factor_user').on(t.user_account_id, t.status),
+    uniqueIndex('ux_user_mfa_factor_cred')
+      .on(t.webauthn_credential_id)
+      .where(sql`${t.webauthn_credential_id} IS NOT NULL`),
+    uniqueIndex('ux_user_mfa_factor_one_totp')
+      .on(t.user_account_id)
+      .where(sql`${t.type} = 'totp' AND ${t.status} = 'active'`),
+    uniqueIndex('ux_user_mfa_factor_one_sms')
+      .on(t.user_account_id)
+      .where(sql`${t.type} = 'sms' AND ${t.status} = 'active'`),
+    check(
+      'user_mfa_factor_shape',
+      sql`(${t.type} = 'totp') = (${t.totp_secret_ref} IS NOT NULL) AND (${t.type} = 'webauthn') = (${t.webauthn_credential_id} IS NOT NULL) AND (${t.type} = 'sms') = (${t.sms_phone} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/** F01 §5.5: one-time recovery codes. Regenerating deletes the previous batch. */
+export const userRecoveryCode = pgTable(
+  'user_recovery_code',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    user_account_id: uuid('user_account_id')
+      .notNull()
+      .references(() => userAccount.id, { onDelete: 'cascade' }),
+    batch_id: uuid('batch_id').notNull(),
+    /** argon2id of the normalized code. */
+    code_hash: text('code_hash').notNull(),
+    used_at: timestamptz('used_at'),
+    used_ip: inet('used_ip'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('ix_user_recovery_code_user').on(t.user_account_id, t.used_at)],
+);
+
 export const USER_TOKEN_PURPOSES = [
   'email_verification',
   'password_reset',
@@ -322,6 +412,8 @@ export const USER_TOKEN_PURPOSES = [
   'webauthn_challenge',
   'mfa_pending',
   'step_up_link',
+  /** F01.6: the 6-digit code mailed for a suspicious sign-in (BR-F01-47) or an email step-up (§8.13). */
+  'email_otp',
 ] as const;
 export type UserTokenPurpose = (typeof USER_TOKEN_PURPOSES)[number];
 export const userTokenPurpose = pgEnum('user_token_purpose', USER_TOKEN_PURPOSES);
@@ -414,4 +506,6 @@ export const securityEvent = pgTable(
 export type UserAccount = typeof userAccount.$inferSelect;
 export type UserSession = typeof userSession.$inferSelect;
 export type UserToken = typeof userToken.$inferSelect;
+export type UserMfaFactor = typeof userMfaFactor.$inferSelect;
+export type UserRecoveryCode = typeof userRecoveryCode.$inferSelect;
 export type SecurityEventInsert = typeof securityEvent.$inferInsert;

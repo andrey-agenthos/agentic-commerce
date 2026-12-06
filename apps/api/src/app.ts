@@ -19,13 +19,19 @@ import { ERROR_LOCALIZER } from './gateway/tokens.js';
 import { Gateway } from './gateway/gateway.js';
 import type { GatewayOptions } from './gateway/gateway.module.js';
 import { RedisAbuseStore } from './identity/redis-abuse-store.js';
+import { OutboxDomainEvents } from './identity/domain-events.js';
+import { RedisOrgActivityStore } from './identity/redis-org-activity.js';
 import { SessionAuthenticator } from './identity/session-authenticator.js';
 import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
 import { McpEndpoint } from './mcp/endpoint.js';
 import type { McpOptions } from './mcp/mcp.module.js';
 import type { MembersModuleOptions } from './members/index.js';
-import { AccessResolver, OrganizationContextAuthenticator } from './access/index.js';
+import {
+  AccessResolver,
+  OrgAccessEvaluator,
+  OrganizationContextAuthenticator,
+} from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
@@ -56,6 +62,8 @@ export async function createApp(
         | 'auth'
         | 'turnstileSecretKey'
         | 'hibpEnabled'
+        | 'smsMfaEnabled'
+        | 'webauthn'
         | 'i18n'
         | 'provisioningPollMs'
       >
@@ -108,11 +116,22 @@ export async function createApp(
           captcha: new TurnstileCaptchaVerifier(config.turnstileSecretKey),
         }),
         ...(config.hibpEnabled && { breachChecker: new HibpBreachChecker() }),
+        events: new OutboxDomainEvents(),
+        smsMfaEnabled: config.smsMfaEnabled ?? false,
+        ...(config.webauthn && { webauthn: config.webauthn }),
+        ...(redis && { orgActivity: new RedisOrgActivityStore(redis) }),
       }))
     : undefined;
   // A dashboard session cookie authenticates first; every other request falls through to the
   // environment API keys (F04.2). A test can supply its own authenticator.
   const accessResolver = options.access ?? new AccessResolver(new AllowAllEntitlements());
+  // F01 §8.12: the organization's IP, SSO, MFA and session policies, checked after the membership.
+  const orgAccess =
+    platform && auth ? new OrgAccessEvaluator(auth, new AllowAllEntitlements()) : undefined;
+  if (orgAccess)
+    accessResolver.onInvalidate((organizationId) => {
+      orgAccess.invalidate(organizationId);
+    });
   const authenticator =
     options.authenticator ??
     (platform && auth
@@ -123,6 +142,7 @@ export async function createApp(
           ),
           accessResolver,
           options.environments ?? new DatabaseEnvironmentResolver(config.platformDomain),
+          orgAccess,
         )
       : undefined);
   // BullMQ needs its own connection (blocking commands, no per-request retry limit). It carries the
@@ -137,6 +157,7 @@ export async function createApp(
     organizations?: OrganizationsModuleOptions;
     members?: Omit<MembersModuleOptions, 'access'>;
     access?: AccessResolver;
+    orgAccess?: OrgAccessEvaluator;
     i18n?: I18nModuleOptions;
     /** F09: the object store, plan limits and pipeline behind the media library; tests bring their own. */
     media?: MediaModuleOptions;
@@ -147,6 +168,7 @@ export async function createApp(
   } = {
     ...gatewayBase,
     access: accessResolver,
+    ...(orgAccess && { orgAccess }),
     ...(options.i18n === undefined && config.i18n !== undefined
       ? {
           i18n: {

@@ -13,6 +13,8 @@ export type RequestDetails = {
   cookieHeader: string | undefined;
   /** The raw `Accept-Language` header: the language of server-rendered text (F26 BR-F26-13). */
   acceptLanguage?: string | undefined;
+  /** The `Step-Up-Approval` header: the reference of an approval a user gave in the dashboard (F01 BR-F01-52). */
+  stepUpApproval?: string | undefined;
 };
 
 /** Headers a handler adds to a successful response, such as `Set-Cookie`. */
@@ -36,6 +38,9 @@ export class CommittedFailure extends Error {
 export type OperationContext = {
   /** `req_…`; also the `correlation_id` of every event the handler emits (BR-F04-40). */
   requestId: string;
+  /** The operation being run and the SHA-256 (hex) of its canonical parsed input: what a step-up approval is bound to. */
+  operation: string;
+  inputHash: string;
   principal: Principal;
   scope: Scope;
   /** The environment of the request; null for organization operations. */

@@ -22,16 +22,7 @@ function AccountPlaceholder({ title }: { title: MessageDescriptor }) {
   );
 }
 
-// Profile, security, sessions and tokens are F01's screens; their routes and frame exist here.
-export function ProfilePage() {
-  return <AccountPlaceholder title={accountMessages.sections.profile} />;
-}
-export function SecurityPage() {
-  return <AccountPlaceholder title={accountMessages.sections.security} />;
-}
-export function SessionsPage() {
-  return <AccountPlaceholder title={accountMessages.sections.sessions} />;
-}
+// Personal access tokens are F04's screen; its route and frame exist here.
 export function TokensPage() {
   return <AccountPlaceholder title={accountMessages.sections.tokens} />;
 }

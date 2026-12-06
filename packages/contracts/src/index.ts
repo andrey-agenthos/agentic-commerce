@@ -141,17 +141,25 @@ export {
   authMagicLinkConsume,
   authMagicLinkPoll,
   authMagicLinkRequest,
+  authMfaChallenge,
+  authMfaVerify,
+  authPasskeyOptions,
   authPasswordResetComplete,
   authPasswordResetRequest,
   authReportNotMe,
   authResendVerification,
+  authSignInPasskey,
   authSignInPassword,
   authSignOut,
   authSignUp,
+  authStepUpApprove,
   authUnlock,
   authVerifyEmail,
   meChangeEmail,
+  MfaFactorSummarySchema,
+  SignInOutputSchema,
 } from './operations/auth.js';
+export * from './operations/me.js';
 export { registry } from './operations/index.js';
 export * from './operations/api-key.js';
 export * from './operations/reference-data.js';

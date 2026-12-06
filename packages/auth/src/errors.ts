@@ -17,6 +17,15 @@ export const AUTH_ERRORS = {
   SESSION_EXPIRED: { status: 401, message: 'The session has ended. Sign in again.' },
   TOKEN_INVALID: { status: 400, message: 'The link or code is not valid.' },
   TOKEN_EXPIRED: { status: 410, message: 'The link or code has expired.' },
+  MFA_INVALID_CODE: { status: 401, message: 'That code did not work.' },
+  MFA_ENROLLMENT_REQUIRED: {
+    status: 403,
+    message: 'Your organization requires two-step verification.',
+  },
+  LAST_LOGIN_METHOD: { status: 409, message: 'This is your only way to sign in.' },
+  FEATURE_DISABLED: { status: 403, message: 'This feature is not available.' },
+  SESSION_REAUTH_REQUIRED: { status: 401, message: 'Sign in again to use this organization.' },
+  SSO_REQUIRED: { status: 403, message: 'Your organization requires single sign-on.' },
 } as const;
 
 export type AuthErrorCode = keyof typeof AUTH_ERRORS;

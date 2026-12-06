@@ -62,3 +62,5 @@ import './organization-security.js';
 export * from './organization-security.js';
 import './audit-log.js';
 export * from './audit-log.js';
+import './me.js';
+export * from './me.js';

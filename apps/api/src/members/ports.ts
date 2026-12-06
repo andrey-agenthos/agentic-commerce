@@ -1,6 +1,14 @@
-import type { PlatformMailer } from '@commerce/auth';
+import {
+  deleteRecoveryCodes,
+  recordSecurityEvent,
+  refreshMfaCache,
+  revokeUserSessions,
+  type PlatformMailer,
+  type SsoDirectory,
+} from '@commerce/auth';
+import { encodePublicId } from '@commerce/contracts';
 import type { Redis } from 'ioredis';
-import { db, eq, schema, sql } from '@commerce/db';
+import { and, db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 
 export const MEMBER_OPTIONS = Symbol('MEMBER_OPTIONS');
@@ -21,8 +29,8 @@ export class NoStepUp implements StepUp {
 }
 
 /**
- * What F01 provides about MFA (F01.5/F01.6 are not built, 91 rule 3): removing the factors of a
- * user (BR-F02-28) and finding out whether another organization depends on them.
+ * What F01 provides about MFA (F01.5): removing the factors of a user (BR-F02-28) and finding out
+ * whether another organization depends on them.
  */
 export type MfaAdmin = {
   /** True when the user enrolled a passkey (BR-F02-05: `webauthn`-only policies). */
@@ -36,18 +44,44 @@ export type MfaAdmin = {
   }): Promise<boolean>;
 };
 
-/** Resets `user_account.mfa_enabled`; the factor tables arrive with F01.5. */
+/**
+ * Reads and clears the F01 factor tables: a passkey is an active `is_passwordless` WebAuthn factor
+ * (F01 §5.4); a reset deletes every factor and recovery code, clears the `mfa_enabled` cache and
+ * ends the user's sessions with `mfa_reset` (BR-F01-44).
+ */
 export class DatabaseMfaAdmin implements MfaAdmin {
-  /** Factor tables arrive with F01.5; until then nobody has a passkey. */
-  hasPasskey(): Promise<boolean> {
-    return Promise.resolve(false);
+  async hasPasskey(userId: string): Promise<boolean> {
+    const rows = await db
+      .select({ id: schema.userMfaFactor.id })
+      .from(schema.userMfaFactor)
+      .where(
+        and(
+          eq(schema.userMfaFactor.user_account_id, userId),
+          eq(schema.userMfaFactor.status, 'active'),
+          eq(schema.userMfaFactor.is_passwordless, true),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
   }
 
   async resetFactors(userId: string): Promise<void> {
-    await db
-      .update(schema.userAccount)
-      .set({ mfa_enabled: false, mfa_default_factor_id: null })
-      .where(eq(schema.userAccount.id, userId));
+    await db.delete(schema.userMfaFactor).where(eq(schema.userMfaFactor.user_account_id, userId));
+    await deleteRecoveryCodes(userId);
+    await refreshMfaCache(userId);
+    const revoked = await revokeUserSessions(
+      userId,
+      'mfa_reset',
+      { type: 'user', id: null },
+      new Date(),
+    );
+    await recordSecurityEvent({
+      type: 'mfa.reset_by_admin',
+      severity: 'warning',
+      userId,
+      actorType: 'system',
+      details: { sessions_revoked: revoked },
+    });
   }
 
   async isRequiredElsewhere(input: {
@@ -82,6 +116,21 @@ export type SsoPolicy = {
 export class NoSso implements SsoPolicy {
   enforcedConnectionFor(): Promise<null> {
     return Promise.resolve(null);
+  }
+}
+
+/** The F01 SSO directory (F01.9 provides it) behind the F02 policy port: BR-F01-58, AC-F02-10. */
+export class DirectorySsoPolicy implements SsoPolicy {
+  constructor(private readonly directory: SsoDirectory) {}
+
+  async enforcedConnectionFor(organizationId: string, email: string) {
+    const found = await this.directory.enforcedFor(organizationId, email);
+    return found ? { id: found.publicId, startUrl: found.startUrl } : null;
+  }
+
+  sessionConnectionId(context: OperationContext): string | null {
+    const raw = context.principal.session?.ssoConnectionId;
+    return raw ? encodePublicId('sso', raw) : null;
   }
 }
 

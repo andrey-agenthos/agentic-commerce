@@ -63,12 +63,34 @@ export const authVerifyEmail = registry.define({
   }),
 });
 
+/** The factor summaries of the MFA challenge (§9.2 example): which second factors the user can use. */
+export const MfaFactorSummarySchema = z.object({
+  id: z.string(),
+  type: z.enum(['totp', 'webauthn', 'sms']),
+  name: z.string(),
+});
+
+/** What every primary sign-in answers (§8.1 `establish_session`): a session, or the MFA challenge to finish first. */
+export const SignInOutputSchema = z.object({
+  status: z.enum(['signed_in', 'password_change_required', 'mfa_required']),
+  session_id: z.string().optional(),
+  session_expires_at: Timestamp.optional(),
+  csrf_token: z.string().optional(),
+  mfa_token: z.string().optional(),
+  mfa_token_expires_at: Timestamp.optional(),
+  factors: z.array(MfaFactorSummarySchema).optional(),
+  default_factor_id: z.string().nullable().optional(),
+  recovery_code_available: z.boolean().optional(),
+  /** `email_code` when the sign-in looked suspicious and the user has no factor (BR-F01-47). */
+  challenge: z.enum(['factor', 'email_code']).optional(),
+});
+
 export const authSignInPassword = registry.define({
   ...PRE_AUTH,
   name: 'auth.sign_in_password',
   title: 'Sign in with password',
   summary:
-    'Signs in with email and password and sets the session cookie. `password_change_required` means the session exists but the password was found in a breach and must be changed. Later slices add the MFA outcome.',
+    'Signs in with email and password and sets the session cookie. `password_change_required` means the session exists but the password was found in a breach and must be changed. `mfa_required` means no session exists yet: finish with `auth.mfa_verify` and the `mfa_token`.',
   input: z.object({
     email: Email,
     password: Password,
@@ -76,12 +98,7 @@ export const authSignInPassword = registry.define({
     /** Required while the caller's IP is in challenge mode (BR-F01-23). */
     captcha_token: z.string().min(1).max(4096).optional(),
   }),
-  output: z.object({
-    status: z.enum(['signed_in', 'password_change_required']),
-    session_id: z.string(),
-    session_expires_at: Timestamp,
-    csrf_token: z.string(),
-  }),
+  output: SignInOutputSchema,
 });
 
 export const authSignOut = registry.define({
@@ -155,6 +172,7 @@ export const authMagicLinkRequest = registry.define({
 const MagicLinkStatus = z.enum([
   'signed_in',
   'password_change_required',
+  'mfa_required',
   'approval_required',
   'approved_other_device',
   'declined',
@@ -176,6 +194,12 @@ export const authMagicLinkConsume = registry.define({
     session_expires_at: Timestamp.optional(),
     csrf_token: z.string().optional(),
     return_to: z.string().optional(),
+    mfa_token: z.string().optional(),
+    mfa_token_expires_at: Timestamp.optional(),
+    factors: z.array(MfaFactorSummarySchema).optional(),
+    default_factor_id: z.string().nullable().optional(),
+    recovery_code_available: z.boolean().optional(),
+    challenge: z.enum(['factor', 'email_code']).optional(),
     requester: z
       .object({
         ip: z.string(),
@@ -194,11 +218,17 @@ export const authMagicLinkPoll = registry.define({
     'Asked by the browser that requested the link: `pending` until it is approved elsewhere, then the sign-in; `expired` for anything else.',
   input: z.object({ request_id: z.string().min(1).max(64) }),
   output: z.object({
-    status: z.enum(['pending', 'expired', 'signed_in', 'password_change_required']),
+    status: z.enum(['pending', 'expired', 'signed_in', 'password_change_required', 'mfa_required']),
     session_id: z.string().optional(),
     session_expires_at: Timestamp.optional(),
     csrf_token: z.string().optional(),
     return_to: z.string().optional(),
+    mfa_token: z.string().optional(),
+    mfa_token_expires_at: Timestamp.optional(),
+    factors: z.array(MfaFactorSummarySchema).optional(),
+    default_factor_id: z.string().nullable().optional(),
+    recovery_code_available: z.boolean().optional(),
+    challenge: z.enum(['factor', 'email_code']).optional(),
   }),
 });
 
@@ -223,6 +253,7 @@ export const authEmailChangeRevert = registry.define({
 });
 
 export const meChangeEmail = registry.define({
+  stepUp: true,
   surface: 'org',
   kind: 'action',
   access: 'authenticated',
@@ -233,5 +264,88 @@ export const meChangeEmail = registry.define({
     'Starts an email change: the new address gets a confirmation link, the old one a notice with a revert link. Needs a recent sign-in.',
   input: z.object({ new_email: Email }),
   output: z.object({ status: z.literal('confirmation_sent') }),
+  mcp: { exclude: true, notes: 'Credential operations are never MCP tools (F01 §9.1).' },
+});
+
+// ---------------------------------------------------------------------------------------------
+// F01.5: MFA at sign-in (§9.2 `auth.mfa_*`, `auth.passkey_options`, `auth.sign_in_passkey`)
+// ---------------------------------------------------------------------------------------------
+
+/** `PublicKeyCredentialRequestOptionsJSON` / `PublicKeyCredentialCreationOptionsJSON` of WebAuthn: passed through to the browser. */
+const WebAuthnOptions = z.record(z.string(), z.unknown());
+/** The browser's `AuthenticationResponseJSON` / `RegistrationResponseJSON`. */
+const WebAuthnResponse = z.record(z.string(), z.unknown());
+
+export const authMfaChallenge = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.mfa_challenge',
+  title: 'Start a second-factor challenge',
+  summary:
+    'For a WebAuthn factor returns the request options and a `challenge_id`; for SMS sends the code (1 per minute).',
+  input: z.object({ mfa_token: z.string().min(1).max(256), factor_id: z.string().min(1).max(64) }),
+  output: z.object({
+    challenge_id: z.string().optional(),
+    options: WebAuthnOptions.optional(),
+    sent_to: z.string().optional(),
+  }),
+});
+
+export const authMfaVerify = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.mfa_verify',
+  title: 'Finish a sign-in with a second factor',
+  summary:
+    'Completes the sign-in started by `auth.sign_in_password` or a magic link: a TOTP code, a WebAuthn assertion, a recovery code or an emailed code. Five wrong attempts burn the token.',
+  input: z.object({
+    mfa_token: z.string().min(1).max(256),
+    method: z.enum(['totp', 'webauthn', 'recovery_code', 'sms', 'email_code']),
+    code: z.string().min(1).max(64).optional(),
+    challenge_id: z.string().min(1).max(64).optional(),
+    assertion: WebAuthnResponse.optional(),
+  }),
+  output: SignInOutputSchema.extend({
+    /** Set after a recovery code: how many are left (§12.3). */
+    recovery_codes_remaining: z.number().int().min(0).optional(),
+  }),
+});
+
+export const authPasskeyOptions = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.passkey_options',
+  title: 'Passkey sign-in options',
+  summary:
+    'Request options for a discoverable passkey sign-in (empty allowCredentials, user verification required) and the `challenge_id` to send back.',
+  input: z.object({}),
+  output: z.object({ challenge_id: z.string(), options: WebAuthnOptions }),
+});
+
+export const authSignInPasskey = registry.define({
+  ...PRE_AUTH,
+  name: 'auth.sign_in_passkey',
+  title: 'Sign in with a passkey',
+  summary: 'Signs in with a passkey assertion; the session is at assurance level 2.',
+  input: z.object({
+    challenge_id: z.string().min(1).max(64),
+    assertion: WebAuthnResponse,
+    remember: z.boolean().default(true),
+  }),
+  output: SignInOutputSchema,
+});
+
+export const authStepUpApprove = registry.define({
+  surface: 'org',
+  kind: 'action',
+  access: 'authenticated',
+  permissions: [],
+  name: 'auth.step_up_approve',
+  title: 'Approve a step-up request',
+  summary:
+    'In a dashboard session that has just stepped up: approves the pending request of a token-based client (an MCP client or PAT) so it can retry with the `Step-Up-Approval` header (BR-F01-52).',
+  input: z.object({ approval_ref: z.string().min(1).max(256) }),
+  output: z.object({
+    operation: z.string(),
+    client: z.string().nullable(),
+    expires_at: Timestamp,
+  }),
   mcp: { exclude: true, notes: 'Credential operations are never MCP tools (F01 §9.1).' },
 });
