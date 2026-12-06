@@ -444,7 +444,7 @@ export const meSecurityEventsList = registry.define({
   title: 'My security activity',
   summary: 'The user\'s own security events, newest first.',
   input: z.object({
-    first: z.number().int().min(1).max(100).default(30),
+    first: z.coerce.number().int().min(1).max(100).default(30),
     after: z.string().max(512).optional(),
     type: z.array(z.string().min(1).max(64)).max(20).optional(),
     since: Timestamp.optional(),
@@ -500,7 +500,7 @@ export const orgMembersSecurityList = registry.define({
   summary:
     'Two-step verification, SSO and last sign-in of every member, with a filter for members without MFA.',
   input: z.object({
-    first: z.number().int().min(1).max(100).default(50),
+    first: z.coerce.number().int().min(1).max(100).default(50),
     after: z.string().max(512).optional(),
     without_mfa: z.boolean().optional(),
   }),
@@ -522,7 +522,7 @@ export const orgSecurityEventsList = registry.define({
   summary:
     'Security events of the organization: its members\' sign-ins to it, denied access, SSO and MFA events.',
   input: z.object({
-    first: z.number().int().min(1).max(100).default(50),
+    first: z.coerce.number().int().min(1).max(100).default(50),
     after: z.string().max(512).optional(),
     type: z.array(z.string().min(1).max(64)).max(20).optional(),
     since: Timestamp.optional(),
