@@ -37,6 +37,7 @@ import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { MediaModuleOptions } from './media/media.module.js';
 import type { AuditLogModuleOptions } from './audit-log/index.js';
+import type { CategoriesModuleOptions } from './categories/categories.module.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
@@ -84,6 +85,8 @@ export async function createApp(
     attributes?: AttributesModuleOptions;
     /** F07: the ports of the product module (settings, assignments); tests inject fakes. */
     products?: ProductsModuleOptions;
+    /** F08: the ports of the category module (redirects, references, bulk operations); tests inject fakes. */
+    categories?: CategoriesModuleOptions;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
   } = {},
@@ -164,6 +167,7 @@ export async function createApp(
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     attributes?: AttributesModuleOptions;
     products?: ProductsModuleOptions;
+    categories?: CategoriesModuleOptions;
     auditLog?: AuditLogModuleOptions;
   } = {
     ...gatewayBase,

@@ -64,3 +64,5 @@ import './audit-log.js';
 export * from './audit-log.js';
 import './me.js';
 export * from './me.js';
+import './category.js';
+export * from './category.js';

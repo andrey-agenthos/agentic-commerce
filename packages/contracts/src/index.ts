@@ -202,3 +202,5 @@ export { PRODUCT_ERRORS, productError, type ProductErrorCode } from './product-e
 export * from './operations/taxes.js';
 export * from './tax-reference.js';
 export * from './operations/audit-log.js';
+export * from './operations/category.js';
+export { CATEGORY_ERRORS, categoryError, type CategoryErrorCode } from './category-errors.js';
