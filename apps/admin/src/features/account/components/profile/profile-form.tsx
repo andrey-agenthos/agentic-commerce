@@ -76,7 +76,10 @@ export function ProfileForm({ user, onReloaded }: Props) {
       return accountApi.updateProfile(api, input);
     },
     onSuccess: (saved) => {
-      queryClient.setQueryData(meQueryOptions(api).queryKey, saved);
+      queryClient.setQueryData(meQueryOptions(api).queryKey, (current) => ({
+        ...saved,
+        csrf_token: current?.csrf_token ?? null,
+      }));
       form.reset(toValues(saved));
     },
   });
