@@ -39,6 +39,7 @@ import {
 import { AccessModule, AccessResolver } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { RolesModule } from './roles/roles.module.js';
+import { MembersModule, sessionStepUp, type MembersModuleOptions } from './members/index.js';
 import {
   EnvironmentsModule,
   type EnvironmentsModuleOptions,
@@ -55,6 +56,8 @@ export class AppModule implements OnApplicationShutdown {
     options: GatewayOptions & {
       mcp?: McpOptions;
       organizations?: OrganizationsModuleOptions;
+      /** Members, invitations, custom roles, security policy and ownership (F02.5–F02.9). */
+      members?: Omit<MembersModuleOptions, 'access'>;
       access?: AccessResolver;
       i18n?: I18nModuleOptions;
       /** Ports of the attribute module (F06) that other modules supply when they land; tests inject fakes. */
@@ -72,6 +75,7 @@ export class AppModule implements OnApplicationShutdown {
     const {
       mcp,
       organizations,
+      members,
       access,
       provisioning,
       i18n,
@@ -119,6 +123,11 @@ export class AppModule implements OnApplicationShutdown {
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),
+              MembersModule.forRoot({
+                access: resolver,
+                ...(auth === undefined ? {} : { mailer: auth.mailer, stepUp: sessionStepUp(auth) }),
+                ...members,
+              }),
               EnvironmentsModule.forRoot({
                 platformDomain: config.platformDomain,
                 access: resolver,

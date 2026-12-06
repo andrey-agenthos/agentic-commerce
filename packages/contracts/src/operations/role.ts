@@ -1,6 +1,6 @@
 // F02 §9.3 roles and permissions (slice F02.3, read side). Handlers: apps/api/src/roles.
 import { z } from 'zod';
-import { listInput, listOutput } from '../list.js';
+import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { registry } from './registry.js';
 
 export const PermissionSchema = z.object({
@@ -88,4 +88,77 @@ export const roleGet = registry.define({
   output: RoleSchema,
   permissions: ['org.roles:read'],
   http: { method: 'GET', path: '/role/{id}' },
+});
+
+// --- custom roles (F02.7) -----------------------------------------------------------------
+
+const RoleName = z.string().trim().min(2).max(64);
+const RoleColor = z.string().regex(/^#[0-9a-f]{6}$/);
+const CodeList = z.array(z.string().min(3).max(100)).min(1).max(500);
+
+export const roleCreate = registry.define({
+  name: 'role.create',
+  surface: 'org',
+  kind: 'create',
+  title: 'Create a custom role',
+  summary:
+    'Creates a custom role of the organization. The caller must hold every selected code themselves.',
+  input: z.object({
+    level: z.enum(['org', 'store']),
+    name: RoleName,
+    description: z.string().trim().max(500).optional(),
+    color: RoleColor.optional(),
+    permission_codes: CodeList,
+  }),
+  output: RoleSchema,
+  permissions: ['org.roles:write'],
+  http: { method: 'POST', path: '/role' },
+});
+
+export const roleDuplicate = registry.define({
+  name: 'role.duplicate',
+  surface: 'org',
+  kind: 'action',
+  title: 'Duplicate a role',
+  summary: 'Copies a role, a system role included, into a custom role.',
+  input: z.object({ id: z.string().min(1).max(64), name: RoleName }),
+  output: RoleSchema,
+  permissions: ['org.roles:write'],
+  http: { method: 'POST', path: '/role/{id}/duplicate' },
+});
+
+export const roleUpdate = registry.define({
+  name: 'role.update',
+  surface: 'org',
+  kind: 'update',
+  title: 'Update a custom role',
+  summary: 'Changes the name, description, colour or permission codes of a custom role.',
+  input: z.object({
+    id: z.string().min(1).max(64),
+    name: RoleName.optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+    color: RoleColor.nullable().optional(),
+    permission_codes: CodeList.optional(),
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: RoleSchema.extend({ affected_members: z.number().int() }),
+  permissions: ['org.roles:write'],
+  stepUp: true,
+  supportsExpectedVersion: true,
+});
+
+export const roleDelete = registry.define({
+  name: 'role.delete',
+  surface: 'org',
+  kind: 'delete',
+  title: 'Delete a custom role',
+  summary:
+    'Deletes a custom role. Members holding it must be moved to `reassign_to_role_id` of the same level.',
+  input: z.object({
+    id: z.string().min(1).max(64),
+    reassign_to_role_id: z.string().min(1).max(64).optional(),
+  }),
+  output: z.object({ ok: z.literal(true) }),
+  permissions: ['org.roles:write'],
+  destructive: true,
 });

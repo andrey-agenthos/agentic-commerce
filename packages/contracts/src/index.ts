@@ -159,6 +159,8 @@ export * from './operations/dashboard.js';
 export * from './event-declarations/index.js';
 export * from './operations/organization.js';
 export * from './operations/role.js';
+export * from './operations/member.js';
+export * from './operations/organization-security.js';
 export * from './permissions/index.js';
 export * from './operations/access.js';
 export * from './operations/store-settings.js';

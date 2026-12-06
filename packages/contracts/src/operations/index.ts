@@ -56,3 +56,7 @@ import './product-catalog.js';
 export * from './product-catalog.js';
 import './storefront-product.js';
 export * from './storefront-product.js';
+import './member.js';
+export * from './member.js';
+import './organization-security.js';
+export * from './organization-security.js';

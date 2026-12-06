@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { closeDatabase, configureDatabase, db, runInScope, schema } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { InMemoryMailer } from '@commerce/auth';
 import { ApiError } from '@commerce/contracts';
 import { createApp } from '../../src/app.js';
 import { RecordingAuditWriter } from '../../src/audit/ports.js';
 import type { AuthRequest, Authenticator, Principal } from '../../src/gateway/ports.js';
+import type { MembersModuleOptions } from '../../src/members/index.js';
+import { NoStepUp } from '../../src/members/ports.js';
 import type { OrganizationsModuleOptions } from '../../src/organizations/organizations.module.js';
 
 export const PLATFORM = 'example.test';
@@ -40,21 +43,28 @@ export type OrgTestApp = {
   app: NestFastifyApplication;
   database: TestDatabase;
   audit: RecordingAuditWriter;
+  mailer: InMemoryMailer;
   close: () => Promise<void>;
 };
 
 export async function startOrgApp(
-  options: OrganizationsModuleOptions & { authenticator?: Authenticator } = {},
+  options: OrganizationsModuleOptions & {
+    authenticator?: Authenticator;
+    members?: Omit<MembersModuleOptions, 'access'>;
+  } = {},
 ): Promise<OrgTestApp> {
   const database = await startTestDatabase();
   configureDatabase({ appUrl: database.appUrl, platformUrl: database.platformUrl });
   const audit = new RecordingAuditWriter();
-  const { authenticator, ...organizations } = options;
+  const { authenticator, members, ...organizations } = options;
+  const mailer = new InMemoryMailer();
   const app = await createApp(
     { logLevel: 'silent', platformDomain: PLATFORM },
     {
       authenticator: authenticator ?? new HeaderAuthenticator(),
       organizations: { audit, ...organizations },
+      // The header authenticator has no real session, so the step-up check is switched off here.
+      members: { audit, mailer, stepUp: new NoStepUp(), ...members },
     },
   );
   await app.init();
@@ -63,6 +73,7 @@ export async function startOrgApp(
     app,
     database,
     audit,
+    mailer,
     close: async () => {
       await app.close();
       await closeDatabase();

@@ -23,6 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
 import { McpEndpoint } from './mcp/endpoint.js';
 import type { McpOptions } from './mcp/mcp.module.js';
+import type { MembersModuleOptions } from './members/index.js';
 import { AccessResolver, OrganizationContextAuthenticator } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
@@ -61,6 +62,8 @@ export async function createApp(
     authRuntime?: AuthRuntime;
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
+    /** F02.5–F02.9: mailer, step-up, MFA and SSO ports of the member module; tests inject fakes. */
+    members?: Omit<MembersModuleOptions, 'access'>;
     access?: AccessResolver;
     /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
     i18n?: I18nModuleOptions;
@@ -125,6 +128,7 @@ export async function createApp(
   const gatewayOptions: GatewayOptions & {
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
+    members?: Omit<MembersModuleOptions, 'access'>;
     access?: AccessResolver;
     i18n?: I18nModuleOptions;
     /** F09: the object store, plan limits and pipeline behind the media library; tests bring their own. */
