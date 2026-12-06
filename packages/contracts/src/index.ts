@@ -214,3 +214,5 @@ export * from './operations/customer.js';
 export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './customer-errors.js';
 export * from './operations/warehouse.js';
 export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './warehouse-errors.js';
+export * from './operations/inventory.js';
+export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';

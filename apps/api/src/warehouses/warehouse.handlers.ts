@@ -6,6 +6,7 @@ import {
   resolveList,
   warehouseError,
   type ListSpec,
+  type Predicate,
   type Warehouse,
   type warehouseApplyHolidayTemplate,
   type warehouseBulkDelete,
@@ -30,6 +31,11 @@ import {
   writeAudit,
 } from '../attributes/support.js';
 import { checkName, checkSlug } from '../categories/rules.js';
+import {
+  addWarehouses,
+  emitWarehousesChanged,
+  findChannelRow,
+} from '../inventory/channel-assignment.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import type { WarehouseBlocker, WarehouseDependencies } from './ports.js';
@@ -93,6 +99,8 @@ const LIST_SPEC: ListSpec = {
     country: ['eq', 'neq', 'in', 'nin'],
     name: ['eq', 'neq', 'in', 'nin', 'contains', 'starts_with'],
     slug: ['eq', 'neq', 'in', 'nin', 'contains', 'starts_with'],
+    channel_id: ['eq', 'in'],
+    has_stock_of_variant_id: ['eq'],
   },
   sortable: ['name', 'created_at', 'updated_at'],
   defaultSort: [{ field: 'name' }],
@@ -116,6 +124,66 @@ const FILTER_COLUMNS: FilterColumns = {
   slug: { expr: sql`slug`, type: 'text' },
   external_reference: { expr: sql`external_reference`, type: 'text' },
 };
+
+/** Filters that are subqueries (F10.2 `channel_id`, F10.3 `has_stock_of_variant_id`), not columns. */
+const RELATION_FILTERS = {
+  channel_id: { prefix: 'chn' },
+  has_stock_of_variant_id: { prefix: 'var' },
+} as const;
+type RelationFilter = keyof typeof RELATION_FILTERS;
+
+/**
+ * Splits the relation filters (`eq`/`in` on `channel_id`, `has_stock_of_variant_id`) off a list
+ * predicate. They work as top-level conditions (alone or inside an `and`).
+ */
+function splitRelationFilters(predicate: Predicate | undefined): {
+  rest: Predicate | undefined;
+  relations: { field: RelationFilter; ids: string[] }[];
+} {
+  const relations: { field: RelationFilter; ids: string[] }[] = [];
+  const take = (node: Predicate): Predicate | undefined => {
+    if (node.kind === 'compare' && node.path in RELATION_FILTERS) {
+      const field = node.path as RelationFilter;
+      if (node.op !== 'eq' && node.op !== 'in')
+        throw invalid(`filter.${node.path}`, 'operator_not_supported');
+      const values = (Array.isArray(node.value) ? node.value : [node.value]).map((value) => {
+        const text = String(value);
+        const id =
+          decodePublicId(RELATION_FILTERS[field].prefix, text) ??
+          (/^[0-9a-f-]{36}$/i.test(text) ? text : undefined);
+        if (id === undefined) throw invalid(`filter.${node.path}`, 'invalid_id');
+        return id;
+      });
+      relations.push({ field, ids: values });
+      return undefined;
+    }
+    if (node.kind === 'and') {
+      const kept = node.items.map(take).filter((item): item is Predicate => item !== undefined);
+      return kept.length === 0 ? undefined : { kind: 'and', items: kept };
+    }
+    if (
+      JSON.stringify(node).includes('"path":"channel_id"') ||
+      JSON.stringify(node).includes('"path":"has_stock_of_variant_id"')
+    ) {
+      throw invalid('filter', 'relation_filter_must_be_top_level');
+    }
+    return node;
+  };
+  const rest = predicate === undefined ? undefined : take(predicate);
+  return { rest, relations };
+}
+
+function relationSql(relations: { field: RelationFilter; ids: string[] }[]) {
+  return relations.map(({ field, ids }) => {
+    const list = sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    return field === 'channel_id'
+      ? sql`id in (select warehouse_id from channel_warehouse where channel_id in (${list}))`
+      : sql`id in (select warehouse_id from stock where variant_id in (${list}) and quantity_on_hand > 0)`;
+  });
+}
 const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 
 const actorColumns = (context: OperationContext) => ({
@@ -186,6 +254,32 @@ export async function presentWarehouses(rows: readonly WarehouseRow[]): Promise<
     list.push(row);
     byWarehouse.set(row.warehouse_id, list);
   }
+  const ids = sql.join(
+    rows.map((row) => sql`${row.id}::uuid`),
+    sql`, `,
+  );
+  const assigned = await db.execute<{ warehouse_id: string; channel_id: string; sort: number }>(
+    sql`select warehouse_id, channel_id, sort from channel_warehouse
+      where warehouse_id in (${ids}) order by channel_id, sort`,
+  );
+  const channelsOf = new Map<string, { id: string; sort: number }[]>();
+  for (const entry of assigned.rows) {
+    const list = channelsOf.get(entry.warehouse_id) ?? [];
+    list.push({ id: encodePublicId('chn', entry.channel_id), sort: entry.sort });
+    channelsOf.set(entry.warehouse_id, list);
+  }
+  // F10.3: Σ over the stock rows of live variants (BR-F10-06: hidden once the variant is deleted).
+  const summaries = await db.execute<{
+    warehouse_id: string;
+    sku_count: string;
+    units_on_hand: string;
+    units_allocated: string;
+  }>(sql`select s.warehouse_id, count(*)::text as sku_count,
+      coalesce(sum(s.quantity_on_hand), 0)::text as units_on_hand,
+      coalesce(sum(s.quantity_allocated), 0)::text as units_allocated
+    from stock s join product_variant v on v.id = s.variant_id and v.deleted_at is null
+    where s.warehouse_id in (${ids}) group by s.warehouse_id`);
+  const summaryOf = new Map(summaries.rows.map((entry) => [entry.warehouse_id, entry]));
   const number = (value: string | null) => (value === null ? null : Number(value));
   return rows.map((row) => ({
     id: whId(row.id),
@@ -223,9 +317,14 @@ export async function presentWarehouses(rows: readonly WarehouseRow[]): Promise<
       status: t.status,
       is_outdated: t.source_hash !== warehouseSourceHash(row),
     })),
-    // BR-F10-07a needs F17 shipping zones; no warnings until they exist. Stock arrives with F10.3.
+    channels: channelsOf.get(row.id) ?? [],
+    // BR-F10-07a needs F17 shipping zones; no warnings until they exist.
     readiness: { warnings: [] },
-    stock_summary: { sku_count: 0, units_on_hand: 0, units_allocated: 0 },
+    stock_summary: {
+      sku_count: Number(summaryOf.get(row.id)?.sku_count ?? 0),
+      units_on_hand: Number(summaryOf.get(row.id)?.units_on_hand ?? 0),
+      units_allocated: Number(summaryOf.get(row.id)?.units_allocated ?? 0),
+    },
     metadata: row.metadata,
     private_metadata: row.private_metadata,
     version: row.version,
@@ -240,7 +339,13 @@ async function snapshotOf(row: WarehouseRow) {
   const [presented] = await presentWarehouses([row]);
   if (!presented) throw new ApiError({ code: 'INTERNAL' });
   /* eslint-disable @typescript-eslint/no-unused-vars -- these three are left out of events */
-  const { private_metadata: _p, readiness: _r, stock_summary: _s, ...rest } = presented;
+  const {
+    private_metadata: _p,
+    readiness: _r,
+    stock_summary: _s,
+    channels: _c,
+    ...rest
+  } = presented;
   /* eslint-enable @typescript-eslint/no-unused-vars -- end of the block above */
   return rest;
 }
@@ -481,6 +586,20 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
       seen.add(translation.locale);
       await writeTranslation(environment.id, row, translation, field);
     }
+    // F10.2: `channel_ids[]` appends the warehouse last in each channel (needs `channels:write`).
+    if ((input.channel_ids ?? []).length > 0) {
+      if (!context.principal.permissions.has('channels:write')) {
+        throw new ApiError({
+          code: 'PERMISSION_DENIED',
+          details: { required: ['channels:write'] },
+        });
+      }
+      for (const [index, ref] of (input.channel_ids ?? []).entries()) {
+        const channel = await findChannelRow(ref, `channel_ids[${String(index)}]`, true);
+        const result = await addWarehouses(channel, [row.id], undefined, context.principal.actor);
+        if (result.changed) await emitWarehousesChanged(context, channel);
+      }
+    }
     await writeAudit(deps.audit, context, {
       operation: 'warehouse.create',
       action: 'create',
@@ -606,8 +725,13 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
         ? sql`(name ilike ${like} or slug ilike ${like} or external_reference ilike ${like}
             or address->>'city' ilike ${like})`
         : sql`true`;
+      const split = splitRelationFilters(list.filter);
       const base = sql`environment_id = ${environment.id} and deleted_at is null
-        and ${predicateToSql(list.filter, FILTER_COLUMNS)} and ${search}`;
+        and ${predicateToSql(split.rest, FILTER_COLUMNS)} and ${search}
+        ${sql.join(
+          relationSql(split.relations).map((condition) => sql`and ${condition}`),
+          sql` `,
+        )}`;
       const found = await db.execute<WarehouseRow & { name_key: string }>(sql`
         select *, lower(name) as name_key from warehouse
         where ${base} and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}

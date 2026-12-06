@@ -337,6 +337,13 @@
       "when": 1796587781527,
       "tag": "0047_warehouses_core",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796592392752,
+      "tag": "0048_inventory_stock",
+      "breakpoints": true
     }
   ]
 }

@@ -926,8 +926,8 @@ describe('settings providers (F05.4, AC-F05-05, AC-F05-06)', () => {
       code: 'INVALID',
       field: 'settings_overrides.channel_payment_settings',
     });
-    const assigned = await create({ ...PL, name: 'No modules', warehouse_ids: ['wh_1'] });
-    expect(errorOf(assigned.body)).toMatchObject({ code: 'INVALID', field: 'warehouse_ids' });
+    const assigned = await create({ ...PL, name: 'No modules', payment_method_ids: ['pm_1'] });
+    expect(errorOf(assigned.body)).toMatchObject({ code: 'INVALID', field: 'payment_method_ids' });
   });
 
   it('hands the assignments to the module that owns them', async () => {
@@ -959,8 +959,11 @@ describe('settings providers (F05.4, AC-F05-05, AC-F05-06)', () => {
     const response = await admin('GET', '/channel/settings-defaults?channel_type=pos');
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({
-      providers: [{ table: 'channel_tax_config', module: 'F12' }],
-      assignments: { warehouses: false, shipping_zones: false, payment_methods: false },
+      providers: expect.arrayContaining([
+        expect.objectContaining({ table: 'channel_tax_config', module: 'F12' }),
+        expect.objectContaining({ table: 'channel_inventory_settings', module: 'F10' }),
+      ]) as unknown,
+      assignments: { warehouses: true, shipping_zones: false, payment_methods: false },
     });
   });
 
