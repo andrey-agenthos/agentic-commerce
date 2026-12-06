@@ -12,7 +12,10 @@ import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
-import { CollectionsModule, type CollectionsModuleConfig } from './collections/collections.module.js';
+import {
+  CollectionsModule,
+  type CollectionsModuleConfig,
+} from './collections/collections.module.js';
 import { AttributesModule, type AttributesModuleOptions } from './attributes/attributes.module.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';

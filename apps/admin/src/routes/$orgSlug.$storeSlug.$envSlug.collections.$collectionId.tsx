@@ -7,6 +7,8 @@ export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/collections/
   beforeLoad: ({ context }) =>
     requirePermission(context, 'collections:read', collectionsMessages.title),
   loader: ({ context, params }) =>
-    context.queryClient.query(collectionQuery(context.api, context.environmentId, params.collectionId)),
+    context.queryClient.query(
+      collectionQuery(context.api, context.environmentId, params.collectionId),
+    ),
   component: CollectionPage,
 });

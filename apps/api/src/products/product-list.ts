@@ -152,7 +152,9 @@ export function productListHandlers(deps: ProductDependencies) {
       conditions.push((await collectionFilter(environmentId, filter.collections)) ?? sql`false`);
     }
     if (filter.tags !== undefined && filter.tags.ids.length > 0) {
-      conditions.push((await tagFilter(environmentId, filter.tags.ids, filter.tags.match)) ?? sql`false`);
+      conditions.push(
+        (await tagFilter(environmentId, filter.tags.ids, filter.tags.match)) ?? sql`false`,
+      );
     }
 
     if (filter.categories) {
