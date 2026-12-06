@@ -80,7 +80,7 @@ describe('categories', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
   });
 
-  it('refuses a user without categories:read', async () => {
+  it('refuses a user without categories:read', () => {
     render(`${BASE}/categories`, ['products:read']);
     expect(screen.queryByText('shoes/sneakers')).toBeNull();
   });
