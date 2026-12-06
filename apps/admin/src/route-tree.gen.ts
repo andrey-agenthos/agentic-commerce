@@ -20,8 +20,10 @@ import { Route as AccountProfileRouteImport } from './routes/account.profile'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
 import { Route as AccountSessionsRouteImport } from './routes/account.sessions'
 import { Route as AccountTokensRouteImport } from './routes/account.tokens'
+import { Route as InvitationsAcceptRouteImport } from './routes/invitations.accept'
 import { Route as OOrgSlugRouteImport } from './routes/o.$orgSlug'
 import { Route as OnboardingOrganizationRouteImport } from './routes/onboarding.organization'
+import { Route as OwnershipAcceptRouteImport } from './routes/ownership.accept'
 import { Route as OrgSlugStoreSlugEnvSlugRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug'
 import { Route as OOrgSlugIndexRouteImport } from './routes/o.$orgSlug.index'
 import { Route as OOrgSlugSplatRouteImport } from './routes/o.$orgSlug.$'
@@ -121,6 +123,11 @@ const AccountTokensRoute = AccountTokensRouteImport.update({
   path: '/tokens',
   getParentRoute: () => AccountRoute,
 } as any)
+const InvitationsAcceptRoute = InvitationsAcceptRouteImport.update({
+  id: '/invitations/accept',
+  path: '/invitations/accept',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OOrgSlugRoute = OOrgSlugRouteImport.update({
   id: '/o/$orgSlug',
   path: '/o/$orgSlug',
@@ -129,6 +136,11 @@ const OOrgSlugRoute = OOrgSlugRouteImport.update({
 const OnboardingOrganizationRoute = OnboardingOrganizationRouteImport.update({
   id: '/onboarding/organization',
   path: '/onboarding/organization',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OwnershipAcceptRoute = OwnershipAcceptRouteImport.update({
+  id: '/ownership/accept',
+  path: '/ownership/accept',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrgSlugStoreSlugEnvSlugRoute = OrgSlugStoreSlugEnvSlugRouteImport.update({
@@ -383,8 +395,10 @@ export interface FileRoutesByFullPath {
   '/account/security': typeof AccountSecurityRoute
   '/account/sessions': typeof AccountSessionsRoute
   '/account/tokens': typeof AccountTokensRoute
+  '/invitations/accept': typeof InvitationsAcceptRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/onboarding/organization': typeof OnboardingOrganizationRoute
+  '/ownership/accept': typeof OwnershipAcceptRoute
   '/account/': typeof AccountIndexRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
@@ -440,7 +454,9 @@ export interface FileRoutesByTo {
   '/account/security': typeof AccountSecurityRoute
   '/account/sessions': typeof AccountSessionsRoute
   '/account/tokens': typeof AccountTokensRoute
+  '/invitations/accept': typeof InvitationsAcceptRoute
   '/onboarding/organization': typeof OnboardingOrganizationRoute
+  '/ownership/accept': typeof OwnershipAcceptRoute
   '/account': typeof AccountIndexRoute
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
   '/o/$orgSlug/api-keys': typeof OOrgSlugApiKeysRoute
@@ -497,8 +513,10 @@ export interface FileRoutesById {
   '/account/security': typeof AccountSecurityRoute
   '/account/sessions': typeof AccountSessionsRoute
   '/account/tokens': typeof AccountTokensRoute
+  '/invitations/accept': typeof InvitationsAcceptRoute
   '/o/$orgSlug': typeof OOrgSlugRouteWithChildren
   '/onboarding/organization': typeof OnboardingOrganizationRoute
+  '/ownership/accept': typeof OwnershipAcceptRoute
   '/account/': typeof AccountIndexRoute
   '/$orgSlug/$storeSlug/$envSlug': typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
   '/o/$orgSlug/$': typeof OOrgSlugSplatRoute
@@ -557,8 +575,10 @@ export interface FileRouteTypes {
     | '/account/security'
     | '/account/sessions'
     | '/account/tokens'
+    | '/invitations/accept'
     | '/o/$orgSlug'
     | '/onboarding/organization'
+    | '/ownership/accept'
     | '/account/'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
@@ -614,7 +634,9 @@ export interface FileRouteTypes {
     | '/account/security'
     | '/account/sessions'
     | '/account/tokens'
+    | '/invitations/accept'
     | '/onboarding/organization'
+    | '/ownership/accept'
     | '/account'
     | '/o/$orgSlug/$'
     | '/o/$orgSlug/api-keys'
@@ -670,8 +692,10 @@ export interface FileRouteTypes {
     | '/account/security'
     | '/account/sessions'
     | '/account/tokens'
+    | '/invitations/accept'
     | '/o/$orgSlug'
     | '/onboarding/organization'
+    | '/ownership/accept'
     | '/account/'
     | '/$orgSlug/$storeSlug/$envSlug'
     | '/o/$orgSlug/$'
@@ -722,8 +746,10 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRouteWithChildren
   SignInRoute: typeof SignInRoute
+  InvitationsAcceptRoute: typeof InvitationsAcceptRoute
   OOrgSlugRoute: typeof OOrgSlugRouteWithChildren
   OnboardingOrganizationRoute: typeof OnboardingOrganizationRoute
+  OwnershipAcceptRoute: typeof OwnershipAcceptRoute
   OrgSlugStoreSlugEnvSlugRoute: typeof OrgSlugStoreSlugEnvSlugRouteWithChildren
 }
 
@@ -806,6 +832,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountTokensRouteImport
       parentRoute: typeof AccountRoute
     }
+    '/invitations/accept': {
+      id: '/invitations/accept'
+      path: '/invitations/accept'
+      fullPath: '/invitations/accept'
+      preLoaderRoute: typeof InvitationsAcceptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/o/$orgSlug': {
       id: '/o/$orgSlug'
       path: '/o/$orgSlug'
@@ -818,6 +851,13 @@ declare module '@tanstack/react-router' {
       path: '/onboarding/organization'
       fullPath: '/onboarding/organization'
       preLoaderRoute: typeof OnboardingOrganizationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ownership/accept': {
+      id: '/ownership/accept'
+      path: '/ownership/accept'
+      fullPath: '/ownership/accept'
+      preLoaderRoute: typeof OwnershipAcceptRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$orgSlug/$storeSlug/$envSlug': {
@@ -1281,8 +1321,10 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRouteWithChildren,
   SignInRoute: SignInRoute,
+  InvitationsAcceptRoute: InvitationsAcceptRoute,
   OOrgSlugRoute: OOrgSlugRouteWithChildren,
   OnboardingOrganizationRoute: OnboardingOrganizationRoute,
+  OwnershipAcceptRoute: OwnershipAcceptRoute,
   OrgSlugStoreSlugEnvSlugRoute: OrgSlugStoreSlugEnvSlugRouteWithChildren,
 }
 export const routeTree = rootRouteImport

@@ -10,8 +10,6 @@ export {
   BillingPaymentPage,
   BillingPlanPage,
   BillingUsagePage,
-  MemberDetailPage,
-  MembersPage,
   OrgSettingsPage,
   PoliciesPage,
   SsoPage,

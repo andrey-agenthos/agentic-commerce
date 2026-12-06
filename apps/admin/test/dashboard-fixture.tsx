@@ -12,6 +12,18 @@ import { render } from '@testing-library/react';
 import { Providers } from '../src/app/providers';
 import { createAppRouter } from '../src/app/router';
 
+export const ORG_PERMISSIONS = [
+  'org.members:read',
+  'org.members:write',
+  'org.members:invite',
+  'org.members:remove',
+  'org.roles:read',
+  'org.roles:write',
+  'org.settings:read',
+  'org.settings:manage_security',
+  'org.ownership:transfer',
+];
+
 export const TARGETS: SwitchTargets = {
   organizations: [{ id: 'org_1', name: 'Demo', slug: 'demo' }],
   stores: [
@@ -46,7 +58,7 @@ export const TARGETS: SwitchTargets = {
   ],
 };
 
-const ORGANIZATION = {
+export const ORGANIZATION = {
   id: 'org_1',
   name: 'Demo',
   slug: 'demo',
@@ -183,6 +195,8 @@ type FakeApiOptions = {
   /** Replace sections of the navigation answer (badges, upsell). */
   navigation?: (section: NavSection) => NavSection;
   permissions?: string[];
+  /** Organization permission codes of `organization.get` (`my_permissions`); everything F02 by default. */
+  orgPermissions?: string[];
   /** Answer `dashboard.context` with this status instead (an error envelope). */
   contextFailure?: { status: number; code: string; details?: Record<string, unknown> };
   /** Answers other operations; return undefined to fall through to the 404. */
@@ -195,6 +209,7 @@ export function fakeApi({
   contextFailure,
   handle,
   navigation,
+  orgPermissions = ORG_PERMISSIONS,
 }: FakeApiOptions = {}) {
   const urls: string[] = [];
   const fetchFn = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -202,6 +217,11 @@ export function fakeApi({
     urls.push(url);
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status }));
+    const first = handle?.(url, init);
+    if (first) return Promise.resolve(first);
+    if (url === '/org/api/organization/demo' || url === '/org/api/organization/org_1') {
+      return json(200, { ...ORGANIZATION, my_permissions: orgPermissions, owner_count: 1 });
+    }
     if (url.startsWith('/org/api/dashboard/switch-targets')) return json(200, TARGETS);
     if (url.startsWith('/org/api/permission')) {
       return json(200, {
@@ -292,8 +312,6 @@ export function fakeApi({
       const environmentId = new Headers(init?.headers).get('X-Environment') ?? '';
       return json(200, contextFor(environmentId, permissions));
     }
-    const extra = handle?.(url, init);
-    if (extra) return Promise.resolve(extra);
     // The taxes screen (F12) opens on these two lists; the shell tests only need it to render.
     if (url.startsWith('/env/api/tax-class/list')) return json(200, { items: [] });
     if (url.startsWith('/env/api/tax-rate/list')) return json(200, { items: [] });

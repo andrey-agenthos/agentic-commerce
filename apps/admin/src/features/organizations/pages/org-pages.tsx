@@ -1,6 +1,10 @@
 import { getRouteApi } from '@tanstack/react-router';
-import type { MessageDescriptor } from '../../../shared/i18n';
+import { useT, type MessageDescriptor } from '../../../shared/i18n';
+import { useOrg } from '../../../shared/org-access';
+import { PageHeader } from '../../../shared/ui';
+import { OrgSectionTabs } from '../components/org-section-tabs';
 import { OrgPlaceholder, type OrgTab } from '../components/org-placeholder';
+import { OwnershipTransferCard, SecurityPolicyForm, securityMessages } from '../../security';
 import { orgLayoutMessages } from '../layout-messages';
 
 const orgRoute = getRouteApi('/o/$orgSlug');
@@ -44,12 +48,6 @@ const pages = orgLayoutMessages.pages;
 export function StoreNewPage() {
   return <OrgPage title={pages.storeNew} owner="F02" />;
 }
-export function MembersPage() {
-  return <OrgPage title={pages.members} owner="F02" />;
-}
-export function MemberDetailPage() {
-  return <OrgPage title={pages.memberDetail} owner="F02" />;
-}
 export function SsoPage() {
   return (
     <OrgPage
@@ -59,13 +57,17 @@ export function SsoPage() {
     />
   );
 }
+/** Security > Policies (F02.9): the section tabs and the policy form. */
 export function PoliciesPage() {
+  const t = useT();
+  const { orgSlug } = orgRoute.useParams();
+  const org = useOrg(orgSlug);
   return (
-    <OrgPage
-      title={pages.policies}
-      owner="F01"
-      section={{ tabs: SECURITY_TABS, current: '/security/policies' }}
-    />
+    <>
+      <PageHeader title={t(pages.policies)} />
+      <OrgSectionTabs tabs={SECURITY_TABS} current="/security/policies" orgSlug={orgSlug} />
+      <SecurityPolicyForm key={org.organization.version} org={org} />
+    </>
   );
 }
 export function BillingPlanPage() {
@@ -103,6 +105,22 @@ export function BillingPaymentPage() {
 export function ApiKeysPage() {
   return <OrgPage title={pages.apiKeys} owner="F04" />;
 }
+/** Organization settings: the general fields come with F02.2; the danger zone holds the ownership transfer (F02.9). */
 export function OrgSettingsPage() {
-  return <OrgPage title={pages.settings} owner="F02" />;
+  const t = useT();
+  const { orgSlug } = orgRoute.useParams();
+  const org = useOrg(orgSlug);
+  return (
+    <>
+      <OrgPlaceholder title={pages.settings} owner="F02" orgSlug={orgSlug} />
+      {org.can('org.ownership:transfer') ? (
+        <section aria-labelledby="danger-zone" className="flex max-w-2xl flex-col gap-3 p-4">
+          <h2 id="danger-zone" className="text-bad-fg text-sm font-semibold">
+            {t(securityMessages.dangerTitle)}
+          </h2>
+          <OwnershipTransferCard org={org} />
+        </section>
+      ) : null}
+    </>
+  );
 }
