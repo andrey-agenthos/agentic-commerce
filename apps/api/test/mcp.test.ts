@@ -710,6 +710,16 @@ describe('limits, credentials and expiry', () => {
   it('expires idle sessions in the database', async () => {
     const { token, id } = await seedKey();
     await connect(token);
+    // The endpoint records the session after it answers `initialize`, not before.
+    await vi.waitFor(async () => {
+      const found = await rows(orgA, () =>
+        db
+          .select()
+          .from(schema.mcpSession)
+          .where(sql`${schema.mcpSession.api_key_id} = ${id}`),
+      );
+      expect(found).toHaveLength(1);
+    });
     await rows(orgA, () =>
       db.execute(
         sql`update mcp_session set last_activity_at = now() - interval '2 hours' where api_key_id = ${id}`,

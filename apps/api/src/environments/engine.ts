@@ -306,7 +306,9 @@ export class ProvisioningEngine {
           status: 'pending',
           steps,
           error_message: message,
-          scheduled_for: new Date(Date.now() + wait),
+          // The database's clock decides when it is due (`claim` compares with `now()`); a client
+          // clock that runs ahead of it would leave a zero-backoff retry not yet due.
+          scheduled_for: sql`now() + make_interval(secs => ${wait / 1000})`,
           lease_owner: null,
           lease_expires_at: null,
         })
