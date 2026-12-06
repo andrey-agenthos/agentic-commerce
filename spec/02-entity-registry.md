@@ -213,7 +213,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `stock_movement` | E | `smv` | Ledger of every quantity change (reason, reference) — partitioned |
 | `stock_transfer` | E | `stt` | Inter-warehouse transfer header |
 | `stock_transfer_line` | E | — | |
-| `inventory_adjustment_reason` | E | — | Configurable reason codes |
+| `inventory_adjustment_reason` | E | `iar` | Configurable reason codes |
 | `stock_notification_request` | E | `snr` | "Notify me when back in stock" (customer or email × variant × channel) |
 
 ### F11 — Cross-sell, Upsell, Bundles, Recommendations

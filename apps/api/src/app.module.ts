@@ -13,6 +13,12 @@ import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
+import { InventoryModule } from './inventory/inventory.module.js';
+import type { InventoryModuleOptions } from './inventory/ports.js';
+import {
+  ChannelInventorySettingsProvider,
+  channelWarehouseAssignments,
+} from './inventory/channel-inventory.js';
 import type { CustomersModuleOptions } from './customers/ports.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
@@ -87,6 +93,7 @@ export class AppModule implements OnApplicationShutdown {
       brands?: BrandsModuleOptions;
       customers?: CustomersModuleOptions;
       warehouses?: WarehousesModuleOptions;
+      inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
@@ -112,6 +119,7 @@ export class AppModule implements OnApplicationShutdown {
       brands,
       customers,
       warehouses,
+      inventory,
       collections,
       auditLog,
       ...gatewayOptions
@@ -137,9 +145,10 @@ export class AppModule implements OnApplicationShutdown {
                 locales: new DbEnvironmentLocales(),
               }),
               ChannelsModule.forRoot({
-                providers: new ChannelSettingsRegistry().register(
-                  new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() }),
-                ),
+                providers: new ChannelSettingsRegistry()
+                  .register(new ChannelInventorySettingsProvider())
+                  .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() })),
+                assignments: channelWarehouseAssignments,
               }),
               LocalesModule.forRoot({
                 swap: new DbDefaultLocaleSwap({ audit: new DatabaseAuditWriter() }),
@@ -156,6 +165,7 @@ export class AppModule implements OnApplicationShutdown {
               BrandsModule.forRoot(brands),
               CustomersModule.forRoot(customers),
               WarehousesModule.forRoot(warehouses),
+              InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),

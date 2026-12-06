@@ -23,6 +23,24 @@ export class NoWarehouseBlockers implements WarehouseBlockers {
   }
 }
 
+/**
+ * F10.3: stock rows that still hold units (on hand, allocated, reserved or incoming) tie the
+ * warehouse down (BR-F10-06). Open transfers (F10.9), stocktakes (F10.10) and fulfillments (F18)
+ * add their blockers when those modules exist.
+ */
+export class DbWarehouseBlockers implements WarehouseBlockers {
+  async find(warehouseId: string): Promise<WarehouseBlocker[]> {
+    const found = await db.execute<{ n: string }>(
+      sql`select count(*)::text as n from stock
+        where warehouse_id = ${warehouseId}
+          and (quantity_on_hand <> 0 or quantity_allocated <> 0
+            or quantity_reserved <> 0 or quantity_incoming <> 0)`,
+    );
+    const count = Number(found.rows[0]?.n ?? 0);
+    return count > 0 ? [{ type: 'stock', count }] : [];
+  }
+}
+
 export type GeocodeResult = {
   latitude: number;
   longitude: number;
@@ -85,7 +103,7 @@ export function resolveWarehouseDependencies(
     audit: options.audit ?? new DatabaseAuditWriter(),
     locales: options.locales ?? new DbCategoryLocales(),
     references: options.references ?? new DbWarehouseReferences(),
-    blockers: options.blockers ?? new NoWarehouseBlockers(),
+    blockers: options.blockers ?? new DbWarehouseBlockers(),
     geocoder: options.geocoder ?? new NoGeocoder(),
   };
 }

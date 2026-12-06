@@ -45,6 +45,7 @@ export {
   MCP_PARTITION_MONTHS_AHEAD,
   ensureAuditPartitions,
   ensurePriceHistoryPartitions,
+  ensureStockMovementPartitions,
   ensureMcpToolCallPartitions,
   expireMcpSessions,
   purgeExpiredIdempotency,

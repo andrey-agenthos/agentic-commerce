@@ -51,6 +51,7 @@ const WAREHOUSE = {
   translations: [],
   readiness: { warnings: [] },
   stock_summary: { sku_count: 0, units_on_hand: 0, units_allocated: 0 },
+  channels: [],
   metadata: {},
   private_metadata: {},
   version: 1,

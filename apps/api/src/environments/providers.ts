@@ -1,6 +1,7 @@
 import { DbEnvironmentLocales } from '../channels/db-ports.js';
 import { provisionMedia } from '../media/provisioning.js';
 import { provisionStoreSettings } from '../store-settings/provisioning.js';
+import { provisionInventory } from '../inventory/reasons.js';
 import { provisionTaxes } from '../taxes/provisioning.js';
 
 /**
@@ -111,10 +112,22 @@ export const taxesProvider: EnvironmentDataProvider = {
   },
 };
 
+/** F10 §5.11: the ten built-in inventory adjustment reasons. */
+export const inventoryProvider: EnvironmentDataProvider = {
+  key: 'F10.inventory',
+  module: 'F10',
+  entityTypes: ['inventory_adjustment_reason'],
+  scopeGroup: 'configuration',
+  async seed() {
+    await provisionInventory();
+  },
+};
+
 /** The providers of the modules that exist. */
 export function defaultProviders(): ProviderRegistry {
   return new ProviderRegistry()
     .register(storeSettingsProvider)
     .register(mediaProvider)
-    .register(taxesProvider);
+    .register(taxesProvider)
+    .register(inventoryProvider);
 }

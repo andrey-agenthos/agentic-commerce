@@ -66,9 +66,11 @@ export const WarehouseSchema = z.object({
   holidays: z.array(Json),
   external_reference: z.string().nullable(),
   translations: z.array(WarehouseTranslationSchema),
+  /** The channels the warehouse serves with its priority there (F10.2). */
+  channels: z.array(z.object({ id: z.string(), sort: z.number().int() })),
   /** BR-F10-07a; stays empty until F17 shipping zones exist. */
   readiness: z.object({ warnings: z.array(Json) }),
-  /** Filled by F10.3 once stock rows exist. */
+  /** Σ over the stock rows of the warehouse (F10.3). */
   stock_summary: z.object({
     sku_count: z.number().int(),
     units_on_hand: z.number().int(),
@@ -129,7 +131,7 @@ export const warehouseList = registry.define({
   kind: 'list',
   title: 'List warehouses',
   summary:
-    'Warehouses by name by default. Filter by is_active, is_private, is_shipping_enabled, click_and_collect_option and country; `search` matches name, slug, city and external reference; sort by name, created_at or updated_at.',
+    'Warehouses by name by default. Filter by is_active, is_private, is_shipping_enabled, click_and_collect_option, country, channel_id (warehouses assigned to a channel) and has_stock_of_variant_id (warehouses holding on-hand stock of a variant); `search` matches name, slug, city and external reference; sort by name, created_at or updated_at.',
   input: listInput(),
   output: listOutput(WarehouseSchema),
   permissions: ['warehouses:read'],
@@ -157,6 +159,8 @@ export const warehouseCreate = registry.define({
     name: NameField,
     address: AddressField,
     ...OptionalWritable,
+    /** Channels to serve, appended last in each channel's order (F10.2). */
+    channel_ids: z.array(z.string().min(1).max(300)).max(200).optional(),
     translations: z
       .array(z.object({ locale: Locale, ...TranslateFields }))
       .max(50)
@@ -295,6 +299,7 @@ export const WarehouseEventSchema = WarehouseSchema.omit({
   private_metadata: true,
   readiness: true,
   stock_summary: true,
+  channels: true,
 });
 
 const SAMPLE_WAREHOUSE = {
