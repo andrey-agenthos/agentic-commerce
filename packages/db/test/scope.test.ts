@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  afterCommit,
   closeDatabase,
   configureDatabase,
   currentScope,
@@ -102,6 +103,47 @@ describe('db proxy (TN-06)', () => {
     await expect(
       runInScope(ENV_A, () => runInScope(ENV_B, () => Promise.resolve())),
     ).rejects.toThrow(/nested scopes are not allowed/);
+  });
+});
+
+describe('afterCommit (TN-10)', () => {
+  it('runs after the commit, in order, and not at all on rollback', async () => {
+    const ran: string[] = [];
+    await runInScope(ENV_A, () => {
+      afterCommit(() => void ran.push('first'));
+      afterCommit(async () => {
+        await Promise.resolve();
+        ran.push('second');
+      });
+      expect(ran).toEqual([]);
+      return Promise.resolve();
+    });
+    expect(ran).toEqual(['first', 'second']);
+    await expect(
+      runInScope(ENV_A, async () => {
+        afterCommit(() => void ran.push('rolled back'));
+        await Promise.reject(new Error('boom'));
+      }),
+    ).rejects.toThrow('boom');
+    expect(ran).toEqual(['first', 'second']);
+  });
+
+  it('does not fail the caller when a callback throws, and is refused outside a scope', async () => {
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ran: string[] = [];
+    await runInScope(ENV_A, () => {
+      afterCommit(() => {
+        throw new Error('mail down');
+      });
+      afterCommit(() => void ran.push('next'));
+      return Promise.resolve();
+    });
+    expect(ran).toEqual(['next']);
+    expect(failed).toHaveBeenCalled();
+    failed.mockRestore();
+    expect(() => {
+      afterCommit(() => undefined);
+    }).toThrow(ScopeError);
   });
 });
 

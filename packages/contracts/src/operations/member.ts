@@ -393,6 +393,7 @@ export const invitationPreview = registry.define({
   output: InvitationPreviewSchema,
   permissions: [],
   access: 'public',
+  ipRateLimitPerMinute: 30,
   http: { method: 'POST', path: '/invitation/preview' },
   mcp: { exclude: true, notes: 'Pre-authentication operation.' },
 });

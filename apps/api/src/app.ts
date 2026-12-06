@@ -6,6 +6,7 @@ import {
   type AuthRuntime,
 } from '@commerce/auth';
 import { newRequestId, registry as platformRegistry } from '@commerce/contracts';
+import { createRedis } from '@commerce/events';
 import { Redis } from 'ioredis';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -124,6 +125,9 @@ export async function createApp(
           options.environments ?? new DatabaseEnvironmentResolver(config.platformDomain),
         )
       : undefined);
+  // BullMQ needs its own connection (blocking commands, no per-request retry limit). It carries the
+  // jobs the worker schedules and this process runs (members.sweep).
+  const jobsRedis = platform && config.redisUrl ? createRedis(config.redisUrl) : null;
   const rateLimitStore =
     options.rateLimitStore ?? (redis ? new RedisRateLimitStore(redis) : undefined);
   const gatewayBase: GatewayOptions = { ...options };
@@ -165,6 +169,7 @@ export async function createApp(
       : {}),
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
+    ...(jobsRedis && { members: { jobsConnection: jobsRedis, ...options.members } }),
   };
   const silent = config.logLevel === 'silent';
   const documentationBaseUrl = `https://docs.${config.platformDomain}`;
@@ -198,6 +203,11 @@ export async function createApp(
       .getHttpAdapter()
       .getInstance()
       .addHook('onClose', () => void redis.quit());
+  if (jobsRedis)
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onClose', () => void jobsRedis.quit());
   app.enableShutdownHooks();
   return app;
 }

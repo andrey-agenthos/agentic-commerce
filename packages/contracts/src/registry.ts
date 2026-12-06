@@ -84,6 +84,11 @@ export type OperationDefinition<I extends OperationInput, O extends z.ZodType> =
   supportsExpectedVersion?: boolean;
   /** Needs MFA step-up re-authentication (S-02). */
   stepUp?: boolean;
+  /**
+   * A public operation's limit per client IP, requests per minute (F04 §8.4, e.g. F02 `invitation.preview`
+   * 30/min). Enforced by the gateway in a bucket of its own, in addition to the surface buckets.
+   */
+  ipRateLimitPerMinute?: number;
   /** MCP toolsets the tool belongs to (R-02). */
   toolsets?: readonly string[];
   /** `dryRun: false` marks an operation whose effects cannot be rolled back (`DRY_RUN_NOT_SUPPORTED`, F04.17). */
@@ -242,6 +247,7 @@ export function defineOperation<
     channelScoped: def.channelScoped ?? false,
     supportsExpectedVersion,
     stepUp: def.stepUp ?? false,
+    ipRateLimitPerMinute: def.ipRateLimitPerMinute ?? 0,
     toolsets: def.toolsets ?? [],
     mcp: {
       exclude: def.mcp?.exclude ?? false,

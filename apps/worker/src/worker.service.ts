@@ -14,9 +14,11 @@ import {
   ensureEventPartitions,
   seedEventTypes,
   startConsumer,
+  scheduleJobs,
   startRelay,
   type ConsumerDefinition,
   type RelayLoop,
+  type RunningJobs,
   type RunningConsumer,
 } from '@commerce/events';
 import {
@@ -44,6 +46,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
   #bus: BullMqBus | undefined;
   #relay: RelayLoop | undefined;
   #consumers: RunningConsumer[] = [];
+  #jobs: RunningJobs | undefined;
   #maintenance: NodeJS.Timeout | undefined;
   #lastAuditJobs = 0;
 
@@ -92,6 +95,8 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
         : { idleDelayMs: this.options.relayIdleDelayMs }),
     });
 
+    this.#jobs = await scheduleJobs(this.#redis, this.options.jobs ?? []);
+
     this.#maintenance = setInterval(() => {
       void this.runMaintenance().catch(onError);
     }, this.options.maintenanceIntervalMs ?? HOUR_MS);
@@ -137,6 +142,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
   async onApplicationShutdown(): Promise<void> {
     if (this.#maintenance) clearInterval(this.#maintenance);
     await this.#relay?.stop();
+    await this.#jobs?.stop();
     await Promise.all(this.#consumers.map((consumer) => consumer.stop()));
     await this.#bus?.close();
     this.#redis?.disconnect();

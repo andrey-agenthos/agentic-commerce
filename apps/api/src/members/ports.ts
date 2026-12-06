@@ -1,4 +1,5 @@
 import type { PlatformMailer } from '@commerce/auth';
+import type { Redis } from 'ioredis';
 import { db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 
@@ -94,6 +95,8 @@ export type MemberOptions = {
   /** Default 200 per organization per day (BR-F02-20). */
   invitationsPerDay?: number;
   now?: () => Date;
+  /** A BullMQ connection (`createRedis`): when set, this process runs the hourly `members.sweep` job the worker schedules. */
+  jobsConnection?: Redis;
 };
 
 export const DEFAULT_DASHBOARD_BASE_URL = 'https://dashboard.invalid';

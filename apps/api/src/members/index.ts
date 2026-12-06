@@ -1,4 +1,5 @@
 export {
+  MEMBER_SWEEP_JOB,
   MembersModule,
   memberProvisioningFor,
   memberSweeperFor,
