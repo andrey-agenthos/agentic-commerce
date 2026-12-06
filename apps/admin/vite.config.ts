@@ -2,9 +2,19 @@ import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
+// The root barrel of @commerce/contracts does not export `operations/product-catalog` on this
+// branch (the list slice adds the line); until both land, the catalog contracts are read from the
+// built file. features/products/api/catalog-contracts.ts is the only importer: delete the alias
+// and point it at '@commerce/contracts' after the merge.
+const catalogContracts = fileURLToPath(
+  new URL('../../packages/contracts/dist/operations/product-catalog.js', import.meta.url),
+);
+
 export default defineConfig({
+  resolve: { alias: { '@commerce/product-catalog-contracts': catalogContracts } },
   plugins: [
     // Before the React plugin, as the router docs require (FE-73: every route is code-split).
     tanstackRouter({

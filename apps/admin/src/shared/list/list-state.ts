@@ -128,9 +128,17 @@ export function stateSignature(state: ListState): string {
 }
 
 /** The list operation's input for a state (GET lists carry `filter` and `sort` as JSON text, F04 9.3.3). */
-export function listInputFor(state: ListState): Record<string, unknown> {
-  const filter = chipsToFilterText(state.chips);
+export function listInputFor(
+  state: ListState,
+  definition?: AnyListDefinition,
+): Record<string, unknown> {
+  const mapped = definition?.filterMapping?.(state.chips, {
+    channel: state.channel?.split(',')[0],
+  });
+  const filter = chipsToFilterText(mapped?.filter ?? state.chips);
   return {
+    ...definition?.fixedInput,
+    ...mapped?.extra,
     first: state.size,
     include_total: true,
     ...(state.after ? { after: state.after } : {}),

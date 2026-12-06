@@ -26,7 +26,7 @@ export function listQuery<Row extends ListRow>(
     ...operationQueryOptions(
       { ...api, environmentId },
       definition.operation,
-      listInputFor(state) as never,
+      listInputFor(state, definition as never) as never,
     ),
     select: (data): ListResult<Row> => data as ListResult<Row>,
     placeholderData: keepPreviousData,
