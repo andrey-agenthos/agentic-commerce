@@ -160,15 +160,13 @@ export function roleMutationHandlers(deps: MemberDeps) {
       created_by_type: context.principal.actor.type,
       created_by_id: context.principal.actor.id,
     });
-    await db
-      .insert(schema.rolePermission)
-      .values(
-        input.codes.map((code) => ({
-          organization_id: org.id,
-          role_id: id,
-          permission_code: code,
-        })),
-      );
+    await db.insert(schema.rolePermission).values(
+      input.codes.map((code) => ({
+        organization_id: org.id,
+        role_id: id,
+        permission_code: code,
+      })),
+    );
     const created = await loadRole(id);
     await emit(context, 'role.created', { id }, roleSnapshot(created));
     await writeAudit(deps, context, {
@@ -281,15 +279,13 @@ export function roleMutationHandlers(deps: MemberDeps) {
         .where(eq(schema.role.id, id));
       if (newCodes !== undefined) {
         await db.delete(schema.rolePermission).where(eq(schema.rolePermission.role_id, id));
-        await db
-          .insert(schema.rolePermission)
-          .values(
-            newCodes.map((code) => ({
-              organization_id: org.id,
-              role_id: id,
-              permission_code: code,
-            })),
-          );
+        await db.insert(schema.rolePermission).values(
+          newCodes.map((code) => ({
+            organization_id: org.id,
+            role_id: id,
+            permission_code: code,
+          })),
+        );
       }
       const after = await loadRole(id);
       const added = after.permission_codes.filter((c) => !before.permission_codes.includes(c));

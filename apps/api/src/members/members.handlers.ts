@@ -444,14 +444,12 @@ export function memberHandlers(deps: MemberDeps) {
       }
       const actorUser = actor.userId;
       if (toAdd.length > 0) {
-        await db
-          .insert(schema.roleAssignment)
-          .values(
-            toAdd.map((a) => ({
-              id: newId(),
-              ...insertAssignmentValues(org.id, id, a, actorUser),
-            })),
-          );
+        await db.insert(schema.roleAssignment).values(
+          toAdd.map((a) => ({
+            id: newId(),
+            ...insertAssignmentValues(org.id, id, a, actorUser),
+          })),
+        );
       }
       const after = await loadAssignments([id]);
       const addedLoaded = after.filter(
