@@ -1,6 +1,7 @@
 import { defineMessage } from '../../../shared/i18n';
 
-const m = (key: string, source: string) => defineMessage({ key: `catalog.categories.${key}`, source });
+const m = (key: string, source: string) =>
+  defineMessage({ key: `catalog.categories.${key}`, source });
 
 export const categoryMessages = {
   title: m('title', 'Categories'),
