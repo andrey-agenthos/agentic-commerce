@@ -25,3 +25,4 @@ export * from './taxes.js';
 export * from './invitation.js';
 export * from './audit-export.js';
 export * from './categories.js';
+export * from './collections.js';

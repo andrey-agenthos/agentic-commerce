@@ -316,6 +316,13 @@
       "when": 1796564785488,
       "tag": "0044_category_product_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796566387875,
+      "tag": "0045_brands_tags_collections",
+      "breakpoints": true
     }
   ]
 }

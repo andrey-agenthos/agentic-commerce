@@ -390,8 +390,8 @@ describe('predicate filter', () => {
     expect(errorOf(badId)).toMatchObject({ code: 'INVALID', field: 'filter.id' });
     const badCatalog = await list({ catalog_filter: { categories: { ids: [] } } });
     expect(errorOf(badCatalog)).toMatchObject({ code: 'INVALID', field: 'catalog_filter' });
-    const unavailable = await list({ catalog_filter: { tags: { ids: [], match: 'any' } } });
-    expect(errorOf(unavailable)).toMatchObject({ field: 'catalog_filter.tags' });
+    const emptyTags = await list({ catalog_filter: { tags: { ids: [], match: 'any' } } });
+    expect(emptyTags.status).toBe(200);
   });
 });
 

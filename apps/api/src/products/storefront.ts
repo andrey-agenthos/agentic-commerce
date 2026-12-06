@@ -1,3 +1,4 @@
+import { storefrontLabels } from '../collections/catalog-filter.js';
 import {
   ApiError,
   decodePublicId,
@@ -599,8 +600,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
     return {
       ...summary,
       description: text?.description ?? product.description,
-      tags: [],
-      collections: [],
+      ...(await storefrontLabels(environmentOf(context).id, product.id, channel.id)),
       attributes: (productAttributes ?? []).map(attributeView),
       media,
       selection_attributes: selection.axes.map((axis) => ({
