@@ -78,3 +78,5 @@ import './collection.js';
 export * from './collection.js';
 import './storefront-collection.js';
 export * from './storefront-collection.js';
+import './customer.js';
+export * from './customer.js';

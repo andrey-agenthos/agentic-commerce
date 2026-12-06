@@ -275,8 +275,8 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `customer_token` | E | — | One-time tokens (email confirm, reset, magic link, OTP) |
 | `customer_group` | E | `cgr` | Static or rule-based groups (VIP, Wholesale); used by price lists, promotions, tax exemptions |
 | `customer_group_member` | E | — | |
-| `customer_event` | E | — | Account timeline (registered, password changed, note added, merged, GDPR export/erase) |
-| `customer_note` | E | — | Staff notes |
+| `customer_event` | E | `cev` | Account timeline (registered, password changed, note added, merged, GDPR export/erase) |
+| `customer_note` | E | `cnt` | Staff notes |
 | `gdpr_request` | E | `gdr` | Data export / erasure requests and status |
 | `wishlist` | E | `wsl` | Customer (or anonymous) wishlist(s); shareable |
 | `wishlist_item` | E | — | product/variant, added price (for price-drop alerts) |

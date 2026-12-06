@@ -1680,10 +1680,12 @@ Conventions per 01 §11: cursor pagination, `expected_version`, `Idempotency-Key
 
 | Operation | Input | Output | Permission | Events | Errors |
 |---|---|---|---|---|---|
+| `customer.address_list` | customer_id | page of Address (defaults first) | `customers:read` | — | — |
 | `customer.address_create` | customer_id, Address VO, label, `set_default_billing`, `set_default_shipping`, `skip_validation` (staff) | Address | `customers:write` | `customer.address.created` | INVALID_ADDRESS (field-level), ADDRESS_LIMIT_REACHED, UNIQUE (duplicate hash → returns existing with warning `DUPLICATE_ADDRESS`) |
 | `customer.address_update` | id, fields | Address | `customers:write` | `customer.address.updated` | INVALID_ADDRESS |
 | `customer.address_delete` | id | `{deleted}` | `customers:write` | `customer.address.deleted` | — |
 | `customer.address_set_default` | customer_id, address_id, type (billing/shipping) | Customer | `customers:write` | `customer.updated` | NOT_FOUND |
+| `customer.note_list` | customer_id | page of Note (pinned first, then newest) | `customers:read` | — | — |
 | `customer.note_create` | customer_id, body, is_pinned, order_id? | Note | `customers:write` | `customer.note.created` | PIN_LIMIT |
 | `customer.note_update` / `customer.note_delete` | id, body / pin | Note | `customers:write` (own notes) / `customers:delete` (others') | `customer.note.updated/deleted` | — |
 | `customer_group.list` / `.get` | filter kind, status, search | Group | `customers:read` | — | — |

@@ -210,3 +210,5 @@ export * from './operations/storefront-category.js';
 export * from './operations/brand.js';
 export * from './operations/collection.js';
 export * from './operations/storefront-collection.js';
+export * from './operations/customer.js';
+export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './customer-errors.js';
