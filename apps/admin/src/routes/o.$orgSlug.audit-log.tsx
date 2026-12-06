@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { AuditLogPage } from '../features/organizations';
+import { AuditLogPage, auditSearchSchema } from '../features/audit-log';
 
 export const Route = createFileRoute('/o/$orgSlug/audit-log')({
+  validateSearch: auditSearchSchema,
   component: AuditLogPage,
 });

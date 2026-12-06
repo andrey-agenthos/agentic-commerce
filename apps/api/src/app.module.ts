@@ -36,6 +36,7 @@ import {
   OrganizationsModule,
   type OrganizationsModuleOptions,
 } from './organizations/organizations.module.js';
+import { AuditLogModule, type AuditLogModuleOptions } from './audit-log/index.js';
 import { AccessModule, AccessResolver } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { RolesModule } from './roles/roles.module.js';
@@ -61,6 +62,7 @@ export class AppModule implements OnApplicationShutdown {
       attributes?: AttributesModuleOptions;
       media?: MediaModuleOptions;
       products?: ProductsModuleOptions;
+      auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
@@ -78,6 +80,7 @@ export class AppModule implements OnApplicationShutdown {
       attributes,
       media,
       products,
+      auditLog,
       ...gatewayOptions
     } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
@@ -125,6 +128,10 @@ export class AppModule implements OnApplicationShutdown {
                 ...provisioning,
               }),
               AccessModule.forRoot(resolver),
+              AuditLogModule.forRoot(resolver, {
+                ...(auth?.mailer ? { mailer: auth.mailer } : {}),
+                ...auditLog,
+              }),
             ]
           : []),
         ...(auth === undefined ? [] : [IdentityModule.forRoot(auth)]),

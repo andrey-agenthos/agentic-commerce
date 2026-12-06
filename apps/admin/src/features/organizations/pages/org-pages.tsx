@@ -103,9 +103,6 @@ export function BillingPaymentPage() {
 export function ApiKeysPage() {
   return <OrgPage title={pages.apiKeys} owner="F04" />;
 }
-export function AuditLogPage() {
-  return <OrgPage title={pages.auditLog} owner="F02" />;
-}
 export function OrgSettingsPage() {
   return <OrgPage title={pages.settings} owner="F02" />;
 }

@@ -12,7 +12,8 @@ export type EmailTemplateKey =
   | 'password_changed'
   | 'magic_link'
   | 'email_change_confirm'
-  | 'email_change_notice';
+  | 'email_change_notice'
+  | 'audit_export_ready';
 
 /**
  * One transactional email (F01 §12.13). There is no text here: the mailer renders the F26 message
