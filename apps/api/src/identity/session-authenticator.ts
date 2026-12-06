@@ -45,6 +45,7 @@ export class SessionAuthenticator implements Authenticator {
         id: session.sessionId,
         userId: session.userId,
         ssoConnectionId: session.ssoConnectionId,
+        csrfToken: session.csrfToken,
       },
       dashboardSession: true,
       mustChangePassword: session.mustChangePassword,

@@ -15,6 +15,7 @@ import {
   memberRemove,
   memberRemoveAssignment,
   memberResetMfa,
+  orgMembersSecurityList,
   memberSuspend,
   memberUpdateProfile,
   memberUpdateRoles,
@@ -167,4 +168,12 @@ export function declineInvitation(client: ApiClientOptions, token: string) {
 
 export function acceptOwnership(client: ApiClientOptions, token: string) {
   return callOperation(client, organizationAcceptOwnership, { token });
+}
+
+/** F01 §12.12: two-step state with its deadline, per member; the members list reads it for the Security column. */
+export function membersSecurityQuery(client: ApiClientOptions) {
+  return queryOptions({
+    ...operationQueryOptions(client, orgMembersSecurityList, { first: 100 }),
+    staleTime: STALE_MS,
+  });
 }

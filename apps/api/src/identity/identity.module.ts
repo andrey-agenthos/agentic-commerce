@@ -421,7 +421,11 @@ export class IdentityModule implements OnModuleInit {
     // ---- F01.7 the current user ----------------------------------------------------------------
 
     handlers.implement(meGet, async (_input, context) =>
-      getMe(runtime, sessionOf(context).userId),
+      getMe(runtime, sessionOf(context).userId).then((user) => ({
+        ...user,
+        // The dashboard reads the CSRF token again after a page reload (06 AU-13).
+        csrf_token: context.principal.session?.csrfToken ?? null,
+      })),
     );
 
     handlers.implement(meUpdateProfile, async (input, context) => {

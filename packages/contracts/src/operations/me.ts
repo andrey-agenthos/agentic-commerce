@@ -81,7 +81,7 @@ export const meGet = registry.define({
   summary:
     'The signed-in user with login methods, MFA factors, recovery code count and what each organization requires of them.',
   input: z.object({}),
-  output: UserSchema,
+  output: UserSchema.extend({ csrf_token: z.string().nullable() }),
   mcp: { notes: 'Read-only subset (F01 §9.1).' },
 });
 

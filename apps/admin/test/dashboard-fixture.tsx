@@ -203,6 +203,32 @@ type FakeApiOptions = {
   handle?: (url: string, init?: RequestInit) => Response | undefined;
 };
 
+/** The signed-in user of `me.get` (F01.7 account screens). */
+export const ME = {
+  id: 'usr_1',
+  email: 'ana@example.com',
+  email_verified: true,
+  full_name: 'Ana',
+  phone: null,
+  avatar_url: null,
+  locale: 'en-US',
+  dashboard_language: 'en',
+  timezone: 'Europe/Sarajevo',
+  date_format: 'locale',
+  marketing_opt_in: false,
+  status: 'active',
+  has_password: true,
+  login_methods: ['password'],
+  password_set_at: null,
+  mfa: { enabled: false, default_factor_id: null, recovery_codes_remaining: 0, factors: [] },
+  org_requirements: [],
+  managed_by_scim: false,
+  must_change_password: false,
+  deletion_requested_at: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+  version: 1,
+};
+
 /** A fetch that answers the two `dashboard.*` operations and records every request. */
 export function fakeApi({
   permissions = ['orders:read'],
@@ -219,6 +245,10 @@ export function fakeApi({
       Promise.resolve(new Response(JSON.stringify(body), { status }));
     const first = handle?.(url, init);
     if (first) return Promise.resolve(first);
+    if (url === '/org/api/me') return json(200, ME);
+    if (url === '/org/api/me/sessions') return json(200, { items: [] });
+    if (url.startsWith('/org/api/me/security-events'))
+      return json(200, { items: [], next_cursor: null });
     if (url === '/org/api/organization/demo' || url === '/org/api/organization/org_1') {
       return json(200, { ...ORGANIZATION, my_permissions: orgPermissions, owner_count: 1 });
     }

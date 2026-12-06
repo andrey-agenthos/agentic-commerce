@@ -39,6 +39,8 @@ export const memberMessages = {
   noRole: defineMessage({ key: 'org.members.no_role', source: 'No role' }),
   mfaOn: defineMessage({ key: 'org.members.mfa_on', source: 'MFA on' }),
   mfaOff: defineMessage({ key: 'org.members.mfa_off', source: 'No MFA' }),
+  mfaDue: defineMessage({ key: 'org.members.mfa_due', source: 'MFA due {date}' }),
+  mfaOverdue: defineMessage({ key: 'org.members.mfa_overdue', source: 'MFA required' }),
   ssoLinked: defineMessage({ key: 'org.members.sso_linked', source: 'SSO' }),
   outsideDomains: defineMessage({
     key: 'org.members.outside_domains',

@@ -1,0 +1,45 @@
+import type { MessageDescriptor } from '../../../shared/i18n';
+import { securityMessages } from '../security-messages';
+
+const t = securityMessages.activity.types;
+
+/** Security event types of F01 §8.14 (both spellings the audit trail uses) to their message. */
+export const EVENT_MESSAGES: Readonly<Record<string, MessageDescriptor>> = {
+  'login.succeeded': t.signedIn,
+  'user.signed_in': t.signedIn,
+  'login.failed': t.signInFailed,
+  'user.sign_in_failed': t.signInFailed,
+  'login.locked': t.locked,
+  'user.locked': t.locked,
+  'login.unlocked': t.unlocked,
+  'user.unlocked': t.unlocked,
+  'login.new_device': t.newDevice,
+  'user.new_device_sign_in': t.newDevice,
+  'login.suspicious': t.suspicious,
+  'mfa.clone_suspected': t.suspicious,
+  'password.changed': t.passwordChanged,
+  'password.reset': t.passwordReset,
+  'user.password_reset': t.passwordReset,
+  'password.reset_requested': t.passwordReset,
+  'password.breached_detected': t.passwordBreached,
+  'email.changed': t.emailChanged,
+  'email.change_requested': t.emailChanged,
+  'email.change_reverted': t.emailChanged,
+  'user.email_changed': t.emailChanged,
+  'mfa.factor_added': t.factorAdded,
+  'user.mfa_factor_added': t.factorAdded,
+  'mfa.factor_removed': t.factorRemoved,
+  'user.mfa_factor_removed': t.factorRemoved,
+  'mfa.recovery_code_used': t.recoveryUsed,
+  'mfa.recovery_codes_regenerated': t.recoveryRegenerated,
+  'user.recovery_codes_regenerated': t.recoveryRegenerated,
+  'session.revoked': t.sessionRevoked,
+  'user.session_revoked': t.sessionRevoked,
+  'session.revoked_all': t.sessionsRevoked,
+  'user.sessions_revoked': t.sessionsRevoked,
+  'step_up.succeeded': t.stepUp,
+  'step_up.failed': t.stepUpFailed,
+  'profile.updated': t.profile,
+  'user.updated': t.profile,
+  'account.reported_compromised': t.reported,
+};
