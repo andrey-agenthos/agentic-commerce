@@ -2,6 +2,19 @@ import {
   productActivate,
   productAddMedia,
   productArchive,
+  productBulkCreate,
+  productBulkDelete,
+  productBulkPublish,
+  productBulkUnpublish,
+  productBulkUpdate,
+  productChangeType,
+  productDuplicate,
+  productPurge,
+  productVariantsGenerate,
+  variantBulkCreate,
+  variantBulkDelete,
+  variantBulkUpdate,
+  variantChannelListingBulkUpdate,
   productCreate,
   productDelete,
   productGet,
@@ -31,8 +44,14 @@ import {
   NoAssetUsages,
   NoPublishChecks,
   PendingAttributeAssignments,
+  UnavailableBulkOperations,
+  UnavailableStock,
   type ProductDependencies,
 } from './ports.js';
+import { bulkHandlers } from './bulk.js';
+import { typeChanger } from './change-type.js';
+import { productDuplicator } from './duplicate.js';
+import { variantGenerator } from './generator.js';
 import { productHandlers } from './product.handlers.js';
 import { variantHandlers } from './variant.handlers.js';
 
@@ -46,6 +65,8 @@ export function resolveProductDependencies(
 ): ProductDependencies {
   const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
   return {
+    bulk: options.bulk ?? new UnavailableBulkOperations(),
+    stock: options.stock ?? new UnavailableStock(),
     assetUsages: options.assetUsages ?? new NoAssetUsages(),
     settings: options.settings ?? new DatabaseCatalogSettings(),
     channels: options.channels ?? new KeyChannelAccess(),
@@ -103,5 +124,26 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(variantCreate, v.create);
     this.handlers.implement(variantUpdate, v.update);
     this.handlers.implement(variantDelete, v.delete);
+    // F07.8 and F07.9
+    const bulk = bulkHandlers(this.deps, p, v, p.listings);
+    this.handlers.implement(
+      productVariantsGenerate,
+      variantGenerator(this.deps, p.service, p.listings).generate,
+    );
+    this.handlers.implement(
+      productDuplicate,
+      productDuplicator(this.deps, p.service, p.listings).duplicate,
+    );
+    this.handlers.implement(productChangeType, typeChanger(this.deps, p.service).change);
+    this.handlers.implement(productBulkUpdate, bulk.productUpdate);
+    this.handlers.implement(productBulkCreate, bulk.productCreate);
+    this.handlers.implement(productBulkDelete, bulk.productDelete);
+    this.handlers.implement(productBulkPublish, bulk.productPublish);
+    this.handlers.implement(productBulkUnpublish, bulk.productUnpublish);
+    this.handlers.implement(productPurge, bulk.purge);
+    this.handlers.implement(variantBulkCreate, bulk.variantCreate);
+    this.handlers.implement(variantBulkUpdate, bulk.variantUpdate);
+    this.handlers.implement(variantBulkDelete, bulk.variantDelete);
+    this.handlers.implement(variantChannelListingBulkUpdate, bulk.listingBulkUpdate);
   }
 }

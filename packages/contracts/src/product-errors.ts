@@ -177,6 +177,56 @@ export const PRODUCT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  AXES_MUST_COVER_SELECTION_ATTRIBUTES: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.AXES_MUST_COVER_SELECTION_ATTRIBUTES',
+      source: 'The axes must be exactly the selection attributes of the product type.',
+      description:
+        'Message of the products and variants error code AXES_MUST_COVER_SELECTION_ATTRIBUTES, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  SKU_CONFLICT: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.SKU_CONFLICT',
+      source: 'A generated SKU already exists.',
+      description:
+        'Message of the products and variants error code SKU_CONFLICT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_TEMPLATE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVALID_TEMPLATE',
+      source: 'The template has an unknown token or renders nothing.',
+      description:
+        'Message of the products and variants error code INVALID_TEMPLATE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRODUCT_KIND_CHANGE_NOT_ALLOWED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PRODUCT_KIND_CHANGE_NOT_ALLOWED',
+      source: 'A product cannot change to a product type of this kind.',
+      description:
+        'Message of the products and variants error code PRODUCT_KIND_CHANGE_NOT_ALLOWED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TOO_MANY_VARIANTS_FOR_TYPE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TOO_MANY_VARIANTS_FOR_TYPE',
+      source: 'The new product type allows one variant, but the product has more.',
+      description:
+        'Message of the products and variants error code TOO_MANY_VARIANTS_FOR_TYPE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type ProductErrorCode = keyof typeof PRODUCT_ERRORS;

@@ -1,8 +1,15 @@
 // F07 §9.2–9.3: the admin list, matrix generator, duplicate, change-type and bulk operations
 // (slices F07.6, F07.8, F07.9). Handlers: apps/api/src/products.
 import { z } from 'zod';
+import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
-import { ProductSchema, VariantInputSchema, VariantSchema, productCreate } from './product.js';
+import {
+  ProductSchema,
+  ProductWarningSchema,
+  VariantInputSchema,
+  VariantSchema,
+  productCreate,
+} from './product.js';
 import { registry } from './registry.js';
 
 const Json = z.record(z.string(), z.unknown());
@@ -109,7 +116,7 @@ export const ProductCatalogFilterSchema = z.object({
     .array(
       z.union([
         z.enum(PRODUCT_MISSING_VALUES),
-        z.string().regex(/^(price|translation):[A-Za-z0-9_.\-]+$/),
+        z.string().regex(/^(price|translation):[A-Za-z0-9_.-]+$/),
       ]),
     )
     .max(20)
@@ -412,6 +419,8 @@ export const productChangeType = registry.define({
     dry_run: z.boolean(),
     impact: ChangeTypeImpactSchema,
     product: ProductSchema.nullable(),
+    /** `STATUS_REVERTED_TO_DRAFT` when the publish gate failed under the new type. */
+    warnings: z.array(ProductWarningSchema).optional(),
   }),
   permissions: ['products:write'],
   destructive: true,
@@ -671,4 +680,40 @@ export const variantChannelListingBulkUpdate = registry.define({
   output: CatalogBulkResultSchema,
   permissions: ['products:write'],
   bulk: true,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Events of F07.9 (§10.1)
+
+/** `product.change_type`: the product moved to another type; the attribute values it lost. */
+export const productTypeChanged = eventRegistry.define({
+  type: 'product.type_changed',
+  emitterModule: 'F07',
+  subjectType: 'product',
+  description: 'A product moved to another product type.',
+  data: z.object({
+    product_id: z.string(),
+    old_product_type_id: z.string(),
+    new_product_type_id: z.string(),
+    removed_attributes: z.array(z.string()),
+  }),
+  sample: {
+    product_id: 'prd_sample',
+    old_product_type_id: 'pty_old',
+    new_product_type_id: 'pty_new',
+    removed_attributes: ['atr_sample'],
+  },
+  requiredPermission: 'products:read',
+});
+
+/** `product.purge` removed the product for good; internal, for the search index and cleanup jobs. */
+export const productPurged = eventRegistry.define({
+  type: 'product.purged',
+  emitterModule: 'F07',
+  subjectType: 'product',
+  description: 'A product in the trash was deleted permanently.',
+  data: z.object({ product_id: z.string(), slug: z.string(), variant_ids: z.array(z.string()) }),
+  sample: { product_id: 'prd_sample', slug: 'classic-tee', variant_ids: ['var_sample'] },
+  requiredPermission: 'products:read',
+  webhookSubscribable: false,
 });

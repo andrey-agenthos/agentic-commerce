@@ -498,7 +498,7 @@ export function listingService(
       add_or_update?: readonly VariantListingInput[] | undefined;
       remove_channels?: readonly string[] | undefined;
     },
-    options: { field: string; operation: string },
+    options: { field: string; operation: string; source?: schema.PriceSource },
   ): Promise<Warning[]> {
     const environmentId = product.environment_id;
     const allowed = await deps.channels.allowed(context);
@@ -686,6 +686,7 @@ export function listingService(
         currency: plan.currency,
         before: plan.existing,
         row: written,
+        ...(options.source ? { source: options.source } : {}),
       });
       if (settled.compareAtAbovePrior) {
         warnings.push({

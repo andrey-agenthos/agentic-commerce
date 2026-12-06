@@ -75,7 +75,63 @@ export interface AttributeAssignments {
   missingRequired(owners: readonly AttributeOwner[]): Promise<MissingAttribute[]>;
   /** The selection values of variants, by variant id. */
   selection(variantIds: readonly string[]): Promise<Map<string, VariantSelection>>;
+  /**
+   * F07.8: resolves the values of one matrix axis (F06 §8.1.1). `create: false` plans (a new value
+   * has no key yet and nothing is written); `create: true` creates the new values in the caller's
+   * transaction. F06 decides who may create values (`attributes:write`, or an attribute that
+   * allows inline values with the permission it names).
+   */
+  resolveAxis(
+    axis: { attribute: string; values: readonly AxisValueInput[] },
+    context: OperationContext,
+    options: { create: boolean },
+  ): Promise<ResolvedAxis>;
+  /** F07.9: the values the owners hold (all attributes), for the change-type impact. */
+  held(owners: readonly AttributeOwner[]): Promise<HeldValue[]>;
+  /** F07.9: deletes the owner's values of `attributes` (raw uuids), owned values included. */
+  remove(
+    owner: AttributeOwner,
+    attributes: readonly string[],
+    context: OperationContext,
+  ): Promise<void>;
+  /** F07.9: duplicates the values of each `from` onto its `to` (owned values are copied, F06 §8.1). */
+  copy(
+    pairs: readonly { from: AttributeOwner; to: AttributeOwner }[],
+    context: OperationContext,
+  ): Promise<void>;
+  /** F07.9: deletes every value of the owners (purge, BR-F07-50). */
+  clear(owners: readonly AttributeOwner[], context: OperationContext): Promise<void>;
 }
+
+/** A value of a matrix axis: an existing one by id, `slug:<slug>` or a decimal, or one to create. */
+export type AxisValueInput = string | { new: string; swatch_hex?: string | undefined };
+
+export type ResolvedAxisValue = {
+  /** The stable key of the value in the selection signature; null while a new value is only planned. */
+  key: string | null;
+  /** The value slug (numeric: number and unit code), for SKU templates. */
+  slug: string;
+  /** `external_reference ?? slug`, for `{attr_code:…}`. */
+  code: string;
+  name: string;
+  isNew: boolean;
+  /** The entry that assigns the value to a variant (`AttributeAssignments.set`). */
+  entry: AttributeEntry;
+};
+
+export type ResolvedAxis = {
+  attribute: { id: string; slug: string; name: string };
+  values: ResolvedAxisValue[];
+};
+
+/** One value an owner holds, with the key it has in the selection signature. */
+export type HeldValue = {
+  owner: AttributeOwner;
+  /** Raw uuid of the attribute. */
+  attribute: string;
+  key: string | null;
+  preview: string | null;
+};
 
 /**
  * Stands in until F06.6: it stores no values, so every required attribute counts as missing and a
@@ -116,8 +172,8 @@ export class PendingAttributeAssignments implements AttributeAssignments {
         .where(
           and(
             eq(table.product_type_id, typeId),
-            sql`coalesce(${table.value_required_override}, ${schema.attribute.value_required})
-              ${owner.kind === 'variant' ? sql`or ${schema.productTypeVariantAttribute.is_variant_selection}` : sql``}`,
+            sql`(coalesce(${table.value_required_override}, ${schema.attribute.value_required})
+              ${owner.kind === 'variant' ? sql`or ${schema.productTypeVariantAttribute.is_variant_selection}` : sql``})`,
           ),
         )
         .orderBy(table.sort_order);
@@ -126,6 +182,30 @@ export class PendingAttributeAssignments implements AttributeAssignments {
       }
     }
     return out;
+  }
+
+  resolveAxis(): Promise<ResolvedAxis> {
+    return Promise.reject(
+      new ApiError({
+        code: 'INVALID',
+        field: 'axes',
+        details: { reason: 'attribute_assignment_unavailable' },
+      }),
+    );
+  }
+
+  /** Nothing is stored, so there is nothing held, removed, copied or cleared. */
+  held(): Promise<HeldValue[]> {
+    return Promise.resolve([]);
+  }
+  remove(): Promise<void> {
+    return Promise.resolve();
+  }
+  copy(): Promise<void> {
+    return Promise.resolve();
+  }
+  clear(): Promise<void> {
+    return Promise.resolve();
   }
 
   async selection(variantIds: readonly string[]): Promise<Map<string, VariantSelection>> {
@@ -238,7 +318,64 @@ export class NoAssetUsages implements AssetUsages {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// F23 bulk operations (not built): work that is too big for one request
+
+/** What F07 hands to the bulk operation queue (F23 `bulk_operation.create`). */
+export type BulkOperationJob = {
+  kind: 'variant_generate' | 'product_duplicate' | 'product_bulk_update';
+  /** The input of the operation as the caller sent it, plus what the job needs to resume. */
+  payload: Record<string, unknown>;
+  environmentId: string;
+  actor: { type: string; id: string | null };
+  requestId: string;
+};
+
+export interface BulkOperationQueue {
+  /** Creates the job and returns its public id (`bop_…`). */
+  enqueue(job: BulkOperationJob): Promise<string>;
+}
+
+/** Until F23 exists a request that needs the queue is refused, not silently shortened. */
+export class UnavailableBulkOperations implements BulkOperationQueue {
+  enqueue(): Promise<string> {
+    return Promise.reject(
+      new ApiError({ code: 'INVALID', details: { reason: 'bulk_operation_unavailable' } }),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// F10 stock (not built): initial stock of generated variants
+
+export interface StockWriter {
+  /** F10 `stock.set(variant, warehouse, quantity, reason)`; the caller checks `inventory:adjust`. */
+  set(
+    variantId: string,
+    warehouse: string,
+    quantity: number,
+    reason: 'initial',
+    context: OperationContext,
+  ): Promise<void>;
+}
+
+export class UnavailableStock implements StockWriter {
+  set(): Promise<void> {
+    return Promise.reject(
+      new ApiError({
+        code: 'INVALID',
+        field: 'defaults.stock',
+        details: { reason: 'stock_unavailable' },
+      }),
+    );
+  }
+}
+
 export type ProductDependencies = {
+  /** F23: more than 100 variants or products go here. */
+  bulk: BulkOperationQueue;
+  /** F10: stock of generated variants. */
+  stock: StockWriter;
   assetUsages: AssetUsages;
   settings: CatalogSettingsReader;
   channels: ChannelAccess;
