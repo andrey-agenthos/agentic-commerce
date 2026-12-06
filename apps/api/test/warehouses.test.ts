@@ -244,7 +244,7 @@ describe('opening hours, holidays and calendar fields (§5.1.1, §5.1.2)', () =>
   const bad = async (extra: Json, field: string) => {
     const result = await post('/warehouse', { name: nextName(), address: ADDRESS, ...extra });
     expect(result.status, JSON.stringify(result.body)).toBe(422);
-    expect(errorOf(result).field).toContain(field);
+    expect(errorOf(result)?.field).toContain(field);
   };
 
   it('validates opening hours', async () => {
@@ -357,7 +357,7 @@ describe('update, activation and versions', () => {
     expect(updated.version).toBe(2);
     const stale = await patch(`/warehouse/${made.id}`, { name: 'again', expected_version: 1 });
     expect(stale.status).toBe(409);
-    expect(errorOf(stale).code).toBe('CONFLICT');
+    expect(errorOf(stale)?.code).toBe('CONFLICT');
     const events = (await app.eventsOf('warehouse.updated')).filter(
       (e) => (e.data as { id: string }).id === made.id,
     );
@@ -413,7 +413,7 @@ describe('translations and geocoding', () => {
     geocoderOnline = false;
     const unavailable = await post(`/warehouse/${made.id}/geocode`);
     expect(unavailable.status).toBe(503);
-    expect(errorOf(unavailable).code).toBe('INTEGRATION_UNAVAILABLE');
+    expect(errorOf(unavailable)?.code).toBe('INTEGRATION_UNAVAILABLE');
     geocoderOnline = true;
     const found = ok<{ latitude: number; longitude: number }>(
       await post(`/warehouse/${made.id}/geocode`),
