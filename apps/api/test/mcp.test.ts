@@ -329,6 +329,8 @@ describe('tool generation and filtering (R-02, AC-F04-33)', () => {
     const { tools } = await client.listTools();
     expect(toolNames(tools).sort()).toEqual([
       // `essentials` (9.5.4) holds the get and list tools of each core entity, channels included.
+      'category_get',
+      'category_list',
       'channel_get',
       'channel_list',
       'operation_describe',

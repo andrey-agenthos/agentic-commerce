@@ -76,7 +76,7 @@ Everything listed above, including the **Operation Registry** (the single machin
 | **API version** | A dated identifier `YYYY-MM-DD` (e.g. `2026-12-01`). Requests are served in the shape of the requested/pinned version. |
 | **Query cost** | Integer cost units of a request computed before execution (§8.5), charged against a cost bucket. |
 | **Domain event** | A row in `domain_event` (transactional outbox) with the envelope of 01 §9.1. |
-| **Consumer** | An internal subscriber of the event bus with its own cursor (`webhooks`, `automation`, `search_indexer`, `analytics`, `recommendations`, `loyalty`, `integrations`, `cache_purge`, `audit_projection`). |
+| **Consumer** | An internal subscriber of the event bus with its own cursor (`webhooks`, `automation`, `search_indexer`, `analytics`, `recommendations`, `loyalty`, `integrations`, `cache_purge`, `audit_projection`, `catalog_membership`). |
 | **Webhook endpoint** | A target URL owned by the environment (optionally by an app) that receives async events or answers sync extension calls. |
 | **Sync extension point** | A named synchronous call-out (e.g. `checkout.calculate_taxes`) where a module asks an app for an answer within a timeout and applies a declared fallback. |
 | **Delivery** | One event sent (or one sync call made) to one endpoint, with ≥ 1 attempts. |
@@ -2295,6 +2295,7 @@ Validation in non-production builds: `data` validated against `event_type_defini
 | `integrations` | F24 | Events bound to connector export streams | yes (F24 dedupes by mapping checksum) | 30 s |
 | `cache_purge` | F04 | §8.16 table | yes | 5 s |
 | `audit_projection` | F02 | Events used for activity feeds | yes | 30 s |
+| `catalog_membership` | F08 | Product, category and variant events that change category counts, pins and collection membership | yes | 60 s |
 
 Consumers read from the bus partitioned by `subject_id`; they commit `last_sequence` as a low watermark (all events ≤ watermark processed). Replay resets `last_sequence` to the first event with `occurred_at ≥ from` and sets status `replaying` until caught up.
 

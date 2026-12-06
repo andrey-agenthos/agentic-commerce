@@ -9,6 +9,7 @@ import { databaseDirectory } from './dashboard/database-directory.js';
 import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
+import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
 import { AttributesModule, type AttributesModuleOptions } from './attributes/attributes.module.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
@@ -72,6 +73,7 @@ export class AppModule implements OnApplicationShutdown {
       attributes?: AttributesModuleOptions;
       media?: MediaModuleOptions;
       products?: ProductsModuleOptions;
+      categories?: CategoriesModuleOptions;
       auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
@@ -92,6 +94,7 @@ export class AppModule implements OnApplicationShutdown {
       attributes,
       media,
       products,
+      categories,
       auditLog,
       ...gatewayOptions
     } = options;
@@ -131,6 +134,7 @@ export class AppModule implements OnApplicationShutdown {
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
               ProductsModule.forRoot(products),
+              CategoriesModule.forRoot(categories),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

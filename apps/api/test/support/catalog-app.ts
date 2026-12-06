@@ -8,6 +8,7 @@ import { generateToken, hashToken, type EnvironmentKeyKind } from '../../src/api
 import { createApp } from '../../src/app.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../../src/gateway/ports.js';
+import type { CategoriesModuleOptions } from '../../src/categories/categories.module.js';
 import type { ProductsModuleOptions } from '../../src/products/products.module.js';
 
 export type Json = Record<string, unknown>;
@@ -22,6 +23,7 @@ export type CatalogApp = Awaited<ReturnType<typeof startCatalogApp>>;
 export async function startCatalogApp(options: {
   slug: string;
   products?: ProductsModuleOptions;
+  categories?: CategoriesModuleOptions;
   attributes?: Parameters<typeof createApp>[1] extends infer O
     ? O extends { attributes?: infer A }
       ? A
@@ -79,11 +81,12 @@ export async function startCatalogApp(options: {
       Promise.resolve({ allowed: true, remaining: 1000, resetSeconds: 0, retryAfterSeconds: 0 }),
   };
   const app: NestFastifyApplication = await createApp(
-    { logLevel: 'silent', platformDomain: 'example.test' },
+    { logLevel: process.env['TEST_LOG'] ? 'error' : 'silent', platformDomain: 'example.test' },
     {
       environments,
       rateLimitStore: unlimited,
       ...(options.products ? { products: options.products } : {}),
+      ...(options.categories ? { categories: options.categories } : {}),
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },
   );

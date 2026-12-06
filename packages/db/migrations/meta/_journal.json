@@ -295,6 +295,27 @@
       "when": 1796553724382,
       "tag": "0041_mfa_factors",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796564042972,
+      "tag": "0042_categories_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796564344010,
+      "tag": "0043_product_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796564785488,
+      "tag": "0044_category_product_pin",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { DatabaseCategoryTree } from '../categories/category-tree.js';
 import {
   productActivate,
   productAddMedia,
@@ -47,7 +48,6 @@ import { OperationHandlers } from '../gateway/handlers.js';
 import {
   DatabaseAssetDelivery,
   DatabaseCatalogSettings,
-  FlatCategoryTree,
   KeyChannelAccess,
   NoAssetUsages,
   NoAttributeFilters,
@@ -84,7 +84,7 @@ export function resolveProductDependencies(
     settings: options.settings ?? new DatabaseCatalogSettings(),
     channels: options.channels ?? new KeyChannelAccess(),
     assignments: options.assignments ?? new PendingAttributeAssignments(),
-    categories: options.categories ?? new FlatCategoryTree(),
+    categories: options.categories ?? new DatabaseCategoryTree(),
     delivery: options.delivery ?? new DatabaseAssetDelivery(),
     availability: options.availability ?? new NoStockAvailability(),
     attributeFilters: options.attributeFilters ?? new NoAttributeFilters(),
