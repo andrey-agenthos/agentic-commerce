@@ -335,9 +335,11 @@ describe('tool generation and filtering (R-02, AC-F04-33)', () => {
       'operation_execute',
       'operation_search',
       'product_get',
+      'product_list',
       'session_info',
       'session_narrow_permissions',
       'variant_get',
+      'variant_list',
     ]);
   });
 

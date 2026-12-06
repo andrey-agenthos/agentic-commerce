@@ -1,0 +1,298 @@
+// F07 §9.5 Storefront operations (slice F07.7): products, variants and availability for a channel.
+// Handlers: apps/api/src/products/storefront.ts. Never returns drafts, archived or deleted
+// products, unpublished listings, `cost`, `private_metadata` or any internal field.
+import { z } from 'zod';
+import { listOutput } from '../list.js';
+import { ProductCatalogFilterSchema } from './product-catalog.js';
+import { registry } from './registry.js';
+
+const STOREFRONT = { permissions: [] as const, mcp: { exclude: true } };
+
+const Decimal = z.string().regex(/^\d+(\.\d+)?$/, 'decimal');
+const Json = z.record(z.string(), z.unknown());
+
+/** An amount with the decimals of its currency. */
+export const StorefrontMoneySchema = z.object({ amount: z.string(), currency: z.string() });
+
+/** `availability` of a product in a channel: it is visible, and buyable from `available_for_purchase_at`. */
+export const STOREFRONT_AVAILABILITY = ['available', 'coming_soon'] as const;
+
+export const StorefrontPricingRangeSchema = z.object({
+  min: StorefrontMoneySchema.nullable(),
+  max: StorefrontMoneySchema.nullable(),
+  discounted_min: StorefrontMoneySchema.nullable(),
+  discounted_max: StorefrontMoneySchema.nullable(),
+  is_on_sale: z.boolean(),
+});
+
+/** §8.8 price block of one variant in the channel. */
+export const StorefrontPricingSchema = z.object({
+  channel: z.string(),
+  price: StorefrontMoneySchema.nullable(),
+  discounted_price: StorefrontMoneySchema.nullable(),
+  /** Shown only when higher than the price. */
+  compare_at: StorefrontMoneySchema.nullable(),
+  /** EU Omnibus reference price: only in a price reduction, with `omnibus_mode = eu`, never for gift cards. */
+  prior_price: StorefrontMoneySchema.nullable(),
+  is_on_sale: z.boolean(),
+  /** Set when a promotion (discounted price) is in force; `promotion_name` arrives with F13. */
+  discount: z
+    .object({
+      amount: z.string(),
+      percent: z.string(),
+      promotion_name: z.string().nullable(),
+    })
+    .nullable(),
+  reduction_started_at: z.iso.datetime().nullable(),
+  /** From F12 `channel_tax_config`; null until the tax module reports it. */
+  price_includes_tax: z.boolean().nullable(),
+});
+
+export const StorefrontImageSchema = z.object({ url: z.string(), alt: z.string().nullable() });
+
+export const StorefrontMediaSchema = z.object({
+  id: z.string(),
+  role: z.enum(['gallery', 'thumbnail', 'hero', 'swatch', 'size_chart', 'video', 'model_3d']),
+  type: z.string(),
+  url: z.string(),
+  alt: z.string().nullable(),
+  caption: z.string().nullable(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  renditions: z.record(z.string(), z.string()),
+});
+
+export const StorefrontProductTypeSchema = z.object({
+  slug: z.string(),
+  kind: z.enum(['standard', 'gift_card', 'bundle', 'digital', 'service']),
+  has_variants: z.boolean(),
+});
+
+const Rating = z.object({ average: z.string().nullable(), count: z.number().int() });
+
+/** One row of `storefront_product.list`. */
+export const StorefrontProductSummarySchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  short_description: z.string().nullable(),
+  product_type: StorefrontProductTypeSchema,
+  /** F08 categories and brands are not built: null until they are. */
+  category: z.null(),
+  brand: z.null(),
+  thumbnail: StorefrontImageSchema.nullable(),
+  pricing_range: StorefrontPricingRangeSchema,
+  availability: z.enum(STOREFRONT_AVAILABILITY),
+  available_for_purchase_at: z.iso.datetime().nullable(),
+  rating: Rating,
+  metadata: Json,
+  updated_at: z.iso.datetime(),
+});
+export type StorefrontProductSummary = z.infer<typeof StorefrontProductSummarySchema>;
+
+export const StorefrontSelectionAttributeSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  input_type: z.string(),
+  /** From F06 `selection_display`. */
+  display: z.string(),
+  values: z.array(
+    z.object({
+      slug: z.string(),
+      name: z.string(),
+      swatch_hex: z.string().nullable(),
+      /** At least one purchasable variant has this value. */
+      available: z.boolean(),
+    }),
+  ),
+});
+
+export const StorefrontAttributeSchema = z.object({
+  attribute: z.object({
+    slug: z.string(),
+    name: z.string(),
+    input_type: z.string(),
+    group: z.string().nullable(),
+  }),
+  values: z.array(z.object({ slug: z.string().nullable(), name: z.string() })),
+});
+
+export const UNPURCHASABLE_REASONS = [
+  'product_not_visible',
+  'not_yet_available',
+  'variant_deleted',
+  'variant_not_in_channel',
+  'no_price',
+  'disabled',
+  'custom_amount_bounds_missing',
+] as const;
+
+export const StorefrontVariantSchema = z.object({
+  id: z.string(),
+  sku: z.string().nullable(),
+  name: z.string(),
+  is_default: z.boolean(),
+  /** Attribute slug to value slug for the selection attributes of the product type. */
+  selection: z.record(z.string(), z.string()),
+  attributes: z.array(StorefrontAttributeSchema),
+  media_ids: z.array(z.string()),
+  pricing: StorefrontPricingSchema,
+  purchasable: z.boolean(),
+  unpurchasable_reason: z.enum(UNPURCHASABLE_REASONS).nullable(),
+  /** From F10; null while F10 is not built and for variants that do not track inventory. */
+  quantity_available: z.number().int().nullable(),
+  is_preorder: z.boolean(),
+  quantity_limits: z.object({
+    min: z.number().int(),
+    max: z.number().int().nullable(),
+    increment: z.number().int(),
+  }),
+  gtin: z.string().nullable(),
+  weight: z.object({ value: z.string(), unit: z.string() }).nullable(),
+});
+export type StorefrontVariant = z.infer<typeof StorefrontVariantSchema>;
+
+export const StorefrontProductSchema = StorefrontProductSummarySchema.extend({
+  description: Json.nullable(),
+  tags: z.array(z.object({ name: z.string(), slug: z.string() })),
+  collections: z.array(z.object({ name: z.string(), slug: z.string() })),
+  attributes: z.array(StorefrontAttributeSchema),
+  media: z.array(StorefrontMediaSchema),
+  selection_attributes: z.array(StorefrontSelectionAttributeSchema),
+  variants: z.array(StorefrontVariantSchema),
+  seo: z.object({
+    title: z.string(),
+    description: z.string().nullable(),
+    canonical_url: z.string().nullable(),
+    noindex: z.boolean(),
+    og_image: z.string().nullable(),
+    alternates: z.array(z.object({ locale: z.string(), url: z.string() })),
+  }),
+  /** The locale the texts are in. */
+  locale: z.string(),
+});
+export type StorefrontProduct = z.infer<typeof StorefrontProductSchema>;
+
+const ChannelInput = z.string().min(1).max(100).optional();
+const LocaleInput = z.string().min(2).max(35).optional();
+
+export const storefrontProductGet = registry.define({
+  name: 'storefront_product.get',
+  surface: 'storefront',
+  kind: 'get',
+  title: 'Get a product',
+  summary:
+    'A product with its variants, media, pricing and availability in a channel. `id` is the product id or its slug (a localized slug with `locale`); `ext:` references are not accepted. A product that is not visible in the channel is NOT_FOUND. `channel` is required unless the key is limited to one channel.',
+  input: z.object({ id: z.string().min(1).max(300), channel: ChannelInput, locale: LocaleInput }),
+  output: StorefrontProductSchema,
+  http: { path: '/product/{id}' },
+  channelScoped: true,
+  ...STOREFRONT,
+});
+
+/** The `filter` of `storefront_product.list` (§9.5). Unknown keys are refused. */
+export const StorefrontProductFilterSchema = z
+  .object({
+    ids: z.array(z.string().min(1).max(100)).min(1).max(100).optional(),
+    slugs: z.array(z.string().min(1).max(255)).min(1).max(100).optional(),
+    categories: z
+      .object({
+        ids: z.array(z.string().min(1).max(100)).min(1).max(100),
+        include_descendants: z.boolean().default(true),
+      })
+      .optional(),
+    product_types: z.array(z.string().min(1).max(100)).min(1).max(100).optional(),
+    price: z.object({ gte: Decimal.optional(), lte: Decimal.optional() }).optional(),
+    on_sale: z.boolean().optional(),
+    in_stock: z.boolean().optional(),
+    attributes: ProductCatalogFilterSchema.shape.attributes,
+    rating_gte: Decimal.optional(),
+    kinds: z
+      .array(z.enum(['standard', 'gift_card', 'bundle', 'digital', 'service']))
+      .min(1)
+      .optional(),
+  })
+  .strict();
+export type StorefrontProductFilter = z.infer<typeof StorefrontProductFilterSchema>;
+
+export const STOREFRONT_PRODUCT_SORTS = ['relevance', 'name', 'price', 'newest', 'rating'] as const;
+
+export const storefrontProductList = registry.define({
+  name: 'storefront_product.list',
+  surface: 'storefront',
+  kind: 'list',
+  title: 'List products',
+  summary:
+    'Products visible in a channel and shown in listings. `filter` (an object, or JSON text in a GET query) takes ids, slugs, categories, product_types, price, on_sale, in_stock, attributes, rating_gte and kinds; ids and slugs also return products hidden from listings. `sort` is relevance (with `search`), name, price, newest or rating; `direction` overrides the default of each.',
+  input: z.object({
+    channel: ChannelInput,
+    locale: LocaleInput,
+    first: z.coerce.number().int().min(1).max(100).default(24),
+    after: z.string().min(1).max(2048).optional(),
+    filter: z.union([Json, z.string().max(8192)]).optional(),
+    search: z.string().min(1).max(200).optional(),
+    sort: z.enum(STOREFRONT_PRODUCT_SORTS).optional(),
+    direction: z.enum(['asc', 'desc']).optional(),
+  }),
+  output: listOutput(StorefrontProductSummarySchema),
+  http: { path: '/product' },
+  channelScoped: true,
+  ...STOREFRONT,
+});
+
+export const StorefrontVariantDetailSchema = StorefrontVariantSchema.extend({
+  product: StorefrontProductSummarySchema,
+  media: z.array(StorefrontMediaSchema),
+});
+
+export const storefrontVariantGet = registry.define({
+  name: 'storefront_variant.get',
+  surface: 'storefront',
+  kind: 'get',
+  title: 'Get a variant',
+  summary:
+    'A variant (by id or SKU) with its price and purchasability in a channel, and a summary of its product. NOT_FOUND when the product is not visible in the channel or the variant has no listing there.',
+  input: z.object({ id: z.string().min(1).max(300), channel: ChannelInput, locale: LocaleInput }),
+  output: StorefrontVariantDetailSchema,
+  http: { path: '/variant/{id}' },
+  channelScoped: true,
+  ...STOREFRONT,
+});
+
+export const StorefrontAvailabilitySchema = z.object({
+  product: z.string(),
+  channel: z.string(),
+  availability: z.enum(STOREFRONT_AVAILABILITY),
+  variants: z.array(
+    z.object({
+      id: z.string(),
+      sku: z.string().nullable(),
+      purchasable: z.boolean(),
+      reason: z.enum(UNPURCHASABLE_REASONS).nullable(),
+      quantity_available: z.number().int().nullable(),
+      is_preorder: z.boolean(),
+      ships_on: z.string().nullable(),
+    }),
+  ),
+});
+
+export const storefrontProductAvailability = registry.define({
+  name: 'storefront_product.availability',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Product availability',
+  summary:
+    'Per variant: whether it can be bought now and why not, the quantity in stock (F10), pre-order state and ship date. Not cached for long: use it next to a cached product.',
+  input: z.object({
+    id: z.string().min(1).max(300),
+    channel: ChannelInput,
+    country: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .optional(),
+  }),
+  output: StorefrontAvailabilitySchema,
+  http: { method: 'GET', path: '/product/{id}/availability' },
+  channelScoped: true,
+  ...STOREFRONT,
+});

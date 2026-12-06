@@ -18,6 +18,11 @@ import {
   productCreate,
   productDelete,
   productGet,
+  productList,
+  storefrontProductAvailability,
+  storefrontProductGet,
+  storefrontProductList,
+  storefrontVariantGet,
   productRemoveMedia,
   productReorderMedia,
   productReorderVariants,
@@ -30,6 +35,7 @@ import {
   variantCreate,
   variantDelete,
   variantGet,
+  variantList,
   variantSetMedia,
   variantUpdate,
   variantUpdateChannelListings,
@@ -39,9 +45,13 @@ import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
+  DatabaseAssetDelivery,
   DatabaseCatalogSettings,
+  FlatCategoryTree,
   KeyChannelAccess,
   NoAssetUsages,
+  NoAttributeFilters,
+  NoStockAvailability,
   NoPublishChecks,
   PendingAttributeAssignments,
   UnavailableBulkOperations,
@@ -53,7 +63,10 @@ import { typeChanger } from './change-type.js';
 import { productDuplicator } from './duplicate.js';
 import { variantGenerator } from './generator.js';
 import { productHandlers } from './product.handlers.js';
+import { productListHandlers } from './product-list.js';
+import { storefrontHandlers } from './storefront.js';
 import { variantHandlers } from './variant.handlers.js';
+import { variantListHandlers } from './variant-list.js';
 
 const PRODUCT_DEPENDENCIES = Symbol('PRODUCT_DEPENDENCIES');
 
@@ -71,6 +84,10 @@ export function resolveProductDependencies(
     settings: options.settings ?? new DatabaseCatalogSettings(),
     channels: options.channels ?? new KeyChannelAccess(),
     assignments: options.assignments ?? new PendingAttributeAssignments(),
+    categories: options.categories ?? new FlatCategoryTree(),
+    delivery: options.delivery ?? new DatabaseAssetDelivery(),
+    availability: options.availability ?? new NoStockAvailability(),
+    attributeFilters: options.attributeFilters ?? new NoAttributeFilters(),
     checks: options.checks ?? new NoPublishChecks(),
     audit,
     now: options.now ?? (() => new Date()),
@@ -145,5 +162,12 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(variantBulkUpdate, bulk.variantUpdate);
     this.handlers.implement(variantBulkDelete, bulk.variantDelete);
     this.handlers.implement(variantChannelListingBulkUpdate, bulk.listingBulkUpdate);
+    this.handlers.implement(productList, productListHandlers(this.deps).list);
+    this.handlers.implement(variantList, variantListHandlers(this.deps).list);
+    const sf = storefrontHandlers(this.deps);
+    this.handlers.implement(storefrontProductGet, sf.get);
+    this.handlers.implement(storefrontProductList, sf.list);
+    this.handlers.implement(storefrontVariantGet, sf.variantGet);
+    this.handlers.implement(storefrontProductAvailability, sf.availability);
   }
 }
