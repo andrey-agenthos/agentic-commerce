@@ -95,7 +95,10 @@ export type OrgAccessResult =
   | { ok: true; warnings: OrgAccessWarning[]; breakGlass: boolean; ssoConnectionId: string | null }
   | { ok: false; denial: OrgAccessDenial };
 
-const deny = (code: OrgAccessDenial['code'], details: Record<string, unknown> = {}): OrgAccessResult => ({
+const deny = (
+  code: OrgAccessDenial['code'],
+  details: Record<string, unknown> = {},
+): OrgAccessResult => ({
   ok: false,
   denial: { code, details },
 });
@@ -141,7 +144,8 @@ export async function evaluateOrgAccess(
   if (org.status === 'deleted') return deny('NOT_FOUND');
   // 2. Membership: a stranger learns nothing about the organization.
   if (member === null) return deny('NOT_FOUND');
-  if (member.status === 'suspended') return deny('PERMISSION_DENIED', { reason: 'member_suspended' });
+  if (member.status === 'suspended')
+    return deny('PERMISSION_DENIED', { reason: 'member_suspended' });
 
   // 3. IP allowlist.
   if (org.ipAllowlist.length > 0 && input.gates.ipAllowlist) {
@@ -183,14 +187,16 @@ export async function evaluateOrgAccess(
       subject.mfaMethod !== 'passkey' &&
       subject.mfaMethod !== 'idp'
     ) {
-      if (!subject.hasWebauthn) return deny('MFA_ENROLLMENT_REQUIRED', { required_methods: ['webauthn'] });
+      if (!subject.hasWebauthn)
+        return deny('MFA_ENROLLMENT_REQUIRED', { required_methods: ['webauthn'] });
       return deny('MFA_REQUIRED', { allowed_methods: ['webauthn'] });
     }
   }
 
   // 6. Organization session policy: stricter than the session's own.
   const idleMs = org.sessionIdleMinutes === null ? null : org.sessionIdleMinutes * 60_000;
-  const absoluteMs = org.sessionAbsoluteHours === null ? null : org.sessionAbsoluteHours * 3_600_000;
+  const absoluteMs =
+    org.sessionAbsoluteHours === null ? null : org.sessionAbsoluteHours * 3_600_000;
   if (idleMs !== null) {
     const last = await activity.lastActivity(subject.sessionId, org.id);
     if (last !== null && now.getTime() - last.getTime() > idleMs) {
@@ -201,7 +207,12 @@ export async function evaluateOrgAccess(
     return deny('SESSION_REAUTH_REQUIRED', { organization_id: org.id });
   }
   if (input.dryRun !== true) {
-    await activity.touch(subject.sessionId, org.id, now, Math.max(3600, (org.sessionIdleMinutes ?? 720) * 120));
+    await activity.touch(
+      subject.sessionId,
+      org.id,
+      now,
+      Math.max(3600, (org.sessionIdleMinutes ?? 720) * 120),
+    );
   }
   return { ok: true, warnings, breakGlass, ssoConnectionId: enforced?.publicId ?? null };
 }

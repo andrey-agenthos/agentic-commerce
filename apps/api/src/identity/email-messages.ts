@@ -24,7 +24,11 @@ export const mfaFactorAddedEmail = {
     placeholders: [
       { name: 'factor_name', type: 'string', example: 'Work phone' },
       { name: 'factor_type', type: 'string', example: 'authenticator app' },
-      { name: 'security_url', type: 'string', example: 'https://dashboard.example.test/account/security' },
+      {
+        name: 'security_url',
+        type: 'string',
+        example: 'https://dashboard.example.test/account/security',
+      },
     ],
   }),
 };
@@ -49,7 +53,11 @@ export const mfaFactorRemovedEmail = {
     placeholders: [
       { name: 'factor_name', type: 'string', example: 'Work phone' },
       { name: 'factor_type', type: 'string', example: 'authenticator app' },
-      { name: 'security_url', type: 'string', example: 'https://dashboard.example.test/account/security' },
+      {
+        name: 'security_url',
+        type: 'string',
+        example: 'https://dashboard.example.test/account/security',
+      },
     ],
   }),
 };
@@ -58,8 +66,7 @@ export const recoveryCodeUsedEmail = {
   subject: defineMessage({
     key: 'emails_staff.recovery_code_used.subject',
     source: 'A recovery code was used on your account',
-    description:
-      'Subject of the email that tells a user a recovery code was used to sign in.',
+    description: 'Subject of the email that tells a user a recovery code was used to sign in.',
     ui_element: 'email_subject',
     max_length: 78,
     placeholders: [],
@@ -73,7 +80,11 @@ export const recoveryCodeUsedEmail = {
     ui_element: 'email_body',
     placeholders: [
       { name: 'remaining', type: 'string', example: '7' },
-      { name: 'security_url', type: 'string', example: 'https://dashboard.example.test/account/security' },
+      {
+        name: 'security_url',
+        type: 'string',
+        example: 'https://dashboard.example.test/account/security',
+      },
     ],
   }),
 };
@@ -110,8 +121,7 @@ export const suspiciousSignInCodeEmail = {
   subject: defineMessage({
     key: 'emails_staff.suspicious_sign_in_code.subject',
     source: 'Your sign-in code',
-    description:
-      'Subject of the email that carries the code for a sign-in that looked unusual.',
+    description: 'Subject of the email that carries the code for a sign-in that looked unusual.',
     ui_element: 'email_subject',
     max_length: 78,
     placeholders: [],
@@ -158,8 +168,7 @@ export const sessionsRevokedEverywhereEmail = {
   subject: defineMessage({
     key: 'emails_staff.sessions_revoked_everywhere.subject',
     source: 'You were signed out of your sessions',
-    description:
-      'Subject of the email that tells a user their sessions were ended.',
+    description: 'Subject of the email that tells a user their sessions were ended.',
     ui_element: 'email_subject',
     max_length: 78,
     placeholders: [],

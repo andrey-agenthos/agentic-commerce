@@ -71,7 +71,12 @@ export async function smsEnrollStart(
     purpose: 'email_otp',
     ttlSeconds: EMAIL_OTP_TTL_SECONDS,
     ip: request.client.ip,
-    payload: { kind: SMS_ENROLL_KIND, factor_id: factor.id, code_hash: hashCode(user.id, code), attempts: 0 },
+    payload: {
+      kind: SMS_ENROLL_KIND,
+      factor_id: factor.id,
+      code_hash: hashCode(user.id, code),
+      attempts: 0,
+    },
   });
   await runtime.sms.send({ to: phone, text: code });
   return { factor_id: encodePublicId('mfa', factor.id), sent_to: maskPhone(phone) };
@@ -99,7 +104,8 @@ export async function smsEnrollVerify(
       ),
     )
     .limit(1);
-  if (!token || token.expires_at <= runtime.now()) throw authError('TOKEN_EXPIRED', { field: 'code' });
+  if (!token || token.expires_at <= runtime.now())
+    throw authError('TOKEN_EXPIRED', { field: 'code' });
   const attempts = Number(token.payload['attempts'] ?? 0) + 1;
   const ok = token.payload['code_hash'] === hashCode(user.id, input.code.trim());
   if (!ok) {
@@ -112,7 +118,10 @@ export async function smsEnrollVerify(
       .where(eq(schema.userToken.id, token.id));
     throw authError('MFA_INVALID_CODE', { field: 'code' });
   }
-  await db.update(schema.userToken).set({ consumed_at: runtime.now() }).where(eq(schema.userToken.id, token.id));
+  await db
+    .update(schema.userToken)
+    .set({ consumed_at: runtime.now() })
+    .where(eq(schema.userToken.id, token.id));
   const [active] = await db
     .update(schema.userMfaFactor)
     .set({ status: 'active', last_used_at: runtime.now() })
@@ -122,4 +131,3 @@ export async function smsEnrollVerify(
   await onFactorActivated(runtime, user, active, request);
   return { factor: factorDto(active) };
 }
-

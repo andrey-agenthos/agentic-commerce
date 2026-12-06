@@ -375,7 +375,8 @@ export const meSessionsList = registry.define({
   name: 'me_sessions.list',
   http: { method: 'GET', path: '/me/sessions', success: 200 },
   title: 'My sessions',
-  summary: 'The sessions that are active and those that ended in the last 30 days; the current one is flagged.',
+  summary:
+    'The sessions that are active and those that ended in the last 30 days; the current one is flagged.',
   input: z.object({}),
   output: z.object({ items: z.array(SessionSchema) }),
   mcp: { notes: 'Read-only subset (F01 §9.1).' },
@@ -387,7 +388,7 @@ export const meSessionsRename = registry.define({
   name: 'me_sessions.rename',
   http: { method: 'PATCH', path: '/me/sessions/{session_id}', success: 200 },
   title: 'Rename a device',
-  summary: 'Gives a session a name of the user\'s choice.',
+  summary: "Gives a session a name of the user's choice.",
   input: z.object({
     session_id: z.string().min(1).max(64),
     device_name: z.string().trim().min(1).max(100),
@@ -402,7 +403,7 @@ export const meSessionsRevoke = registry.define({
   name: 'me_sessions.revoke',
   http: { method: 'DELETE', path: '/me/sessions/{session_id}', success: 200 },
   title: 'Sign a device out',
-  summary: 'Ends one of the user\'s sessions; the next request with its cookie fails.',
+  summary: "Ends one of the user's sessions; the next request with its cookie fails.",
   input: z.object({ session_id: z.string().min(1).max(64) }),
   output: OkSchema,
   ...NO_MCP,
@@ -442,7 +443,7 @@ export const meSecurityEventsList = registry.define({
   name: 'me_security_events.list',
   http: { method: 'GET', path: '/me/security-events', success: 200 },
   title: 'My security activity',
-  summary: 'The user\'s own security events, newest first.',
+  summary: "The user's own security events, newest first.",
   input: z.object({
     first: z.coerce.number().int().min(1).max(100).default(30),
     after: z.string().max(512).optional(),
@@ -520,7 +521,7 @@ export const orgSecurityEventsList = registry.define({
   name: 'org_security_events.list',
   title: 'Organization security events',
   summary:
-    'Security events of the organization: its members\' sign-ins to it, denied access, SSO and MFA events.',
+    "Security events of the organization: its members' sign-ins to it, denied access, SSO and MFA events.",
   input: z.object({
     first: z.coerce.number().int().min(1).max(100).default(50),
     after: z.string().max(512).optional(),

@@ -2,10 +2,7 @@ import { ApiError, decodePublicId, encodePublicId } from '@commerce/contracts';
 import { db, schema } from '@commerce/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { rateLimited } from './abuse.js';
-import {
-  MFA_ATTEMPTS_PER_TOKEN,
-  MFA_ATTEMPTS_PER_USER_HOUR,
-} from './constants.js';
+import { MFA_ATTEMPTS_PER_TOKEN, MFA_ATTEMPTS_PER_USER_HOUR } from './constants.js';
 import {
   assessRisk,
   completeSignIn,
@@ -17,13 +14,7 @@ import {
 } from './establish.js';
 import { authError } from './errors.js';
 import type { RequestInfo } from './flows.js';
-import {
-  findFactor,
-  loadUser,
-  verifyRecoveryCode,
-  verifyTotpFactor,
-  type Account,
-} from './mfa.js';
+import { findFactor, loadUser, verifyRecoveryCode, verifyTotpFactor, type Account } from './mfa.js';
 import type { AuthRuntime } from './runtime.js';
 import { recordSecurityEvent } from './security-events.js';
 import { deviceFrom } from './session.js';
@@ -52,7 +43,8 @@ export async function mfaChallenge(
 ): Promise<{ challenge_id?: string; options?: Record<string, unknown>; sent_to?: string }> {
   const { token, user } = await pendingToken(runtime, input.mfaToken, request);
   const factorUuid = decodePublicId('mfa', input.factorId);
-  const factor = factorUuid === undefined ? undefined : await findFactor(user.id, factorUuid, ['active']);
+  const factor =
+    factorUuid === undefined ? undefined : await findFactor(user.id, factorUuid, ['active']);
   if (!factor) throw new ApiError({ code: 'NOT_FOUND' });
   if (factor.type === 'webauthn') {
     const begun = await beginAuthentication(runtime, {
@@ -60,7 +52,10 @@ export async function mfaChallenge(
       ip: request.client.ip,
       passwordless: false,
     });
-    return { challenge_id: begun.challengeId, options: begun.options as unknown as Record<string, unknown> };
+    return {
+      challenge_id: begun.challengeId,
+      options: begun.options as unknown as Record<string, unknown>,
+    };
   }
   if (factor.type === 'sms' && factor.sms_phone) {
     if (!runtime.smsMfaEnabled) throw authError('FEATURE_DISABLED');
@@ -69,7 +64,9 @@ export async function mfaChallenge(
     const code = newSixDigitCode();
     await db
       .update(schema.userToken)
-      .set({ payload: sql`${schema.userToken.payload} || ${JSON.stringify({ sms_code_hash: hashCode(user.id, code) })}::jsonb` })
+      .set({
+        payload: sql`${schema.userToken.payload} || ${JSON.stringify({ sms_code_hash: hashCode(user.id, code) })}::jsonb`,
+      })
       .where(eq(schema.userToken.id, token.id));
     await runtime.sms.send({ to: factor.sms_phone, text: code });
     return { sent_to: `${factor.sms_phone.slice(0, 3)} •••• ••${factor.sms_phone.slice(-2)}` };
@@ -125,7 +122,10 @@ export async function mfaVerify(
             ),
           );
         for (const factor of factors) {
-          if (input.code && (await verifyTotpFactor(runtime, factor, input.code, request.client.ip))) {
+          if (
+            input.code &&
+            (await verifyTotpFactor(runtime, factor, input.code, request.client.ip))
+          ) {
             proven = true;
           }
         }
@@ -134,7 +134,9 @@ export async function mfaVerify(
       }
       case 'recovery_code': {
         if (pending.challenge !== 'factor') break;
-        const left = input.code ? await verifyRecoveryCode(runtime, user, input.code, request) : null;
+        const left = input.code
+          ? await verifyRecoveryCode(runtime, user, input.code, request)
+          : null;
         if (left !== null) {
           proven = true;
           recoveryLeft = left;
@@ -164,7 +166,10 @@ export async function mfaVerify(
       case 'sms': {
         if (!runtime.smsMfaEnabled) break;
         const hash = token.payload['sms_code_hash'];
-        proven = typeof hash === 'string' && input.code !== undefined && hashCode(user.id, input.code) === hash;
+        proven =
+          typeof hash === 'string' &&
+          input.code !== undefined &&
+          hashCode(user.id, input.code) === hash;
         mfaMethod = 'sms';
         break;
       }
@@ -239,7 +244,10 @@ export async function passkeyOptions(runtime: AuthRuntime, request: RequestInfo)
     ip: request.client.ip,
     passwordless: true,
   });
-  return { challenge_id: begun.challengeId, options: begun.options as unknown as Record<string, unknown> };
+  return {
+    challenge_id: begun.challengeId,
+    options: begun.options as unknown as Record<string, unknown>,
+  };
 }
 
 export async function signInPasskey(

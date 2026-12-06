@@ -50,7 +50,8 @@ async function owner(): Promise<Fixture> {
     name: `Org ${String(counter)}`,
     default_region_code: 'eu-central',
   });
-  if (created.status !== 201 && created.status !== 200) throw new Error(JSON.stringify(created.body));
+  if (created.status !== 201 && created.status !== 200)
+    throw new Error(JSON.stringify(created.body));
   const orgPublic = created.body['id'] as string;
   return { browser, email, uid, orgPublic, orgId: decodePublicId('org', orgPublic) };
 }
@@ -85,7 +86,10 @@ describe('organization session policy (F01.8, AC-F01-16)', () => {
     const b = await owner();
     await setPolicy(a, { session_idle_timeout_minutes: 15 });
     // The same person also belongs to organization B, which has no policy.
-    const joined = await a.browser.post('/organization', { name: 'Second', default_region_code: 'eu-central' });
+    const joined = await a.browser.post('/organization', {
+      name: 'Second',
+      default_region_code: 'eu-central',
+    });
     const second = joined.body['id'] as string;
     expect((await inOrg(a)).status).toBe(200);
 
@@ -114,17 +118,27 @@ describe('IP allowlist (AC-F01-24)', () => {
     test.access.invalidate(fx.orgId);
     expect((await inOrg(fx)).status).toBe(200);
 
-    const events = await runInScope({ kind: 'platform' }, () => db.select().from(schema.securityEvent));
-    expect(events.some((e) => e.type === 'org_access.denied' && e.user_account_id === fx.uid)).toBe(true);
+    const events = await runInScope({ kind: 'platform' }, () =>
+      db.select().from(schema.securityEvent),
+    );
+    expect(events.some((e) => e.type === 'org_access.denied' && e.user_account_id === fx.uid)).toBe(
+      true,
+    );
   });
 });
 
 describe('required two-step verification (AC-F01-23, AC-F01-44)', () => {
   it('warns during the grace period and refuses after the deadline', async () => {
     const fx = await owner();
-    await setPolicy(fx, { mfa_required: true, mfa_required_since: new Date(test.clock.now), mfa_grace_period_days: 7 });
+    await setPolicy(fx, {
+      mfa_required: true,
+      mfa_required_since: new Date(test.clock.now),
+      mfa_grace_period_days: 7,
+    });
 
-    const switched = await fx.browser.post('/me/switch-organization', { organization_id: fx.orgPublic });
+    const switched = await fx.browser.post('/me/switch-organization', {
+      organization_id: fx.orgPublic,
+    });
     expect(switched.status).toBe(200);
     const access = switched.body['access'] as { ok: boolean; warnings: { code: string }[] };
     expect(access.ok).toBe(true);
@@ -142,13 +156,20 @@ describe('required two-step verification (AC-F01-23, AC-F01-44)', () => {
   it('refuses to remove the last factor while an organization requires it (AC-F01-44)', async () => {
     const fx = await owner();
     await enrollTotp(fx.browser);
-    await setPolicy(fx, { mfa_required: true, mfa_required_since: new Date(test.clock.now), mfa_grace_period_days: 0 });
+    await setPolicy(fx, {
+      mfa_required: true,
+      mfa_required_since: new Date(test.clock.now),
+      mfa_grace_period_days: 0,
+    });
     test.clock.advance(1000);
 
     const list = await fx.browser.get('/me');
     const factors = (list.body['mfa'] as { factors: Rec[] }).factors;
     expect(factors).toHaveLength(1);
-    const removed = await fx.browser.call('DELETE', `/me/mfa-factors/${String(factors[0]?.['id'])}`);
+    const removed = await fx.browser.call(
+      'DELETE',
+      `/me/mfa-factors/${String(factors[0]?.['id'])}`,
+    );
     expect(removed.status).toBeGreaterThanOrEqual(400);
     const after = await fx.browser.get('/me');
     expect((after.body['mfa'] as { factors: Rec[] }).factors).toHaveLength(1);
@@ -172,7 +193,10 @@ describe('single sign-on enforcement (BR-F01-58, AC-F02-10)', () => {
 
     // The same session counts as SSO once it carries the connection.
     await runInScope({ kind: 'platform' }, () =>
-      db.update(schema.userSession).set({ sso_connection_id: connectionRaw }).where(eq(schema.userSession.user_account_id, fx.uid)),
+      db
+        .update(schema.userSession)
+        .set({ sso_connection_id: connectionRaw })
+        .where(eq(schema.userSession.user_account_id, fx.uid)),
     );
     test.access.invalidate(fx.orgId);
     expect((await inOrg(fx)).status).toBe(200);
@@ -192,7 +216,10 @@ describe('single sign-on enforcement (BR-F01-58, AC-F02-10)', () => {
     // Sessions that signed in before the factor existed are aal 1; sign in again with the code.
     const again = new Browser(test);
     again.jar.set('cdid', fx.browser.jar.get('cdid') ?? '');
-    const pending = await again.post('/auth/sign-in-password', { email: fx.email, password: 'violet-anchor-mosaic-7142' });
+    const pending = await again.post('/auth/sign-in-password', {
+      email: fx.email,
+      password: 'violet-anchor-mosaic-7142',
+    });
     expect(pending.body['mfa_token']).toBeTruthy();
     test.clock.advance(31_000);
     const done = again.adopt(
@@ -206,8 +233,12 @@ describe('single sign-on enforcement (BR-F01-58, AC-F02-10)', () => {
     expect((await inOrg(fx, again)).status).toBe(200);
     // The password-only session of the same owner is still refused.
     expect(errorCode(await inOrg(fx))).toBe('SSO_REQUIRED');
-    const events = await runInScope({ kind: 'platform' }, () => db.select().from(schema.securityEvent));
-    expect(events.some((e) => e.type === 'org_access.sso_break_glass' && e.user_account_id === fx.uid)).toBe(true);
+    const events = await runInScope({ kind: 'platform' }, () =>
+      db.select().from(schema.securityEvent),
+    );
+    expect(
+      events.some((e) => e.type === 'org_access.sso_break_glass' && e.user_account_id === fx.uid),
+    ).toBe(true);
   });
 
   it('refuses invitation acceptance without the SSO session, then accepts with it (AC-F02-10)', async () => {
@@ -226,7 +257,9 @@ describe('single sign-on enforcement (BR-F01-58, AC-F02-10)', () => {
     });
     expect(created.body).toMatchObject({});
     expect(created.status, JSON.stringify(created.body)).toBe(201);
-    const token = new URL(String(test.mailer.last('member_invitation')?.params['accept_url'])).searchParams.get('token');
+    const token = new URL(
+      String(test.mailer.last('member_invitation')?.params['accept_url']),
+    ).searchParams.get('token');
 
     const connectionRaw = randomUUID();
     sso.enforced.set(fx.orgId, {
@@ -239,7 +272,10 @@ describe('single sign-on enforcement (BR-F01-58, AC-F02-10)', () => {
     expect(errorCode(refused)).toBe('SSO_REQUIRED');
 
     await runInScope({ kind: 'platform' }, () =>
-      db.update(schema.userSession).set({ sso_connection_id: connectionRaw }).where(eq(schema.userSession.user_account_id, inviteeId)),
+      db
+        .update(schema.userSession)
+        .set({ sso_connection_id: connectionRaw })
+        .where(eq(schema.userSession.user_account_id, inviteeId)),
     );
     const accepted = await invited.post('/invitation/accept', { token });
     expect(accepted.status).toBe(200);

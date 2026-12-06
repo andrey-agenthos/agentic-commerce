@@ -94,7 +94,11 @@ export function matchTotp(
 }
 
 /** `otpauth://totp/Commerce:<email>?secret=…&issuer=Commerce` (BR-F01-30). */
-export function otpauthUri(input: { issuer: string; account: string; secretBase32: string }): string {
+export function otpauthUri(input: {
+  issuer: string;
+  account: string;
+  secretBase32: string;
+}): string {
   const label = `${encodeURIComponent(input.issuer)}:${encodeURIComponent(input.account)}`;
   return `otpauth://totp/${label}?secret=${input.secretBase32}&issuer=${encodeURIComponent(input.issuer)}`;
 }

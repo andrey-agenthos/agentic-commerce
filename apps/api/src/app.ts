@@ -128,7 +128,8 @@ export async function createApp(
   // F01 §8.12: the organization's IP, SSO, MFA and session policies, checked after the membership.
   const orgAccess =
     platform && auth ? new OrgAccessEvaluator(auth, new AllowAllEntitlements()) : undefined;
-  if (orgAccess) accessResolver.onInvalidate((organizationId) => orgAccess.invalidate(organizationId));
+  if (orgAccess)
+    accessResolver.onInvalidate((organizationId) => orgAccess.invalidate(organizationId));
   const authenticator =
     options.authenticator ??
     (platform && auth

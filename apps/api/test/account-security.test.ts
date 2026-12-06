@@ -49,7 +49,10 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
     expect(String(start.body['otpauth_uri'])).toContain(`secret=${secret}`);
     expect(String(start.body['qr_svg'])).toContain('<svg');
 
-    const wrong = await browser.post('/me/mfa-totp-enroll-verify', { factor_id: factorId, code: '000000' });
+    const wrong = await browser.post('/me/mfa-totp-enroll-verify', {
+      factor_id: factorId,
+      code: '000000',
+    });
     expect(errorCode(wrong)).toBe('MFA_INVALID_CODE');
 
     const verified = await browser.post('/me/mfa-totp-enroll-verify', {
@@ -84,7 +87,11 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
 
     const code = totpCode(test, secret);
     const done = second.adopt(
-      await second.post('/auth/mfa-verify', { mfa_token: first.body['mfa_token'], method: 'totp', code }),
+      await second.post('/auth/mfa-verify', {
+        mfa_token: first.body['mfa_token'],
+        method: 'totp',
+        code,
+      }),
     );
     expect(done.status).toBe(200);
     expect(done.body['status']).toBe('signed_in');
@@ -99,7 +106,10 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
     // AC-F01-09: the same code, in its window, is refused.
     const again = new Browser(test);
     again.jar.set('cdid', browser.jar.get('cdid') ?? '');
-    const pending = await again.post('/auth/sign-in-password', { email: EMAIL, password: PASSWORD });
+    const pending = await again.post('/auth/sign-in-password', {
+      email: EMAIL,
+      password: PASSWORD,
+    });
     const replay = await again.post('/auth/mfa-verify', {
       mfa_token: pending.body['mfa_token'],
       method: 'totp',
@@ -113,10 +123,17 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
     test.clock.advance(31_000);
     const second = new Browser(test);
     second.jar.set('cdid', browser.jar.get('cdid') ?? '');
-    const pending = await second.post('/auth/sign-in-password', { email: EMAIL, password: PASSWORD });
+    const pending = await second.post('/auth/sign-in-password', {
+      email: EMAIL,
+      password: PASSWORD,
+    });
     const token = pending.body['mfa_token'];
     for (let i = 0; i < 5; i += 1) {
-      const wrong = await second.post('/auth/mfa-verify', { mfa_token: token, method: 'totp', code: '123456' });
+      const wrong = await second.post('/auth/mfa-verify', {
+        mfa_token: token,
+        method: 'totp',
+        code: '123456',
+      });
       expect(errorCode(wrong)).toBe(i < 4 ? 'MFA_INVALID_CODE' : 'TOKEN_EXPIRED');
     }
     const late = await second.post('/auth/mfa-verify', {
@@ -131,7 +148,10 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
   it('accepts a recovery code once and mails the count left (AC-F01-12)', async () => {
     const second = new Browser(test);
     second.jar.set('cdid', browser.jar.get('cdid') ?? '');
-    const pending = await second.post('/auth/sign-in-password', { email: EMAIL, password: PASSWORD });
+    const pending = await second.post('/auth/sign-in-password', {
+      email: EMAIL,
+      password: PASSWORD,
+    });
     const done = await second.post('/auth/mfa-verify', {
       mfa_token: pending.body['mfa_token'],
       method: 'recovery_code',
@@ -143,7 +163,10 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
 
     const third = new Browser(test);
     third.jar.set('cdid', browser.jar.get('cdid') ?? '');
-    const pendingAgain = await third.post('/auth/sign-in-password', { email: EMAIL, password: PASSWORD });
+    const pendingAgain = await third.post('/auth/sign-in-password', {
+      email: EMAIL,
+      password: PASSWORD,
+    });
     const reuse = await third.post('/auth/mfa-verify', {
       mfa_token: pendingAgain.body['mfa_token'],
       method: 'recovery_code',
@@ -158,7 +181,9 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
     expect(options.body['methods']).toContain('totp');
     const attempt = await browser.post('/me/step-up', { method: 'password', password: PASSWORD });
     expect(errorCode(attempt)).toBe('STEP_UP_REQUIRED');
-    expect((attempt.body['errors'] as { details: Rec }[])[0]?.details['methods']).not.toContain('password');
+    expect((attempt.body['errors'] as { details: Rec }[])[0]?.details['methods']).not.toContain(
+      'password',
+    );
   });
 
   it('asks for a step-up after ten minutes and accepts a TOTP code (AC-F01-17)', async () => {
@@ -174,7 +199,10 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
     expect((refused.body['errors'] as { details: Rec }[])[0]?.details['max_age_seconds']).toBe(600);
 
     test.clock.advance(60_000);
-    const stepped = await browser.post('/me/step-up', { method: 'totp', code: totpCode(test, secret) });
+    const stepped = await browser.post('/me/step-up', {
+      method: 'totp',
+      code: totpCode(test, secret),
+    });
     expect(stepped.status).toBe(200);
     expect(stepped.body['aal']).toBe(2);
     const retried = await browser.post('/me/change-email', { new_email: 'ana2@example.com' });
@@ -250,7 +278,10 @@ describe('passkeys (F01.5, AC-F01-11)', () => {
     expect(signedIn.status).toBe(200);
     expect(signedIn.body['status']).toBe('signed_in');
     const row = await runInScope({ kind: 'platform' }, async () => {
-      const rows = await db.select().from(schema.userSession).where(eq(schema.userSession.user_account_id, uid));
+      const rows = await db
+        .select()
+        .from(schema.userSession)
+        .where(eq(schema.userSession.user_account_id, uid));
       return rows.sort((a, b) => b.created_at.getTime() - a.created_at.getTime())[0];
     });
     expect(row?.aal).toBe(2);
@@ -293,12 +324,16 @@ describe('sessions and devices (F01.6)', () => {
     const before = test.mailer.sent.filter((m) => m.template === 'new_device_sign_in').length;
     phone.adopt(await phone.post('/auth/sign-in-password', { email, password: PASSWORD }));
     expect(phone.signedIn()).toBe(true);
-    expect(test.mailer.sent.filter((m) => m.template === 'new_device_sign_in').length).toBe(before + 1);
+    expect(test.mailer.sent.filter((m) => m.template === 'new_device_sign_in').length).toBe(
+      before + 1,
+    );
     expect(test.events.published.some((e) => e.type === 'user.new_device_sign_in')).toBe(true);
     const again = new Browser(test);
     again.jar.set('cdid', phone.jar.get('cdid') ?? '');
     await again.post('/auth/sign-in-password', { email, password: PASSWORD });
-    expect(test.mailer.sent.filter((m) => m.template === 'new_device_sign_in').length).toBe(before + 1);
+    expect(test.mailer.sent.filter((m) => m.template === 'new_device_sign_in').length).toBe(
+      before + 1,
+    );
   });
 
   it('lists devices with a masked address and the current one flagged', async () => {
@@ -312,10 +347,15 @@ describe('sessions and devices (F01.6)', () => {
     expect(JSON.stringify(list.body)).not.toContain('203.0.113.77');
   });
 
-  it('renames a device, and refuses somebody else\'s session with NOT_FOUND', async () => {
-    const items = (await laptop.get('/me/sessions')).body['items'] as { id: string; current: boolean }[];
+  it("renames a device, and refuses somebody else's session with NOT_FOUND", async () => {
+    const items = (await laptop.get('/me/sessions')).body['items'] as {
+      id: string;
+      current: boolean;
+    }[];
     const other = items.find((s) => !s.current);
-    const renamed = await laptop.call('PATCH', `/me/sessions/${other?.id}`, { device_name: 'Work phone' });
+    const renamed = await laptop.call('PATCH', `/me/sessions/${other?.id}`, {
+      device_name: 'Work phone',
+    });
     expect(renamed.status).toBe(200);
     expect(renamed.body['device_name']).toBe('Work phone');
 
@@ -326,7 +366,10 @@ describe('sessions and devices (F01.6)', () => {
   });
 
   it('signs a device out from another one: its cookie fails at once and for good (AC-F01-13)', async () => {
-    const items = (await laptop.get('/me/sessions')).body['items'] as { id: string; current: boolean }[];
+    const items = (await laptop.get('/me/sessions')).body['items'] as {
+      id: string;
+      current: boolean;
+    }[];
     const other = items.find((s) => !s.current);
     expect((await phone.get('/me')).status).toBe(200);
     const revoked = await laptop.call('DELETE', `/me/sessions/${other?.id}`);
@@ -396,7 +439,10 @@ describe('the personal account (F01.7)', () => {
     expect(updated.body['version']).toBe(version + 1);
     const stale = await browser.call('PATCH', '/me', { full_name: 'X', expected_version: version });
     expect(stale.status).toBe(409);
-    const badZone = await browser.call('PATCH', '/me', { timezone: 'Mars/Base', expected_version: version + 1 });
+    const badZone = await browser.call('PATCH', '/me', {
+      timezone: 'Mars/Base',
+      expected_version: version + 1,
+    });
     expect(badZone.status).toBe(422);
   });
 
@@ -435,7 +481,7 @@ describe('the personal account (F01.7)', () => {
     expect(me.body['has_password']).toBe(true);
   });
 
-  it('lists the user\'s own security events newest first, with masked addresses', async () => {
+  it("lists the user's own security events newest first, with masked addresses", async () => {
     const browser = new Browser(test);
     await signUp(test, browser, 'log@example.com');
     const page = await browser.get('/me/security-events?first=5');

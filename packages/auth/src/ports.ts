@@ -108,7 +108,8 @@ export type SsoDirectory = {
   /** The active, enforcing connection of an organization that covers `email`'s domain, if any (BR-F01-58). */
   enforcedFor(organizationId: string, email: string): Promise<EnforcedSsoConnection | null>;
   /** The organizations whose enforced SSO covers `email`, for sign-in screens and `me.get`. */
-  enforcedConnectionsFor(userId: string, email: string): Promise<
-    ReadonlyArray<{ organizationId: string; connection: EnforcedSsoConnection }>
-  >;
+  enforcedConnectionsFor(
+    userId: string,
+    email: string,
+  ): Promise<ReadonlyArray<{ organizationId: string; connection: EnforcedSsoConnection }>>;
 };

@@ -13,7 +13,13 @@ import {
 import { hashCode, newSixDigitCode } from './establish.js';
 import { authError } from './errors.js';
 import type { RequestInfo } from './flows.js';
-import { activeFactorsOf, loadUser, verifyRecoveryCode, verifyTotpFactor, type Account } from './mfa.js';
+import {
+  activeFactorsOf,
+  loadUser,
+  verifyRecoveryCode,
+  verifyTotpFactor,
+  type Account,
+} from './mfa.js';
 import { verifyPassword } from './password.js';
 import type { AuthRuntime } from './runtime.js';
 import { recordSecurityEvent } from './security-events.js';
@@ -23,7 +29,8 @@ import { beginAuthentication, verifyAssertion } from './webauthn.js';
 
 // F01 §8.13 and BR-F01-50 to BR-F01-52.
 
-export type StepUpMethod = 'password' | 'totp' | 'webauthn' | 'recovery_code' | 'email_code' | 'sso';
+export type StepUpMethod =
+  'password' | 'totp' | 'webauthn' | 'recovery_code' | 'email_code' | 'sso';
 
 type SessionRow = typeof schema.userSession.$inferSelect;
 
@@ -83,7 +90,11 @@ export async function requireStepUp(
 }
 
 /** What the step-up screen needs: the methods, and WebAuthn options when a key or passkey can be used. */
-export async function stepUpOptions(runtime: AuthRuntime, session: { id: string; userId: string }, request: RequestInfo) {
+export async function stepUpOptions(
+  runtime: AuthRuntime,
+  session: { id: string; userId: string },
+  request: RequestInfo,
+) {
   const row = await sessionOf(session.id);
   const user = await loadUser(session.userId);
   const methods = await allowedStepUpMethods(runtime, user, row);
@@ -132,7 +143,12 @@ export async function sendStepUpCode(
   return { sent_to: `${local.slice(0, 1)}•••@${domain}` };
 }
 
-async function verifyEmailCode(runtime: AuthRuntime, user: Account, sessionId: string, code: string): Promise<boolean> {
+async function verifyEmailCode(
+  runtime: AuthRuntime,
+  user: Account,
+  sessionId: string,
+  code: string,
+): Promise<boolean> {
   const [token] = await db
     .select()
     .from(schema.userToken)
@@ -192,7 +208,11 @@ export async function stepUp(
     return {
       ok: false,
       error: authError('STEP_UP_REQUIRED', {
-        details: { reason: 'method_not_allowed', max_age_seconds: STEP_UP_MAX_AGE_SECONDS, methods },
+        details: {
+          reason: 'method_not_allowed',
+          max_age_seconds: STEP_UP_MAX_AGE_SECONDS,
+          methods,
+        },
       }),
     };
   }
@@ -211,14 +231,19 @@ export async function stepUp(
       case 'totp': {
         const totp = (await activeFactorsOf(user.id)).filter((f) => f.type === 'totp');
         for (const factor of totp) {
-          if (input.code && (await verifyTotpFactor(runtime, factor, input.code, request.client.ip))) {
+          if (
+            input.code &&
+            (await verifyTotpFactor(runtime, factor, input.code, request.client.ip))
+          ) {
             proven = true;
           }
         }
         break;
       }
       case 'recovery_code':
-        proven = input.code !== undefined && (await verifyRecoveryCode(runtime, user, input.code, request)) !== null;
+        proven =
+          input.code !== undefined &&
+          (await verifyRecoveryCode(runtime, user, input.code, request)) !== null;
         break;
       case 'webauthn':
         if (input.challengeId && input.assertion) {
@@ -233,7 +258,9 @@ export async function stepUp(
         }
         break;
       case 'email_code':
-        proven = input.code !== undefined && (await verifyEmailCode(runtime, user, session.id, input.code));
+        proven =
+          input.code !== undefined &&
+          (await verifyEmailCode(runtime, user, session.id, input.code));
         break;
       case 'sso':
         proven = false; // SSO re-authentication arrives with F01.9.
@@ -266,7 +293,8 @@ export async function stepUp(
   }
 
   const now = runtime.now();
-  const secondFactor = input.method === 'totp' || input.method === 'webauthn' || input.method === 'recovery_code';
+  const secondFactor =
+    input.method === 'totp' || input.method === 'webauthn' || input.method === 'recovery_code';
   await db
     .update(schema.userSession)
     .set({
@@ -275,7 +303,12 @@ export async function stepUp(
         ? {
             aal: 2,
             mfa_verified_at: now,
-            mfa_method: input.method === 'webauthn' ? 'webauthn' : input.method === 'totp' ? 'totp' : 'recovery_code',
+            mfa_method:
+              input.method === 'webauthn'
+                ? 'webauthn'
+                : input.method === 'totp'
+                  ? 'totp'
+                  : 'recovery_code',
           }
         : {}),
     })
@@ -369,7 +402,8 @@ export async function approveStepUp(
       ),
     )
     .limit(1);
-  if (!token || token.expires_at <= runtime.now()) throw authError('TOKEN_EXPIRED', { field: 'approval_ref' });
+  if (!token || token.expires_at <= runtime.now())
+    throw authError('TOKEN_EXPIRED', { field: 'approval_ref' });
   await db
     .update(schema.userToken)
     .set({ payload: sql`${schema.userToken.payload} || '{"state":"approved"}'::jsonb` })

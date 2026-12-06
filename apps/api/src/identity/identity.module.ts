@@ -374,7 +374,11 @@ export class IdentityModule implements OnModuleInit {
     // ---- F01.5 MFA at sign-in ------------------------------------------------------------------
 
     handlers.implement(authMfaChallenge, async (input, context) =>
-      mfaChallenge(runtime, { mfaToken: input.mfa_token, factorId: input.factor_id }, requestInfo(context)),
+      mfaChallenge(
+        runtime,
+        { mfaToken: input.mfa_token, factorId: input.factor_id },
+        requestInfo(context),
+      ),
     );
 
     handlers.implement(authMfaVerify, async (input, context) => {
@@ -461,7 +465,12 @@ export class IdentityModule implements OnModuleInit {
     });
 
     handlers.implement(meSetPassword, async (input, context) => {
-      await setPassword(runtime, sessionOf(context), { newPassword: input.new_password }, requestInfo(context));
+      await setPassword(
+        runtime,
+        sessionOf(context),
+        { newPassword: input.new_password },
+        requestInfo(context),
+      );
       return { ok: true as const };
     });
 
@@ -520,7 +529,12 @@ export class IdentityModule implements OnModuleInit {
     handlers.implement(meMfaWebauthnRegisterStart, async (input, context) => {
       const session = sessionOf(context);
       await requireStepUp(runtime, session);
-      return webauthnRegisterStart(runtime, await loadUser(session.userId), input.kind, requestInfo(context));
+      return webauthnRegisterStart(
+        runtime,
+        await loadUser(session.userId),
+        input.kind,
+        requestInfo(context),
+      );
     });
 
     handlers.implement(meMfaWebauthnRegisterFinish, async (input, context) => {
@@ -536,7 +550,12 @@ export class IdentityModule implements OnModuleInit {
     handlers.implement(meMfaSmsEnrollStart, async (input, context) => {
       const session = sessionOf(context);
       await requireStepUp(runtime, session);
-      return smsEnrollStart(runtime, await loadUser(session.userId), input.phone, requestInfo(context));
+      return smsEnrollStart(
+        runtime,
+        await loadUser(session.userId),
+        input.phone,
+        requestInfo(context),
+      );
     });
 
     handlers.implement(meMfaSmsEnrollVerify, async (input, context) => {
@@ -651,7 +670,12 @@ export class IdentityModule implements OnModuleInit {
       const organizationId = rawId('org', input.organization_id);
       const result = orgAccess
         ? await orgAccess.evaluate(
-            { sessionId: session.id, userId: session.userId, organizationId, clientIp: context.request.ip },
+            {
+              sessionId: session.id,
+              userId: session.userId,
+              organizationId,
+              clientIp: context.request.ip,
+            },
             { fresh: true },
           )
         : ({ ok: true, warnings: [], breakGlass: false, ssoConnectionId: null } as const);
@@ -678,7 +702,10 @@ export class IdentityModule implements OnModuleInit {
           ok: true,
           code: null,
           details: null,
-          warnings: result.warnings.map((w) => ({ code: w.code, deadline: w.deadline.toISOString() })),
+          warnings: result.warnings.map((w) => ({
+            code: w.code,
+            deadline: w.deadline.toISOString(),
+          })),
         },
       };
     });
@@ -703,7 +730,9 @@ export class IdentityModule implements OnModuleInit {
         since: input.since ? new Date(input.since) : undefined,
         until: input.until ? new Date(input.until) : undefined,
       });
-      const userIds = [...new Set(page.rows.flatMap((r) => (r.user_account_id ? [r.user_account_id] : [])))];
+      const userIds = [
+        ...new Set(page.rows.flatMap((r) => (r.user_account_id ? [r.user_account_id] : []))),
+      ];
       const users =
         userIds.length === 0
           ? []

@@ -11,7 +11,12 @@ import type { AuthRuntime } from './runtime.js';
  */
 export async function listMembersSecurity(
   runtime: AuthRuntime,
-  input: { organizationId: string; first: number; after?: string | undefined; withoutMfa?: boolean | undefined },
+  input: {
+    organizationId: string;
+    first: number;
+    after?: string | undefined;
+    withoutMfa?: boolean | undefined;
+  },
 ) {
   const [org] = await db
     .select()
@@ -29,7 +34,10 @@ export async function listMembersSecurity(
   const rows = await db
     .select({ member: schema.organizationMember, user: schema.userAccount })
     .from(schema.organizationMember)
-    .innerJoin(schema.userAccount, eq(schema.userAccount.id, schema.organizationMember.user_account_id))
+    .innerJoin(
+      schema.userAccount,
+      eq(schema.userAccount.id, schema.organizationMember.user_account_id),
+    )
     .where(
       and(
         eq(schema.organizationMember.status, 'active'),

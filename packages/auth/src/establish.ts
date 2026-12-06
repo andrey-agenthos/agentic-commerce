@@ -32,7 +32,10 @@ export type Risk = {
 
 const EARTH_RADIUS_KM = 6371;
 
-export function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+export function haversineKm(
+  a: { lat: number; lon: number },
+  b: { lat: number; lon: number },
+): number {
   const rad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = rad(b.lat - a.lat);
   const dLon = rad(b.lon - a.lon);
@@ -60,7 +63,10 @@ export async function assessRisk(
         eq(schema.userSession.device_id, deviceId),
         or(
           eq(schema.userSession.status, 'active'),
-          gt(sql`coalesce(${schema.userSession.revoked_at}, ${schema.userSession.expires_at})`, retention),
+          gt(
+            sql`coalesce(${schema.userSession.revoked_at}, ${schema.userSession.expires_at})`,
+            retention,
+          ),
         ),
       ),
     )
@@ -100,7 +106,10 @@ export async function assessRisk(
     typeof lastGeo?.lat === 'number' &&
     typeof lastGeo.lon === 'number'
   ) {
-    const km = haversineKm({ lat: lastGeo.lat, lon: lastGeo.lon }, { lat: geo.latitude, lon: geo.longitude });
+    const km = haversineKm(
+      { lat: lastGeo.lat, lon: lastGeo.lon },
+      { lat: geo.latitude, lon: geo.longitude },
+    );
     const hours = Math.max((now.getTime() - last.at.getTime()) / 3_600_000, 1 / 60);
     impossible = km / hours > IMPOSSIBLE_TRAVEL_KMH;
   }

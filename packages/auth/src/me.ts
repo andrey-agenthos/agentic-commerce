@@ -36,11 +36,14 @@ export function orgRequirement(
     organization_name: org.name,
     mfa_required: required,
     mfa_deadline:
-      required && !user.mfaEnabled ? mfaDeadline(
-        { mfaRequiredSince: org.mfa_required_since, mfaGraceDays: org.mfa_grace_period_days },
-        member.joinedAt,
-      ).toISOString() : null,
-    webauthn_only: org.mfa_allowed_methods.length === 1 && org.mfa_allowed_methods[0] === 'webauthn',
+      required && !user.mfaEnabled
+        ? mfaDeadline(
+            { mfaRequiredSince: org.mfa_required_since, mfaGraceDays: org.mfa_grace_period_days },
+            member.joinedAt,
+          ).toISOString()
+        : null,
+    webauthn_only:
+      org.mfa_allowed_methods.length === 1 && org.mfa_allowed_methods[0] === 'webauthn',
     sso_required: sso !== null,
     sso_connection_id: sso?.publicId ?? null,
   };
@@ -308,7 +311,14 @@ export async function changePassword(
   }
   const breach = await checkNewPassword(runtime, user, input.newPassword);
   await storePassword(user, input.newPassword, runtime.now());
-  await afterPasswordChange(runtime, user, session.id, 'password.changed', breach !== 'unknown', request);
+  await afterPasswordChange(
+    runtime,
+    user,
+    session.id,
+    'password.changed',
+    breach !== 'unknown',
+    request,
+  );
 }
 
 /** `me.set_password`: a first password for an account with none (the operation is `stepUp`). */
@@ -326,7 +336,14 @@ export async function setPassword(
   await requireStepUp(runtime, session);
   const breach = await checkNewPassword(runtime, user, input.newPassword);
   await storePassword(user, input.newPassword, runtime.now());
-  await afterPasswordChange(runtime, user, session.id, 'password.set', breach !== 'unknown', request);
+  await afterPasswordChange(
+    runtime,
+    user,
+    session.id,
+    'password.set',
+    breach !== 'unknown',
+    request,
+  );
 }
 
 /** `me.remove_password` (BR-F01-20): only when a passkey or a linked provider remains to sign in with. */
@@ -417,8 +434,12 @@ export async function listSecurityEvents(input: {
     input.types && input.types.length > 0
       ? inArray(schema.securityEvent.type, [...input.types])
       : undefined,
-    input.since ? sql`${schema.securityEvent.occurred_at} >= ${input.since.toISOString()}::timestamptz` : undefined,
-    input.until ? sql`${schema.securityEvent.occurred_at} < ${input.until.toISOString()}::timestamptz` : undefined,
+    input.since
+      ? sql`${schema.securityEvent.occurred_at} >= ${input.since.toISOString()}::timestamptz`
+      : undefined,
+    input.until
+      ? sql`${schema.securityEvent.occurred_at} < ${input.until.toISOString()}::timestamptz`
+      : undefined,
   ];
   if (input.after !== undefined) {
     const cursor = decodeCursor(input.after);
@@ -439,4 +460,3 @@ export async function listSecurityEvents(input: {
     nextCursor: rows.length > input.first && last ? encodeCursor(last.occurred_at, last.id) : null,
   };
 }
-

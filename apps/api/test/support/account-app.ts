@@ -89,7 +89,8 @@ export class Browser {
   csrf: string | undefined;
   organization: string | undefined;
   ip = '127.0.0.1';
-  userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0 Safari/537.36';
+  userAgent =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0 Safari/537.36';
 
   constructor(private readonly test: AccountApp) {}
 
@@ -132,7 +133,8 @@ export class Browser {
     };
   }
 
-  get = (path: string, headers?: Record<string, string>) => this.call('GET', path, undefined, headers);
+  get = (path: string, headers?: Record<string, string>) =>
+    this.call('GET', path, undefined, headers);
   post = (path: string, body: object = {}, headers?: Record<string, string>) =>
     this.call('POST', path, body, headers);
 
@@ -192,6 +194,8 @@ export function totpCode(test: AccountApp, secretBase32: string, steps = 0): str
 export async function securityEvents(type: string, userIdFilter?: string) {
   return runInScope({ kind: 'platform' }, async () => {
     const rows = await db.select().from(schema.securityEvent);
-    return rows.filter((r) => r.type === type && (userIdFilter === undefined || r.user_account_id === userIdFilter));
+    return rows.filter(
+      (r) => r.type === type && (userIdFilter === undefined || r.user_account_id === userIdFilter),
+    );
   });
 }

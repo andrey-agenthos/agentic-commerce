@@ -48,7 +48,9 @@ export class SoftwareAuthenticator {
   ) {}
 
   private clientData(type: string, challenge: string): Buffer {
-    return Buffer.from(JSON.stringify({ type, challenge, origin: this.origin, crossOrigin: false }));
+    return Buffer.from(
+      JSON.stringify({ type, challenge, origin: this.origin, crossOrigin: false }),
+    );
   }
 
   /** The `RegistrationResponseJSON` for options from `me.mfa_webauthn_register_start`. */
@@ -102,9 +104,17 @@ export class SoftwareAuthenticator {
     this.counter = behaviour.counter ?? this.counter + 1;
     const counter = Buffer.alloc(4);
     counter.writeUInt32BE(this.counter);
-    const authData = Buffer.concat([sha256(options.rpId ?? this.rpId), Buffer.from([0x05]), counter]);
+    const authData = Buffer.concat([
+      sha256(options.rpId ?? this.rpId),
+      Buffer.from([0x05]),
+      counter,
+    ]);
     const clientData = this.clientData('webauthn.get', options.challenge);
-    const signature = sign('sha256', Buffer.concat([authData, sha256(clientData)]), this.keys.privateKey);
+    const signature = sign(
+      'sha256',
+      Buffer.concat([authData, sha256(clientData)]),
+      this.keys.privateKey,
+    );
     return {
       id: b64(this.credentialId),
       rawId: b64(this.credentialId),

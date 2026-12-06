@@ -142,13 +142,18 @@ export async function finishRegistration(
   } catch {
     throw new ApiError({ code: 'INVALID', field: 'credential', details: { reason: 'webauthn' } });
   }
-  if (!verified.verified) throw new ApiError({ code: 'INVALID', field: 'credential', details: { reason: 'webauthn' } });
-  const { credential, aaguid, credentialDeviceType, credentialBackedUp } = verified.registrationInfo;
+  if (!verified.verified)
+    throw new ApiError({ code: 'INVALID', field: 'credential', details: { reason: 'webauthn' } });
+  const { credential, aaguid, credentialDeviceType, credentialBackedUp } =
+    verified.registrationInfo;
   return {
     credentialId: Buffer.from(credential.id, 'base64url'),
     publicKey: Buffer.from(credential.publicKey),
     counter: credential.counter,
-    aaguid: /^[0-9a-f-]{36}$/i.test(aaguid) && aaguid !== '00000000-0000-0000-0000-000000000000' ? aaguid : null,
+    aaguid:
+      /^[0-9a-f-]{36}$/i.test(aaguid) && aaguid !== '00000000-0000-0000-0000-000000000000'
+        ? aaguid
+        : null,
     transports: credential.transports ?? null,
     backupEligible: credentialDeviceType === 'multiDevice',
     backedUp: credentialBackedUp,
@@ -215,7 +220,8 @@ export async function verifyAssertion(
   },
 ): Promise<{ factor: Factor; userId: string; userVerified: boolean }> {
   const token = await findChallenge(runtime, input.challengeId);
-  if (token.payload['type'] !== 'authentication') throw authError('TOKEN_INVALID', { field: 'challenge_id' });
+  if (token.payload['type'] !== 'authentication')
+    throw authError('TOKEN_INVALID', { field: 'challenge_id' });
   if (token.payload['passwordless'] !== input.passwordless) {
     throw authError('TOKEN_INVALID', { field: 'challenge_id' });
   }
@@ -239,7 +245,8 @@ export async function verifyAssertion(
     )
     .limit(1);
   if (!factor?.webauthn_public_key) throw authError('MFA_INVALID_CODE');
-  if (input.userId !== null && factor.user_account_id !== input.userId) throw authError('MFA_INVALID_CODE');
+  if (input.userId !== null && factor.user_account_id !== input.userId)
+    throw authError('MFA_INVALID_CODE');
   if (input.passwordless) {
     if (!factor.is_passwordless) throw authError('MFA_INVALID_CODE');
     const handle = response.response?.userHandle;
@@ -264,9 +271,7 @@ export async function verifyAssertion(
         id: toB64(factor.webauthn_credential_id as Buffer),
         publicKey: new Uint8Array(factor.webauthn_public_key),
         counter: factor.webauthn_sign_count ?? 0,
-        ...(factor.webauthn_transports
-          ? { transports: factor.webauthn_transports as never }
-          : {}),
+        ...(factor.webauthn_transports ? { transports: factor.webauthn_transports as never } : {}),
       },
     });
   } catch {

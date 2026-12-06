@@ -18,7 +18,12 @@ export class RedisOrgActivityStore implements OrgActivityStore {
     }
   }
 
-  async touch(sessionId: string, organizationId: string, at: Date, ttlSeconds: number): Promise<void> {
+  async touch(
+    sessionId: string,
+    organizationId: string,
+    at: Date,
+    ttlSeconds: number,
+  ): Promise<void> {
     try {
       await this.redis.set(
         `${this.prefix}${sessionId}:${organizationId}`,
@@ -33,7 +38,9 @@ export class RedisOrgActivityStore implements OrgActivityStore {
 
   async claimOnce(key: string, ttlSeconds: number): Promise<boolean> {
     try {
-      return (await this.redis.set(`${this.prefix}once:${key}`, '1', 'EX', ttlSeconds, 'NX')) === 'OK';
+      return (
+        (await this.redis.set(`${this.prefix}once:${key}`, '1', 'EX', ttlSeconds, 'NX')) === 'OK'
+      );
     } catch {
       return false;
     }

@@ -126,7 +126,13 @@ export async function revokeOwnSession(
  */
 export async function revokeAllSessions(
   runtime: AuthRuntime,
-  input: { userId: string; email: string; locale: string; currentSessionId: string; includeCurrent: boolean },
+  input: {
+    userId: string;
+    email: string;
+    locale: string;
+    currentSessionId: string;
+    includeCurrent: boolean;
+  },
   request: RequestInfo,
 ): Promise<number> {
   const count = await revokeUserSessions(

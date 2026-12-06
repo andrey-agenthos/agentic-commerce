@@ -42,7 +42,10 @@ export class OrgAccessEvaluator {
     return currentScope() === undefined ? runInScope(scope, fn) : fn();
   }
 
-  async evaluate(request: OrgAccessRequest, options: { fresh?: boolean } = {}): Promise<OrgAccessResult> {
+  async evaluate(
+    request: OrgAccessRequest,
+    options: { fresh?: boolean } = {},
+  ): Promise<OrgAccessResult> {
     const now = this.runtime.now().getTime();
     const key = `${request.sessionId}:${request.organizationId}:${request.clientIp}:${String(this.versions.get(request.organizationId) ?? 0)}`;
     const cached = this.cache.get(key);
@@ -153,7 +156,8 @@ export class OrgAccessEvaluator {
         `break-glass:${session.id}:${organization.id}`,
         session.expires_at.getTime() > Date.now() ? 30 * 86_400 : 3600,
       );
-      if (first) await this.note('org_access.sso_break_glass', request, session.id, null, organization.id);
+      if (first)
+        await this.note('org_access.sso_break_glass', request, session.id, null, organization.id);
     }
     return result;
   }

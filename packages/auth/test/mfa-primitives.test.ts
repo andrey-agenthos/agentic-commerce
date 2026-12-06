@@ -52,11 +52,11 @@ describe('organization access helpers (§8.12)', () => {
     const since = new Date('2026-01-10T00:00:00Z');
     const joinedEarly = new Date('2026-01-01T00:00:00Z');
     const joinedLate = new Date('2026-01-20T00:00:00Z');
-    expect(mfaDeadline({ mfaRequiredSince: since, mfaGraceDays: 7 }, joinedEarly).toISOString()).toBe(
-      '2026-01-17T00:00:00.000Z',
-    );
-    expect(mfaDeadline({ mfaRequiredSince: since, mfaGraceDays: 7 }, joinedLate).toISOString()).toBe(
-      '2026-01-27T00:00:00.000Z',
-    );
+    expect(
+      mfaDeadline({ mfaRequiredSince: since, mfaGraceDays: 7 }, joinedEarly).toISOString(),
+    ).toBe('2026-01-17T00:00:00.000Z');
+    expect(
+      mfaDeadline({ mfaRequiredSince: since, mfaGraceDays: 7 }, joinedLate).toISOString(),
+    ).toBe('2026-01-27T00:00:00.000Z');
   });
 });

@@ -18,11 +18,7 @@ export function generateRecoveryCode(): string {
 
 /** Uppercase, no spaces or hyphens, and Crockford's look-alikes folded: O to 0, I and L to 1. */
 export function normalizeRecoveryCode(input: string): string {
-  return input
-    .toUpperCase()
-    .replace(/[\s-]/g, '')
-    .replace(/O/g, '0')
-    .replace(/[IL]/g, '1');
+  return input.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 }
 
 /** Replaces the user's codes with a new batch and returns the plain codes, once. */
@@ -36,13 +32,17 @@ export async function replaceRecoveryCodes(userId: string): Promise<string[]> {
       code_hash: await hash(normalizeRecoveryCode(code), ARGON2_LOW),
     })),
   );
-  await db.delete(schema.userRecoveryCode).where(eq(schema.userRecoveryCode.user_account_id, userId));
+  await db
+    .delete(schema.userRecoveryCode)
+    .where(eq(schema.userRecoveryCode.user_account_id, userId));
   await db.insert(schema.userRecoveryCode).values(rows);
   return codes;
 }
 
 export async function deleteRecoveryCodes(userId: string): Promise<void> {
-  await db.delete(schema.userRecoveryCode).where(eq(schema.userRecoveryCode.user_account_id, userId));
+  await db
+    .delete(schema.userRecoveryCode)
+    .where(eq(schema.userRecoveryCode.user_account_id, userId));
 }
 
 export async function recoveryCodesRemaining(userId: string): Promise<number> {
@@ -50,7 +50,10 @@ export async function recoveryCodesRemaining(userId: string): Promise<number> {
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.userRecoveryCode)
     .where(
-      and(eq(schema.userRecoveryCode.user_account_id, userId), isNull(schema.userRecoveryCode.used_at)),
+      and(
+        eq(schema.userRecoveryCode.user_account_id, userId),
+        isNull(schema.userRecoveryCode.used_at),
+      ),
     );
   return row?.n ?? 0;
 }
@@ -80,7 +83,10 @@ export async function useRecoveryCode(
     .select()
     .from(schema.userRecoveryCode)
     .where(
-      and(eq(schema.userRecoveryCode.user_account_id, userId), isNull(schema.userRecoveryCode.used_at)),
+      and(
+        eq(schema.userRecoveryCode.user_account_id, userId),
+        isNull(schema.userRecoveryCode.used_at),
+      ),
     );
   for (const code of unused) {
     let matches = false;

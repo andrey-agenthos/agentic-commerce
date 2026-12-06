@@ -15,13 +15,7 @@ import {
 import type { AuthRuntime } from './runtime.js';
 import { recordSecurityEvent } from './security-events.js';
 import { revokeUserSessions } from './session.js';
-import {
-  base32Decode,
-  base32Encode,
-  generateTotpSecret,
-  matchTotp,
-  otpauthUri,
-} from './totp.js';
+import { base32Decode, base32Encode, generateTotpSecret, matchTotp, otpauthUri } from './totp.js';
 import { publishUserEvent } from './user-events.js';
 import { finishRegistration, beginRegistration, userHandleOf } from './webauthn.js';
 
@@ -106,7 +100,10 @@ export async function refreshMfaCache(userId: string): Promise<{ enabled: boolea
 }
 
 /** Pending factors older than 30 minutes are dropped (§5.4); run on enrolment and by the sweeper. */
-export async function dropStalePendingFactors(runtime: AuthRuntime, userId?: string): Promise<void> {
+export async function dropStalePendingFactors(
+  runtime: AuthRuntime,
+  userId?: string,
+): Promise<void> {
   const cutoff = new Date(runtime.now().getTime() - PENDING_FACTOR_TTL_SECONDS * 1000);
   await db
     .delete(schema.userMfaFactor)
@@ -142,7 +139,11 @@ export async function onFactorActivated(
     ip: request.client.ip,
     userAgent: request.client.userAgent,
     actorId: user.id,
-    details: { factor_id: encodePublicId('mfa', factor.id), type: factor.type, passwordless: factor.is_passwordless },
+    details: {
+      factor_id: encodePublicId('mfa', factor.id),
+      type: factor.type,
+      passwordless: factor.is_passwordless,
+    },
   });
   await publishUserEvent(runtime, {
     type: 'user.mfa_factor_added',
@@ -277,7 +278,10 @@ export async function webauthnRegisterStart(
 ) {
   const count = (await activeFactorsOf(user.id)).filter((f) => f.type === 'webauthn').length;
   if (count >= MAX_WEBAUTHN_FACTORS) {
-    throw new ApiError({ code: 'INVALID', details: { reason: 'too_many_webauthn_factors', max: MAX_WEBAUTHN_FACTORS } });
+    throw new ApiError({
+      code: 'INVALID',
+      details: { reason: 'too_many_webauthn_factors', max: MAX_WEBAUTHN_FACTORS },
+    });
   }
   const begun = await beginRegistration(runtime, {
     userId: user.id,
@@ -286,7 +290,10 @@ export async function webauthnRegisterStart(
     kind,
     ip: request.client.ip,
   });
-  return { challenge_id: begun.challengeId, options: begun.options as unknown as Record<string, unknown> };
+  return {
+    challenge_id: begun.challengeId,
+    options: begun.options as unknown as Record<string, unknown>,
+  };
 }
 
 export async function webauthnRegisterFinish(
@@ -322,7 +329,8 @@ export async function webauthnRegisterFinish(
       webauthn_transports: verified.transports,
       webauthn_backup_eligible: verified.backupEligible,
       webauthn_backed_up: verified.backedUp,
-      webauthn_user_handle: Buffer.compare(handle, verified.userHandle) === 0 ? handle : verified.userHandle,
+      webauthn_user_handle:
+        Buffer.compare(handle, verified.userHandle) === 0 ? handle : verified.userHandle,
       is_passwordless: verified.kind === 'passkey',
     })
     .returning();
@@ -429,7 +437,11 @@ export async function removeFactor(
     ip: request.client.ip,
     userAgent: request.client.userAgent,
     actorId: user.id,
-    details: { factor_id: encodePublicId('mfa', factor.id), type: factor.type, sessions_revoked: revoked },
+    details: {
+      factor_id: encodePublicId('mfa', factor.id),
+      type: factor.type,
+      sessions_revoked: revoked,
+    },
   });
   await publishUserEvent(runtime, {
     type: 'user.mfa_factor_removed',
@@ -461,7 +473,8 @@ export async function regenerateRecoveryCodes(
   currentSessionId: string,
   request: RequestInfo,
 ) {
-  if (!user.mfa_enabled) throw new ApiError({ code: 'STATE_TRANSITION', details: { reason: 'no_mfa' } });
+  if (!user.mfa_enabled)
+    throw new ApiError({ code: 'STATE_TRANSITION', details: { reason: 'no_mfa' } });
   const codes = await replaceRecoveryCodes(user.id);
   // BR-F01-44: the other sessions end, this one stays.
   await revokeUserSessions(
