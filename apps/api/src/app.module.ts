@@ -11,6 +11,8 @@ import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js'
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { WarehousesModule } from './warehouses/warehouses.module.js';
+import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import type { CustomersModuleOptions } from './customers/ports.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
@@ -84,6 +86,7 @@ export class AppModule implements OnApplicationShutdown {
       categories?: CategoriesModuleOptions;
       brands?: BrandsModuleOptions;
       customers?: CustomersModuleOptions;
+      warehouses?: WarehousesModuleOptions;
       collections?: CollectionsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
@@ -108,6 +111,7 @@ export class AppModule implements OnApplicationShutdown {
       categories,
       brands,
       customers,
+      warehouses,
       collections,
       auditLog,
       ...gatewayOptions
@@ -151,6 +155,7 @@ export class AppModule implements OnApplicationShutdown {
               CategoriesModule.forRoot(categories),
               BrandsModule.forRoot(brands),
               CustomersModule.forRoot(customers),
+              WarehousesModule.forRoot(warehouses),
               CollectionsModule.forRoot(collections),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),

@@ -82,6 +82,9 @@ import { Route as OrgSlugStoreSlugEnvSlugProductsProductIdIndexRouteImport } fro
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.$channelId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.new'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.warehouses.index'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.warehouses.$warehouseId'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.warehouses.new'
 import { Route as OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.translations.$entityType.index'
 import { Route as OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.translations.$entityType.$entityId'
 import { Route as OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.$productId.variants.$variantId'
@@ -488,6 +491,24 @@ const OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute =
     path: '/settings/channels/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute =
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRouteImport.update({
+    id: '/settings/warehouses/',
+    path: '/settings/warehouses/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute =
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRouteImport.update({
+    id: '/settings/warehouses/$warehouseId',
+    path: '/settings/warehouses/$warehouseId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute =
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRouteImport.update({
+    id: '/settings/warehouses/new',
+    path: '/settings/warehouses/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute =
   OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRouteImport.update({
     id: '/translations/$entityType/',
@@ -579,9 +600,12 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/': typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
 }
@@ -654,9 +678,12 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
 }
@@ -733,9 +760,12 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/': typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
 }
@@ -813,9 +843,12 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
   fileRoutesByTo: FileRoutesByTo
@@ -888,9 +921,12 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/translations'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
   id:
@@ -966,9 +1002,12 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
   fileRoutesById: FileRoutesById
@@ -1500,6 +1539,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
+      path: '/settings/warehouses'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
+      path: '/settings/warehouses/$warehouseId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
+      path: '/settings/warehouses/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': {
       id: '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
       path: '/translations/$entityType'
@@ -1630,9 +1690,12 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
   OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute: typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
 }
@@ -1704,12 +1767,18 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute:
       OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute,
+    OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute:
+      OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute:
+      OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute,
     OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute:
       OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute,
     OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute:
       OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute:
       OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute,
     OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute:
       OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute,
     OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute:

@@ -330,6 +330,13 @@
       "when": 1796575937648,
       "tag": "0046_customers_core",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796587781527,
+      "tag": "0047_warehouses_core",
+      "breakpoints": true
     }
   ]
 }
