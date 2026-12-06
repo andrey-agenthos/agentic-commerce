@@ -15,7 +15,9 @@ const RFC_SECRET = Buffer.from('12345678901234567890');
 describe('TOTP (BR-F01-30)', () => {
   it('matches the RFC 4226 HOTP test vectors', () => {
     const expected = ['755224', '287082', '359152', '969429', '338314', '254676'];
-    expected.forEach((code, counter) => { expect(hotp(RFC_SECRET, counter)).toBe(code); });
+    expected.forEach((code, counter) => {
+      expect(hotp(RFC_SECRET, counter)).toBe(code);
+    });
   });
 
   it('matches the RFC 6238 SHA-1 vector and accepts one step of drift only', () => {
