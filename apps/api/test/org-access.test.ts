@@ -10,7 +10,6 @@ import {
   signUp,
   startAccountApp,
   totpCode,
-  userId,
   type AccountApp,
 } from './support/account-app.js';
 
@@ -83,7 +82,7 @@ async function enrollTotp(browser: Browser): Promise<string> {
 describe('organization session policy (F01.8, AC-F01-16)', () => {
   it('asks for a fresh sign-in after the organization idle time, and only for that organization', async () => {
     const a = await owner();
-    const b = await owner();
+    await owner();
     await setPolicy(a, { session_idle_timeout_minutes: 15 });
     // The same person also belongs to organization B, which has no policy.
     const joined = await a.browser.post('/organization', {
@@ -102,7 +101,6 @@ describe('organization session policy (F01.8, AC-F01-16)', () => {
     a.browser.organization = second;
     const other = await a.browser.get(`/organization/${second}`);
     expect(other.status).toBe(200);
-    void b;
   });
 });
 
@@ -279,6 +277,5 @@ describe('single sign-on enforcement (BR-F01-58, AC-F02-10)', () => {
     );
     const accepted = await invited.post('/invitation/accept', { token });
     expect(accepted.status).toBe(200);
-    void userId;
   });
 });

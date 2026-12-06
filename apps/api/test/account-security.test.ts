@@ -3,7 +3,6 @@ import { db, eq, runInScope, schema } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   Browser,
-  HOST,
   ORIGIN,
   PASSWORD,
   errorCode,
@@ -11,7 +10,6 @@ import {
   signUp,
   startAccountApp,
   totpCode,
-  userId,
   type AccountApp,
 } from './support/account-app.js';
 import { SoftwareAuthenticator } from './support/software-authenticator.js';
@@ -28,7 +26,6 @@ const EMAIL = 'ana@example.com';
 type Rec = Record<string, unknown>;
 
 describe('two-step verification with an authenticator app (F01.5)', () => {
-  const home = new Browser(test as never);
   let browser: Browser;
   let secret = '';
   let recoveryCodes: string[] = [];
@@ -39,7 +36,6 @@ describe('two-step verification with an authenticator app (F01.5)', () => {
     browser = new Browser(test);
     uid = await signUp(test, browser, EMAIL);
   });
-  void home;
 
   it('enrols TOTP: a pending factor, the secret once, then ten recovery codes once (AC-F01-12)', async () => {
     const start = await browser.post('/me/mfa-totp-enroll-start');
@@ -493,5 +489,3 @@ describe('the personal account (F01.7)', () => {
     expect([...times].sort().reverse()).toEqual(times);
   });
 });
-
-void [HOST, userId];

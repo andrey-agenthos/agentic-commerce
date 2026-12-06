@@ -129,7 +129,9 @@ export async function createApp(
   const orgAccess =
     platform && auth ? new OrgAccessEvaluator(auth, new AllowAllEntitlements()) : undefined;
   if (orgAccess)
-    accessResolver.onInvalidate((organizationId) => orgAccess.invalidate(organizationId));
+    accessResolver.onInvalidate((organizationId) => {
+      orgAccess.invalidate(organizationId);
+    });
   const authenticator =
     options.authenticator ??
     (platform && auth

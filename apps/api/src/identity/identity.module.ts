@@ -72,7 +72,6 @@ import {
   revokeAllSessions,
   revokeOwnSession,
   sendStepUpCode,
-  sessionDto,
   setDefaultFactor,
   setPassword,
   signInPasskey,
