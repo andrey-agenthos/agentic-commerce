@@ -241,7 +241,7 @@ async function snapshotOf(row: WarehouseRow) {
   if (!presented) throw new ApiError({ code: 'INTERNAL' });
   /* eslint-disable @typescript-eslint/no-unused-vars -- these three are left out of events */
   const { private_metadata: _p, readiness: _r, stock_summary: _s, ...rest } = presented;
-  /* eslint-enable @typescript-eslint/no-unused-vars */
+  /* eslint-enable @typescript-eslint/no-unused-vars -- end of the block above */
   return rest;
 }
 
@@ -342,7 +342,7 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
     let hours: OpeningHours | undefined;
     if (input.opening_hours !== undefined) {
       hours = checkOpeningHours(input.opening_hours);
-      out.opening_hours = hours as Record<string, unknown>;
+      out.opening_hours = hours;
     }
     if (input.timezone !== undefined) out.timezone = checkTimezone(input.timezone);
     if (input.fulfillment_cutoff_time !== undefined) {
@@ -354,7 +354,7 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
       out.business_days = normalizeBusinessDays(input.business_days);
     }
     if (input.holidays !== undefined) {
-      out.holidays = checkHolidays(input.holidays) as Record<string, unknown>[];
+      out.holidays = checkHolidays(input.holidays);
     }
     if (input.external_reference !== undefined) {
       const reference = textOrNull(input.external_reference);
@@ -386,7 +386,7 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
       address: out.address ?? current?.address ?? {},
       latitude: latitude === null ? null : Number(latitude),
       longitude: longitude === null ? null : Number(longitude),
-      openingHours: hours ?? ((current?.opening_hours ?? {}) as OpeningHours),
+      openingHours: hours ?? current?.opening_hours ?? {},
     });
     return out;
   }
@@ -708,12 +708,7 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
       ];
       if (merged.length > 400) throw invalid('holidays', 'too_many');
       return present(
-        await updateRow(
-          current,
-          { holidays: merged as Record<string, unknown>[] },
-          context,
-          'warehouse.apply_holiday_template',
-        ),
+        await updateRow(current, { holidays: merged }, context, 'warehouse.apply_holiday_template'),
       );
     }) satisfies OperationHandler<typeof warehouseApplyHolidayTemplate>,
 
