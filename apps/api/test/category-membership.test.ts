@@ -1,5 +1,6 @@
 import { decodePublicId } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
+import { removeStalePins } from '../../worker/src/consumers/categories.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   errorOf,
@@ -12,6 +13,7 @@ import {
 /** F08.3 product membership: AC-F08-10, 11, 12 and the listing and count rules. */
 
 const decodeId = (id: string) => decodePublicId('prd', id);
+const decodeCategory = (id: string) => decodePublicId('cat', id);
 let app: CatalogApp;
 let token: string;
 let type: string;
@@ -207,5 +209,32 @@ describe('pins (F08.4)', () => {
     expect((await pins(c)).body['pins_count'] as number).toBe(1);
     const events = await app.eventsOf('category.pins_changed');
     expect(events.length).toBeGreaterThan(0);
+  });
+
+  it('the worker consumer removes the pin of a product that was recategorised elsewhere', async () => {
+    const c = await category('Pin async');
+    const p = await product(c);
+    const q = await product(c);
+    const r = await product(c);
+    await pin(c, [
+      { product_id: p, position: 1 },
+      { product_id: q, position: 2 },
+      { product_id: r, position: 3 },
+    ]);
+    const patched = await app.call(token, 'PATCH', `/product/${q}`, { primary_category: null });
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    const removed = await app.inEnvironment(async () => {
+      const [row] = (
+        await db.execute<{ environment_id: string }>(
+          sql`select environment_id::text from category where id = ${decodeCategory(c)}`,
+        )
+      ).rows;
+      return removeStalePins(row?.environment_id ?? '');
+    });
+    expect(removed).toBe(1);
+    const left = await get(`/category/${c}`);
+    expect(left.body['pins_count']).toBe(2);
+    const set = await post(`/category/${c}/set-pins`, { product_ids: [r, p] });
+    expect((set.body['pins'] as unknown[]).length).toBe(2);
   });
 });
