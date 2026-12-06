@@ -76,8 +76,25 @@ export class NoCategoryReferences implements CategoryReferences {
   }
 }
 
+export type ProductMembershipFacts = { id: string; name: string; primaryCategoryId: string | null };
+
 /** What the tree operations need of the products that sit in categories (F07). */
 export interface ProductCategoryLinks {
+  /** The non-deleted products among `productIds` with their primary category (raw uuids). */
+  find(productIds: readonly string[]): Promise<Map<string, ProductMembershipFacts>>;
+  /**
+   * Applies a membership change to a product through F07: `primary` writes
+   * `product.primary_category_id`; `additional` is reported in `product.updated`
+   * (`additional_category_ids`). Emits `product.updated` and the product audit entry.
+   */
+  applyChange(
+    productId: string,
+    change: {
+      primary?: { from: string | null; to: string | null };
+      additional?: { from: readonly string[]; to: readonly string[] };
+    },
+    context: OperationContext,
+  ): Promise<void>;
   /** Non-deleted products whose primary category is one of `categoryIds`. */
   countPrimary(categoryIds: readonly string[]): Promise<number>;
   /**

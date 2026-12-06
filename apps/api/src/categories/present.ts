@@ -78,8 +78,8 @@ export async function loadPresentation(rows: readonly CategoryRow[]) {
 }
 
 /** Pins per category (F08.4 fills `category_product_pin`; until then none). */
-async function pinCounts(_ids: readonly string[]): Promise<Map<string, number>> {
-  return new Map();
+function pinCounts(ids: readonly string[]): Promise<Map<string, number>> {
+  return Promise.resolve(new Map<string, number>(ids.map((id) => [id, 0] as const).slice(0, 0)));
 }
 
 export type Presentation = Awaited<ReturnType<typeof loadPresentation>>;

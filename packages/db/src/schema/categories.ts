@@ -13,8 +13,15 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { environmentId, standardColumns, tenantIsolation, timestamptz } from '../columns.js';
+import {
+  environmentId,
+  standardColumns,
+  tenantIsolation,
+  timestamptz,
+  type ActorType,
+} from '../columns.js';
 import { asset } from './media.js';
+import { product } from './products.js';
 import { environment } from './tenancy.js';
 
 // F08 categories, collections, brands and tags. One file for the module; each slice adds its
@@ -165,3 +172,31 @@ export const categoryTranslation = pgTable(
   ],
 );
 export type CategoryTranslationRow = typeof categoryTranslation.$inferSelect;
+
+/**
+ * F08 §5.4 `product_category` (F08.3): the additional categories of a product. The primary one is
+ * `product.primary_category_id` (F07) and never appears here (BR-F08-07).
+ */
+export const productCategory = pgTable(
+  'product_category',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_id: uuid('product_id')
+      .notNull()
+      .references(() => product.id, { onDelete: 'cascade' }),
+    category_id: uuid('category_id')
+      .notNull()
+      .references(() => category.id, { onDelete: 'cascade' }),
+    sort_order: smallint('sort_order').notNull().default(0),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.product_id, t.category_id] }),
+    check('product_category_sort_order', sql`${t.sort_order} BETWEEN 0 AND 19`),
+    index('ix_product_category_category').on(t.environment_id, t.category_id, t.product_id),
+  ],
+);
+export type ProductCategoryRow = typeof productCategory.$inferSelect;

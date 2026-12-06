@@ -2,12 +2,15 @@ import {
   categoryBulkDelete,
   categoryBulkMove,
   categoryCreate,
+  categoryAssignProducts,
   categoryDelete,
   categoryGet,
   categoryList,
   categoryMove,
+  categoryProducts,
   categoryReorder,
   categoryTree,
+  categoryUnassignProducts,
   categoryUpdate,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
@@ -23,6 +26,7 @@ import {
   UnavailableCategoryBulk,
   type CategoryDependencies,
 } from './ports.js';
+import { membershipHandlers } from './membership.handlers.js';
 import { treeHandlers } from './tree.handlers.js';
 
 const CATEGORY_DEPENDENCIES = Symbol('CATEGORY_DEPENDENCIES');
@@ -68,6 +72,7 @@ export class CategoriesModule implements OnModuleInit {
   onModuleInit(): void {
     const c = categoryHandlers(this.deps);
     const t = treeHandlers(this.deps);
+    const m = membershipHandlers(this.deps);
     this.handlers.implement(categoryList, c.list);
     this.handlers.implement(categoryGet, c.get);
     this.handlers.implement(categoryTree, c.tree);
@@ -78,5 +83,8 @@ export class CategoriesModule implements OnModuleInit {
     this.handlers.implement(categoryBulkMove, t.bulkMove);
     this.handlers.implement(categoryDelete, t.delete);
     this.handlers.implement(categoryBulkDelete, t.bulkDelete);
+    this.handlers.implement(categoryAssignProducts, m.assign);
+    this.handlers.implement(categoryUnassignProducts, m.unassign);
+    this.handlers.implement(categoryProducts, m.products);
   }
 }
