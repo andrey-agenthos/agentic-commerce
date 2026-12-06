@@ -53,7 +53,7 @@ async function owner(): Promise<Fixture> {
   if (created.status !== 201 && created.status !== 200)
     throw new Error(JSON.stringify(created.body));
   const orgPublic = created.body['id'] as string;
-  return { browser, email, uid, orgPublic, orgId: decodePublicId('org', orgPublic) };
+  return { browser, email, uid, orgPublic, orgId: decodePublicId('org', orgPublic) as string };
 }
 
 async function setPolicy(fx: Fixture, values: Partial<typeof schema.organization.$inferInsert>) {
