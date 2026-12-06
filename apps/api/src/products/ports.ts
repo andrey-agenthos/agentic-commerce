@@ -1,5 +1,5 @@
 import { ApiError, encodePublicId } from '@commerce/contracts';
-import { and, db, eq, inArray, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, schema, sql, type SQL } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type { AuditWriter } from '../audit/ports.js';
 
@@ -61,6 +61,29 @@ export type VariantSelection = {
   pairs: { attributeId: string; key: string }[];
 };
 
+/** A selection axis as the storefront shows it, with the values the product's variants hold (F06 §8.3, §9). */
+export type StorefrontAxis = {
+  slug: string;
+  name: string;
+  inputType: string;
+  /** F06 `selection_display`. */
+  display: string;
+  values: { slug: string; name: string; swatchHex: string | null }[];
+};
+
+/** The selection axes of a product's variants and what each variant holds, by attribute slug. */
+export type StorefrontSelection = {
+  axes: StorefrontAxis[];
+  /** Variant uuid to `{ attribute slug: value slug }`. */
+  byVariant: Map<string, Record<string, string>>;
+};
+
+/** A value of a storefront-visible attribute of a product or variant. */
+export type StorefrontAttribute = {
+  attribute: { slug: string; name: string; inputType: string; group: string | null };
+  values: { slug: string | null; name: string }[];
+};
+
 export interface AttributeAssignments {
   /**
    * Replaces the owner's values for the attributes in `entries`, in the caller's transaction.
@@ -75,6 +98,10 @@ export interface AttributeAssignments {
   missingRequired(owners: readonly AttributeOwner[]): Promise<MissingAttribute[]>;
   /** The selection values of variants, by variant id. */
   selection(variantIds: readonly string[]): Promise<Map<string, VariantSelection>>;
+  /** Storefront projection of the selection attributes (F07.7); without it the product shows none. */
+  storefrontSelection?(typeId: string, variantIds: readonly string[]): Promise<StorefrontSelection>;
+  /** Storefront-visible attribute values of a product or variant (F07.7); without it none are shown. */
+  storefrontAttributes?(owner: AttributeOwner): Promise<StorefrontAttribute[]>;
 }
 
 /**
@@ -238,11 +265,171 @@ export class NoAssetUsages implements AssetUsages {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Category tree (F08, not built): the lookups the admin list and the storefront filters need
+
+/**
+ * What the product lists need of the F08 category tree. F08 stores the tree and the additional
+ * categories of a product; until it exists the default knows no descendants and no additional
+ * categories.
+ */
+export interface CategoryTree {
+  /** The categories in `ids` and all their descendants (raw uuids). */
+  descendants(ids: readonly string[]): Promise<string[]>;
+  /**
+   * A SQL condition over `productId` (a product uuid column) that holds when the product sits in
+   * one of `categoryIds` as an additional category; `null` when no such memberships are stored.
+   */
+  additionalMembership(productId: SQL, categoryIds: readonly string[]): SQL | null;
+}
+
+export class FlatCategoryTree implements CategoryTree {
+  descendants(ids: readonly string[]): Promise<string[]> {
+    return Promise.resolve([...ids]);
+  }
+  additionalMembership(): SQL | null {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Attribute filters (F06.6, not built)
+
+/** One entry of the `attributes` filter (§9.2.1); `attribute` and the values are as the caller sent them. */
+export type AttributeFilter = {
+  attribute: string;
+  values?: readonly string[] | undefined;
+  range?: { gte?: string | undefined; lte?: string | undefined } | undefined;
+  boolean?: boolean | undefined;
+  date_range?: { gte?: string | undefined; lte?: string | undefined } | undefined;
+  is_set?: boolean | undefined;
+};
+
+/**
+ * The attribute-value queries of the lists. F06.6 owns the value tables, so it returns the SQL;
+ * `ownerId` is the uuid column of the products or variants being listed. `null` means no values
+ * are stored, so a filter on them matches nothing.
+ */
+export interface AttributeFilters {
+  /** Owners whose values satisfy every filter. */
+  matching(
+    owner: 'product' | 'variant',
+    ownerId: SQL,
+    filters: readonly AttributeFilter[],
+  ): SQL | null;
+  /** Products lacking a value for a required attribute; `null` uses `product.missing_required_count`. */
+  missingRequired(ownerId: SQL): SQL | null;
+}
+
+export class NoAttributeFilters implements AttributeFilters {
+  matching(): SQL | null {
+    return null;
+  }
+  missingRequired(): SQL | null {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Asset delivery URLs (F09.4) and stock (F10): what the storefront shows of them
+
+/** A public asset as the storefront links to it. */
+export type DeliveredAsset = {
+  url: string;
+  width: number | null;
+  height: number | null;
+  kind: string;
+  alt: string | null;
+  renditions: Record<string, string>;
+};
+
+/**
+ * F09.4 builds delivery URLs (host, media path token, signing). It is not built, so the default
+ * returns the URL path of the original (§8.5.1) without a host; private, trashed or not ready
+ * assets are not returned.
+ */
+export interface AssetDelivery {
+  /** By asset uuid. */
+  deliver(assetIds: readonly string[]): Promise<Map<string, DeliveredAsset>>;
+}
+
+export class DatabaseAssetDelivery implements AssetDelivery {
+  async deliver(assetIds: readonly string[]): Promise<Map<string, DeliveredAsset>> {
+    const out = new Map<string, DeliveredAsset>();
+    if (assetIds.length === 0) return out;
+    const rows = await db
+      .select({
+        id: schema.asset.id,
+        kind: schema.asset.kind,
+        status: schema.asset.status,
+        visibility: schema.asset.visibility,
+        deleted_at: schema.asset.deleted_at,
+        seo_filename: schema.asset.seo_filename,
+        extension: schema.asset.extension,
+        delivery_rev: schema.asset.delivery_rev,
+        width: schema.asset.width,
+        height: schema.asset.height,
+        alt: schema.asset.alt,
+      })
+      .from(schema.asset)
+      .where(inArray(schema.asset.id, [...assetIds]));
+    const [settings] = await db
+      .select({ token: schema.mediaSettings.media_path_token })
+      .from(schema.mediaSettings)
+      .limit(1);
+    const token = settings?.token ?? 'media';
+    for (const row of rows) {
+      if (row.deleted_at !== null || row.status !== 'ready' || row.visibility !== 'public')
+        continue;
+      const id = encodePublicId('ast', row.id);
+      const file = `${row.seo_filename}${row.extension ? `.${row.extension}` : ''}`;
+      const base = `${token}/${row.kind === 'image' ? 'i' : 'o'}/${id}/r${String(row.delivery_rev)}`;
+      out.set(row.id, {
+        url: row.kind === 'image' ? `/${base}/-/${file}` : `/${base}/${file}`,
+        width: row.width,
+        height: row.height,
+        kind: row.kind,
+        alt: row.alt,
+        renditions:
+          row.kind === 'image'
+            ? {
+                thumb_300: `/${base}/w_300,f_auto/${file}`,
+                thumb_600: `/${base}/w_600,f_auto/${file}`,
+              }
+            : {},
+      });
+    }
+    return out;
+  }
+}
+
+/**
+ * F10 stock: the quantity a shopper may buy, per variant, capped by the channel setting. F10 is
+ * not built, so the default knows none (`null` = not known or not limited).
+ */
+export interface StockAvailability {
+  quantities(
+    variantIds: readonly string[],
+    channelId: string,
+    country: string | undefined,
+  ): Promise<Map<string, number | null>>;
+}
+
+export class NoStockAvailability implements StockAvailability {
+  quantities(): Promise<Map<string, number | null>> {
+    return Promise.resolve(new Map<string, number | null>());
+  }
+}
+
 export type ProductDependencies = {
   assetUsages: AssetUsages;
   settings: CatalogSettingsReader;
   channels: ChannelAccess;
   assignments: AttributeAssignments;
+  categories: CategoryTree;
+  delivery: AssetDelivery;
+  stock: StockAvailability;
+  attributeFilters: AttributeFilters;
   checks: PublishChecks;
   audit: AuditWriter;
   /** The clock, replaceable in tests. */

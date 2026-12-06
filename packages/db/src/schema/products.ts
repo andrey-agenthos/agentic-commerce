@@ -149,6 +149,8 @@ export const product = pgTable(
       .on(t.environment_id, t.deleted_at)
       .where(sql`${t.deleted_at} IS NOT NULL`),
     index('ix_product_name_trgm').using('gin', t.environment_id, sql`${t.name} gin_trgm_ops`),
+    // F07.6 search: prefix and substring matches on the slug.
+    index('ix_product_slug_trgm').using('gin', t.environment_id, sql`${t.slug} gin_trgm_ops`),
     index('ix_product_metadata').using('gin', sql`${t.metadata} jsonb_path_ops`),
   ],
 );
@@ -290,6 +292,10 @@ export const productVariant = pgTable(
     index('ix_variant_mpn')
       .on(t.environment_id, t.mpn)
       .where(sql`${t.mpn} IS NOT NULL`),
+    // F07.6 search: SKU prefix and substring matches (`sku` is citext, the index is on its text).
+    index('ix_variant_sku_trgm')
+      .using('gin', t.environment_id, sql`(${t.sku}::text) gin_trgm_ops`)
+      .where(sql`${t.sku} IS NOT NULL`),
     index('ix_variant_preorder_end')
       .on(t.environment_id, t.preorder_end_at)
       .where(sql`${t.is_preorder}`),
