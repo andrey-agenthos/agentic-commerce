@@ -6,13 +6,10 @@ export { organizationMessages } from './messages';
 export { OrganizationOverviewPage } from './pages/overview-page';
 export {
   ApiKeysPage,
-  AuditLogPage,
   BillingInvoicesPage,
   BillingPaymentPage,
   BillingPlanPage,
   BillingUsagePage,
-  MemberDetailPage,
-  MembersPage,
   OrgSettingsPage,
   PoliciesPage,
   SsoPage,

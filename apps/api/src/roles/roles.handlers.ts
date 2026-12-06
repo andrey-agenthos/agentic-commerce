@@ -58,7 +58,7 @@ export function presentRole(row: RoleRow): Role {
   };
 }
 
-const ROLE_SELECT = sql`
+export const ROLE_SELECT = sql`
   select r.id, r.level, r.key, r.is_system, r.name, r.description, r.color, r.has_super_access,
          r.system_version, r.assignment_count, r.version, r.created_at, r.updated_at,
          coalesce(array(select rp.permission_code from role_permission rp where rp.role_id = r.id), '{}') as permission_codes

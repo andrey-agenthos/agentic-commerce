@@ -85,6 +85,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `environment_domain` | O | `edm` | Custom API / storefront / checkout domains per environment |
 | `environment_operation` | O | `eop` | Long-running env ops: clone, reset, restore, delete, upgrade |
 | `audit_log_entry` | O | `aud` | Every admin mutation (org- and env-level; partitioned) |
+| `audit_log_export` | O | `aex` | One asynchronous audit export request (F02.11) |
 
 ### F03 — Billing, Plans, Usage
 | Table | Scope | Prefix | Purpose |

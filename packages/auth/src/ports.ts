@@ -12,7 +12,18 @@ export type EmailTemplateKey =
   | 'password_changed'
   | 'magic_link'
   | 'email_change_confirm'
-  | 'email_change_notice';
+  | 'email_change_notice'
+  // F02 members, invitations and ownership (F02.5–F02.9).
+  | 'member_invitation'
+  | 'invitation_accepted'
+  | 'member_access_changed'
+  | 'member_access_expiring'
+  | 'member_access_expired'
+  | 'ownership_transfer_requested'
+  | 'ownership_transferred'
+  | 'member_mfa_reset'
+  | 'organization_mfa_required'
+  | 'audit_export_ready';
 
 /**
  * One transactional email (F01 §12.13). There is no text here: the mailer renders the F26 message

@@ -23,11 +23,13 @@ import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
 import { McpEndpoint } from './mcp/endpoint.js';
 import type { McpOptions } from './mcp/mcp.module.js';
+import type { MembersModuleOptions } from './members/index.js';
 import { AccessResolver, OrganizationContextAuthenticator } from './access/index.js';
 import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { MediaModuleOptions } from './media/media.module.js';
+import type { AuditLogModuleOptions } from './audit-log/index.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
@@ -61,6 +63,8 @@ export async function createApp(
     authRuntime?: AuthRuntime;
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
+    /** F02.5–F02.9: mailer, step-up, MFA and SSO ports of the member module; tests inject fakes. */
+    members?: Omit<MembersModuleOptions, 'access'>;
     access?: AccessResolver;
     /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
     i18n?: I18nModuleOptions;
@@ -71,6 +75,8 @@ export async function createApp(
     attributes?: AttributesModuleOptions;
     /** F07: the ports of the product module (settings, assignments); tests inject fakes. */
     products?: ProductsModuleOptions;
+    /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
+    auditLog?: AuditLogModuleOptions;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -125,6 +131,7 @@ export async function createApp(
   const gatewayOptions: GatewayOptions & {
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
+    members?: Omit<MembersModuleOptions, 'access'>;
     access?: AccessResolver;
     i18n?: I18nModuleOptions;
     /** F09: the object store, plan limits and pipeline behind the media library; tests bring their own. */
@@ -132,6 +139,7 @@ export async function createApp(
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     attributes?: AttributesModuleOptions;
     products?: ProductsModuleOptions;
+    auditLog?: AuditLogModuleOptions;
   } = {
     ...gatewayBase,
     access: accessResolver,

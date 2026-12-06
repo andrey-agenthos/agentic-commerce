@@ -23,7 +23,7 @@ export type AuditResource = {
 export type AuditEntry = {
   /** The operation name, e.g. `organization.create`. */
   operation: string;
-  action: 'create' | 'update' | 'delete' | 'execute';
+  action: 'create' | 'update' | 'delete' | 'execute' | 'export';
   category?: schema.AuditCategory;
   outcome?: 'success' | 'failure' | 'denied';
   errorCode?: string;

@@ -1,4 +1,5 @@
 import type { EventRegistry } from '@commerce/contracts';
+import type { BrokenChain } from '@commerce/db';
 import type { ConsumerDefinition } from '@commerce/events';
 
 export const WORKER_CONFIG = Symbol('WORKER_CONFIG');
@@ -14,4 +15,8 @@ export type WorkerOptions = {
   relayMinAgeMs?: number;
   relayIdleDelayMs?: number;
   maintenanceIntervalMs?: number;
+  /** `audit_log.retention_days` per organization (F03); until F03 every organization keeps 365 days. */
+  auditRetentionDays?: (organizationId: string) => number | Promise<number>;
+  /** Called for every audit hash chain that fails verification (BR-F02-92): platform incident and Owner notice. */
+  onAuditChainBroken?: (broken: BrokenChain) => void | Promise<void>;
 };

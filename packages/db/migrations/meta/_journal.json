@@ -274,6 +274,20 @@
       "when": 1796514542819,
       "tag": "0038_product_search_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796543917617,
+      "tag": "0039_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796545429428,
+      "tag": "0040_audit_log_export",
+      "breakpoints": true
     }
   ]
 }

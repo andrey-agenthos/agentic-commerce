@@ -24,6 +24,29 @@ export const ORGANIZATION_ERRORS = {
     message: 'You cannot grant permissions that you do not hold yourself.',
   },
   FEATURE_NOT_IN_PLAN: { status: 402, message: 'The plan does not include this feature.' },
+  // Members and invitations (F02 §9.12, F02.5–F02.9).
+  ORG_NOT_ACCEPTING: {
+    status: 409,
+    message: 'The organization cannot accept invitations right now.',
+  },
+  ALREADY_MEMBER: { status: 409, message: 'This person is already a member.' },
+  EMAIL_DOMAIN_NOT_ALLOWED: {
+    status: 422,
+    message: 'The email domain is not allowed by the organization.',
+  },
+  INVITATION_EXPIRED: { status: 410, message: 'The invitation has expired.' },
+  INVITATION_NOT_PENDING: { status: 409, message: 'The invitation is no longer pending.' },
+  INVITATION_EMAIL_MISMATCH: {
+    status: 403,
+    message: 'The invitation was sent to a different email address.',
+  },
+  SSO_REQUIRED: {
+    status: 403,
+    message: 'The organization requires single sign-on for this email.',
+  },
+  LIMIT_REACHED: { status: 409, message: 'A platform limit was reached.' },
+  TOKEN_INVALID: { status: 400, message: 'The link is not valid.' },
+  TOKEN_EXPIRED: { status: 410, message: 'The link has expired.' },
 } as const;
 
 export type OrganizationErrorCode = keyof typeof ORGANIZATION_ERRORS;
