@@ -9,7 +9,10 @@ import { databaseDirectory } from './dashboard/database-directory.js';
 import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
+import { BrandsModule } from './brands/brands.module.js';
+import type { BrandsModuleOptions } from './brands/ports.js';
 import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
+import { CollectionsModule, type CollectionsModuleConfig } from './collections/collections.module.js';
 import { AttributesModule, type AttributesModuleOptions } from './attributes/attributes.module.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
@@ -74,6 +77,8 @@ export class AppModule implements OnApplicationShutdown {
       media?: MediaModuleOptions;
       products?: ProductsModuleOptions;
       categories?: CategoriesModuleOptions;
+      brands?: BrandsModuleOptions;
+      collections?: CollectionsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
@@ -95,6 +100,8 @@ export class AppModule implements OnApplicationShutdown {
       media,
       products,
       categories,
+      brands,
+      collections,
       auditLog,
       ...gatewayOptions
     } = options;
@@ -135,6 +142,8 @@ export class AppModule implements OnApplicationShutdown {
               MediaModule.forRoot(media),
               ProductsModule.forRoot(products),
               CategoriesModule.forRoot(categories),
+              BrandsModule.forRoot(brands),
+              CollectionsModule.forRoot(collections),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

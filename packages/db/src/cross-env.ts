@@ -33,6 +33,12 @@ export const CROSS_ENV_REASONS = {
     "F02.11: the audit export worker claims the next queued audit_log_export of any organization (FOR UPDATE SKIP LOCKED) and then works on it inside that organization's scope.",
   audit_retention:
     'F02.11: the daily job lists the organizations whose audit entries it purges (BR-F02-93) and whose hash chains it verifies (BR-F02-92), then works on each inside its organization scope.',
+  collection_materialization_due:
+    "F08.10: the materializer lists the smart collections of all environments that are pending, failed and due for a retry, stuck, or idle past the nightly window, and the environments with a dirty queue; each run then works inside its environment's scope.",
+  collection_materialization_hourly:
+    'F08.10: the hourly job queues smart collections whose rules use a short time window (within_last_days and similar) across all environments for a rebuild (§8.8.4).',
+  collection_visibility_schedule:
+    "F08.8: the scheduler finds the environments whose collection channel listings reached their publish or unpublish time, then flips each listing inside that environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

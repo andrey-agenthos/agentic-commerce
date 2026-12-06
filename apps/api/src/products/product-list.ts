@@ -1,3 +1,4 @@
+import { collectionFilter, tagFilter } from '../collections/catalog-filter.js';
 import {
   ApiError,
   decodePublicId,
@@ -143,10 +144,15 @@ export function productListHandlers(deps: ProductDependencies) {
     const environmentId = environmentOf(context).id;
     const conditions: SQL[] = [];
 
-    for (const key of ['collections', 'tags', 'stock_status'] as const) {
-      if (filter[key] !== undefined) {
-        throw refusal(`catalog_filter.${key}`, 'filter_unavailable');
-      }
+    if (filter.stock_status !== undefined) {
+      throw refusal('catalog_filter.stock_status', 'filter_unavailable');
+    }
+    // F08 owns collection and tag membership (`collections/catalog-filter.ts`).
+    if (filter.collections !== undefined && filter.collections.length > 0) {
+      conditions.push((await collectionFilter(environmentId, filter.collections)) ?? sql`false`);
+    }
+    if (filter.tags !== undefined && filter.tags.ids.length > 0) {
+      conditions.push((await tagFilter(environmentId, filter.tags.ids, filter.tags.match)) ?? sql`false`);
     }
 
     if (filter.categories) {

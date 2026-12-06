@@ -1,6 +1,7 @@
 import type { ScheduledJob } from '@commerce/events';
 
 const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
 
 /**
  * Every scheduled job the worker keeps on its clock. A module adds one line here (additive) and
@@ -10,4 +11,6 @@ const HOUR_MS = 60 * 60 * 1000;
 export const jobs: ScheduledJob[] = [
   // F02 §7.3, BR-F02-37: expired role assignments and invitations; processed by the API (`MembersModule`).
   { name: 'members.sweep', everyMs: HOUR_MS },
+  // F08.8-F08.10: collection visibility schedules and the materializer (due runs, hourly and nightly rebuilds); processed by the API (`CollectionsModule`).
+  { name: 'collections.tick', everyMs: MINUTE_MS },
 ];

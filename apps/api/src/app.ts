@@ -37,7 +37,9 @@ import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { MediaModuleOptions } from './media/media.module.js';
 import type { AuditLogModuleOptions } from './audit-log/index.js';
+import type { BrandsModuleOptions } from './brands/ports.js';
 import type { CategoriesModuleOptions } from './categories/categories.module.js';
+import type { CollectionsModuleConfig } from './collections/collections.module.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
@@ -87,6 +89,10 @@ export async function createApp(
     products?: ProductsModuleOptions;
     /** F08: the ports of the category module (redirects, references, bulk operations); tests inject fakes. */
     categories?: CategoriesModuleOptions;
+    /** F08: the ports of the brand and tag module; tests inject fakes. */
+    brands?: BrandsModuleOptions;
+    /** F08: the ports of the collection module and the Redis connection of its scheduled jobs. */
+    collections?: CollectionsModuleConfig;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
   } = {},
@@ -168,6 +174,10 @@ export async function createApp(
     attributes?: AttributesModuleOptions;
     products?: ProductsModuleOptions;
     categories?: CategoriesModuleOptions;
+    /** F08: the ports of the brand and tag module; tests inject fakes. */
+    brands?: BrandsModuleOptions;
+    /** F08: the ports of the collection module and the Redis connection of its scheduled jobs. */
+    collections?: CollectionsModuleConfig;
     auditLog?: AuditLogModuleOptions;
   } = {
     ...gatewayBase,
@@ -195,7 +205,10 @@ export async function createApp(
       : {}),
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
-    ...(jobsRedis && { members: { jobsConnection: jobsRedis, ...options.members } }),
+    ...(jobsRedis && {
+      members: { jobsConnection: jobsRedis, ...options.members },
+      collections: { jobsConnection: jobsRedis, ...options.collections },
+    }),
   };
   const silent = config.logLevel === 'silent';
   const documentationBaseUrl = `https://docs.${config.platformDomain}`;
