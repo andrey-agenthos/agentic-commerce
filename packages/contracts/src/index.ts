@@ -202,6 +202,7 @@ export * from './operations/attribute-group.js';
 export * from './operations/attribute-assignment.js';
 export * from './operations/impact.js';
 export * from './operations/attribute-conversion.js';
+export * from './operations/attribute-storefront.js';
 export * from './operations/product-type.js';
 export * from './operations/product.js';
 export * from './operations/product-catalog.js';
