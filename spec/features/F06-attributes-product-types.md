@@ -1641,8 +1641,8 @@ Per-type `values[]` element (storefront and admin; admin adds IDs of owned rows)
 
 **Built in F06.5.** Differences from the table above, decided while building the slice:
 
-- `product_type.assign_attributes` has no `apply_default_to_existing` yet: backfilling defaults of non-option attributes needs the assignment service (F06.6) and runs with the schema-change engine (F06.7). `default_value_for_existing` (BR-F06-23) is passed to F06's owner port and applied there.
-- `product_type.move_attribute_level`, `product_type.bulk_upsert` and `product_type.impact_preview` come with F06.7, as does the `uses_attribute_id` list filter.
+- `product_type.assign_attributes` takes `apply_default_to_existing` since F06.7 (the schema-change engine backfills non-option defaults). `default_value_for_existing` (BR-F06-23) is passed to F06's owner port and applied there.
+- `product_type.move_attribute_level` was built in F06.7. `product_type.bulk_upsert`, `product_type.impact_preview` and the `uses_attribute_id` list filter are **not** in F06.7 and remain open.
 - `product_type.update_attribute_assignment` takes no `confirm`: toggling an option or changing a group never deletes values.
 - `dry_run` runs the change in a savepoint that is rolled back, so the report shows what the real call would do, or the error codes that block it (`blocked: true`).
 - `product_type.update`, `unassign_attributes` and `update_attribute_assignment` return `warnings: [{code, details}]`. The only code today is `variant_name_template_rewritten` (BR-F06-28). Warnings belong to the call; reading the type again returns `[]`.
@@ -1661,7 +1661,7 @@ Per-type `values[]` element (storefront and admin; admin adds IDs of owned rows)
 | `variant.set_attributes` | `variant`, `attributes` | variant attributes | `products:write` | |
 | `page.set_attributes` | `page`, `attributes` | page attributes | `pages:write` (F21) | |
 | `attribute.bulk_assign` | `attribute`, `owner_kind`, `owner_ids[≤100]`, `value_input`, `mode: replace\|add\|remove` (add/remove for multi types) | results | `products:write` / `pages:write` | Used by dashboard bulk edit ("Set Material = Cotton for 37 products"); > 100 owners → F23 bulk operation |
-| `catalog.completeness` | `owner_ids[≤100]` | `[{owner, missing:[{attribute, slug, name, level}]}]` | `products:read` / `pages:read` | §8.5 |
+| `catalog.completeness` | `owner_ids[≤100]` | `{items:[{owner, missing:[{attribute, slug, name, level}], incomplete}]}` | `products:read` / `pages:read` | §8.5 |
 
 AttributeInput shape (one entry per attribute; exactly one value key):
 
@@ -2439,3 +2439,15 @@ Parallelization: F06.1 → (F06.2, F06.4, F06.5 in parallel) → F06.3 & F06.6 �
 | OQ-F06-11 | Unit catalog extensibility: merchants may need units like "sheets", "carats", "ppi" with conversions between them. | Custom unit system without conversions in v1. |
 | OQ-F06-12 | Value-level `metadata` is public (01 §4). Should storefront output include value metadata (e.g. a "size_group" hint)? | Yes, opt-in via `include_metadata=true` on storefront attribute output. Confirm with F04 API conventions. |
 | OQ-F06-13 | F07 asks F06 to expose `variant_name_template` and `selection_display`. Both are defined here (§5.7, §5.9). F08 asks for a "filter mode" renderer (§12.4.3). Confirm the shared output shape `{attribute, operator, value}` with F08 `collection_rule` and F13 predicates. | As specified in §12.4.3. |
+
+**Built in F06.7 (impact analysis and schema-change engine).** Decided while building:
+
+- **One report shape.** Every guarded operation (`attribute.delete`, `attribute_value.delete`/`merge`, `product_type.assign_attributes`/`unassign_attributes`/`update_attribute_assignment`/`move_attribute_level`) returns the shared `ImpactReport` (`packages/contracts/src/operations/impact.ts`) on `dry_run` or without `confirm`. Fields added to §8.8.1: `execution: sync|async` and `bulk_operation_id` (set once queued). A domain error that would block the real call becomes `blocked: true` with `blocking_reasons`.
+- **Execution planner.** At most 10 000 affected assignments run synchronously in one transaction. Above that the change is queued through the `SchemaChangeQueue` port and a `bulk_operation_id` is returned. F23 is not built, so the default queue refuses with `INVALID` (`details.reason: bulk_operation_unavailable`). F23's worker calls `SchemaChangeEngine.execute(job, bulk_operation_id)`. The job applies the change in one transaction; the 1 000-owner batching of §8.8 comes with F23.
+- **Schema-change lock** (migration 0052): table `schema_change_lock` (PK `scope_kind` in `attribute|product_type`, `scope_id`). Written when a job is queued, removed when it ends. A second schema change in the same scope returns `SCHEMA_CHANGE_IN_PROGRESS`. Owner edits are not blocked.
+- **Reference providers.** `ReferenceProviders` lets other modules (F10, F21, F22, …) report counts for `ImpactReport.references`; unit-tested with a fake. Modules not built yet contribute nothing.
+- **`attribute_value.delete`** takes `replacement_value_id`; with it the delete is a merge into the replacement (event `attribute.values_merged`).
+- **Merge** simulates selection signatures (§8.3) before writing and fails with `MERGE_WOULD_DUPLICATE_VARIANTS` listing the colliding variants. `find_duplicates` implements all three strategies of §8.7.
+- **Open:** the MCP `impact_token` two-step is F06.13.
+
+**Gaps found in F06.6, fixed in the contracts:** `catalog.completeness` returns `{items: [{owner, missing: [{attribute, slug, name, level}], incomplete}]}` (the table row above is the older shape), and `DUPLICATE_VARIANT_COMBINATION` details carry `existing_variant`.
