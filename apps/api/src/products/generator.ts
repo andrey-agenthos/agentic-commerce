@@ -478,7 +478,9 @@ export function variantGenerator(
         ...axes.map((_axis, position) => valueAt(planIndex, position).entry),
         ...(defaults.variant_attributes ?? []),
       ];
-      await integration.setValues(context, { kind: 'variant', id: variant.id }, entries);
+      await integration.setValues(context, { kind: 'variant', id: variant.id }, entries, {
+        create: true,
+      });
     }
     const selectionIssues = new Issues();
     await integration.settleSelection(

@@ -26,7 +26,13 @@ import {
   CollectionsModule,
   type CollectionsModuleConfig,
 } from './collections/collections.module.js';
-import { AttributesModule, type AttributesModuleOptions } from './attributes/attributes.module.js';
+import {
+  AttributesModule,
+  resolveAttributeDependencies,
+  type AttributesModuleOptions,
+} from './attributes/attributes.module.js';
+import { DatabaseAttributeAssignments } from './attributes/assignments.js';
+import { DatabaseAttributeFilters } from './attributes/filters.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { LocalesModule } from './locales/locales.module.js';
@@ -160,7 +166,13 @@ export class AppModule implements OnApplicationShutdown {
               SavedViewsModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),
-              ProductsModule.forRoot(products),
+              ProductsModule.forRoot({
+                assignments: new DatabaseAttributeAssignments(
+                  resolveAttributeDependencies(attributes),
+                ),
+                attributeFilters: new DatabaseAttributeFilters(),
+                ...products,
+              }),
               CategoriesModule.forRoot(categories),
               BrandsModule.forRoot(brands),
               CustomersModule.forRoot(customers),
