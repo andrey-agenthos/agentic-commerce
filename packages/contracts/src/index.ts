@@ -189,6 +189,7 @@ export * from './operations/media-pipeline.js';
 export * from './operations/media-delivery.js';
 export * from './operations/media-usage.js';
 export * from './operations/media-versions.js';
+export * from './operations/media-private.js';
 export * from './operations/rich-text.js';
 export * from './number-format.js';
 export * from './navigation/index.js';
@@ -225,3 +226,4 @@ export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './war
 export * from './operations/inventory.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';
+export * from './operations/discounts.js';

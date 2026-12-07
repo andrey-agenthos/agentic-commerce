@@ -49,6 +49,8 @@ export const CROSS_ENV_REASONS = {
     "F09.5: the hourly purge job lists the trashed assets of all environments whose retention ended, then purges each inside its environment's scope.",
   media_usage_reconcile_scan:
     "F09.5: the nightly job lists the environments that have a media library, then reconciles the asset usage index of each inside its environment's scope.",
+  discount_schedule:
+    "F13.3: the scheduler finds the environments whose promotions reached their start or end time, then moves each promotion inside that environment's scope.",
   media_version_purge_scan:
     "F09.6: the hourly job lists the superseded asset versions of all environments whose retention ended, then deletes each inside its environment's scope.",
   webhook_dispatch:

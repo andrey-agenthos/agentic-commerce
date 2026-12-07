@@ -23,7 +23,7 @@ import {
 } from '@commerce/media';
 import { mediaError } from './folders.js';
 import { settingsRow } from './assets.js';
-import type { MediaDelivery } from './ports.js';
+import type { MediaDelivery, SigningKey } from './ports.js';
 import type { AssetRow } from './present.js';
 
 export type PresetRow = typeof schema.imageTransformPreset.$inferSelect;
@@ -99,6 +99,27 @@ export function resolveTransform(
     ? `p_${preset.slug}${extra === '-' ? '' : `,${extra}`}`
     : serializeTransform(overrides);
   return { preset, overrides, effective, segment };
+}
+
+/**
+ * The keys that may verify a signature now (§8.5.2): the current one and, until
+ * `previous_secret_expires_at`, the one before a rotation.
+ */
+export function activeKeys(
+  delivery: MediaDelivery,
+  settings: Pick<
+    SettingsRow,
+    'signing_secret_ref' | 'previous_signing_secret_ref' | 'previous_secret_expires_at'
+  >,
+  now: Date,
+): { current: SigningKey; previous?: SigningKey } {
+  const current = delivery.signingKeys(settings.signing_secret_ref).current;
+  const previousRef = settings.previous_signing_secret_ref;
+  const expires = settings.previous_secret_expires_at;
+  if (previousRef === null || expires === null || expires.getTime() <= now.getTime()) {
+    return { current };
+  }
+  return { current, previous: delivery.signingKeys(previousRef).current };
 }
 
 export interface DeliveryContext {

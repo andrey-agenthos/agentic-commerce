@@ -714,6 +714,9 @@ export const mediaSettings = pgTable(
   {
     environment_id: environmentKey(),
     media_path_token: char('media_path_token', { length: 10 }).notNull(),
+    /** Rotation (F09.7): the old token keeps redirecting to the new one until it expires. */
+    previous_media_path_token: char('previous_media_path_token', { length: 10 }),
+    previous_path_token_expires_at: timestamptz('previous_path_token_expires_at'),
     /** FK → environment_domain.id (type `media`) arrives with F09.7. */
     custom_domain_id: uuid('custom_domain_id'),
     signing_mode: text('signing_mode', { enum: SIGNING_MODES })
@@ -792,6 +795,9 @@ export const mediaSettings = pgTable(
       withCheck: sql`environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)`,
     }),
     uniqueIndex('media_settings_path_token_uq').on(t.media_path_token),
+    uniqueIndex('media_settings_previous_path_token_uq')
+      .on(t.previous_media_path_token)
+      .where(sql`${t.previous_media_path_token} is not null`),
     oneOf('media_settings_signing_mode_enum', t.signing_mode, SIGNING_MODES),
     oneOf('media_settings_dedupe_mode_enum', t.dedupe_mode, DEDUPE_MODES),
     oneOf('media_settings_virus_scan_enum', t.virus_scan, VIRUS_SCAN_MODES),
