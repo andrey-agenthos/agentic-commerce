@@ -194,7 +194,9 @@ export class ChannelPaymentSettingsProvider implements ChannelSettingsProvider {
     const parsed = OverridesSchema.safeParse(values);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
-      throw invalid(issue?.path.join('.') ?? 'settings', 'invalid_value');
+      const keys = issue?.code === 'unrecognized_keys' ? issue.keys : [];
+      const path = [...(issue?.path ?? []), ...keys.slice(0, 1)].join('.');
+      throw invalid(path === '' ? 'settings' : path, 'invalid_value');
     }
     const columns = settingsColumns(parsed.data);
     await checkSettings(
