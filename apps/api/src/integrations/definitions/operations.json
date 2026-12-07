@@ -1,0 +1,355 @@
+[
+  {
+    "key": "generic_erp_sftp",
+    "name": "Generic ERP (SFTP + CSV/XML)",
+    "vendor": "Platform",
+    "category": "erp",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "File-based ERP exchange over SFTP.",
+    "description": "File-based ERP exchange over SFTP.",
+    "logo_url": "https://assets.commerce.example/integrations/generic_erp_sftp.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["products.import", "prices.import", "stock_levels.import", "orders.export"],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "title": "Host",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "port": {
+          "type": "string",
+          "title": "Port",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false,
+          "pattern": "^[0-9]{1,5}$"
+        },
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["host", "port", "username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 55,
+    "required_entitlement": "integrations.erp"
+  },
+  {
+    "key": "subiekt_nexo",
+    "name": "Subiekt nexo",
+    "vendor": "InsERT",
+    "category": "erp",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Polish ERP.",
+    "description": "Polish ERP.",
+    "logo_url": "https://assets.commerce.example/integrations/subiekt_nexo.svg",
+    "regions": ["PL"],
+    "capabilities": ["products.import", "stock_levels.import", "orders.export"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 56,
+    "app_identifier": "first-party.subiekt_nexo",
+    "required_entitlement": "integrations.erp"
+  },
+  {
+    "key": "comarch_optima",
+    "name": "Comarch Optima",
+    "vendor": "Comarch",
+    "category": "erp",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Polish ERP.",
+    "description": "Polish ERP.",
+    "logo_url": "https://assets.commerce.example/integrations/comarch_optima.svg",
+    "regions": ["PL"],
+    "capabilities": ["products.import", "stock_levels.import", "orders.export"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 57,
+    "app_identifier": "first-party.comarch_optima",
+    "required_entitlement": "integrations.erp"
+  },
+  {
+    "key": "baselinker",
+    "name": "BaseLinker",
+    "vendor": "BaseLinker",
+    "category": "oms",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Order management hub.",
+    "description": "Order management hub.",
+    "logo_url": "https://assets.commerce.example/integrations/baselinker.svg",
+    "regions": ["PL", "EU"],
+    "capabilities": [
+      "orders.export",
+      "order_status.import",
+      "fulfillments.import",
+      "stock_levels.import",
+      "prices.import",
+      "products.import"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 54,
+    "required_entitlement": "integrations.erp",
+    "streams": [
+      {
+        "key": "orders.export",
+        "direction": "export",
+        "entity_type": "order",
+        "triggers": ["event", "manual"],
+        "default_conflict_policy": "platform_wins",
+        "host_operation": "order.export"
+      },
+      {
+        "key": "stock_levels.import",
+        "direction": "import",
+        "entity_type": "stock",
+        "triggers": ["schedule", "manual", "webhook"],
+        "default_schedule": {
+          "interval_minutes": 15
+        },
+        "min_interval_minutes": 5,
+        "modes": ["incremental", "full"],
+        "default_conflict_policy": "external_wins",
+        "owned_fields_default": {
+          "quantity_on_hand": "external"
+        },
+        "record_schema": "StockLevelRecord",
+        "host_operation": "inventory.sync_levels"
+      }
+    ]
+  },
+  {
+    "key": "akeneo",
+    "name": "Akeneo PIM",
+    "vendor": "Akeneo",
+    "category": "pim",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Product information management.",
+    "description": "Product information management.",
+    "logo_url": "https://assets.commerce.example/integrations/akeneo.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "pim.attributes",
+      "pim.families",
+      "pim.categories",
+      "pim.products",
+      "pim.media"
+    ],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 81,
+    "required_entitlement": "integrations.erp"
+  },
+  {
+    "key": "bynder",
+    "name": "Bynder",
+    "vendor": "Bynder",
+    "category": "dam",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Digital asset management.",
+    "description": "Digital asset management.",
+    "logo_url": "https://assets.commerce.example/integrations/bynder.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["dam.search", "dam.import", "dam.webhooks"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 82,
+    "app_identifier": "first-party.bynder",
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.bynder.example/authorize",
+      "token_url": "https://auth.bynder.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "cloudinary_dam",
+    "name": "Cloudinary DAM",
+    "vendor": "Cloudinary",
+    "category": "dam",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Digital asset management.",
+    "description": "Digital asset management.",
+    "logo_url": "https://assets.commerce.example/integrations/cloudinary_dam.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["dam.search", "dam.import", "dam.webhooks"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 83,
+    "app_identifier": "first-party.cloudinary_dam"
+  }
+]

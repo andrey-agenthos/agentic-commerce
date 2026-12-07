@@ -1,0 +1,565 @@
+'use no memo';
+import { callOperation, type ApiClientOptions } from '@commerce/api-client';
+import {
+  attributeValueArchive,
+  attributeValueCreate,
+  attributeValueFindDuplicates,
+  attributeValueList,
+  attributeValueUnarchive,
+  attributeValueUpdate,
+  type Attribute,
+  type AttributeValue,
+} from '@commerce/contracts';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { useRef, useState } from 'react';
+import { useT } from '../../../shared/i18n';
+import { useDebounced } from '../../../shared/inputs';
+import { Button, Checkbox, Dialog, Input, StatusBadge, Switch } from '../../../shared/ui';
+import { isChoiceType } from '../lib/input-types';
+import { attributesMessages as m } from '../lib/messages';
+import { BulkAddDialog } from './bulk-add-dialog';
+import { errorText } from './impact';
+import { MergeDialog, ValueDeleteDialog } from './value-dialogs';
+
+const ROW_HEIGHT = 44;
+/** Puts the caret in an input that appears on a click (a new row, a rename). */
+const focusOnMount = (element: HTMLInputElement | null) => {
+  element?.focus();
+};
+/** Above this many loaded rows only a window of them is in the DOM (FE-72, AC-F06-53). */
+const VIRTUALIZE_AFTER = 100;
+const SEARCH_DELAY_MS = 250;
+
+type Props = {
+  client: ApiClientOptions;
+  environmentId: string;
+  attribute: Attribute;
+  canWrite: boolean;
+  canDelete: boolean;
+};
+
+type Duplicates = Awaited<ReturnType<typeof findDuplicates>>;
+const findDuplicates = (client: ApiClientOptions, attribute: string) =>
+  callOperation(client, attributeValueFindDuplicates, { attribute });
+
+/** The Values tab of §12.3.2: virtualized table, inline add and rename, bulk add, merge and delete. */
+export function ValuesTab({ client, environmentId, attribute, canWrite, canDelete }: Props) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [archived, setArchived] = useState(false);
+  const debounced = useDebounced(search.trim(), SEARCH_DELAY_MS);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newHex, setNewHex] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [merge, setMerge] = useState<readonly AttributeValue[] | null>(null);
+  const [removing, setRemoving] = useState<AttributeValue | null>(null);
+  const [duplicates, setDuplicates] = useState<Duplicates | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const scoped = { ...client, environmentId };
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  const query = useInfiniteQuery({
+    queryKey: [attributeValueList.name, environmentId, attribute.id, debounced, archived],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      callOperation(
+        scoped,
+        attributeValueList,
+        {
+          attribute: attribute.id,
+          first: 100,
+          include_total: true,
+          ...(pageParam ? { after: pageParam } : {}),
+          ...(debounced !== '' ? { search: debounced } : {}),
+          ...(archived ? {} : { filter: { is_archived: { eq: false } } }),
+        },
+        { signal },
+      ),
+    getNextPageParam: (page) =>
+      page.page_info.has_next_page ? page.page_info.end_cursor : undefined,
+  });
+  const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const total = query.data?.pages[0]?.total_count ?? rows.length;
+  const type = attribute.input_type;
+  const predefined = isChoiceType(type);
+  const swatch = type === 'swatch';
+  const editable = canWrite && predefined;
+
+  const refresh = async () => {
+    setSelected(new Set());
+    await queryClient.invalidateQueries({ queryKey: [attributeValueList.name] });
+    await queryClient.invalidateQueries({ queryKey: ['attribute.get'] });
+  };
+  const run = async (action: () => Promise<unknown>, fallback: string) => {
+    setProblem(null);
+    try {
+      await action();
+      await refresh();
+      return true;
+    } catch (caught) {
+      setProblem(errorText(caught, fallback));
+      return false;
+    }
+  };
+
+  const add = async () => {
+    const name = newName.trim();
+    if (name === '') return;
+    const ok = await run(
+      () =>
+        callOperation(scoped, attributeValueCreate, {
+          attribute: attribute.id,
+          name,
+          ...(swatch && newHex.trim() !== '' ? { swatch_hex: newHex.trim() } : {}),
+        }),
+      t(m.values.addFailed),
+    );
+    // Rapid entry: the next blank row stays open.
+    if (ok) {
+      setNewName('');
+      setNewHex('');
+    }
+  };
+  const rename = async (value: AttributeValue) => {
+    const name = editName.trim();
+    setEditing(null);
+    if (name === '' || name === value.name) return;
+    await run(
+      () =>
+        callOperation(scoped, attributeValueUpdate, {
+          id: value.id,
+          attribute: attribute.id,
+          name,
+        }),
+      t(m.values.nameTaken),
+    );
+  };
+  const setArchivedFor = (ids: readonly string[], archive: boolean) =>
+    run(
+      () =>
+        callOperation(scoped, archive ? attributeValueArchive : attributeValueUnarchive, {
+          attribute: attribute.id,
+          ids: [...ids],
+        }),
+      t(m.impact.applyFailed),
+    );
+
+  const virtualize = rows.length > VIRTUALIZE_AFTER;
+  // eslint-disable-next-line react-hooks/incompatible-library -- FE-70: TanStack Virtual's instance is not memoizable; the file opts out of the compiler
+  const virtualizer = useVirtualizer({
+    count: virtualize ? rows.length : 0,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 8,
+  });
+  const items = virtualize
+    ? virtualizer.getVirtualItems()
+    : rows.map((_, index) => ({ index, start: 0, end: 0 }));
+  const padTop = virtualize ? (items[0]?.start ?? 0) : 0;
+  const padBottom = virtualize ? virtualizer.getTotalSize() - (items.at(-1)?.end ?? 0) : 0;
+  const onScroll = () => {
+    const element = scroller.current;
+    if (!element || !query.hasNextPage || query.isFetchingNextPage) return;
+    if (element.scrollHeight - element.scrollTop - element.clientHeight < ROW_HEIGHT * 10) {
+      void query.fetchNextPage();
+    }
+  };
+
+  const chosen = rows.filter((row) => selected.has(row.id));
+  const columns = (swatch ? 1 : 0) + 6;
+
+  return (
+    <section className="flex flex-col gap-3 p-6" aria-label={t(m.detail.tabValues)}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          className="max-w-xs"
+          aria-label={t(m.values.search)}
+          placeholder={t(m.values.search)}
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+          }}
+        />
+        <label className="flex items-center gap-2 text-sm">
+          <Switch
+            checked={archived}
+            onCheckedChange={setArchived}
+            aria-label={t(m.values.showArchived)}
+          />
+          {t(m.values.showArchived)}
+        </label>
+        <span className="ml-auto flex items-center gap-2">
+          {editable ? (
+            <>
+              <Button
+                onClick={() => {
+                  void findDuplicates(scoped, attribute.id).then(setDuplicates);
+                }}
+              >
+                {t(m.values.duplicates)}
+              </Button>
+              <Button
+                onClick={() => {
+                  setBulkOpen(true);
+                }}
+              >
+                {t(m.values.bulkAdd)}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setAdding(true);
+                }}
+              >
+                {t(m.values.add)}
+              </Button>
+            </>
+          ) : null}
+        </span>
+      </div>
+      {type === 'boolean' ? (
+        <p className="text-muted-fg text-sm">{t(m.values.booleanNote)}</p>
+      ) : null}
+      {type === 'reference' || type === 'multi_reference' ? (
+        <p className="text-muted-fg text-sm">{t(m.values.referenceNote)}</p>
+      ) : null}
+      {problem ? (
+        <p role="alert" className="text-bad-fg text-sm">
+          {problem}
+        </p>
+      ) : null}
+      {chosen.length > 0 && editable ? (
+        <div className="glow-bulk-bar bg-panel flex items-center gap-2 rounded-md px-3 py-2 text-sm">
+          <span>{t(m.values.selected, { count: chosen.length })}</span>
+          <Button
+            size="sm"
+            onClick={() => {
+              void setArchivedFor(
+                chosen.map((row) => row.id),
+                true,
+              );
+            }}
+          >
+            {t(m.values.archive)}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              void setArchivedFor(
+                chosen.map((row) => row.id),
+                false,
+              );
+            }}
+          >
+            {t(m.values.unarchive)}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setMerge(chosen);
+            }}
+          >
+            {t(m.values.mergeInto)}
+          </Button>
+        </div>
+      ) : null}
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        className="border-border max-h-[60vh] overflow-auto rounded-md border"
+        data-testid="values-scroller"
+      >
+        <table className="w-full text-sm">
+          <thead className="bg-subtle sticky top-0 text-left">
+            <tr>
+              <th className="w-10 p-2" />
+              {swatch ? <th className="p-2">{t(m.values.swatch)}</th> : null}
+              <th className="p-2">{t(m.values.name)}</th>
+              <th className="p-2">{t(m.values.slug)}</th>
+              <th className="p-2">{t(m.values.usedBy)}</th>
+              <th className="p-2">{t(m.values.status)}</th>
+              <th className="p-2">{t(m.values.actions)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {adding && editable ? (
+              <tr className="border-border border-b">
+                <td />
+                {swatch ? (
+                  <td className="p-2">
+                    <Input
+                      aria-label={t(m.values.newHex)}
+                      value={newHex}
+                      onChange={(event) => {
+                        setNewHex(event.target.value);
+                      }}
+                    />
+                  </td>
+                ) : null}
+                <td className="p-2" colSpan={2}>
+                  <Input
+                    ref={focusOnMount}
+                    aria-label={t(m.values.newName)}
+                    value={newName}
+                    onChange={(event) => {
+                      setNewName(event.target.value);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void add();
+                      if (event.key === 'Escape') setAdding(false);
+                    }}
+                  />
+                </td>
+                <td className="p-2" colSpan={3}>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      void add();
+                    }}
+                  >
+                    {t(m.values.save)}
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setAdding(false);
+                    }}
+                  >
+                    {t(m.values.cancel)}
+                  </Button>
+                </td>
+              </tr>
+            ) : null}
+            {padTop > 0 ? (
+              <tr aria-hidden="true">
+                <td colSpan={columns} style={{ height: padTop }} />
+              </tr>
+            ) : null}
+            {items.map((item) => {
+              const row = rows[item.index];
+              if (!row) return null;
+              return (
+                <tr key={row.id} className="border-border border-b" style={{ height: ROW_HEIGHT }}>
+                  <td className="p-2">
+                    {editable ? (
+                      <Checkbox
+                        aria-label={t(m.values.select, { name: row.name })}
+                        checked={selected.has(row.id)}
+                        onCheckedChange={(checked) => {
+                          const next = new Set(selected);
+                          if (checked) next.add(row.id);
+                          else next.delete(row.id);
+                          setSelected(next);
+                        }}
+                      />
+                    ) : null}
+                  </td>
+                  {swatch ? (
+                    <td className="p-2">
+                      <span
+                        className="border-border inline-block size-6 rounded border"
+                        style={{ background: row.swatch?.hex ?? 'transparent' }}
+                      />
+                    </td>
+                  ) : null}
+                  <td className="p-2">
+                    {editing === row.id ? (
+                      <Input
+                        ref={focusOnMount}
+                        aria-label={t(m.values.edit, { name: row.name })}
+                        value={editName}
+                        onChange={(event) => {
+                          setEditName(event.target.value);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') void rename(row);
+                          if (event.key === 'Escape') setEditing(null);
+                        }}
+                      />
+                    ) : editable ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={t(m.values.edit, { name: row.name })}
+                        onClick={() => {
+                          setEditing(row.id);
+                          setEditName(row.name);
+                        }}
+                      >
+                        {row.name}
+                      </Button>
+                    ) : (
+                      row.name
+                    )}
+                  </td>
+                  <td className="num text-muted-fg p-2 font-mono">{row.slug ?? ''}</td>
+                  <td className="num p-2">{t(m.values.usedByRow, { count: row.usage_count })}</td>
+                  <td className="p-2">
+                    {row.is_archived ? (
+                      <StatusBadge tone="neutral">{t(m.values.archived)}</StatusBadge>
+                    ) : null}
+                  </td>
+                  <td className="p-2">
+                    {editable ? (
+                      <span className="flex gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`${t(row.is_archived ? m.values.unarchive : m.values.archive)} ${row.name}`}
+                          onClick={() => {
+                            void setArchivedFor([row.id], !row.is_archived);
+                          }}
+                        >
+                          {t(row.is_archived ? m.values.unarchive : m.values.archive)}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`${t(m.values.mergeInto)} ${row.name}`}
+                          onClick={() => {
+                            setMerge([row]);
+                          }}
+                        >
+                          {t(m.values.mergeInto)}
+                        </Button>
+                        {canDelete ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`${t(m.values.delete)} ${row.name}`}
+                            onClick={() => {
+                              setRemoving(row);
+                            }}
+                          >
+                            {t(m.values.delete)}
+                          </Button>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
+            {padBottom > 0 ? (
+              <tr aria-hidden="true">
+                <td colSpan={columns} style={{ height: padBottom }} />
+              </tr>
+            ) : null}
+            {rows.length === 0 && !query.isPending ? (
+              <tr>
+                <td colSpan={columns} className="text-muted-fg p-4">
+                  {t(m.values.empty)}
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      <div className="text-muted-fg flex items-center gap-3 text-xs">
+        <span className="num">{t(m.values.loadedOf, { loaded: rows.length, total })}</span>
+        {query.hasNextPage ? (
+          <Button
+            size="sm"
+            disabled={query.isFetchingNextPage}
+            onClick={() => {
+              void query.fetchNextPage();
+            }}
+          >
+            {t(m.values.loadMore)}
+          </Button>
+        ) : null}
+      </div>
+      <BulkAddDialog
+        client={scoped}
+        attribute={attribute.id}
+        swatch={swatch}
+        existing={new Set(rows.map((row) => row.name.toLowerCase()))}
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        onAdded={() => {
+          void refresh();
+        }}
+      />
+      {merge ? (
+        <MergeDialog
+          key={merge.map((value) => value.id).join(',')}
+          client={scoped}
+          attribute={attribute.id}
+          values={rows}
+          sources={merge}
+          open
+          onOpenChange={() => {
+            setMerge(null);
+          }}
+          onChanged={() => {
+            void refresh();
+          }}
+        />
+      ) : null}
+      {removing ? (
+        <ValueDeleteDialog
+          key={removing.id}
+          client={scoped}
+          attribute={attribute.id}
+          values={rows}
+          value={removing}
+          open
+          onOpenChange={() => {
+            setRemoving(null);
+          }}
+          onChanged={() => {
+            void refresh();
+          }}
+        />
+      ) : null}
+      <Dialog
+        open={duplicates !== null}
+        onOpenChange={() => {
+          setDuplicates(null);
+        }}
+        title={t(m.values.duplicatesTitle)}
+      >
+        {duplicates && duplicates.groups.length === 0 ? (
+          <p className="text-sm">{t(m.values.noneFound)}</p>
+        ) : (
+          <ul className="flex flex-col gap-2 text-sm">
+            {duplicates?.groups.map((group) => (
+              <li
+                key={group.values.map((value) => value.id).join(',')}
+                className="flex items-center gap-2"
+              >
+                <span>
+                  {t(m.values.duplicateGroup, {
+                    names: group.values.map((value) => value.name).join(', '),
+                  })}
+                </span>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const sources = rows.filter(
+                      (row) =>
+                        group.values.some((value) => value.id === row.id) &&
+                        row.id !== group.suggested_target,
+                    );
+                    setDuplicates(null);
+                    if (sources.length > 0) setMerge(sources);
+                  }}
+                >
+                  {t(m.values.mergeGroup)}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Dialog>
+    </section>
+  );
+}

@@ -397,8 +397,22 @@
     {
       "idx": 56,
       "version": "7",
-      "when": 1796661224998,
-      "tag": "0056_f27_storefront_clients",
+      "when": 1796659410546,
+      "tag": "0056_discounts_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796660668033,
+      "tag": "0057_integrations_framework",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796665660968,
+      "tag": "0058_f27_storefront_clients",
       "breakpoints": true
     }
   ]

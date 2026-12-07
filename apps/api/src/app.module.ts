@@ -16,6 +16,11 @@ import { WebhooksModule } from './webhooks/webhooks.module.js';
 import type { WebhooksModuleOptions } from './webhooks/ports.js';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
+import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
+import {
+  IntegrationsModule,
+  type IntegrationsModuleConfig,
+} from './integrations/integrations.module.js';
 import type { InventoryModuleOptions } from './inventory/ports.js';
 import {
   ChannelInventorySettingsProvider,
@@ -106,6 +111,8 @@ export class AppModule implements OnApplicationShutdown {
       apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
+      discounts?: DiscountsModuleConfig;
+      integrations?: IntegrationsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
@@ -134,6 +141,8 @@ export class AppModule implements OnApplicationShutdown {
       apiKeys,
       inventory,
       collections,
+      discounts,
+      integrations,
       auditLog,
       ...gatewayOptions
     } = options;
@@ -197,6 +206,8 @@ export class AppModule implements OnApplicationShutdown {
               WebhooksModule.forRoot(webhooks),
               InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),
+              DiscountsModule.forRoot(discounts),
+              IntegrationsModule.forRoot(integrations),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

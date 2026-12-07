@@ -10,6 +10,7 @@ import { DEVELOPMENT_API_KEY_PEPPER } from '../../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../../src/gateway/ports.js';
 import type { CategoriesModuleOptions } from '../../src/categories/categories.module.js';
 import type { ProductsModuleOptions } from '../../src/products/products.module.js';
+import type { IntegrationsModuleConfig } from '../../src/integrations/integrations.module.js';
 import type { MediaModuleOptions } from '../../src/media/media.module.js';
 import type { WarehousesModuleOptions } from '../../src/warehouses/ports.js';
 import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
@@ -30,6 +31,10 @@ export async function startCatalogApp(options: {
   warehouses?: WarehousesModuleOptions;
   webhooks?: WebhooksModuleOptions;
   media?: MediaModuleOptions;
+  /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
+  integrations?: IntegrationsModuleConfig;
+  /** The environment kind; default `production`. */
+  kind?: ResolvedEnvironment['kind'];
   attributes?: Parameters<typeof createApp>[1] extends infer O
     ? O extends { attributes?: infer A }
       ? A
@@ -42,7 +47,7 @@ export async function startCatalogApp(options: {
     id: newId(),
     organizationId: orgId,
     storeId,
-    kind: 'production',
+    kind: options.kind ?? 'production',
     status: 'active',
   };
   const environments: EnvironmentResolver = {
@@ -77,7 +82,7 @@ export async function startCatalogApp(options: {
       store_id: storeId,
       name: 'Production',
       slug: 'production',
-      type: 'production',
+      type: options.kind ?? 'production',
       region_code: 'eu-central',
       platform_version: '1.0.0',
     });
@@ -96,6 +101,7 @@ export async function startCatalogApp(options: {
       ...(options.warehouses ? { warehouses: options.warehouses } : {}),
       ...(options.webhooks ? { webhooks: options.webhooks } : {}),
       ...(options.media ? { media: options.media } : {}),
+      integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },
   );
