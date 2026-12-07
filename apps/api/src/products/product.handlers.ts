@@ -218,12 +218,15 @@ export function productHandlers(deps: ProductDependencies) {
     const defaultVariant = variants[defaultIndex] as schema.ProductVariantRow;
 
     // F06 assignments, then the selection signature of each variant (BR-F07-04).
-    await integration.setValues(context, { kind: 'product', id: row.id }, input.attributes);
+    await integration.setValues(context, { kind: 'product', id: row.id }, input.attributes, {
+      create: true,
+    });
     for (const [index, variant] of variants.entries()) {
       await integration.setValues(
         context,
         { kind: 'variant', id: variant.id },
         variantInputs[index]?.attributes,
+        { create: true },
       );
     }
     const selectionIssues = new Issues();

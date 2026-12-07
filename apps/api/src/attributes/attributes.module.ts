@@ -1,5 +1,7 @@
 import {
+  attributeBulkAssign,
   attributeBulkCreate,
+  catalogCompleteness,
   attributeBulkDelete,
   attributeBulkTranslate,
   attributeBulkUpdate,
@@ -22,7 +24,9 @@ import {
   attributeValueBulkDelete,
   attributeValueCreate,
   attributeValueDelete,
+  attributeValueFindDuplicates,
   attributeValueList,
+  attributeValueMerge,
   attributeValueReorder,
   attributeValueTranslate,
   attributeValueUnarchive,
@@ -33,6 +37,7 @@ import {
   productTypeDelete,
   productTypeDuplicate,
   productTypeGet,
+  productTypeMoveAttributeLevel,
   productTypeList,
   productTypeReorderAttributes,
   productTypeUnassignAttributes,
@@ -47,9 +52,13 @@ import { attributeHandlers } from './attribute.handlers.js';
 import { groupHandlers } from './group.handlers.js';
 import { productTypeHandlers } from './product-type.handlers.js';
 import { DatabaseAttributeGroups } from './groups.js';
+import { assignmentHandlers } from './assignment.handlers.js';
+import { DatabaseAttributeAssignments } from './assignments.js';
+import { CompletenessService } from './completeness.js';
+import { DatabaseProductOwners } from './owners.js';
+import { SchemaChangeEngine } from './schema-change.js';
 import {
   AnyLocale,
-  NoProductOwners,
   NoReferenceTargets,
   UnverifiedTaxClasses,
   UnverifiedAssets,
@@ -66,6 +75,26 @@ export type AttributesModuleOptions = Partial<AttributeDependencies>;
  * Binds the `attribute.*` and `attribute_value.*` operations (F06.1). F09 (swatch assets), F05.7
  * (locales) pass their ports to `forRoot` when they land; the `attribute_group.*` operations (F06.4) are bound here too.
  */
+/** The options with the real adapters (or stubs, for modules not built yet) filled in. */
+export function resolveAttributeDependencies(
+  options: AttributesModuleOptions = {},
+): AttributeDependencies {
+  const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
+  const assets = options.assets ?? new UnverifiedAssets();
+  const store = options.store ?? new UtcStoreContext();
+  return {
+    assets,
+    locales: options.locales ?? new AnyLocale(),
+    groups: options.groups ?? new DatabaseAttributeGroups(),
+    store,
+    targets: options.targets ?? new NoReferenceTargets(),
+    taxClasses: options.taxClasses ?? new UnverifiedTaxClasses(),
+    owners: options.owners ?? new DatabaseProductOwners({ assets, store }),
+    schemaChange: options.schemaChange ?? new SchemaChangeEngine(),
+    audit,
+  };
+}
+
 @Module({})
 export class AttributesModule implements OnModuleInit {
   constructor(
@@ -74,17 +103,8 @@ export class AttributesModule implements OnModuleInit {
   ) {}
 
   static forRoot(options: AttributesModuleOptions = {}): DynamicModule {
-    const audit: AuditWriter = options.audit ?? new DatabaseAuditWriter();
-    const deps: AttributeDependencies = {
-      assets: options.assets ?? new UnverifiedAssets(),
-      locales: options.locales ?? new AnyLocale(),
-      groups: options.groups ?? new DatabaseAttributeGroups(),
-      store: options.store ?? new UtcStoreContext(),
-      targets: options.targets ?? new NoReferenceTargets(),
-      taxClasses: options.taxClasses ?? new UnverifiedTaxClasses(),
-      owners: options.owners ?? new NoProductOwners(),
-      audit,
-    };
+    const deps = resolveAttributeDependencies(options);
+    const audit = deps.audit;
     return {
       module: AttributesModule,
       providers: [
@@ -99,6 +119,8 @@ export class AttributesModule implements OnModuleInit {
     const v = valueHandlers(this.deps);
     const g = groupHandlers(this.deps);
     const t = productTypeHandlers(this.deps);
+    const assignments = new DatabaseAttributeAssignments(this.deps);
+    const x = assignmentHandlers(this.deps, assignments, new CompletenessService());
     this.handlers.implement(attributeList, a.list);
     this.handlers.implement(attributeGet, a.get);
     this.handlers.implement(attributeCreate, a.create);
@@ -125,6 +147,7 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(productTypeUnassignAttributes, t.unassignAttributes);
     this.handlers.implement(productTypeUpdateAttributeAssignment, t.updateAttributeAssignment);
     this.handlers.implement(productTypeReorderAttributes, t.reorderAttributes);
+    this.handlers.implement(productTypeMoveAttributeLevel, t.moveAttributeLevel);
     this.handlers.implement(productTypeDuplicate, t.duplicate);
     this.handlers.implement(productTypeDelete, t.delete);
     this.handlers.implement(productTypeBulkDelete, t.bulkDelete);
@@ -136,7 +159,14 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(attributeValueArchive, v.archive);
     this.handlers.implement(attributeValueUnarchive, v.unarchive);
     this.handlers.implement(attributeValueDelete, v.delete);
+    this.handlers.implement(attributeValueMerge, v.merge);
+    this.handlers.implement(attributeValueFindDuplicates, v.findDuplicates);
+    this.deps.schemaChange.register('attribute_value.delete', (input, context) =>
+      v.delete(input as Parameters<typeof v.delete>[0], context),
+    );
     this.handlers.implement(attributeValueBulkDelete, v.bulkDelete);
     this.handlers.implement(attributeValueTranslate, v.translate);
+    this.handlers.implement(attributeBulkAssign, x.bulkAssign);
+    this.handlers.implement(catalogCompleteness, x.completeness);
   }
 }

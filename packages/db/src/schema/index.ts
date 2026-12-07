@@ -21,6 +21,7 @@ export * from './translations.js';
 export * from './staff-notifications.js';
 export * from './ui-state.js';
 export * from './products.js';
+export * from './attribute-assignments.js';
 export * from './taxes.js';
 export * from './invitation.js';
 export * from './audit-export.js';

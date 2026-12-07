@@ -4,6 +4,7 @@ import {
   attributeError,
   encodePublicId,
   resolveList,
+  type ImpactReport,
   type ListSpec,
   type attributeValueArchive,
   type attributeValueBulkCreate,
@@ -50,6 +51,7 @@ import {
   valueEventData,
   writeAudit,
 } from './support.js';
+import { valueMerge } from './value-merge.js';
 import { insertChoiceValues, renumberValues, resolveSwatch } from './values.js';
 
 type AttributeRow = schema.AttributeRow;
@@ -151,18 +153,81 @@ export function valueHandlers(deps: AttributeDependencies) {
   // -------------------------------------------------------------------------------------------
   // update / archive / delete bodies, shared with the bulk forms
 
+  const merges = valueMerge(deps);
+
   async function deleteValue(
     environmentId: string,
     attribute: AttributeRow,
     value: ValueRow,
-    flags: { dry_run?: boolean | undefined; confirm?: boolean | undefined },
+    flags: {
+      dry_run?: boolean | undefined;
+      confirm?: boolean | undefined;
+      replacement_value_id?: string | undefined;
+    },
     context: OperationContext,
-  ): Promise<{ deleted: boolean; usage_count: number }> {
+  ): Promise<{
+    deleted: boolean;
+    usage_count: number;
+    impact?: ImpactReport;
+    replaced_by?: string;
+  }> {
     if (attribute.input_type === 'boolean') throw attributeError('SYSTEM_VALUE');
+    await deps.schemaChange.assertUnlocked(context, [{ kind: 'attribute', id: attribute.id }]);
+    if (flags.replacement_value_id !== undefined) {
+      // BR-F06-16: a delete with a replacement is a merge into it.
+      const replacement = await findValue(environmentId, attribute, flags.replacement_value_id, {
+        lock: true,
+        field: 'replacement_value_id',
+      });
+      const merged = await merges.mergeInto(
+        context,
+        attribute,
+        replacement,
+        [value],
+        flags,
+        'attribute_value.delete',
+        {
+          id: encodePublicId('atv', value.id),
+          attribute: encodePublicId('atr', attribute.id),
+          replacement_value_id: flags.replacement_value_id,
+        },
+      );
+      return {
+        deleted: merged.merged,
+        usage_count: value.usage_count,
+        impact: merged.impact,
+        replaced_by: merged.target,
+      };
+    }
+    const guards = await merges.deleteGuards(attribute, value);
     const usage = value.usage_count;
-    if (flags.dry_run === true) return { deleted: false, usage_count: usage };
+    if (flags.dry_run === true) {
+      return {
+        deleted: false,
+        usage_count: usage,
+        impact: await merges.reportOf(
+          'attribute_value.delete',
+          attribute,
+          [value.id],
+          guards.usage,
+          {
+            blocking: guards.blocking,
+          },
+        ),
+      };
+    }
+    if (guards.blocking.length > 0) {
+      throw attributeError('VALUE_IN_USE_AS_SELECTION', 'id', guards.blocking[0]?.details);
+    }
     if (usage > 0 && flags.confirm !== true) {
-      throw new ApiError({ code: 'DEPENDENCY', details: { usage_count: usage } });
+      throw new ApiError({
+        code: 'DEPENDENCY',
+        details: {
+          usage_count: usage,
+          products: guards.usage.products,
+          variants: guards.usage.variants,
+        },
+      });
     }
     await db.delete(schema.attributeValue).where(eq(schema.attributeValue.id, value.id));
     await renumberValues(attribute.id);
@@ -189,13 +254,15 @@ export function valueHandlers(deps: AttributeDependencies) {
       },
       before: value,
       after: null,
-      context: { affected: { products: usage, variants: 0, pages: 0 } },
+      context: {
+        affected: { products: guards.usage.products, variants: guards.usage.variants, pages: 0 },
+      },
     });
     await emit(context, 'attribute.value.deleted', value.id, {
       attribute: attributeRef(attribute),
       value: { id: publicId, slug: value.slug, name: value.name },
       reason: 'admin',
-      affected: { products: usage, variants: 0, pages: 0 },
+      affected: { products: guards.usage.products, variants: guards.usage.variants, pages: 0 },
     });
     return { deleted: true, usage_count: usage };
   }
@@ -694,6 +761,9 @@ export function valueHandlers(deps: AttributeDependencies) {
       }
       return { deleted_ids: deleted, blocked };
     }) satisfies OperationHandler<typeof attributeValueBulkDelete>,
+
+    merge: merges.merge,
+    findDuplicates: merges.findDuplicates,
 
     translate: (async (input, context) => {
       const environment = environmentOf(context);

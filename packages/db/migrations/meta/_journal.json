@@ -372,6 +372,13 @@
       "when": 1796651078163,
       "tag": "0052_webhooks_core",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796800000000,
+      "tag": "0053_attribute_assignments",
+      "breakpoints": true
     }
   ]
 }

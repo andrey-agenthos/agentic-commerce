@@ -157,7 +157,7 @@ export async function saveOwnedValue(
   owner: OwnerRef,
   validated: ValidatedValue,
   files: { recordFileUsage(valueId: string, assetId: string | null): Promise<void> },
-  field = attribute.input_type,
+  field: string = attribute.input_type,
 ): Promise<ValueRow | null> {
   const environment = environmentOf(context);
   const existing = (

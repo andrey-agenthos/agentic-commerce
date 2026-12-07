@@ -26,9 +26,10 @@ export function attributeIntegration(deps: ProductDependencies) {
     context: OperationContext,
     owner: AttributeOwner,
     entries: readonly AttributeEntry[] | undefined,
+    options: { create?: boolean } = {},
   ): Promise<Record<string, [unknown, unknown]>> {
-    if (!entries || entries.length === 0) return {};
-    return deps.assignments.set(owner, entries, context);
+    if ((!entries || entries.length === 0) && options.create !== true) return {};
+    return deps.assignments.set(owner, entries ?? [], context, options);
   }
 
   /**
@@ -73,6 +74,7 @@ export function attributeIntegration(deps: ProductDependencies) {
       if (conflicting) {
         issues.add(
           attributeError('DUPLICATE_VARIANT_COMBINATION', field, {
+            existing_variant: encodePublicId('var', conflicting),
             conflicting_variant: encodePublicId('var', conflicting),
           }),
         );

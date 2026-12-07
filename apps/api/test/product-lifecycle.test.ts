@@ -64,7 +64,7 @@ function toolbox(app: CatalogApp, token: string) {
   return { post, patch, attribute, type, product };
 }
 
-describe('publish gate with the stub (no values stored)', () => {
+describe('publish gate with the real assignment service', () => {
   let app: CatalogApp;
   let t: ReturnType<typeof toolbox>;
   beforeAll(async () => {
@@ -110,15 +110,15 @@ describe('publish gate with the stub (no values stored)', () => {
     );
   });
 
-  it('refuses attribute values until the assignment service exists, without losing them silently', async () => {
+  it('writes values through the real assignment service and refuses an unknown attribute', async () => {
     const type = await t.type({ has_variants: false });
     const refused = await t.post('/product', {
       product_type: type,
       name: 'With values',
       attributes: [{ attribute: 'slug:material', dropdown: { value: 'wool' } }],
     });
-    expect(refused.status).toBe(422);
-    expect(errorOf(refused)).toMatchObject({ code: 'INVALID', field: 'attributes' });
+    expect(refused.status).toBe(404);
+    expect(errorOf(refused)).toMatchObject({ code: 'NOT_FOUND', field: 'attributes[0].attribute' });
   });
 });
 

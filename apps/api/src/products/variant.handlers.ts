@@ -119,7 +119,9 @@ export function variantHandlers(
       })
       .returning();
     const variant = row as VariantRow;
-    await integration.setValues(ctx, { kind: 'variant', id: variant.id }, input.attributes);
+    await integration.setValues(ctx, { kind: 'variant', id: variant.id }, input.attributes, {
+      create: true,
+    });
     const selectionIssues = new Issues();
     await integration.settleSelection(
       type,

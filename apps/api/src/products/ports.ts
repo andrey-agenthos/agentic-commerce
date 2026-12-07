@@ -93,6 +93,8 @@ export interface AttributeAssignments {
     owner: AttributeOwner,
     entries: readonly AttributeEntry[],
     context: OperationContext,
+    /** `create`: the owner is new, so the defaults of attributes the entries leave out apply (BR-F06-37). */
+    options?: { create?: boolean },
   ): Promise<Record<string, [unknown, unknown]>>;
   /** `missing_required` (§8.5) for each owner. */
   missingRequired(owners: readonly AttributeOwner[]): Promise<MissingAttribute[]>;

@@ -52,6 +52,8 @@ import {
   unitIssue,
 } from './rules.js';
 import { predicateToSql, type FilterColumns } from './sql-filter.js';
+import { uuidArray } from './assignment-store.js';
+import { removeNameToken } from './templates.js';
 import {
   assertFamilyPermission,
   diffFields,
@@ -791,32 +793,157 @@ export function attributeHandlers(deps: AttributeDependencies) {
     };
   }
 
+  /** The §8.8 report of deleting an attribute: who holds values, which types use it, what blocks. */
+  async function deletePlan(row: AttributeRow) {
+    const used = await db.execute<{
+      products: number;
+      variants: number;
+      rows: number;
+      published: number;
+    }>(
+      sql`select
+        (select count(distinct product_id) from product_attribute_value where attribute_id = ${row.id}::uuid)::int as products,
+        (select count(distinct variant_id) from variant_attribute_value where attribute_id = ${row.id}::uuid)::int as variants,
+        ((select count(*) from product_attribute_value where attribute_id = ${row.id}::uuid)
+          + (select count(*) from variant_attribute_value where attribute_id = ${row.id}::uuid))::int as rows,
+        (select count(*) from product p where p.status = 'active' and p.id in (
+            select product_id from product_attribute_value where attribute_id = ${row.id}::uuid
+            union select product_id from variant_attribute_value where attribute_id = ${row.id}::uuid))::int as published`,
+    );
+    const types = await db.execute<{ product_type_id: string; selection: boolean }>(
+      sql`select product_type_id, false as selection from product_type_attribute where attribute_id = ${row.id}::uuid
+        union all select product_type_id, is_variant_selection from product_type_variant_attribute
+          where attribute_id = ${row.id}::uuid`,
+    );
+    // BR-F06-24 for a delete: an option goes only where its products have no variants to tell apart.
+    const blocking: { code: string; details?: Record<string, unknown> }[] = [];
+    const colliding: string[] = [];
+    for (const type of types.rows.filter((entry) => entry.selection)) {
+      if ((await deps.owners.multiVariantProductCount(type.product_type_id)) > 0) {
+        colliding.push(encodePublicId('pty', type.product_type_id));
+      }
+    }
+    if (colliding.length > 0) {
+      blocking.push({
+        code: 'ATTRIBUTE_IN_USE_AS_SELECTION',
+        details: { product_types: colliding },
+      });
+    }
+    const counts = used.rows[0];
+    return {
+      types: types.rows,
+      rows: counts?.rows ?? 0,
+      blocking,
+      report: {
+        operation: 'attribute.delete',
+        blocked: blocking.length > 0,
+        blocking_reasons: blocking,
+        affected: {
+          product_types: types.rows.length,
+          products: counts?.products ?? 0,
+          variants: counts?.variants ?? 0,
+          pages: 0,
+          assignments: counts?.rows ?? 0,
+          owned_values_deleted: 0,
+          published_products: counts?.published ?? 0,
+        },
+        references: await deps.schemaChange.references(row.environment_id, [row.id]),
+        execution: 'sync' as 'sync' | 'async',
+        warnings: [] as { code: string; details?: Record<string, unknown> }[],
+      },
+    };
+  }
+
   async function deleteOne(
     ref: string,
     flags: { dry_run?: boolean | undefined; confirm?: boolean | undefined },
     context: OperationContext,
-  ): Promise<{ deleted: boolean; impact: ReturnType<typeof impactOf> }> {
+  ): Promise<{
+    deleted: boolean;
+    impact: ReturnType<typeof impactOf>;
+    report: Awaited<ReturnType<typeof deletePlan>>['report'];
+  }> {
     const environment = environmentOf(context);
     const row = await findAttribute(environment.id, ref, { lock: true });
     assertFamilyPermission(context, row.attribute_type);
+    await deps.schemaChange.assertUnlocked(context, [{ kind: 'attribute', id: row.id }]);
     const impact = impactOf(row);
-    if (flags.dry_run === true) return { deleted: false, impact };
-    // F06.7 replaces this with the impact-guarded schema change; until then an attribute that a
-    // product type uses is not deletable, with or without confirm.
-    if (row.assigned_type_count > 0) {
-      throw new ApiError({ code: 'DEPENDENCY', details: { impact } });
+    const plan = await deletePlan(row);
+    const { report } = plan;
+    if (deps.schemaChange.isAsync(context, plan.rows)) report.execution = 'async';
+    if (flags.dry_run === true) return { deleted: false, impact, report };
+    if (plan.blocking.length > 0) {
+      throw attributeError('ATTRIBUTE_IN_USE_AS_SELECTION', undefined, plan.blocking[0]?.details);
+    }
+    if ((plan.types.length > 0 || plan.rows > 0) && flags.confirm !== true) {
+      throw new ApiError({ code: 'DEPENDENCY', details: { impact, confirm_required: true } });
     }
     if (flags.confirm !== true) {
       throw new ApiError({ code: 'DEPENDENCY', details: { impact, confirm_required: true } });
     }
+    if (deps.schemaChange.isAsync(context, plan.rows)) {
+      const id = await deps.schemaChange.queueChange(context, {
+        operation: 'attribute.delete',
+        input: { id: ref },
+        scopes: [{ kind: 'attribute', id: row.id }],
+        affected: plan.rows,
+      });
+      return {
+        deleted: false,
+        impact,
+        report: { ...report, bulk_operation_id: id } as typeof report,
+      };
+    }
+
+    // The types keep working without it: templates lose the token, axes and order are recounted.
+    const typeIds = [...new Set(plan.types.map((entry) => entry.product_type_id))];
+    const optionTypes = plan.types
+      .filter((entry) => entry.selection)
+      .map((entry) => entry.product_type_id);
+    for (const typeId of optionTypes) {
+      const [type] = await db
+        .select()
+        .from(schema.productType)
+        .where(eq(schema.productType.id, typeId));
+      if (type?.variant_name_template) {
+        await db
+          .update(schema.productType)
+          .set({ variant_name_template: removeNameToken(type.variant_name_template, row.slug) })
+          .where(eq(schema.productType.id, typeId));
+      }
+    }
+    const ownedFiles = await db.execute<{ id: string }>(
+      sql`select id from attribute_value where attribute_id = ${row.id}::uuid and value_kind = 'file'`,
+    );
     await db.delete(schema.attribute).where(eq(schema.attribute.id, row.id));
+    for (const file of ownedFiles.rows) await deps.assets.recordFileUsage(file.id, null);
+    if (typeIds.length > 0) {
+      const ids = uuidArray(typeIds);
+      for (const table of ['product_type_attribute', 'product_type_variant_attribute']) {
+        await db.execute(
+          sql`update ${sql.raw(table)} t set sort_order = r.pos
+            from (select product_type_id, attribute_id,
+                    row_number() over (partition by product_type_id order by sort_order) - 1 as pos
+                  from ${sql.raw(table)} where product_type_id = any(${ids})) r
+            where t.product_type_id = r.product_type_id and t.attribute_id = r.attribute_id
+              and t.sort_order <> r.pos`,
+        );
+      }
+      await db.execute(
+        sql`update product_type set variant_selection_count =
+            (select count(*) from product_type_variant_attribute x
+              where x.product_type_id = product_type.id and x.is_variant_selection)
+          where id = any(${ids})`,
+      );
+      for (const typeId of optionTypes) await deps.owners.recomputeSignatures(typeId);
+    }
     await writeAudit(deps.audit, context, {
       operation: 'attribute.delete',
       action: 'delete',
       resource: { type: 'attribute', id: row.id, display: row.name },
       before: row,
       after: null,
-      context: { affected: impact },
+      context: { affected: report.affected },
     });
     await emit(context, 'attribute.deleted', row.id, {
       id: encodePublicId('atr', row.id),
@@ -824,13 +951,13 @@ export function attributeHandlers(deps: AttributeDependencies) {
       input_type: row.input_type,
       attribute_type: row.attribute_type,
       affected: {
-        product_types: impact.product_types,
-        products: impact.products,
-        variants: impact.variants,
-        pages: impact.pages,
+        product_types: report.affected.product_types,
+        products: report.affected.products,
+        variants: report.affected.variants,
+        pages: report.affected.pages,
       },
     });
-    return { deleted: true, impact };
+    return { deleted: true, impact, report };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -906,6 +1033,12 @@ export function attributeHandlers(deps: AttributeDependencies) {
 
   // -------------------------------------------------------------------------------------------
   // handlers
+
+  const deleteAttribute = (async (input, context) =>
+    deleteOne(input.id, input, context)) satisfies OperationHandler<typeof attributeDelete>;
+  deps.schemaChange.register('attribute.delete', (input, context) =>
+    deleteAttribute(input as Parameters<typeof deleteAttribute>[0], context),
+  );
 
   return {
     list: (async (input, context) => {
@@ -1018,8 +1151,7 @@ export function attributeHandlers(deps: AttributeDependencies) {
       return presentOne(updated);
     }) satisfies OperationHandler<typeof attributeChangeSlug>,
 
-    delete: (async (input, context) =>
-      deleteOne(input.id, input, context)) satisfies OperationHandler<typeof attributeDelete>,
+    delete: deleteAttribute,
 
     bulkCreate: (async (input, context) => {
       const out = await runBulk(input.items, input.error_policy, async (item) => {

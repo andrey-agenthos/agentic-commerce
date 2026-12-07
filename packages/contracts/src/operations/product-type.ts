@@ -1,9 +1,10 @@
 // F06 §9.2.4 product types (slice F06.5) and their events (§10). Handlers:
-// apps/api/src/attributes/product-type.handlers.ts. Moving an attribute between levels, bulk
+// apps/api/src/attributes/product-type.handlers.ts. Bulk
 // upsert and impact preview arrive with the schema-change engine (F06.7).
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
+import { ImpactReportSchema } from './impact.js';
 import { registry } from './registry.js';
 
 export const PRODUCT_TYPE_KIND_VALUES = [
@@ -91,25 +92,6 @@ export const ProductTypeSchema = z.object({
   updated_at: z.iso.datetime(),
 });
 export type ProductType = z.infer<typeof ProductTypeSchema>;
-
-/** What a schema change would touch (§8.8); the schema-change engine (F06.7) fills `references`. */
-export const ImpactReportSchema = z.object({
-  operation: z.string(),
-  blocked: z.boolean(),
-  blocking_reasons: z.array(z.object({ code: z.string(), details: Json.optional() })),
-  affected: z.object({
-    product_types: z.number().int(),
-    products: z.number().int(),
-    variants: z.number().int(),
-    pages: z.number().int(),
-    assignments: z.number().int(),
-    owned_values_deleted: z.number().int(),
-  }),
-  references: Json,
-  execution: z.literal('sync'),
-  warnings: z.array(WarningSchema),
-});
-export type ImpactReport = z.infer<typeof ImpactReportSchema>;
 
 const ProductTypeOrImpact = z.union([ProductTypeSchema, ImpactReportSchema]);
 
@@ -226,6 +208,8 @@ export const productTypeAssignAttributes = registry.define({
       .min(1)
       .max(MAX_ASSIGN_ITEMS),
     default_value_for_existing: z.record(z.string(), z.unknown()).optional(),
+    /** Gives the attributes that have a `default_value` to the products (or variants) of the type that hold none. */
+    apply_default_to_existing: z.boolean().optional(),
     dry_run: z.boolean().optional(),
   }),
   output: ProductTypeOrImpact,
@@ -242,6 +226,32 @@ export const productTypeUnassignAttributes = registry.define({
   input: z.object({
     id: Reference,
     attribute_ids: z.array(AttributeReference).min(1).max(MAX_ASSIGN_ITEMS),
+    dry_run: z.boolean().optional(),
+    confirm: z.boolean().optional(),
+  }),
+  output: ProductTypeOrImpact,
+  permissions: ['product_types:write'],
+  destructive: true,
+});
+
+export const MOVE_STRATEGY_VALUES = [
+  'require_identical',
+  'take_default_variant',
+  'take_first_non_empty',
+] as const;
+
+export const productTypeMoveAttributeLevel = registry.define({
+  name: 'product_type.move_attribute_level',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Move an attribute between product and variant level',
+  summary:
+    'Moves an assigned attribute to the other level. Product to variant copies the product value to every variant; variant to product keeps one value per product, chosen by `strategy` (`require_identical` fails with `VALUES_DIFFER_ACROSS_VARIANTS` when variants disagree). An option cannot move to product level (`ATTRIBUTE_IN_USE_AS_SELECTION`); turn the option off first. Without `confirm: true` (or with `dry_run: true`) the impact report is returned.',
+  input: z.object({
+    id: Reference,
+    attribute: AttributeReference,
+    to: z.enum(ATTRIBUTE_LEVEL_VALUES),
+    strategy: z.enum(MOVE_STRATEGY_VALUES).optional(),
     dry_run: z.boolean().optional(),
     confirm: z.boolean().optional(),
   }),
