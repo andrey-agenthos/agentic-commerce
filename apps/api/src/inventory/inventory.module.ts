@@ -10,16 +10,30 @@ import {
   inventoryAdjustmentReasonDelete,
   inventoryAdjustmentReasonList,
   inventoryAdjustmentReasonUpdate,
+  inventoryAvailability,
   inventoryBulkSet,
+  inventoryExplainAvailability,
   stockCreate,
   stockDelete,
   stockGet,
+  stockGrid,
   stockList,
   stockMovementList,
   stockUpdateSettings,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { availabilityHandlers } from './availability.handlers.js';
+import { AVAILABILITY_RECOMPUTE_JOB, availabilityRecomputer } from './availability-queue.js';
 import { channelInventoryHandlers } from './channel-inventory.js';
 import {
   resolveInventoryDependencies,
@@ -30,20 +44,45 @@ import { reasonHandlers } from './reasons.js';
 import { stockHandlers } from './stock.handlers.js';
 
 const INVENTORY_DEPENDENCIES = Symbol('INVENTORY_DEPENDENCIES');
+const INVENTORY_OPTIONS = Symbol('INVENTORY_OPTIONS');
 
 /** Binds the channel assignment, inventory settings, stock, ledger and reason operations of F10.2/F10.3. */
 @Module({})
-export class InventoryModule implements OnModuleInit {
+export class InventoryModule
+  implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
+{
+  readonly #log = new Logger(InventoryModule.name);
+  #recompute: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(INVENTORY_DEPENDENCIES) private readonly deps: InventoryDependencies,
+    @Inject(INVENTORY_OPTIONS) private readonly options: InventoryModuleOptions,
   ) {}
+
+  /** F10.5 §8.12: the worker's tick drains the recompute queue of every environment. */
+  onApplicationBootstrap(): void {
+    const connection = this.options.jobsConnection;
+    if (!connection) return;
+    const recomputer = availabilityRecomputer(this.deps);
+    this.#recompute = startJobProcessor(AVAILABILITY_RECOMPUTE_JOB, () => recomputer.tick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#recompute?.stop();
+  }
 
   static forRoot(options: InventoryModuleOptions = {}): DynamicModule {
     return {
       module: InventoryModule,
       providers: [
         { provide: INVENTORY_DEPENDENCIES, useValue: resolveInventoryDependencies(options) },
+        { provide: INVENTORY_OPTIONS, useValue: options },
       ],
     };
   }
@@ -72,5 +111,10 @@ export class InventoryModule implements OnModuleInit {
     this.handlers.implement(inventoryAdjust, stock.adjust);
     this.handlers.implement(inventoryBulkSet, stock.bulkSet);
     this.handlers.implement(stockMovementList, stock.movements);
+
+    const availability = availabilityHandlers(this.deps);
+    this.handlers.implement(stockGrid, availability.grid);
+    this.handlers.implement(inventoryAvailability, availability.availability);
+    this.handlers.implement(inventoryExplainAvailability, availability.explain);
   }
 }

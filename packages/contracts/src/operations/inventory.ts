@@ -394,14 +394,27 @@ export const stockList = registry.define({
   permissions: ['inventory:read'],
 });
 
+export const StockDetailSchema = StockSchema.extend({
+  /** Open allocations of the row (F10.7); zero until allocations exist. */
+  allocations: z.object({
+    count: z.number().int(),
+    quantity: z.number().int(),
+    quantity_backordered: z.number().int(),
+  }),
+  /** Active checkout reservations of the row (F10.6); zero until reservations exist. */
+  reservations: z.object({ count: z.number().int(), quantity: z.number().int() }),
+});
+export type StockDetail = z.infer<typeof StockDetailSchema>;
+
 export const stockGet = registry.define({
   name: 'stock.get',
   surface: 'admin',
   kind: 'get',
   title: 'Get a stock row',
-  summary: 'One stock row with its quantities; unit cost only with `products:read_cost`.',
+  summary:
+    'One stock row with its quantities, a summary of its allocations and the count of its active reservations (the row drawer of the inventory grid); unit cost only with `products:read_cost`.',
   input: z.object({ id: Reference }),
-  output: StockSchema,
+  output: StockDetailSchema,
   permissions: ['inventory:read'],
 });
 

@@ -9,6 +9,7 @@ import {
   type StorefrontProduct,
   type StorefrontProductFilter,
   type StorefrontProductSummary,
+  type StorefrontStock,
   type StorefrontVariant,
   type storefrontProductAvailability,
   type storefrontProductGet,
@@ -375,6 +376,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
     variantTexts: Map<string, string | null>;
     settings: CatalogSettings;
     quantities: Map<string, number | null>;
+    stock: Map<string, StorefrontStock>;
   };
 
   /** Everything a product page needs, loaded for one visible product. */
@@ -443,6 +445,9 @@ export function storefrontHandlers(deps: ProductDependencies) {
         );
       for (const row of rows) variantTexts.set(row.variant_id, row.name);
     }
+    const stock = deps.availability.describe
+      ? await deps.availability.describe(variantIds, channel.id, country)
+      : undefined;
     return {
       ...found,
       variants: variantRows,
@@ -453,7 +458,10 @@ export function storefrontHandlers(deps: ProductDependencies) {
       assets: await deps.delivery.deliver([...wanted]),
       variantTexts,
       settings: await deps.settings.read(environment.id),
-      quantities: await deps.availability.quantities(variantIds, channel.id, country),
+      quantities: stock
+        ? new Map([...stock].map(([id, entry]) => [id, entry.quantity_available]))
+        : await deps.availability.quantities(variantIds, channel.id, country),
+      stock: stock ?? new Map<string, StorefrontStock>(),
     };
   }
 
@@ -511,6 +519,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
       purchasable: state.purchasable,
       unpurchasable_reason: state.reason,
       quantity_available: quantity,
+      availability: loaded.stock.get(row.id) ?? null,
       is_preorder: row.is_preorder,
       quantity_limits: {
         min: row.min_quantity_per_order,
@@ -794,6 +803,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
           quantity_available: entry.row.track_inventory
             ? (loaded.quantities.get(entry.row.id) ?? null)
             : null,
+          availability: loaded.stock.get(entry.row.id) ?? null,
           is_preorder: entry.row.is_preorder,
           ships_on: entry.row.is_preorder ? entry.row.preorder_ships_on : null,
         };

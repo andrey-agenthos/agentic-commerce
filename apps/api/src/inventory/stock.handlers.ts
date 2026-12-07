@@ -29,6 +29,7 @@ import {
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { enqueueForStock } from './availability-queue.js';
 import { findVariant } from '../products/support.js';
 import { findWarehouse } from '../warehouses/warehouse.handlers.js';
 import {
@@ -200,7 +201,7 @@ const FILTER_COLUMNS: FilterColumns = {
 const SELLABLE_SQL = sql`greatest(0, s.quantity_available - s.safety_stock)`;
 
 /** §12.4 stock status chips. `backordered` needs F10.7 allocations: none exist yet. */
-function statusSql(status: string): SQL {
+export function statusSql(status: string): SQL {
   switch (status) {
     case 'in_stock':
       return sql`${SELLABLE_SQL} > 0`;
@@ -544,7 +545,9 @@ export function stockHandlers(deps: InventoryDependencies) {
     get: (async (input, context) => {
       const environment = environmentOf(context);
       const row = await stockByRef(environment.id, input.id);
-      return presentById(context, row.id);
+      const stock = await presentById(context, row.id);
+      const summary = await deps.commitments.rowSummary(row.id);
+      return { ...stock, ...summary };
     }) satisfies OperationHandler<typeof stockGet>,
 
     create: (async (input, context) => {
@@ -603,6 +606,7 @@ export function stockHandlers(deps: InventoryDependencies) {
       const environment = environmentOf(context);
       const current = await stockByRef(environment.id, input.id, { lock: true });
       const changes = settingsColumns(input);
+      await enqueueForStock([current.id]);
       const [updated] = await db
         .update(schema.stock)
         .set({
@@ -666,6 +670,7 @@ export function stockHandlers(deps: InventoryDependencies) {
           },
         });
       }
+      await enqueueForStock([row.id]);
       await db.delete(schema.stock).where(eq(schema.stock.id, row.id));
       await writeAudit(deps.audit, context, {
         operation: 'stock.delete',

@@ -42,6 +42,7 @@ import type { AuditLogModuleOptions } from './audit-log/index.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import type { CategoriesModuleOptions } from './categories/categories.module.js';
 import type { CollectionsModuleConfig } from './collections/collections.module.js';
+import type { InventoryModuleOptions } from './inventory/ports.js';
 import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
@@ -99,6 +100,8 @@ export async function createApp(
     brands?: BrandsModuleOptions;
     /** F08: the ports of the collection module and the Redis connection of its scheduled jobs. */
     collections?: CollectionsModuleConfig;
+    /** F10: the ports of the inventory module (zones, bundles, commitments) and its job connection. */
+    inventory?: InventoryModuleOptions;
     /** F13: the ports of the discount module and the Redis connection of its scheduled jobs. */
     discounts?: DiscountsModuleConfig;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
@@ -232,6 +235,7 @@ export async function createApp(
       discounts: { jobsConnection: jobsRedis, ...options.discounts },
       integrations: { jobsConnection: jobsRedis, ...options.integrations },
       media: { jobsConnection: jobsRedis, ...options.media },
+      inventory: { jobsConnection: jobsRedis, ...options.inventory },
     }),
   };
   const silent = config.logLevel === 'silent';

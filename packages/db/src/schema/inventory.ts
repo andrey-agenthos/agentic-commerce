@@ -374,3 +374,85 @@ export const stockMovement = pgTable(
   ],
 );
 export type StockMovementRow = typeof stockMovement.$inferSelect;
+
+export const AVAILABILITY_STATES = [
+  'in_stock',
+  'low_stock',
+  'out_of_stock',
+  'backorder',
+  'preorder',
+  'not_tracked',
+] as const;
+export type AvailabilityState = (typeof AVAILABILITY_STATES)[number];
+
+/**
+ * F10 §5.15 `variant_channel_availability` (slice F10.5): the materialized state of a variant in a
+ * channel, destination-agnostic. Storefront reads, search facets and the debounced transition
+ * events (F10.11) read it; `published_state` and `pending_state_since` carry the debounce.
+ */
+export const variantChannelAvailability = pgTable(
+  'variant_channel_availability',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    quantity_sellable: integer('quantity_sellable').notNull().default(0),
+    quantity_backorderable: integer('quantity_backorderable'),
+    quantity_preorderable: integer('quantity_preorderable'),
+    click_and_collect_quantity: integer('click_and_collect_quantity').notNull().default(0),
+    state: text('state', { enum: AVAILABILITY_STATES }).notNull(),
+    state_changed_at: timestamptz('state_changed_at').notNull().defaultNow(),
+    published_state: text('published_state', { enum: AVAILABILITY_STATES }).notNull(),
+    published_state_at: timestamptz('published_state_at').notNull().defaultNow(),
+    pending_state_since: timestamptz('pending_state_since'),
+    low_stock_threshold: integer('low_stock_threshold').notNull(),
+    computed_at: timestamptz('computed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.variant_id, t.channel_id] }),
+    check('vca_sellable_non_negative', sql`${t.quantity_sellable} >= 0`),
+    check(
+      'vca_state',
+      sql`${t.state} IN ('in_stock','low_stock','out_of_stock','backorder','preorder','not_tracked')`,
+    ),
+    check(
+      'vca_published_state',
+      sql`${t.published_state} IN ('in_stock','low_stock','out_of_stock','backorder','preorder','not_tracked')`,
+    ),
+    index('ix_vca_state').on(t.environment_id, t.channel_id, t.state),
+    index('ix_vca_pending')
+      .on(t.environment_id, t.pending_state_since)
+      .where(sql`${t.pending_state_since} IS NOT NULL`),
+  ],
+);
+export type VariantChannelAvailabilityRow = typeof variantChannelAvailability.$inferSelect;
+
+/**
+ * The recompute queue of §8.12: one row per (variant, channel) whose inputs changed. Written inside
+ * the business transaction (an upsert, so a burst of changes dedupes to one row) and drained by the
+ * `inventory.availability_recompute` job; a rolled back change leaves no request behind.
+ */
+export const availabilityRecompute = pgTable(
+  'availability_recompute',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    requested_at: timestamptz('requested_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.variant_id, t.channel_id] }),
+    index('ix_availability_recompute_due').on(t.requested_at),
+  ],
+);
+export type AvailabilityRecomputeRow = typeof availabilityRecompute.$inferSelect;

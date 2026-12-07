@@ -1,4 +1,4 @@
-import { ApiError, encodePublicId } from '@commerce/contracts';
+import { ApiError, encodePublicId, type StorefrontStock } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql, type SQL } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type { AuditWriter } from '../audit/ports.js';
@@ -614,6 +614,12 @@ export interface StockAvailability {
     channelId: string,
     country: string | undefined,
   ): Promise<Map<string, number | null>>;
+  /** F10.5 §9.10: the full shopper-facing availability per variant; absent when F10 is not wired. */
+  describe?(
+    variantIds: readonly string[],
+    channelId: string,
+    country: string | undefined,
+  ): Promise<Map<string, StorefrontStock>>;
 }
 
 export class NoStockAvailability implements StockAvailability {

@@ -1,4 +1,6 @@
+import type { AvailabilityDestination } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
+import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 
@@ -24,12 +26,101 @@ export class DbInventoryReferences implements InventoryReferences {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Availability engine ports (F10.5): what the engine reads of modules that are not built yet.
+
+/** The warehouses of the shipping zones that cover a destination (F17 `zones_covering`). */
+export type ZoneMatch = { zoneIds: string[]; warehouseIds: ReadonlySet<string> };
+
+export interface ZoneCoverage {
+  /** `stub` until F17.2 lands. */
+  readonly source: 'stub' | 'f17';
+  /**
+   * `null`: there is no zone data, every channel warehouse counts. An empty `zoneIds`: no zone
+   * covers the destination, nothing can be shipped there.
+   */
+  zonesCovering(channelId: string, destination: AvailabilityDestination): Promise<ZoneMatch | null>;
+}
+
+/** F17 is not built: every channel warehouse counts for every destination. */
+export class AllChannelWarehouses implements ZoneCoverage {
+  readonly source = 'stub' as const;
+  zonesCovering(): Promise<ZoneMatch | null> {
+    return Promise.resolve(null);
+  }
+}
+
+/** F11 `bundle_component`: the required components of a bundle variant, with their quantities. */
+export interface BundleComponents {
+  /** Only variants that have components appear in the map (optional components are left out). */
+  components(
+    variantIds: readonly string[],
+  ): Promise<Map<string, { variantId: string; quantity: number }[]>>;
+  /** The bundles that use any of these variants as a component: they are recomputed with them. */
+  containing(variantIds: readonly string[]): Promise<string[]>;
+}
+
+export class NoBundles implements BundleComponents {
+  containing(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+  components(): Promise<Map<string, { variantId: string; quantity: number }[]>> {
+    return Promise.resolve(new Map<string, { variantId: string; quantity: number }[]>());
+  }
+}
+
+/**
+ * What reservations (F10.6), allocations (F10.7) and preorders (F10.8) hold against availability.
+ * None exist yet, so the default holds nothing.
+ */
+export interface StockCommitments {
+  /** Σ `quantity_backordered` of the allocations and active reservations of each stock row. */
+  backordered(stockIds: readonly string[]): Promise<Map<string, number>>;
+  /** Preorder units sold: allocations plus active reservations, in the channel and in all channels. */
+  preorderUsed(
+    variantIds: readonly string[],
+    channelId: string,
+    excludeCheckoutId?: string,
+  ): Promise<Map<string, { channel: number; global: number }>>;
+  /** Units of the stock rows reserved by one checkout (they do not count against it, BR-F10-25). */
+  ownReservations(checkoutId: string, stockIds: readonly string[]): Promise<Map<string, number>>;
+  /** The allocations and active reservations of one row, for the row drawer (§12.4). */
+  rowSummary(stockId: string): Promise<{
+    allocations: { count: number; quantity: number; quantity_backordered: number };
+    reservations: { count: number; quantity: number };
+  }>;
+}
+
+export class NoCommitments implements StockCommitments {
+  backordered(): Promise<Map<string, number>> {
+    return Promise.resolve(new Map<string, number>());
+  }
+  preorderUsed(): Promise<Map<string, { channel: number; global: number }>> {
+    return Promise.resolve(new Map<string, { channel: number; global: number }>());
+  }
+  ownReservations(): Promise<Map<string, number>> {
+    return Promise.resolve(new Map<string, number>());
+  }
+  rowSummary() {
+    return Promise.resolve({
+      allocations: { count: 0, quantity: 0, quantity_backordered: 0 },
+      reservations: { count: 0, quantity: 0 },
+    });
+  }
+}
+
 export type InventoryDependencies = {
   audit: AuditWriter;
   references: InventoryReferences;
+  zones: ZoneCoverage;
+  bundles: BundleComponents;
+  commitments: StockCommitments;
 };
 
-export type InventoryModuleOptions = Partial<InventoryDependencies>;
+export type InventoryModuleOptions = Partial<InventoryDependencies> & {
+  /** The Redis connection of the scheduled jobs; without it the recompute queue is not drained. */
+  jobsConnection?: Redis;
+};
 
 export function resolveInventoryDependencies(
   options: InventoryModuleOptions = {},
@@ -37,5 +128,8 @@ export function resolveInventoryDependencies(
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     references: options.references ?? new DbInventoryReferences(),
+    zones: options.zones ?? new AllChannelWarehouses(),
+    bundles: options.bundles ?? new NoBundles(),
+    commitments: options.commitments ?? new NoCommitments(),
   };
 }

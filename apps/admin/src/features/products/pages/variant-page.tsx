@@ -14,6 +14,7 @@ import { Card, DetailForm, DetailLayout, MetadataEditor, type Crumb } from '../.
 import { DetailHeader } from '../../../shared/form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { Button, ConfirmDialog, StatusBadge } from '../../../shared/ui';
+import { VariantStockCard } from '../../inventory';
 import { productQuery, variantQuery } from '../api/queries';
 import { CheckboxField, SelectField, TextField } from '../components/editor/fields';
 import { PriceTable } from '../components/editor/price-table';
@@ -311,7 +312,9 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
               ]}
             >
               <CheckboxField name="track_inventory" label={t(m.variant.trackInventory)} />
-              <p className="text-muted-fg text-xs">{t(m.variant.stockPending)}</p>
+              {can(dashboard.permissions, 'inventory:read') ? (
+                <VariantStockCard variantId={variant.id} channels={store.channels} />
+              ) : null}
               <div className="grid grid-cols-2 gap-3">
                 <TextField
                   name="min_per_order"

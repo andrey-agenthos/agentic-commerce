@@ -1,6 +1,7 @@
 import type { ConsumerDefinition } from '@commerce/events';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
+import { inventoryAvailabilityConsumer } from './inventory.js';
 import { webhookConsumer } from './webhooks.js';
 
 /**
@@ -16,4 +17,6 @@ export const consumers: ConsumerDefinition[] = [
   collectionMembershipConsumer,
   // F04.9: fan-out of every event to the webhook endpoints.
   webhookConsumer,
+  // F10.5: variant changes queue an availability recompute.
+  inventoryAvailabilityConsumer,
 ];

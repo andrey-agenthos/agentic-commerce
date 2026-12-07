@@ -24,4 +24,6 @@ export const jobs: ScheduledJob[] = [
   { name: 'api_keys.sweep', everyMs: 5 * MINUTE_MS },
   // F09.6 §8.10: superseded versions past `version_retention_days`, hourly.
   { name: 'media.version_purge', everyMs: HOUR_MS },
+  // F10.5 §8.12: drains the availability recompute queue of every environment; processed by the API (`InventoryModule`).
+  { name: 'inventory.availability_recompute', everyMs: 5 * 1000 },
 ];

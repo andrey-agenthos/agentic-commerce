@@ -16,12 +16,13 @@ import { WebhooksModule } from './webhooks/webhooks.module.js';
 import type { WebhooksModuleOptions } from './webhooks/ports.js';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
+import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
+import { EngineStockAvailability } from './inventory/storefront-availability.js';
 import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
 import {
   IntegrationsModule,
   type IntegrationsModuleConfig,
 } from './integrations/integrations.module.js';
-import type { InventoryModuleOptions } from './inventory/ports.js';
 import {
   ChannelInventorySettingsProvider,
   channelWarehouseAssignments,
@@ -197,6 +198,8 @@ export class AppModule implements OnApplicationShutdown {
                   resolveAttributeDependencies(attributes),
                 ),
                 attributeFilters: new DatabaseAttributeFilters(),
+                // F10.5: the storefront reads availability from the inventory engine.
+                availability: new EngineStockAvailability(resolveInventoryDependencies(inventory)),
                 ...products,
               }),
               CategoriesModule.forRoot(categories),
