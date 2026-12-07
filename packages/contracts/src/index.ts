@@ -222,6 +222,7 @@ export * from './operations/customer.js';
 export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './customer-errors.js';
 export * from './operations/warehouse.js';
 export * from './operations/shipping-zone.js';
+export * from './operations/shipping-method.js';
 export * from './shipping/index.js';
 export { SHIPPING_ERRORS, shippingError, type ShippingErrorCode } from './shipping-errors.js';
 export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './warehouse-errors.js';

@@ -1,4 +1,18 @@
 import {
+  deliverySimulate,
+  shippingMethodBulkUpdateListings,
+  shippingMethodCreate,
+  shippingMethodDelete,
+  shippingMethodExcludeProducts,
+  shippingMethodGet,
+  shippingMethodIncludeProducts,
+  shippingMethodList,
+  shippingMethodReorder,
+  shippingMethodSetChannelListings,
+  shippingMethodSetPostalRules,
+  shippingMethodSetTiers,
+  shippingMethodTranslate,
+  shippingMethodUpdate,
   shippingZoneAssignChannels,
   shippingZoneAssignWarehouses,
   shippingZoneCoverageCheck,
@@ -19,6 +33,8 @@ import {
   type ShippingDependencies,
   type ShippingModuleOptions,
 } from './ports.js';
+import { deliveryHandlers } from './delivery.handlers.js';
+import { methodHandlers } from './method.handlers.js';
 import { zoneHandlers } from './zone.handlers.js';
 
 const SHIPPING_DEPENDENCIES = Symbol('SHIPPING_DEPENDENCIES');
@@ -55,5 +71,20 @@ export class ShippingModule implements OnModuleInit {
     this.handlers.implement(shippingZoneDelete, z.delete);
     this.handlers.implement(shippingZoneDuplicate, z.duplicate);
     this.handlers.implement(shippingZoneCoverageCheck, z.coverageCheck);
+    const m = methodHandlers(this.deps);
+    this.handlers.implement(shippingMethodCreate, m.create);
+    this.handlers.implement(shippingMethodUpdate, m.update);
+    this.handlers.implement(shippingMethodGet, m.get);
+    this.handlers.implement(shippingMethodList, m.list);
+    this.handlers.implement(shippingMethodDelete, m.delete);
+    this.handlers.implement(shippingMethodSetChannelListings, m.setChannelListings);
+    this.handlers.implement(shippingMethodSetTiers, m.setTiers);
+    this.handlers.implement(shippingMethodSetPostalRules, m.setPostalRules);
+    this.handlers.implement(shippingMethodExcludeProducts, m.excludeProducts);
+    this.handlers.implement(shippingMethodIncludeProducts, m.includeProducts);
+    this.handlers.implement(shippingMethodTranslate, m.translate);
+    this.handlers.implement(shippingMethodReorder, m.reorder);
+    this.handlers.implement(shippingMethodBulkUpdateListings, m.bulkUpdateListings);
+    this.handlers.implement(deliverySimulate, deliveryHandlers(this.deps).simulate);
   }
 }

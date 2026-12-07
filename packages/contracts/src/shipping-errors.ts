@@ -59,17 +59,6 @@ export const SHIPPING_ERRORS = {
       ui_element: 'message',
     }),
   },
-  CURRENCY_MISMATCH: {
-    status: 422,
-    message: defineMessage({
-      key: 'errors.CURRENCY_MISMATCH',
-      source:
-        'The currency does not match the currency of the channel.',
-      description:
-        'Message of the shipping error code CURRENCY_MISMATCH, shown to developers and in the dashboard when a request fails.',
-      ui_element: 'message',
-    }),
-  },
   CARRIER_SERVICE_UNKNOWN: {
     status: 422,
     message: defineMessage({

@@ -104,3 +104,5 @@ import './webhook.js';
 export * from './webhook.js';
 import './shipping-zone.js';
 export * from './shipping-zone.js';
+import './shipping-method.js';
+export * from './shipping-method.js';

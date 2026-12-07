@@ -396,7 +396,7 @@ describe('warehouses, channels, lists, duplicate and delete', () => {
     const tag = `ListZ${String(Date.now())}`;
     const a = await zone({ name: `${tag} Alpha`, countries: [{ country: 'CZ' }], warehouse_ids: [warehouseB] });
     const b = await zone({ name: `${tag} Beta`, countries: [{ country: 'SK' }], is_active: false });
-    const flt = (value: Json) => encodeURIComponent(JSON.stringify(value));
+    const flt = (value: unknown) => encodeURIComponent(JSON.stringify(value));
     const all = ok<{ items: ZoneBody[] }>(await get(`/shipping-zone?search=${tag}`));
     expect(all.items.map((z) => z.id)).toEqual([a.id, b.id]);
     const active = ok<{ items: ZoneBody[] }>(await get(`/shipping-zone?search=${tag}&filter=${flt({ is_active: { eq: true } })}`));

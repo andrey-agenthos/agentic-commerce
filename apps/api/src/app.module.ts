@@ -43,6 +43,7 @@ import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
 import { TaxesModule } from './taxes/taxes.module.js';
 import { ChannelSettingsRegistry } from './channels/providers.js';
+import { ChannelShippingProvider } from './shipping/channel-shipping.js';
 import { ChannelTaxSettingsProvider } from './taxes/channel-tax.js';
 import { NoTaxProviders } from './taxes/ports.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
@@ -172,6 +173,7 @@ export class AppModule implements OnApplicationShutdown {
               ChannelsModule.forRoot({
                 providers: new ChannelSettingsRegistry()
                   .register(new ChannelInventorySettingsProvider())
+                  .register(new ChannelShippingProvider())
                   .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() })),
                 assignments: channelWarehouseAssignments,
               }),
