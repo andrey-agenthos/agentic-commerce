@@ -1,0 +1,118 @@
+import { defineMessage } from '../../../shared/i18n';
+
+const m = (key: string, source: string) =>
+  defineMessage({ key: `discounts.promotions.${key}`, source });
+const s = (key: string, source: string) =>
+  defineMessage({ key: `discounts.settings.${key}`, source });
+
+export const discountsMessages = {
+  title: m('list.title', 'Promotions'),
+  resource: m('list.resource', 'Promotions'),
+  count: m('list.count', '{count} promotions'),
+  create: m('list.create', 'Create promotion'),
+  createTitle: m('create.title', 'New promotion'),
+  emptyTitle: m('empty.title', 'No promotions yet'),
+  emptyBody: m(
+    'empty.body',
+    'Promotions discount products, orders or shipping automatically, on a schedule you choose.',
+  ),
+  columns: {
+    name: m('column.name', 'Name'),
+    type: m('column.type', 'Type'),
+    status: m('column.status', 'Status'),
+    priority: m('column.priority', 'Priority'),
+    startsAt: m('column.starts_at', 'Starts'),
+    endsAt: m('column.ends_at', 'Ends'),
+    redemptions: m('column.redemptions', 'Redemptions'),
+  },
+  filters: {
+    name: m('filter.name', 'Name'),
+    status: m('filter.status', 'Status'),
+    type: m('filter.type', 'Type'),
+  },
+  statuses: {
+    draft: m('status.draft', 'Draft'),
+    scheduled: m('status.scheduled', 'Scheduled'),
+    active: m('status.active', 'Active'),
+    paused: m('status.paused', 'Paused'),
+    ended: m('status.ended', 'Ended'),
+    archived: m('status.archived', 'Archived'),
+  },
+  types: {
+    catalogue: m('type.catalogue', 'Catalogue discount'),
+    order: m('type.order', 'Order discount'),
+    shipping: m('type.shipping', 'Free or discounted shipping'),
+    tiered: m('type.tiered', 'Spend or quantity tiers'),
+    buy_x_get_y: m('type.buy_x_get_y', 'Buy X get Y'),
+    bundle: m('type.bundle', 'Bundle offer'),
+  },
+  bulk: {
+    pause: m('bulk.pause', 'Pause'),
+    end: m('bulk.end', 'End now'),
+    archive: m('bulk.archive', 'Archive'),
+    delete: m('bulk.delete', 'Delete'),
+  },
+  form: {
+    name: m('form.name', 'Name'),
+    nameRequired: m('form.name_required', 'Enter a name'),
+    type: m('form.type', 'Type'),
+    priority: m('form.priority', 'Priority (higher runs first)'),
+    startsAt: m('form.starts_at', 'Starts at (ISO date and time)'),
+    endsAt: m('form.ends_at', 'Ends at (ISO date and time)'),
+    externalReference: m('form.external_reference', 'External reference'),
+    storefrontLabel: m('form.storefront_label', 'Storefront label'),
+    showOnStorefront: m('form.show_on_storefront', 'Show on the storefront'),
+    save: m('form.save', 'Save'),
+    saving: m('form.saving', 'Saving…'),
+    failed: m('form.failed', 'The promotion could not be saved.'),
+  },
+  detail: {
+    since: m('detail.since', 'Created {date}'),
+    activate: m('detail.activate', 'Activate'),
+    unschedule: m('detail.unschedule', 'Back to draft'),
+    pause: m('detail.pause', 'Pause'),
+    resume: m('detail.resume', 'Resume'),
+    end: m('detail.end', 'End now'),
+    archive: m('detail.archive', 'Archive'),
+    unarchive: m('detail.unarchive', 'Restore'),
+    duplicate: m('detail.duplicate', 'Duplicate'),
+    delete: m('detail.delete', 'Delete'),
+    deleteTitle: m('detail.delete_title', 'Delete this promotion?'),
+    deleteBody: m('detail.delete_body', 'A promotion without redemptions is removed for good.'),
+    confirmDelete: m('detail.confirm_delete', 'Delete promotion'),
+    endTitle: m('detail.end_title', 'End this promotion now?'),
+    endBody: m('detail.end_body', 'Shoppers stop receiving the discount immediately.'),
+    confirmEnd: m('detail.confirm_end', 'End promotion'),
+    actionFailed: m('detail.action_failed', 'The action could not be completed.'),
+    issues: m('detail.issues', 'Fix these before activating:'),
+    issue: m('detail.issue', '{field}: {reason}'),
+    rules: m('detail.rules', 'Rules'),
+    noRules: m(
+      'detail.no_rules',
+      'This promotion has no rules yet. Add them with the API or MCP; the rule builder arrives with the next discounts slice.',
+    ),
+    rule: m('detail.rule', '{name} · {reward} · {channels} channels'),
+    unnamedRule: m('detail.unnamed_rule', 'Rule'),
+    redemptions: m('detail.redemptions', '{count} redemptions'),
+  },
+};
+
+export const discountSettingsMessages = {
+  title: s('page.title', 'Discounts'),
+  intro: s(
+    'page.intro',
+    'Environment-wide behaviour of promotions and vouchers. Gift card and store credit settings arrive with those screens.',
+  ),
+  maxCodes: s('field.max_codes', 'Codes per checkout (1–5)'),
+  reservationTtl: s('field.reservation_ttl', 'Voucher reservation time (minutes)'),
+  releaseOnCancel: s('field.release_on_cancel', 'Release redemptions when an order is cancelled'),
+  keepInactive: s('field.keep_inactive', 'Keep codes attached while their conditions are unmet'),
+  nearMissGap: s('field.near_miss_gap', 'Hint when within this percent of a threshold'),
+  nearMissHints: s('field.near_miss_hints', 'Most hints per cart'),
+  priceCache: s('field.price_cache', 'Cache discounted catalogue prices'),
+  giftCardsDiscountable: s('field.gift_cards_discountable', 'Allow discounts on gift cards'),
+  save: s('action.save', 'Save settings'),
+  saving: s('action.saving', 'Saving…'),
+  saved: s('action.saved', 'Settings saved.'),
+  failed: s('action.failed', 'The settings could not be saved.'),
+};

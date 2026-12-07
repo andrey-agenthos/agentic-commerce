@@ -18,6 +18,7 @@ import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
 import { EngineStockAvailability } from './inventory/storefront-availability.js';
+import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
 import {
   ChannelInventorySettingsProvider,
   channelWarehouseAssignments,
@@ -106,6 +107,7 @@ export class AppModule implements OnApplicationShutdown {
       apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
+      discounts?: DiscountsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
@@ -134,6 +136,7 @@ export class AppModule implements OnApplicationShutdown {
       apiKeys,
       inventory,
       collections,
+      discounts,
       auditLog,
       ...gatewayOptions
     } = options;
@@ -198,6 +201,7 @@ export class AppModule implements OnApplicationShutdown {
               WebhooksModule.forRoot(webhooks),
               InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),
+              DiscountsModule.forRoot(discounts),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

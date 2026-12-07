@@ -43,6 +43,7 @@ import type { BrandsModuleOptions } from './brands/ports.js';
 import type { CategoriesModuleOptions } from './categories/categories.module.js';
 import type { CollectionsModuleConfig } from './collections/collections.module.js';
 import type { InventoryModuleOptions } from './inventory/ports.js';
+import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
@@ -100,6 +101,8 @@ export async function createApp(
     collections?: CollectionsModuleConfig;
     /** F10: the ports of the inventory module (zones, bundles, commitments) and its job connection. */
     inventory?: InventoryModuleOptions;
+    /** F13: the ports of the discount module and the Redis connection of its scheduled jobs. */
+    discounts?: DiscountsModuleConfig;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
   } = {},
@@ -191,6 +194,8 @@ export async function createApp(
     brands?: BrandsModuleOptions;
     /** F08: the ports of the collection module and the Redis connection of its scheduled jobs. */
     collections?: CollectionsModuleConfig;
+    /** F13: the ports of the discount module and the Redis connection of its scheduled jobs. */
+    discounts?: DiscountsModuleConfig;
     auditLog?: AuditLogModuleOptions;
   } = {
     ...gatewayBase,
@@ -222,6 +227,7 @@ export async function createApp(
       apiKeys: { jobsConnection: jobsRedis, ...options.apiKeys },
       members: { jobsConnection: jobsRedis, ...options.members },
       collections: { jobsConnection: jobsRedis, ...options.collections },
+      discounts: { jobsConnection: jobsRedis, ...options.discounts },
       media: { jobsConnection: jobsRedis, ...options.media },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
     }),

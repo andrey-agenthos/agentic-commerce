@@ -80,8 +80,62 @@ export type StorefrontSelection = {
 
 /** A value of a storefront-visible attribute of a product or variant. */
 export type StorefrontAttribute = {
-  attribute: { slug: string; name: string; inputType: string; group: string | null };
-  values: { slug: string | null; name: string }[];
+  attribute: {
+    slug: string;
+    name: string;
+    inputType: string;
+    group: string | null;
+    /** The group as the group_by projection shows it (F06 §9.1). */
+    groupInfo?: { slug: string; name: string; description: string | null; sort: number } | null;
+    unit?: string | null;
+    helpText?: string | null;
+    isVariantSelection?: boolean;
+    selectionDisplay?: string | null;
+    required?: boolean;
+  };
+  /** `slug` and `name` plus the fields of the input type (F06 §9.1 table). */
+  values: ({ slug: string | null; name: string } & Record<string, unknown>)[];
+  displayValue?: string;
+};
+
+/** §9.1 `group_by: attribute_group`: groups by sort, attributes in their order, ungrouped last. */
+export function groupAttributes(attributes: readonly StorefrontAttribute[]) {
+  const groups = new Map<
+    string | null,
+    {
+      group: NonNullable<StorefrontAttribute['attribute']['groupInfo']> | null;
+      sort: number;
+      attributes: StorefrontAttribute[];
+    }
+  >();
+  for (const attribute of attributes) {
+    const facts = attribute.attribute.groupInfo ?? null;
+    const key = facts?.slug ?? null;
+    const entry = groups.get(key) ?? {
+      group: facts,
+      sort: facts?.sort ?? Number.MAX_SAFE_INTEGER,
+      attributes: [],
+    };
+    entry.attributes.push(attribute);
+    groups.set(key, entry);
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.sort - b.sort)
+    .map((entry) => ({
+      group: entry.group
+        ? { slug: entry.group.slug, name: entry.group.name, description: entry.group.description }
+        : null,
+      attributes: entry.attributes,
+    }));
+}
+
+/** What the storefront asks of the projections: the channel, its locale and the units shown. */
+export type StorefrontOptions = {
+  locale?: string | undefined;
+  channelId?: string | undefined;
+  unitSystem?: 'metric' | 'imperial' | undefined;
+  units?: Record<string, string> | undefined;
+  onlySelection?: boolean | undefined;
 };
 
 export interface AttributeAssignments {
@@ -127,9 +181,16 @@ export interface AttributeAssignments {
   /** F07.9: deletes every value of the owners (purge, BR-F07-50). */
   clear(owners: readonly AttributeOwner[], context: OperationContext): Promise<void>;
   /** Storefront projection of the selection attributes (F07.7); without it the product shows none. */
-  storefrontSelection?(typeId: string, variantIds: readonly string[]): Promise<StorefrontSelection>;
+  storefrontSelection?(
+    typeId: string,
+    variantIds: readonly string[],
+    options?: StorefrontOptions,
+  ): Promise<StorefrontSelection>;
   /** Storefront-visible attribute values of a product or variant (F07.7); without it none are shown. */
-  storefrontAttributes?(owner: AttributeOwner): Promise<StorefrontAttribute[]>;
+  storefrontAttributes?(
+    owner: AttributeOwner,
+    options?: StorefrontOptions,
+  ): Promise<StorefrontAttribute[]>;
 }
 
 /** A value of a matrix axis: an existing one by id, `slug:<slug>` or a decimal, or one to create. */
@@ -412,6 +473,10 @@ export type AttributeFilter = {
   boolean?: boolean | undefined;
   date_range?: { gte?: string | undefined; lte?: string | undefined } | undefined;
   is_set?: boolean | undefined;
+  /** `all` needs every value (multiselect, multi_reference); the default is any. */
+  match?: 'any' | 'all' | undefined;
+  /** Bounds already converted to the base unit (§8.12.1 rule 6); they compare `numeric_value_base`. */
+  base_range?: { gte?: string | undefined; lte?: string | undefined } | undefined;
 };
 
 /**
@@ -425,6 +490,7 @@ export interface AttributeFilters {
     owner: 'product' | 'variant',
     ownerId: SQL,
     filters: readonly AttributeFilter[],
+    options?: { channelId?: string },
   ): SQL | null;
   /** Products lacking a value for a required attribute; `null` uses `product.missing_required_count`. */
   missingRequired(ownerId: SQL): SQL | null;
