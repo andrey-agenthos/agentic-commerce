@@ -428,6 +428,13 @@
       "when": 1796667484895,
       "tag": "0060_shipping",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796681725373,
+      "tag": "0061_f27_storefront_layouts",
+      "breakpoints": true
     }
   ]
 }

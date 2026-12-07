@@ -7,13 +7,36 @@ import {
   storefrontClientGet,
   storefrontClientList,
   storefrontClientUpdate,
+  storefrontLayoutAddSection,
+  storefrontLayoutAllowedActions,
+  storefrontLayoutCreate,
+  storefrontLayoutDelete,
+  storefrontLayoutGet,
+  storefrontLayoutList,
+  storefrontLayoutMoveSection,
+  storefrontLayoutRemoveSection,
+  storefrontLayoutSetFields,
+  storefrontLayoutSetSectionLayout,
+  storefrontLayoutSetSlotBlock,
+  storefrontLayoutUpdate,
+  storefrontLayoutValidate,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { registerUsageEntity } from '../media/usages.js';
 import { NoStepUp } from '../members/ports.js';
+import { KeyChannelAccess } from '../products/ports.js';
+import { DbLayoutAttention } from './layout-store.js';
 import { layoutsHandlers } from './layouts.handlers.js';
-import { DbChannelDirectory, NoLayouts, type LayoutsDependencies } from './ports.js';
+import {
+  CatalogReferenceDirectory,
+  DbChannelDirectory,
+  LAYOUT_USAGE_ENTITY,
+  MediaLayoutUsages,
+  type LayoutsDependencies,
+} from './ports.js';
+import { storefrontLayoutHandlers } from './storefront-layouts.handlers.js';
 
 const LAYOUTS_DEPENDENCIES = Symbol('LAYOUTS_DEPENDENCIES');
 
@@ -24,12 +47,15 @@ export function resolveLayoutsDependencies(
   return {
     audit: deps.audit ?? new DatabaseAuditWriter(),
     stepUp: deps.stepUp ?? new NoStepUp(),
-    layouts: deps.layouts ?? new NoLayouts(),
+    layouts: deps.layouts ?? new DbLayoutAttention(),
     channels: deps.channels ?? new DbChannelDirectory(),
+    references: deps.references ?? new CatalogReferenceDirectory(),
+    assets: deps.assets ?? new MediaLayoutUsages(),
+    channelAccess: deps.channelAccess ?? new KeyChannelAccess(),
   };
 }
 
-/** Binds the `storefront_client.*` and `layout_definition.*` operations (F27.2). */
+/** Binds the `storefront_client.*`, `layout_definition.*` (F27.2) and `storefront_layout.*` (F27.3) operations. */
 @Module({})
 export class LayoutsModule implements OnModuleInit {
   constructor(
@@ -37,7 +63,7 @@ export class LayoutsModule implements OnModuleInit {
     @Inject(LAYOUTS_DEPENDENCIES) private readonly deps: LayoutsDependencies,
   ) {}
 
-  /** F27.3 passes the `layouts` port over `storefront_layout`; the step-up comes from the F01 session. */
+  /** Tests replace ports; the step-up comes from the F01 session. */
   static forRoot(deps: Partial<LayoutsDependencies> = {}): DynamicModule {
     return {
       module: LayoutsModule,
@@ -55,5 +81,27 @@ export class LayoutsModule implements OnModuleInit {
     this.handlers.implement(layoutDefinitionPush, h.push);
     this.handlers.implement(layoutDefinitionList, h.versionList);
     this.handlers.implement(layoutDefinitionGet, h.versionGet);
+
+    // S-06: layouts reference assets in their draft and their current revision (03 C-24 c).
+    registerUsageEntity(LAYOUT_USAGE_ENTITY, {
+      prefix: 'lay',
+      owner: 'F27',
+      detachable: false,
+      dashboardPath: '/content/layouts/{id}',
+    });
+    const l = storefrontLayoutHandlers(this.deps);
+    this.handlers.implement(storefrontLayoutList, l.list);
+    this.handlers.implement(storefrontLayoutGet, l.get);
+    this.handlers.implement(storefrontLayoutCreate, l.create);
+    this.handlers.implement(storefrontLayoutUpdate, l.update);
+    this.handlers.implement(storefrontLayoutAddSection, l.addSection);
+    this.handlers.implement(storefrontLayoutMoveSection, l.moveSection);
+    this.handlers.implement(storefrontLayoutRemoveSection, l.removeSection);
+    this.handlers.implement(storefrontLayoutSetSectionLayout, l.setSectionLayout);
+    this.handlers.implement(storefrontLayoutSetSlotBlock, l.setSlotBlock);
+    this.handlers.implement(storefrontLayoutSetFields, l.setFields);
+    this.handlers.implement(storefrontLayoutAllowedActions, l.allowed);
+    this.handlers.implement(storefrontLayoutValidate, l.validate);
+    this.handlers.implement(storefrontLayoutDelete, l.remove);
   }
 }

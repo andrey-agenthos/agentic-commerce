@@ -2298,6 +2298,7 @@ Validation in non-production builds: `data` validated against `event_type_defini
 | `cache_purge` | F04 | §8.16 table | yes | 5 s |
 | `audit_projection` | F02 | Events used for activity feeds | yes | 30 s |
 | `catalog_membership` | F08 | Product, category and variant events that change category counts, pins and collection membership | yes | 60 s |
+| `layout_cleanup` | F27 | Target deletions (`product.purged`, `category.deleted`, `collection.deleted`, `brand.deleted`) that delete per-entity layouts, and `asset.purged`, which puts layouts into `needs_attention` | yes | 60 s |
 
 Consumers read from the bus partitioned by `subject_id`; they commit `last_sequence` as a low watermark (all events ≤ watermark processed). Replay resets `last_sequence` to the first event with `occurred_at ≥ from` and sets status `replaying` until caught up.
 

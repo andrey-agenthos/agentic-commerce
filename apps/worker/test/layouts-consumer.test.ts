@@ -1,0 +1,174 @@
+import 'reflect-metadata';
+import type { EventEnvelope } from '@commerce/contracts';
+import { configureDatabase, closeDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
+import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
+import { ensureEventPartitions } from '@commerce/events';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { storefrontLayoutCleanupConsumer } from '../src/consumers/layouts.js';
+
+/** F27.3: the cleanup consumer (AC-F27-19 entity part, BR-F27-20, asset purge → needs_attention). */
+
+const orgId = newId();
+const envId = newId();
+const scope = { kind: 'environment', organizationId: orgId, environmentId: envId } as const;
+const productId = newId();
+const assetId = 'ast_0000000000000000000000';
+let database: TestDatabase;
+let productLayout: string;
+let homeLayout: string;
+
+function envelope(type: string, subjectType: string, subjectId: string, data: unknown) {
+  return {
+    id: newId(),
+    type,
+    schema_version: 1,
+    occurred_at: new Date().toISOString(),
+    organization_id: orgId,
+    environment_id: envId,
+    actor: { type: 'system', id: null },
+    subject: { type: subjectType, id: subjectId },
+    sequence: 1,
+    subject_sequence: 1,
+    channel_id: null,
+    data,
+    changes: null,
+    correlation_id: null,
+    causation_id: null,
+    is_test: false,
+  } satisfies EventEnvelope;
+}
+
+const handle = (event: EventEnvelope) =>
+  storefrontLayoutCleanupConsumer.handle(event, { attempt: 1, scope });
+
+const inEnv = <T>(fn: () => Promise<T>) => runInScope(scope, fn);
+
+async function outbox(type: string) {
+  const rows = await inEnv(() =>
+    db.execute<{ subject_id: string; data: Record<string, unknown> }>(
+      sql`select subject_id, data from domain_event where type = ${type} order by sequence`,
+    ),
+  );
+  return rows.rows;
+}
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  configureDatabase({ appUrl: database.appUrl, platformUrl: database.platformUrl });
+  await ensureEventPartitions();
+  const storeId = newId();
+  await runInScope({ kind: 'platform' }, () =>
+    db.insert(schema.organization).values({
+      id: orgId,
+      name: 'Org',
+      slug: 'layouts-worker-org',
+      primary_email: 'o@example.com',
+      default_region_code: 'eu-central',
+      home_region_code: 'eu-central',
+    }),
+  );
+  await runInScope({ kind: 'organization', organizationId: orgId }, async () => {
+    await db.insert(schema.store).values({
+      id: storeId,
+      organization_id: orgId,
+      name: 'Shop',
+      slug: 'shop',
+      default_region_code: 'eu-central',
+    });
+    await db.insert(schema.environment).values({
+      id: envId,
+      organization_id: orgId,
+      store_id: storeId,
+      name: 'Production',
+      slug: 'production',
+      type: 'production',
+      region_code: 'eu-central',
+      platform_version: '1.0.0',
+    });
+  });
+  await inEnv(async () => {
+    const clientId = newId();
+    await db
+      .insert(schema.storefrontClient)
+      .values({ id: clientId, environment_id: envId, key: 'shop', name: 'Shop' });
+    const versionId = newId();
+    await db.insert(schema.layoutDefinitionVersion).values({
+      id: versionId,
+      environment_id: envId,
+      storefront_client_id: clientId,
+      number: 1,
+      definitions: {},
+      definitions_hash: '0'.repeat(64),
+      sdk_name: 'test',
+      sdk_version: '1.0.0',
+      compatibility_report: {},
+    });
+    const base = {
+      environment_id: envId,
+      storefront_client_id: clientId,
+      draft_definition_version_id: versionId,
+      preview_secret: 'x'.repeat(43),
+    };
+    productLayout = newId();
+    homeLayout = newId();
+    await db.insert(schema.storefrontLayout).values([
+      {
+        ...base,
+        id: productLayout,
+        target_type: 'product',
+        target_id: productId,
+        template_key: 'product',
+        draft_document: { zones: {} },
+      },
+      {
+        ...base,
+        id: homeLayout,
+        target_type: 'home',
+        template_key: 'home',
+        draft_document: { zones: { top: [{ fields: { image: { asset_id: assetId } } }] } },
+      },
+    ]);
+  });
+}, 120_000);
+
+afterAll(async () => {
+  await closeDatabase();
+  await database.stop();
+});
+
+describe('storefront layout cleanup consumer', () => {
+  it('deletes the per-entity layouts of a purged product and emits deleted, once', async () => {
+    const purged = envelope('product.purged', 'product', productId, {});
+    await handle(purged);
+    await handle(purged);
+    const left = await inEnv(() =>
+      db.execute(sql`select id from storefront_layout where id = ${productLayout}::uuid`),
+    );
+    expect(left.rows).toHaveLength(0);
+    const deleted = await outbox('storefront_layout.deleted');
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0]?.data).toMatchObject({
+      target: { type: 'product' },
+      state: 'draft',
+      client_key: 'shop',
+    });
+  });
+
+  it('puts layouts that use a purged asset into needs_attention, once', async () => {
+    const purged = envelope('asset.purged', 'asset', newId(), { asset_id: assetId });
+    await handle(purged);
+    await handle(purged);
+    const row = await inEnv(() =>
+      db.execute<{ attention_state: string; attention_reasons: { code: string }[] }>(
+        sql`select attention_state, attention_reasons from storefront_layout where id = ${homeLayout}::uuid`,
+      ),
+    );
+    expect(row.rows[0]?.attention_state).toBe('needs_attention');
+    expect(row.rows[0]?.attention_reasons).toEqual([
+      expect.objectContaining({ code: 'ASSET_DELETED', params: { asset_id: assetId } }),
+    ]);
+    const changed = await outbox('storefront_layout.attention_changed');
+    expect(changed).toHaveLength(1);
+    expect(changed[0]?.data).toMatchObject({ state: 'needs_attention' });
+  });
+});

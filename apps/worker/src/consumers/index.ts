@@ -2,6 +2,7 @@ import type { ConsumerDefinition } from '@commerce/events';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
+import { storefrontLayoutCleanupConsumer } from './layouts.js';
 import { webhookConsumer } from './webhooks.js';
 
 /**
@@ -19,4 +20,6 @@ export const consumers: ConsumerDefinition[] = [
   webhookConsumer,
   // F10.5: variant changes queue an availability recompute.
   inventoryAvailabilityConsumer,
+  // F27.3: purged target entities delete their layouts; purged assets flag layouts.
+  storefrontLayoutCleanupConsumer,
 ];

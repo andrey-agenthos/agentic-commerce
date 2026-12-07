@@ -540,12 +540,12 @@ Errors follow 01 §11. Domain codes: `LAYOUT_DEFINITIONS_INVALID`, `LAYOUT_DEFIN
 | `layout_definition.push` | `client_key`, `definitions`, `sdk_name`, `sdk_version`, `source?`, `dry_run?`, `allow_breaking?` | `{ version (number, id) \| null, unchanged, report }` | `layout_definitions:write` | `layout_definition.pushed`, `storefront_layout.attention_changed` × n | `LAYOUT_DEFINITIONS_INVALID`, `LAYOUT_DEFINITIONS_BREAKING` |
 | `layout_definition.list` / `get` | `client_key` / `id` | versions (with reports) / full definitions | `layout_definitions:read` | | |
 | `storefront_layout.list` | `filter {client_key, target_type, target_id, target_key, channel_id, attention_state, has_unpublished_changes, template_key}`, sort | connection | `layouts:read` | | |
-| `storefront_layout.get` | `id` \| `{client_key, target, channel_id?}`, `locale?` | Layout (draft, current revision summary, attention, computed state) | `layouts:read` | | |
+| `storefront_layout.get` | `id`, `locale?` (find by target through `list` filters) | Layout (draft, current revision summary, attention, computed state) | `layouts:read` | | |
 | `storefront_layout.create` | `client_key`, `target {type, id?, key?}`, `channel_id?`, `template_key` | Layout (seeded draft) | `layouts:write` + `layouts:structure` | `storefront_layout.created` | `UNIQUE`, `TEMPLATE_TARGET_MISMATCH` |
 | `storefront_layout.update` | `id`, `draft_document`, `expected_version` | Layout + `warnings[]` + `change_class` | per §8.5 | `storefront_layout.updated` | §8.4 codes, `CONFLICT`, `PERMISSION_DENIED` |
 | `storefront_layout.add_section` | `id`, `zone`, `type`, `layout?`, `position?`, `expected_version` | Layout + new node id | structure | `storefront_layout.updated` | `ZONE_LIMIT`, `SECTION_TYPE_NOT_ALLOWED` |
 | `storefront_layout.move_section` | `id`, `node_id`, `zone`, `position` | Layout | structure | ″ | `ZONE_*` |
-| `storefront_layout.remove_section` | `id`, `node_id` | Layout | structure | ″ | `ZONE_LIMIT` (min) |
+| `storefront_layout.remove_section` | `id`, `node_id`, `expected_version` | Layout (the section's unplaced blocks go with it) | structure | ″ | `ZONE_FIXED`, `ZONE_STRUCTURE_LOCKED` (zone `min` is a publish check, §8.4) |
 | `storefront_layout.set_section_layout` | `id`, `node_id`, `layout`, `variant?` | Layout (+ moved-to-unplaced list) | structure | ″ | `LAYOUT_OPTION_UNKNOWN` |
 | `storefront_layout.set_slot_block` | `id`, `section_node_id`, `slot`, `type` \| `null` (clear) \| `unplaced_node_id`, `fields?` | Layout | structure | ″ | `SLOT_TYPE_NOT_ALLOWED` |
 | `storefront_layout.set_fields` | `id`, `node_id`, `fields` (partial, merged) | Layout | `layouts:write` | ″ | field errors |
@@ -595,10 +595,10 @@ Publishable key + `channel` as for every Storefront op (F04). Cacheable as an F0
 
 | Event | Action |
 |---|---|
-| `product.deleted`, `category.deleted`, `collection.deleted`, `brand.deleted`, `page.deleted` (purge phase) | Delete per-entity layouts of that entity (BR-F27-20) |
+| `product.purged`, `category.deleted`, `collection.deleted`, `brand.deleted`, `page.deleted` (purge phase; `page.deleted` once F21 declares it) | Delete per-entity layouts of that entity (BR-F27-20), emitting `storefront_layout.deleted`. Consumer key `layout_cleanup` |
 | `channel.deleted` (F05) | FK cascade deletes channel-scoped layouts. Remove the channel from `storefront_client.channel_ids` |
 | `channel.locale_removed` (F05) | Drop that locale's translation rows |
-| `asset.deleted` (purge) (F09) | Layouts using it get `needs_attention` (`ASSET_DELETED`) |
+| `asset.purged` (F09) | Layouts whose draft uses it get `needs_attention` (`ASSET_DELETED`), emitting `attention_changed` |
 
 ---
 
@@ -706,6 +706,16 @@ MVP ships no F27 screens. Editing is done through the Admin API and MCP, and fir
 | **F27.15** Definition migrations | Later (v1.1) | `renamed_from` on types, fields and layout options, with automatic data migration on push | F27.2 | |
 
 Parallelism: F27.1 first; then F27.2; F27.3 → (F27.4 ∥ F27.5) → F27.6; F27.7 starts against stubs after F27.2 and finishes after F27.6. One F27 writer at a time (91 ground rule 4) except F27.7, which lives in the SDK repository.
+
+Implementation notes (F27.3):
+- **Write result.** Every draft write returns `LayoutWriteResult { layout, change_class, warnings[], node_id?, moved_to_unplaced? }`; validation errors are one `ApiError` item per issue with `field` = the document path (`zones.top[0].slots.a.fields.headline`).
+- **Permission split.** A write classified `structure` (§8.5) without `layouts:structure` fails `PERMISSION_DENIED` with `details.change = 'structure'`. A channel-restricted caller (`api_key.channel_ids`) reads null-channel layouts and its own channels but writes only its own channels' layouts.
+- **`set_slot_block` modes:** `unplaced_node_id` moves an unplaced block into the slot (a current occupant goes to `unplaced`); `type: null` clears the slot; the same type keeps the node and merges `fields`; a different type creates a new node. `move_section` takes `expected_version` like every granular op.
+- **Coalescing.** `storefront_layout.updated` is emitted at most once per 10 s per layout, tracked in `storefront_layout.updated_event_at`; every write is still audited with its `change_class`.
+- **References.** Until C-24(b) `is_visible` predicates are exposed as operations, the reference directory reads the owners' tables read-only (product `active`, category/brand visible, collection with a published listing); `page` references answer `REFERENCE_NOT_FOUND` until F21.
+- **Assets.** Usage entity `storefront_layout` (prefix `lay`), fields `layout.draft` (F27.3) and `layout.revision` (F27.4), synced through `asset_usage.sync`.
+- **Environment data (S-04).** `exportLayoutsData` / `importLayoutsData` / `resetLayoutsData` / `purgeLayoutsData` exist; the F02 provider interface currently calls only `seed`, so the provider `F27.layouts` seeds nothing.
+- `published_revision_id` gets its FK with `storefront_layout_revision` in F27.4. `allowed_actions.outdated_translations` is `[]` until F27.5.
 
 ---
 
