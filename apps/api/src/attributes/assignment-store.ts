@@ -214,3 +214,27 @@ export async function refreshUsage(valueIds: readonly string[]): Promise<void> {
       where v.id = any(${uuidArray([...new Set(valueIds)])})`,
   );
 }
+
+/** A selection axis of a type with how the storefront shows it, in the order of the axes. */
+export type SelectionAxis = { attribute: AttributeRow; display: string; sort: number };
+
+/** The selection attributes of the type in `sort_order` (the order of the pickers, BR-F06-30). */
+export async function selectionAxesOf(typeId: string): Promise<SelectionAxis[]> {
+  const rows = await db
+    .select({
+      attribute: schema.attribute,
+      display: schema.productTypeVariantAttribute.selection_display,
+      sort: schema.productTypeVariantAttribute.sort_order,
+    })
+    .from(schema.productTypeVariantAttribute)
+    .innerJoin(
+      schema.attribute,
+      sql`${schema.attribute.id} = ${schema.productTypeVariantAttribute.attribute_id}`,
+    )
+    .where(
+      sql`${schema.productTypeVariantAttribute.product_type_id} = ${typeId}
+        and ${schema.productTypeVariantAttribute.is_variant_selection}`,
+    )
+    .orderBy(schema.productTypeVariantAttribute.sort_order);
+  return rows;
+}
