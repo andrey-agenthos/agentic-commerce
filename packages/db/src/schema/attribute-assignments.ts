@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, primaryKey, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, primaryKey, text, uuid } from 'drizzle-orm/pg-core';
 import { environmentId, tenantIsolation, timestamptz } from '../columns.js';
 import { attribute, attributeValue } from './attributes.js';
 import { product, productVariant } from './products.js';
@@ -83,3 +83,28 @@ export const variantAttributeValue = pgTable(
 
 export type ProductAttributeValueRow = typeof productAttributeValue.$inferSelect;
 export type VariantAttributeValueRow = typeof variantAttributeValue.$inferSelect;
+
+export const SCHEMA_CHANGE_SCOPES = ['attribute', 'product_type'] as const;
+
+/**
+ * F06 §7.2 (slice F06.7): the lock an async schema change holds on an attribute or a product type
+ * so no other schema change touches it (`SCHEMA_CHANGE_IN_PROGRESS`). Rows are written when the
+ * change is queued and removed when the job ends, whatever its outcome. Owner edits ignore it.
+ */
+export const schemaChangeLock = pgTable(
+  'schema_change_lock',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    scope_kind: text('scope_kind', { enum: SCHEMA_CHANGE_SCOPES }).notNull(),
+    scope_id: uuid('scope_id').notNull(),
+    /** `bop_…` of the F23 bulk operation that runs the change. */
+    bulk_operation_id: text('bulk_operation_id').notNull(),
+    operation: text('operation').notNull(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.scope_kind, t.scope_id] }),
+    index('ix_schema_change_lock_operation').on(t.environment_id, t.bulk_operation_id),
+  ],
+);
