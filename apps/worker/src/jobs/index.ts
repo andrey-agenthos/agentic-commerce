@@ -13,4 +13,7 @@ export const jobs: ScheduledJob[] = [
   { name: 'members.sweep', everyMs: HOUR_MS },
   // F08.8-F08.10: collection visibility schedules and the materializer (due runs, hourly and nightly rebuilds); processed by the API (`CollectionsModule`).
   { name: 'collections.tick', everyMs: MINUTE_MS },
+  // F09.5 §8.10: purge of trashed assets past their retention, hourly; §8.9.2 usage reconciliation, nightly. Processed by the API (`MediaModule`).
+  { name: 'media.purge', everyMs: HOUR_MS },
+  { name: 'media.usage_reconcile', everyMs: 24 * HOUR_MS },
 ];

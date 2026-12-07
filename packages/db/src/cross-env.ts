@@ -45,6 +45,10 @@ export const CROSS_ENV_REASONS = {
     "F09.4: the rendition worker claims the next pending pre-generated image rendition of any environment (FOR UPDATE SKIP LOCKED) and then renders it inside that environment's scope.",
   media_delivery_lookup:
     "F09.4: the public media host maps {media_path_token} of a delivery URL to its environment before any scope exists; the lookup reads that one media_settings row and its environment, and the request is then served inside the environment's scope.",
+  media_purge_scan:
+    "F09.5: the hourly purge job lists the trashed assets of all environments whose retention ended, then purges each inside its environment's scope.",
+  media_usage_reconcile_scan:
+    "F09.5: the nightly job lists the environments that have a media library, then reconciles the asset usage index of each inside its environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

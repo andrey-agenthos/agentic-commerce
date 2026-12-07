@@ -208,6 +208,7 @@ export async function createApp(
     ...(jobsRedis && {
       members: { jobsConnection: jobsRedis, ...options.members },
       collections: { jobsConnection: jobsRedis, ...options.collections },
+      media: { jobsConnection: jobsRedis, ...options.media },
     }),
   };
   const silent = config.logLevel === 'silent';
