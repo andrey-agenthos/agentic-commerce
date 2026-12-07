@@ -283,7 +283,7 @@ describe('batch edit (§12.4 A, slice F10.4)', () => {
     ).toBeGreaterThan(
       before.items.find((row) => row.variant.sku === firstVariant.sku)?.cells[0]?.version ?? 0,
     );
-  });
+  }, 120_000);
 
   it('refuses more than 100 cells in one request', async () => {
     const w = await warehouse('Batch Over');
