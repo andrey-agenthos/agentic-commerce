@@ -94,5 +94,7 @@ import './attribute-assignment.js';
 export * from './attribute-assignment.js';
 import './impact.js';
 export * from './impact.js';
+import './attribute-conversion.js';
+export * from './attribute-conversion.js';
 import './webhook.js';
 export * from './webhook.js';

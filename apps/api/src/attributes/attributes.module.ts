@@ -4,6 +4,9 @@ import {
   catalogCompleteness,
   attributeBulkDelete,
   attributeBulkTranslate,
+  attributeChangeUnit,
+  attributeConvertInputType,
+  attributeValidateExisting,
   attributeBulkUpdate,
   attributeBulkUpsert,
   attributeChangeSlug,
@@ -49,6 +52,7 @@ import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { attributeHandlers } from './attribute.handlers.js';
+import { conversionHandlers } from './conversion.handlers.js';
 import { groupHandlers } from './group.handlers.js';
 import { productTypeHandlers } from './product-type.handlers.js';
 import { DatabaseAttributeGroups } from './groups.js';
@@ -168,5 +172,15 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(attributeValueTranslate, v.translate);
     this.handlers.implement(attributeBulkAssign, x.bulkAssign);
     this.handlers.implement(catalogCompleteness, x.completeness);
+    const k = conversionHandlers(this.deps);
+    this.handlers.implement(attributeConvertInputType, k.convertInputType);
+    this.handlers.implement(attributeChangeUnit, k.changeUnit);
+    this.handlers.implement(attributeValidateExisting, k.validateExisting);
+    this.deps.schemaChange.register('attribute.convert_input_type', (input, context) =>
+      k.convertInputType(input as Parameters<typeof k.convertInputType>[0], context),
+    );
+    this.deps.schemaChange.register('attribute.change_unit', (input, context) =>
+      k.changeUnit(input as Parameters<typeof k.changeUnit>[0], context),
+    );
   }
 }
