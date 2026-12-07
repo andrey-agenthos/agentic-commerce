@@ -188,6 +188,7 @@ export * from './operations/upload-sessions.js';
 export * from './operations/media-pipeline.js';
 export * from './operations/media-delivery.js';
 export * from './operations/media-usage.js';
+export * from './operations/media-versions.js';
 export * from './operations/rich-text.js';
 export * from './number-format.js';
 export * from './navigation/index.js';

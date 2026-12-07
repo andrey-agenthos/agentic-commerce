@@ -1373,6 +1373,13 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 > - Storefront `media.asset(s)` return the §9.5 `PublicAsset` for images (public, ready, not trashed, not license-blocked); other kinds follow with their pipelines. `url` is the `pdp_main` preset.
 > - Events: `asset.ready`, `asset.processing_failed`, `asset.quarantined` and `asset.file_replaced` (a replacement does not emit `asset.updated`).
 
+> **Implementation note (F09.6).**
+>
+> - `asset.replace_file` creates the upload session of F09.2 with `replace_asset_id` set; `upload` carries `flow`, `filename`, `declared_bytes`, `declared_mime_type`, optional `declared_checksum_sha256` and `part_size_bytes`. A file of another kind answers `KIND_MISMATCH` at once; the sniffed kind is checked again by the pipeline.
+> - `asset.versions` returns `{items}` newest first. `preview_url` is not part of the output yet (it needs signed version URLs, F09.7); `pipeline_state`, `original_filename` and `duration_ms` are added.
+> - `asset.revert_version` only accepts a stored, fully processed, superseded version (`VERSION_NOT_REVERTIBLE` otherwise, `NOT_FOUND` for a purged one). It makes that version current, starts the retention window of the version it replaces, bumps `delivery_rev`, queues the pre-generated renditions and emits `asset.file_replaced` with `reverted_from`. The image analysis stored on the asset (dominant colors, blurhash, placeholder, EXIF) is not recomputed on revert.
+> - Version purge: job `media.version_purge` (hourly, processed by the API like `media.purge`) deletes versions whose `purge_after` has passed and that are not current, with their renditions and stored objects. It emits nothing.
+
 > **Implementation note (F09.5).**
 > - The usage-maintenance contract (§8.9) is a code library, `apps/api/src/media/usages.ts` (exported from the media module): `syncAssetUsages`, `removeEntityUsages`, `registerUsageEntity`, `registerUsageDetacher`, `registerUsageSource` (`list_asset_refs`). Owners call them in their own transaction; `asset.usage_count` is recomputed from the rows in that transaction (not incremented), so it cannot drift by retry. Asset ids are accepted as `ast_…` or raw uuid. Errors: `ASSET_NOT_FOUND`, `ASSET_DELETED` (409), `ASSET_PRIVATE`, `ASSET_NOT_READY`, `UNKNOWN_USAGE_ENTITY` (400).
 > - `asset.delete` detaches inline, in the request's transaction, instead of in a background job: a handler that fails rolls back every detach already done, so `DETACH_INCOMPLETE` leaves the asset and all usages untouched (no `failure_code` is stored). `status` is therefore always `trashed` and `job_id` null; `detached_usages` reports the count. A detach handler is only called for entity types registered `detachable`.

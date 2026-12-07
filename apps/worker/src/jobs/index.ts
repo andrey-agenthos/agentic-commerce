@@ -18,4 +18,6 @@ export const jobs: ScheduledJob[] = [
   { name: 'media.usage_reconcile', everyMs: 24 * HOUR_MS },
   // F04.3, BR-F04-08: key expiry, rotation overlaps and warnings; processed by the API (`ApiKeysModule`).
   { name: 'api_keys.sweep', everyMs: 5 * MINUTE_MS },
+  // F09.6 §8.10: superseded versions past `version_retention_days`, hourly.
+  { name: 'media.version_purge', everyMs: HOUR_MS },
 ];
