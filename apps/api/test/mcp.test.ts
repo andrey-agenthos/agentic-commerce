@@ -613,12 +613,18 @@ describe('executing operations (AC-F04-37, BR-F04-92)', () => {
     });
     expect(create?.request_id).toMatch(/^req_/);
     expect(create?.sequence).toBe(1);
-    const [session] = await rows(orgA, () =>
-      db
-        .select()
-        .from(schema.mcpSession)
-        .where(sql`${schema.mcpSession.id} = ${create?.mcp_session_id ?? ''}`),
-    );
+    // The tool-call rows above are not filtered by session, so wait until this session has
+    // recorded both of its calls before reading its counters.
+    const session = await vi.waitFor(async () => {
+      const [found] = await rows(orgA, () =>
+        db
+          .select()
+          .from(schema.mcpSession)
+          .where(sql`${schema.mcpSession.id} = ${create?.mcp_session_id ?? ''}`),
+      );
+      expect(found?.tool_call_count).toBeGreaterThanOrEqual(2);
+      return found;
+    });
     expect(session).toMatchObject({
       auth_type: 'api_key',
       api_key_id: keyId,
