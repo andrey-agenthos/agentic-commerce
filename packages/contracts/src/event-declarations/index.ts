@@ -4,3 +4,4 @@ export * from './tenancy.js';
 export * from './members.js';
 export * from './audit-log.js';
 export * from './identity.js';
+export * from './webhooks.js';

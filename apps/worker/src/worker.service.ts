@@ -12,6 +12,11 @@ import {
 import {
   BullMqBus,
   createRedis,
+  createSecretVault,
+  DEVELOPMENT_WEBHOOK_SECRET_KEY,
+  dispatchDue,
+  expirePausedDeliveries,
+  runPendingReplayJobs,
   ensureEventPartitions,
   seedEventTypes,
   startConsumer,
@@ -49,6 +54,8 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
   #consumers: RunningConsumer[] = [];
   #jobs: RunningJobs | undefined;
   #maintenance: NodeJS.Timeout | undefined;
+  #dispatcher: NodeJS.Timeout | undefined;
+  #dispatching = false;
   #lastAuditJobs = 0;
 
   constructor(
@@ -99,6 +106,33 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
 
     this.#jobs = await scheduleJobs(this.#redis, this.options.jobs ?? []);
 
+    const webhooks = this.options.webhooks ?? {};
+    const interval = webhooks.intervalMs ?? 1000;
+    if (interval > 0) {
+      const vault =
+        webhooks.vault ??
+        createSecretVault(process.env['WEBHOOK_SECRET_KEY'] ?? DEVELOPMENT_WEBHOOK_SECRET_KEY);
+      this.#dispatcher = setInterval(() => {
+        if (this.#dispatching) return;
+        this.#dispatching = true;
+        void (async () => {
+          await runPendingReplayJobs();
+          await dispatchDue({
+            vault,
+            onError,
+            ...(webhooks.send ? { send: webhooks.send } : {}),
+            ...(webhooks.resolve ? { resolve: webhooks.resolve } : {}),
+            ...(webhooks.notifier ? { notifier: webhooks.notifier } : {}),
+          });
+        })()
+          .catch(onError)
+          .finally(() => {
+            this.#dispatching = false;
+          });
+      }, interval);
+      this.#dispatcher.unref();
+    }
+
     this.#maintenance = setInterval(() => {
       void this.runMaintenance().catch(onError);
     }, this.options.maintenanceIntervalMs ?? HOUR_MS);
@@ -113,6 +147,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
     await ensurePriceHistoryPartitions();
     await ensureStockMovementPartitions();
     const purged = await purgeExpiredIdempotency();
+    await expirePausedDeliveries();
     const expiredSessions = await expireMcpSessions();
     await this.runAuditJobs();
     return { partitions, purged, expiredSessions };
@@ -144,6 +179,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
 
   async onApplicationShutdown(): Promise<void> {
     if (this.#maintenance) clearInterval(this.#maintenance);
+    if (this.#dispatcher) clearInterval(this.#dispatcher);
     await this.#relay?.stop();
     await this.#jobs?.stop();
     await Promise.all(this.#consumers.map((consumer) => consumer.stop()));

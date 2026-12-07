@@ -12,6 +12,7 @@ import type { CategoriesModuleOptions } from '../../src/categories/categories.mo
 import type { ProductsModuleOptions } from '../../src/products/products.module.js';
 import type { MediaModuleOptions } from '../../src/media/media.module.js';
 import type { WarehousesModuleOptions } from '../../src/warehouses/ports.js';
+import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
 
 export type Json = Record<string, unknown>;
 export type ApiResult = { status: number; body: Json };
@@ -27,6 +28,7 @@ export async function startCatalogApp(options: {
   products?: ProductsModuleOptions;
   categories?: CategoriesModuleOptions;
   warehouses?: WarehousesModuleOptions;
+  webhooks?: WebhooksModuleOptions;
   media?: MediaModuleOptions;
   attributes?: Parameters<typeof createApp>[1] extends infer O
     ? O extends { attributes?: infer A }
@@ -92,6 +94,7 @@ export async function startCatalogApp(options: {
       ...(options.products ? { products: options.products } : {}),
       ...(options.categories ? { categories: options.categories } : {}),
       ...(options.warehouses ? { warehouses: options.warehouses } : {}),
+      ...(options.webhooks ? { webhooks: options.webhooks } : {}),
       ...(options.media ? { media: options.media } : {}),
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },
