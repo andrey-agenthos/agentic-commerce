@@ -86,3 +86,5 @@ import './warehouse.js';
 export * from './warehouse.js';
 import './inventory.js';
 export * from './inventory.js';
+import './attribute-assignment.js';
+export * from './attribute-assignment.js';
