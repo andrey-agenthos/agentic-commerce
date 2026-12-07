@@ -485,55 +485,76 @@ export function secretCredentialFields(schema: Record<string, unknown>): string[
 // ---------------------------------------------------------------------------------------------
 // Domain errors (§9.1) as F26 messages with their HTTP status.
 
-function message(code: string, source: string): MessageDescriptor {
-  return defineMessage({
-    key: `errors.${code}`,
-    source,
-    description: `Message of the integrations error code ${code}, shown to developers and in the dashboard when a request fails.`,
-    ui_element: 'message',
-  });
-}
-
 export const INTEGRATION_ERRORS = {
   INTEGRATION_NOT_ACTIVE: {
     status: 409,
-    message: message('INTEGRATION_NOT_ACTIVE', 'The integration connection is not active.'),
+    message: defineMessage({
+      key: 'errors.INTEGRATION_NOT_ACTIVE',
+      source: 'The integration connection is not active.',
+      description:
+        'Message of the integrations error code INTEGRATION_NOT_ACTIVE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   INTEGRATION_REAUTH_REQUIRED: {
     status: 409,
-    message: message(
-      'INTEGRATION_REAUTH_REQUIRED',
-      'The integration connection must be authorized again.',
-    ),
+    message: defineMessage({
+      key: 'errors.INTEGRATION_REAUTH_REQUIRED',
+      source: 'The integration connection must be authorized again.',
+      description:
+        'Message of the integrations error code INTEGRATION_REAUTH_REQUIRED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   CREDENTIALS_INVALID: {
     status: 422,
-    message: message('CREDENTIALS_INVALID', 'The provider rejected the credentials.'),
+    message: defineMessage({
+      key: 'errors.CREDENTIALS_INVALID',
+      source: 'The provider rejected the credentials.',
+      description:
+        'Message of the integrations error code CREDENTIALS_INVALID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   CERTIFICATE_INVALID: {
     status: 422,
-    message: message(
-      'CERTIFICATE_INVALID',
-      'The certificate cannot be read, is expired or is not yet valid.',
-    ),
+    message: defineMessage({
+      key: 'errors.CERTIFICATE_INVALID',
+      source: 'The certificate cannot be read, is expired or is not yet valid.',
+      description:
+        'Message of the integrations error code CERTIFICATE_INVALID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   MODE_MISMATCH: {
     status: 422,
-    message: message(
-      'MODE_MISMATCH',
-      'The credentials belong to a different mode than the connection.',
-    ),
+    message: defineMessage({
+      key: 'errors.MODE_MISMATCH',
+      source: 'The credentials belong to a different mode than the connection.',
+      description:
+        'Message of the integrations error code MODE_MISMATCH, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   UNSUPPORTED_IN_ENVIRONMENT: {
     status: 422,
-    message: message(
-      'UNSUPPORTED_IN_ENVIRONMENT',
-      'This integration cannot be used in this environment.',
-    ),
+    message: defineMessage({
+      key: 'errors.UNSUPPORTED_IN_ENVIRONMENT',
+      source: 'This integration cannot be used in this environment.',
+      description:
+        'Message of the integrations error code UNSUPPORTED_IN_ENVIRONMENT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   ENTITLEMENT_REQUIRED: {
     status: 403,
-    message: message('ENTITLEMENT_REQUIRED', 'The current plan does not include this integration.'),
+    message: defineMessage({
+      key: 'errors.ENTITLEMENT_REQUIRED',
+      source: 'The current plan does not include this integration.',
+      description:
+        'Message of the integrations error code ENTITLEMENT_REQUIRED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 export type IntegrationErrorCode = keyof typeof INTEGRATION_ERRORS;
