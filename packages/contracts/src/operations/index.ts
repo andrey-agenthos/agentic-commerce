@@ -100,6 +100,8 @@ import './inventory-reservations.js';
 export * from './inventory-reservations.js';
 import './inventory-allocations.js';
 export * from './inventory-allocations.js';
+import './inventory-events.js';
+export * from './inventory-events.js';
 import './attribute-assignment.js';
 export * from './attribute-assignment.js';
 import './impact.js';

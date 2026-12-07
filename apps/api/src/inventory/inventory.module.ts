@@ -13,6 +13,7 @@ import {
   inventoryDeductForFulfillment,
   inventoryHoldForPayment,
   inventoryReallocate,
+  inventoryReconcile,
   inventoryRestock,
   inventoryAdjustmentReasonCreate,
   inventoryAdjustmentReasonDelete,
@@ -55,6 +56,8 @@ import {
 import { reasonHandlers } from './reasons.js';
 import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
+import { RECONCILE_JOB, reconcileTick } from './reconciliation.js';
+import { reconciliationHandlers } from './reconciliation.handlers.js';
 import { RESERVATION_SWEEP_JOB, sweepTick } from './reservations.js';
 import { stockHandlers } from './stock.handlers.js';
 
@@ -69,6 +72,7 @@ export class InventoryModule
   readonly #log = new Logger(InventoryModule.name);
   #recompute: RunningJobs | undefined;
   #sweep: RunningJobs | undefined;
+  #reconcile: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -94,11 +98,19 @@ export class InventoryModule
         this.#log.error(error instanceof Error ? error.stack : String(error));
       },
     });
+    // F10.11 §8.19: nightly reconciliation of the cached stock quantities.
+    this.#reconcile = startJobProcessor(RECONCILE_JOB, () => reconcileTick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#recompute?.stop();
     await this.#sweep?.stop();
+    await this.#reconcile?.stop();
   }
 
   static forRoot(options: InventoryModuleOptions = {}): DynamicModule {
@@ -156,5 +168,7 @@ export class InventoryModule
     this.handlers.implement(inventoryDeductForFulfillment, allocations.deductForFulfillment);
     this.handlers.implement(inventoryRestock, allocations.restock);
     this.handlers.implement(inventoryAllocations, allocations.allocations);
+
+    this.handlers.implement(inventoryReconcile, reconciliationHandlers(this.deps).reconcile);
   }
 }
