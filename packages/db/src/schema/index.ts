@@ -35,3 +35,4 @@ export * from './layouts.js';
 export * from './shipping.js';
 export * from './integrations.js';
 export * from './discounts.js';
+export * from './price-lists.js';
