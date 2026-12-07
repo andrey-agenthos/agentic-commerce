@@ -4,17 +4,21 @@
 // uuids too: rotation arrives with F04.3.
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   cidr,
   customType,
   index,
   inet,
+  integer,
   pgTable,
   text,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { organizationId, standardColumns, tenantIsolation, timestamptz } from '../columns.js';
+import { newId } from '../id.js';
+import { userAccount } from './identity.js';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => 'bytea',
@@ -117,5 +121,67 @@ export const apiKey = pgTable(
     index('api_key_expiry_scan_idx')
       .on(t.expires_at)
       .where(sql`${t.status} IN ('active', 'rolling_expiry')`),
+  ],
+);
+
+export const PAT_PURPOSES = ['cli', 'mcp', 'ci', 'other'] as const;
+export const PAT_STATUSES = ['active', 'expired', 'revoked'] as const;
+export const PAT_REVOKE_REASONS = [
+  'manual',
+  'expired',
+  'leaked',
+  'user_removed',
+  'org_policy',
+] as const;
+
+/**
+ * F04 §5.2 (F04.4). A global (G) table: a token belongs to a user, who may belong to several
+ * organizations, so there is no tenant column and no RLS (06 §2.2). Which organizations it works
+ * in is decided at use time from the user's memberships and `organization_ids`.
+ */
+export const personalAccessToken = pgTable(
+  'personal_access_token',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    user_account_id: uuid('user_account_id')
+      .notNull()
+      .references(() => userAccount.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    token_prefix: text('token_prefix').notNull().default('upt_'),
+    token_hint: text('token_hint').notNull(),
+    secret_hash: bytea('secret_hash').notNull(),
+    hash_key_id: text('hash_key_id').notNull(),
+    organization_ids: uuid('organization_ids').array(),
+    environment_ids: uuid('environment_ids').array(),
+    permissions: text('permissions').array(),
+    read_only: boolean('read_only').notNull().default(false),
+    purpose: text('purpose', { enum: PAT_PURPOSES }).notNull().default('other'),
+    status: text('status', { enum: PAT_STATUSES }).notNull().default('active'),
+    expires_at: timestamptz('expires_at').notNull(),
+    last_used_at: timestamptz('last_used_at'),
+    last_used_ip: inet('last_used_ip'),
+    revoked_at: timestamptz('revoked_at'),
+    revoke_reason: text('revoke_reason', { enum: PAT_REVOKE_REASONS }),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    updated_at: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdateFn(() => new Date()),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    check('personal_access_token_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 100`),
+    check(
+      'personal_access_token_lifetime',
+      sql`${t.expires_at} <= ${t.created_at} + interval '365 days'`,
+    ),
+    uniqueIndex('personal_access_token_secret_hash_uq').on(t.secret_hash),
+    uniqueIndex('personal_access_token_name_uq')
+      .on(t.user_account_id, t.name)
+      .where(sql`${t.status} = 'active'`),
+    index('personal_access_token_user_status_idx').on(t.user_account_id, t.status),
+    index('personal_access_token_expiry_idx')
+      .on(t.expires_at)
+      .where(sql`${t.status} = 'active'`),
   ],
 );

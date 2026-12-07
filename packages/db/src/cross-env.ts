@@ -51,8 +51,12 @@ export const CROSS_ENV_REASONS = {
     "F09.5: the nightly job lists the environments that have a media library, then reconciles the asset usage index of each inside its environment's scope.",
   discount_schedule:
     "F13.3: the scheduler finds the environments whose promotions reached their start or end time, then moves each promotion inside that environment's scope.",
+  media_version_purge_scan:
+    "F09.6: the hourly job lists the superseded asset versions of all environments whose retention ended, then deletes each inside its environment's scope.",
   webhook_dispatch:
     "F04.9: the dispatcher claims the next due webhook_delivery of any environment (FOR UPDATE SKIP LOCKED) and then sends it inside that environment's scope.",
+  api_key_expiry:
+    "F04.3: the 5-minute sweeper lists the environment API keys of all environments that expire, finished a rotation overlap or are due an expiry warning, then works on each inside its environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

@@ -1,3 +1,4 @@
+import { revokePersonalTokensForMember } from '../api-keys/personal-tokens.js';
 import {
   ApiError,
   assertExpectedVersion,
@@ -840,5 +841,7 @@ export async function removeMember(
     after: null,
   });
   await db.delete(schema.organizationMember).where(eq(schema.organizationMember.id, member.id));
+  // BR-F04-12: the member's personal access tokens for this organization end with the membership.
+  await revokePersonalTokensForMember(user.id, org.id, deps.now());
   deps.access.invalidate(org.id);
 }

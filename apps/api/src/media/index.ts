@@ -26,3 +26,4 @@ export {
   type UsageSourceRef,
 } from './usages.js';
 export { purgeDueAssets, reconcileAllUsages } from './trash.js';
+export { purgeExpiredVersions } from './versions.js';
