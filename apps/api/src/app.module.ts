@@ -102,7 +102,7 @@ export class AppModule implements OnApplicationShutdown {
       customers?: CustomersModuleOptions;
       warehouses?: WarehousesModuleOptions;
       webhooks?: WebhooksModuleOptions;
-      apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events'>;
+      apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
       auditLog?: AuditLogModuleOptions;
@@ -143,7 +143,16 @@ export class AppModule implements OnApplicationShutdown {
         GatewayModule.forRoot(config, gatewayOptions),
         ...(withKeys
           ? [
-              ApiKeysModule.forRoot({ keys, registry: platformRegistry, ...apiKeys }),
+              ApiKeysModule.forRoot({
+                keys,
+                registry: platformRegistry,
+                access: resolver,
+                ...(gatewayOptions.environments
+                  ? { environments: gatewayOptions.environments }
+                  : {}),
+                ...(auth === undefined ? {} : { stepUp: sessionStepUp(auth) }),
+                ...apiKeys,
+              }),
               DashboardModule.forRoot(dashboard),
             ]
           : []),

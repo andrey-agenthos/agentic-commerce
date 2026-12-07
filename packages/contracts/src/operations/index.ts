@@ -6,6 +6,8 @@ import './auth.js';
 export { registry } from './registry.js';
 import './api-key.js';
 export * from './api-key.js';
+import './org-api-key.js';
+export * from './org-api-key.js';
 import './reference-data.js';
 export * from './reference-data.js';
 import './dashboard.js';

@@ -1,4 +1,4 @@
-import { ApiError, decodePublicId } from '@commerce/contracts';
+import { ApiError, decodePublicId, expandImplied } from '@commerce/contracts';
 import { db, eq, runInScope, schema } from '@commerce/db';
 import type {
   AuthRequest,
@@ -14,6 +14,19 @@ import type { AccessResolver } from './resolver.js';
 /** `/me`, `/me/...` and the pre-authentication `/auth/...` operations never wait for an organization's policy. */
 function isAccountPath(path: string): boolean {
   return /\/(me|auth)(\/|$)/.test(path);
+}
+
+/** The token's ceiling (`permissions`, with what each implies) and `read_only` applied to the user's permissions. */
+function narrow(
+  held: ReadonlySet<string>,
+  token: NonNullable<Principal['personalToken']>,
+): ReadonlySet<string> {
+  const ceiling = token.permissions ? expandImplied(token.permissions) : undefined;
+  return new Set(
+    [...held].filter(
+      (code) => (!ceiling || ceiling.has(code)) && (!token.readOnly || code.endsWith(':read')),
+    ),
+  );
 }
 
 export const ORGANIZATION_HEADER = 'x-organization';
@@ -47,9 +60,12 @@ export class OrganizationContextAuthenticator implements Authenticator {
     const principal = await this.inner.authenticate(request);
     const reference = headerOf(request, ORGANIZATION_HEADER);
     const environmentReference = headerOf(request, ENVIRONMENT_HEADER);
+    const token = principal.personalToken;
+    // A personal token (F04.4) on an environment host is in that environment without a header.
+    const hostEnvironment = token ? request.environment : null;
     if (
-      (reference === undefined && environmentReference === undefined) ||
-      principal.session === undefined ||
+      (reference === undefined && environmentReference === undefined && !hostEnvironment) ||
+      (principal.session === undefined && token === undefined) ||
       principal.organizationId !== NO_ORGANIZATION_ID ||
       principal.actor.id === null
     ) {
@@ -65,6 +81,8 @@ export class OrganizationContextAuthenticator implements Authenticator {
       const found = id === undefined ? null : await this.environments.byId(id);
       if (!found) throw new ApiError({ code: 'NOT_FOUND' });
       environment = found;
+    } else if (hostEnvironment) {
+      environment = hostEnvironment;
     }
     const organizationId =
       reference === undefined ? environment?.organizationId : await this.resolve(reference);
@@ -89,7 +107,7 @@ export class OrganizationContextAuthenticator implements Authenticator {
     if (grant.size === 0) throw new ApiError({ code: 'NOT_FOUND' });
     // F01 §8.12: IP allowlist, SSO, MFA and the organization's session policy. The account and
     // enrolment screens (`me*`) stay reachable so a user can meet what the organization asks.
-    if (this.orgAccess && !isAccountPath(request.path)) {
+    if (this.orgAccess && principal.session && !isAccountPath(request.path)) {
       await this.orgAccess.require({
         sessionId: principal.session.id,
         userId,
@@ -97,10 +115,26 @@ export class OrganizationContextAuthenticator implements Authenticator {
         clientIp: request.ip,
       });
     }
+    let permissions: ReadonlySet<string> = grantCodes(grant);
+    if (token) {
+      // F04 §8.3: the user's permissions, narrowed to the organizations, environments and codes
+      // the token was created with. The user's membership is read live, so removing the member
+      // ends the token's access at once (BR-F04-12, AC-F04-45).
+      if (token.organizationIds && !token.organizationIds.includes(organizationId)) {
+        throw new ApiError({ code: 'NOT_FOUND' });
+      }
+      if (environment && token.environmentIds && !token.environmentIds.includes(environment.id)) {
+        throw new ApiError({
+          code: 'PERMISSION_DENIED',
+          details: { reason: 'environment_not_allowed' },
+        });
+      }
+      permissions = narrow(permissions, token);
+    }
     return {
       ...principal,
       organizationId,
-      permissions: grantCodes(grant),
+      permissions,
       // The grant was computed for this environment only.
       ...(environment ? { environmentAccess: [environment.id] } : {}),
     };
