@@ -116,7 +116,6 @@ function CellEditor({ cell, staged, disabled, label, onStage, onDetails }: Edito
         <Input
           type="number"
           step={1}
-          autoFocus
           aria-label={t(m.grid.quantity)}
           value={value}
           onChange={(event) => {
@@ -129,9 +128,9 @@ function CellEditor({ cell, staged, disabled, label, onStage, onDetails }: Edito
           </p>
         ) : null}
         {cell === null ? null : (
-          <p className="text-muted-fg text-xs">
-            {t(m.grid.available, { value: String(cell.quantity_available) })} ·{' '}
-            {t(m.grid.incoming, { value: String(cell.quantity_incoming) })}
+          <p className="text-muted-fg flex gap-2 text-xs">
+            <span>{t(m.grid.available, { value: String(cell.quantity_available) })}</span>
+            <span>{t(m.grid.incoming, { value: String(cell.quantity_incoming) })}</span>
           </p>
         )}
         <div className="flex items-center justify-between">
@@ -187,10 +186,8 @@ export function StockGrid({ canAdjust }: Props) {
   const stage = (edit: StagedEdit) => {
     setMessage(null);
     setEdits((previous) => {
-      const next = { ...previous };
-      if (edit.from === edit.to) delete next[edit.key];
-      else next[edit.key] = edit;
-      return next;
+      const rest = Object.fromEntries(Object.entries(previous).filter(([key]) => key !== edit.key));
+      return edit.from === edit.to ? rest : { ...rest, [edit.key]: edit };
     });
   };
 
@@ -257,7 +254,7 @@ export function StockGrid({ canAdjust }: Props) {
           <Checkbox
             checked={onlyStocked}
             onCheckedChange={(next) => {
-              setOnlyStocked(next === true);
+              setOnlyStocked(next);
             }}
           />
           {t(m.grid.onlyStocked)}

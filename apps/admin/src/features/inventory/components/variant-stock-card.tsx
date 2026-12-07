@@ -65,11 +65,13 @@ export function VariantStockCard({ variantId, channels }: Props) {
               {state === undefined || item === undefined ? null : (
                 <>
                   <StatusBadge tone={state.tone}>{t(state.label)}</StatusBadge>
-                  <span className="text-muted-fg text-xs">
-                    {t(m.variantCard.maxPurchasable)}{' '}
-                    {item.max_purchasable === null
-                      ? t(m.variantCard.unlimited)
-                      : String(item.max_purchasable)}
+                  <span className="text-muted-fg flex gap-1 text-xs">
+                    <span>{t(m.variantCard.maxPurchasable)}</span>
+                    <span>
+                      {item.max_purchasable === null
+                        ? t(m.variantCard.unlimited)
+                        : String(item.max_purchasable)}
+                    </span>
                   </span>
                 </>
               )}

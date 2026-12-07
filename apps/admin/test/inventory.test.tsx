@@ -147,7 +147,7 @@ describe('inventory grid', () => {
             ...PAGE,
           });
         if (url === '/env/api/inventory/adjust') {
-          bodies.push(JSON.parse(String(init?.body)));
+          bodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
           return json(200, { batch_id: 'bat_1', results: [{ index: 0, stock: STOCK }] });
         }
         return undefined;
