@@ -1373,6 +1373,13 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 > - Storefront `media.asset(s)` return the §9.5 `PublicAsset` for images (public, ready, not trashed, not license-blocked); other kinds follow with their pipelines. `url` is the `pdp_main` preset.
 > - Events: `asset.ready`, `asset.processing_failed`, `asset.quarantined` and `asset.file_replaced` (a replacement does not emit `asset.updated`).
 
+> **Implementation note (F09.5).**
+> - The usage-maintenance contract (§8.9) is a code library, `apps/api/src/media/usages.ts` (exported from the media module): `syncAssetUsages`, `removeEntityUsages`, `registerUsageEntity`, `registerUsageDetacher`, `registerUsageSource` (`list_asset_refs`). Owners call them in their own transaction; `asset.usage_count` is recomputed from the rows in that transaction (not incremented), so it cannot drift by retry. Asset ids are accepted as `ast_…` or raw uuid. Errors: `ASSET_NOT_FOUND`, `ASSET_DELETED` (409), `ASSET_PRIVATE`, `ASSET_NOT_READY`, `UNKNOWN_USAGE_ENTITY` (400).
+> - `asset.delete` detaches inline, in the request's transaction, instead of in a background job: a handler that fails rolls back every detach already done, so `DETACH_INCOMPLETE` leaves the asset and all usages untouched (no `failure_code` is stored). `status` is therefore always `trashed` and `job_id` null; `detached_usages` reports the count. A detach handler is only called for entity types registered `detachable`.
+> - `asset.empty_trash` purges up to 500 trashed assets without usages per call and returns `{purged, remaining, job_id: null}`; the F23 job and the store-admin-role requirement arrive with F23 (the permission is `assets:delete`). `asset_folder.delete` `trash_contents` trashes each asset under the environment's `delete_policy` (so `detach` works) in one transaction.
+> - `asset.usages` is `POST /asset/{id}/usages` with `first` and `after` (the last usage `id`) and returns `total` and `next_after`; `entity_label` is null until owners register label resolvers.
+> - Scheduled jobs `media.purge` (hourly) and `media.usage_reconcile` (daily) are registered in the worker and processed by the API; the reconciliation corrects rows of registered sources and every cached count, and logs `media.usage_drift`. F07, F06, F08, F21 and F05 replace their `asset_usage` ports with calls to `syncAssetUsages` and register their detach handlers and sources; until they do the index holds only what is written to it.
+
 ### 9.4 Admin operations — folders, tags, presets, settings
 
 | Operation | Input | Output | Permission | Events | Errors |

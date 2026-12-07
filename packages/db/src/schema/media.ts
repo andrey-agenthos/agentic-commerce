@@ -1,7 +1,7 @@
 // F09 media & digital asset management. One writer: the T0-D track (slices F09.1–F09.3).
 // Spec: spec/features/F09-media-assets.md §5. F09.1 owns `asset`, `asset_version`, `asset_folder`,
 // `asset_tag`, `asset_translation` and `media_settings`; F09.2 adds `upload_session`.
-// F09.4 adds `image_transform_preset` and `asset_rendition`; `asset_usage` arrives with F09.5.
+// F09.4 adds `image_transform_preset` and `asset_rendition`; F09.5 adds `asset_usage`.
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -659,6 +659,46 @@ export const assetTag = pgTable(
     primaryKey({ columns: [t.environment_id, t.asset_id, t.tag] }),
     index('asset_tag_env_tag_idx').on(t.environment_id, t.tag),
     check('asset_tag_length', sql`char_length(${t.tag}) between 1 and 64`),
+  ],
+);
+
+/** §5.7 `asset_usage` (F09.5): the reverse index of references, written by the owning modules in their own transaction. */
+export const assetUsage = pgTable(
+  'asset_usage',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id),
+    asset_id: uuid('asset_id')
+      .notNull()
+      .references(() => asset.id, { onDelete: 'restrict' }),
+    entity_type: text('entity_type').notNull(),
+    entity_id: uuid('entity_id').notNull(),
+    field: text('field').notNull(),
+    locale: text('locale'),
+    sub_ref: text('sub_ref'),
+    is_storefront_visible: boolean('is_storefront_visible').notNull().default(true),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('asset_usage_key_uq').on(
+      t.environment_id,
+      t.asset_id,
+      t.entity_type,
+      t.entity_id,
+      t.field,
+      sql`coalesce(${t.locale}, '')`,
+      sql`coalesce(${t.sub_ref}, '')`,
+    ),
+    index('asset_usage_entity_idx').on(t.environment_id, t.entity_type, t.entity_id),
+    index('asset_usage_asset_idx').on(t.environment_id, t.asset_id),
+    check('asset_usage_field_length', sql`char_length(${t.field}) between 1 and 128`),
+    check(
+      'asset_usage_sub_ref_length',
+      sql`${t.sub_ref} is null or char_length(${t.sub_ref}) <= 64`,
+    ),
   ],
 );
 
