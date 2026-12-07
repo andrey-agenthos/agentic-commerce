@@ -3,7 +3,7 @@ import { requirePermission } from '../app/require-permission';
 import { ZonePage, shippingMessages, zoneQuery } from '../features/shipping';
 
 export const Route = createFileRoute(
-  '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId',
+  '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/',
 )({
   staticData: { title: shippingMessages.title },
   beforeLoad: ({ context }) => requirePermission(context, 'shipping:read', shippingMessages.title),

@@ -2,7 +2,10 @@
 export { ZonesPage } from './pages/zones-page';
 export { ZonePage } from './pages/zone-page';
 export { ZoneCreatePage } from './pages/zone-create-page';
-export { zoneQuery } from './api/queries';
+export { MethodPage } from './pages/method-page';
+export { MethodCreatePage } from './pages/method-create-page';
+export { methodMessages } from './lib/method-messages';
+export { methodQuery, zoneQuery } from './api/queries';
 export { shippingMessages } from './lib/messages';
 export { ZONE_TEMPLATES, type ZoneTemplate } from './lib/zone-form';
 export { toCsv } from './lib/coverage-csv';

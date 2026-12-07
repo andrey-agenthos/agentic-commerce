@@ -150,7 +150,7 @@ export function ZoneEditor({ zone }: { zone: ShippingZone }) {
           <>
             <ZoneGeneralCard />
             <CountriesSection />
-            {creating ? null : <ZoneMethodsCard methods={zone.methods} />}
+            {creating ? null : <ZoneMethodsCard zone={zone} />}
           </>
         }
         rail={

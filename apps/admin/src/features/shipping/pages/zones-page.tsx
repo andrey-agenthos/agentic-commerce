@@ -4,9 +4,11 @@ import { useAccess } from '../../../shared/access';
 import { useT } from '../../../shared/i18n';
 import { ListPage, type ListSearch } from '../../../shared/list';
 import { Button } from '../../../shared/ui';
+import { TestShippingPanel } from '../components/test-shipping-panel';
 import { CoveragePanel } from '../components/coverage-panel';
 import { ZoneTemplates } from '../components/zone-templates';
 import { useEnvironment } from '../hooks/use-environment';
+import { methodMessages as mm } from '../lib/method-messages';
 import { shippingMessages as m } from '../lib/messages';
 import { zonesList } from '../lib/zones-list';
 
@@ -21,6 +23,7 @@ export function ZonesPage() {
   const navigate = route.useNavigate();
   const { environmentId, dashboard, base } = useEnvironment();
   const [coverage, setCoverage] = useState(false);
+  const [testing, setTesting] = useState(false);
 
   return (
     <>
@@ -43,13 +46,22 @@ export function ZonesPage() {
           void router.navigate({ href });
         }}
         headerActions={
-          <Button
-            onClick={() => {
-              setCoverage(true);
-            }}
-          >
-            {t(m.coverage.open)}
-          </Button>
+          <>
+            <Button
+              onClick={() => {
+                setTesting(true);
+              }}
+            >
+              {t(mm.test.open)}
+            </Button>
+            <Button
+              onClick={() => {
+                setCoverage(true);
+              }}
+            >
+              {t(m.coverage.open)}
+            </Button>
+          </>
         }
         emptyActions={
           can('shipping:write') ? (
@@ -64,6 +76,7 @@ export function ZonesPage() {
         }
       />
       <CoveragePanel open={coverage} onOpenChange={setCoverage} />
+      {testing ? <TestShippingPanel open={testing} onOpenChange={setTesting} /> : null}
     </>
   );
 }

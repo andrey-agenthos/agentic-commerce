@@ -3,7 +3,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { zoneQuery } from '../api/queries';
 import { ZoneEditor } from '../components/zone-editor';
 
-const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId');
+const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
 /** `Settings › Shipping › Zones › {zone}` (F17 §12.2). */

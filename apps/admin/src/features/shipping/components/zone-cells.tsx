@@ -107,8 +107,16 @@ export function MethodsCell({ row }: { row: ZoneRow }) {
   return row.methods.length === 0 ? count : <Tooltip content={text}>{count}</Tooltip>;
 }
 
+const RATE_KEYS: Record<string, keyof typeof m.methods.rateType> = {
+  weight_based: 'weight',
+  price_based: 'price',
+  carrier_calculated: 'carrier',
+  external_app: 'app',
+};
+
 export function rateLabel(rateType: string) {
-  return Object.hasOwn(m.methods.rateType, rateType)
-    ? m.methods.rateType[rateType as keyof typeof m.methods.rateType]
+  const key = RATE_KEYS[rateType] ?? rateType;
+  return Object.hasOwn(m.methods.rateType, key)
+    ? m.methods.rateType[key as keyof typeof m.methods.rateType]
     : m.methods.rateType.flat;
 }

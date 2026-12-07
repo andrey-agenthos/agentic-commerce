@@ -2,6 +2,7 @@ import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-clie
 import {
   countryList,
   countrySubdivisionList,
+  shippingMethodGet,
   shippingZoneCoverageCheck,
   shippingZoneGet,
   warehouseList,
@@ -49,5 +50,11 @@ export function coverageQuery(client: ApiClientOptions, environmentId: string, c
     operationQueryOptions({ ...client, environmentId }, shippingZoneCoverageCheck, {
       channel_id: channelId,
     }),
+  );
+}
+
+export function methodQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, shippingMethodGet, { id }),
   );
 }
