@@ -339,6 +339,7 @@ Per 01 §12: `(environment_id, channel_payment_method_id, locale, display_name, 
 | `psp_fee_amount` | numeric(19,4) | Y | | | Passthrough when reported |
 | `state` | text | N | 'initiated' | enum(initiated\|action_required\|pending\|authorized\|partially_charged\|charged\|partially_refunded\|refunded\|canceled\|failed\|expired\|chargeback) | Derived display state §8.3 |
 | `available_actions` | text[] | N | '{}' | ⊆ {charge, refund, cancel} | Derived §8.4 (app may restrict via `transaction.update`) |
+| `restricted_actions` | text[] | Y | | ⊆ {charge, refund, cancel} | The app's restriction from `transaction.update`; null = none. §8.4 intersects with it |
 | `method_details` | jsonb | N | '{}' | schema §5.5.1 | |
 | `customer_payment_method_id` | uuid | Y | | FK → `customer_payment_method.id` ON DELETE SET NULL | Saved method used or created |
 | `store_payment_method` | text | N | 'none' | enum(none\|on_session\|off_session) | Requested tokenization |
@@ -378,7 +379,7 @@ Only the sub-object matching `type` is present. Never contains PAN, CVV, full IB
 
 ### 5.6 `payment_transaction_event` (`txv`)
 
-Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PII). Partitioned monthly by `created_at` (retention 10 years — financial record).
+Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PII). Retention 10 years (financial record). Not partitioned: the dedupe indexes `ux_txv_psp_event` and `ux_txv_report_dedupe` must be unique across all months, which a monthly partitioned table cannot enforce (decided in F16.2; revisit with a separate dedupe table if volume requires partitioning).
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -1142,7 +1143,7 @@ Access: publishable key + checkout access (F15 BR-F15-12) or order access (F18 o
 
 | Operation | Input | Output | Errors |
 |---|---|---|---|
-| `payment.methods_list` | `checkout_id` \| `order_id` | available methods §8.1 (with saved methods for authenticated customer) | NOT_FOUND |
+| `payment.methods_list` | `checkout_id` \| `order_id`, `locale?` | available methods §8.1 (with saved methods for authenticated customer) | NOT_FOUND, ORDER_NOT_PAYABLE |
 | `payment.gateway_initialize` | target, `gateways: [{id, data?}]`, `amount?` | `[{ gateway_id, data, errors[] }]` | GATEWAY_NOT_AVAILABLE |
 | `payment.transaction_initialize` | target, `payment_method_id` (cpy) or (`gateway_id`, `method_type`), `amount?`, `store_payment_method?` (none/on_session/off_session; requires customer), `customer_payment_method_id?`, `data?` (≤ 32 KB), `return_url?` (allow-listed origins of channel), `idempotency_key`* | `{ transaction, event: {type, message}, action: {type, url?, data?} \| null, data (client), pending: bool }` | CHECKOUT_NOT_READY_FOR_PAYMENT {problems}, AMOUNT_EXCEEDS_DUE, AMOUNT_PRECISION_INVALID, PAYMENT_METHOD_NOT_AVAILABLE, PAYMENT_ATTEMPTS_EXCEEDED, PAYMENT_DECLINED_RISK, PAN_NOT_ALLOWED, EXTENSION_FAILED, GATEWAY_ERROR {failure_code, message} |
 | `payment.transaction_process` | `transaction_id`, `data?` | same as initialize | TRANSACTION_NOT_PROCESSABLE, EXTENSION_FAILED |
@@ -1168,6 +1169,16 @@ Access: publishable key + checkout access (F15 BR-F15-12) or order access (F18 o
 5. checkout.complete(checkout)   (or rely on auto-completion, F15 §8.9)
 ```
 
+Notes (F16.3):
+- `payment.transaction_process`, `payment.transaction_get` and `payment.transactions_list` take the target (`checkout_id` | `order_id`) as well: the target is the storefront access check (BR-F16-47), and a transaction of another target is NOT_FOUND. Paths: `POST /payment/gateway-initialize`, `POST /payment/transaction-initialize`, `POST /payment/transaction-process`, `GET /payment/transactions/{transaction_id}`, `GET /payment/transactions`.
+- `idempotency_key` is optional on the API: without it the key is derived (BR-F16-16) as `derived:` + sha256(target, gateway, method type, amount, 10-minute window). A repeat with the same key and the same target, method and amount replays the stored transaction without calling the app; anything else is DUPLICATE_PAYMENT_ATTEMPT (409).
+- Order of checks in `transaction_initialize`: PAN guard, target, method, minor units, idempotency replay, BR-F16-13/14, attempts (BR-F16-15, PAYMENT_ATTEMPTS_EXCEEDED before PAYMENT_METHOD_NOT_AVAILABLE), §8.1, remaining due (BR-F16-12). Attempts count failed transactions of the target: all methods against `max_payment_attempts_per_checkout`, one method against its `max_attempts_per_checkout`.
+- Results the app answers with are stored as events with `source = app_report` (actor: the app), so a later `transaction.event_report` of the same result is a duplicate (BR-F16-22). A `*_FAILURE` result commits the failure and answers GATEWAY_ERROR {failure_code, message, transaction_id}. A response without a known `result` or with a malformed amount is an extension failure (`EXTENSION_FAILED`, reason `invalid_response`); like any app error it appends `*_failure` with `failure_code = extension_failed` before answering (the failure commits).
+- The extension call runs inside the operation's database transaction (deviation from 06 TN-10 until F04 provides out-of-transaction extension calls); the 20 s timeout bounds the lock time.
+- Manual gateways answer PAYMENT_METHOD_NOT_AVAILABLE {reason: `offline_flow_not_available`} until F16.6, connector gateways {reason: `connector_not_available`} until F16.4. `fraud_check = before_authorization` (BR-F16-42) is not applied yet (F16.10). `gateway_initialize` reports per-gateway errors in `errors` (`GATEWAY_NOT_AVAILABLE` when the gateway offers no available method to the target, `EXTENSION_FAILED`) and never fails as a whole.
+- The PAN guard (BR-F16-45) walks every string, number and key of the input; the error names the field (`data.card.number`) and never carries the value.
+- Charge, refund and cancel requested are an in-process service for F16.5 and §8.8 (`PaymentActions.request`): BR-F16-17/18/19 checks (ACTION_NOT_AVAILABLE, AMOUNT_EXCEEDS_AUTHORIZED, PARTIAL_CAPTURE_NOT_SUPPORTED, AMOUNT_GREATER_THAN_AVAILABLE), the request event, then the app call with the request id as idempotency key and §8.17 retries on errors. A null `result`, a timeout or exhausted retries leave the request pending.
+
 ### 9.3 Admin operations — configuration
 
 | Operation | Input | Output | Permission | Events | Errors |
@@ -1181,11 +1192,21 @@ Access: publishable key + checkout access (F15 BR-F15-12) or order access (F18 o
 | `payment_gateway.rotate_webhook_token` | id | Gateway + new `webhook_url` | `payments:write` | — | — |
 | `payment_gateway.register_wallet_domain` | id, domain | `{ registered, instructions }` | `payments:write` | — | NOT_SUPPORTED |
 | `channel_payment_method.list` | channel_id | methods (sorted) | `payments:read` | — | — |
+| `channel_payment_method.get` | id | method with translations | `payments:read` | — | NOT_FOUND |
+| `channel_payment_method.simulate` | channel_id, amount, billing_country?, shipping_country?, is_guest?, customer_group_ids?, delivery_kind?, locale? | available methods §8.1 (as `payment.methods_list`) | `payments:read` | — | — |
 | `channel_payment_method.create` / `.update` | channel_id, gateway_id, method_type, display_name, description, instructions, icon, rules (§5.2) | method | `payments:write` | `channel_payment_method.updated` | INVALID (BR-F16-03), UNIQUE |
 | `channel_payment_method.reorder` | channel_id, ordered ids | methods | `payments:write` | idem | — |
 | `channel_payment_method.delete` | id | `{deleted}` | `payments:write` | idem | — |
 | `channel_payment_method.translate` | id, locale, display_name, description, instructions | translation | `translations:write` | — | — |
 | `channel_payment_settings.get` / `.update` | channel_id, fields (§5.4) | settings | `payments:read` / `payments:write` | `channel_payment_settings.updated` | INVALID, DEPENDENCY (fraud connection missing) |
+
+Notes (F16.1):
+- `channel_payment_method.simulate` runs §8.1 for a made-up shopper; it backs the live preview of §12.2 and lets agents check a configuration without a checkout. `channel_payment_method.translate` emits `channel_payment_method.updated` (`changes: ["translations"]`) and returns the method.
+- Until F16.4, `payment_gateway.create` with `kind = connector` fails with INVALID (`connector_gateways_not_available`); `kind = app` arrives with F16.3 (`app_gateways_not_available` before).
+- A manual gateway created without `mode` takes `live` in production and `test` elsewhere (§8.14).
+- Reference templates (§5.1.3) are checked against the worst-case placeholder lengths `order_number` 12, `*_short` 8, `yyyy` 4, `random6` 6; the rendered reference must fit 35 characters.
+- `fraud_check ≠ off` needs a usable F24 fraud connection (DEPENDENCY). Until the fraud hook (§8.13) is built no connection qualifies (stub port `FraudConnections`).
+- `payment.methods_list` on a cancelled or expired order fails with ORDER_NOT_PAYABLE (409).
 
 ### 9.4 Admin operations — transactions, actions, disputes
 
@@ -1225,6 +1246,13 @@ Access: publishable key + checkout access (F15 BR-F15-12) or order access (F18 o
 | `transaction.update` | id, psp_reference, name, message, method_details, available_actions (restrict), external_url, metadata | Transaction | app owner | Cannot change amounts |
 | `transaction.event_report` | `transaction_id` \| (`gateway_id` + `psp_reference`), `type`, `amount`, `psp_reference` (operation), `psp_event_id?`, `occurred_at`, `message`, `failure_code?`, `method_details?`, `stored_payment_method?`, `risk?`, `granted_refund_id?`, `dispute?` | `{ event, transaction, already_processed: bool }` | app owner | Idempotent (§5.6 uniqueness) |
 | `transaction.events_list` | id | events | app owner | |
+
+Notes (F16.2):
+- `transaction.create` also takes the required `gateway_id` (the app gateway the transaction belongs to); the gateway must be `kind = app`, support `method_type` and the target currency. `transaction.event_report` names the transaction by `transaction_id` or by `gateway_id` + `transaction_psp_reference` (the transaction's own PSP reference), keeping `psp_reference` for the operation's reference.
+- Ownership: when the caller is an app it must own the gateway (`gateway.app_id`), else PERMISSION_DENIED; other callers need `payments:write`. App tokens arrive with F04 apps; until then staff keys use these operations.
+- `transaction.update` with `available_actions` stores the app's restriction in `payment_transaction.restricted_actions` (text[], null = no restriction); §8.4 intersects with it on every recompute. `available_actions: null` lifts the restriction.
+- Amounts of reported events must fit the minor units of the currency (gateway exponent overrides apply) → AMOUNT_PRECISION_INVALID.
+- Clamp anomalies (§8.2 step 4) add one `info` event `amount_mismatch` and `payment.transaction.attention_required` when they first appear; `attention_required` follows the latest recompute.
 
 ### 9.6 Gateway adapter request/response (connector interface & app sync payloads)
 

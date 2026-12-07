@@ -917,6 +917,7 @@ describe('settings providers (F05.4, AC-F05-05, AC-F05-06)', () => {
   });
 
   it('refuses overrides and assignments no module handles yet', async () => {
+    // F16.1 registers channel_payment_settings, which refuses an unknown key under its field.
     const created = await create({
       ...PL,
       name: 'No modules',
@@ -924,7 +925,7 @@ describe('settings providers (F05.4, AC-F05-05, AC-F05-06)', () => {
     });
     expect(errorOf(created.body)).toMatchObject({
       code: 'INVALID',
-      field: 'settings_overrides.channel_payment_settings',
+      field: 'settings_overrides.channel_payment_settings.capture',
     });
     const assigned = await create({ ...PL, name: 'No modules', payment_method_ids: ['pm_1'] });
     expect(errorOf(assigned.body)).toMatchObject({ code: 'INVALID', field: 'payment_method_ids' });

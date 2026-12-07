@@ -15,6 +15,7 @@ import type { MediaModuleOptions } from '../../src/media/media.module.js';
 import type { WarehousesModuleOptions } from '../../src/warehouses/ports.js';
 import type { InventoryModuleOptions } from '../../src/inventory/ports.js';
 import type { ShippingModuleOptions } from '../../src/shipping/ports.js';
+import type { PaymentsModuleOptions } from '../../src/payments/ports.js';
 import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
 
 export type Json = Record<string, unknown>;
@@ -33,6 +34,7 @@ export async function startCatalogApp(options: {
   warehouses?: WarehousesModuleOptions;
   inventory?: InventoryModuleOptions;
   shipping?: ShippingModuleOptions;
+  payments?: PaymentsModuleOptions;
   webhooks?: WebhooksModuleOptions;
   media?: MediaModuleOptions;
   /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
@@ -105,6 +107,7 @@ export async function startCatalogApp(options: {
       ...(options.warehouses ? { warehouses: options.warehouses } : {}),
       ...(options.inventory ? { inventory: options.inventory } : {}),
       ...(options.shipping ? { shipping: options.shipping } : {}),
+      ...(options.payments ? { payments: options.payments } : {}),
       ...(options.webhooks ? { webhooks: options.webhooks } : {}),
       ...(options.media ? { media: options.media } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
