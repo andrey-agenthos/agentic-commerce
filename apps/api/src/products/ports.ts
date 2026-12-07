@@ -506,7 +506,7 @@ export class NoAttributeFilters implements AttributeFilters {
 }
 
 // ---------------------------------------------------------------------------------------------
-// F10 stock (not built): initial stock of generated variants
+// F10 stock: initial stock of generated variants, stock rows of duplicated variants
 
 export interface StockWriter {
   /** F10 `stock.set(variant, warehouse, quantity, reason)`; the caller checks `inventory:adjust`. */
@@ -515,6 +515,14 @@ export interface StockWriter {
     warehouse: string,
     quantity: number,
     reason: 'initial',
+    context: OperationContext,
+  ): Promise<void>;
+  /**
+   * §8.9 `stock: true`: a stock row with quantity 0 for each target variant in every warehouse
+   * that stocks its source variant (raw variant uuids); the caller checks `inventory:adjust`.
+   */
+  copyRows(
+    pairs: readonly { from: string; to: string }[],
     context: OperationContext,
   ): Promise<void>;
 }
@@ -527,6 +535,51 @@ export class UnavailableStock implements StockWriter {
         field: 'defaults.stock',
         details: { reason: 'stock_unavailable' },
       }),
+    );
+  }
+  copyRows(): Promise<void> {
+    return Promise.reject(
+      new ApiError({ code: 'INVALID', field: 'stock', details: { reason: 'stock_unavailable' } }),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// F08 memberships of a product (F08 §9.6): additional categories, tags, manual collections
+
+/** The `product.bulk_update` list fields F08 stores (§8.19). */
+export type MembershipField = 'tag_ids' | 'additional_category_ids' | 'collection_ids';
+
+/** The permission F08 asks for to change each membership. */
+export const MEMBERSHIP_PERMISSIONS: Record<MembershipField, string> = {
+  tag_ids: 'tags:write',
+  additional_category_ids: 'categories:write',
+  collection_ids: 'collections:write',
+};
+
+export interface CatalogMemberships {
+  /** The memberships of a product (raw uuid) as public ids; collections: manual ones only. */
+  of(productId: string, context: OperationContext): Promise<Record<MembershipField, string[]>>;
+  /**
+   * Adds or removes memberships of one product (raw uuid); `refs` are ids as the caller sent
+   * them. Already present (add) or absent (remove) is not an error; a limit is.
+   */
+  change(
+    op: 'add' | 'remove',
+    field: MembershipField,
+    productId: string,
+    refs: readonly string[],
+    context: OperationContext,
+  ): Promise<void>;
+}
+
+export class UnavailableCatalogMemberships implements CatalogMemberships {
+  of(): Promise<Record<MembershipField, string[]>> {
+    return Promise.resolve({ tag_ids: [], additional_category_ids: [], collection_ids: [] });
+  }
+  change(_op: 'add' | 'remove', field: MembershipField): Promise<void> {
+    return Promise.reject(
+      new ApiError({ code: 'INVALID', details: { reason: 'memberships_unavailable', field } }),
     );
   }
 }
@@ -631,8 +684,10 @@ export class NoStockAvailability implements StockAvailability {
 export type ProductDependencies = {
   /** F23: more than 100 variants or products go here. */
   bulk: BulkOperationQueue;
-  /** F10: stock of generated variants. */
+  /** F10: stock of generated and duplicated variants. */
   stock: StockWriter;
+  /** F08: additional categories, tags and manual collections (duplicate, bulk_update). */
+  memberships: CatalogMemberships;
   assetUsages: AssetUsages;
   settings: CatalogSettingsReader;
   channels: ChannelAccess;
