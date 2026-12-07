@@ -162,6 +162,7 @@ export {
 export * from './operations/me.js';
 export { registry } from './operations/index.js';
 export * from './operations/api-key.js';
+export * from './operations/org-api-key.js';
 export * from './operations/reference-data.js';
 export * from './operations/dashboard.js';
 export * from './event-declarations/index.js';

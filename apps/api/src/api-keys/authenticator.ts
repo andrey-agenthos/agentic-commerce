@@ -73,8 +73,8 @@ export class LastUsedRecorder {
 }
 
 /**
- * Authenticates environment API keys (F04.2): secret, restricted and publishable. Personal tokens
- * and organization keys follow in F04.4, OAuth tokens in F04.12; their prefixes are refused here.
+ * Authenticates environment API keys (F04.2): secret, restricted and publishable, and organization
+ * keys (F04.4). Personal tokens are the `PersonalTokenAuthenticator`'s; OAuth tokens follow in F04.12.
  */
 export class ApiKeyAuthenticator implements Authenticator {
   readonly #recorder: LastUsedRecorder;
@@ -93,7 +93,8 @@ export class ApiKeyAuthenticator implements Authenticator {
     if (token === undefined) throw unauthenticated('missing');
     const parsed = parseToken(token);
     if (!parsed) throw unauthenticated('malformed_token');
-    if (parsed.kind === 'org_secret') throw unauthenticated('invalid_token');
+    // Personal tokens are the PersonalTokenAuthenticator's (F04.4); it runs before this one.
+    if (parsed.kind === 'personal') throw unauthenticated('invalid_token');
 
     // Finding the key establishes the scope, so it cannot run in one (06 TN-09).
     const resolved = await this.resolve(token, parsed.kind === 'publishable');
@@ -111,7 +112,8 @@ export class ApiKeyAuthenticator implements Authenticator {
         return rows[0];
       },
     );
-    if (!key || key.environment_id === null) throw unauthenticated('invalid_token');
+    if (!key) throw unauthenticated('invalid_token');
+    if (key.environment_id === null) return this.authenticateOrganizationKey(request, key);
     // A key works in its own environment only; an unknown one looks like any invalid token.
     if (request.environment && request.environment.id !== key.environment_id) {
       throw unauthenticated('invalid_token');
@@ -151,6 +153,38 @@ export class ApiKeyAuthenticator implements Authenticator {
       environmentAccess: [key.environment_id],
       permissions,
       ...(key.api_version ? { pinnedApiVersion: key.api_version } : {}),
+    };
+  }
+
+  /**
+   * An organization key (F04.4, 8.3): its own permissions on the organization surface, and inside
+   * the environments it lists, with `X-Environment`, the environment permissions it was granted.
+   * The gateway checks the environment against `environmentAccess` (BR-F04-48).
+   */
+  private authenticateOrganizationKey(
+    request: AuthRequest,
+    key: typeof schema.apiKey.$inferSelect,
+  ): Principal {
+    if (key.kind !== 'org_secret') throw unauthenticated('invalid_token');
+    this.assertSecretOrigin(header(request, 'origin'));
+    if (!ipInAllowlist(request.ip, key.ip_allowlist)) {
+      throw new ApiError({ code: 'IP_NOT_ALLOWED', details: { ip: request.ip } });
+    }
+    this.#recorder.record(
+      { id: key.id, organizationId: key.organization_id },
+      request.ip,
+      header(request, 'user-agent'),
+    );
+    const environments = key.environment_ids ?? [];
+    return {
+      actor: { type: 'api_key', id: key.id },
+      organizationId: key.organization_id,
+      environmentId: null,
+      environmentAccess: environments,
+      permissions: new Set([
+        ...(key.permissions ?? []),
+        ...(environments.length > 0 ? (key.env_permissions ?? []) : []),
+      ]),
     };
   }
 

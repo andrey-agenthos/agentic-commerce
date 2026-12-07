@@ -12,6 +12,7 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
 import { ApiKeyAuthenticator } from './api-keys/authenticator.js';
+import { PersonalTokenAuthenticator } from './api-keys/personal-token-authenticator.js';
 import { registryPermissionCatalog } from './api-keys/ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER, DEVELOPMENT_CURSOR_KEY, type ApiConfig } from './config.js';
 import { ApiExceptionFilter, type ErrorLocalizer } from './gateway/errors.js';
@@ -79,7 +80,7 @@ export async function createApp(
     /** F02.5–F02.9: mailer, step-up, MFA and SSO ports of the member module; tests inject fakes. */
     members?: Omit<MembersModuleOptions, 'access'>;
     /** F04.3: the key sweeper's notifier and events (tests inject fakes). */
-    apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events'>;
+    apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
     access?: AccessResolver;
     /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
     i18n?: I18nModuleOptions;
@@ -150,7 +151,11 @@ export async function createApp(
       ? new OrganizationContextAuthenticator(
           new SessionAuthenticator(
             auth,
-            new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
+            // F04.4: a `upt_` token is a user acting through a token; the rest are API keys.
+            new PersonalTokenAuthenticator(
+              new ApiKeyAuthenticator(keys, registryPermissionCatalog(platformRegistry)),
+              keys,
+            ),
           ),
           accessResolver,
           options.environments ?? new DatabaseEnvironmentResolver(config.platformDomain),
@@ -169,7 +174,7 @@ export async function createApp(
     organizations?: OrganizationsModuleOptions;
     members?: Omit<MembersModuleOptions, 'access'>;
     /** F04.3: the key sweeper's notifier and events (tests inject fakes). */
-    apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events'>;
+    apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
     access?: AccessResolver;
     orgAccess?: OrgAccessEvaluator;
     i18n?: I18nModuleOptions;

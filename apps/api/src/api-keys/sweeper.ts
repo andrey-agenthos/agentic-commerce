@@ -16,10 +16,58 @@ export type ApiKeySweepDeps = {
 /**
  * BR-F04-08 and 7.1: every tick (5 min) expires keys past `expires_at`, revokes rolled-over keys
  * whose overlap ended (`rotation`), and warns 14 days and 1 day ahead (`expiry_notified_at` keeps
- * each warning to once). Environment keys only; organization keys follow with F04.4.
+ * each warning to once). Organization keys (F04.4) are expired and revoked the same way but raise no
+ * events (org-scoped credential events go to the audit log only, F04 §10) and are not warned about
+ * yet; personal access tokens past `expires_at` are marked `expired`. The authenticators refuse
+ * expired and rolled-over credentials by time, so this only keeps the status truthful.
  */
 export function apiKeySweeper(deps: ApiKeySweepDeps) {
   const now = deps.now ?? (() => new Date());
+
+  async function sweepOrganizationKeys(
+    at: Date,
+    total: { expired: number; revoked: number; warned: number },
+  ): Promise<void> {
+    const stamp = at.toISOString();
+    const due = await runCrossEnv('api_key_expiry', async () => {
+      const result = await db.execute<{ id: string; organization_id: string }>(sql`
+          select id, organization_id from api_key
+          where environment_id is null and status in ('active', 'rolling_expiry')
+            and (expires_at <= ${stamp}::timestamptz
+                 or (status = 'rolling_expiry' and overlap_ends_at <= ${stamp}::timestamptz))
+          order by id limit 500`);
+      return result.rows;
+    });
+    for (const row of due) {
+      await runInScope({ kind: 'organization', organizationId: row.organization_id }, async () => {
+        const [key] = await db
+          .select()
+          .from(schema.apiKey)
+          .where(sql`${schema.apiKey.id} = ${row.id}`)
+          .for('update', { skipLocked: true });
+        if (!key || (key.status !== 'active' && key.status !== 'rolling_expiry')) return;
+        const overlapEnded =
+          key.status === 'rolling_expiry' && key.overlap_ends_at && key.overlap_ends_at <= at;
+        const expired = key.expires_at && key.expires_at <= at;
+        if (!overlapEnded && !expired) return;
+        await db
+          .update(schema.apiKey)
+          .set(
+            expired && !overlapEnded
+              ? { status: 'expired', version: sql`${schema.apiKey.version} + 1` }
+              : {
+                  status: 'revoked',
+                  revoked_at: at,
+                  revoked_by_type: 'system',
+                  revoke_reason: 'rotation',
+                  version: sql`${schema.apiKey.version} + 1`,
+                },
+          )
+          .where(sql`${schema.apiKey.id} = ${key.id}`);
+        total[expired && !overlapEnded ? 'expired' : 'revoked'] += 1;
+      });
+    }
+  }
 
   return {
     async tick(): Promise<{ expired: number; revoked: number; warned: number }> {
@@ -124,6 +172,15 @@ export function apiKeySweeper(deps: ApiKeySweepDeps) {
         );
         if (outcome) total[outcome] += 1;
       }
+      await sweepOrganizationKeys(at, total);
+      await runInScope({ kind: 'platform' }, () =>
+        db
+          .update(schema.personalAccessToken)
+          .set({ status: 'expired', revoke_reason: 'expired' })
+          .where(
+            sql`${schema.personalAccessToken.status} = 'active' and ${schema.personalAccessToken.expires_at} <= ${at.toISOString()}::timestamptz`,
+          ),
+      );
       return total;
     },
   };

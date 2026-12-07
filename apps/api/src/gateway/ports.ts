@@ -50,6 +50,18 @@ export type Principal = {
   pinnedApiVersion?: string;
   /** Set when the credential is a dashboard session cookie (F01, 06 §5); `actor.id` is the user. */
   session?: { id: string; userId: string; ssoConnectionId?: string | null; csrfToken?: string };
+  /**
+   * Set when the credential is a personal access token (F04.4): `actor.id` is the owning user. It
+   * has no organization until `OrganizationContextAuthenticator` gives it one, and then acts with
+   * the user's permissions narrowed by these limits (F04 §8.3).
+   */
+  personalToken?: {
+    id: string;
+    organizationIds: readonly string[] | null;
+    environmentIds: readonly string[] | null;
+    permissions: readonly string[] | null;
+    readOnly: boolean;
+  };
   /** A staff member's dashboard session (F01), as opposed to a key or token: it has its own rate-limit bucket (8.4). */
   dashboardSession?: boolean;
   /** F01 §8.4: the user's password was found in a breach; only the change-password operations work until it is changed. */
