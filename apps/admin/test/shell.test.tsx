@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
 
-const switcher = () => screen.findByRole('button', { name: 'Switch environment' });
+const switcher = () => screen.findByRole('button', { name: 'Switch store or environment' });
 
 describe('environment context (AC-F25-02)', () => {
   it('marks staging with the banner, the title prefix and the pill', async () => {
@@ -66,6 +66,20 @@ describe('switching environment (AC-F25-03)', () => {
     await user.click(await screen.findByRole('menuitem', { name: /Staging/ }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/demo/webshop/staging/settings/taxes');
+    });
+  });
+});
+
+describe('store popover', () => {
+  it('marks the current environment and links to the organization', async () => {
+    const user = userEvent.setup();
+    const { router } = renderDashboard('/demo/webshop/production');
+    await user.click(await switcher());
+    const current = await screen.findByRole('menuitem', { name: /Live/ });
+    expect(current.querySelector('[aria-current="true"]')).not.toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Organization' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/o/demo');
     });
   });
 });

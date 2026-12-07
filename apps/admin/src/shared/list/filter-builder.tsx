@@ -303,16 +303,19 @@ export function AddFilter({ fields, onApply }: AddFilterProps) {
   const matches = fields.filter((field) =>
     t(field.label).toLowerCase().includes(query.trim().toLowerCase()),
   );
+  // Every way of closing (outside click, Escape, apply) goes through here, so the popover
+  // always reopens on the field list, never on the last field's value editor.
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
+      setPicked(null);
+      setQuery('');
+    }
+  };
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          setPicked(null);
-          setQuery('');
-        }
-      }}
+      onOpenChange={changeOpen}
       trigger={
         <button
           type="button"
@@ -329,7 +332,7 @@ export function AddFilter({ fields, onApply }: AddFilterProps) {
           initial={undefined}
           onApply={(chip) => {
             onApply(chip);
-            setOpen(false);
+            changeOpen(false);
           }}
         />
       ) : (

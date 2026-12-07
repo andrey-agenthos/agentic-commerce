@@ -10,12 +10,10 @@ export const shellMessages = {
   taxes: defineMessage({ key: 'shell.taxes', source: 'Taxes' }),
   organization: defineMessage({ key: 'shell.organization', source: 'Organization' }),
   organizationStores: defineMessage({ key: 'shell.organization_stores', source: 'Stores' }),
-  storeSwitcherLabel: defineMessage({ key: 'shell.store_switcher', source: 'Switch store' }),
-  environmentSwitcherLabel: defineMessage({
-    key: 'shell.environment_switcher',
-    source: 'Switch environment',
+  storeSwitcherLabel: defineMessage({
+    key: 'shell.store_switcher',
+    source: 'Switch store or environment',
   }),
-  allOrganizations: defineMessage({ key: 'shell.all_organizations', source: 'All organizations' }),
   environmentUnavailable: defineMessage({
     key: 'shell.environment_unavailable',
     source: 'Unavailable: {status}',

@@ -13,7 +13,7 @@ type NavSidebarProps = { navigation: Navigation; location: StoreLocation };
 
 /**
  * The grouped navigation inside the dark sidebar (F25 12.2; design README §2): group labels, items
- * with icons, badges and Upgrade tags. The active item is a lighter tile with a glowing accent dot.
+ * with icons, badges and Upgrade tags. The active item is a lighter tile.
  * In the 56 px rail only the icons remain.
  */
 export function NavSidebar({ navigation, location }: NavSidebarProps) {
@@ -108,12 +108,6 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
                         <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
                       ) : null}
                       <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>{text}</span>
-                      {item.key === active ? (
-                        <span
-                          aria-hidden="true"
-                          className="bg-accent absolute top-1/2 left-px size-1.5 -translate-y-1/2 rounded-full shadow-[0_0_8px_var(--accent)]"
-                        />
-                      ) : null}
                       {collapsed ? null : item.upsell ? (
                         <span className="border-border-strong rounded-sm border px-1 text-[11px]">
                           {t(navUiMessages.upgrade)}

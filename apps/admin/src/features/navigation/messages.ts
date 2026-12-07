@@ -6,7 +6,7 @@ const message = (key: string, source: string): MessageDescriptor => defineMessag
 export const navSectionMessages: Readonly<Record<string, MessageDescriptor>> = {
   home: message('shell.nav.section_home', 'Home'),
   orders: message('shell.nav.section_orders', 'Orders'),
-  catalog: message('shell.nav.section_catalog', 'Products'),
+  catalog: message('shell.nav.section_catalog', 'Catalog'),
   customers: message('shell.nav.section_customers', 'Customers'),
   marketing: message('shell.nav.section_marketing', 'Marketing'),
   content: message('shell.nav.section_content', 'Content'),
