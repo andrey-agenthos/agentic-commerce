@@ -2,7 +2,7 @@ import { Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/
 import { closeDatabase } from '@commerce/db';
 import type { AuthRuntime } from '@commerce/auth';
 import { registry as platformRegistry } from '@commerce/contracts';
-import { ApiKeysModule } from './api-keys/api-keys.module.js';
+import { ApiKeysModule, type ApiKeysModuleOptions } from './api-keys/api-keys.module.js';
 import type { ApiKeyOptions } from './api-keys/ports.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
 import { databaseDirectory } from './dashboard/database-directory.js';
@@ -102,6 +102,7 @@ export class AppModule implements OnApplicationShutdown {
       customers?: CustomersModuleOptions;
       warehouses?: WarehousesModuleOptions;
       webhooks?: WebhooksModuleOptions;
+      apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events'>;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
       auditLog?: AuditLogModuleOptions;
@@ -129,6 +130,7 @@ export class AppModule implements OnApplicationShutdown {
       customers,
       warehouses,
       webhooks,
+      apiKeys,
       inventory,
       collections,
       auditLog,
@@ -141,7 +143,7 @@ export class AppModule implements OnApplicationShutdown {
         GatewayModule.forRoot(config, gatewayOptions),
         ...(withKeys
           ? [
-              ApiKeysModule.forRoot({ keys, registry: platformRegistry }),
+              ApiKeysModule.forRoot({ keys, registry: platformRegistry, ...apiKeys }),
               DashboardModule.forRoot(dashboard),
             ]
           : []),

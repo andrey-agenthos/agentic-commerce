@@ -123,3 +123,20 @@ export const apiKeyRevoke = registry.define({
   permissions: ['api_keys:revoke'],
   destructive: true,
 });
+
+export const ApiKeyRotationOverlapSchema = z.enum(['0', 'PT1H', 'PT24H', 'P3D', 'P7D']);
+
+export const apiKeyRotate = registry.define({
+  name: 'api_key.rotate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Rotate an API key',
+  summary:
+    'Creates a replacement key with the same configuration and keeps the old one working for `overlap` (0, PT1H, PT24H default, P3D or P7D); 0 revokes it at once. The new secret is returned once. A key already rolling over cannot be rotated again.',
+  input: z.object({ id: z.string(), overlap: ApiKeyRotationOverlapSchema.default('PT24H') }),
+  output: z.object({
+    new_key: ApiKeySchema.extend({ secret: z.string().nullable() }),
+    old_key: ApiKeySchema,
+  }),
+  permissions: ['api_keys:write'],
+});
