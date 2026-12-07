@@ -16,7 +16,12 @@ import {
   paymentGatewayGet,
   paymentGatewayList,
   paymentGatewayUpdate,
+  paymentGatewayInitialize,
   paymentMethodsList,
+  paymentTransactionGetStorefront,
+  paymentTransactionInitialize,
+  paymentTransactionProcess,
+  paymentTransactionsListStorefront,
   paymentTransactionGet,
   paymentTransactionList,
   transactionCreate,
@@ -34,13 +39,14 @@ import {
   type PaymentsDependencies,
   type PaymentsModuleOptions,
 } from './ports.js';
+import { sessionHandlers } from './session.handlers.js';
 import { settingsHandlers } from './settings.js';
 import { transactionHandlers } from './transaction.handlers.js';
 import { PaymentLedger } from './transactions.js';
 
 const PAYMENTS_DEPENDENCIES = Symbol('PAYMENTS_DEPENDENCIES');
 
-/** Binds the payments operations (F16): configuration (F16.1) and the transaction ledger (F16.2). */
+/** Binds the payments operations (F16): configuration (F16.1), the transaction ledger (F16.2) and the storefront session (F16.3). */
 @Module({})
 export class PaymentsModule implements OnModuleInit {
   constructor(
@@ -89,5 +95,11 @@ export class PaymentsModule implements OnModuleInit {
     this.handlers.implement(transactionUpdate, t.update);
     this.handlers.implement(transactionEventReport, t.eventReport);
     this.handlers.implement(transactionEventsList, t.eventsList);
+    const p = sessionHandlers(this.deps, ledger);
+    this.handlers.implement(paymentGatewayInitialize, p.gatewayInitialize);
+    this.handlers.implement(paymentTransactionInitialize, p.initialize);
+    this.handlers.implement(paymentTransactionProcess, p.process);
+    this.handlers.implement(paymentTransactionGetStorefront, p.get);
+    this.handlers.implement(paymentTransactionsListStorefront, p.list);
   }
 }

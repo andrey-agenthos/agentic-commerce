@@ -104,11 +104,107 @@ export class NoPaymentStatusListener implements PaymentStatusListener {
   }
 }
 
+/** The app behind an app gateway (§5.1). */
+export type AppGatewayRef = { id: string; appId: string; appGatewayId: string };
+
+/** §9.6 `result` of the session extension points. */
+export type SessionResult =
+  | 'AUTHORIZATION_SUCCESS'
+  | 'AUTHORIZATION_FAILURE'
+  | 'AUTHORIZATION_REQUEST'
+  | 'AUTHORIZATION_ACTION_REQUIRED'
+  | 'CHARGE_SUCCESS'
+  | 'CHARGE_FAILURE'
+  | 'CHARGE_REQUEST'
+  | 'CHARGE_ACTION_REQUIRED';
+
+/** §9.6 response of `payment.transaction_initialize_session` / `_process_session`. */
+export type SessionResponse = {
+  result: SessionResult;
+  amount?: string | null;
+  psp_reference?: string | null;
+  message?: string | null;
+  failure_code?: string | null;
+  action?: Record<string, unknown> | null;
+  data?: Record<string, unknown> | null;
+  external_url?: string | null;
+  payment_method_details?: Record<string, unknown> | null;
+};
+
+/** §9.6 response of the charge/refund/cancel extension points; null result = deferred. */
+export type ActionResponse = {
+  result:
+    | 'CHARGE_SUCCESS'
+    | 'CHARGE_FAILURE'
+    | 'REFUND_SUCCESS'
+    | 'REFUND_FAILURE'
+    | 'CANCEL_SUCCESS'
+    | 'CANCEL_FAILURE'
+    | null;
+  amount?: string | null;
+  psp_reference?: string | null;
+  message?: string | null;
+} | null;
+
+/** The extension point did not answer in time (§8.17): the request stays pending. */
+export class ExtensionTimeout extends Error {
+  constructor() {
+    super('The payment app did not answer in time.');
+    this.name = 'ExtensionTimeout';
+  }
+}
+
+/**
+ * F04 synchronous extension points of payment apps (§2.3). The implementation signs, sends and
+ * validates the call (F04); any throw other than `ExtensionTimeout` is an extension failure.
+ */
+export interface PaymentAppExtensions {
+  gatewayInitializeSession(
+    gateway: AppGatewayRef,
+    payload: Record<string, unknown>,
+  ): Promise<{ data: Record<string, unknown> | null }>;
+  transactionInitializeSession(
+    gateway: AppGatewayRef,
+    payload: Record<string, unknown>,
+  ): Promise<SessionResponse>;
+  transactionProcessSession(
+    gateway: AppGatewayRef,
+    payload: Record<string, unknown>,
+  ): Promise<SessionResponse>;
+  transactionActionRequested(
+    gateway: AppGatewayRef,
+    action: 'charge' | 'refund' | 'cancel',
+    payload: Record<string, unknown>,
+  ): Promise<ActionResponse>;
+}
+
+/** F04 sync extensions are not built yet: every call fails as an extension failure. */
+export class NoPaymentAppExtensions implements PaymentAppExtensions {
+  private fail(): Promise<never> {
+    return Promise.reject(new Error('Payment app extension points are not available yet (F04).'));
+  }
+  gatewayInitializeSession(): Promise<{ data: Record<string, unknown> | null }> {
+    return this.fail();
+  }
+  transactionInitializeSession(): Promise<SessionResponse> {
+    return this.fail();
+  }
+  transactionProcessSession(): Promise<SessionResponse> {
+    return this.fail();
+  }
+  transactionActionRequested(): Promise<ActionResponse> {
+    return this.fail();
+  }
+}
+
 export type PaymentsDependencies = {
   audit: AuditWriter;
   targets: PaymentTargets;
   fraud: FraudConnections;
   statuses: PaymentStatusListener;
+  extensions: PaymentAppExtensions;
+  /** Waits between retries of staff/system actions (§8.17: 1 s, 5 s); tests pass zeros. */
+  retryDelaysMs: readonly number[];
 };
 
 export type PaymentsModuleOptions = Partial<PaymentsDependencies>;
@@ -121,5 +217,7 @@ export function resolvePaymentsDependencies(
     targets: options.targets ?? new NoPaymentTargets(),
     fraud: options.fraud ?? new NoFraudConnections(),
     statuses: options.statuses ?? new NoPaymentStatusListener(),
+    extensions: options.extensions ?? new NoPaymentAppExtensions(),
+    retryDelaysMs: options.retryDelaysMs ?? [1000, 5000],
   };
 }

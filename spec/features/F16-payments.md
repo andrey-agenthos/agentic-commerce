@@ -1169,6 +1169,16 @@ Access: publishable key + checkout access (F15 BR-F15-12) or order access (F18 o
 5. checkout.complete(checkout)   (or rely on auto-completion, F15 §8.9)
 ```
 
+Notes (F16.3):
+- `payment.transaction_process`, `payment.transaction_get` and `payment.transactions_list` take the target (`checkout_id` | `order_id`) as well: the target is the storefront access check (BR-F16-47), and a transaction of another target is NOT_FOUND. Paths: `POST /payment/gateway-initialize`, `POST /payment/transaction-initialize`, `POST /payment/transaction-process`, `GET /payment/transactions/{transaction_id}`, `GET /payment/transactions`.
+- `idempotency_key` is optional on the API: without it the key is derived (BR-F16-16) as `derived:` + sha256(target, gateway, method type, amount, 10-minute window). A repeat with the same key and the same target, method and amount replays the stored transaction without calling the app; anything else is DUPLICATE_PAYMENT_ATTEMPT (409).
+- Order of checks in `transaction_initialize`: PAN guard, target, method, minor units, idempotency replay, BR-F16-13/14, attempts (BR-F16-15, PAYMENT_ATTEMPTS_EXCEEDED before PAYMENT_METHOD_NOT_AVAILABLE), §8.1, remaining due (BR-F16-12). Attempts count failed transactions of the target: all methods against `max_payment_attempts_per_checkout`, one method against its `max_attempts_per_checkout`.
+- Results the app answers with are stored as events with `source = app_report` (actor: the app), so a later `transaction.event_report` of the same result is a duplicate (BR-F16-22). A `*_FAILURE` result commits the failure and answers GATEWAY_ERROR {failure_code, message, transaction_id}. A response without a known `result` or with a malformed amount is an extension failure (`EXTENSION_FAILED`, reason `invalid_response`); like any app error it appends `*_failure` with `failure_code = extension_failed` before answering (the failure commits).
+- The extension call runs inside the operation's database transaction (deviation from 06 TN-10 until F04 provides out-of-transaction extension calls); the 20 s timeout bounds the lock time.
+- Manual gateways answer PAYMENT_METHOD_NOT_AVAILABLE {reason: `offline_flow_not_available`} until F16.6, connector gateways {reason: `connector_not_available`} until F16.4. `fraud_check = before_authorization` (BR-F16-42) is not applied yet (F16.10). `gateway_initialize` reports per-gateway errors in `errors` (`GATEWAY_NOT_AVAILABLE` when the gateway offers no available method to the target, `EXTENSION_FAILED`) and never fails as a whole.
+- The PAN guard (BR-F16-45) walks every string, number and key of the input; the error names the field (`data.card.number`) and never carries the value.
+- Charge, refund and cancel requested are an in-process service for F16.5 and §8.8 (`PaymentActions.request`): BR-F16-17/18/19 checks (ACTION_NOT_AVAILABLE, AMOUNT_EXCEEDS_AUTHORIZED, PARTIAL_CAPTURE_NOT_SUPPORTED, AMOUNT_GREATER_THAN_AVAILABLE), the request event, then the app call with the request id as idempotency key and §8.17 retries on errors. A null `result`, a timeout or exhausted retries leave the request pending.
+
 ### 9.3 Admin operations — configuration
 
 | Operation | Input | Output | Permission | Events | Errors |

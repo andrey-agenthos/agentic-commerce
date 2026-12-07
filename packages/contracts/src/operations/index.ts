@@ -120,3 +120,5 @@ import './payment-config.js';
 export * from './payment-config.js';
 import './payment-transactions.js';
 export * from './payment-transactions.js';
+import './payment-session.js';
+export * from './payment-session.js';

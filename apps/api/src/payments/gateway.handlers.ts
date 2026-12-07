@@ -33,6 +33,7 @@ import {
   iso,
   pgCode,
   pgcId,
+  uuidOf,
   type GatewayRow,
 } from './support.js';
 
@@ -183,6 +184,54 @@ function cleanName(name: string): string {
   return text;
 }
 
+/** A manual (offline) gateway: one offline method type and the manual capabilities (BR-F16-05). */
+function manualDeclared(input: CreateInput) {
+  if (!input.manual_settings) throw new ApiError({ code: 'REQUIRED', field: 'manual_settings' });
+  if (input.app_id || input.app_gateway_id) throw invalid('app_id', 'app_gateways_only');
+  return {
+    kind: 'manual' as const,
+    provider_key: 'manual',
+    supported_method_types: [input.manual_settings.method_type],
+    capabilities: { ...MANUAL_CAPABILITIES },
+    manual_settings: cleanManualSettings(input.manual_settings),
+  };
+}
+
+const OFFLINE_TYPES = new Set<string>([
+  'bank_transfer',
+  'cash_on_delivery',
+  'cash_on_pickup',
+  'invoice',
+  'other_offline',
+]);
+
+/**
+ * An app gateway (F16.3): the app and its gateway id, with the method types and capabilities the
+ * app declares (from input until F04 app manifests carry them).
+ */
+function appDeclared(input: CreateInput) {
+  const app = input.app_id ? uuidOf('app', input.app_id) : undefined;
+  if (app === undefined) throw new ApiError({ code: 'REQUIRED', field: 'app_id' });
+  if (!input.app_gateway_id) throw new ApiError({ code: 'REQUIRED', field: 'app_gateway_id' });
+  if (input.manual_settings) throw invalid('manual_settings', 'manual_gateways_only');
+  const types = [...new Set(input.supported_method_types ?? [])];
+  if (types.length === 0) throw new ApiError({ code: 'REQUIRED', field: 'supported_method_types' });
+  if (types.some((type) => OFFLINE_TYPES.has(type))) {
+    throw invalid('supported_method_types', 'offline_types_manual_only');
+  }
+  const capabilities = input.capabilities ?? {};
+  if (JSON.stringify(capabilities).length > 8192) throw invalid('capabilities', 'too_large');
+  return {
+    kind: 'app' as const,
+    provider_key: (input.provider_key ?? 'app').trim(),
+    app_id: app,
+    app_gateway_id: input.app_gateway_id.trim(),
+    supported_method_types: types,
+    capabilities,
+    manual_settings: null,
+  };
+}
+
 function checkConfig(config: Record<string, unknown> | undefined): void {
   if (config !== undefined && JSON.stringify(config).length > 32_768) {
     throw invalid('config', 'too_large', { max_bytes: 32_768 });
@@ -217,14 +266,18 @@ export function gatewayHandlers(
       // Connector gateways (F24 `PaymentConnector`, Monri first) arrive with F16.4.
       throw invalid('kind', 'connector_gateways_not_available');
     }
-    if (input.kind === 'app') throw invalid('kind', 'app_gateways_not_available');
-    if (!input.manual_settings) throw new ApiError({ code: 'REQUIRED', field: 'manual_settings' });
-    const manual = cleanManualSettings(input.manual_settings);
-    // §8.14: manual gateways follow the environment (test outside production).
+    const declared = input.kind === 'app' ? appDeclared(input) : manualDeclared(input);
+    // §8.14: without a mode, gateways follow the environment (test outside production).
     const mode = input.mode ?? (environment.kind === 'production' ? 'live' : 'test');
     assertModeAllowed(context, mode);
     if (await nameTaken(environment.id, name)) {
       throw new ApiError({ code: 'UNIQUE', field: 'name' });
+    }
+    if (declared.kind === 'app') {
+      const taken = await db.execute(sql`select 1 from payment_gateway_config
+        where app_id = ${declared.app_id} and app_gateway_id = ${declared.app_gateway_id}
+          and deleted_at is null limit 1`);
+      if (taken.rows.length > 0) throw new ApiError({ code: 'UNIQUE', field: 'app_gateway_id' });
     }
     const currencies = await checkCurrencies(
       input.supported_currencies ?? [],
@@ -238,18 +291,14 @@ export function gatewayHandlers(
           id: newId(),
           environment_id: environment.id,
           name,
-          kind: 'manual',
-          provider_key: 'manual',
+          ...declared,
           mode,
           status: 'active',
-          supported_method_types: [input.manual_settings.method_type],
           supported_currencies: currencies,
-          capabilities: { ...MANUAL_CAPABILITIES },
           flow_override: input.flow_override ?? null,
           capture_trigger_override: input.capture_trigger_override ?? null,
           authorization_validity_hours: input.authorization_validity_hours ?? null,
           config: input.config ?? {},
-          manual_settings: manual,
           ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
           ...(input.private_metadata === undefined
             ? {}
@@ -258,7 +307,13 @@ export function gatewayHandlers(
         })
         .returning();
     } catch (error) {
-      if (pgCode(error) === '23505') throw new ApiError({ code: 'UNIQUE', field: 'name' });
+      if (pgCode(error) === '23505') {
+        const constraint = (error as { cause?: { constraint?: string } }).cause?.constraint;
+        throw new ApiError({
+          code: 'UNIQUE',
+          field: constraint === 'ux_pgc_app' ? 'app_gateway_id' : 'name',
+        });
+      }
       throw error;
     }
     if (!row) throw new ApiError({ code: 'INTERNAL' });
@@ -315,6 +370,14 @@ export function gatewayHandlers(
     }
     if (input.supported_method_types !== undefined || input.capabilities !== undefined) {
       if (current.kind !== 'app') throw invalid('capabilities', 'declared_by_provider');
+      if (input.supported_method_types !== undefined) {
+        const types = [...new Set(input.supported_method_types)];
+        if (types.some((type) => OFFLINE_TYPES.has(type))) {
+          throw invalid('supported_method_types', 'offline_types_manual_only');
+        }
+        changes.supported_method_types = types;
+      }
+      if (input.capabilities !== undefined) changes.capabilities = input.capabilities;
     }
     if (input.flow_override !== undefined) changes.flow_override = input.flow_override;
     if (input.capture_trigger_override !== undefined) {

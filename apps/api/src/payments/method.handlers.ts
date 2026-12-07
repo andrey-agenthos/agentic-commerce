@@ -103,14 +103,14 @@ const sameAmount = (a: string | null, b: string | null) =>
 export async function presentMethods(rows: readonly MethodRow[]): Promise<ChannelPaymentMethod[]> {
   if (rows.length === 0) return [];
   const gatewayIds = [...new Set(rows.map((row) => row.gateway_config_id))];
-  const [gateways, translations] = await Promise.all([
-    db
-      .select()
-      .from(schema.paymentGatewayConfig)
-      .where(sql`${schema.paymentGatewayConfig.id} in (${idList(gatewayIds)})`),
-    db.execute<TranslationRow>(sql`select * from channel_payment_method_translation
-      where channel_payment_method_id in (${idList(rows.map((row) => row.id))}) order by locale`),
-  ]);
+  // One query at a time: the scoped transaction has a single connection.
+  const gateways = await db
+    .select()
+    .from(schema.paymentGatewayConfig)
+    .where(sql`${schema.paymentGatewayConfig.id} in (${idList(gatewayIds)})`);
+  const translations =
+    await db.execute<TranslationRow>(sql`select * from channel_payment_method_translation
+      where channel_payment_method_id in (${idList(rows.map((row) => row.id))}) order by locale`);
   const gatewayOf = new Map(gateways.map((row) => [row.id, row]));
   const translationsOf = new Map<string, TranslationRow[]>();
   for (const row of translations.rows) {

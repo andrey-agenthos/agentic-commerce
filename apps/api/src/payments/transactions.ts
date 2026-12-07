@@ -178,19 +178,19 @@ export async function presentTransactions(
       rows.map((row) => row.channel_payment_method_id).filter((id): id is string => id !== null),
     ),
   ];
-  const [gateways, methods, events] = await Promise.all([
-    db
-      .select()
-      .from(schema.paymentGatewayConfig)
-      .where(sql`${schema.paymentGatewayConfig.id} in (${idList(gatewayIds)})`),
+  // One query at a time: the scoped transaction has a single connection.
+  const gateways = await db
+    .select()
+    .from(schema.paymentGatewayConfig)
+    .where(sql`${schema.paymentGatewayConfig.id} in (${idList(gatewayIds)})`);
+  const methods =
     methodIds.length === 0
-      ? Promise.resolve([])
-      : db
+      ? []
+      : await db
           .select()
           .from(schema.channelPaymentMethod)
-          .where(sql`${schema.channelPaymentMethod.id} in (${idList(methodIds)})`),
-    options.withEvents ? eventsOf(rows.map((row) => row.id)) : Promise.resolve([]),
-  ]);
+          .where(sql`${schema.channelPaymentMethod.id} in (${idList(methodIds)})`);
+  const events = options.withEvents ? await eventsOf(rows.map((row) => row.id)) : [];
   const gatewayOf = new Map(gateways.map((row) => [row.id, row]));
   const methodOf = new Map(methods.map((row) => [row.id, row]));
   const eventsByTxn = new Map<string, TransactionEventRow[]>();
@@ -349,6 +349,7 @@ export class PaymentLedger {
     context: EventContext,
     transaction: TransactionRow,
     inputs: readonly NewEvent[],
+    changes: Partial<typeof schema.paymentTransaction.$inferInsert> = {},
   ): Promise<{
     results: { event: TransactionEventRow; duplicate: boolean }[];
     transaction: TransactionRow;
@@ -382,7 +383,9 @@ export class PaymentLedger {
       results.push({ event: existing, duplicate: true });
     }
     const updated =
-      inserted.length === 0 ? transaction : await this.refresh(context, transaction, inserted);
+      inserted.length === 0 && Object.keys(changes).length === 0
+        ? transaction
+        : await this.refresh(context, transaction, inserted, changes);
     return { results, transaction: updated };
   }
 

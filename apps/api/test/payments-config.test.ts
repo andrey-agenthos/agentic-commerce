@@ -174,7 +174,7 @@ describe('manual gateways', () => {
       kind: 'manual',
       manual_settings: {
         method_type: 'bank_transfer',
-        payment_reference_template: 'PAYMENT-FOR-ORDER-{order_number}-{yyyy}',
+        payment_reference_template: 'PAYMENT-FOR-ORDERS-{order_number}-{yyyy}',
       },
     });
     expect(errorOf(template)).toMatchObject({
