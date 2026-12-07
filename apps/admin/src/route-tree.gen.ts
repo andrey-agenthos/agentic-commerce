@@ -65,6 +65,9 @@ import { Route as OrgSlugStoreSlugEnvSlugInventoryIndexRouteImport } from './rou
 import { Route as OrgSlugStoreSlugEnvSlugInventoryAdjustRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.adjust'
 import { Route as OrgSlugStoreSlugEnvSlugInventoryMovementsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.movements'
 import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.orders.index'
+import { Route as OrgSlugStoreSlugEnvSlugPriceListsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.index'
+import { Route as OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.$priceListId'
+import { Route as OrgSlugStoreSlugEnvSlugPriceListsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.new'
 import { Route as OrgSlugStoreSlugEnvSlugProductsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.index'
 import { Route as OrgSlugStoreSlugEnvSlugProductsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.new'
 import { Route as OrgSlugStoreSlugEnvSlugProductsTrashRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.trash'
@@ -403,6 +406,24 @@ const OrgSlugStoreSlugEnvSlugOrdersIndexRoute =
     path: '/orders/',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugPriceListsIndexRoute =
+  OrgSlugStoreSlugEnvSlugPriceListsIndexRouteImport.update({
+    id: '/price-lists/',
+    path: '/price-lists/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute =
+  OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRouteImport.update({
+    id: '/price-lists/$priceListId',
+    path: '/price-lists/$priceListId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugPriceListsNewRoute =
+  OrgSlugStoreSlugEnvSlugPriceListsNewRouteImport.update({
+    id: '/price-lists/new',
+    path: '/price-lists/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugProductsIndexRoute =
   OrgSlugStoreSlugEnvSlugProductsIndexRouteImport.update({
     id: '/products/',
@@ -681,6 +702,8 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/extensions/explore': typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId': typeof OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/new': typeof OrgSlugStoreSlugEnvSlugPriceListsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
@@ -704,6 +727,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/extensions/': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/': typeof OrgSlugStoreSlugEnvSlugPriceListsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
@@ -773,6 +797,8 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/extensions/explore': typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId': typeof OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/new': typeof OrgSlugStoreSlugEnvSlugPriceListsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
@@ -796,6 +822,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/extensions': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists': typeof OrgSlugStoreSlugEnvSlugPriceListsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
@@ -869,6 +896,8 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/extensions/explore': typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId': typeof OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/new': typeof OrgSlugStoreSlugEnvSlugPriceListsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
@@ -892,6 +921,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/extensions/': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/': typeof OrgSlugStoreSlugEnvSlugPriceListsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
@@ -966,6 +996,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/explore'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
@@ -989,6 +1021,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
@@ -1058,6 +1091,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/explore'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
@@ -1081,6 +1116,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions'
     | '/$orgSlug/$storeSlug/$envSlug/inventory'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists'
     | '/$orgSlug/$storeSlug/$envSlug/products'
     | '/$orgSlug/$storeSlug/$envSlug/promotions'
     | '/$orgSlug/$storeSlug/$envSlug/tags'
@@ -1153,6 +1189,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/explore'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
@@ -1176,6 +1214,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
@@ -1608,6 +1647,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/price-lists/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/price-lists/'
+      path: '/price-lists'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/price-lists/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId'
+      path: '/price-lists/$priceListId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/price-lists/$priceListId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/price-lists/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/price-lists/new'
+      path: '/price-lists/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/price-lists/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsNewRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/products/': {
       id: '/$orgSlug/$storeSlug/$envSlug/products/'
       path: '/products'
@@ -1953,6 +2013,8 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugExtensionsExploreRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
   OrgSlugStoreSlugEnvSlugInventoryAdjustRoute: typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   OrgSlugStoreSlugEnvSlugInventoryMovementsRoute: typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
+  OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute
+  OrgSlugStoreSlugEnvSlugPriceListsNewRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsNewRoute
   OrgSlugStoreSlugEnvSlugProductsNewRoute: typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   OrgSlugStoreSlugEnvSlugProductsTrashRoute: typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
@@ -1976,6 +2038,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugExtensionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   OrgSlugStoreSlugEnvSlugInventoryIndexRoute: typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
+  OrgSlugStoreSlugEnvSlugPriceListsIndexRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsIndexRoute
   OrgSlugStoreSlugEnvSlugProductsIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   OrgSlugStoreSlugEnvSlugPromotionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   OrgSlugStoreSlugEnvSlugTagsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
@@ -2022,6 +2085,10 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugInventoryAdjustRoute,
     OrgSlugStoreSlugEnvSlugInventoryMovementsRoute:
       OrgSlugStoreSlugEnvSlugInventoryMovementsRoute,
+    OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute:
+      OrgSlugStoreSlugEnvSlugPriceListsPriceListIdRoute,
+    OrgSlugStoreSlugEnvSlugPriceListsNewRoute:
+      OrgSlugStoreSlugEnvSlugPriceListsNewRoute,
     OrgSlugStoreSlugEnvSlugProductsNewRoute:
       OrgSlugStoreSlugEnvSlugProductsNewRoute,
     OrgSlugStoreSlugEnvSlugProductsTrashRoute:
@@ -2068,6 +2135,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugInventoryIndexRoute,
     OrgSlugStoreSlugEnvSlugOrdersIndexRoute:
       OrgSlugStoreSlugEnvSlugOrdersIndexRoute,
+    OrgSlugStoreSlugEnvSlugPriceListsIndexRoute:
+      OrgSlugStoreSlugEnvSlugPriceListsIndexRoute,
     OrgSlugStoreSlugEnvSlugProductsIndexRoute:
       OrgSlugStoreSlugEnvSlugProductsIndexRoute,
     OrgSlugStoreSlugEnvSlugPromotionsIndexRoute:

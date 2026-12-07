@@ -2,6 +2,10 @@ import {
   priceExplain,
   priceListActivate,
   priceListArchive,
+  priceListBulkAdjust,
+  priceListDuplicate,
+  priceListExportEntries,
+  priceListImportEntries,
   priceListCreate,
   priceListDeactivate,
   priceListDelete,
@@ -37,6 +41,7 @@ import {
 import { priceHandlers } from './price.handlers.js';
 import { priceResolver } from './resolver.js';
 import { priceListScheduler } from './scheduler.js';
+import { transferHandlers } from './transfer.handlers.js';
 
 const PRICE_LIST_DEPENDENCIES = Symbol('PRICE_LIST_DEPENDENCIES');
 const PRICE_LIST_OPTIONS = Symbol('PRICE_LIST_OPTIONS');
@@ -49,7 +54,7 @@ export type PriceListsModuleConfig = PriceListsModuleOptions & {
   jobsConnection?: Redis;
 };
 
-/** Binds the price list operations of F12 (F12.7): lists, entries, assignments, resolution. */
+/** Binds the price list operations of F12: lists, entries, assignments, resolution (F12.7); transfer (F12.8). */
 @Module({})
 export class PriceListsModule
   implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
@@ -116,5 +121,11 @@ export class PriceListsModule
     this.handlers.implement(priceListEntryDelete, e.remove);
     this.handlers.implement(priceResolve, p.resolve);
     this.handlers.implement(priceExplain, p.explain);
+    // F12.8: duplicate, CSV import/export, bulk adjust.
+    const x = transferHandlers(this.deps);
+    this.handlers.implement(priceListDuplicate, x.duplicate);
+    this.handlers.implement(priceListImportEntries, x.importEntries);
+    this.handlers.implement(priceListExportEntries, x.exportEntries);
+    this.handlers.implement(priceListBulkAdjust, x.bulkAdjust);
   }
 }

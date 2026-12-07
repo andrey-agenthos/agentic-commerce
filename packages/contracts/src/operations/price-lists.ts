@@ -551,6 +551,131 @@ export const priceExplain = registry.define({
   toolsets: ['pricing'],
 });
 
+// ---- F12.8: duplicate, CSV import/export, bulk adjust ------------------------------------------
+
+export const priceListDuplicate = registry.define({
+  name: 'price_list.duplicate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Duplicate a price list',
+  summary:
+    'Copies a list as a new draft with a new name (and code). `copy_entries` (default true) copies every entry, optionally moved by `adjust_entries_percent` (fixed prices only, rounded to the currency); `copy_assignments` (default false) copies who receives it.',
+  input: z.object({
+    id: Id,
+    name: z.string().min(1).max(100),
+    code: Slug.optional(),
+    copy_entries: z.boolean().optional(),
+    copy_assignments: z.boolean().optional(),
+    adjust_entries_percent: AdjustPercent.optional(),
+  }),
+  output: PriceListDetailSchema,
+  permissions: ['price_lists:write'],
+  toolsets: ['pricing'],
+});
+
+/** The CSV header of import and export (F12 §9.5). */
+export const PRICE_LIST_CSV_COLUMNS = [
+  'price_list_code',
+  'sku',
+  'product_external_reference',
+  'min_quantity',
+  'price',
+  'adjust_percent',
+  'compare_at',
+] as const;
+
+const RowProblem = z.object({
+  /** The 1-based line of the file (the header is line 1). */
+  row: z.number().int(),
+  code: z.string(),
+  field: z.string().optional(),
+  message: z.string().optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const priceListImportEntries = registry.define({
+  name: 'price_list.import_entries',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Import price list entries',
+  summary:
+    'Imports entries from CSV text (`price_list_code,sku,product_external_reference,min_quantity,price,adjust_percent,compare_at`; one of `sku` or `product_external_reference`, `price` xor `adjust_percent`). `mode: upsert` (default) adds and replaces rows by natural key; `replace` also deletes the entries that are not in the file, only when every row is valid. Rows that fail are reported by line and skipped (`strict` default true makes tier order errors). `dry_run` validates without writing. Up to 50 000 rows per call.',
+  input: z.object({
+    id: Id,
+    content: z.string().min(1).max(1_000_000),
+    mode: z.enum(['upsert', 'replace']).optional(),
+    strict: z.boolean().optional(),
+    dry_run: z.boolean().optional(),
+  }),
+  output: z.object({
+    rows: z.number().int(),
+    created: z.number().int(),
+    updated: z.number().int(),
+    unchanged: z.number().int(),
+    deleted: z.number().int(),
+    failed: z.number().int(),
+    dry_run: z.boolean(),
+    /** The first 1 000 row errors and warnings. */
+    errors: z.array(RowProblem),
+    warnings: z.array(RowProblem),
+  }),
+  permissions: ['price_lists:write', 'imports:run'],
+  bulk: true,
+  toolsets: ['pricing'],
+});
+
+export const priceListExportEntries = registry.define({
+  name: 'price_list.export_entries',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Export price list entries',
+  summary:
+    'The entries of one list as CSV in the import format (variant entries by SKU, product entries by external reference), ordered by product, variant and tier.',
+  input: z.object({ id: Id, format: z.enum(['csv']).optional() }),
+  output: z.object({
+    filename: z.string(),
+    content_type: z.literal('text/csv'),
+    rows: z.number().int(),
+    content: z.string(),
+  }),
+  permissions: ['price_lists:read', 'exports:run'],
+  toolsets: ['pricing'],
+});
+
+export const priceListBulkAdjust = registry.define({
+  name: 'price_list.bulk_adjust',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Adjust price list prices',
+  summary:
+    'Moves the fixed prices of a list by `percent` (negative = cheaper), for every entry or those of `variant_ids` / `product_ids`, rounded to the currency and then by `rounding` (default none). `dry_run` (default true) returns the preview without writing; percent entries are left as they are (`skipped`).',
+  input: z.object({
+    id: Id,
+    percent: AdjustPercent,
+    variant_ids: IdList.optional(),
+    product_ids: IdList.optional(),
+    rounding: z.enum(PRICE_LIST_ROUNDINGS).optional(),
+    dry_run: z.boolean().optional(),
+  }),
+  output: z.object({
+    affected: z.number().int(),
+    skipped: z.number().int(),
+    applied: z.boolean(),
+    /** The first 500 changes. */
+    items: z.array(
+      z.object({
+        variant_id: z.string().nullable(),
+        product_id: z.string().nullable(),
+        min_quantity: z.number().int(),
+        price_amount: z.string(),
+        new_price_amount: z.string(),
+      }),
+    ),
+  }),
+  permissions: ['price_lists:write'],
+  toolsets: ['pricing'],
+});
+
 // ---- events ---------------------------------------------------------------------------------
 
 const EVENT = {
