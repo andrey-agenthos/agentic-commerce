@@ -15,6 +15,7 @@ import {
   type productTypeDuplicate,
   type productTypeGet,
   type productTypeList,
+  type productTypeMoveAttributeLevel,
   type productTypeReorderAttributes,
   type productTypeUnassignAttributes,
   type productTypeUpdate,
@@ -23,6 +24,7 @@ import {
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { DatabaseAttributeAssignments } from './assignments.js';
 import type { AttributeDependencies, GroupInfo, TaxClassInfo } from './ports.js';
 import { groupFits, freeSlug, MAX_SLUG_LENGTH, slugBase, SLUG_FORMAT } from './rules.js';
 import { predicateToSql, type FilterColumns } from './sql-filter.js';
@@ -46,12 +48,23 @@ type TypeRow = schema.ProductTypeRow;
 type AttributeRow = schema.AttributeRow;
 type Level = 'product' | 'variant';
 type Warning = { code: string; details?: Record<string, unknown> };
-type Outcome = { warnings: Warning[]; assignments: number; ownedDeleted: number };
+type Outcome = {
+  warnings: Warning[];
+  assignments: number;
+  ownedDeleted: number;
+  /** Raw uuids of the attributes the change touches, for the references of the report. */
+  attributeIds?: readonly string[];
+  /** Active products that miss a required attribute once the change is made (§8.8.1). */
+  becomingIncomplete?: number;
+  /** `async`: the change was queued as a bulk operation and nothing was written (§7.2). */
+  async?: { bulkOperationId?: string };
+};
 
 type CreateInput = Parameters<OperationHandler<typeof productTypeCreate>>[0];
 type UpdateInput = Parameters<OperationHandler<typeof productTypeUpdate>>[0];
 type AssignInput = Parameters<OperationHandler<typeof productTypeAssignAttributes>>[0];
 type AssignItem = AssignInput['items'][number];
+type MoveInput = Parameters<OperationHandler<typeof productTypeMoveAttributeLevel>>[0];
 
 const MAX_PRODUCT_LEVEL = 200;
 const MAX_VARIANT_LEVEL = 50;
@@ -615,7 +628,11 @@ export function productTypeHandlers(deps: AttributeDependencies) {
     type: TypeRow,
     level: Level,
     items: readonly AssignItem[],
-    options: { defaults?: Record<string, unknown> | undefined; fieldPrefix?: string },
+    options: {
+      defaults?: Record<string, unknown> | undefined;
+      fieldPrefix?: string;
+      applyDefaults?: boolean | undefined;
+    },
   ): Promise<{ added: Prepared[]; outcome: Outcome }> {
     const environment = environmentOf(context);
     const fieldPrefix = options.fieldPrefix ?? 'items';
@@ -623,6 +640,10 @@ export function productTypeHandlers(deps: AttributeDependencies) {
     for (const [index, item] of items.entries()) {
       prepared.push(await prepare(environment.id, item, level, index, fieldPrefix));
     }
+    await deps.schemaChange.assertUnlocked(context, [
+      { kind: 'product_type', id: type.id },
+      ...prepared.map((entry) => ({ kind: 'attribute' as const, id: entry.attribute.id })),
+    ]);
     const levels = await assignedLevels(type.id);
     const seen = new Set<string>();
     for (const [index, entry] of prepared.entries()) {
@@ -720,7 +741,58 @@ export function productTypeHandlers(deps: AttributeDependencies) {
       }
     }
     if (newSelections.length > 0) await deps.owners.recomputeSignatures(type.id);
-    return { added: prepared, outcome: { warnings: [], assignments: 0, ownedDeleted: 0 } };
+
+    // §8.8.1: defaults of the other attributes reach the owners that hold nothing yet.
+    let backfilled = 0;
+    if (options.applyDefaults === true) {
+      const assignments = new DatabaseAttributeAssignments(deps);
+      for (const entry of prepared) {
+        const fallback = entry.attribute.default_value;
+        if (entry.is_variant_selection || fallback === null) continue;
+        const owners = await db.execute<{ id: string }>(
+          level === 'product'
+            ? sql`select p.id from product p where p.product_type_id = ${type.id}::uuid and p.deleted_at is null
+                and not exists (select 1 from product_attribute_value x where x.product_id = p.id
+                  and x.attribute_id = ${entry.attribute.id}::uuid)`
+            : sql`select v.id from product_variant v join product p on p.id = v.product_id
+                where p.product_type_id = ${type.id}::uuid and v.deleted_at is null
+                and not exists (select 1 from variant_attribute_value x where x.variant_id = v.id
+                  and x.attribute_id = ${entry.attribute.id}::uuid)`,
+        );
+        for (const owner of owners.rows) {
+          await assignments.set(
+            { kind: level, id: owner.id },
+            [{ ...fallback, attribute: encodePublicId('atr', entry.attribute.id) }],
+            context,
+          );
+        }
+        backfilled += owners.rows.length;
+      }
+    }
+    // Active products miss a required attribute that has no default to fall back on.
+    let becomingIncomplete = 0;
+    const needsValue = prepared.filter(
+      (entry) =>
+        (entry.value_required_override ?? entry.attribute.value_required) &&
+        entry.attribute.default_value === null,
+    );
+    if (needsValue.length > 0) {
+      const active = await db.execute<{ n: number }>(
+        sql`select count(*)::int as n from product
+          where product_type_id = ${type.id}::uuid and status = 'active' and deleted_at is null`,
+      );
+      becomingIncomplete = active.rows[0]?.n ?? 0;
+    }
+    return {
+      added: prepared,
+      outcome: {
+        warnings: [],
+        assignments: backfilled,
+        ownedDeleted: 0,
+        attributeIds: prepared.map((entry) => entry.attribute.id),
+        becomingIncomplete,
+      },
+    };
   }
 
   async function emitChanged(
@@ -827,6 +899,10 @@ export function productTypeHandlers(deps: AttributeDependencies) {
       (await deps.owners.productCounts([type.id])).get(type.id) ?? 0,
       await deps.owners.variantCount(type.id),
     ];
+    const published = await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from product
+        where product_type_id = ${type.id}::uuid and status = 'active' and deleted_at is null`,
+    );
     return {
       operation,
       blocked: blocking.length > 0,
@@ -838,9 +914,17 @@ export function productTypeHandlers(deps: AttributeDependencies) {
         pages: 0,
         assignments: outcome.assignments,
         owned_values_deleted: outcome.ownedDeleted,
+        published_products: published.rows[0]?.n ?? 0,
+        products_becoming_incomplete: outcome.becomingIncomplete ?? 0,
       },
-      references: {},
-      execution: 'sync',
+      references: await deps.schemaChange.references(
+        type.environment_id,
+        outcome.attributeIds ?? [],
+      ),
+      execution: outcome.async ? 'async' : 'sync',
+      ...(outcome.async?.bulkOperationId
+        ? { bulk_operation_id: outcome.async.bulkOperationId }
+        : {}),
       warnings: outcome.warnings,
     };
   }
@@ -1041,6 +1125,7 @@ export function productTypeHandlers(deps: AttributeDependencies) {
 
     let clearedOptions: string[] = [];
     if (input.has_variants !== undefined && input.has_variants !== current.has_variants) {
+      await deps.schemaChange.assertUnlocked(context, [{ kind: 'product_type', id: current.id }]);
       if (!input.has_variants) {
         const multi = await deps.owners.multiVariantProductCount(current.id);
         if (multi > 0)
@@ -1135,9 +1220,211 @@ export function productTypeHandlers(deps: AttributeDependencies) {
   }
 
   // -------------------------------------------------------------------------------------------
+  // moving an attribute between levels (§8.8.4)
+
+  /** A fingerprint of the content of a held value, to compare what variants hold (owned rows differ per owner). */
+  const FINGERPRINT = sql`case when v.owner_product_id is null and v.owner_variant_id is null then v.id::text
+    else md5(jsonb_build_object('p', v.plain_text, 'r', v.rich_text, 'n', v.numeric_value,
+      'b', v.numeric_value_base, 'd', v.date_value, 't', v.date_time_value, 'f', v.file_asset_id,
+      'u', v.url_value, 'e', v.email_value)::text) end`;
+
+  async function moveLevel(
+    context: OperationContext,
+    type: TypeRow,
+    input: MoveInput,
+  ): Promise<Outcome> {
+    const environment = environmentOf(context);
+    const dry = input.dry_run === true;
+    const attribute = await findAttribute(environment.id, input.attribute, { field: 'attribute' });
+    const rows = (await loadAssignments([type.id])).get(type.id) ?? [];
+    const current = rows.find((entry) => entry.attribute_id === attribute.id);
+    if (!current) throw notFound('attribute');
+    if (current.level === input.to) throw invalid('to', 'already_at_level');
+    await deps.schemaChange.assertUnlocked(context, [
+      { kind: 'product_type', id: type.id },
+      { kind: 'attribute', id: attribute.id },
+    ]);
+    // BR-F06-19, 20: the limits of the level it moves to.
+    const max = input.to === 'product' ? MAX_PRODUCT_LEVEL : MAX_VARIANT_LEVEL;
+    if (assignmentsOf(rows, input.to).length + 1 > max) throw limitError(input.to, max);
+    // Product level has no axes: turn the option off first (§8.8.4).
+    if (input.to === 'product' && current.is_variant_selection) {
+      throw attributeError('ATTRIBUTE_IN_USE_AS_SELECTION', 'attribute', {
+        attribute: encodePublicId('atr', attribute.id),
+        reason: 'is_variant_selection',
+      });
+    }
+    const owners = await deps.owners.assignmentCount(type.id, attribute.id, current.level);
+    if (owners > 0 && attribute.is_unique) {
+      throw invalid('attribute', 'unique_values_cannot_change_level');
+    }
+    const attributeIds = [attribute.id];
+    const strategy = input.strategy ?? 'require_identical';
+
+    // variant to product: which variant's value each product keeps.
+    const keep = new Map<string, string>();
+    if (input.to === 'product' && owners > 0) {
+      const held = await db.execute<{
+        product_id: string;
+        variant_id: string;
+        fingerprint: string;
+        is_default: boolean;
+      }>(
+        sql`select a.product_id, a.variant_id, ${FINGERPRINT} as fingerprint,
+            (p.default_variant_id = a.variant_id) as is_default
+          from variant_attribute_value a
+          join attribute_value v on v.id = a.attribute_value_id
+          join product p on p.id = a.product_id
+          join product_variant pv on pv.id = a.variant_id and pv.deleted_at is null
+          where p.product_type_id = ${type.id}::uuid and a.attribute_id = ${attribute.id}::uuid
+          order by a.product_id, pv.sort_order, pv.created_at, a.variant_id, fingerprint`,
+      );
+      const byProduct = new Map<
+        string,
+        Map<string, { fingerprints: string[]; isDefault: boolean }>
+      >();
+      for (const row of held.rows) {
+        const variants =
+          byProduct.get(row.product_id) ??
+          new Map<string, { fingerprints: string[]; isDefault: boolean }>();
+        const entry = variants.get(row.variant_id) ?? {
+          fingerprints: [],
+          isDefault: row.is_default,
+        };
+        entry.fingerprints.push(row.fingerprint);
+        variants.set(row.variant_id, entry);
+        byProduct.set(row.product_id, variants);
+      }
+      const differing: string[] = [];
+      for (const [productId, variants] of byProduct) {
+        const entries = [...variants.entries()];
+        const sets = new Set(entries.map(([, entry]) => [...entry.fingerprints].sort().join('|')));
+        if (strategy === 'require_identical') {
+          if (sets.size > 1) differing.push(encodePublicId('prd', productId));
+          else if (entries[0]) keep.set(productId, entries[0][0]);
+        } else if (strategy === 'take_default_variant') {
+          const chosen = entries.find(([, entry]) => entry.isDefault);
+          if (chosen) keep.set(productId, chosen[0]);
+        } else if (entries[0]) {
+          keep.set(productId, entries[0][0]);
+        }
+      }
+      if (differing.length > 0) {
+        throw attributeError('VALUES_DIFFER_ACROSS_VARIANTS', 'strategy', {
+          attribute: encodePublicId('atr', attribute.id),
+          products: differing.slice(0, 100),
+        });
+      }
+    }
+
+    if (owners > 0 && !dry) {
+      if (deps.schemaChange.isAsync(context, owners) && input.confirm === true) {
+        const bulkOperationId = await deps.schemaChange.queueChange(context, {
+          operation: 'product_type.move_attribute_level',
+          input: {
+            id: input.id,
+            attribute: input.attribute,
+            to: input.to,
+            ...(input.strategy ? { strategy: input.strategy } : {}),
+          },
+          scopes: [
+            { kind: 'product_type', id: type.id },
+            { kind: 'attribute', id: attribute.id },
+          ],
+          affected: owners,
+        });
+        return {
+          warnings: [],
+          assignments: owners,
+          ownedDeleted: 0,
+          attributeIds,
+          async: { bulkOperationId },
+        };
+      }
+      if (input.confirm !== true) {
+        throw new ApiError({
+          code: 'DEPENDENCY',
+          details: { assignments: owners, confirm_required: true },
+        });
+      }
+    }
+    if (dry && deps.schemaChange.isAsync(context, owners)) {
+      return { warnings: [], assignments: owners, ownedDeleted: 0, attributeIds, async: {} };
+    }
+
+    // The type row moves first, so the assignment service accepts the copies at the new level.
+    const from = current.level;
+    const old = rows.find((entry) => entry.attribute_id === attribute.id) as Assignment;
+    await db.execute(sql`delete from ${sql.raw(TABLE[from])}
+      where product_type_id = ${type.id} and attribute_id = ${attribute.id}`);
+    const order = assignmentsOf(rows, input.to).map((entry) => entry.attribute_id);
+    const common = {
+      environment_id: environment.id,
+      product_type_id: type.id,
+      attribute_id: attribute.id,
+      sort_order: order.length,
+      attribute_group_id: old.group_id,
+      value_required_override: old.value_required_override,
+      created_by_type: context.principal.actor.type,
+      created_by_id: context.principal.actor.id,
+    };
+    if (input.to === 'product') await db.insert(schema.productTypeAttribute).values(common);
+    else await db.insert(schema.productTypeVariantAttribute).values(common);
+    await renumber(
+      type.id,
+      from,
+      assignmentsOf(rows, from)
+        .map((entry) => entry.attribute_id)
+        .filter((id) => id !== attribute.id),
+    );
+
+    if (owners > 0) {
+      const assignments = new DatabaseAttributeAssignments(deps);
+      if (input.to === 'variant') {
+        const holders = await db.execute<{ product_id: string; variant_id: string }>(
+          sql`select a.product_id, v.id as variant_id
+            from (select distinct product_id from product_attribute_value
+                  where attribute_id = ${attribute.id}::uuid) a
+            join product p on p.id = a.product_id and p.product_type_id = ${type.id}::uuid
+            join product_variant v on v.product_id = a.product_id and v.deleted_at is null`,
+        );
+        await assignments.copy(
+          holders.rows.map((row) => ({
+            from: { kind: 'product' as const, id: row.product_id },
+            to: { kind: 'variant' as const, id: row.variant_id },
+          })),
+          context,
+        );
+      } else {
+        await assignments.copy(
+          [...keep].map(([productId, variantId]) => ({
+            from: { kind: 'variant' as const, id: variantId },
+            to: { kind: 'product' as const, id: productId },
+          })),
+          context,
+        );
+      }
+      await deps.owners.deleteAssignments(type.id, [attribute.id], from);
+    }
+    await recount(type.id, attributeIds);
+    const row = await touch(context, type.id);
+    await writeAudit(deps.audit, context, {
+      operation: 'product_type.move_attribute_level',
+      action: 'update',
+      resource: { type: 'product_type', id: type.id, display: type.name },
+      context: { attribute: attribute.id, from, to: input.to, strategy, owners },
+    });
+    await emitChanged(context, row, {
+      removed: [{ attribute_id: attribute.id, level: from }],
+      added: [{ attribute_id: attribute.id, level: input.to, is_variant_selection: false }],
+    });
+    return { warnings: [], assignments: owners, ownedDeleted: 0, attributeIds };
+  }
+
+  // -------------------------------------------------------------------------------------------
   // handlers
 
-  return {
+  const handlers = {
     list: (async (input, context) => {
       const environment = environmentOf(context);
       const list = resolveList(input, LIST_SPEC);
@@ -1205,6 +1492,7 @@ export function productTypeHandlers(deps: AttributeDependencies) {
       const run = async (): Promise<Outcome> => {
         const { added, outcome } = await assign(context, type, input.level, input.items, {
           defaults: input.default_value_for_existing,
+          applyDefaults: input.apply_default_to_existing,
         });
         const row = await touch(context, type.id);
         await writeAudit(deps.audit, context, {
@@ -1241,6 +1529,10 @@ export function productTypeHandlers(deps: AttributeDependencies) {
           if (!found) throw notFound(field);
           if (!chosen.includes(found)) chosen.push(found);
         }
+        await deps.schemaChange.assertUnlocked(context, [
+          { kind: 'product_type', id: type.id },
+          ...chosen.map((row) => ({ kind: 'attribute' as const, id: row.attribute_id })),
+        ]);
         // BR-F06-24: an option that tells variants apart stays while it does.
         for (const row of chosen.filter((entry) => entry.is_variant_selection)) {
           const colliding = await deps.owners.selectionCollisions(type.id, row.attribute_id);
@@ -1254,6 +1546,37 @@ export function productTypeHandlers(deps: AttributeDependencies) {
         let assignments = 0;
         for (const row of chosen) {
           assignments += await deps.owners.assignmentCount(type.id, row.attribute_id, row.level);
+        }
+        const attributeIds = chosen.map((row) => row.attribute_id);
+        // §7.2: a change above the sync limit runs as a bulk operation under a lock.
+        if (assignments > 0 && deps.schemaChange.isAsync(context, assignments)) {
+          if (dry) {
+            return {
+              warnings: [],
+              assignments,
+              ownedDeleted: assignments,
+              attributeIds,
+              async: {},
+            };
+          }
+          if (input.confirm === true) {
+            const bulkOperationId = await deps.schemaChange.queueChange(context, {
+              operation: 'product_type.unassign_attributes',
+              input: { id: input.id, attribute_ids: input.attribute_ids },
+              scopes: [
+                { kind: 'product_type', id: type.id },
+                ...attributeIds.map((id) => ({ kind: 'attribute' as const, id })),
+              ],
+              affected: assignments,
+            });
+            return {
+              warnings: [],
+              assignments,
+              ownedDeleted: assignments,
+              attributeIds,
+              async: { bulkOperationId },
+            };
+          }
         }
         // BR-F06-29: holders' values go with the attribute, after confirmation.
         if (assignments > 0 && !dry) {
@@ -1305,12 +1628,26 @@ export function productTypeHandlers(deps: AttributeDependencies) {
             level: entry.level,
           })),
         });
-        return { warnings, assignments, ownedDeleted: assignments };
+        return { warnings, assignments, ownedDeleted: assignments, attributeIds };
       };
       if (dry) return dryRun('product_type.unassign_attributes', type, run);
       const outcome = await run();
+      if (outcome.async) return reportFor('product_type.unassign_attributes', type, outcome, []);
       return presentOne(await reload(type.id), outcome.warnings);
     }) satisfies OperationHandler<typeof productTypeUnassignAttributes>,
+
+    moveAttributeLevel: (async (input, context) => {
+      const environment = environmentOf(context);
+      const type = await findType(environment.id, input.id, { lock: true });
+      if (input.dry_run === true) {
+        return dryRun('product_type.move_attribute_level', type, () =>
+          moveLevel(context, type, input),
+        );
+      }
+      const outcome = await moveLevel(context, type, input);
+      if (outcome.async) return reportFor('product_type.move_attribute_level', type, outcome, []);
+      return presentOne(await reload(type.id));
+    }) satisfies OperationHandler<typeof productTypeMoveAttributeLevel>,
 
     updateAttributeAssignment: (async (input, context) => {
       const environment = environmentOf(context);
@@ -1322,6 +1659,10 @@ export function productTypeHandlers(deps: AttributeDependencies) {
         const rows = (await loadAssignments([type.id])).get(type.id) ?? [];
         const row = rows.find((entry) => entry.attribute_id === attribute.id);
         if (!row) throw notFound('attribute');
+        await deps.schemaChange.assertUnlocked(context, [
+          { kind: 'product_type', id: type.id },
+          { kind: 'attribute', id: attribute.id },
+        ]);
         const table =
           row.level === 'product'
             ? schema.productTypeAttribute
@@ -1535,4 +1876,19 @@ export function productTypeHandlers(deps: AttributeDependencies) {
       return { deleted_ids: deleted, blocked };
     }) satisfies OperationHandler<typeof productTypeBulkDelete>,
   };
+
+  // A queued change runs the same handler again, with the lock check off (§7.2).
+  deps.schemaChange.register('product_type.unassign_attributes', (input, context) =>
+    handlers.unassignAttributes(
+      input as Parameters<typeof handlers.unassignAttributes>[0],
+      context,
+    ),
+  );
+  deps.schemaChange.register('product_type.move_attribute_level', (input, context) =>
+    handlers.moveAttributeLevel(
+      input as Parameters<typeof handlers.moveAttributeLevel>[0],
+      context,
+    ),
+  );
+  return handlers;
 }

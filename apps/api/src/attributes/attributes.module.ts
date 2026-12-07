@@ -24,7 +24,9 @@ import {
   attributeValueBulkDelete,
   attributeValueCreate,
   attributeValueDelete,
+  attributeValueFindDuplicates,
   attributeValueList,
+  attributeValueMerge,
   attributeValueReorder,
   attributeValueTranslate,
   attributeValueUnarchive,
@@ -35,6 +37,7 @@ import {
   productTypeDelete,
   productTypeDuplicate,
   productTypeGet,
+  productTypeMoveAttributeLevel,
   productTypeList,
   productTypeReorderAttributes,
   productTypeUnassignAttributes,
@@ -53,6 +56,7 @@ import { assignmentHandlers } from './assignment.handlers.js';
 import { DatabaseAttributeAssignments } from './assignments.js';
 import { CompletenessService } from './completeness.js';
 import { DatabaseProductOwners } from './owners.js';
+import { SchemaChangeEngine } from './schema-change.js';
 import {
   AnyLocale,
   NoReferenceTargets,
@@ -86,6 +90,7 @@ export function resolveAttributeDependencies(
     targets: options.targets ?? new NoReferenceTargets(),
     taxClasses: options.taxClasses ?? new UnverifiedTaxClasses(),
     owners: options.owners ?? new DatabaseProductOwners({ assets, store }),
+    schemaChange: options.schemaChange ?? new SchemaChangeEngine(),
     audit,
   };
 }
@@ -142,6 +147,7 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(productTypeUnassignAttributes, t.unassignAttributes);
     this.handlers.implement(productTypeUpdateAttributeAssignment, t.updateAttributeAssignment);
     this.handlers.implement(productTypeReorderAttributes, t.reorderAttributes);
+    this.handlers.implement(productTypeMoveAttributeLevel, t.moveAttributeLevel);
     this.handlers.implement(productTypeDuplicate, t.duplicate);
     this.handlers.implement(productTypeDelete, t.delete);
     this.handlers.implement(productTypeBulkDelete, t.bulkDelete);
@@ -153,6 +159,11 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(attributeValueArchive, v.archive);
     this.handlers.implement(attributeValueUnarchive, v.unarchive);
     this.handlers.implement(attributeValueDelete, v.delete);
+    this.handlers.implement(attributeValueMerge, v.merge);
+    this.handlers.implement(attributeValueFindDuplicates, v.findDuplicates);
+    this.deps.schemaChange.register('attribute_value.delete', (input, context) =>
+      v.delete(input as Parameters<typeof v.delete>[0], context),
+    );
     this.handlers.implement(attributeValueBulkDelete, v.bulkDelete);
     this.handlers.implement(attributeValueTranslate, v.translate);
     this.handlers.implement(attributeBulkAssign, x.bulkAssign);

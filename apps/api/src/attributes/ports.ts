@@ -1,5 +1,6 @@
 import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
+import type { SchemaChangeEngine } from './schema-change.js';
 
 /** What F09 `asset` tells F06 about an asset used as a swatch image (§5.13.3). */
 export type SwatchAssetInfo = { kind: 'image' | 'other' | 'unverified'; ready: boolean };
@@ -235,5 +236,7 @@ export type AttributeDependencies = {
   targets: ReferenceTargets;
   taxClasses: TaxClasses;
   owners: ProductTypeOwners;
+  /** F06.7: previews, locks and the F23 hand-off of schema changes. */
+  schemaChange: SchemaChangeEngine;
   audit: AuditWriter;
 };

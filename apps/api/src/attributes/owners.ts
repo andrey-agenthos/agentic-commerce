@@ -12,7 +12,7 @@ type AttributeRow = schema.AttributeRow;
 /** Signature of every live variant of a type, optionally without one axis (BR-F06-24). */
 export async function typeSignatures(
   typeId: string,
-  options: { without?: string } = {},
+  options: { without?: string; remap?: ReadonlyMap<string, string> } = {},
 ): Promise<Map<string, { productId: string; signature: string | null }>> {
   const out = new Map<string, { productId: string; signature: string | null }>();
   const axes = ((await selectionAxes([typeId])).get(typeId) ?? []).filter(
@@ -42,8 +42,10 @@ export async function typeSignatures(
   );
   const byVariant = new Map<string, { attributeId: string; key: string }[]>();
   for (const row of held.rows) {
-    const key = selectionKey(row.value_kind, row as unknown as schema.AttributeValueRow);
-    if (key === null) continue;
+    const plain = selectionKey(row.value_kind, row as unknown as schema.AttributeValueRow);
+    if (plain === null) continue;
+    // A merge simulation: the sources count as the target (BR-F06-17).
+    const key = options.remap?.get(plain) ?? plain;
     byVariant.set(row.variant_id, [
       ...(byVariant.get(row.variant_id) ?? []),
       { attributeId: row.attribute_id, key },
