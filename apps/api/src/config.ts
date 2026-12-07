@@ -19,6 +19,8 @@ const ApiEnv = z.object({
   NODE_ENV: z.string().default('development'),
   // Signs pagination cursors (F04 8.7). Required in production; development has a fixed key.
   CURSOR_SIGNING_KEY: z.string().min(32).optional(),
+  // Derives each environment's preview key for layout (F27) and page (F21) preview tokens.
+  PREVIEW_SIGNING_KEY: z.string().min(32).optional(),
   // Peppers the API key hashes (F04 §8.3). Required in production; development has a fixed value.
   API_KEY_PEPPER: z.string().min(32).optional(),
   API_KEY_PEPPER_ID: z.string().min(1).max(32).default('v1'),
@@ -59,6 +61,8 @@ export type ApiConfig = {
   host: string;
   platformDomain: string;
   cursorSigningKey: string;
+  /** F27/F21 preview tokens; unset outside production: a development key. */
+  previewSigningKey?: string;
   apiKeyPepper: { id: string; secret: string };
   dashboardOrigins: string[];
   redisUrl: string | undefined;
@@ -83,6 +87,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const parsed = ApiEnv.parse(env);
   if (parsed.NODE_ENV === 'production' && !parsed.CURSOR_SIGNING_KEY) {
     throw new Error('CURSOR_SIGNING_KEY is required in production (32+ characters).');
+  }
+  if (parsed.NODE_ENV === 'production' && !parsed.PREVIEW_SIGNING_KEY) {
+    throw new Error('PREVIEW_SIGNING_KEY is required in production (32+ characters).');
   }
   if (parsed.NODE_ENV === 'production' && !parsed.REDIS_URL) {
     throw new Error(
@@ -110,6 +117,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     host: parsed.API_HOST,
     platformDomain,
     cursorSigningKey: parsed.CURSOR_SIGNING_KEY ?? DEVELOPMENT_CURSOR_KEY,
+    ...(parsed.PREVIEW_SIGNING_KEY !== undefined && {
+      previewSigningKey: parsed.PREVIEW_SIGNING_KEY,
+    }),
     apiKeyPepper: {
       id: parsed.API_KEY_PEPPER_ID,
       secret: parsed.API_KEY_PEPPER ?? DEVELOPMENT_API_KEY_PEPPER,

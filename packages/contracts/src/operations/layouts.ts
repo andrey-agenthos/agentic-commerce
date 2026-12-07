@@ -1,5 +1,7 @@
-// F27 §9.1 storefront clients and definition push, §10.1 events (slice F27.2). The layout
-// operations (`storefront_layout.*`) join this file with F27.3–F27.6. Handlers: apps/api/src/layouts.
+// F27 §9.1 storefront clients and definition push (slice F27.2), layouts (F27.3), publish,
+// revisions and preview (F27.4), translations (F27.5), §10.1 events. The Storefront read (F27.6)
+// joins this file.
+// Handlers: apps/api/src/layouts.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
@@ -331,5 +333,659 @@ export const storefrontLayoutAttentionChanged = eventRegistry.define({
         params: { type: 'hero' },
       },
     ],
+  },
+});
+
+// ---- layouts (§9.1, slice F27.3) ----
+
+export const LAYOUT_TARGET_TYPES = [
+  'home',
+  'custom',
+  'product',
+  'category',
+  'collection',
+  'brand',
+  'page',
+] as const;
+const LayoutId = z.string().min(1).max(100);
+const NodeId = z.string().min(1).max(32);
+const SlotKey = z.string().min(1).max(48);
+const TemplateKey = z.string().min(1).max(48);
+const JsonRecord = z.record(z.string(), z.unknown());
+
+/** Public target: `id` is the entity's prefixed id (`prd_…`, `cat_…`, `col_…`, `brd_…`, `pag_…`). */
+export const LayoutTargetSchema = z.object({
+  type: z.enum(LAYOUT_TARGET_TYPES),
+  id: z.string().nullable(),
+  key: z.string().nullable(),
+});
+
+const LayoutTargetInput = z.object({
+  type: z.enum(LAYOUT_TARGET_TYPES),
+  id: z.string().min(1).max(100).nullish(),
+  key: z.string().min(1).max(64).nullish(),
+});
+
+export const LayoutAttentionReasonSchema = z.object({
+  code: z.string(),
+  path: z.string(),
+  message_key: z.string(),
+  params: JsonRecord,
+});
+
+/** A problem or warning of a draft write: the code of F27 §9 and the document path. */
+export const LayoutIssueSchema = z.object({
+  code: z.string(),
+  field: z.string(),
+  message_key: z.string(),
+  details: JsonRecord.optional(),
+});
+export type LayoutIssue = z.infer<typeof LayoutIssueSchema>;
+
+/** §7.1 computed state: never published, published without pending changes, or changed since. */
+export const LAYOUT_STATES = ['draft', 'published', 'changed'] as const;
+export const CHANGE_CLASSES = ['none', 'content', 'structure'] as const;
+
+export const StorefrontLayoutSummarySchema = z.object({
+  id: z.string(),
+  client_key: z.string(),
+  target: LayoutTargetSchema,
+  /** `chn_…`; null = every channel the client serves. */
+  channel_id: z.string().nullable(),
+  template_key: z.string(),
+  state: z.enum(LAYOUT_STATES),
+  has_unpublished_changes: z.boolean(),
+  /** The current revision (F27.4); null = never published. */
+  published_revision: z
+    .object({ id: z.string(), number: z.number().int(), published_at: z.iso.datetime() })
+    .nullable(),
+  attention_state: z.enum(['ok', 'needs_attention']),
+  attention_reasons: z.array(LayoutAttentionReasonSchema),
+  draft_definition_version: z.object({ id: z.string(), number: z.number().int() }),
+  version: z.number().int(),
+  metadata: JsonRecord,
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type StorefrontLayoutSummary = z.infer<typeof StorefrontLayoutSummarySchema>;
+
+export const StorefrontLayoutSchema = StorefrontLayoutSummarySchema.extend({
+  /** The default-locale draft (§8.3), including `unplaced` blocks. */
+  draft_document: JsonRecord,
+});
+export type StorefrontLayout = z.infer<typeof StorefrontLayoutSchema>;
+
+/** What every draft write returns: the layout, how the write was classified (§8.5) and warnings. */
+export const LayoutWriteResultSchema = z.object({
+  layout: StorefrontLayoutSchema,
+  change_class: z.enum(CHANGE_CLASSES),
+  warnings: z.array(LayoutIssueSchema),
+  /** The node the operation created (`add_section`, `set_slot_block`). */
+  node_id: z.string().nullable().optional(),
+  /** Blocks a layout switch moved to the section's `unplaced` list (BR-F27-14). */
+  moved_to_unplaced: z.array(z.string()).optional(),
+});
+export type LayoutWriteResult = z.infer<typeof LayoutWriteResultSchema>;
+
+/** A query-string boolean: GET parameters arrive as the strings `true` and `false`. */
+const QueryBoolean = z.preprocess(
+  (value) => (value === 'true' ? true : value === 'false' ? false : value),
+  z.boolean(),
+);
+
+const STRUCTURE = ['layouts:write', 'layouts:structure'];
+
+export const storefrontLayoutList = registry.define({
+  name: 'storefront_layout.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List layouts',
+  summary:
+    'Lists layouts (without their documents) with their computed state and attention flag. Filter by `client_key`, `target_type`, `target_id`, `target_key`, `channel_id`, `attention_state`, `has_unpublished_changes`, `template_key`; this is also how a layout is found by its target. Sort by `created_at`, `updated_at`.',
+  input: listInput({
+    client_key: z.string().min(1).max(48).optional(),
+    target_type: z.enum(LAYOUT_TARGET_TYPES).optional(),
+    target_id: z.string().min(1).max(100).optional(),
+    target_key: z.string().min(1).max(64).optional(),
+    channel_id: z.string().min(1).max(100).optional(),
+    attention_state: z.enum(['ok', 'needs_attention']).optional(),
+    has_unpublished_changes: QueryBoolean.optional(),
+    template_key: TemplateKey.optional(),
+  }),
+  output: listOutput(StorefrontLayoutSummarySchema),
+  permissions: ['layouts:read'],
+  http: { method: 'GET', path: '/storefront-layout' },
+});
+
+// ---- translations (F27.5, §5.5) ----
+
+export const LAYOUT_TRANSLATION_STATUSES = ['draft', 'published'] as const;
+
+/** One locale's translations of a layout, keyed by node id and field path (BR-F27-17). */
+export const LayoutTranslationSchema = z.object({
+  layout_id: z.string(),
+  locale: z.string(),
+  /** `published` translations are snapshotted into the next revision. */
+  status: z.enum(LAYOUT_TRANSLATION_STATUSES),
+  values: z.record(
+    z.string(),
+    z.record(
+      z.string(),
+      z.object({
+        value: z.unknown(),
+        translated_by: z.enum(['human', 'machine']),
+        /** The default-locale value changed since this was translated; it is still served. */
+        outdated: z.boolean(),
+      }),
+    ),
+  ),
+  outdated: z.array(z.object({ node_id: z.string(), path: z.string() })),
+  updated_at: z.iso.datetime(),
+});
+export type LayoutTranslation = z.infer<typeof LayoutTranslationSchema>;
+
+const Locale = z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
+
+export const storefrontLayoutGet = registry.define({
+  name: 'storefront_layout.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a layout',
+  summary:
+    'One layout (`lay_…`) with its draft document, computed state, current revision and attention reasons. With `locale`, also that locale’s translations (with the outdated ones). To find the layout of a target, use `storefront_layout.list` with the target filters.',
+  input: z.object({ id: LayoutId, locale: Locale.optional() }),
+  output: StorefrontLayoutSchema.extend({
+    /** With `locale`: that locale's translations; null when it has none. */
+    translation: LayoutTranslationSchema.nullable().optional(),
+  }),
+  permissions: ['layouts:read'],
+  http: { method: 'GET', path: '/storefront-layout/{id}' },
+});
+
+export const storefrontLayoutCreate = registry.define({
+  name: 'storefront_layout.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a layout',
+  summary:
+    'Creates the layout of a target (home, a custom placement, a product/category/collection/brand/page, or a product or page type) for one channel or all channels of a client. The draft is seeded with the template’s default sections. One layout per client, target and channel.',
+  input: z.object({
+    client_key: z.string().min(1).max(48),
+    target: LayoutTargetInput,
+    channel_id: z.string().min(1).max(100).nullish(),
+    template_key: TemplateKey,
+    metadata: JsonRecord.optional(),
+  }),
+  output: StorefrontLayoutSchema,
+  permissions: STRUCTURE,
+  http: { path: '/storefront-layout' },
+});
+
+export const storefrontLayoutUpdate = registry.define({
+  name: 'storefront_layout.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Replace a layout draft',
+  summary:
+    'Replaces the whole draft document. It is validated against the client’s active definitions (unknown keys are rejected with their path) and classified: changing only field values is a content change (`layouts:write`); changing which sections or blocks exist, their order, types, layout options or variants is a structure change and also needs `layouts:structure`. New nodes get server ids. Prefer the granular operations and `storefront_layout_allowed_actions`.',
+  input: z.object({ id: LayoutId, draft_document: JsonRecord }),
+  output: LayoutWriteResultSchema,
+  permissions: ['layouts:write'],
+  http: { path: '/storefront-layout/{id}' },
+});
+
+export const storefrontLayoutAddSection = registry.define({
+  name: 'storefront_layout.add_section',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Add a section',
+  summary:
+    'Adds a section of an allowed type to an `open` zone at `position` (default: the end), with the section’s default layout option unless `layout` is given. Returns the new node id.',
+  input: z.object({
+    id: LayoutId,
+    zone: z.string().min(1).max(48),
+    type: z.string().min(1).max(48),
+    layout: z.string().min(1).max(48).optional(),
+    variant: z.string().min(1).max(48).nullish(),
+    fields: JsonRecord.optional(),
+    position: z.number().int().min(0).optional(),
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: STRUCTURE,
+});
+
+export const storefrontLayoutMoveSection = registry.define({
+  name: 'storefront_layout.move_section',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Move a section',
+  summary:
+    'Moves a section to `position` in a zone (the same or another zone that accepts its type). The node keeps its id.',
+  input: z.object({
+    id: LayoutId,
+    node_id: NodeId,
+    zone: z.string().min(1).max(48),
+    position: z.number().int().min(0),
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: STRUCTURE,
+});
+
+export const storefrontLayoutRemoveSection = registry.define({
+  name: 'storefront_layout.remove_section',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Remove a section',
+  summary:
+    'Removes a section with its blocks from the draft. Also deletes an unplaced block when `node_id` names one.',
+  input: z.object({
+    id: LayoutId,
+    node_id: NodeId,
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: STRUCTURE,
+});
+
+export const storefrontLayoutSetSectionLayout = registry.define({
+  name: 'storefront_layout.set_section_layout',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Switch a section’s layout option',
+  summary:
+    'Switches a section to another allowed layout option and optionally sets its variant (null clears it). Blocks whose slot exists in the new option and accepts their type stay; the others move to the section’s `unplaced` list (kept in the draft, never published).',
+  input: z.object({
+    id: LayoutId,
+    node_id: NodeId,
+    layout: z.string().min(1).max(48),
+    variant: z.string().min(1).max(48).nullish(),
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: STRUCTURE,
+});
+
+export const storefrontLayoutSetSlotBlock = registry.define({
+  name: 'storefront_layout.set_slot_block',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Set the block of a slot',
+  summary:
+    'Puts a block into a slot of a section: a new block of `type` (with `fields`), an unplaced block (`unplaced_node_id`), or nothing (`type: null` clears the slot). A block of the same type keeps its node and takes the new `fields`; another type creates a new node. When an unplaced block takes an occupied slot, the previous block moves to `unplaced`.',
+  input: z.object({
+    id: LayoutId,
+    section_node_id: NodeId,
+    slot: SlotKey,
+    type: z.string().min(1).max(48).nullish(),
+    unplaced_node_id: NodeId.optional(),
+    fields: JsonRecord.optional(),
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: STRUCTURE,
+});
+
+export const storefrontLayoutSetFields = registry.define({
+  name: 'storefront_layout.set_fields',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Set field values',
+  summary:
+    'Sets field values of one section or block, merged into the current ones (`null` removes a value). A content change: `layouts:write` is enough, also in `content_only` zones.',
+  input: z.object({
+    id: LayoutId,
+    node_id: NodeId,
+    fields: JsonRecord,
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: ['layouts:write'],
+});
+
+const FieldSchemas = z.record(z.string(), JsonRecord);
+const LabelSchema = z.record(z.string(), z.string());
+
+export const LayoutAllowedActionsSchema = z.object({
+  layout_id: z.string(),
+  version: z.number().int(),
+  /** What the caller may do on this layout. */
+  can: z.object({
+    write: z.boolean(),
+    structure: z.boolean(),
+    publish: z.boolean(),
+    delete: z.boolean(),
+  }),
+  zones: z.array(
+    z.object({
+      key: z.string(),
+      mode: z.enum(['open', 'content_only', 'fixed']),
+      label: LabelSchema.optional(),
+      count: z.number().int(),
+      min: z.number().int(),
+      max: z.number().int(),
+      /** Section types the caller may add here now; empty without `layouts:structure`, when full or not `open`. */
+      can_add: z.array(z.object({ type: z.string(), label: LabelSchema.optional() })),
+    }),
+  ),
+  sections: z.array(
+    z.object({
+      node_id: z.string(),
+      zone: z.string(),
+      position: z.number().int(),
+      type: z.string(),
+      layout: z.string(),
+      variant: z.string().nullable(),
+      deprecated: z.boolean(),
+      fields: FieldSchemas,
+      /** Options the caller may switch to, with `areas` and an ASCII thumbnail (structure only). */
+      layout_options: z.array(
+        z.object({
+          key: z.string(),
+          label: LabelSchema.optional(),
+          areas: z.record(z.string(), z.array(z.string())),
+          thumbnail: z.string(),
+        }),
+      ),
+      variants: z.array(z.string()),
+      can_move: z.boolean(),
+      can_remove: z.boolean(),
+      slots: z.array(
+        z.object({
+          key: z.string(),
+          required: z.boolean(),
+          block: z
+            .object({ node_id: z.string(), type: z.string(), deprecated: z.boolean() })
+            .nullable(),
+          /** Block types the caller may put here (structure only). */
+          accepts: z.array(z.string()),
+        }),
+      ),
+      unplaced: z.array(z.object({ node_id: z.string(), type: z.string() })),
+    }),
+  ),
+  /** Field schemas of the block types in the draft or accepted by its slots. */
+  block_types: z.record(
+    z.string(),
+    z.object({ label: LabelSchema.optional(), fields: FieldSchemas, deprecated: z.boolean() }),
+  ),
+  /** Paths of translatable values, per node. */
+  translatable_paths: z.array(z.object({ node_id: z.string(), path: z.string() })),
+  /** Translations whose default-locale source changed (F27.5). */
+  outdated_translations: z.array(
+    z.object({ locale: z.string(), node_id: z.string(), path: z.string() }),
+  ),
+});
+export type LayoutAllowedActions = z.infer<typeof LayoutAllowedActionsSchema>;
+
+export const storefrontLayoutAllowedActions = registry.define({
+  name: 'storefront_layout.allowed_actions',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'What can I change in this layout?',
+  summary:
+    'The entry point for agents: for the caller’s permissions, the section types each zone accepts with its remaining capacity, the layout options (with an ASCII thumbnail) and variants of each section, the block types each slot accepts, the field schemas and the translatable paths. Structure choices are absent without `layouts:structure`. Pass `node_id` to get only the section that contains that node.',
+  input: z.object({ id: LayoutId, node_id: NodeId.optional() }),
+  output: LayoutAllowedActionsSchema,
+  permissions: ['layouts:read'],
+});
+
+export const storefrontLayoutValidate = registry.define({
+  name: 'storefront_layout.validate',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Validate a layout draft',
+  summary:
+    'Validates the stored draft, or the given `draft_document`, against the active definitions without saving. `for_publish` adds the publish checks (required fields and slots, zone minimums). Returns the errors with their paths, the warnings and how a save would be classified.',
+  input: z.object({
+    id: LayoutId,
+    draft_document: JsonRecord.optional(),
+    for_publish: z.boolean().optional(),
+  }),
+  output: z.object({
+    valid: z.boolean(),
+    errors: z.array(LayoutIssueSchema),
+    warnings: z.array(LayoutIssueSchema),
+    change_class: z.enum(CHANGE_CLASSES),
+  }),
+  permissions: ['layouts:read'],
+  http: { method: 'POST', path: '/storefront-layout/{id}/validate' },
+});
+
+export const storefrontLayoutDelete = registry.define({
+  name: 'storefront_layout.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Delete a layout',
+  summary:
+    'Deletes a layout with its revisions and translations. The storefront falls back to the next layout in the resolution order (a type default, then the all-channels layout) or to the template defaults in code.',
+  input: z.object({ id: LayoutId }),
+  output: z.object({ id: z.string() }),
+  permissions: ['layouts:delete'],
+  destructive: true,
+});
+
+// ---- layout events (§10.1) ----
+
+const LAYOUT_EVENT = {
+  emitterModule: 'F27',
+  subjectType: 'storefront_layout',
+  requiredPermission: 'layouts:read',
+};
+
+/** The layout; without its document when that is over 256 KB (§10.1). */
+const LayoutEventSchema = StorefrontLayoutSummarySchema.extend({
+  draft_document: JsonRecord.optional(),
+});
+
+const LAYOUT_SAMPLE = {
+  id: 'lay_0000000000000000000001',
+  client_key: 'web',
+  target: { type: 'home' as const, id: null, key: null },
+  channel_id: null,
+  template_key: 'home',
+  state: 'draft' as const,
+  has_unpublished_changes: true,
+  published_revision: null,
+  attention_state: 'ok' as const,
+  attention_reasons: [],
+  draft_definition_version: { id: 'ldv_0000000000000000000001', number: 1 },
+  version: 1,
+  metadata: {},
+  created_at: '2026-12-07T09:00:00.000Z',
+  updated_at: '2026-12-07T09:00:00.000Z',
+  draft_document: { format: 1, zones: { top: [] } },
+};
+
+export const storefrontLayoutCreated = eventRegistry.define({
+  type: 'storefront_layout.created',
+  ...LAYOUT_EVENT,
+  description: 'A layout was created with its seeded draft.',
+  data: LayoutEventSchema,
+  sample: LAYOUT_SAMPLE,
+});
+
+export const storefrontLayoutUpdated = eventRegistry.define({
+  type: 'storefront_layout.updated',
+  ...LAYOUT_EVENT,
+  description:
+    'A layout draft changed. `change_class` says whether the structure or only content changed. Draft writes are coalesced to at most one event per layout per 10 seconds.',
+  data: LayoutEventSchema.extend({ change_class: z.enum(CHANGE_CLASSES) }),
+  sample: { ...LAYOUT_SAMPLE, change_class: 'content' as const },
+});
+
+export const storefrontLayoutDeleted = eventRegistry.define({
+  type: 'storefront_layout.deleted',
+  ...LAYOUT_EVENT,
+  description:
+    'A layout was deleted, by an operation or because its target entity is gone. Storefronts purge tag `lay_<id>`.',
+  data: StorefrontLayoutSummarySchema,
+  sample: LAYOUT_SAMPLE,
+});
+
+// ---- publish, revisions and preview (F27.4, §9.1) ----
+
+/** A published revision (§5.4), without its document. */
+export const LayoutRevisionSummarySchema = z.object({
+  id: z.string(),
+  layout_id: z.string(),
+  number: z.number().int(),
+  definition_version: z.object({ id: z.string(), number: z.number().int() }),
+  /** The revision a restored draft came from (`lrv_…`). */
+  restored_from_revision_id: z.string().nullable(),
+  /** Whether this is the revision the storefront serves. */
+  current: z.boolean(),
+  published_at: z.iso.datetime(),
+  published_by: z.object({ type: z.string(), id: z.string().nullable() }),
+});
+export type LayoutRevisionSummary = z.infer<typeof LayoutRevisionSummarySchema>;
+
+const RevisionId = z.string().min(1).max(100);
+
+export const storefrontLayoutPublish = registry.define({
+  name: 'storefront_layout.publish',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Publish a layout',
+  summary:
+    'Publishes the draft as the next revision, which the storefront then serves. The draft must validate against the active definitions with every required field and slot filled and every zone minimum met; a layout that needs attention cannot be published. Unpublished references are returned as warnings.',
+  input: z.object({ id: LayoutId, expected_version: ExpectedVersionSchema.optional() }),
+  output: z.object({
+    layout: StorefrontLayoutSchema,
+    revision: LayoutRevisionSummarySchema,
+    warnings: z.array(LayoutIssueSchema),
+  }),
+  permissions: ['layouts:publish'],
+});
+
+export const storefrontLayoutDiscardDraft = registry.define({
+  name: 'storefront_layout.discard_draft',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Discard draft changes',
+  summary:
+    'Replaces the draft with the current published revision, dropping every unpublished change (unplaced blocks included). Only for layouts that were published.',
+  input: z.object({ id: LayoutId, expected_version: ExpectedVersionSchema.optional() }),
+  output: StorefrontLayoutSchema,
+  permissions: ['layouts:write'],
+});
+
+export const storefrontLayoutRevisions = registry.define({
+  name: 'storefront_layout.revisions',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List the revisions of a layout',
+  summary:
+    'The published revisions of a layout, newest first. Revisions of the last 365 days, and always the last 20, are kept.',
+  input: listInput({ id: LayoutId }),
+  output: listOutput(LayoutRevisionSummarySchema),
+  permissions: ['layouts:read'],
+  http: { method: 'GET', path: '/storefront-layout/{id}/revisions' },
+});
+
+export const storefrontLayoutRestoreRevision = registry.define({
+  name: 'storefront_layout.restore_revision',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Restore a revision into the draft',
+  summary:
+    'Copies a revision’s document into the draft (a structure change). The storefront keeps serving the current revision until the draft is published; that publish records which revision was restored.',
+  input: z.object({
+    id: LayoutId,
+    revision_id: RevisionId,
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: STRUCTURE,
+});
+
+export const storefrontLayoutPreviewToken = registry.define({
+  name: 'storefront_layout.preview_token',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Create a preview link',
+  summary:
+    'A signed token that lets the storefront render the latest draft of this layout for one channel and locale, valid for `ttl_s` seconds (60 to 86 400, default 3 600). `preview_url` fills the client’s preview URL template when the target’s storefront path is known. Rotating the layout’s preview secret revokes every token.',
+  input: z.object({
+    id: LayoutId,
+    channel_id: z.string().min(1).max(100),
+    locale: Locale.optional(),
+    ttl_s: z.number().int().min(60).max(86_400).optional(),
+  }),
+  output: z.object({
+    token: z.string(),
+    preview_url: z.string().nullable(),
+    expires_at: z.iso.datetime(),
+  }),
+  permissions: ['layouts:read'],
+});
+
+export const storefrontLayoutRotatePreviewSecret = registry.define({
+  name: 'storefront_layout.rotate_preview_secret',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Revoke preview links',
+  summary:
+    'Rotates the layout’s preview secret, so every preview token issued so far stops working.',
+  input: z.object({ id: LayoutId }),
+  output: z.object({ id: z.string(), rotated: z.boolean() }),
+  permissions: ['layouts:write'],
+});
+
+export const storefrontLayoutPublished = eventRegistry.define({
+  type: 'storefront_layout.published',
+  ...LAYOUT_EVENT,
+  description:
+    'A layout draft was published as a new revision. Storefronts use it to revalidate the layout’s cache tag `lay_<id>`.',
+  data: z.object({
+    layout_id: z.string(),
+    revision_id: z.string(),
+    revision_number: z.number().int(),
+    client_key: z.string(),
+    target: LayoutTargetSchema,
+    channel_id: z.string().nullable(),
+  }),
+  sample: {
+    layout_id: 'lay_0000000000000000000001',
+    revision_id: 'lrv_0000000000000000000001',
+    revision_number: 1,
+    client_key: 'web',
+    target: { type: 'home' as const, id: null, key: null },
+    channel_id: null,
+  },
+});
+
+export const storefrontLayoutTranslate = registry.define({
+  name: 'storefront_layout.translate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Translate layout values',
+  summary:
+    'Sets translations of a layout’s translatable values for one enabled locale other than the default: `values` is `{node_id: {path: value}}` with the paths `storefront_layout_allowed_actions` lists as translatable (`null` removes one). The layout structure is shared by every locale. `status: published` makes the locale part of the next publish. Returns the locale’s translations with the outdated ones (their default-locale value changed since).',
+  input: z.object({
+    id: LayoutId,
+    locale: Locale,
+    values: z.record(NodeId, z.record(z.string().min(1).max(200), z.unknown())),
+    status: z.enum(LAYOUT_TRANSLATION_STATUSES).optional(),
+    translated_by: z.enum(['human', 'machine']).optional(),
+  }),
+  output: LayoutTranslationSchema,
+  permissions: ['layouts:write', 'translations:write'],
+});
+
+export const storefrontLayoutTranslationUpdated = eventRegistry.define({
+  type: 'storefront_layout.translation.updated',
+  ...LAYOUT_EVENT,
+  description: 'Translations of a layout changed for one locale.',
+  data: z.object({
+    layout_id: z.string(),
+    locale: z.string(),
+    paths: z.array(z.object({ node_id: z.string(), path: z.string() })),
+  }),
+  sample: {
+    layout_id: 'lay_0000000000000000000001',
+    locale: 'pl',
+    paths: [{ node_id: 'a1B2c3D4e5', path: 'headline' }],
   },
 });

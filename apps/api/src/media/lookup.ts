@@ -3,13 +3,21 @@ import { db, inArray, schema } from '@commerce/db';
 
 /**
  * What other modules may ask the library about assets they reference (F21 BR-F21-11): kind,
- * visibility and whether the asset is in the trash, by public id. Unknown ids are absent. Runs in
+ * visibility, whether the asset is in the trash and its pixel size (F27 BR-F27-15), by public id. Unknown ids are absent. Runs in
  * the caller's environment scope.
  */
-export async function lookupAssetFacts(
-  publicIds: readonly string[],
-): Promise<
-  Map<string, { kind: string; status: string; visibility: 'public' | 'private'; trashed: boolean }>
+export async function lookupAssetFacts(publicIds: readonly string[]): Promise<
+  Map<
+    string,
+    {
+      kind: string;
+      status: string;
+      visibility: 'public' | 'private';
+      trashed: boolean;
+      width: number | null;
+      height: number | null;
+    }
+  >
 > {
   const byUuid = new Map<string, string>();
   for (const id of publicIds) {
@@ -24,6 +32,8 @@ export async function lookupAssetFacts(
       status: schema.asset.status,
       visibility: schema.asset.visibility,
       deleted_at: schema.asset.deleted_at,
+      width: schema.asset.width,
+      height: schema.asset.height,
     })
     .from(schema.asset)
     .where(inArray(schema.asset.id, [...byUuid.keys()]));
@@ -40,6 +50,8 @@ export async function lookupAssetFacts(
                 status: row.status,
                 visibility: row.visibility,
                 trashed: row.deleted_at !== null,
+                width: row.width,
+                height: row.height,
               },
             ] as const,
           ];

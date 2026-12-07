@@ -2,6 +2,7 @@ import { DbEnvironmentLocales } from '../channels/db-ports.js';
 import { provisionMedia } from '../media/provisioning.js';
 import { provisionStoreSettings } from '../store-settings/provisioning.js';
 import { provisionInventory } from '../inventory/reasons.js';
+import { layoutsProvider } from '../layouts/environment-data.js';
 import { provisionTaxes } from '../taxes/provisioning.js';
 
 /**
@@ -129,5 +130,6 @@ export function defaultProviders(): ProviderRegistry {
     .register(storeSettingsProvider)
     .register(mediaProvider)
     .register(taxesProvider)
-    .register(inventoryProvider);
+    .register(inventoryProvider)
+    .register(layoutsProvider);
 }

@@ -193,6 +193,7 @@ Only applied pushes are stored; rejected and dry-run pushes return their report 
 | `attention_state` | enum(ok\|needs_attention) | N | `ok` | | BR-F27-05 |
 | `attention_reasons` | jsonb | N | `'[]'` | `[{code, path, message_key, params}]` ≤ 100 | Rendered via F26 at read time |
 | `preview_secret` | text | N | | random 32 bytes base62 | Part of preview-token HMAC; rotating it revokes links |
+| `draft_restored_from_revision_id` | uuid | Y | | FK → `storefront_layout_revision.id` ON DELETE SET NULL | Set by `restore_revision`, cleared by publish and discard; the next publish copies it to `restored_from_revision_id` |
 
 Exactly one of `target_id` / `target_key` / neither, according to `target_type` (CHECK): `home` → neither; `custom` → `target_key`; `product`, `page` → `target_id` or `target_key` or neither; `category`, `collection`, `brand` → `target_id` or neither.
 
@@ -540,24 +541,24 @@ Errors follow 01 §11. Domain codes: `LAYOUT_DEFINITIONS_INVALID`, `LAYOUT_DEFIN
 | `layout_definition.push` | `client_key`, `definitions`, `sdk_name`, `sdk_version`, `source?`, `dry_run?`, `allow_breaking?` | `{ version (number, id) \| null, unchanged, report }` | `layout_definitions:write` | `layout_definition.pushed`, `storefront_layout.attention_changed` × n | `LAYOUT_DEFINITIONS_INVALID`, `LAYOUT_DEFINITIONS_BREAKING` |
 | `layout_definition.list` / `get` | `client_key` / `id` | versions (with reports) / full definitions | `layout_definitions:read` | | |
 | `storefront_layout.list` | `filter {client_key, target_type, target_id, target_key, channel_id, attention_state, has_unpublished_changes, template_key}`, sort | connection | `layouts:read` | | |
-| `storefront_layout.get` | `id` \| `{client_key, target, channel_id?}`, `locale?` | Layout (draft, current revision summary, attention, computed state) | `layouts:read` | | |
+| `storefront_layout.get` | `id`, `locale?` (find by target through `list` filters; with `locale` the response adds that locale's `translation` with its outdated paths, or null) | Layout (draft, current revision summary, attention, computed state) | `layouts:read` | | |
 | `storefront_layout.create` | `client_key`, `target {type, id?, key?}`, `channel_id?`, `template_key` | Layout (seeded draft) | `layouts:write` + `layouts:structure` | `storefront_layout.created` | `UNIQUE`, `TEMPLATE_TARGET_MISMATCH` |
 | `storefront_layout.update` | `id`, `draft_document`, `expected_version` | Layout + `warnings[]` + `change_class` | per §8.5 | `storefront_layout.updated` | §8.4 codes, `CONFLICT`, `PERMISSION_DENIED` |
 | `storefront_layout.add_section` | `id`, `zone`, `type`, `layout?`, `position?`, `expected_version` | Layout + new node id | structure | `storefront_layout.updated` | `ZONE_LIMIT`, `SECTION_TYPE_NOT_ALLOWED` |
 | `storefront_layout.move_section` | `id`, `node_id`, `zone`, `position` | Layout | structure | ″ | `ZONE_*` |
-| `storefront_layout.remove_section` | `id`, `node_id` | Layout | structure | ″ | `ZONE_LIMIT` (min) |
+| `storefront_layout.remove_section` | `id`, `node_id`, `expected_version` | Layout (the section's unplaced blocks go with it) | structure | ″ | `ZONE_FIXED`, `ZONE_STRUCTURE_LOCKED` (zone `min` is a publish check, §8.4) |
 | `storefront_layout.set_section_layout` | `id`, `node_id`, `layout`, `variant?` | Layout (+ moved-to-unplaced list) | structure | ″ | `LAYOUT_OPTION_UNKNOWN` |
 | `storefront_layout.set_slot_block` | `id`, `section_node_id`, `slot`, `type` \| `null` (clear) \| `unplaced_node_id`, `fields?` | Layout | structure | ″ | `SLOT_TYPE_NOT_ALLOWED` |
 | `storefront_layout.set_fields` | `id`, `node_id`, `fields` (partial, merged) | Layout | `layouts:write` | ″ | field errors |
 | `storefront_layout.allowed_actions` | `id`, `node_id?` | For the caller's permissions: allowed section types per zone with remaining capacity, layout options (with `areas` for thumbnails), accepted block types per slot, field schemas, translatable paths, outdated translations | `layouts:read` | | |
 | `storefront_layout.validate` | `id`, `draft_document?`, `for_publish?` | `{ valid, errors[], warnings[], change_class }` | `layouts:read` | | |
-| `storefront_layout.translate` | `id`, `locale`, `values {node_id: {path: value}}`, `status?` | Translation + outdated paths | `layouts:write` + `translations:write` | `storefront_layout.translation.updated` | `INVALID` (non-translatable path) |
-| `storefront_layout.publish` | `id`, `expected_version` | Layout + revision | `layouts:publish` | `storefront_layout.published` | `REQUIRED`, `SLOT_REQUIRED`, `ZONE_LIMIT`, `NEEDS_ATTENTION` |
+| `storefront_layout.translate` | `id`, `locale`, `values {node_id: {path: value \| null}}`, `status?`, `translated_by?` | Translation + outdated paths | `layouts:write` + `translations:write` | `storefront_layout.translation.updated` | `INVALID` (non-translatable path) |
+| `storefront_layout.publish` | `id`, `expected_version` | `{ layout, revision, warnings[] }` (`STATE_TRANSITION` when a published layout has no unpublished changes) | `layouts:publish` | `storefront_layout.published` | `REQUIRED`, `SLOT_REQUIRED`, `ZONE_LIMIT`, `NEEDS_ATTENTION` |
 | `storefront_layout.discard_draft` | `id` | Layout (draft = current revision) | `layouts:write` | `storefront_layout.updated` | `STATE_TRANSITION` (never published) |
 | `storefront_layout.revisions` | `id`, `first/after` | revision summaries | `layouts:read` | | |
-| `storefront_layout.restore_revision` | `id`, `revision_id` | Layout (draft replaced) | `layouts:write` + `layouts:structure` | `storefront_layout.updated` | `NOT_FOUND` |
-| `storefront_layout.preview_token` | `id`, `channel_id`, `locale?`, `ttl_s?` | `{ token, preview_url (client template with target path), expires_at }` | `layouts:read` | — (audit) | |
-| `storefront_layout.rotate_preview_secret` | `id` | ok | `layouts:write` | | |
+| `storefront_layout.restore_revision` | `id`, `revision_id`, `expected_version` | LayoutWriteResult (draft replaced, node ids kept) | `layouts:write` + `layouts:structure` | `storefront_layout.updated` | `NOT_FOUND` |
+| `storefront_layout.preview_token` | `id`, `channel_id`, `locale?`, `ttl_s?` (60–86 400, default 3 600) | `{ token, preview_url (client template with target path; null while the path is unknown), expires_at }` | `layouts:read` | — (audit) | `CHANNEL_NOT_SERVED`, `INVALID` (`channel_mismatch`) |
+| `storefront_layout.rotate_preview_secret` | `id` | `{ id, rotated }` | `layouts:write` | — (audit) | |
 | `storefront_layout.delete` | `id` | ok | `layouts:delete` | `storefront_layout.deleted` | |
 
 Preview token = `base64url(layout_id | exp | channel | locale | HMAC_SHA256(env_preview_key ‖ layout.preview_secret, payload))`, the same construction as F21 page previews.
@@ -587,18 +588,18 @@ Publishable key + `channel` as for every Storefront op (F04). Cacheable as an F0
 | `storefront_client.created` / `updated` / `deleted` | CRUD | snapshot |
 | `layout_definition.pushed` | applied push | `{ client_key, version_number, version_id, report.counts, applied_with_breaking }` |
 | `storefront_layout.created` / `updated` / `deleted` | CRUD, draft writes (`updated` coalesced ≤ 1 per 10 s per layout) | snapshot without document if > 256 KB; `change_class` on updated |
-| `storefront_layout.published` | publish | `{ layout_id, revision_number, client_key, target, channel_id }`. Storefronts use it to call `revalidateTag` |
-| `storefront_layout.translation.updated` | translate | `{ layout_id, locale, paths }` |
+| `storefront_layout.published` | publish | `{ layout_id, revision_id, revision_number, client_key, target, channel_id }`. Storefronts use it to call `revalidateTag` |
+| `storefront_layout.translation.updated` | translate | `{ layout_id, locale, paths: [{node_id, path}] }` |
 | `storefront_layout.attention_changed` | push or edit changes `attention_state` | `{ layout_id, state, reasons }` |
 
 ### 10.2 Consumed [MVP]
 
 | Event | Action |
 |---|---|
-| `product.deleted`, `category.deleted`, `collection.deleted`, `brand.deleted`, `page.deleted` (purge phase) | Delete per-entity layouts of that entity (BR-F27-20) |
+| `product.purged`, `category.deleted`, `collection.deleted`, `brand.deleted`, `page.deleted` (purge phase; `page.deleted` once F21 declares it) | Delete per-entity layouts of that entity (BR-F27-20), emitting `storefront_layout.deleted`. Consumer key `layout_cleanup` |
 | `channel.deleted` (F05) | FK cascade deletes channel-scoped layouts. Remove the channel from `storefront_client.channel_ids` |
-| `channel.locale_removed` (F05) | Drop that locale's translation rows |
-| `asset.deleted` (purge) (F09) | Layouts using it get `needs_attention` (`ASSET_DELETED`) |
+| `channel.locale_removed` (F05) | Drop that locale's translation rows of the channel's layouts (all-channel layouts keep theirs: other channels may still use the locale) |
+| `asset.purged` (F09) | Layouts whose draft or current revision uses it get `needs_attention` (`ASSET_DELETED`), emitting `attention_changed` |
 
 ---
 
@@ -706,6 +707,29 @@ MVP ships no F27 screens. Editing is done through the Admin API and MCP, and fir
 | **F27.15** Definition migrations | Later (v1.1) | `renamed_from` on types, fields and layout options, with automatic data migration on push | F27.2 | |
 
 Parallelism: F27.1 first; then F27.2; F27.3 → (F27.4 ∥ F27.5) → F27.6; F27.7 starts against stubs after F27.2 and finishes after F27.6. One F27 writer at a time (91 ground rule 4) except F27.7, which lives in the SDK repository.
+
+Implementation notes (F27.3):
+- **Write result.** Every draft write returns `LayoutWriteResult { layout, change_class, warnings[], node_id?, moved_to_unplaced? }`; validation errors are one `ApiError` item per issue with `field` = the document path (`zones.top[0].slots.a.fields.headline`).
+- **Permission split.** A write classified `structure` (§8.5) without `layouts:structure` fails `PERMISSION_DENIED` with `details.change = 'structure'`. A channel-restricted caller (`api_key.channel_ids`) reads null-channel layouts and its own channels but writes only its own channels' layouts.
+- **`set_slot_block` modes:** `unplaced_node_id` moves an unplaced block into the slot (a current occupant goes to `unplaced`); `type: null` clears the slot; the same type keeps the node and merges `fields`; a different type creates a new node. `move_section` takes `expected_version` like every granular op.
+- **Coalescing.** `storefront_layout.updated` is emitted at most once per 10 s per layout, tracked in `storefront_layout.updated_event_at`; every write is still audited with its `change_class`.
+- **References.** Until C-24(b) `is_visible` predicates are exposed as operations, the reference directory reads the owners' tables read-only (product `active`, category/brand visible, collection with a published listing); `page` references answer `REFERENCE_NOT_FOUND` until F21.
+- **Assets.** Usage entity `storefront_layout` (prefix `lay`), fields `layout.draft` (F27.3) and `layout.revision` (F27.4), synced through `asset_usage.sync`.
+- **Environment data (S-04).** `exportLayoutsData` / `importLayoutsData` / `resetLayoutsData` / `purgeLayoutsData` exist; the F02 provider interface currently calls only `seed`, so the provider `F27.layouts` seeds nothing.
+- `allowed_actions.outdated_translations` is `[]` until F27.5.
+
+Implementation notes (F27.4):
+- **Publish** validates the draft in the publish phase against the active definitions (required fields and slots, zone `min`), checks references (unpublished ones are warnings), stores `publishedForm` (no `unplaced`) as revision `max + 1` and syncs asset usage field `layout.revision`. Publishing a published layout without unpublished changes is `STATE_TRANSITION`. The cache purge of `lay_<id>` is F04's mapping of `storefront_layout.published` (C-24 a); F27 only emits the event. Revision `translations` stay `{}` until F27.5.
+- **Discard** copies the current revision (document and its definition version) into the draft, emits `storefront_layout.updated` with the change class, and leaves `attention_state` as it is.
+- **Restore** goes through the normal draft write as a structure change, with the revision's node ids treated as known (BR-F27-13), and sets `draft_restored_from_revision_id`.
+- **Preview keys.** `env_preview_key = HMAC_SHA256(PREVIEW_SIGNING_KEY, "preview:" ‖ environment_id)`; `PREVIEW_SIGNING_KEY` is API configuration (required in production, a development key otherwise) and F21 reuses it. The token is `base64url("lay_…|exp_unix|chn_…|locale|" ‖ base64url(HMAC))`; `verifyPreviewToken` (`apps/api/src/layouts/preview.ts`) is what F27.6 calls. The channel must be served by the client and match a channel-scoped layout. `preview_url` is filled for `home` (`/`) only until F21.4 URL patterns give target paths. Issuing a token is audited (`execute`), rotating the secret too.
+- **Retention** (BR-F27-22) runs in the worker's hourly maintenance (`layout_revision_retention`): revisions older than 365 days that are not among the last 20 of their layout and not the current one are deleted.
+
+Implementation notes (F27.5):
+- **Values.** `values` stores `{node_id: {path: {value, source_hash, translated_by}}}`; `source_hash` is sha256 of the canonical JSON of the default-locale value at translation time. A text value must be a string within the field's `max` (a link label within `label_max`, default 64); other translatable types take the default value's JSON shape. Paths that are not translatable, or whose node left the draft, are `INVALID` (`not_translatable`) at `values.<node_id>.<path>`. Values of nodes that left the draft are dropped on the next write and ignored when reading and snapshotting (BR-F27-13).
+- **Locales.** The locale must be active in the environment and not its default (`INVALID` at `locale`, `default_locale` / `not_enabled`). Until F05 exposes a locale read, F27 reads `environment_locale` read-only (03 C-24 d).
+- **Status and publish.** `status: published` marks a published layout as having unpublished changes; the next publish snapshots the published locales into the revision (`{locale: {node_id: {path: value}}}`), outdated values included. `restore_revision` writes the revision's snapshot back as published translations, hashed against the restored document.
+- **Open:** registering `storefront_layout_translation` with the F05 translation registry (S-08) is not done: F05's registry (`apps/api/src/translations/registry.ts`) is column-based and has no dynamic-field source yet. F05 needs that extension (03 C-24 d); until then translations are managed through `storefront_layout.translate` and `storefront_layout.get` with `locale`.
 
 ---
 

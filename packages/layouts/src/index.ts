@@ -39,6 +39,14 @@ export {
   type ChangeClass,
 } from './classify.js';
 export {
+  translatablePaths,
+  translatableEntries,
+  fieldTranslatablePaths,
+  sourceHash,
+  type TranslatablePath,
+  type TranslatableEntry,
+} from './translations.js';
+export {
   checkCompatibility,
   type ChangeClassification,
   type CompatibilityChange,
