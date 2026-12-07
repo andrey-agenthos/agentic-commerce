@@ -208,7 +208,7 @@ export async function restoreAsset(
   await emitEvent({
     type: 'asset.restored',
     subject: { id: row.id },
-    data: presented ?? ({} as never),
+    data: presented ?? {},
     actor: eventActor(a),
     ...(a.via ? { actorVia: a.via } : {}),
     correlationId: a.requestId,
@@ -267,7 +267,7 @@ export async function purgeAsset(
     ...renditions.flatMap((r) => (r.key ? [r.key] : [])),
   ];
   const freed =
-    versions.reduce((sum, v) => sum + (v.bytes ?? 0), 0) +
+    versions.reduce((sum, v) => sum + v.bytes, 0) +
     renditions.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
   for (const key of keys) await deps.storage.delete(key);
   await db.delete(schema.asset).where(eq(schema.asset.id, row.id));

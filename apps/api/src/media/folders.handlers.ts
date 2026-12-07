@@ -282,7 +282,6 @@ export function folderHandlers(
         .where(
           sql`${schema.asset.deleted_at} is null and ${inArray(schema.asset.folder_id, treeIds)}`,
         );
-      const actor = context.principal.actor;
       let movedAssets = 0;
       let trashedAssets = 0;
       if (input.mode === 'trash_contents') {

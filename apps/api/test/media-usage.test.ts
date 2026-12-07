@@ -40,7 +40,6 @@ const environments: EnvironmentResolver = {
 let database: TestDatabase;
 let app: NestFastifyApplication;
 let writer: string;
-let reader: string;
 let deleter: string;
 const storage = new InMemoryMediaStorage();
 const cdn = new NoCdn();
@@ -67,7 +66,7 @@ async function seedKey(permissions: string[]): Promise<string> {
   return generated.token;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return -- response bodies are untyped JSON */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- response bodies are untyped JSON */
 type Json = Record<string, any>;
 async function call(
   token: string | undefined,
@@ -165,7 +164,6 @@ beforeAll(async () => {
   await app.init();
   await app.listen({ port: 0, host: '0.0.0.0' });
   writer = await seedKey(['assets:read', 'assets:write']);
-  reader = await seedKey(['assets:read']);
   deleter = await seedKey(['assets:read', 'assets:write', 'assets:delete']);
 });
 
@@ -442,7 +440,7 @@ describe('asset.delete, restore and purge (BR-F09-61, 62)', () => {
       on_usage: 'block',
     });
     expect(result.status).toBe(200);
-    expect(result.body['items'].map((i: Json) => [i.ok, i.error?.code ?? null])).toEqual([
+    expect((result.body['items'] as Json[]).map((i) => [i.ok, i.error?.code ?? null])).toEqual([
       [true, null],
       [false, 'DEPENDENCY'],
     ]);
@@ -603,3 +601,4 @@ describe('reconciliation (§8.9.2)', () => {
     await inScope(() => removeEntityUsages('category', owner));
   });
 });
+/* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- end of untyped JSON helpers */
