@@ -160,7 +160,13 @@ beforeAll(async () => {
   );
   await app.init();
   await app.listen({ port: 0, host: '0.0.0.0' });
-  writer = await seedKey(['attributes:read', 'attributes:write', 'attributes:delete']);
+  writer = await seedKey([
+    'attributes:read',
+    'attributes:write',
+    'attributes:delete',
+    'product_types:read',
+    'product_types:write',
+  ]);
   reader = await seedKey(['attributes:read']);
 });
 
@@ -516,22 +522,21 @@ describe('deleting', () => {
     expect((await get(`/attribute/${attribute.id}`)).status).toBe(404);
   });
 
-  it('blocks deleting an attribute that a type uses', async () => {
+  it('needs confirm to delete an attribute that a type uses, and takes it out of the type', async () => {
     const attribute = await createAttribute({ input_type: 'dropdown' });
-    const rows = await inEnvironment(() =>
-      db
-        .select()
-        .from(schema.attribute)
-        .where(sql`${schema.attribute.slug} = ${attribute.slug}`),
-    );
-    await inEnvironment(() =>
-      db
-        .update(schema.attribute)
-        .set({ assigned_type_count: 2 })
-        .where(sql`id = ${rows[0]?.id as string}`),
-    );
-    const result = await del(`/attribute/${attribute.id}`, { confirm: true });
-    expect(errorOf(result)?.code).toBe('DEPENDENCY');
+    const made = await post('/product-type', {
+      name: `Type ${attribute.slug}`,
+      kind: 'standard',
+      has_variants: true,
+      product_attributes: [{ attribute: attribute.id }],
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const refused = await del(`/attribute/${attribute.id}`, {});
+    expect(errorOf(refused)?.code).toBe('DEPENDENCY');
+    const done = await del(`/attribute/${attribute.id}`, { confirm: true });
+    expect(done.body['deleted']).toBe(true);
+    const type = await get(`/product-type/${made.body['id'] as string}`);
+    expect(type.body['product_attributes']).toEqual([]);
   });
 
   it('deletes a value, and bulk-deletes with a blocked list', async () => {
