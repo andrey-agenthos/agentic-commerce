@@ -11,10 +11,16 @@ import {
   storefrontLayoutAllowedActions,
   storefrontLayoutCreate,
   storefrontLayoutDelete,
+  storefrontLayoutDiscardDraft,
   storefrontLayoutGet,
   storefrontLayoutList,
   storefrontLayoutMoveSection,
+  storefrontLayoutPreviewToken,
+  storefrontLayoutPublish,
   storefrontLayoutRemoveSection,
+  storefrontLayoutRestoreRevision,
+  storefrontLayoutRevisions,
+  storefrontLayoutRotatePreviewSecret,
   storefrontLayoutSetFields,
   storefrontLayoutSetSectionLayout,
   storefrontLayoutSetSlotBlock,
@@ -27,6 +33,7 @@ import { OperationHandlers } from '../gateway/handlers.js';
 import { registerUsageEntity } from '../media/usages.js';
 import { NoStepUp } from '../members/ports.js';
 import { KeyChannelAccess } from '../products/ports.js';
+import { layoutRevisionHandlers } from './layout-revisions.handlers.js';
 import { DbLayoutAttention } from './layout-store.js';
 import { layoutsHandlers } from './layouts.handlers.js';
 import {
@@ -36,6 +43,7 @@ import {
   MediaLayoutUsages,
   type LayoutsDependencies,
 } from './ports.js';
+import { DerivedPreviewKeys } from './preview.js';
 import { storefrontLayoutHandlers } from './storefront-layouts.handlers.js';
 
 const LAYOUTS_DEPENDENCIES = Symbol('LAYOUTS_DEPENDENCIES');
@@ -52,10 +60,11 @@ export function resolveLayoutsDependencies(
     references: deps.references ?? new CatalogReferenceDirectory(),
     assets: deps.assets ?? new MediaLayoutUsages(),
     channelAccess: deps.channelAccess ?? new KeyChannelAccess(),
+    previewKeys: deps.previewKeys ?? new DerivedPreviewKeys(),
   };
 }
 
-/** Binds the `storefront_client.*`, `layout_definition.*` (F27.2) and `storefront_layout.*` (F27.3) operations. */
+/** Binds the `storefront_client.*`, `layout_definition.*` (F27.2) and `storefront_layout.*` (F27.3, F27.4) operations. */
 @Module({})
 export class LayoutsModule implements OnModuleInit {
   constructor(
@@ -103,5 +112,12 @@ export class LayoutsModule implements OnModuleInit {
     this.handlers.implement(storefrontLayoutAllowedActions, l.allowed);
     this.handlers.implement(storefrontLayoutValidate, l.validate);
     this.handlers.implement(storefrontLayoutDelete, l.remove);
+    const r = layoutRevisionHandlers(this.deps, l.core);
+    this.handlers.implement(storefrontLayoutPublish, r.publish);
+    this.handlers.implement(storefrontLayoutDiscardDraft, r.discardDraft);
+    this.handlers.implement(storefrontLayoutRevisions, r.revisions);
+    this.handlers.implement(storefrontLayoutRestoreRevision, r.restoreRevision);
+    this.handlers.implement(storefrontLayoutPreviewToken, r.previewToken);
+    this.handlers.implement(storefrontLayoutRotatePreviewSecret, r.rotatePreviewSecret);
   }
 }

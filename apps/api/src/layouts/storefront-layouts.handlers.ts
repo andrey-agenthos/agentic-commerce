@@ -161,7 +161,7 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
   async function audit(
     context: OperationContext,
     operation: string,
-    action: 'create' | 'update' | 'delete',
+    action: 'create' | 'update' | 'delete' | 'execute',
     before: LayoutRow | null,
     after: LayoutRow | null,
     clientKey: string,
@@ -210,6 +210,12 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
     fixed?: Exclude<ChangeClass, 'none'>;
     expectedVersion?: number | undefined;
     operation: string;
+    /** Node ids to keep as known instead of the stored draft's (`restore_revision`, BR-F27-13). */
+    known?: LayoutDocument;
+    /** Extra columns written with the draft. */
+    set?: Partial<typeof schema.storefrontLayout.$inferInsert>;
+    /** Extra audit context. */
+    auditContext?: Record<string, unknown>;
   };
 
   /**
@@ -233,7 +239,7 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
       templateKey: row.template_key,
       targetType: row.target_type,
       phase: 'write',
-      previous,
+      previous: options.known ?? previous,
     });
     if (!checked.valid || !checked.document) throw documentIssues(checked.issues);
     const refs = await checkRefs(checked.references);
@@ -246,7 +252,7 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
 
     const revalidated = row.draft_definition_version_id !== version.id;
     const recovered = row.attention_state === 'needs_attention';
-    if (changeClass === 'none' && !revalidated && !recovered) {
+    if (changeClass === 'none' && !revalidated && !recovered && !options.set) {
       return {
         result: { layout: await viewLayout(row), change_class: 'none', warnings },
         document,
@@ -268,6 +274,7 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
         updated_by_type: actor.type,
         updated_by_id: actor.id,
         ...(emitUpdated ? { updated_event_at: sql`now()` } : {}),
+        ...options.set,
       })
       .where(sql`${schema.storefrontLayout.id} = ${row.id}`)
       .returning();
@@ -296,6 +303,7 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
     }
     await audit(context, options.operation, 'update', row, current, facts.clientKey, {
       change_class: changeClass,
+      ...options.auditContext,
     });
     return { result: { layout, change_class: changeClass, warnings }, document };
   }
@@ -799,5 +807,20 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
     allowed,
     validate,
     remove,
+    /** Shared with the publish and revision operations (F27.4). */
+    core: {
+      environmentOf,
+      assertChannelWrite,
+      assertChannelRead,
+      audit,
+      actorOf,
+      via,
+      checkRefs,
+      assetIds,
+      writeDraft,
+      resolveLayoutChannel,
+    },
   };
 }
+
+export type LayoutCore = ReturnType<typeof storefrontLayoutHandlers>['core'];

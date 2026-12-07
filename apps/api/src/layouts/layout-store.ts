@@ -148,12 +148,21 @@ export async function layoutFacts(row: LayoutRow): Promise<LayoutFacts> {
   };
 }
 
-/** The current revision of a layout (F27.4 adds the table; null until then). */
-export function publishedRevision(
+/** The current revision of a layout; null = never published. */
+export async function publishedRevision(
   row: LayoutRow,
 ): Promise<{ id: string; number: number; published_at: Date } | null> {
-  if (row.published_revision_id === null) return Promise.resolve(null);
-  return Promise.resolve(null);
+  if (row.published_revision_id === null) return null;
+  const rows = await db
+    .select({
+      id: schema.storefrontLayoutRevision.id,
+      number: schema.storefrontLayoutRevision.number,
+      published_at: schema.storefrontLayoutRevision.published_at,
+    })
+    .from(schema.storefrontLayoutRevision)
+    .where(sql`${schema.storefrontLayoutRevision.id} = ${row.published_revision_id}`)
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 export function layoutState(row: LayoutRow): StorefrontLayoutSummary['state'] {
@@ -221,10 +230,15 @@ export function auditColumns(row: LayoutRow): Record<string, unknown> {
   return Object.fromEntries(Object.entries(row).filter(([key]) => !hidden.has(key)));
 }
 
-/** The published document of a layout for the compatibility check (F27.4 fills it). */
-export function publishedDocument(row: LayoutRow): Promise<LayoutDocument | null> {
-  if (row.published_revision_id === null) return Promise.resolve(null);
-  return Promise.resolve(null);
+/** The published document of a layout (the compatibility check of a push looks at it too). */
+export async function publishedDocument(row: LayoutRow): Promise<LayoutDocument | null> {
+  if (row.published_revision_id === null) return null;
+  const rows = await db
+    .select({ document: schema.storefrontLayoutRevision.document })
+    .from(schema.storefrontLayoutRevision)
+    .where(sql`${schema.storefrontLayoutRevision.id} = ${row.published_revision_id}`)
+    .limit(1);
+  return (rows[0]?.document as unknown as LayoutDocument | undefined) ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------

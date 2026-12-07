@@ -15,6 +15,8 @@ import { ApiKeyAuthenticator } from './api-keys/authenticator.js';
 import { PersonalTokenAuthenticator } from './api-keys/personal-token-authenticator.js';
 import { registryPermissionCatalog } from './api-keys/ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER, DEVELOPMENT_CURSOR_KEY, type ApiConfig } from './config.js';
+import { DerivedPreviewKeys } from './layouts/preview.js';
+import type { LayoutsDependencies } from './layouts/ports.js';
 import { ApiExceptionFilter, type ErrorLocalizer } from './gateway/errors.js';
 import { ERROR_LOCALIZER } from './gateway/tokens.js';
 import { Gateway } from './gateway/gateway.js';
@@ -64,6 +66,7 @@ export async function createApp(
       Pick<
         ApiConfig,
         | 'cursorSigningKey'
+        | 'previewSigningKey'
         | 'apiKeyPepper'
         | 'dashboardOrigins'
         | 'redisUrl'
@@ -108,6 +111,8 @@ export async function createApp(
     integrations?: IntegrationsModuleConfig;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
+    /** F27: the ports of the layout module (references, assets, preview keys); tests inject fakes. */
+    layouts?: Partial<LayoutsDependencies>;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -202,8 +207,17 @@ export async function createApp(
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
     auditLog?: AuditLogModuleOptions;
+    layouts?: Partial<LayoutsDependencies>;
   } = {
     ...gatewayBase,
+    ...((config.previewSigningKey !== undefined || options.layouts !== undefined) && {
+      layouts: {
+        ...(config.previewSigningKey !== undefined && {
+          previewKeys: new DerivedPreviewKeys(config.previewSigningKey),
+        }),
+        ...options.layouts,
+      },
+    }),
     access: accessResolver,
     ...(orgAccess && { orgAccess }),
     ...(options.i18n === undefined && config.i18n !== undefined

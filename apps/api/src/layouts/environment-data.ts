@@ -3,7 +3,7 @@ import type { EnvironmentDataProvider } from '../environments/providers.js';
 
 /**
  * F27 §14 environment data (S-04): `seed` creates nothing (clients register and push from CI);
- * `export`/`import`/`reset`/`purge` move the clients, definition versions and layouts of one
+ * `export`/`import`/`reset`/`purge` move the clients, definition versions, layouts and revisions of one
  * environment. They run in the environment's scope. The provider interface of F02 declares only
  * `seed` so far; the clone, reset and purge slices (F02.14/F02.17) call the functions below.
  */
@@ -12,16 +12,22 @@ export type LayoutsExport = {
   storefront_client: Record<string, unknown>[];
   layout_definition_version: Record<string, unknown>[];
   storefront_layout: Record<string, unknown>[];
+  storefront_layout_revision: Record<string, unknown>[];
 };
 
 export async function exportLayoutsData(): Promise<LayoutsExport> {
   const clients = await db.select().from(schema.storefrontClient);
   const versions = await db.select().from(schema.layoutDefinitionVersion);
   const layouts = await db.select().from(schema.storefrontLayout);
+  const revisions = await db
+    .select()
+    .from(schema.storefrontLayoutRevision)
+    .orderBy(schema.storefrontLayoutRevision.number);
   return {
     storefront_client: clients.map((row) => ({ ...row })),
     layout_definition_version: versions.map((row) => ({ ...row })),
     storefront_layout: layouts.map((row) => ({ ...row })),
+    storefront_layout_revision: revisions.map((row) => ({ ...row })),
   };
 }
 
@@ -42,7 +48,8 @@ export async function importLayoutsData(data: LayoutsExport, environmentId: stri
   type Client = typeof schema.storefrontClient.$inferInsert;
   type Version = typeof schema.layoutDefinitionVersion.$inferInsert;
   type Layout = typeof schema.storefrontLayout.$inferInsert;
-  const stamps = ['created_at', 'updated_at', 'last_pushed_at', 'updated_event_at'];
+  type Revision = typeof schema.storefrontLayoutRevision.$inferInsert;
+  const stamps = ['created_at', 'updated_at', 'last_pushed_at', 'updated_event_at', 'published_at'];
   const clients = data.storefront_client.map((row) => dates(row, stamps) as Client);
   for (const client of clients) {
     await db
@@ -62,9 +69,33 @@ export async function importLayoutsData(data: LayoutsExport, environmentId: stri
       .set({ active_definition_version_id: client.active_definition_version_id })
       .where(sql`${schema.storefrontClient.id} = ${client.id}`);
   }
-  for (const row of data.storefront_layout) {
-    const layout = dates(row, stamps) as Layout;
-    await db.insert(schema.storefrontLayout).values({ ...layout, environment_id: environmentId });
+  // Layouts first without their revision pointers, then the revisions, then the pointers.
+  const layouts = data.storefront_layout.map((row) => dates(row, stamps) as Layout);
+  for (const layout of layouts) {
+    await db.insert(schema.storefrontLayout).values({
+      ...layout,
+      environment_id: environmentId,
+      published_revision_id: null,
+      draft_restored_from_revision_id: null,
+    });
+  }
+  for (const row of data.storefront_layout_revision) {
+    const revision = dates(row, stamps) as Revision;
+    await db
+      .insert(schema.storefrontLayoutRevision)
+      .values({ ...revision, environment_id: environmentId });
+  }
+  for (const layout of layouts) {
+    if (!layout.id || (!layout.published_revision_id && !layout.draft_restored_from_revision_id)) {
+      continue;
+    }
+    await db
+      .update(schema.storefrontLayout)
+      .set({
+        published_revision_id: layout.published_revision_id ?? null,
+        draft_restored_from_revision_id: layout.draft_restored_from_revision_id ?? null,
+      })
+      .where(sql`${schema.storefrontLayout.id} = ${layout.id}`);
   }
 }
 
@@ -81,7 +112,12 @@ export const purgeLayoutsData = resetLayoutsData;
 export const layoutsProvider: EnvironmentDataProvider = {
   key: 'F27.layouts',
   module: 'F27',
-  entityTypes: ['storefront_client', 'layout_definition_version', 'storefront_layout'],
+  entityTypes: [
+    'storefront_client',
+    'layout_definition_version',
+    'storefront_layout',
+    'storefront_layout_revision',
+  ],
   scopeGroup: 'configuration',
   dependsOn: ['F09.media'],
   seed: () => Promise.resolve(),

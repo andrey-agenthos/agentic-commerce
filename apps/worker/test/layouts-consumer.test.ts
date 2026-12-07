@@ -5,8 +5,12 @@ import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions } from '@commerce/events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { storefrontLayoutCleanupConsumer } from '../src/consumers/layouts.js';
+import { purgeLayoutRevisions } from '../src/layout-retention.js';
 
-/** F27.3: the cleanup consumer (AC-F27-19 entity part, BR-F27-20, asset purge → needs_attention). */
+/**
+ * F27.3: the cleanup consumer (AC-F27-19 entity part, BR-F27-20, asset purge → needs_attention).
+ * F27.4: revision retention (BR-F27-22).
+ */
 
 const orgId = newId();
 const envId = newId();
@@ -170,5 +174,55 @@ describe('storefront layout cleanup consumer', () => {
     const changed = await outbox('storefront_layout.attention_changed');
     expect(changed).toHaveLength(1);
     expect(changed[0]?.data).toMatchObject({ state: 'needs_attention' });
+  });
+});
+
+describe('layout revision retention (BR-F27-22)', () => {
+  it('keeps the last 365 days, the last 20 and the current revision', async () => {
+    const ids = await inEnv(async () => {
+      const version = await db.execute<{ id: string }>(
+        sql`select draft_definition_version_id as id from storefront_layout where id = ${homeLayout}::uuid`,
+      );
+      const definitionVersionId = version.rows[0]?.id ?? '';
+      const out: string[] = [];
+      for (let number = 1; number <= 25; number += 1) {
+        const id = newId();
+        out.push(id);
+        await db.insert(schema.storefrontLayoutRevision).values({
+          id,
+          environment_id: envId,
+          storefront_layout_id: homeLayout,
+          number,
+          document: { format: 1, zones: {} },
+          definition_version_id: definitionVersionId,
+          // Revision 25 is recent; the others are past 365 days.
+          published_at: new Date(Date.now() - (number === 25 ? 1 : 400) * 86_400_000),
+          published_by_type: 'system',
+        });
+      }
+      // Revision 3 is still the current one; a restored draft points at revision 2.
+      await db.execute(sql`
+        update storefront_layout set published_revision_id = ${out[2] ?? ''}::uuid,
+               draft_restored_from_revision_id = ${out[1] ?? ''}::uuid
+         where id = ${homeLayout}::uuid`);
+      return out;
+    });
+    expect(await purgeLayoutRevisions()).toBe(4);
+    const left = await inEnv(() =>
+      db.execute<{ number: number }>(
+        sql`select number from storefront_layout_revision where storefront_layout_id = ${homeLayout}::uuid order by number`,
+      ),
+    );
+    expect(left.rows.map((row) => row.number)).toEqual([
+      3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+    ]);
+    const layout = await inEnv(() =>
+      db.execute<{ published: string | null; restored: string | null }>(
+        sql`select published_revision_id as published, draft_restored_from_revision_id as restored
+              from storefront_layout where id = ${homeLayout}::uuid`,
+      ),
+    );
+    expect(layout.rows[0]).toEqual({ published: ids[2], restored: null });
+    expect(await purgeLayoutRevisions()).toBe(0);
   });
 });

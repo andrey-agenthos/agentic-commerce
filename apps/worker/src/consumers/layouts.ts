@@ -27,6 +27,8 @@ type LayoutRow = {
   template_key: string;
   has_unpublished_changes: boolean;
   published_revision_id: string | null;
+  revision_number: number | null;
+  revision_published_at: Date | null;
   attention_state: 'ok' | 'needs_attention';
   attention_reasons: unknown[];
   draft_definition_version_id: string;
@@ -58,7 +60,14 @@ function summary(row: LayoutRow, prefix: string) {
           ? 'changed'
           : 'published',
     has_unpublished_changes: row.has_unpublished_changes,
-    published_revision: null,
+    published_revision:
+      row.published_revision_id === null
+        ? null
+        : {
+            id: encodePublicId('lrv', row.published_revision_id),
+            number: row.revision_number ?? 0,
+            published_at: iso(row.revision_published_at ?? row.updated_at),
+          },
     attention_state: row.attention_state,
     attention_reasons: row.attention_reasons,
     draft_definition_version: {
@@ -79,10 +88,12 @@ async function deleteEntityLayouts(envelope: EventEnvelope, type: string, prefix
     select l.id, c.key as client_key, l.target_type, l.target_id, l.target_key, l.channel_id,
            l.template_key, l.has_unpublished_changes, l.published_revision_id, l.attention_state,
            l.attention_reasons, l.draft_definition_version_id, v.number as version_number,
-           l.version, l.metadata, l.created_at, l.updated_at
+           l.version, l.metadata, l.created_at, l.updated_at,
+           r.number as revision_number, r.published_at as revision_published_at
       from storefront_layout l
       join storefront_client c on c.id = l.storefront_client_id
       join layout_definition_version v on v.id = l.draft_definition_version_id
+      left join storefront_layout_revision r on r.id = l.published_revision_id
      where l.target_type = ${type} and l.target_id = ${entityId}::uuid
      for update of l`);
   for (const row of found.rows) {
@@ -114,7 +125,10 @@ async function flagAssetLayouts(envelope: EventEnvelope) {
            attention_reasons = case when jsonb_array_length(attention_reasons) < 100
              then attention_reasons || ${JSON.stringify([reason])}::jsonb
              else attention_reasons end
-     where position(${`"${assetId}"`} in draft_document::text) > 0
+     where (position(${`"${assetId}"`} in draft_document::text) > 0
+            or exists (select 1 from storefront_layout_revision r
+                        where r.id = storefront_layout.published_revision_id
+                          and position(${`"${assetId}"`} in r.document::text) > 0))
        and not attention_reasons @> ${JSON.stringify([{ code: 'ASSET_DELETED', params: { asset_id: assetId } }])}::jsonb
     returning id, attention_reasons`);
   for (const row of flagged.rows) {

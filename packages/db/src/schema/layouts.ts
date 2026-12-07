@@ -1,5 +1,5 @@
-// F27 §5.1–5.3: `storefront_client`, `layout_definition_version` (F27.2) and `storefront_layout`
-// (F27.3). The revision and translation tables (F27.4–F27.5) join this file. One writer: the F27 track.
+// F27 §5.1–5.4: `storefront_client`, `layout_definition_version` (F27.2), `storefront_layout`
+// (F27.3) and `storefront_layout_revision` (F27.4); the translation table (F27.5) joins this file. One writer: the F27 track.
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -141,7 +141,14 @@ export const storefrontLayout = pgTable(
       .references(() => layoutDefinitionVersion.id),
     has_unpublished_changes: boolean('has_unpublished_changes').notNull().default(true),
     /** The current revision (F27.4); NULL = never published. */
-    published_revision_id: uuid('published_revision_id'),
+    published_revision_id: uuid('published_revision_id').references(
+      (): AnyPgColumn => storefrontLayoutRevision.id,
+    ),
+    /** Set by `restore_revision`; the next publish records it as `restored_from_revision_id`. */
+    draft_restored_from_revision_id: uuid('draft_restored_from_revision_id').references(
+      (): AnyPgColumn => storefrontLayoutRevision.id,
+      { onDelete: 'set null' },
+    ),
     attention_state: text('attention_state', { enum: LAYOUT_ATTENTION_STATES })
       .notNull()
       .default('ok'),
@@ -188,5 +195,42 @@ export const storefrontLayout = pgTable(
       'storefront_layout_attention_reasons_size',
       sql`jsonb_array_length(${t.attention_reasons}) <= 100`,
     ),
+  ],
+);
+
+/** F27 §5.4: an immutable published revision of a layout (prefix `lrv`). */
+export const storefrontLayoutRevision = pgTable(
+  'storefront_layout_revision',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    storefront_layout_id: uuid('storefront_layout_id')
+      .notNull()
+      .references((): AnyPgColumn => storefrontLayout.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    /** §8.3 without `unplaced`: the published default-locale document. */
+    document: jsonb('document').$type<Record<string, unknown>>().notNull(),
+    /** `{locale: {node_id: {path: value}}}`, the published translations at publish time (F27.5). */
+    translations: jsonb('translations').$type<Record<string, unknown>>().notNull().default({}),
+    definition_version_id: uuid('definition_version_id')
+      .notNull()
+      .references(() => layoutDefinitionVersion.id),
+    restored_from_revision_id: uuid('restored_from_revision_id').references(
+      (): AnyPgColumn => storefrontLayoutRevision.id,
+      { onDelete: 'set null' },
+    ),
+    published_at: timestamptz('published_at').notNull().defaultNow(),
+    published_by_type: text('published_by_type').$type<ActorType>().notNull(),
+    published_by_id: uuid('published_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('uq_storefront_layout_revision_number').on(
+      t.environment_id,
+      t.storefront_layout_id,
+      t.number,
+    ),
+    index('ix_storefront_layout_revision_published_at').on(t.environment_id, t.published_at),
+    check('storefront_layout_revision_number_positive', sql`${t.number} >= 1`),
   ],
 );

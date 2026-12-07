@@ -193,6 +193,7 @@ Only applied pushes are stored; rejected and dry-run pushes return their report 
 | `attention_state` | enum(ok\|needs_attention) | N | `ok` | | BR-F27-05 |
 | `attention_reasons` | jsonb | N | `'[]'` | `[{code, path, message_key, params}]` ≤ 100 | Rendered via F26 at read time |
 | `preview_secret` | text | N | | random 32 bytes base62 | Part of preview-token HMAC; rotating it revokes links |
+| `draft_restored_from_revision_id` | uuid | Y | | FK → `storefront_layout_revision.id` ON DELETE SET NULL | Set by `restore_revision`, cleared by publish and discard; the next publish copies it to `restored_from_revision_id` |
 
 Exactly one of `target_id` / `target_key` / neither, according to `target_type` (CHECK): `home` → neither; `custom` → `target_key`; `product`, `page` → `target_id` or `target_key` or neither; `category`, `collection`, `brand` → `target_id` or neither.
 
@@ -552,12 +553,12 @@ Errors follow 01 §11. Domain codes: `LAYOUT_DEFINITIONS_INVALID`, `LAYOUT_DEFIN
 | `storefront_layout.allowed_actions` | `id`, `node_id?` | For the caller's permissions: allowed section types per zone with remaining capacity, layout options (with `areas` for thumbnails), accepted block types per slot, field schemas, translatable paths, outdated translations | `layouts:read` | | |
 | `storefront_layout.validate` | `id`, `draft_document?`, `for_publish?` | `{ valid, errors[], warnings[], change_class }` | `layouts:read` | | |
 | `storefront_layout.translate` | `id`, `locale`, `values {node_id: {path: value}}`, `status?` | Translation + outdated paths | `layouts:write` + `translations:write` | `storefront_layout.translation.updated` | `INVALID` (non-translatable path) |
-| `storefront_layout.publish` | `id`, `expected_version` | Layout + revision | `layouts:publish` | `storefront_layout.published` | `REQUIRED`, `SLOT_REQUIRED`, `ZONE_LIMIT`, `NEEDS_ATTENTION` |
+| `storefront_layout.publish` | `id`, `expected_version` | `{ layout, revision, warnings[] }` (`STATE_TRANSITION` when a published layout has no unpublished changes) | `layouts:publish` | `storefront_layout.published` | `REQUIRED`, `SLOT_REQUIRED`, `ZONE_LIMIT`, `NEEDS_ATTENTION` |
 | `storefront_layout.discard_draft` | `id` | Layout (draft = current revision) | `layouts:write` | `storefront_layout.updated` | `STATE_TRANSITION` (never published) |
 | `storefront_layout.revisions` | `id`, `first/after` | revision summaries | `layouts:read` | | |
-| `storefront_layout.restore_revision` | `id`, `revision_id` | Layout (draft replaced) | `layouts:write` + `layouts:structure` | `storefront_layout.updated` | `NOT_FOUND` |
-| `storefront_layout.preview_token` | `id`, `channel_id`, `locale?`, `ttl_s?` | `{ token, preview_url (client template with target path), expires_at }` | `layouts:read` | — (audit) | |
-| `storefront_layout.rotate_preview_secret` | `id` | ok | `layouts:write` | | |
+| `storefront_layout.restore_revision` | `id`, `revision_id`, `expected_version` | LayoutWriteResult (draft replaced, node ids kept) | `layouts:write` + `layouts:structure` | `storefront_layout.updated` | `NOT_FOUND` |
+| `storefront_layout.preview_token` | `id`, `channel_id`, `locale?`, `ttl_s?` (60–86 400, default 3 600) | `{ token, preview_url (client template with target path; null while the path is unknown), expires_at }` | `layouts:read` | — (audit) | `CHANNEL_NOT_SERVED`, `INVALID` (`channel_mismatch`) |
+| `storefront_layout.rotate_preview_secret` | `id` | `{ id, rotated }` | `layouts:write` | — (audit) | |
 | `storefront_layout.delete` | `id` | ok | `layouts:delete` | `storefront_layout.deleted` | |
 
 Preview token = `base64url(layout_id | exp | channel | locale | HMAC_SHA256(env_preview_key ‖ layout.preview_secret, payload))`, the same construction as F21 page previews.
@@ -587,7 +588,7 @@ Publishable key + `channel` as for every Storefront op (F04). Cacheable as an F0
 | `storefront_client.created` / `updated` / `deleted` | CRUD | snapshot |
 | `layout_definition.pushed` | applied push | `{ client_key, version_number, version_id, report.counts, applied_with_breaking }` |
 | `storefront_layout.created` / `updated` / `deleted` | CRUD, draft writes (`updated` coalesced ≤ 1 per 10 s per layout) | snapshot without document if > 256 KB; `change_class` on updated |
-| `storefront_layout.published` | publish | `{ layout_id, revision_number, client_key, target, channel_id }`. Storefronts use it to call `revalidateTag` |
+| `storefront_layout.published` | publish | `{ layout_id, revision_id, revision_number, client_key, target, channel_id }`. Storefronts use it to call `revalidateTag` |
 | `storefront_layout.translation.updated` | translate | `{ layout_id, locale, paths }` |
 | `storefront_layout.attention_changed` | push or edit changes `attention_state` | `{ layout_id, state, reasons }` |
 
@@ -598,7 +599,7 @@ Publishable key + `channel` as for every Storefront op (F04). Cacheable as an F0
 | `product.purged`, `category.deleted`, `collection.deleted`, `brand.deleted`, `page.deleted` (purge phase; `page.deleted` once F21 declares it) | Delete per-entity layouts of that entity (BR-F27-20), emitting `storefront_layout.deleted`. Consumer key `layout_cleanup` |
 | `channel.deleted` (F05) | FK cascade deletes channel-scoped layouts. Remove the channel from `storefront_client.channel_ids` |
 | `channel.locale_removed` (F05) | Drop that locale's translation rows |
-| `asset.purged` (F09) | Layouts whose draft uses it get `needs_attention` (`ASSET_DELETED`), emitting `attention_changed` |
+| `asset.purged` (F09) | Layouts whose draft or current revision uses it get `needs_attention` (`ASSET_DELETED`), emitting `attention_changed` |
 
 ---
 
@@ -715,7 +716,14 @@ Implementation notes (F27.3):
 - **References.** Until C-24(b) `is_visible` predicates are exposed as operations, the reference directory reads the owners' tables read-only (product `active`, category/brand visible, collection with a published listing); `page` references answer `REFERENCE_NOT_FOUND` until F21.
 - **Assets.** Usage entity `storefront_layout` (prefix `lay`), fields `layout.draft` (F27.3) and `layout.revision` (F27.4), synced through `asset_usage.sync`.
 - **Environment data (S-04).** `exportLayoutsData` / `importLayoutsData` / `resetLayoutsData` / `purgeLayoutsData` exist; the F02 provider interface currently calls only `seed`, so the provider `F27.layouts` seeds nothing.
-- `published_revision_id` gets its FK with `storefront_layout_revision` in F27.4. `allowed_actions.outdated_translations` is `[]` until F27.5.
+- `allowed_actions.outdated_translations` is `[]` until F27.5.
+
+Implementation notes (F27.4):
+- **Publish** validates the draft in the publish phase against the active definitions (required fields and slots, zone `min`), checks references (unpublished ones are warnings), stores `publishedForm` (no `unplaced`) as revision `max + 1` and syncs asset usage field `layout.revision`. Publishing a published layout without unpublished changes is `STATE_TRANSITION`. The cache purge of `lay_<id>` is F04's mapping of `storefront_layout.published` (C-24 a); F27 only emits the event. Revision `translations` stay `{}` until F27.5.
+- **Discard** copies the current revision (document and its definition version) into the draft, emits `storefront_layout.updated` with the change class, and leaves `attention_state` as it is.
+- **Restore** goes through the normal draft write as a structure change, with the revision's node ids treated as known (BR-F27-13), and sets `draft_restored_from_revision_id`.
+- **Preview keys.** `env_preview_key = HMAC_SHA256(PREVIEW_SIGNING_KEY, "preview:" ‖ environment_id)`; `PREVIEW_SIGNING_KEY` is API configuration (required in production, a development key otherwise) and F21 reuses it. The token is `base64url("lay_…|exp_unix|chn_…|locale|" ‖ base64url(HMAC))`; `verifyPreviewToken` (`apps/api/src/layouts/preview.ts`) is what F27.6 calls. The channel must be served by the client and match a channel-scoped layout. `preview_url` is filled for `home` (`/`) only until F21.4 URL patterns give target paths. Issuing a token is audited (`execute`), rotating the secret too.
+- **Retention** (BR-F27-22) runs in the worker's hourly maintenance (`layout_revision_retention`): revisions older than 365 days that are not among the last 20 of their layout and not the current one are deleted.
 
 ---
 

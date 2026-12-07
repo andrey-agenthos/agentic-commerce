@@ -63,6 +63,8 @@ export const CROSS_ENV_REASONS = {
     'F24.1: the deploy seeds integration_definition, a global table, from the definition files in the repository.',
   integration_health_scan:
     "F24.4: the 1-minute health job lists the active integration connections of all environments whose health check is due, then runs each check inside its environment's scope.",
+  layout_revision_retention:
+    "F27.4: the maintenance job lists the environments that have layout revisions older than 365 days, then deletes the ones past retention (BR-F27-22) inside each environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

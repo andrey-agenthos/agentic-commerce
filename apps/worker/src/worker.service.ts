@@ -36,6 +36,7 @@ import {
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type { WorkerConfig } from './config.js';
+import { purgeLayoutRevisions } from './layout-retention.js';
 import { WORKER_CONFIG, WORKER_OPTIONS, type WorkerOptions } from './tokens.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -149,6 +150,8 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
     const purged = await purgeExpiredIdempotency();
     await expirePausedDeliveries();
     const expiredSessions = await expireMcpSessions();
+    // F27.4 BR-F27-22: layout revisions past retention.
+    await purgeLayoutRevisions();
     await this.runAuditJobs();
     return { partitions, purged, expiredSessions };
   }

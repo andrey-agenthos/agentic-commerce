@@ -14,6 +14,7 @@ import { lookupAssetFacts } from '../media/lookup.js';
 import { removeEntityUsages, syncAssetUsages } from '../media/usages.js';
 import type { StepUp } from '../members/ports.js';
 import type { ChannelAccess } from '../products/ports.js';
+import type { PreviewKeys } from './preview.js';
 
 /**
  * What the layout documents (F27.3) tell the definition push (F27.2): which layouts use a
@@ -220,4 +221,6 @@ export type LayoutsDependencies = {
   assets: LayoutAssetUsages;
   /** The caller's channel restriction (BR-F27-18). */
   channelAccess: ChannelAccess;
+  /** `env_preview_key` of the preview-token HMAC (F27.4, §9.1). */
+  previewKeys: PreviewKeys;
 };

@@ -46,6 +46,7 @@ import { DatabaseAttributeFilters } from './attributes/filters.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { LayoutsModule } from './layouts/layouts.module.js';
+import type { LayoutsDependencies } from './layouts/ports.js';
 import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
 import { TaxesModule } from './taxes/taxes.module.js';
@@ -119,6 +120,8 @@ export class AppModule implements OnApplicationShutdown {
       discounts?: DiscountsModuleConfig;
       integrations?: IntegrationsModuleConfig;
       auditLog?: AuditLogModuleOptions;
+      /** F27: the ports of the layout module (preview keys and others). */
+      layouts?: Partial<LayoutsDependencies>;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
       provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     } = {},
@@ -188,7 +191,10 @@ export class AppModule implements OnApplicationShutdown {
                   .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() })),
                 assignments: channelWarehouseAssignments,
               }),
-              LayoutsModule.forRoot(auth === undefined ? {} : { stepUp: sessionStepUp(auth) }),
+              LayoutsModule.forRoot({
+                ...(auth === undefined ? {} : { stepUp: sessionStepUp(auth) }),
+                ...options.layouts,
+              }),
               LocalesModule.forRoot({
                 swap: new DbDefaultLocaleSwap({ audit: new DatabaseAuditWriter() }),
               }),

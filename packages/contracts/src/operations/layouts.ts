@@ -1,5 +1,6 @@
-// F27 §9.1 storefront clients and definition push (slice F27.2), layouts (F27.3), §10.1 events.
-// Publish/revisions (F27.4), translations (F27.5) and the Storefront read (F27.6) join this file.
+// F27 §9.1 storefront clients and definition push (slice F27.2), layouts (F27.3), publish,
+// revisions and preview (F27.4), §10.1 events. Translations (F27.5) and the Storefront read (F27.6)
+// join this file.
 // Handlers: apps/api/src/layouts.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
@@ -789,4 +790,139 @@ export const storefrontLayoutDeleted = eventRegistry.define({
     'A layout was deleted, by an operation or because its target entity is gone. Storefronts purge tag `lay_<id>`.',
   data: StorefrontLayoutSummarySchema,
   sample: LAYOUT_SAMPLE,
+});
+
+// ---- publish, revisions and preview (F27.4, §9.1) ----
+
+/** A published revision (§5.4), without its document. */
+export const LayoutRevisionSummarySchema = z.object({
+  id: z.string(),
+  layout_id: z.string(),
+  number: z.number().int(),
+  definition_version: z.object({ id: z.string(), number: z.number().int() }),
+  /** The revision a restored draft came from (`lrv_…`). */
+  restored_from_revision_id: z.string().nullable(),
+  /** Whether this is the revision the storefront serves. */
+  current: z.boolean(),
+  published_at: z.iso.datetime(),
+  published_by: z.object({ type: z.string(), id: z.string().nullable() }),
+});
+export type LayoutRevisionSummary = z.infer<typeof LayoutRevisionSummarySchema>;
+
+const RevisionId = z.string().min(1).max(100);
+
+export const storefrontLayoutPublish = registry.define({
+  name: 'storefront_layout.publish',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Publish a layout',
+  summary:
+    'Publishes the draft as the next revision, which the storefront then serves. The draft must validate against the active definitions with every required field and slot filled and every zone minimum met; a layout that needs attention cannot be published. Unpublished references are returned as warnings.',
+  input: z.object({ id: LayoutId, expected_version: ExpectedVersionSchema.optional() }),
+  output: z.object({
+    layout: StorefrontLayoutSchema,
+    revision: LayoutRevisionSummarySchema,
+    warnings: z.array(LayoutIssueSchema),
+  }),
+  permissions: ['layouts:publish'],
+});
+
+export const storefrontLayoutDiscardDraft = registry.define({
+  name: 'storefront_layout.discard_draft',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Discard draft changes',
+  summary:
+    'Replaces the draft with the current published revision, dropping every unpublished change (unplaced blocks included). Only for layouts that were published.',
+  input: z.object({ id: LayoutId, expected_version: ExpectedVersionSchema.optional() }),
+  output: StorefrontLayoutSchema,
+  permissions: ['layouts:write'],
+});
+
+export const storefrontLayoutRevisions = registry.define({
+  name: 'storefront_layout.revisions',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List the revisions of a layout',
+  summary:
+    'The published revisions of a layout, newest first. Revisions of the last 365 days, and always the last 20, are kept.',
+  input: listInput({ id: LayoutId }),
+  output: listOutput(LayoutRevisionSummarySchema),
+  permissions: ['layouts:read'],
+  http: { method: 'GET', path: '/storefront-layout/{id}/revisions' },
+});
+
+export const storefrontLayoutRestoreRevision = registry.define({
+  name: 'storefront_layout.restore_revision',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Restore a revision into the draft',
+  summary:
+    'Copies a revision’s document into the draft (a structure change). The storefront keeps serving the current revision until the draft is published; that publish records which revision was restored.',
+  input: z.object({
+    id: LayoutId,
+    revision_id: RevisionId,
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: LayoutWriteResultSchema,
+  permissions: STRUCTURE,
+});
+
+export const storefrontLayoutPreviewToken = registry.define({
+  name: 'storefront_layout.preview_token',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Create a preview link',
+  summary:
+    'A signed token that lets the storefront render the latest draft of this layout for one channel and locale, valid for `ttl_s` seconds (60 to 86 400, default 3 600). `preview_url` fills the client’s preview URL template when the target’s storefront path is known. Rotating the layout’s preview secret revokes every token.',
+  input: z.object({
+    id: LayoutId,
+    channel_id: z.string().min(1).max(100),
+    locale: z
+      .string()
+      .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
+      .optional(),
+    ttl_s: z.number().int().min(60).max(86_400).optional(),
+  }),
+  output: z.object({
+    token: z.string(),
+    preview_url: z.string().nullable(),
+    expires_at: z.iso.datetime(),
+  }),
+  permissions: ['layouts:read'],
+});
+
+export const storefrontLayoutRotatePreviewSecret = registry.define({
+  name: 'storefront_layout.rotate_preview_secret',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Revoke preview links',
+  summary:
+    'Rotates the layout’s preview secret, so every preview token issued so far stops working.',
+  input: z.object({ id: LayoutId }),
+  output: z.object({ id: z.string(), rotated: z.boolean() }),
+  permissions: ['layouts:write'],
+});
+
+export const storefrontLayoutPublished = eventRegistry.define({
+  type: 'storefront_layout.published',
+  ...LAYOUT_EVENT,
+  description:
+    'A layout draft was published as a new revision. Storefronts use it to revalidate the layout’s cache tag `lay_<id>`.',
+  data: z.object({
+    layout_id: z.string(),
+    revision_id: z.string(),
+    revision_number: z.number().int(),
+    client_key: z.string(),
+    target: LayoutTargetSchema,
+    channel_id: z.string().nullable(),
+  }),
+  sample: {
+    layout_id: 'lay_0000000000000000000001',
+    revision_id: 'lrv_0000000000000000000001',
+    revision_number: 1,
+    client_key: 'web',
+    target: { type: 'home' as const, id: null, key: null },
+    channel_id: null,
+  },
 });
