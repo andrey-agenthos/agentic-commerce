@@ -300,17 +300,21 @@ describe('folders (AC-F09-31)', () => {
     const used = await insertAsset({
       name: 'Used',
       folder_id: decodePublicId('fld', outer['id']) ?? '',
-      usage_count: 1,
     });
+    await inEnvironment(() =>
+      db.insert(schema.assetUsage).values({
+        asset_id: used.id,
+        entity_type: 'product',
+        entity_id: newId(),
+        field: 'media',
+      }),
+    );
     const blocked = await call(deleter, 'DELETE', `/asset-folder/${String(outer['id'])}`, {
       mode: 'trash_contents',
     });
     expect(errorOf(blocked.body)?.code).toBe('DEPENDENCY');
     await inEnvironment(() =>
-      db
-        .update(schema.asset)
-        .set({ usage_count: 0 })
-        .where(sql`${schema.asset.id} = ${used.id}`),
+      db.delete(schema.assetUsage).where(sql`${schema.assetUsage.asset_id} = ${used.id}`),
     );
     const trashed = await call(deleter, 'DELETE', `/asset-folder/${String(outer['id'])}`, {
       mode: 'trash_contents',
