@@ -26,6 +26,7 @@ import { randomBytes } from 'node:crypto';
 import { RedisRateLimitStore } from './gateway/rate-limit.js';
 import { McpEndpoint } from './mcp/endpoint.js';
 import type { McpOptions } from './mcp/mcp.module.js';
+import type { ApiKeysModuleOptions } from './api-keys/api-keys.module.js';
 import type { MembersModuleOptions } from './members/index.js';
 import {
   AccessResolver,
@@ -77,6 +78,8 @@ export async function createApp(
     organizations?: OrganizationsModuleOptions;
     /** F02.5–F02.9: mailer, step-up, MFA and SSO ports of the member module; tests inject fakes. */
     members?: Omit<MembersModuleOptions, 'access'>;
+    /** F04.3: the key sweeper's notifier and events (tests inject fakes). */
+    apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events'>;
     access?: AccessResolver;
     /** Where UI catalogs are read from; defaults to the configuration, else English sources only. */
     i18n?: I18nModuleOptions;
@@ -165,6 +168,8 @@ export async function createApp(
     mcp?: McpOptions;
     organizations?: OrganizationsModuleOptions;
     members?: Omit<MembersModuleOptions, 'access'>;
+    /** F04.3: the key sweeper's notifier and events (tests inject fakes). */
+    apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events'>;
     access?: AccessResolver;
     orgAccess?: OrgAccessEvaluator;
     i18n?: I18nModuleOptions;
@@ -206,6 +211,7 @@ export async function createApp(
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
     ...(jobsRedis && {
+      apiKeys: { jobsConnection: jobsRedis, ...options.apiKeys },
       members: { jobsConnection: jobsRedis, ...options.members },
       collections: { jobsConnection: jobsRedis, ...options.collections },
       media: { jobsConnection: jobsRedis, ...options.media },
