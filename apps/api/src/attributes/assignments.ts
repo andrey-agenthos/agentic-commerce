@@ -7,6 +7,9 @@ import type {
   AttributeOwner,
   AxisValueInput,
   HeldValue,
+  StorefrontAttribute,
+  StorefrontOptions,
+  StorefrontSelection,
   MissingAttribute,
   ResolvedAxis,
   ResolvedAxisValue,
@@ -29,6 +32,7 @@ import type { AttributeDependencies } from './ports.js';
 import { ensureReferenceRows, validateReferences } from './references.js';
 import { isReferenceType, slugBase } from './rules.js';
 import { emit, environmentOf, findAttribute, omit, valueEventData } from './support.js';
+import { storefrontAttributesOf, storefrontSelectionOf } from './storefront-projection.js';
 import { canonical } from './validation/decimal.js';
 import { OWNED_TYPES, validateOwnedValue, type ValidatedValue } from './validation/validate.js';
 import { insertChoiceValues, MAX_VALUES_PER_ATTRIBUTE } from './values.js';
@@ -517,6 +521,21 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
         (order.get(`${a.owner.kind}:${a.owner.id}`) ?? 0) -
         (order.get(`${b.owner.kind}:${b.owner.id}`) ?? 0),
     );
+  }
+
+  storefrontAttributes(
+    owner: AttributeOwner,
+    options?: StorefrontOptions,
+  ): Promise<StorefrontAttribute[]> {
+    return storefrontAttributesOf(this.deps, owner, options);
+  }
+
+  storefrontSelection(
+    typeId: string,
+    variantIds: readonly string[],
+    options?: StorefrontOptions,
+  ): Promise<StorefrontSelection> {
+    return storefrontSelectionOf(this.deps, typeId, variantIds, options);
   }
 
   async selection(variantIds: readonly string[]): Promise<Map<string, VariantSelection>> {
