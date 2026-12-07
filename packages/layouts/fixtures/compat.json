@@ -1,0 +1,5337 @@
+{
+  "description": "F27 §8.6. `patch` (RFC 6902) turns shop.definitions.json into the pushed set; before is the shop set unless `before` is null. expect.changes: exact list {kind,class}; expect.has: these must be present; affected: {layout_id, codes}; blocked: breaking changes affect at least one layout.",
+  "cases": [
+    {
+      "name": "first push: everything is added",
+      "before": null,
+      "patch": [],
+      "layouts": [],
+      "expect": {
+        "changes_all": "non_breaking",
+        "blocked": false
+      }
+    },
+    {
+      "name": "identical push",
+      "patch": [],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [],
+        "blocked": false
+      }
+    },
+    {
+      "name": "optional field added",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/hero/fields/subtitle",
+          "value": {
+            "type": "text",
+            "max": 80
+          }
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_added",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "required field without default on a used section",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/hero/fields/subtitle",
+          "value": {
+            "type": "text",
+            "required": true
+          }
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_added_required",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "REQUIRED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "required field with a default",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/hero/fields/subtitle",
+          "value": {
+            "type": "text",
+            "required": true,
+            "default": "x"
+          }
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_added",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "required field on an unused section",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/category_tiles/fields",
+          "value": {
+            "title": {
+              "type": "text",
+              "required": true
+            }
+          }
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_added_required",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "AC-F27-02 removing a used section type",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/sections/hero"
+        },
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/0/accepts",
+          "value": [
+            "promo_strip"
+          ]
+        },
+        {
+          "op": "remove",
+          "path": "/templates/home/zones/0/default"
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "has": [
+          {
+            "kind": "section_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "SECTION_TYPE_NOT_ALLOWED",
+              "SECTION_TYPE_REMOVED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "removing an unused section type",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/sections/category_tiles"
+        },
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/1/accepts",
+          "value": [
+            "product_row",
+            "promo_strip",
+            "faq"
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "has": [
+          {
+            "kind": "section_removed",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "removing a used layout option",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/sections/hero/layouts/1+2"
+        },
+        {
+          "op": "replace",
+          "path": "/sections/hero/default_layout",
+          "value": "full"
+        },
+        {
+          "op": "remove",
+          "path": "/templates/home/zones/0/default"
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "has": [
+          {
+            "kind": "layout_option_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "LAYOUT_OPTION_REMOVED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "removing an unused layout option",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/sections/hero/layouts/3x2"
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "layout_option_removed",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "removing a used variant",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/variants",
+          "value": [
+            "dark"
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "variant_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "VARIANT_REMOVED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "narrowing a slot that holds a removed type",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/layouts/1+2/slots/c/accepts",
+          "value": [
+            "product_card"
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "slot_accepts_narrowed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "SLOT_TYPE_NOT_ALLOWED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "widening a slot",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/layouts/1+2/slots/a/accepts",
+          "value": [
+            "promo",
+            "product_card"
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "slot_accepts_widened",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "zone max lowered below the content",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/1/max",
+          "value": 1
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "zone_max_lowered",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "ZONE_LIMIT"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "zone min raised above the content",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/1/min",
+          "value": 3
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "zone_min_raised",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "ZONE_LIMIT"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "field type change where values exist",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/fields/heading",
+          "value": {
+            "type": "rich_text"
+          }
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "has": [
+          {
+            "kind": "field_type_changed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "FIELD_TYPE_CHANGED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "tightening a constraint only warns",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/fields/heading/max",
+          "value": 30
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_constraint_tightened",
+            "class": "warning"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "removing a field only warns",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/sections/hero/fields/heading"
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_removed",
+            "class": "warning"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "translatable true → false with translations",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/fields/heading/translatable",
+          "value": false
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_translatable_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "FIELD_TRANSLATABLE_REMOVED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "deprecating is not breaking (BR-F27-06)",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/hero/deprecated",
+          "value": true
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "section_deprecated",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "labels and help",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/label/en",
+          "value": "Banner"
+        },
+        {
+          "op": "add",
+          "path": "/sections/hero/help",
+          "value": {
+            "en": "Top of the page"
+          }
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "section_label_changed",
+            "class": "non_breaking"
+          },
+          {
+            "kind": "section_help_changed",
+            "class": "non_breaking"
+          }
+        ],
+        "blocked": false
+      }
+    },
+    {
+      "name": "open → content_only where the content differs from the defaults",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/1/mode",
+          "value": "content_only"
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "zone_mode_changed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "ZONE_STRUCTURE_LOCKED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "removing a template that a layout uses",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/templates/home"
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "template_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "TEMPLATE_UNKNOWN"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "a template stops serving a target",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/targets",
+          "value": [
+            "category"
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "has": [
+          {
+            "kind": "template_target_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "TEMPLATE_TARGET_MISMATCH"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "removing a used block type",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/blocks/category_tile"
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "has": [
+          {
+            "kind": "block_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "BLOCK_TYPE_REMOVED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "a select option in use is removed",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/promo_strip/fields/tone/options",
+          "value": [
+            {
+              "value": "info",
+              "label": {
+                "en": "Info"
+              }
+            }
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "state": "published",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "field_option_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "FIELD_OPTION_REMOVED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    },
+    {
+      "name": "draft only usage counts as use",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/variants",
+          "value": [
+            "dark"
+          ]
+        }
+      ],
+      "layouts": [
+        {
+          "layout_id": "lay_home",
+          "target": {
+            "type": "home"
+          },
+          "channel_id": null,
+          "template_key": "home",
+          "documents": [
+            {
+              "state": "draft",
+              "document": {
+                "format": 1,
+                "zones": {
+                  "top": [
+                    {
+                      "id": "heroAAAAA1",
+                      "type": "hero",
+                      "layout": "1+2",
+                      "variant": "light",
+                      "fields": {
+                        "heading": "Winter"
+                      },
+                      "slots": {
+                        "a": {
+                          "id": "blkAAAAAA1",
+                          "type": "promo",
+                          "fields": {
+                            "image": {
+                              "asset_id": "ast_0000000000000000000001"
+                            },
+                            "headline": "Sale",
+                            "cta": {
+                              "href": "/sale",
+                              "label": "Go"
+                            }
+                          }
+                        },
+                        "b": {
+                          "id": "blkBBBBBB1",
+                          "type": "product_card",
+                          "fields": {
+                            "product": {
+                              "product_id": "prd_0000000000000000000001"
+                            }
+                          }
+                        },
+                        "c": {
+                          "id": "blkCCCCCC1",
+                          "type": "category_tile",
+                          "fields": {
+                            "category": {
+                              "id": "cat_0000000000000000000001"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "body": [
+                    {
+                      "id": "secAAAAAA1",
+                      "type": "promo_strip",
+                      "layout": "strip",
+                      "variant": null,
+                      "fields": {
+                        "message": "Free shipping",
+                        "tone": "sale"
+                      },
+                      "slots": {}
+                    },
+                    {
+                      "id": "secBBBBBB1",
+                      "type": "product_row",
+                      "layout": "row",
+                      "variant": null,
+                      "fields": {
+                        "products": {
+                          "source": "manual",
+                          "product_ids": [
+                            "prd_0000000000000000000001"
+                          ],
+                          "limit": 4
+                        }
+                      },
+                      "slots": {}
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "translated": [
+            {
+              "node_id": "heroAAAAA1",
+              "path": "heading"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "kind": "variant_removed",
+            "class": "breaking"
+          }
+        ],
+        "affected": [
+          {
+            "layout_id": "lay_home",
+            "codes": [
+              "VARIANT_REMOVED"
+            ]
+          }
+        ],
+        "blocked": true
+      }
+    }
+  ]
+}

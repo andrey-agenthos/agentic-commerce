@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "blocks": {
+    "promo": {
+      "label": { "en": "Promo tile", "pl": "Kafelek promocji" },
+      "fields": {
+        "image": { "type": "asset", "kinds": ["image"], "aspect_ratio": ["4:5", "16:9"], "min_width": 1200, "required": true, "translatable": true },
+        "headline": { "type": "text", "max": 60, "required": true, "translatable": true },
+        "cta": { "type": "link", "allow": ["entity", "path"], "label": "required", "label_max": 24 }
+      }
+    },
+    "product_card": { "label": { "en": "Product" }, "fields": { "product": { "type": "product", "required": true } }, "on_unavailable": "hide_block" },
+    "category_tile": { "label": { "en": "Category" }, "fields": { "category": { "type": "category", "required": true }, "image": { "type": "asset", "kinds": ["image"] } } },
+    "newsletter": { "label": { "en": "Newsletter" }, "deprecated": true, "fields": { "title": { "type": "text", "max": 40 } } }
+  },
+  "sections": {
+    "hero": {
+      "label": { "en": "Hero" },
+      "fields": { "heading": { "type": "text", "max": 60, "translatable": true } },
+      "variants": ["light", "dark"],
+      "default_layout": "1+2",
+      "hide_when_empty": true,
+      "layouts": {
+        "1+2": {
+          "label": { "en": "1 large + 2 small" },
+          "areas": { "desktop": ["a b", "a c"], "mobile": ["a", "b", "c"] },
+          "slots": {
+            "a": { "accepts": ["promo"], "required": true },
+            "b": { "accepts": ["product_card", "category_tile"] },
+            "c": { "accepts": ["product_card", "category_tile"] }
+          }
+        },
+        "3x2": {
+          "label": { "en": "3 × 2 grid" },
+          "areas": { "desktop": ["a b c", "d e f"], "mobile": ["a", "b", "c", "d", "e", "f"] },
+          "slots": { "*": { "accepts": ["product_card", "category_tile", "promo"] } }
+        },
+        "full": { "areas": { "desktop": ["a"] }, "slots": { "a": { "accepts": ["promo"], "required": true } } }
+      }
+    },
+    "product_row": {
+      "label": { "en": "Product row" },
+      "fields": {
+        "heading": { "type": "text", "max": 80, "translatable": true },
+        "products": { "type": "product_list", "sources": ["manual", "collection"], "min": 1, "max": 12, "required": true },
+        "see_all": { "type": "link", "allow": ["entity", "path", "url"], "label": "optional" }
+      },
+      "layouts": { "row": { "areas": { "desktop": ["a"] }, "slots": { "a": { "accepts": ["promo"] } } } }
+    },
+    "category_tiles": {
+      "label": { "en": "Category tiles" },
+      "layouts": { "grid": { "areas": { "desktop": ["a b c"] }, "slots": { "*": { "accepts": ["category_tile"] } } } }
+    },
+    "promo_strip": {
+      "label": { "en": "Promo strip" },
+      "fields": {
+        "message": { "type": "text", "max": 120, "translatable": true, "required": true, "default": "Free shipping" },
+        "starts": { "type": "date_time" },
+        "tone": { "type": "select", "options": [{ "value": "info", "label": { "en": "Info" } }, { "value": "sale", "label": { "en": "Sale" } }], "default": "info" },
+        "count": { "type": "number", "min": 0, "max": 10, "step": 2, "integer": true },
+        "sticky": { "type": "boolean" }
+      },
+      "layouts": { "strip": { "areas": { "desktop": ["a"] }, "slots": { "a": { "accepts": ["promo"] } } } }
+    },
+    "faq": {
+      "label": { "en": "FAQ" },
+      "fields": {
+        "intro": { "type": "rich_text", "blocks": ["paragraph", "list"], "translatable": true },
+        "items": {
+          "type": "list",
+          "min": 1,
+          "max": 5,
+          "item": {
+            "question": { "type": "text", "max": 100, "translatable": true, "required": true },
+            "answer": { "type": "text", "max": 400, "multiline": true, "translatable": true }
+          }
+        }
+      },
+      "layouts": { "list": { "areas": { "desktop": ["a"] }, "slots": { "a": { "accepts": ["promo"] } } } }
+    }
+  },
+  "templates": {
+    "home": {
+      "label": { "en": "Home page" },
+      "targets": ["home"],
+      "zones": [
+        { "key": "top", "accepts": ["hero"], "min": 1, "max": 1, "mode": "open", "default": [{ "type": "hero", "layout": "1+2" }] },
+        { "key": "body", "accepts": ["product_row", "category_tiles", "promo_strip", "faq"], "max": 3, "mode": "open" },
+        { "key": "notices", "accepts": ["promo_strip"], "mode": "content_only", "default": [{ "type": "promo_strip", "fields": { "message": "Welcome" } }] },
+        { "key": "brand_story", "mode": "fixed" }
+      ]
+    },
+    "product": { "targets": ["product"], "zones": [{ "key": "below_details", "accepts": ["product_row", "promo_strip"], "max": 4 }] },
+    "cart_drawer": { "targets": ["custom"], "custom_keys": ["cart_drawer"], "zones": [{ "key": "upsell", "accepts": ["product_row"], "max": 1 }] }
+  }
+}
