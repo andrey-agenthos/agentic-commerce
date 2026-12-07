@@ -1,5 +1,6 @@
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import type { PaymentStatuses } from './ledger.js';
 
 // Ports of the payments module (F16). Modules that do not exist yet (F15 checkout, F18 orders,
 // F04 apps, F24 fraud connectors) plug in through them; until then the stubs below answer
@@ -84,10 +85,30 @@ export class NoFraudConnections implements FraudConnections {
   }
 }
 
+/**
+ * §8.5 / §9.7: F15 `checkout.on_payment_status_changed` and F18 `order.on_payment_status_changed`,
+ * called after every recompute inside the same database transaction. F15 and F18 implement it.
+ */
+export interface PaymentStatusListener {
+  checkoutStatusChanged(checkoutId: string, statuses: PaymentStatuses): Promise<void>;
+  orderStatusChanged(orderId: string, statuses: PaymentStatuses): Promise<void>;
+}
+
+/** F15 and F18 do not exist yet: nobody listens. */
+export class NoPaymentStatusListener implements PaymentStatusListener {
+  checkoutStatusChanged(): Promise<void> {
+    return Promise.resolve();
+  }
+  orderStatusChanged(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 export type PaymentsDependencies = {
   audit: AuditWriter;
   targets: PaymentTargets;
   fraud: FraudConnections;
+  statuses: PaymentStatusListener;
 };
 
 export type PaymentsModuleOptions = Partial<PaymentsDependencies>;
@@ -99,5 +120,6 @@ export function resolvePaymentsDependencies(
     audit: options.audit ?? new DatabaseAuditWriter(),
     targets: options.targets ?? new NoPaymentTargets(),
     fraud: options.fraud ?? new NoFraudConnections(),
+    statuses: options.statuses ?? new NoPaymentStatusListener(),
   };
 }

@@ -4,6 +4,7 @@ import {
   char,
   check,
   index,
+  inet,
   integer,
   jsonb,
   numeric,
@@ -21,7 +22,9 @@ import {
   timestamptz,
   type ActorType,
 } from '../columns.js';
+import { newId } from '../id.js';
 import { channel } from './channels.js';
+import { customer } from './customers.js';
 import { integrationConnection } from './integrations.js';
 import { asset } from './media.js';
 import { environment } from './tenancy.js';
@@ -345,3 +348,277 @@ export const channelPaymentSettings = pgTable(
   ],
 );
 export type ChannelPaymentSettingsRow = typeof channelPaymentSettings.$inferSelect;
+
+// ---------------------------------------------------------------------------------------------
+// Slice F16.2: the transaction ledger (§5.5, §5.6). `checkout_id`, `order_id`, `app_id`,
+// `customer_payment_method_id`, `granted_refund_id`, `dispute_id` and `integration_log_id` are
+// plain uuids until F15, F18, F04 apps, F16.8, F16.9 and the F24 log give them a table.
+
+export const TRANSACTION_STATES = [
+  'initiated',
+  'action_required',
+  'pending',
+  'authorized',
+  'partially_charged',
+  'charged',
+  'partially_refunded',
+  'refunded',
+  'canceled',
+  'failed',
+  'expired',
+  'chargeback',
+] as const;
+export type TransactionState = (typeof TRANSACTION_STATES)[number];
+export const TRANSACTION_ACTIONS = ['charge', 'refund', 'cancel'] as const;
+export type TransactionAction = (typeof TRANSACTION_ACTIONS)[number];
+export const TRANSACTION_EVENT_TYPES = [
+  'authorization_request',
+  'authorization_action_required',
+  'authorization_success',
+  'authorization_failure',
+  'authorization_adjustment',
+  'authorization_expired',
+  'charge_request',
+  'charge_action_required',
+  'charge_success',
+  'charge_failure',
+  'charge_back',
+  'charge_back_reversal',
+  'refund_request',
+  'refund_success',
+  'refund_failure',
+  'refund_reverse',
+  'cancel_request',
+  'cancel_success',
+  'cancel_failure',
+  'info',
+] as const;
+export type TransactionEventType = (typeof TRANSACTION_EVENT_TYPES)[number];
+export const TRANSACTION_EVENT_SOURCES = [
+  'storefront_session',
+  'psp_webhook',
+  'app_report',
+  'staff',
+  'system',
+  'poll',
+  'import',
+] as const;
+export type TransactionEventSource = (typeof TRANSACTION_EVENT_SOURCES)[number];
+export const PAYMENT_FAILURE_CODES = [
+  'declined',
+  'insufficient_funds',
+  'expired_instrument',
+  'invalid_instrument',
+  'authentication_required',
+  'authentication_failed',
+  'fraud_suspected',
+  'risk_blocked',
+  'limit_exceeded',
+  'canceled_by_customer',
+  'timeout',
+  'extension_failed',
+  'invalid_request',
+  'not_supported',
+  'already_captured',
+  'already_refunded',
+  'amount_too_large',
+  'authorization_expired',
+  'processing_error',
+  'provider_unavailable',
+  'other',
+] as const;
+export type PaymentFailureCode = (typeof PAYMENT_FAILURE_CODES)[number];
+
+const money = (name: string) => numeric(name, { precision: 19, scale: 4 });
+const amount = (name: string) => money(name).notNull().default('0');
+
+/** F16 §5.5 `payment_transaction` (`txn`). Amounts are derived from events only (BR-F16-11). */
+export const paymentTransaction = pgTable(
+  'payment_transaction',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    checkout_id: uuid('checkout_id'),
+    order_id: uuid('order_id'),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id),
+    customer_id: uuid('customer_id').references(() => customer.id, { onDelete: 'set null' }),
+    gateway_config_id: uuid('gateway_config_id')
+      .notNull()
+      .references(() => paymentGatewayConfig.id),
+    kind: text('kind').$type<PaymentGatewayKind>().notNull(),
+    app_id: uuid('app_id'),
+    channel_payment_method_id: uuid('channel_payment_method_id').references(
+      () => channelPaymentMethod.id,
+      { onDelete: 'set null' },
+    ),
+    method_type: text('method_type').notNull(),
+    name: text('name').notNull(),
+    message: text('message'),
+    psp_reference: text('psp_reference'),
+    merchant_reference: text('merchant_reference').notNull(),
+    payment_reference: text('payment_reference'),
+    payment_due_at: timestamptz('payment_due_at'),
+    currency: char('currency', { length: 3 }).notNull(),
+    flow: text('flow').$type<PaymentFlow>().notNull(),
+    is_test: boolean('is_test').notNull(),
+    initiated_by: text('initiated_by')
+      .$type<'customer' | 'merchant' | 'system'>()
+      .notNull()
+      .default('customer'),
+    is_off_session: boolean('is_off_session').notNull().default(false),
+    requested_amount: money('requested_amount').notNull(),
+    authorized_amount: amount('authorized_amount'),
+    authorize_pending_amount: amount('authorize_pending_amount'),
+    charged_amount: amount('charged_amount'),
+    charge_pending_amount: amount('charge_pending_amount'),
+    refunded_amount: amount('refunded_amount'),
+    refund_pending_amount: amount('refund_pending_amount'),
+    canceled_amount: amount('canceled_amount'),
+    cancel_pending_amount: amount('cancel_pending_amount'),
+    chargeback_amount: amount('chargeback_amount'),
+    captured_total_amount: amount('captured_total_amount'),
+    psp_fee_amount: money('psp_fee_amount'),
+    state: text('state').$type<TransactionState>().notNull().default('initiated'),
+    available_actions: text('available_actions')
+      .array()
+      .$type<TransactionAction[]>()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** The actions an app allows (`transaction.update`); null: no restriction (§8.4). */
+    restricted_actions: text('restricted_actions').array().$type<TransactionAction[]>(),
+    method_details: jsonb('method_details').$type<Record<string, unknown>>().notNull().default({}),
+    customer_payment_method_id: uuid('customer_payment_method_id'),
+    store_payment_method: text('store_payment_method')
+      .$type<'none' | 'on_session' | 'off_session'>()
+      .notNull()
+      .default('none'),
+    authorization_expires_at: timestamptz('authorization_expires_at'),
+    external_url: text('external_url'),
+    risk_score: numeric('risk_score', { precision: 5, scale: 2 }),
+    risk_level: text('risk_level').$type<'normal' | 'elevated' | 'highest' | 'unknown'>(),
+    risk_provider: text('risk_provider'),
+    risk_details: jsonb('risk_details').$type<Record<string, unknown>>(),
+    idempotency_key: text('idempotency_key'),
+    return_url: text('return_url'),
+    customer_ip_address: inet('customer_ip_address'),
+    last_event_at: timestamptz('last_event_at'),
+    attention_required: boolean('attention_required').notNull().default(false),
+    reason: text('reason'),
+    proof_asset_id: uuid('proof_asset_id').references(() => asset.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('txn_target', sql`${t.checkout_id} IS NOT NULL OR ${t.order_id} IS NOT NULL`),
+    check('txn_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 255`),
+    check('txn_message_length', sql`char_length(${t.message}) <= 1000`),
+    check('txn_psp_reference_length', sql`char_length(${t.psp_reference}) <= 512`),
+    check('txn_merchant_reference_length', sql`char_length(${t.merchant_reference}) <= 128`),
+    check('txn_payment_reference_length', sql`char_length(${t.payment_reference}) <= 35`),
+    check('txn_idempotency_key_length', sql`char_length(${t.idempotency_key}) <= 255`),
+    check('txn_reason_length', sql`char_length(${t.reason}) <= 500`),
+    check('txn_requested_non_negative', sql`${t.requested_amount} >= 0`),
+    check(
+      'txn_amounts_non_negative',
+      sql`${t.authorized_amount} >= 0 AND ${t.authorize_pending_amount} >= 0 AND ${t.charged_amount} >= 0
+        AND ${t.charge_pending_amount} >= 0 AND ${t.refunded_amount} >= 0 AND ${t.refund_pending_amount} >= 0
+        AND ${t.canceled_amount} >= 0 AND ${t.cancel_pending_amount} >= 0 AND ${t.chargeback_amount} >= 0`,
+    ),
+    check(
+      'txn_available_actions_valid',
+      sql`${t.available_actions} <@ ARRAY['charge','refund','cancel']::text[]`,
+    ),
+    check(
+      'txn_restricted_actions_valid',
+      sql`${t.restricted_actions} <@ ARRAY['charge','refund','cancel']::text[]`,
+    ),
+    check('txn_risk_score_range', sql`${t.risk_score} BETWEEN 0 AND 100`),
+    oneOf('txn_kind_enum', t.kind, PAYMENT_GATEWAY_KINDS),
+    oneOf('txn_flow_enum', t.flow, PAYMENT_FLOWS),
+    oneOf('txn_state_enum', t.state, TRANSACTION_STATES),
+    oneOf('txn_initiated_by_enum', t.initiated_by, ['customer', 'merchant', 'system']),
+    oneOf('txn_store_method_enum', t.store_payment_method, ['none', 'on_session', 'off_session']),
+    oneOf('txn_risk_level_enum', t.risk_level, ['normal', 'elevated', 'highest', 'unknown']),
+    index('ix_txn_checkout').on(t.environment_id, t.checkout_id),
+    index('ix_txn_order').on(t.environment_id, t.order_id),
+    index('ix_txn_gateway').on(t.environment_id, t.gateway_config_id),
+    uniqueIndex('ux_txn_psp_ref')
+      .on(t.environment_id, t.gateway_config_id, t.psp_reference)
+      .where(sql`${t.psp_reference} IS NOT NULL`),
+    uniqueIndex('ux_txn_idem')
+      .on(t.environment_id, t.idempotency_key)
+      .where(sql`${t.idempotency_key} IS NOT NULL`),
+    index('ix_txn_state').on(t.environment_id, t.state, t.created_at),
+    index('ix_txn_auth_expiry')
+      .on(t.environment_id, t.authorization_expires_at)
+      .where(sql`${t.authorized_amount} > 0`),
+    index('ix_txn_attention')
+      .on(t.environment_id)
+      .where(sql`${t.attention_required}`),
+    index('ix_txn_payment_ref').on(t.environment_id, t.payment_reference),
+  ],
+);
+export type PaymentTransactionRow = typeof paymentTransaction.$inferSelect;
+
+/**
+ * F16 §5.6 `payment_transaction_event` (`txv`): insert-only. Not partitioned: the dedupe indexes
+ * (`ux_txv_psp_event`, `ux_txv_report_dedupe`) must be unique across all months.
+ */
+export const paymentTransactionEvent = pgTable(
+  'payment_transaction_event',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    transaction_id: uuid('transaction_id')
+      .notNull()
+      .references(() => paymentTransaction.id, { onDelete: 'cascade' }),
+    type: text('type').$type<TransactionEventType>().notNull(),
+    amount: money('amount'),
+    currency: char('currency', { length: 3 }).notNull(),
+    psp_reference: text('psp_reference'),
+    psp_event_id: text('psp_event_id'),
+    related_event_id: uuid('related_event_id'),
+    occurred_at: timestamptz('occurred_at').notNull(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    source: text('source').$type<TransactionEventSource>().notNull(),
+    created_by_type: text('created_by_type').$type<ActorType>().notNull(),
+    created_by_id: uuid('created_by_id'),
+    message: text('message'),
+    failure_code: text('failure_code').$type<PaymentFailureCode>(),
+    failure_detail: text('failure_detail'),
+    action: jsonb('action').$type<Record<string, unknown>>(),
+    external_url: text('external_url'),
+    granted_refund_id: uuid('granted_refund_id'),
+    dispute_id: uuid('dispute_id'),
+    fee_amount: money('fee_amount'),
+    risk: jsonb('risk').$type<Record<string, unknown>>(),
+    info_code: text('info_code'),
+    integration_log_id: uuid('integration_log_id'),
+    is_amount_anomaly: boolean('is_amount_anomaly').notNull().default(false),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('txv_amount_non_negative', sql`${t.amount} >= 0`),
+    check('txv_amount_required', sql`${t.type} = 'info' OR ${t.amount} IS NOT NULL`),
+    check('txv_psp_reference_length', sql`char_length(${t.psp_reference}) <= 512`),
+    check('txv_psp_event_id_length', sql`char_length(${t.psp_event_id}) <= 255`),
+    check('txv_message_length', sql`char_length(${t.message}) <= 1000`),
+    check('txv_failure_detail_length', sql`char_length(${t.failure_detail}) <= 255`),
+    check('txv_info_code_length', sql`char_length(${t.info_code}) <= 64`),
+    oneOf('txv_type_enum', t.type, TRANSACTION_EVENT_TYPES),
+    oneOf('txv_source_enum', t.source, TRANSACTION_EVENT_SOURCES),
+    oneOf('txv_failure_code_enum', t.failure_code, PAYMENT_FAILURE_CODES),
+    index('ix_txv_txn').on(t.environment_id, t.transaction_id, t.created_at),
+    uniqueIndex('ux_txv_psp_event')
+      .on(t.environment_id, t.transaction_id, t.psp_event_id)
+      .where(sql`${t.psp_event_id} IS NOT NULL`),
+    uniqueIndex('ux_txv_report_dedupe')
+      .on(t.environment_id, t.transaction_id, t.type, t.psp_reference, t.amount)
+      .where(
+        sql`${t.psp_reference} IS NOT NULL AND ${t.source} IN ('app_report','psp_webhook','poll') AND ${t.type} <> 'info'`,
+      ),
+    index('ix_txv_refund').on(t.environment_id, t.granted_refund_id),
+  ],
+);
+export type PaymentTransactionEventRow = typeof paymentTransactionEvent.$inferSelect;

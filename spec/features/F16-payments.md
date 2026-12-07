@@ -339,6 +339,7 @@ Per 01 §12: `(environment_id, channel_payment_method_id, locale, display_name, 
 | `psp_fee_amount` | numeric(19,4) | Y | | | Passthrough when reported |
 | `state` | text | N | 'initiated' | enum(initiated\|action_required\|pending\|authorized\|partially_charged\|charged\|partially_refunded\|refunded\|canceled\|failed\|expired\|chargeback) | Derived display state §8.3 |
 | `available_actions` | text[] | N | '{}' | ⊆ {charge, refund, cancel} | Derived §8.4 (app may restrict via `transaction.update`) |
+| `restricted_actions` | text[] | Y | | ⊆ {charge, refund, cancel} | The app's restriction from `transaction.update`; null = none. §8.4 intersects with it |
 | `method_details` | jsonb | N | '{}' | schema §5.5.1 | |
 | `customer_payment_method_id` | uuid | Y | | FK → `customer_payment_method.id` ON DELETE SET NULL | Saved method used or created |
 | `store_payment_method` | text | N | 'none' | enum(none\|on_session\|off_session) | Requested tokenization |
@@ -378,7 +379,7 @@ Only the sub-object matching `type` is present. Never contains PAN, CVV, full IB
 
 ### 5.6 `payment_transaction_event` (`txv`)
 
-Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PII). Partitioned monthly by `created_at` (retention 10 years — financial record).
+Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PII). Retention 10 years (financial record). Not partitioned: the dedupe indexes `ux_txv_psp_event` and `ux_txv_report_dedupe` must be unique across all months, which a monthly partitioned table cannot enforce (decided in F16.2; revisit with a separate dedupe table if volume requires partitioning).
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -1235,6 +1236,13 @@ Notes (F16.1):
 | `transaction.update` | id, psp_reference, name, message, method_details, available_actions (restrict), external_url, metadata | Transaction | app owner | Cannot change amounts |
 | `transaction.event_report` | `transaction_id` \| (`gateway_id` + `psp_reference`), `type`, `amount`, `psp_reference` (operation), `psp_event_id?`, `occurred_at`, `message`, `failure_code?`, `method_details?`, `stored_payment_method?`, `risk?`, `granted_refund_id?`, `dispute?` | `{ event, transaction, already_processed: bool }` | app owner | Idempotent (§5.6 uniqueness) |
 | `transaction.events_list` | id | events | app owner | |
+
+Notes (F16.2):
+- `transaction.create` also takes the required `gateway_id` (the app gateway the transaction belongs to); the gateway must be `kind = app`, support `method_type` and the target currency. `transaction.event_report` names the transaction by `transaction_id` or by `gateway_id` + `transaction_psp_reference` (the transaction's own PSP reference), keeping `psp_reference` for the operation's reference.
+- Ownership: when the caller is an app it must own the gateway (`gateway.app_id`), else PERMISSION_DENIED; other callers need `payments:write`. App tokens arrive with F04 apps; until then staff keys use these operations.
+- `transaction.update` with `available_actions` stores the app's restriction in `payment_transaction.restricted_actions` (text[], null = no restriction); §8.4 intersects with it on every recompute. `available_actions: null` lifts the restriction.
+- Amounts of reported events must fit the minor units of the currency (gateway exponent overrides apply) → AMOUNT_PRECISION_INVALID.
+- Clamp anomalies (§8.2 step 4) add one `info` event `amount_mismatch` and `payment.transaction.attention_required` when they first appear; `attention_required` follows the latest recompute.
 
 ### 9.6 Gateway adapter request/response (connector interface & app sync payloads)
 

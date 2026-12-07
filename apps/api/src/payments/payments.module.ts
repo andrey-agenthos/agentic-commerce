@@ -17,6 +17,12 @@ import {
   paymentGatewayList,
   paymentGatewayUpdate,
   paymentMethodsList,
+  paymentTransactionGet,
+  paymentTransactionList,
+  transactionCreate,
+  transactionEventReport,
+  transactionEventsList,
+  transactionUpdate,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
@@ -29,10 +35,12 @@ import {
   type PaymentsModuleOptions,
 } from './ports.js';
 import { settingsHandlers } from './settings.js';
+import { transactionHandlers } from './transaction.handlers.js';
+import { PaymentLedger } from './transactions.js';
 
 const PAYMENTS_DEPENDENCIES = Symbol('PAYMENTS_DEPENDENCIES');
 
-/** Binds the payments operations (F16): configuration (F16.1). */
+/** Binds the payments operations (F16): configuration (F16.1) and the transaction ledger (F16.2). */
 @Module({})
 export class PaymentsModule implements OnModuleInit {
   constructor(
@@ -52,7 +60,8 @@ export class PaymentsModule implements OnModuleInit {
   }
 
   onModuleInit(): void {
-    const g = gatewayHandlers(this.deps);
+    const ledger = new PaymentLedger(this.deps);
+    const g = gatewayHandlers(this.deps, (id) => ledger.gatewayBlockers(id));
     this.handlers.implement(paymentGatewayCreate, g.create);
     this.handlers.implement(paymentGatewayUpdate, g.update);
     this.handlers.implement(paymentGatewayGet, g.get);
@@ -60,7 +69,7 @@ export class PaymentsModule implements OnModuleInit {
     this.handlers.implement(paymentGatewayDisable, g.disable);
     this.handlers.implement(paymentGatewayEnable, g.enable);
     this.handlers.implement(paymentGatewayDelete, g.delete);
-    const m = methodHandlers(this.deps);
+    const m = methodHandlers(this.deps, (target) => ledger.failedAttempts(target));
     this.handlers.implement(channelPaymentMethodList, m.list);
     this.handlers.implement(channelPaymentMethodGet, m.get);
     this.handlers.implement(channelPaymentMethodCreate, m.create);
@@ -73,5 +82,12 @@ export class PaymentsModule implements OnModuleInit {
     const s = settingsHandlers(this.deps);
     this.handlers.implement(channelPaymentSettingsGet, s.get);
     this.handlers.implement(channelPaymentSettingsUpdate, s.update);
+    const t = transactionHandlers(this.deps, ledger);
+    this.handlers.implement(paymentTransactionGet, t.get);
+    this.handlers.implement(paymentTransactionList, t.list);
+    this.handlers.implement(transactionCreate, t.create);
+    this.handlers.implement(transactionUpdate, t.update);
+    this.handlers.implement(transactionEventReport, t.eventReport);
+    this.handlers.implement(transactionEventsList, t.eventsList);
   }
 }

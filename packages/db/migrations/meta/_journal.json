@@ -435,6 +435,13 @@
       "when": 1796681757661,
       "tag": "0061_payments_config",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796683137953,
+      "tag": "0062_payments_ledger",
+      "breakpoints": true
     }
   ]
 }

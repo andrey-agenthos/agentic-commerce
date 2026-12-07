@@ -238,3 +238,4 @@ export { REDACTED, redactSecrets } from './redact.js';
 export * from './operations/integrations.js';
 export * from './operations/discounts.js';
 export * from './operations/payment-config.js';
+export * from './operations/payment-transactions.js';
