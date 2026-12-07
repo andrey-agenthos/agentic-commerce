@@ -82,7 +82,8 @@ export async function currencyDecimals(code: string): Promise<number> {
 /** A decimal string within `decimals` places, as 4-decimal units. */
 export function amount(value: string, decimals: number, field: string): bigint {
   const units = parseDecimal(value);
-  if (exceedsDecimals(units, decimals)) throw invalid(field, 'too_many_decimals', { max: decimals });
+  if (exceedsDecimals(units, decimals))
+    throw invalid(field, 'too_many_decimals', { max: decimals });
   return units;
 }
 
@@ -323,7 +324,9 @@ export async function loadMethodConfigs(
       ],
       use_dimensional_weight: row.use_dimensional_weight,
       dim_divisor: row.dim_divisor,
-      excluded_product_ids: new Set((excludedOf.get(row.id) ?? []).map((entry) => entry.product_id)),
+      excluded_product_ids: new Set(
+        (excludedOf.get(row.id) ?? []).map((entry) => entry.product_id),
+      ),
       postal_rules: (rulesOf.get(row.id) ?? []).map((rule) => ({
         country: rule.country?.trim() ?? null,
         inclusion: rule.inclusion,
@@ -343,20 +346,18 @@ export async function loadMethodConfigs(
             is_enabled: listing.is_enabled,
           }
         : undefined,
-      tiers: (tiersOf.get(row.id) ?? []).map(
-        (tier): TierCfg => ({
-          basis: tier.basis,
-          min: parseDecimal(tier.min_value),
-          max: big(tier.max_value),
-          country: tier.destination_country?.trim() ?? null,
-          subdivision: tier.destination_subdivision,
-          postal: tier.destination_postal_pattern,
-          price: parseDecimal(tier.price_amount),
-          per_unit_amount: big(tier.per_unit_amount),
-          per_unit_size: big(tier.per_unit_size),
-          sort: tier.sort,
-        }),
-      ),
+      tiers: (tiersOf.get(row.id) ?? []).map((tier): TierCfg => ({
+        basis: tier.basis,
+        min: parseDecimal(tier.min_value),
+        max: big(tier.max_value),
+        country: tier.destination_country?.trim() ?? null,
+        subdivision: tier.destination_subdivision,
+        postal: tier.destination_postal_pattern,
+        price: parseDecimal(tier.price_amount),
+        per_unit_amount: big(tier.per_unit_amount),
+        per_unit_size: big(tier.per_unit_size),
+        sort: tier.sort,
+      })),
     };
   });
 }

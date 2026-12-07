@@ -82,7 +82,11 @@ export type TierCfg = {
   sort: number;
 };
 
-export type PostalRuleCfg = { country: string | null; inclusion: 'include' | 'exclude'; pattern: string };
+export type PostalRuleCfg = {
+  country: string | null;
+  inclusion: 'include' | 'exclude';
+  pattern: string;
+};
 
 export type MethodCfg = {
   id: string;
@@ -147,7 +151,10 @@ function tierMatchesDestination(tier: TierCfg, destination: Destination): boolea
   if (tier.country !== null && tier.country !== destination.country.toUpperCase()) return false;
   if (tier.subdivision !== null) {
     const area = destination.country_area ?? '';
-    if (tier.subdivision !== area && tier.subdivision !== `${destination.country.toUpperCase()}-${area}`) {
+    if (
+      tier.subdivision !== area &&
+      tier.subdivision !== `${destination.country.toUpperCase()}-${area}`
+    ) {
       return false;
     }
   }
@@ -173,14 +180,16 @@ export function pickTableTier(
       tierMatchesDestination(tier, destination),
   );
   const rank = (tier: TierCfg) =>
-    (tier.postal === null ? 0 : 4) + (tier.subdivision === null ? 0 : 2) + (tier.country === null ? 0 : 1);
+    (tier.postal === null ? 0 : 4) +
+    (tier.subdivision === null ? 0 : 2) +
+    (tier.country === null ? 0 : 1);
   return candidates.sort((a, b) => rank(b) - rank(a) || a.sort - b.sort)[0];
 }
 
 /** §8.5 `tier_price`: the base price plus the increment above `min_value`. */
 export function tierPrice(tier: TierCfg, value: bigint): bigint {
   if (tier.per_unit_amount === null || tier.per_unit_size === null) return tier.price;
-  const units = ceilDiv(value - tier.min, tier.per_unit_size) ;
+  const units = ceilDiv(value - tier.min, tier.per_unit_size);
   return tier.price + units * tier.per_unit_amount;
 }
 
@@ -234,8 +243,12 @@ export function eligibility(
   const applicable = method.postal_rules.filter(
     (rule) => rule.country === null || rule.country === destination.country.toUpperCase(),
   );
-  const excludes = applicable.filter((rule) => rule.inclusion === 'exclude').map((rule) => rule.pattern);
-  const includes = applicable.filter((rule) => rule.inclusion === 'include').map((rule) => rule.pattern);
+  const excludes = applicable
+    .filter((rule) => rule.inclusion === 'exclude')
+    .map((rule) => rule.pattern);
+  const includes = applicable
+    .filter((rule) => rule.inclusion === 'include')
+    .map((rule) => rule.pattern);
   if (postal !== '' && matchesAnyPostal(excludes, postal)) return { code: 'POSTAL_EXCLUDED' };
   if (includes.length > 0 && (postal === '' || !matchesAnyPostal(includes, postal))) {
     return { code: 'POSTAL_NOT_INCLUDED' };
@@ -250,10 +263,16 @@ export function eligibility(
   }
   // 5 (BR-F17-14): inclusive limits
   if (listing.min_order_value !== null && profile.subtotal < listing.min_order_value) {
-    return { code: 'ORDER_VALUE_TOO_LOW', details: { minimum: listing.min_order_value.toString() } };
+    return {
+      code: 'ORDER_VALUE_TOO_LOW',
+      details: { minimum: listing.min_order_value.toString() },
+    };
   }
   if (listing.max_order_value !== null && profile.subtotal > listing.max_order_value) {
-    return { code: 'ORDER_VALUE_TOO_HIGH', details: { maximum: listing.max_order_value.toString() } };
+    return {
+      code: 'ORDER_VALUE_TOO_HIGH',
+      details: { maximum: listing.max_order_value.toString() },
+    };
   }
   // 6 (BR-F17-15)
   const weight = billableWeight(method, profile);
@@ -269,7 +288,11 @@ export function eligibility(
     for (const item of profile.items) {
       if (!item.dims) continue;
       const [l, w, h] = item.dims;
-      if ((maxL !== null && l > maxL) || (maxW !== null && w > maxW) || (maxH !== null && h > maxH)) {
+      if (
+        (maxL !== null && l > maxL) ||
+        (maxW !== null && w > maxW) ||
+        (maxH !== null && h > maxH)
+      ) {
         return { code: 'PARCEL_TOO_LARGE', details: { variant_id: item.variant_id } };
       }
     }
@@ -304,7 +327,8 @@ export function computePrice(
       base = listing.price ?? 0n;
       break;
     case 'per_item': {
-      const count = method.rate_config['count_mode'] === 'lines' ? profile.line_count : profile.unit_count;
+      const count =
+        method.rate_config['count_mode'] === 'lines' ? profile.line_count : profile.unit_count;
       const first = listing.price ?? 0n;
       const extra = listing.additional_item ?? first;
       base = first + BigInt(Math.max(0, count - 1)) * extra;
@@ -325,7 +349,11 @@ export function computePrice(
     case 'table': {
       const basis = tierBasisOf(method) ?? 'weight';
       const value =
-        basis === 'weight' ? weight : basis === 'price' ? profile.subtotal : BigInt(profile.unit_count) * ONE;
+        basis === 'weight'
+          ? weight
+          : basis === 'price'
+            ? profile.subtotal
+            : BigInt(profile.unit_count) * ONE;
       const tier = pickTableTier(method.tiers, basis, destination, value);
       if (!tier) return { ok: false, code: 'NO_TIER' };
       base = tierPrice(tier, value);

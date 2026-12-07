@@ -19,8 +19,7 @@ export const SHIPPING_ERRORS = {
     status: 409,
     message: defineMessage({
       key: 'errors.DEFAULT_ZONE_CONFLICT',
-      source:
-        'A channel can have only one default (rest of world) zone.',
+      source: 'A channel can have only one default (rest of world) zone.',
       description:
         'Message of the shipping error code DEFAULT_ZONE_CONFLICT, shown to developers and in the dashboard when a request fails.',
       ui_element: 'message',
@@ -52,8 +51,7 @@ export const SHIPPING_ERRORS = {
     status: 422,
     message: defineMessage({
       key: 'errors.TIER_OVERLAP',
-      source:
-        'Rate tiers for the same channel, basis and destination must not overlap.',
+      source: 'Rate tiers for the same channel, basis and destination must not overlap.',
       description:
         'Message of the shipping error code TIER_OVERLAP, shown to developers and in the dashboard when a request fails.',
       ui_element: 'message',
@@ -63,8 +61,7 @@ export const SHIPPING_ERRORS = {
     status: 422,
     message: defineMessage({
       key: 'errors.CARRIER_SERVICE_UNKNOWN',
-      source:
-        'This carrier service is not enabled on the carrier account.',
+      source: 'This carrier service is not enabled on the carrier account.',
       description:
         'Message of the shipping error code CARRIER_SERVICE_UNKNOWN, shown to developers and in the dashboard when a request fails.',
       ui_element: 'message',

@@ -35,7 +35,12 @@ const listing = (over: Partial<ListingCfg> = {}): ListingCfg => ({
   is_enabled: true,
   ...over,
 });
-const tier = (min: string, max: string | null, price: string, over: Partial<TierCfg> = {}): TierCfg => ({
+const tier = (
+  min: string,
+  max: string | null,
+  price: string,
+  over: Partial<TierCfg> = {},
+): TierCfg => ({
   basis: 'weight',
   min: d(min),
   max: max === null ? null : d(max),
@@ -89,7 +94,11 @@ describe('prices (§8.5)', () => {
   it('AC-05: weight tiers have an inclusive minimum and an exclusive maximum', () => {
     const m = method({
       rate_type: 'weight_based',
-      tiers: [tier('0', '5000', '16.99'), tier('5000', '10000', '21.99'), tier('10000', '31500', '29.99')],
+      tiers: [
+        tier('0', '5000', '16.99'),
+        tier('5000', '10000', '21.99'),
+        tier('10000', '31500', '29.99'),
+      ],
     });
     expect(price(m, [item({ weight: d('5000') })], '0')).toBe('21.99');
     expect(price(m, [item({ weight: d('4999.9') })], '0')).toBe('16.99');
@@ -106,7 +115,10 @@ describe('prices (§8.5)', () => {
   });
 
   it('AC-06: per item charges the first item and each additional one', () => {
-    const m = method({ rate_type: 'per_item', listing: listing({ price: d('9.99'), additional_item: d('4') }) });
+    const m = method({
+      rate_type: 'per_item',
+      listing: listing({ price: d('9.99'), additional_item: d('4') }),
+    });
     expect(price(m, [item({ quantity: 3 })], '0')).toBe('17.99');
     expect(price(m, [item({ quantity: 1 })], '0')).toBe('9.99');
     const lines = method({ ...m, rate_config: { count_mode: 'lines' } });
@@ -132,7 +144,10 @@ describe('prices (§8.5)', () => {
   it('prices by order value, quantity and adds the handling fee before the free check', () => {
     const byValue = method({
       rate_type: 'price_based',
-      tiers: [tier('0', '100', '12', { basis: 'price' }), tier('100', null, '6', { basis: 'price' })],
+      tiers: [
+        tier('0', '100', '12', { basis: 'price' }),
+        tier('100', null, '6', { basis: 'price' }),
+      ],
     });
     expect(price(byValue, [item()], '99.99')).toBe('12.00');
     expect(price(byValue, [item()], '100')).toBe('6.00');
@@ -141,11 +156,16 @@ describe('prices (§8.5)', () => {
     const byCount = method({
       rate_type: 'table',
       rate_config: { dimension: 'quantity' },
-      tiers: [tier('1', '3', '5', { basis: 'quantity' }), tier('3', null, '8', { basis: 'quantity' })],
+      tiers: [
+        tier('1', '3', '5', { basis: 'quantity' }),
+        tier('3', null, '8', { basis: 'quantity' }),
+      ],
     });
     expect(price(byCount, [item({ quantity: 2 })], '0')).toBe('5.00');
     expect(price(byCount, [item({ quantity: 3 })], '0')).toBe('8.00');
-    expect(price(method({ rate_type: 'free', listing: listing({ price: null }) }), [item()], '0')).toBe('0.00');
+    expect(
+      price(method({ rate_type: 'free', listing: listing({ price: null }) }), [item()], '0'),
+    ).toBe('0.00');
   });
 });
 
@@ -153,17 +173,31 @@ describe('eligibility (§8.4.1)', () => {
   const profile = (items = [item()], subtotal = '50') => buildProfile(items, d(subtotal));
 
   it('1–2: needs an enabled listing and the prerequisites of the rate type', () => {
-    expect(eligibility(method({ listing: undefined }), dest, profile())?.code).toBe('NOT_IN_CHANNEL');
-    expect(eligibility(method({ listing: listing({ is_enabled: false }) }), dest, profile())?.code).toBe('NOT_IN_CHANNEL');
-    expect(eligibility(method({ listing: listing({ price: null }) }), dest, profile())?.code).toBe('MISCONFIGURED');
-    expect(eligibility(method({ rate_type: 'weight_based' }), dest, profile())?.code).toBe('MISCONFIGURED');
-    expect(eligibility(method({ rate_type: 'carrier_calculated' }), dest, profile())?.code).toBe('MISCONFIGURED');
+    expect(eligibility(method({ listing: undefined }), dest, profile())?.code).toBe(
+      'NOT_IN_CHANNEL',
+    );
+    expect(
+      eligibility(method({ listing: listing({ is_enabled: false }) }), dest, profile())?.code,
+    ).toBe('NOT_IN_CHANNEL');
+    expect(eligibility(method({ listing: listing({ price: null }) }), dest, profile())?.code).toBe(
+      'MISCONFIGURED',
+    );
+    expect(eligibility(method({ rate_type: 'weight_based' }), dest, profile())?.code).toBe(
+      'MISCONFIGURED',
+    );
+    expect(eligibility(method({ rate_type: 'carrier_calculated' }), dest, profile())?.code).toBe(
+      'MISCONFIGURED',
+    );
     expect(eligibility(method(), dest, profile())).toBeNull();
   });
 
   it('AC-08 3: postal excludes win and includes need a match', () => {
-    const excluded = method({ postal_rules: [{ country: null, inclusion: 'exclude', pattern: '84-150' }] });
-    expect(eligibility(excluded, { country: 'PL', postal_code: '84-150' }, profile())?.code).toBe('POSTAL_EXCLUDED');
+    const excluded = method({
+      postal_rules: [{ country: null, inclusion: 'exclude', pattern: '84-150' }],
+    });
+    expect(eligibility(excluded, { country: 'PL', postal_code: '84-150' }, profile())?.code).toBe(
+      'POSTAL_EXCLUDED',
+    );
     expect(eligibility(excluded, { country: 'PL', postal_code: '84-151' }, profile())).toBeNull();
     expect(eligibility(excluded, { country: 'PL' }, profile())).toBeNull();
     const included = method({
@@ -173,7 +207,9 @@ describe('eligibility (§8.4.1)', () => {
       ],
     });
     expect(eligibility(included, { country: 'PL', postal_code: '00-100' }, profile())).toBeNull();
-    expect(eligibility(included, { country: 'PL', postal_code: '10-100' }, profile())?.code).toBe('POSTAL_NOT_INCLUDED');
+    expect(eligibility(included, { country: 'PL', postal_code: '10-100' }, profile())?.code).toBe(
+      'POSTAL_NOT_INCLUDED',
+    );
     expect(eligibility(included, { country: 'PL' }, profile())?.code).toBe('POSTAL_NOT_INCLUDED');
     expect(eligibility(included, dest, profile())?.code).toBe('POSTAL_EXCLUDED');
     expect(eligibility(included, { country: 'DE', postal_code: '10115' }, profile())).toBeNull();
@@ -181,7 +217,9 @@ describe('eligibility (§8.4.1)', () => {
 
   it('AC-09 4: an excluded product hides the method', () => {
     const m = method({ excluded_product_ids: new Set(['p2']) });
-    expect(eligibility(m, dest, profile([item(), item({ product_id: 'p2', variant_id: 'v2' })]))).toMatchObject({
+    expect(
+      eligibility(m, dest, profile([item(), item({ product_id: 'p2', variant_id: 'v2' })])),
+    ).toMatchObject({
       code: 'PRODUCT_EXCLUDED',
       details: { product_ids: ['p2'] },
     });
@@ -189,7 +227,9 @@ describe('eligibility (§8.4.1)', () => {
   });
 
   it('AC-10 5: order value limits are inclusive', () => {
-    const m = method({ listing: listing({ min_order_value: d('100'), max_order_value: d('500') }) });
+    const m = method({
+      listing: listing({ min_order_value: d('100'), max_order_value: d('500') }),
+    });
     expect(eligibility(m, dest, profile([item()], '99.99'))?.code).toBe('ORDER_VALUE_TOO_LOW');
     expect(eligibility(m, dest, profile([item()], '100'))).toBeNull();
     expect(eligibility(m, dest, profile([item()], '500'))).toBeNull();
@@ -198,16 +238,22 @@ describe('eligibility (§8.4.1)', () => {
 
   it('6: weight limits are inclusive', () => {
     const m = method({ min_weight: d('100'), max_weight: d('1000') });
-    expect(eligibility(m, dest, profile([item({ weight: d('99') })]))?.code).toBe('WEIGHT_OUT_OF_RANGE');
+    expect(eligibility(m, dest, profile([item({ weight: d('99') })]))?.code).toBe(
+      'WEIGHT_OUT_OF_RANGE',
+    );
     expect(eligibility(m, dest, profile([item({ weight: d('1000') })]))).toBeNull();
-    expect(eligibility(m, dest, profile([item({ weight: d('600'), quantity: 2 })]))?.code).toBe('WEIGHT_OUT_OF_RANGE');
+    expect(eligibility(m, dest, profile([item({ weight: d('600'), quantity: 2 })]))?.code).toBe(
+      'WEIGHT_OUT_OF_RANGE',
+    );
   });
 
   it('7: a unit larger than the parcel limit is refused; unknown dimensions pass', () => {
     const m = method({ max_parcel: [d('640'), d('380'), d('410')] });
     const big = item({ dims: [d('700'), d('100'), d('100')] });
     expect(eligibility(m, dest, profile([big]))?.code).toBe('PARCEL_TOO_LARGE');
-    expect(eligibility(m, dest, profile([item({ dims: [d('600'), d('300'), d('100')] })]))).toBeNull();
+    expect(
+      eligibility(m, dest, profile([item({ dims: [d('600'), d('300'), d('100')] })])),
+    ).toBeNull();
     expect(eligibility(m, dest, profile([item()]))).toBeNull();
   });
 });
@@ -215,7 +261,10 @@ describe('eligibility (§8.4.1)', () => {
 describe('billable weight (§8.6)', () => {
   it('AC-11: dimensional weight of a 40×30×20 cm, 3 kg parcel is 4.8 kg', () => {
     const m = method({ use_dimensional_weight: true, dim_divisor: 5000 });
-    const cart = buildProfile([item({ weight: d('3000'), dims: [d('400'), d('300'), d('200')] })], 0n);
+    const cart = buildProfile(
+      [item({ weight: d('3000'), dims: [d('400'), d('300'), d('200')] })],
+      0n,
+    );
     expect(formatDecimal(billableWeight(m, cart), 1)).toBe('4800.0');
     const plain = method();
     expect(formatDecimal(billableWeight(plain, cart), 1)).toBe('3000.0');

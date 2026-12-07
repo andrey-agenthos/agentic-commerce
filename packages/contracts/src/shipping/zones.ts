@@ -23,7 +23,10 @@ export type Destination = {
 };
 
 /** `zone_country_matches`: the specificity when the row covers the destination, else 0. */
-export function zoneCountryMatches(row: ZoneCountryCoverage, destination: Destination): 0 | 1 | 2 | 3 {
+export function zoneCountryMatches(
+  row: ZoneCountryCoverage,
+  destination: Destination,
+): 0 | 1 | 2 | 3 {
   if (row.country !== destination.country.toUpperCase()) return 0;
   const postal =
     destination.postal_code && normalizePostal(destination.postal_code) !== ''

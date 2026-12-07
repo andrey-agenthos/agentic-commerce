@@ -65,7 +65,8 @@ export async function cleanCountries(
     if (subdivisions.length > 0) {
       const known = await references.subdivisionCodes(country);
       for (const code of subdivisions) {
-        if (!known.has(code)) throw invalid(`${at}.subdivision_codes`, 'subdivision_not_in_country', { code });
+        if (!known.has(code))
+          throw invalid(`${at}.subdivision_codes`, 'subdivision_not_in_country', { code });
       }
     }
     out.push({

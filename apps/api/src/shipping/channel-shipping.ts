@@ -2,7 +2,7 @@ import { db, sql } from '@commerce/db';
 import type { ChannelSettingsProvider } from '../channels/providers.js';
 import type { ChannelRow } from '../channels/present.js';
 import { currencyDecimals } from './method-data.js';
-import { divRoundHalfUp, formatDecimal, parseDecimal, roundCurrency} from './money.js';
+import { divRoundHalfUp, formatDecimal, parseDecimal, roundCurrency } from './money.js';
 
 // F17 §8 / F05 §8.3: the per-channel rows of shipping (zone assignment, method listings, rate
 // tiers) as a `ChannelSettingsProvider` subset. Not one-to-one: a channel has any number of rows.
@@ -85,7 +85,8 @@ export class ChannelShippingProvider implements ChannelSettingsProvider {
     );
     for (const row of listings.rows) {
       const next: Record<string, string | null> = {};
-      for (const column of MONEY_COLUMNS) next[column] = convert(row[column] ?? null, rate, decimals);
+      for (const column of MONEY_COLUMNS)
+        next[column] = convert(row[column] ?? null, rate, decimals);
       await db.execute(sql`update shipping_method_channel_listing set
           price_amount = ${next['price_amount']}, additional_item_amount = ${next['additional_item_amount']},
           min_order_value_amount = ${next['min_order_value_amount']},
@@ -124,7 +125,9 @@ export class ChannelShippingProvider implements ChannelSettingsProvider {
 
   async delete(channel: ChannelRow): Promise<void> {
     await db.execute(sql`delete from shipping_method_rate_tier where channel_id = ${channel.id}`);
-    await db.execute(sql`delete from shipping_method_channel_listing where channel_id = ${channel.id}`);
+    await db.execute(
+      sql`delete from shipping_method_channel_listing where channel_id = ${channel.id}`,
+    );
     await db.execute(sql`delete from shipping_zone_channel where channel_id = ${channel.id}`);
   }
 }

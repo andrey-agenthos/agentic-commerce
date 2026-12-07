@@ -23,14 +23,17 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, newId, schema, sql } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
-import { diffFields, emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
+import {
+  diffFields,
+  emit,
+  environmentOf,
+  invalid,
+  notFound,
+  writeAudit,
+} from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
-import {
-  channelCountryCodes,
-  loadChannelZones,
-  resolveZonesCovering,
-} from './coverage.js';
+import { channelCountryCodes, loadChannelZones, resolveZonesCovering } from './coverage.js';
 import type { ShippingDependencies } from './ports.js';
 import { methodSummaries, copyZoneMethods } from './zone-methods.js';
 import {
@@ -116,7 +119,8 @@ function splitRelationFilters(predicate: Predicate | undefined): {
           if (!/^[A-Za-z]{2}$/.test(text)) throw invalid(`filter.${node.path}`, 'invalid_country');
           return text.toUpperCase();
         }
-        const id = decodePublicId(prefix, text) ?? (/^[0-9a-f-]{36}$/i.test(text) ? text : undefined);
+        const id =
+          decodePublicId(prefix, text) ?? (/^[0-9a-f-]{36}$/i.test(text) ? text : undefined);
         if (id === undefined) throw invalid(`filter.${node.path}`, 'invalid_id');
         return id;
       });
@@ -258,7 +262,10 @@ export async function presentZones(rows: readonly ZoneRow[]): Promise<ShippingZo
       for (const entry of zoneChannels) {
         const sold = countryByChannel.get(entry.channel_id) ?? new Set<string>();
         if (!own.some((country) => sold.has(country.country))) {
-          warnings.push({ code: 'ZONE_COUNTRIES_NOT_IN_CHANNEL', channel_id: chnId(entry.channel_id) });
+          warnings.push({
+            code: 'ZONE_COUNTRIES_NOT_IN_CHANNEL',
+            channel_id: chnId(entry.channel_id),
+          });
         }
       }
     }
@@ -298,7 +305,12 @@ async function snapshotOf(row: ZoneRow) {
 const countriesKey = (rows: readonly CleanCountry[]) =>
   rows
     .map((row) =>
-      [row.country, row.subdivision_codes.join(','), row.postal_include.join(','), row.postal_exclude.join(',')].join('|'),
+      [
+        row.country,
+        row.subdivision_codes.join(','),
+        row.postal_include.join(','),
+        row.postal_exclude.join(','),
+      ].join('|'),
     )
     .sort()
     .join(';');
@@ -354,7 +366,8 @@ export function zoneHandlers(deps: ShippingDependencies) {
     description?: string | null | undefined;
     external_reference?: string | null | undefined;
   }) {
-    const out: { name?: string; description?: string | null; external_reference?: string | null } = {};
+    const out: { name?: string; description?: string | null; external_reference?: string | null } =
+      {};
     if (input.name !== undefined) {
       const name = input.name.normalize('NFC').trim();
       if (name.length < 1 || name.length > 200) throw invalid('name', 'invalid_length');
@@ -453,7 +466,11 @@ export function zoneHandlers(deps: ShippingDependencies) {
   async function bump(zone: ZoneRow, context: OperationContext): Promise<ZoneRow> {
     const [updated] = await db
       .update(schema.shippingZone)
-      .set({ version: sql`${schema.shippingZone.version} + 1`, updated_at: new Date(), ...actorColumns(context) })
+      .set({
+        version: sql`${schema.shippingZone.version} + 1`,
+        updated_at: new Date(),
+        ...actorColumns(context),
+      })
       .where(eq(schema.shippingZone.id, zone.id))
       .returning();
     if (!updated) throw notFound();
@@ -493,12 +510,16 @@ export function zoneHandlers(deps: ShippingDependencies) {
     if (text.name === undefined) throw invalid('name', 'required');
     const isDefault = input.is_default ?? false;
     const countryRows = await cleanCountries(input.countries ?? [], deps.references);
-    if (isDefault && countryRows.length > 0) throw invalid('countries', 'default_zone_has_no_countries');
+    if (isDefault && countryRows.length > 0)
+      throw invalid('countries', 'default_zone_has_no_countries');
     if (!isDefault && countryRows.length === 0) throw invalid('countries', 'countries_required');
     if (await taken('name', environment.id, text.name)) {
       throw new ApiError({ code: 'UNIQUE', field: 'name' });
     }
-    if (text.external_reference && (await taken('external_reference', environment.id, text.external_reference))) {
+    if (
+      text.external_reference &&
+      (await taken('external_reference', environment.id, text.external_reference))
+    ) {
       throw new ApiError({ code: 'UNIQUE', field: 'external_reference' });
     }
     const count = await db.execute<{ n: string }>(
@@ -523,7 +544,9 @@ export function zoneHandlers(deps: ShippingDependencies) {
           is_active: input.is_active ?? true,
           external_reference: text.external_reference ?? null,
           ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
-          ...(input.private_metadata === undefined ? {} : { private_metadata: input.private_metadata }),
+          ...(input.private_metadata === undefined
+            ? {}
+            : { private_metadata: input.private_metadata }),
           created_by_type: context.principal.actor.type,
           created_by_id: context.principal.actor.id,
           ...actorColumns(context),
@@ -541,7 +564,12 @@ export function zoneHandlers(deps: ShippingDependencies) {
       operation: 'shipping_zone.create',
       action: 'create',
       resource: { type: 'shipping_zone', id: row.id, display: row.name },
-      after: { ...row, countries: countryRows, warehouse_ids: warehouseIds, channel_ids: channelIds },
+      after: {
+        ...row,
+        countries: countryRows,
+        warehouse_ids: warehouseIds,
+        channel_ids: channelIds,
+      },
     });
     await emit(context, 'shipping.zone.created', row.id, await snapshotOf(row));
     return row;
@@ -550,14 +578,20 @@ export function zoneHandlers(deps: ShippingDependencies) {
   const present = async (row: ZoneRow) => (await presentZones([row]))[0] as ShippingZone;
 
   async function reload(id: string): Promise<ZoneRow> {
-    const [row] = await db.select().from(schema.shippingZone).where(eq(schema.shippingZone.id, id)).limit(1);
+    const [row] = await db
+      .select()
+      .from(schema.shippingZone)
+      .where(eq(schema.shippingZone.id, id))
+      .limit(1);
     if (!row) throw notFound();
     return row;
   }
 
   return {
     create: (async (input, context) =>
-      present(await createOne(input, context))) satisfies OperationHandler<typeof shippingZoneCreate>,
+      present(await createOne(input, context))) satisfies OperationHandler<
+      typeof shippingZoneCreate
+    >,
 
     update: (async (input, context) => {
       const environment = environmentOf(context);
@@ -598,11 +632,16 @@ export function zoneHandlers(deps: ShippingDependencies) {
         next = await cleanCountries(input.countries, deps.references);
       } else if (input.countries_add !== undefined || input.countries_remove !== undefined) {
         const removed = new Set((input.countries_remove ?? []).map((code) => code.toUpperCase()));
-        const added = await cleanCountries(input.countries_add ?? [], deps.references, 'countries_add');
-        const addedCodes = new Set(added.map((row) => row.country));
-        next = [...existing.filter((row) => !removed.has(row.country) && !addedCodes.has(row.country)), ...added].sort(
-          (a, b) => a.country.localeCompare(b.country),
+        const added = await cleanCountries(
+          input.countries_add ?? [],
+          deps.references,
+          'countries_add',
         );
+        const addedCodes = new Set(added.map((row) => row.country));
+        next = [
+          ...existing.filter((row) => !removed.has(row.country) && !addedCodes.has(row.country)),
+          ...added,
+        ].sort((a, b) => a.country.localeCompare(b.country));
       }
       const isDefault = changes.is_default ?? current.is_default;
       if (isDefault && next.length > 0) throw invalid('countries', 'default_zone_has_no_countries');
@@ -615,7 +654,11 @@ export function zoneHandlers(deps: ShippingDependencies) {
       try {
         const [row] = await db
           .update(schema.shippingZone)
-          .set({ ...changes, version: sql`${schema.shippingZone.version} + 1`, ...actorColumns(context) })
+          .set({
+            ...changes,
+            version: sql`${schema.shippingZone.version} + 1`,
+            ...actorColumns(context),
+          })
           .where(eq(schema.shippingZone.id, current.id))
           .returning();
         if (!row) throw notFound();
@@ -633,7 +676,11 @@ export function zoneHandlers(deps: ShippingDependencies) {
         before: { ...current, countries: existing },
         after: { ...updated, countries: next },
       });
-      const diff: Record<string, [unknown, unknown]> = diffFields(current, updated, ZONE_CHANGE_FIELDS);
+      const diff: Record<string, [unknown, unknown]> = diffFields(
+        current,
+        updated,
+        ZONE_CHANGE_FIELDS,
+      );
       if (countriesChanged) diff['countries'] = [existing, next];
       if (Object.keys(diff).length > 0) {
         await emit(context, 'shipping.zone.updated', updated.id, await snapshotOf(updated), diff);
@@ -669,7 +716,12 @@ export function zoneHandlers(deps: ShippingDependencies) {
           relationSql(split.relations).map((condition) => sql`and ${condition}`),
           sql` `,
         )}`;
-      const found = await db.execute<{ id: string; name_key: string; created_at: string; updated_at: string }>(sql`
+      const found = await db.execute<{
+        id: string;
+        name_key: string;
+        created_at: string;
+        updated_at: string;
+      }>(sql`
         select id, lower(name) as name_key, created_at, updated_at from shipping_zone
         where ${base} and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}
         order by ${orderBy(list.sort, SORT_COLUMNS)}
@@ -677,7 +729,12 @@ export function zoneHandlers(deps: ShippingDependencies) {
       const cursorSort = list.sort.map((key) =>
         key.field === 'name' ? { ...key, field: 'name_key' } : key,
       );
-      const page = buildPage(found.rows, { ...list, sort: cursorSort }, cursorQuery, context.cursors);
+      const page = buildPage(
+        found.rows,
+        { ...list, sort: cursorSort },
+        cursorQuery,
+        context.cursors,
+      );
       let total: number | undefined;
       if (list.includeTotal) {
         const counted = await db.execute<{ n: string }>(
@@ -694,7 +751,9 @@ export function zoneHandlers(deps: ShippingDependencies) {
               .from(schema.shippingZone)
               .where(sql`${schema.shippingZone.id} in (${idList(ids)})`);
       const byId = new Map(rows.map((row) => [row.id, row]));
-      const ordered = ids.map((id) => byId.get(id)).filter((row): row is ZoneRow => row !== undefined);
+      const ordered = ids
+        .map((id) => byId.get(id))
+        .filter((row): row is ZoneRow => row !== undefined);
       return {
         items: await presentZones(ordered),
         page_info: page.page_info,
@@ -840,7 +899,8 @@ export function zoneHandlers(deps: ShippingDependencies) {
         const rowsCovering = zones.filter(
           (zone) => !zone.is_default && zone.countries.some((row) => row.country === entry.code),
         );
-        const chosen = rowsCovering.length > 0 ? rowsCovering : covering.filter((zone) => zone.is_default);
+        const chosen =
+          rowsCovering.length > 0 ? rowsCovering : covering.filter((zone) => zone.is_default);
         const defaultUsed = rowsCovering.length === 0 && covering.some((zone) => zone.is_default);
         const detail = chosen.map((zone) => {
           const row = zones
@@ -864,11 +924,18 @@ export function zoneHandlers(deps: ShippingDependencies) {
         return {
           country: entry.code,
           zone_ids: detail.map((item) => shzId(item.id)),
-          zones: detail.map((item) => ({ id: shzId(item.id), name: item.name, specificity: item.specificity })),
+          zones: detail.map((item) => ({
+            id: shzId(item.id),
+            name: item.name,
+            specificity: item.specificity,
+          })),
           default_used: defaultUsed,
           default_zone_id: defaultZone ? shzId(defaultZone.id) : null,
           warehouse_count: warehouseIds.size,
-          method_count: detail.reduce((sum, item) => sum + (methodCounts.get(item.id)?.length ?? 0), 0),
+          method_count: detail.reduce(
+            (sum, item) => sum + (methodCounts.get(item.id)?.length ?? 0),
+            0,
+          ),
           warnings,
         };
       });

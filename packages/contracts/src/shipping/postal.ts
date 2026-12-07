@@ -6,7 +6,10 @@ export const MAX_POSTAL_REGEX_LENGTH = 200;
 
 /** `normalize_postal`: uppercase, trim, no spaces or hyphens (`"02-495"` → `"02495"`). */
 export function normalizePostal(code: string): string {
-  return code.trim().toUpperCase().replaceAll(/[\s-]+/g, '');
+  return code
+    .trim()
+    .toUpperCase()
+    .replaceAll(/[\s-]+/g, '');
 }
 
 export type PostalPattern =

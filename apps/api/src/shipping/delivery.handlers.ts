@@ -1,8 +1,4 @@
-import {
-  decodePublicId,
-  encodePublicId,
-  type deliverySimulate,
-} from '@commerce/contracts';
+import { decodePublicId, encodePublicId, type deliverySimulate } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { environmentOf, invalid, notFound } from '../attributes/support.js';
 import type { OperationHandler } from '../gateway/handlers.js';
@@ -179,6 +175,8 @@ export function deliveryHandlers(deps: ShippingDependencies) {
   };
 }
 
-type SimulatedMethod = Awaited<ReturnType<OperationHandler<typeof deliverySimulate>>>['methods'][number];
+type SimulatedMethod = Awaited<
+  ReturnType<OperationHandler<typeof deliverySimulate>>
+>['methods'][number];
 
 export { invalid };

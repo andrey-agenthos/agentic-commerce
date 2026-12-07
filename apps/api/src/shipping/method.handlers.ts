@@ -26,7 +26,14 @@ import {
 } from '@commerce/contracts';
 import { db, eq, newId, schema, sql } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
-import { diffFields, emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
+import {
+  diffFields,
+  emit,
+  environmentOf,
+  invalid,
+  notFound,
+  writeAudit,
+} from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { findZone } from './zone.handlers.js';
@@ -159,7 +166,9 @@ type ListingPatch = Partial<Record<ListingColumn, string | null>> & { is_enabled
 /** Rate types whose price comes from the listing's own price (BR-F17-10). */
 const PRICE_FROM_LISTING = new Set(['flat', 'per_item']);
 
-function tierBasis(method: Pick<MethodRow, 'rate_type' | 'rate_config'>): 'weight' | 'price' | 'quantity' | undefined {
+function tierBasis(
+  method: Pick<MethodRow, 'rate_type' | 'rate_config'>,
+): 'weight' | 'price' | 'quantity' | undefined {
   switch (method.rate_type) {
     case 'weight_based':
       return 'weight';
@@ -177,7 +186,12 @@ function tierBasis(method: Pick<MethodRow, 'rate_type' | 'rate_config'>): 'weigh
 function checkRateConfig(rateType: string, config: Record<string, unknown>): void {
   if (rateType === 'table') {
     const dimension = config['dimension'];
-    if (dimension !== undefined && dimension !== 'weight' && dimension !== 'price' && dimension !== 'quantity') {
+    if (
+      dimension !== undefined &&
+      dimension !== 'weight' &&
+      dimension !== 'price' &&
+      dimension !== 'quantity'
+    ) {
       throw invalid('rate_config.dimension', 'invalid_dimension');
     }
   }
@@ -192,7 +206,8 @@ function checkRateConfig(rateType: string, config: Record<string, unknown>): voi
 function checkDescription(description: Record<string, unknown> | null | undefined): void {
   if (description === null || description === undefined) return;
   const blocks = description['blocks'];
-  if (Array.isArray(blocks) && blocks.length > 20) throw invalid('description', 'too_many_blocks', { max: 20 });
+  if (Array.isArray(blocks) && blocks.length > 20)
+    throw invalid('description', 'too_many_blocks', { max: 20 });
 }
 
 export function methodHandlers(deps: ShippingDependencies) {
@@ -328,7 +343,13 @@ export function methodHandlers(deps: ShippingDependencies) {
       const channel = await findChannelRef(item.channel_id, `${field}.channel_id`);
       if (seen.has(channel.id)) throw invalid(`${field}.channel_id`, 'duplicate_channel');
       seen.add(channel.id);
-      await upsertListing(method, channel, await listingPatch(item, channel, field), context, field);
+      await upsertListing(
+        method,
+        channel,
+        await listingPatch(item, channel, field),
+        context,
+        field,
+      );
     }
   }
 
@@ -362,9 +383,13 @@ export function methodHandlers(deps: ShippingDependencies) {
         item.max_value == null ? null : amount(item.max_value, boundPlaces, `${at}.max_value`);
       if (max !== null && max <= min) throw invalid(`${at}.max_value`, 'max_not_above_min');
       const perAmount =
-        item.per_unit_amount == null ? null : amount(item.per_unit_amount, decimals, `${at}.per_unit_amount`);
+        item.per_unit_amount == null
+          ? null
+          : amount(item.per_unit_amount, decimals, `${at}.per_unit_amount`);
       const perSize =
-        item.per_unit_size == null ? null : amount(item.per_unit_size, boundPlaces, `${at}.per_unit_size`);
+        item.per_unit_size == null
+          ? null
+          : amount(item.per_unit_size, boundPlaces, `${at}.per_unit_size`);
       if ((perAmount === null) !== (perSize === null) || (perSize !== null && perSize <= 0n)) {
         throw invalid(`${at}.per_unit_size`, 'per_unit_pair');
       }
@@ -395,7 +420,11 @@ export function methodHandlers(deps: ShippingDependencies) {
     // BR-F17-13: tiers of the same destination do not overlap ([min, max) ranges).
     const groups = new Map<string, { min: bigint; max: bigint | null; index: number }[]>();
     for (const [index, row] of rows.entries()) {
-      const key = [row.destination_country, row.destination_subdivision, row.destination_postal_pattern].join('|');
+      const key = [
+        row.destination_country,
+        row.destination_subdivision,
+        row.destination_postal_pattern,
+      ].join('|');
       const list = groups.get(key) ?? [];
       list.push({
         min: parseDecimal(row.min_value as string),
@@ -498,7 +527,9 @@ export function methodHandlers(deps: ShippingDependencies) {
       added += inserted.length;
     }
     if ((await excludedCount(method.id)) > MAX_EXCLUDED_PRODUCTS_PER_METHOD) {
-      throw invalid('product_ids', 'too_many_excluded_products', { max: MAX_EXCLUDED_PRODUCTS_PER_METHOD });
+      throw invalid('product_ids', 'too_many_excluded_products', {
+        max: MAX_EXCLUDED_PRODUCTS_PER_METHOD,
+      });
     }
     return added;
   }
@@ -535,9 +566,12 @@ export function methodHandlers(deps: ShippingDependencies) {
     }
     if (input.carrier_account_id != null) throw invalid('carrier_account_id', 'not_available');
     if (input.external_app_id != null) throw invalid('external_app_id', 'not_available');
-    if (input.carrier_service_code !== undefined) out.carrier_service_code = input.carrier_service_code;
-    if (input.pickup_point_provider !== undefined) out.pickup_point_provider = input.pickup_point_provider;
-    if (input.pickup_point_types !== undefined) out.pickup_point_types = [...new Set(input.pickup_point_types)];
+    if (input.carrier_service_code !== undefined)
+      out.carrier_service_code = input.carrier_service_code;
+    if (input.pickup_point_provider !== undefined)
+      out.pickup_point_provider = input.pickup_point_provider;
+    if (input.pickup_point_types !== undefined)
+      out.pickup_point_types = [...new Set(input.pickup_point_types)];
     if (input.min_weight_grams !== undefined) out.min_weight_grams = input.min_weight_grams;
     if (input.max_weight_grams !== undefined) out.max_weight_grams = input.max_weight_grams;
     if (input.max_parcel !== undefined) {
@@ -546,11 +580,16 @@ export function methodHandlers(deps: ShippingDependencies) {
       out.max_parcel_height_mm = input.max_parcel?.height_mm ?? null;
     }
     if (input.max_parcels !== undefined) out.max_parcels = input.max_parcels;
-    if (input.use_dimensional_weight !== undefined) out.use_dimensional_weight = input.use_dimensional_weight;
+    if (input.use_dimensional_weight !== undefined)
+      out.use_dimensional_weight = input.use_dimensional_weight;
     if (input.dim_divisor !== undefined) out.dim_divisor = input.dim_divisor;
-    if (input.processing_days_override !== undefined) out.processing_days_override = input.processing_days_override;
+    if (input.processing_days_override !== undefined)
+      out.processing_days_override = input.processing_days_override;
     if (input.cutoff_time_override !== undefined) {
-      if (input.cutoff_time_override !== null && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(input.cutoff_time_override)) {
+      if (
+        input.cutoff_time_override !== null &&
+        !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(input.cutoff_time_override)
+      ) {
         throw invalid('cutoff_time_override', 'invalid_time');
       }
       out.cutoff_time_override = input.cutoff_time_override;
@@ -560,22 +599,27 @@ export function methodHandlers(deps: ShippingDependencies) {
     if (input.delivery_weekdays !== undefined) {
       out.delivery_weekdays = [...new Set(input.delivery_weekdays)].sort((a, b) => a - b);
     }
-    if (input.use_carrier_estimate !== undefined) out.use_carrier_estimate = input.use_carrier_estimate;
+    if (input.use_carrier_estimate !== undefined)
+      out.use_carrier_estimate = input.use_carrier_estimate;
     if (input.tax_class_id !== undefined) {
       if (input.tax_class_id === null) out.tax_class_id = null;
       else {
         const id = decodePublicId('txc', input.tax_class_id);
-        if (id === undefined || !(await deps.catalog.taxClassExists(id))) throw notFound('tax_class_id');
+        if (id === undefined || !(await deps.catalog.taxClassExists(id)))
+          throw notFound('tax_class_id');
         out.tax_class_id = id;
       }
     }
     if (input.requires_phone !== undefined) out.requires_phone = input.requires_phone;
-    if (input.allows_cash_on_delivery !== undefined) out.allows_cash_on_delivery = input.allows_cash_on_delivery;
+    if (input.allows_cash_on_delivery !== undefined)
+      out.allows_cash_on_delivery = input.allows_cash_on_delivery;
     if (input.is_active !== undefined) out.is_active = input.is_active;
     if (input.sort !== undefined) out.sort = input.sort;
-    if (input.local_delivery_config !== undefined) out.local_delivery_config = input.local_delivery_config;
+    if (input.local_delivery_config !== undefined)
+      out.local_delivery_config = input.local_delivery_config;
     if (input.label_defaults !== undefined) out.label_defaults = input.label_defaults;
-    if (input.external_reference !== undefined) out.external_reference = input.external_reference?.trim() || null;
+    if (input.external_reference !== undefined)
+      out.external_reference = input.external_reference?.trim() || null;
     if (input.metadata !== undefined) out.metadata = input.metadata;
     if (input.private_metadata !== undefined) out.private_metadata = input.private_metadata;
     return out;
@@ -616,11 +660,20 @@ export function methodHandlers(deps: ShippingDependencies) {
   return {
     create: (async (input, context) => {
       const environment = environmentOf(context);
-      const zone = await findZone(environment.id, input.shipping_zone_id, { field: 'shipping_zone_id' });
+      const zone = await findZone(environment.id, input.shipping_zone_id, {
+        field: 'shipping_zone_id',
+      });
       if (input.fulfillment_type === 'local_delivery') {
         throw invalid('fulfillment_type', 'fulfillment_type_not_available');
       }
-      const { shipping_zone_id: _z, channel_listings, tiers, postal_rules, excluded_product_ids, ...fields } = input;
+      const {
+        shipping_zone_id: _z,
+        channel_listings,
+        tiers,
+        postal_rules,
+        excluded_product_ids,
+        ...fields
+      } = input;
       void _z;
       const values = await fieldValues(fields, {
         rate_type: input.rate_type ?? 'flat',
@@ -670,10 +723,15 @@ export function methodHandlers(deps: ShippingDependencies) {
         entry.items.push(tier);
         byChannel.set(channel.id, entry);
       }
-      for (const entry of byChannel.values()) await replaceTiers(row, entry.channel, entry.items, 'tiers');
+      for (const entry of byChannel.values())
+        await replaceTiers(row, entry.channel, entry.items, 'tiers');
       await addRules(row, postal_rules ?? [], 'postal_rules');
       if (excluded_product_ids && excluded_product_ids.length > 0) {
-        await addExclusions(row, await resolveProducts(excluded_product_ids, 'excluded_product_ids'), context);
+        await addExclusions(
+          row,
+          await resolveProducts(excluded_product_ids, 'excluded_product_ids'),
+          context,
+        );
       }
       const snapshot = await snapshotOf(row);
       await writeAudit(deps.audit, context, {
@@ -705,10 +763,14 @@ export function methodHandlers(deps: ShippingDependencies) {
       checkMerged(next);
       if (values.rate_type !== undefined && values.rate_type !== current.rate_type) {
         // The tiers of a method belong to its rate type; a change starts them over.
-        await db.execute(sql`delete from shipping_method_rate_tier where shipping_method_id = ${current.id}`);
+        await db.execute(
+          sql`delete from shipping_method_rate_tier where shipping_method_id = ${current.id}`,
+        );
       }
       if (values.rate_config !== undefined && tierBasis(next) !== tierBasis(current)) {
-        await db.execute(sql`delete from shipping_method_rate_tier where shipping_method_id = ${current.id}`);
+        await db.execute(
+          sql`delete from shipping_method_rate_tier where shipping_method_id = ${current.id}`,
+        );
       }
       const before = await snapshotOf(current);
       let updated: MethodRow;
@@ -737,7 +799,8 @@ export function methodHandlers(deps: ShippingDependencies) {
         after: eventSnapshot(after),
       });
       const diff = diffFields(current, updated, METHOD_CHANGE_FIELDS);
-      if (JSON.stringify(before.tiers) !== JSON.stringify(after.tiers)) diff['tiers'] = [before.tiers, after.tiers];
+      if (JSON.stringify(before.tiers) !== JSON.stringify(after.tiers))
+        diff['tiers'] = [before.tiers, after.tiers];
       if (Object.keys(diff).length > 0) {
         await emit(context, 'shipping.method.updated', updated.id, eventSnapshot(after), diff);
       }
@@ -768,7 +831,8 @@ export function methodHandlers(deps: ShippingDependencies) {
       let rest = list.filter;
       const take = (node: NonNullable<typeof rest>): typeof rest => {
         if (node.kind === 'compare' && (node.path === 'zone_id' || node.path === 'channel_id')) {
-          if (node.op !== 'eq' && node.op !== 'in') throw invalid(`filter.${node.path}`, 'operator_not_supported');
+          if (node.op !== 'eq' && node.op !== 'in')
+            throw invalid(`filter.${node.path}`, 'operator_not_supported');
           const prefix = node.path === 'zone_id' ? 'shz' : 'chn';
           const ids = (Array.isArray(node.value) ? node.value : [node.value]).map((value) => {
             const id = decodePublicId(prefix, String(value));
@@ -783,7 +847,9 @@ export function methodHandlers(deps: ShippingDependencies) {
           return undefined;
         }
         if (node.kind === 'and') {
-          const kept = node.items.map(take).filter((item): item is NonNullable<typeof rest> => item !== undefined);
+          const kept = node.items
+            .map(take)
+            .filter((item): item is NonNullable<typeof rest> => item !== undefined);
           return kept.length === 0 ? undefined : { kind: 'and', items: kept };
         }
         return node;
@@ -794,13 +860,26 @@ export function methodHandlers(deps: ShippingDependencies) {
           relations.map((condition) => sql`and ${condition}`),
           sql` `,
         )}`;
-      const found = await db.execute<{ id: string; name_key: string; sort: number; created_at: string; updated_at: string }>(sql`
+      const found = await db.execute<{
+        id: string;
+        name_key: string;
+        sort: number;
+        created_at: string;
+        updated_at: string;
+      }>(sql`
         select id, lower(name) as name_key, sort, created_at, updated_at from shipping_method
         where ${base} and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}
         order by ${orderBy(list.sort, SORT_COLUMNS)}
         limit ${list.first + 1}`);
-      const cursorSort = list.sort.map((key) => (key.field === 'name' ? { ...key, field: 'name_key' } : key));
-      const page = buildPage(found.rows, { ...list, sort: cursorSort }, cursorQuery, context.cursors);
+      const cursorSort = list.sort.map((key) =>
+        key.field === 'name' ? { ...key, field: 'name_key' } : key,
+      );
+      const page = buildPage(
+        found.rows,
+        { ...list, sort: cursorSort },
+        cursorQuery,
+        context.cursors,
+      );
       let total: number | undefined;
       if (list.includeTotal) {
         const counted = await db.execute<{ n: string }>(
@@ -817,7 +896,9 @@ export function methodHandlers(deps: ShippingDependencies) {
               .from(schema.shippingMethod)
               .where(sql`${schema.shippingMethod.id} in (${idList(ids)})`);
       const byId = new Map(rows.map((row) => [row.id, row]));
-      const ordered = ids.map((id) => byId.get(id)).filter((row): row is MethodRow => row !== undefined);
+      const ordered = ids
+        .map((id) => byId.get(id))
+        .filter((row): row is MethodRow => row !== undefined);
       return {
         items: await presentMethods(ordered),
         page_info: page.page_info,
@@ -860,7 +941,13 @@ export function methodHandlers(deps: ShippingDependencies) {
           sql`delete from shipping_method_rate_tier where shipping_method_id = ${method.id} and channel_id = ${channel.id}`,
         );
       }
-      return finishPartChange(context, 'shipping_method.set_channel_listings', method, before, 'channel_listings');
+      return finishPartChange(
+        context,
+        'shipping_method.set_channel_listings',
+        method,
+        before,
+        'channel_listings',
+      );
     }) satisfies OperationHandler<typeof shippingMethodSetChannelListings>,
 
     setTiers: (async (input, context) => {
@@ -877,7 +964,9 @@ export function methodHandlers(deps: ShippingDependencies) {
       const method = await findMethod(environment.id, input.id, { lock: true, field: 'id' });
       const before = await snapshotOf(method);
       if (input.rules !== undefined) {
-        await db.execute(sql`delete from shipping_method_postal_rule where shipping_method_id = ${method.id}`);
+        await db.execute(
+          sql`delete from shipping_method_postal_rule where shipping_method_id = ${method.id}`,
+        );
         await addRules(method, input.rules, 'rules');
       }
       if (input.remove !== undefined && input.remove.length > 0) {
@@ -889,7 +978,13 @@ export function methodHandlers(deps: ShippingDependencies) {
         );
       }
       if (input.add !== undefined) await addRules(method, input.add, 'add');
-      return finishPartChange(context, 'shipping_method.set_postal_rules', method, before, 'postal_rules');
+      return finishPartChange(
+        context,
+        'shipping_method.set_postal_rules',
+        method,
+        before,
+        'postal_rules',
+      );
     }) satisfies OperationHandler<typeof shippingMethodSetPostalRules>,
 
     excludeProducts: (async (input, context) => {
@@ -906,9 +1001,15 @@ export function methodHandlers(deps: ShippingDependencies) {
           resource: { type: 'shipping_method', id: method.id, display: method.name },
           context: { product_count: added },
         });
-        await emit(context, 'shipping.method.updated', method.id, eventSnapshot(await snapshotOf(updated)), {
-          excluded_product_count: [count - added, count],
-        });
+        await emit(
+          context,
+          'shipping.method.updated',
+          method.id,
+          eventSnapshot(await snapshotOf(updated)),
+          {
+            excluded_product_count: [count - added, count],
+          },
+        );
       }
       return { excluded_product_count: count, added };
     }) satisfies OperationHandler<typeof shippingMethodExcludeProducts>,
@@ -935,9 +1036,15 @@ export function methodHandlers(deps: ShippingDependencies) {
           resource: { type: 'shipping_method', id: method.id, display: method.name },
           context: { product_count: removed.rows.length },
         });
-        await emit(context, 'shipping.method.updated', method.id, eventSnapshot(await snapshotOf(updated)), {
-          excluded_product_count: [count + removed.rows.length, count],
-        });
+        await emit(
+          context,
+          'shipping.method.updated',
+          method.id,
+          eventSnapshot(await snapshotOf(updated)),
+          {
+            excluded_product_count: [count + removed.rows.length, count],
+          },
+        );
       }
       return { excluded_product_count: count, removed: removed.rows.length };
     }) satisfies OperationHandler<typeof shippingMethodIncludeProducts>,
@@ -961,7 +1068,10 @@ export function methodHandlers(deps: ShippingDependencies) {
           source_hash: hash,
         })
         .onConflictDoUpdate({
-          target: [schema.shippingMethodTranslation.shipping_method_id, schema.shippingMethodTranslation.locale],
+          target: [
+            schema.shippingMethodTranslation.shipping_method_id,
+            schema.shippingMethodTranslation.locale,
+          ],
           set: {
             name: input.name ?? null,
             description: input.description ?? null,
@@ -993,7 +1103,11 @@ export function methodHandlers(deps: ShippingDependencies) {
         wanted.push(id);
       }
       const have = new Set(rows.rows.map((row) => row.id));
-      if (wanted.length !== have.size || new Set(wanted).size !== wanted.length || wanted.some((id) => !have.has(id))) {
+      if (
+        wanted.length !== have.size ||
+        new Set(wanted).size !== wanted.length ||
+        wanted.some((id) => !have.has(id))
+      ) {
         throw invalid('method_ids', 'must_equal_zone_methods');
       }
       for (const [index, id] of wanted.entries()) {
@@ -1029,7 +1143,10 @@ export function methodHandlers(deps: ShippingDependencies) {
       const touched = new Map<string, MethodRow>();
       for (const item of input.items ?? []) {
         try {
-          const method = await findMethod(environment.id, item.method_id, { lock: !dryRun, field: 'method_id' });
+          const method = await findMethod(environment.id, item.method_id, {
+            lock: !dryRun,
+            field: 'method_id',
+          });
           const channel = await findChannelRef(item.channel_id, 'channel_id');
           const patch = await listingPatch(item, channel, 'item');
           if (!dryRun) {
@@ -1039,7 +1156,12 @@ export function methodHandlers(deps: ShippingDependencies) {
           results.push({ method_id: item.method_id, channel_id: item.channel_id, ok: true });
         } catch (error) {
           if (!(error instanceof ApiError)) throw error;
-          results.push({ method_id: item.method_id, channel_id: item.channel_id, ok: false, error: apiInvalid(error) });
+          results.push({
+            method_id: item.method_id,
+            channel_id: item.channel_id,
+            ok: false,
+            error: apiInvalid(error),
+          });
         }
       }
       const adjust = input.adjust;
@@ -1048,7 +1170,10 @@ export function methodHandlers(deps: ShippingDependencies) {
         const decimals = await currencyDecimals(channel.currency);
         const column = LISTING_FIELDS.find(([key]) => key === adjust.field)?.[1];
         if (!column) throw invalid('adjust.field', 'unknown_field');
-        const conditions = [sql`l.channel_id = ${channel.id}`, sql`m.environment_id = ${environment.id}`];
+        const conditions = [
+          sql`l.channel_id = ${channel.id}`,
+          sql`m.environment_id = ${environment.id}`,
+        ];
         if (adjust.zone_id) {
           const zone = await findZone(environment.id, adjust.zone_id, { field: 'adjust.zone_id' });
           conditions.push(sql`m.shipping_zone_id = ${zone.id}`);
@@ -1062,11 +1187,19 @@ export function methodHandlers(deps: ShippingDependencies) {
           conditions.push(sql`m.id in (${idList(ids)})`);
         }
         if (adjust.rate_type?.length) {
-          conditions.push(sql`m.rate_type in (${sql.join(adjust.rate_type.map((value) => sql`${value}`), sql`, `)})`);
+          conditions.push(
+            sql`m.rate_type in (${sql.join(
+              adjust.rate_type.map((value) => sql`${value}`),
+              sql`, `,
+            )})`,
+          );
         }
         if (adjust.fulfillment_type?.length) {
           conditions.push(
-            sql`m.fulfillment_type in (${sql.join(adjust.fulfillment_type.map((value) => sql`${value}`), sql`, `)})`,
+            sql`m.fulfillment_type in (${sql.join(
+              adjust.fulfillment_type.map((value) => sql`${value}`),
+              sql`, `,
+            )})`,
           );
         }
         const rows = await db.execute<{ method_id: string; value: string | null }>(sql`
@@ -1084,7 +1217,13 @@ export function methodHandlers(deps: ShippingDependencies) {
           else next = mul(before, ONE + divRoundHalfUp(delta * ONE, 100n * ONE));
           if (next !== null) next = roundCurrency(next, decimals);
           if (next !== null && next < 0n) {
-            results.push({ method_id: publicId, channel_id: adjust.channel_id, field: adjust.field, ok: false, error: 'INVALID' });
+            results.push({
+              method_id: publicId,
+              channel_id: adjust.channel_id,
+              field: adjust.field,
+              ok: false,
+              error: 'INVALID',
+            });
             continue;
           }
           if (next === null) {
@@ -1127,9 +1266,15 @@ export function methodHandlers(deps: ShippingDependencies) {
           action: 'update',
           resource: { type: 'shipping_method', id: method.id, display: method.name },
         });
-        await emit(context, 'shipping.method.updated', method.id, eventSnapshot(await snapshotOf(updated)), {
-          channel_listings: ['previous', 'bulk_update'],
-        });
+        await emit(
+          context,
+          'shipping.method.updated',
+          method.id,
+          eventSnapshot(await snapshotOf(updated)),
+          {
+            channel_listings: ['previous', 'bulk_update'],
+          },
+        );
       }
       return { results, dry_run: dryRun };
     }) satisfies OperationHandler<typeof shippingMethodBulkUpdateListings>,

@@ -41,7 +41,13 @@ type MethodBody = {
   rate_type: string;
   version: number;
   channel_listings: Listing[];
-  tiers: { id: string; min_value: string; max_value: string | null; price: string; basis: string }[];
+  tiers: {
+    id: string;
+    min_value: string;
+    max_value: string | null;
+    price: string;
+    basis: string;
+  }[];
   postal_rules: { id: string; pattern: string; inclusion: string }[];
   excluded_product_count: number;
   translations: { locale: string; is_outdated: boolean }[];
@@ -62,7 +68,10 @@ type SimulateBody = {
   options: Simulated[];
   packing: { actual_weight_grams: string; unit_count: number };
 };
-type ErrorBody = { error?: { code?: string; field?: string }; errors?: { code: string; field?: string }[] };
+type ErrorBody = {
+  error?: { code?: string; field?: string };
+  errors?: { code: string; field?: string }[];
+};
 const errorOf = (result: { body: Json }) => {
   const body = result.body as unknown as ErrorBody;
   return (body.errors ?? [body.error]).filter(Boolean)[0] as { code: string; field?: string };
@@ -98,9 +107,11 @@ async function product(grams: number): Promise<{ product: string; variant: strin
   return { product: made.id, variant };
 }
 
-const simulate = async (
-  body: { lines: { variant_id: string; quantity: number }[]; postal_code?: string; subtotal?: string },
-): Promise<SimulateBody> =>
+const simulate = async (body: {
+  lines: { variant_id: string; quantity: number }[];
+  postal_code?: string;
+  subtotal?: string;
+}): Promise<SimulateBody> =>
   ok<SimulateBody>(
     await post('/delivery/simulate', {
       channel_id: pl.id,
@@ -167,7 +178,13 @@ describe('methods, listings and validation', () => {
     });
     expect(made.id).toMatch(/^shm_/);
     expect(made.channel_listings).toMatchObject([
-      { channel_id: pl.id, currency: 'PLN', price: '13.99', free_above: '199.00', is_enabled: true },
+      {
+        channel_id: pl.id,
+        currency: 'PLN',
+        price: '13.99',
+        free_above: '199.00',
+        is_enabled: true,
+      },
     ]);
     const audit = await app.inEnvironment(() =>
       db
@@ -179,7 +196,11 @@ describe('methods, listings and validation', () => {
     expect((await app.eventsOf('shipping.method.created')).length).toBeGreaterThan(0);
     const fetched = ok<MethodBody>(await get(`/shipping-method/${made.id}`));
     expect(fetched.name).toBe('Courier');
-    const listed = ok<{ items: MethodBody[] }>(await get(`/shipping-method?filter=${encodeURIComponent(JSON.stringify({ zone_id: { eq: zoneId } }))}`));
+    const listed = ok<{ items: MethodBody[] }>(
+      await get(
+        `/shipping-method?filter=${encodeURIComponent(JSON.stringify({ zone_id: { eq: zoneId } }))}`,
+      ),
+    );
     expect(listed.items.map((entry) => entry.id)).toContain(made.id);
   });
 
@@ -215,7 +236,10 @@ describe('methods, listings and validation', () => {
       rate_type: 'carrier_calculated',
     });
     expect(carrier.status).toBe(422);
-    const weight = await method({ rate_type: 'weight_based', channel_listings: [{ channel_id: pl.id }] });
+    const weight = await method({
+      rate_type: 'weight_based',
+      channel_listings: [{ channel_id: pl.id }],
+    });
     const overlap = await post(`/shipping-method/${weight.id}/set-tiers`, {
       channel_id: pl.id,
       tiers: [
@@ -252,9 +276,17 @@ describe('methods, listings and validation', () => {
     });
     expect(denied.status).toBe(403);
     const made = await method();
-    const stale = await patch(`/shipping-method/${made.id}`, { name: 'Renamed', expected_version: made.version + 5 });
+    const stale = await patch(`/shipping-method/${made.id}`, {
+      name: 'Renamed',
+      expected_version: made.version + 5,
+    });
     expect(stale.status).toBe(409);
-    const renamed = ok<MethodBody>(await patch(`/shipping-method/${made.id}`, { name: 'Renamed', expected_version: made.version }));
+    const renamed = ok<MethodBody>(
+      await patch(`/shipping-method/${made.id}`, {
+        name: 'Renamed',
+        expected_version: made.version,
+      }),
+    );
     expect(renamed.version).toBe(made.version + 1);
     expect((await app.eventsOf('shipping.method.updated')).length).toBeGreaterThan(0);
   });
@@ -269,12 +301,19 @@ describe('methods, listings and validation', () => {
     expect(renamed.translations[0]?.is_outdated).toBe(true);
     const other = await method();
     const all = ok<{ items: MethodBody[] }>(
-      await get(`/shipping-method?filter=${encodeURIComponent(JSON.stringify({ zone_id: { eq: zoneId } }))}&first=100`),
+      await get(
+        `/shipping-method?filter=${encodeURIComponent(JSON.stringify({ zone_id: { eq: zoneId } }))}&first=100`,
+      ),
     );
     const ids = all.items.map((entry) => entry.id).reverse();
-    const reordered = ok<{ method_ids: string[] }>(await post('/shipping-method/reorder', { zone_id: zoneId, method_ids: ids }));
+    const reordered = ok<{ method_ids: string[] }>(
+      await post('/shipping-method/reorder', { zone_id: zoneId, method_ids: ids }),
+    );
     expect(reordered.method_ids).toEqual(ids);
-    const partial = await post('/shipping-method/reorder', { zone_id: zoneId, method_ids: [other.id] });
+    const partial = await post('/shipping-method/reorder', {
+      zone_id: zoneId,
+      method_ids: [other.id],
+    });
     expect(partial.status).toBe(422);
     const removed = await app.call(admin, 'DELETE', `/shipping-method/${other.id}`);
     expect(ok<{ deleted: boolean }>(removed).deleted).toBe(true);
@@ -288,14 +327,32 @@ describe('delivery.simulate (AC-F17-04..10)', () => {
       channel_listings: [{ channel_id: pl.id, price: '13.99', free_above: '199.00' }],
     });
     const item = await product(500);
-    const free = verdict(await simulate({ lines: [{ variant_id: item.variant, quantity: 1 }], subtotal: '199.00' }), made.id);
-    expect(free).toMatchObject({ offered: true, is_free_by_threshold: true, price: { amount: '0.00', currency: 'PLN' }, original_price: { amount: '13.99' } });
-    const paid = verdict(await simulate({ lines: [{ variant_id: item.variant, quantity: 1 }], subtotal: '150.00' }), made.id);
-    expect(paid).toMatchObject({ is_free_by_threshold: false, price: { amount: '13.99' }, original_price: null });
+    const free = verdict(
+      await simulate({ lines: [{ variant_id: item.variant, quantity: 1 }], subtotal: '199.00' }),
+      made.id,
+    );
+    expect(free).toMatchObject({
+      offered: true,
+      is_free_by_threshold: true,
+      price: { amount: '0.00', currency: 'PLN' },
+      original_price: { amount: '13.99' },
+    });
+    const paid = verdict(
+      await simulate({ lines: [{ variant_id: item.variant, quantity: 1 }], subtotal: '150.00' }),
+      made.id,
+    );
+    expect(paid).toMatchObject({
+      is_free_by_threshold: false,
+      price: { amount: '13.99' },
+      original_price: null,
+    });
   });
 
   it('AC-05: weight tiers pick the tier of the cart weight', async () => {
-    const made = await method({ rate_type: 'weight_based', channel_listings: [{ channel_id: pl.id }] });
+    const made = await method({
+      rate_type: 'weight_based',
+      channel_listings: [{ channel_id: pl.id }],
+    });
     ok<MethodBody>(
       await post(`/shipping-method/${made.id}/set-tiers`, {
         channel_id: pl.id,
@@ -310,7 +367,10 @@ describe('delivery.simulate (AC-F17-04..10)', () => {
     expect(verdict(result, made.id).price?.amount).toBe('21.99');
     expect(result.packing.actual_weight_grams).toBe('5000.000');
     const heavy = await product(20_000);
-    const none = verdict(await simulate({ lines: [{ variant_id: heavy.variant, quantity: 1 }] }), made.id);
+    const none = verdict(
+      await simulate({ lines: [{ variant_id: heavy.variant, quantity: 1 }] }),
+      made.id,
+    );
     expect(none).toMatchObject({ offered: false, reason_code: 'NO_TIER' });
   });
 
@@ -320,7 +380,10 @@ describe('delivery.simulate (AC-F17-04..10)', () => {
       channel_listings: [{ channel_id: pl.id, price: '9.99', additional_item: '4.00' }],
     });
     const item = await product(100);
-    const result = verdict(await simulate({ lines: [{ variant_id: item.variant, quantity: 3 }] }), made.id);
+    const result = verdict(
+      await simulate({ lines: [{ variant_id: item.variant, quantity: 3 }] }),
+      made.id,
+    );
     expect(result.price?.amount).toBe('17.99');
   });
 
@@ -335,14 +398,24 @@ describe('delivery.simulate (AC-F17-04..10)', () => {
         channel_id: pl.id,
         tiers: [
           { min_value: '0', max_value: '10000', destination_country: 'PL', price: '19.99' },
-          { min_value: '0', max_value: '10000', destination_country: 'PL', destination_postal_pattern: '84-1*', price: '39.99' },
+          {
+            min_value: '0',
+            max_value: '10000',
+            destination_country: 'PL',
+            destination_postal_pattern: '84-1*',
+            price: '39.99',
+          },
         ],
       }),
     );
     const item = await product(1000);
     const lines = [{ variant_id: item.variant, quantity: 1 }];
-    expect(verdict(await simulate({ lines, postal_code: '84-150' }), made.id).price?.amount).toBe('39.99');
-    expect(verdict(await simulate({ lines, postal_code: '00-950' }), made.id).price?.amount).toBe('19.99');
+    expect(verdict(await simulate({ lines, postal_code: '84-150' }), made.id).price?.amount).toBe(
+      '39.99',
+    );
+    expect(verdict(await simulate({ lines, postal_code: '00-950' }), made.id).price?.amount).toBe(
+      '19.99',
+    );
   });
 
   it('AC-08: an excluded postal code hides the method', async () => {
@@ -369,59 +442,108 @@ describe('delivery.simulate (AC-F17-04..10)', () => {
     );
     expect(added).toEqual({ added: 1, excluded_product_count: 1 });
     const lines = [{ variant_id: item.variant, quantity: 1 }];
-    expect(verdict(await simulate({ lines }), made.id)).toMatchObject({ offered: false, reason_code: 'PRODUCT_EXCLUDED' });
-    const again = ok<{ added: number }>(await post(`/shipping-method/${made.id}/exclude-products`, { product_ids: [item.product] }));
+    expect(verdict(await simulate({ lines }), made.id)).toMatchObject({
+      offered: false,
+      reason_code: 'PRODUCT_EXCLUDED',
+    });
+    const again = ok<{ added: number }>(
+      await post(`/shipping-method/${made.id}/exclude-products`, { product_ids: [item.product] }),
+    );
     expect(again.added).toBe(0);
-    ok<{ removed: number }>(await post(`/shipping-method/${made.id}/include-products`, { product_ids: [item.product] }));
+    ok<{ removed: number }>(
+      await post(`/shipping-method/${made.id}/include-products`, { product_ids: [item.product] }),
+    );
     expect(verdict(await simulate({ lines }), made.id).offered).toBe(true);
   });
 
   it('AC-10: order value limits hide the method', async () => {
     const made = await method({
-      channel_listings: [{ channel_id: pl.id, price: '5.00', min_order_value: '100.00', max_order_value: '500.00' }],
+      channel_listings: [
+        { channel_id: pl.id, price: '5.00', min_order_value: '100.00', max_order_value: '500.00' },
+      ],
     });
     const item = await product(100);
     const lines = [{ variant_id: item.variant, quantity: 1 }];
-    expect(verdict(await simulate({ lines, subtotal: '99.99' }), made.id)).toMatchObject({ offered: false, reason_code: 'ORDER_VALUE_TOO_LOW' });
+    expect(verdict(await simulate({ lines, subtotal: '99.99' }), made.id)).toMatchObject({
+      offered: false,
+      reason_code: 'ORDER_VALUE_TOO_LOW',
+    });
     expect(verdict(await simulate({ lines, subtotal: '100.00' }), made.id).offered).toBe(true);
-    expect(verdict(await simulate({ lines, subtotal: '500.01' }), made.id).reason_code).toBe('ORDER_VALUE_TOO_HIGH');
+    expect(verdict(await simulate({ lines, subtotal: '500.01' }), made.id).reason_code).toBe(
+      'ORDER_VALUE_TOO_HIGH',
+    );
   });
 
   it('reports no zone for a destination outside every zone and inactive methods', async () => {
     const item = await product(100);
     const lines = [{ variant_id: item.variant, quantity: 1 }];
     const abroad = ok<SimulateBody>(
-      await post('/delivery/simulate', { channel_id: pl.id, destination: { country: 'DE', postal_code: '10115' }, lines }),
+      await post('/delivery/simulate', {
+        channel_id: pl.id,
+        destination: { country: 'DE', postal_code: '10115' },
+        lines,
+      }),
     );
     expect(abroad.no_zone).toBe(true);
     const made = await method({ is_active: false });
-    expect(verdict(await simulate({ lines }), made.id)).toMatchObject({ offered: false, reason_code: 'METHOD_INACTIVE' });
-    expect((await simulate({ lines })).options.map((entry) => entry.method_id)).not.toContain(made.id);
+    expect(verdict(await simulate({ lines }), made.id)).toMatchObject({
+      offered: false,
+      reason_code: 'METHOD_INACTIVE',
+    });
+    expect((await simulate({ lines })).options.map((entry) => entry.method_id)).not.toContain(
+      made.id,
+    );
   });
 });
 
 describe('bulk updates, duplicate and channel currency', () => {
   it('adjusts listing prices by a percentage, with a dry run first', async () => {
     const made = await method({ channel_listings: [{ channel_id: pl.id, price: '10.00' }] });
-    const dry = ok<{ results: { method_id: string; before: string; after: string }[]; dry_run: boolean }>(
+    const dry = ok<{
+      results: { method_id: string; before: string; after: string }[];
+      dry_run: boolean;
+    }>(
       await post('/shipping-method/bulk-update-listings', {
-        adjust: { channel_id: pl.id, zone_id: zoneId, method_ids: [made.id], field: 'price', mode: 'percent', value: '10' },
+        adjust: {
+          channel_id: pl.id,
+          zone_id: zoneId,
+          method_ids: [made.id],
+          field: 'price',
+          mode: 'percent',
+          value: '10',
+        },
         dry_run: true,
       }),
     );
-    expect(dry.results).toMatchObject([{ method_id: made.id, before: '10.00', after: '11.00', ok: true }]);
-    expect(ok<MethodBody>(await get(`/shipping-method/${made.id}`)).channel_listings[0]?.price).toBe('10.00');
+    expect(dry.results).toMatchObject([
+      { method_id: made.id, before: '10.00', after: '11.00', ok: true },
+    ]);
+    expect(
+      ok<MethodBody>(await get(`/shipping-method/${made.id}`)).channel_listings[0]?.price,
+    ).toBe('10.00');
     ok<unknown>(
       await post('/shipping-method/bulk-update-listings', {
-        adjust: { channel_id: pl.id, method_ids: [made.id], field: 'price', mode: 'percent', value: '10' },
+        adjust: {
+          channel_id: pl.id,
+          method_ids: [made.id],
+          field: 'price',
+          mode: 'percent',
+          value: '10',
+        },
       }),
     );
-    expect(ok<MethodBody>(await get(`/shipping-method/${made.id}`)).channel_listings[0]?.price).toBe('11.00');
+    expect(
+      ok<MethodBody>(await get(`/shipping-method/${made.id}`)).channel_listings[0]?.price,
+    ).toBe('11.00');
   });
 
   it('copies methods with their rules when a zone is duplicated', async () => {
     const source = ok<{ id: string }>(
-      await post('/shipping-zone', { name: nextName('Source'), countries: [{ country: 'PL', postal_include: ['00*'] }], channel_ids: [pl.id] }),
+      await post('/shipping-zone', {
+        name: nextName('Source'),
+        countries: [{ country: 'PL', postal_include: ['00*'] }],
+        channel_ids: [pl.id],
+      }),
       201,
     );
     const made = ok<MethodBody>(
@@ -440,7 +562,9 @@ describe('bulk updates, duplicate and channel currency', () => {
     expect(copy.method_count).toBe(1);
     expect(copy.methods[0]?.name).toBe('Copied');
     const copied = ok<{ items: MethodBody[] }>(
-      await get(`/shipping-method?filter=${encodeURIComponent(JSON.stringify({ zone_id: { eq: copy.id } }))}`),
+      await get(
+        `/shipping-method?filter=${encodeURIComponent(JSON.stringify({ zone_id: { eq: copy.id } }))}`,
+      ),
     );
     expect(copied.items[0]?.postal_rules.map((rule) => rule.pattern)).toEqual(['00-001']);
     expect(copied.items[0]?.id).not.toBe(made.id);
@@ -449,10 +573,16 @@ describe('bulk updates, duplicate and channel currency', () => {
   it('AC-31: clearing prices on a currency change disables listings and drops tiers', async () => {
     const channel = await app.seedChannel('CLR', 'PLN');
     await app.inEnvironment(() =>
-      db.execute(sql`insert into channel_country (channel_id, country_code) values (${channel.uuid}, 'PL') on conflict do nothing`),
+      db.execute(
+        sql`insert into channel_country (channel_id, country_code) values (${channel.uuid}, 'PL') on conflict do nothing`,
+      ),
     );
     const clearZone = ok<{ id: string }>(
-      await post('/shipping-zone', { name: nextName('Clear'), countries: [{ country: 'PL', postal_include: ['11*'] }], channel_ids: [channel.id] }),
+      await post('/shipping-zone', {
+        name: nextName('Clear'),
+        countries: [{ country: 'PL', postal_include: ['11*'] }],
+        channel_ids: [channel.id],
+      }),
       201,
     );
     const flat = ok<MethodBody>(
@@ -476,17 +606,27 @@ describe('bulk updates, duplicate and channel currency', () => {
     );
     const row = { id: channel.uuid, environment_id: '' } as never;
     await app.inEnvironment(() =>
-      new ChannelShippingProvider().onCurrencyChanged(row, { from: 'PLN', to: 'EUR', strategy: 'clear_prices' }),
+      new ChannelShippingProvider().onCurrencyChanged(row, {
+        from: 'PLN',
+        to: 'EUR',
+        strategy: 'clear_prices',
+      }),
     );
     const flatAfter = ok<MethodBody>(await get(`/shipping-method/${flat.id}`));
-    expect(flatAfter.channel_listings).toMatchObject([{ currency: 'EUR', price: null, free_above: null, is_enabled: false }]);
+    expect(flatAfter.channel_listings).toMatchObject([
+      { currency: 'EUR', price: null, free_above: null, is_enabled: false },
+    ]);
     expect(ok<MethodBody>(await get(`/shipping-method/${weight.id}`)).tiers).toEqual([]);
   });
 
   it('converts listings and price tiers with a rate and rounds to the new currency', async () => {
     const channel = await app.seedChannel('CNV', 'PLN');
     const zoneRow = ok<{ id: string }>(
-      await post('/shipping-zone', { name: nextName('Convert'), countries: [{ country: 'PL', postal_include: ['22*'] }], channel_ids: [channel.id] }),
+      await post('/shipping-zone', {
+        name: nextName('Convert'),
+        countries: [{ country: 'PL', postal_include: ['22*'] }],
+        channel_ids: [channel.id],
+      }),
       201,
     );
     const flat = ok<MethodBody>(
@@ -517,7 +657,11 @@ describe('bulk updates, duplicate and channel currency', () => {
       }),
     );
     const after = ok<MethodBody>(await get(`/shipping-method/${flat.id}`));
-    expect(after.channel_listings[0]).toMatchObject({ currency: 'EUR', price: '23.00', free_above: '57.50' });
+    expect(after.channel_listings[0]).toMatchObject({
+      currency: 'EUR',
+      price: '23.00',
+      free_above: '57.50',
+    });
     expect(ok<MethodBody>(await get(`/shipping-method/${priced.id}`)).tiers[0]).toMatchObject({
       max_value: '23.00',
       price: '2.30',

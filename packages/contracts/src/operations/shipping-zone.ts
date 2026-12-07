@@ -31,10 +31,7 @@ export const ZoneCountrySchema = z.object({
   specificity: z.number().int().min(1).max(3),
 });
 
-export const ZONE_WARNING_CODES = [
-  'ZONE_COUNTRIES_NOT_IN_CHANNEL',
-  'NO_WAREHOUSE',
-] as const;
+export const ZONE_WARNING_CODES = ['ZONE_COUNTRIES_NOT_IN_CHANNEL', 'NO_WAREHOUSE'] as const;
 
 export const ZoneWarningSchema = z.object({
   code: z.enum(ZONE_WARNING_CODES),
@@ -98,7 +95,8 @@ export const shippingZoneGet = registry.define({
   surface: 'admin',
   kind: 'get',
   title: 'Get a shipping zone',
-  summary: 'One zone by id or `ext:<external_reference>` with countries, warehouses, channels and methods.',
+  summary:
+    'One zone by id or `ext:<external_reference>` with countries, warehouses, channels and methods.',
   input: z.object({ id: Reference }),
   output: ShippingZoneSchema,
   permissions: ['shipping:read'],
@@ -235,9 +233,7 @@ export const CoverageCountrySchema = z.object({
   default_zone_id: z.string().nullable(),
   warehouse_count: z.number().int(),
   method_count: z.number().int(),
-  warnings: z.array(
-    z.enum(['NOT_COVERED', 'NO_WAREHOUSE', 'SAME_SPECIFICITY_OVERLAP']),
-  ),
+  warnings: z.array(z.enum(['NOT_COVERED', 'NO_WAREHOUSE', 'SAME_SPECIFICITY_OVERLAP'])),
 });
 
 export const shippingZoneCoverageCheck = registry.define({
@@ -269,7 +265,15 @@ const SAMPLE_ZONE = {
   is_default: false,
   is_active: true,
   external_reference: null,
-  countries: [{ country: 'PL', subdivision_codes: [], postal_include: [], postal_exclude: [], specificity: 1 }],
+  countries: [
+    {
+      country: 'PL',
+      subdivision_codes: [],
+      postal_include: [],
+      postal_exclude: [],
+      specificity: 1,
+    },
+  ],
   warehouse_ids: ['wh_2KqX7mQ2nWc9RtYb1KzLpE'],
   channel_ids: ['chn_2KqX7mQ2nWc9RtYb1KzLpE'],
   method_count: 0,

@@ -8,7 +8,14 @@ import { registry } from './registry.js';
 
 export const FULFILLMENT_TYPES = ['ship_to_address', 'pickup_point', 'local_delivery'] as const;
 /** Rate types F17.2 builds; `carrier_calculated` and `external_app` follow in F17.8 and F17.6. */
-export const SIMPLE_RATE_TYPES = ['flat', 'price_based', 'weight_based', 'per_item', 'table', 'free'] as const;
+export const SIMPLE_RATE_TYPES = [
+  'flat',
+  'price_based',
+  'weight_based',
+  'per_item',
+  'table',
+  'free',
+] as const;
 export const RATE_TYPES = [...SIMPLE_RATE_TYPES, 'carrier_calculated', 'external_app'] as const;
 export const TIER_BASES = ['weight', 'price', 'quantity'] as const;
 export const PICKUP_POINT_PROVIDERS = [
@@ -248,7 +255,8 @@ export const shippingMethodGet = registry.define({
   surface: 'admin',
   kind: 'get',
   title: 'Get a shipping method',
-  summary: 'One method by id or `ext:<external_reference>` with listings, tiers, postal rules and translations.',
+  summary:
+    'One method by id or `ext:<external_reference>` with listings, tiers, postal rules and translations.',
   input: z.object({ id: Reference }),
   output: ShippingMethodSchema,
   permissions: ['shipping:read'],
@@ -357,7 +365,8 @@ export const shippingMethodExcludeProducts = registry.define({
   surface: 'admin',
   kind: 'action',
   title: 'Exclude products from a method',
-  summary: 'Hides the method for carts that contain any of the products (up to 1 000 per call, 10 000 per method).',
+  summary:
+    'Hides the method for carts that contain any of the products (up to 1 000 per call, 10 000 per method).',
   input: z.object({
     id: Reference,
     product_ids: z.array(z.string().min(1).max(300)).min(1).max(MAX_EXCLUDE_BATCH),
@@ -519,7 +528,12 @@ export const deliverySimulate = registry.define({
     channel_id: z.string().min(1).max(300),
     destination: SimulateDestination,
     lines: z
-      .array(z.object({ variant_id: z.string().min(1).max(300), quantity: z.number().int().min(1).max(100_000) }))
+      .array(
+        z.object({
+          variant_id: z.string().min(1).max(300),
+          quantity: z.number().int().min(1).max(100_000),
+        }),
+      )
       .max(200),
     subtotal: Nullable(AmountInput),
     at: Nullable(z.iso.datetime()),

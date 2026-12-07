@@ -241,10 +241,7 @@ export const shippingMethod = pgTable(
     ),
     check('shipping_method_max_parcels_range', sql`${t.max_parcels} BETWEEN 1 AND 50`),
     check('shipping_method_dim_divisor_range', sql`${t.dim_divisor} BETWEEN 1000 AND 10000`),
-    check(
-      'shipping_method_processing_range',
-      sql`${t.processing_days_override} BETWEEN 0 AND 30`,
-    ),
+    check('shipping_method_processing_range', sql`${t.processing_days_override} BETWEEN 0 AND 30`),
     check(
       'shipping_method_transit_range',
       sql`${t.transit_days_min} BETWEEN 0 AND 60 AND (${t.transit_days_max} IS NULL OR (${t.transit_days_max} <= 90 AND (${t.transit_days_min} IS NULL OR ${t.transit_days_max} >= ${t.transit_days_min})))`,
@@ -365,7 +362,10 @@ export const shippingMethodRateTier = pgTable(
     oneOf('smrt_basis_enum', t.basis, TIER_BASES),
     check('smrt_min_non_negative', sql`${t.min_value} >= 0`),
     check('smrt_max_above_min', sql`${t.max_value} IS NULL OR ${t.max_value} > ${t.min_value}`),
-    check('smrt_price_non_negative', sql`${t.price_amount} >= 0 AND coalesce(${t.per_unit_amount}, 0) >= 0`),
+    check(
+      'smrt_price_non_negative',
+      sql`${t.price_amount} >= 0 AND coalesce(${t.per_unit_amount}, 0) >= 0`,
+    ),
     check(
       'smrt_per_unit_pair',
       sql`(${t.per_unit_amount} IS NULL) = (${t.per_unit_size} IS NULL) AND coalesce(${t.per_unit_size}, 1) > 0`,
