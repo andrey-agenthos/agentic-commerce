@@ -30,3 +30,4 @@ export * from './collections.js';
 export * from './customers.js';
 export * from './warehouses.js';
 export * from './inventory.js';
+export * from './webhooks.js';

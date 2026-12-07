@@ -1,6 +1,7 @@
 import type { ConsumerDefinition } from '@commerce/events';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
+import { webhookConsumer } from './webhooks.js';
 
 /**
  * Every event consumer the worker runs. A module adds its own here (one line, additive):
@@ -13,4 +14,6 @@ import { collectionMembershipConsumer } from './collections.js';
 export const consumers: ConsumerDefinition[] = [
   catalogMembershipConsumer,
   collectionMembershipConsumer,
+  // F04.9: fan-out of every event to the webhook endpoints.
+  webhookConsumer,
 ];

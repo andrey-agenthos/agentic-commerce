@@ -12,6 +12,8 @@ import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
+import { WebhooksModule } from './webhooks/webhooks.module.js';
+import type { WebhooksModuleOptions } from './webhooks/ports.js';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import type { InventoryModuleOptions } from './inventory/ports.js';
@@ -99,6 +101,7 @@ export class AppModule implements OnApplicationShutdown {
       brands?: BrandsModuleOptions;
       customers?: CustomersModuleOptions;
       warehouses?: WarehousesModuleOptions;
+      webhooks?: WebhooksModuleOptions;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
       auditLog?: AuditLogModuleOptions;
@@ -125,6 +128,7 @@ export class AppModule implements OnApplicationShutdown {
       brands,
       customers,
       warehouses,
+      webhooks,
       inventory,
       collections,
       auditLog,
@@ -177,6 +181,7 @@ export class AppModule implements OnApplicationShutdown {
               BrandsModule.forRoot(brands),
               CustomersModule.forRoot(customers),
               WarehousesModule.forRoot(warehouses),
+              WebhooksModule.forRoot(webhooks),
               InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),
               RichTextModule.forRoot(),

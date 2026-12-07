@@ -433,6 +433,8 @@ Indexes: `(environment_id, mount) WHERE is_enabled`, `UNIQUE (app_id, key)`.
 Indexes: `(environment_id, status, kind)`, `(environment_id, app_id)`.
 Limits: 20 async endpoints per environment (Starter 5), max 100 subscriptions per endpoint.
 
+> **Implementation notes (F04.9/F04.10).** `webhook_delivery` and `webhook_delivery_attempt` are plain (unpartitioned) tables until the retention purge of F04.23; `webhook_endpoint` is soft-deleted (`deleted_at`) because deliveries keep their endpoint, and has `ssrf_block_streak` for BR-F04-74; `webhook_delivery.status_note` carries "expired while paused" and similar; `secret_ref` / `custom_headers_ref` hold AES-256-GCM sealed values (`WEBHOOK_SECRET_KEY`) until a KMS-backed secret store exists; `app_id` is a plain uuid until F04.20. Subscription filters may not use `matches` (no RE2 engine in the stack, §8.10). `http://` targets stay refused until `developer_settings` (F04.x) provides `webhook_allow_http`. Event retention for replay is 90 days until F03 makes it an entitlement.
+
 ### 5.10 `webhook_subscription` (E)
 
 | Column | Type | Null | Default | Constraints / FK | Description |
