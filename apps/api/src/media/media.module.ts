@@ -5,6 +5,9 @@ import {
   assetPurge,
   assetRestore,
   assetUsages,
+  assetReplaceFile,
+  assetVersions,
+  assetRevertVersion,
   assetBulkUpdate,
   assetFacets,
   assetFolderCreate,
@@ -61,6 +64,8 @@ import { deliveryHandlers } from './delivery.handlers.js';
 import { assetHandlers } from './media.handlers.js';
 import { presetHandlers } from './presets.handlers.js';
 import { trashHandlers } from './trash.handlers.js';
+import { versionHandlers } from './versions.handlers.js';
+import { purgeExpiredVersions } from './versions.js';
 import { uploadHandlers } from './uploads.handlers.js';
 import { MediaDeliveryController } from './delivery.controller.js';
 import { MEDIA_DEPENDENCIES, MEDIA_OPTIONS } from './media.tokens.js';
@@ -79,6 +84,7 @@ export type MediaModuleOptions = Partial<MediaDependencies> & {
 
 /** The worker schedules these jobs (apps/worker/src/jobs); the API runs them (F09 §8.9.2, §8.10). */
 export const MEDIA_PURGE_JOB = 'media.purge';
+export const MEDIA_VERSION_PURGE_JOB = 'media.version_purge';
 export const MEDIA_USAGE_RECONCILE_JOB = 'media.usage_reconcile';
 
 /** Binds the F09.1 operations (assets, folders, tags, translations, media settings) and the F09.2 upload sessions. */
@@ -124,6 +130,7 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     const presets = presetHandlers(audit, deps);
     const delivery = deliveryHandlers(deps);
     const trash = trashHandlers(deps, audit);
+    const versions = versionHandlers(deps, audit);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
     h.implement(assetList, assets.list);
@@ -139,6 +146,9 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     h.implement(assetPurge, trash.purge);
     h.implement(assetEmptyTrash, trash.emptyTrash);
     h.implement(assetUsages, trash.usages);
+    h.implement(assetReplaceFile, versions.replaceFile);
+    h.implement(assetVersions, versions.list);
+    h.implement(assetRevertVersion, versions.revert);
     h.implement(assetFolderList, folders.list);
     h.implement(assetFolderCreate, folders.create);
     h.implement(assetFolderUpdate, folders.update);
@@ -202,6 +212,13 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
         MEDIA_PURGE_JOB,
         async () => {
           await purgeDueAssets(this.deps, audit);
+        },
+        { connection, onError },
+      ),
+      startJobProcessor(
+        MEDIA_VERSION_PURGE_JOB,
+        async () => {
+          await purgeExpiredVersions(this.deps);
         },
         { connection, onError },
       ),
