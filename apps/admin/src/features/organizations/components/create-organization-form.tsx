@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState, type SubmitEvent } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, Input, inputClass } from '../../../shared/ui';
+import { Button, Input, Select } from '../../../shared/ui';
 import { createOrganization } from '../api/queries';
 import { organizationMessages } from '../messages';
 
@@ -67,16 +67,14 @@ export function CreateOrganizationForm() {
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t(messages.region)}
-        <select
+        <Select
           value={region}
-          onChange={(event) => {
-            setRegion(event.target.value);
-          }}
-          className={inputClass}
-        >
-          <option value="eu-central">{t(messages.regionEu)}</option>
-          <option value="us-east">{t(messages.regionUs)}</option>
-        </select>
+          onValueChange={setRegion}
+          options={[
+            { value: 'eu-central', label: t(messages.regionEu) },
+            { value: 'us-east', label: t(messages.regionUs) },
+          ]}
+        />
       </label>
       {mutation.isError ? (
         <p role="alert" className="text-bad-fg text-sm">

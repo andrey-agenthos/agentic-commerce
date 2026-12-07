@@ -11,6 +11,7 @@ import {
   EmptyPanel,
   ErrorPanel,
   Input,
+  Select,
   StatusBadge,
 } from '../../../shared/ui';
 import {
@@ -22,9 +23,6 @@ import {
 } from '../api/queries';
 import type { MembersSearch } from '../lib/search';
 import { memberMessages } from '../messages';
-
-export const SELECT_CLASS =
-  'border-border-strong bg-bg h-8 rounded-md border px-2 text-sm outline-none focus:border-accent focus:glow-focus';
 
 type PanelProps = {
   org: OrgContext;
@@ -111,30 +109,32 @@ export function MembersPanel({ org, orgSlug, search, update }: PanelProps) {
             if (event.key === 'Enter') update({ q: event.currentTarget.value });
           }}
         />
-        <select
+        <Select
           aria-label={t(memberMessages.statusFilter)}
-          className={SELECT_CLASS}
+          className="w-40"
           value={search.status ?? ''}
-          onChange={(event) => {
-            update({ status: (event.target.value || undefined) as MembersSearch['status'] });
+          onValueChange={(value) => {
+            update({ status: (value || undefined) as MembersSearch['status'] });
           }}
-        >
-          <option value="">{t(memberMessages.statusAny)}</option>
-          <option value="active">{t(memberMessages.statusActive)}</option>
-          <option value="suspended">{t(memberMessages.statusSuspended)}</option>
-        </select>
-        <select
+          options={[
+            { value: '', label: t(memberMessages.statusAny) },
+            { value: 'active', label: t(memberMessages.statusActive) },
+            { value: 'suspended', label: t(memberMessages.statusSuspended) },
+          ]}
+        />
+        <Select
           aria-label={t(memberMessages.mfaFilter)}
-          className={SELECT_CLASS}
+          className="w-40"
           value={search.mfa ?? ''}
-          onChange={(event) => {
-            update({ mfa: (event.target.value || undefined) as MembersSearch['mfa'] });
+          onValueChange={(value) => {
+            update({ mfa: (value || undefined) as MembersSearch['mfa'] });
           }}
-        >
-          <option value="">{t(memberMessages.mfaAny)}</option>
-          <option value="yes">{t(memberMessages.mfaYes)}</option>
-          <option value="no">{t(memberMessages.mfaNo)}</option>
-        </select>
+          options={[
+            { value: '', label: t(memberMessages.mfaAny) },
+            { value: 'yes', label: t(memberMessages.mfaYes) },
+            { value: 'no', label: t(memberMessages.mfaNo) },
+          ]}
+        />
         <label className="flex items-center gap-1.5 text-sm">
           <Checkbox
             checked={search.outside ?? false}

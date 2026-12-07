@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useT, type MessageDescriptor, type MessageParams } from '../../../shared/i18n';
 import { OrgError, type OrgContext } from '../../../shared/org-access';
-import { Button, Checkbox, Input } from '../../../shared/ui';
+import { Button, Checkbox, Input, Select, Textarea } from '../../../shared/ui';
 import { invalidateOrganization, previewPolicy, savePolicy } from '../api/queries';
 import {
   ABSOLUTE_OPTIONS,
@@ -14,11 +14,6 @@ import {
   type PolicyForm,
 } from '../lib/policy';
 import { securityMessages } from '../messages';
-
-const SELECT_CLASS =
-  'border-border-strong bg-bg h-8 rounded-md border px-2 text-sm outline-none focus:border-accent focus:glow-focus disabled:opacity-60';
-const TEXTAREA_CLASS =
-  'border-border-strong bg-bg w-full rounded-md border px-2.5 py-1.5 font-mono text-sm outline-none focus:border-accent focus:glow-focus aria-[invalid=true]:border-bad-dot';
 
 type FieldError = { message: MessageDescriptor; params?: MessageParams };
 
@@ -238,50 +233,46 @@ export function SecurityPolicyForm({ org }: { org: OrgContext }) {
       <Fieldset title={t(securityMessages.sessionsSection)}>
         <label className="flex max-w-xs flex-col gap-1 text-sm">
           <span>{t(securityMessages.idleTimeout)}</span>
-          <select
-            className={SELECT_CLASS}
+          <Select
             disabled={!writable}
-            value={form.idleMinutes ?? ''}
-            onChange={(event) => {
-              patch({ idleMinutes: event.target.value === '' ? null : Number(event.target.value) });
+            value={form.idleMinutes === null ? '' : String(form.idleMinutes)}
+            onValueChange={(value) => {
+              patch({ idleMinutes: value === '' ? null : Number(value) });
             }}
-          >
-            <option value="">{t(securityMessages.platformDefault)}</option>
-            {idleOptions.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {optionLabel(minutes)}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t(securityMessages.platformDefault) },
+              ...idleOptions.map((minutes) => ({
+                value: String(minutes),
+                label: optionLabel(minutes),
+              })),
+            ]}
+          />
         </label>
         <label className="flex max-w-xs flex-col gap-1 text-sm">
           <span>{t(securityMessages.absoluteLifetime)}</span>
-          <select
-            className={SELECT_CLASS}
+          <Select
             disabled={!writable}
-            value={form.absoluteHours ?? ''}
-            onChange={(event) => {
-              patch({
-                absoluteHours: event.target.value === '' ? null : Number(event.target.value),
-              });
+            value={form.absoluteHours === null ? '' : String(form.absoluteHours)}
+            onValueChange={(value) => {
+              patch({ absoluteHours: value === '' ? null : Number(value) });
             }}
-          >
-            <option value="">{t(securityMessages.platformDefault)}</option>
-            {absoluteOptions.map((hours) => (
-              <option key={hours} value={hours}>
-                {hoursLabel(hours)}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t(securityMessages.platformDefault) },
+              ...absoluteOptions.map((hours) => ({
+                value: String(hours),
+                label: hoursLabel(hours),
+              })),
+            ]}
+          />
         </label>
       </Fieldset>
 
       <Fieldset title={t(securityMessages.ipSection)}>
         <label className="flex flex-col gap-1 text-sm">
-          <textarea
+          <Textarea
             rows={4}
+            className="font-mono"
             aria-label={t(securityMessages.ipSection)}
-            className={TEXTAREA_CLASS}
             disabled={!writable}
             aria-invalid={fieldErrors['ip_allowlist'] ? true : undefined}
             value={form.ipAllowlist}
@@ -300,10 +291,10 @@ export function SecurityPolicyForm({ org }: { org: OrgContext }) {
 
       <Fieldset title={t(securityMessages.domainsSection)}>
         <label className="flex flex-col gap-1 text-sm">
-          <textarea
+          <Textarea
             rows={3}
+            className="font-mono"
             aria-label={t(securityMessages.domainsSection)}
-            className={TEXTAREA_CLASS}
             disabled={!writable}
             aria-invalid={fieldErrors['allowed_email_domains'] ? true : undefined}
             value={form.domains}

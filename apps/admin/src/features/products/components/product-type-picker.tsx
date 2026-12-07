@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
-import { StatusBadge, Dialog, Button, inputClass } from '../../../shared/ui';
+import { StatusBadge, Dialog, Button, Input } from '../../../shared/ui';
 import { useT } from '../../../shared/i18n';
 import { useDebounced } from '../../../shared/inputs';
 import { productTypesQuery } from '../api/queries';
@@ -32,11 +32,10 @@ export function ProductTypePicker({ environmentId, onPick, onCancel }: ProductTy
       footer={<Button onClick={onCancel}>{t(m.create_.cancel)}</Button>}
     >
       <div className="flex flex-col gap-3">
-        <input
+        <Input
           type="search"
           aria-label={t(m.create_.search)}
           placeholder={t(m.create_.search)}
-          className={inputClass}
           value={text}
           onChange={(event) => {
             setText(event.target.value);

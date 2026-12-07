@@ -3,7 +3,7 @@ import { customerNoteCreate, customerNoteDelete, customerNoteUpdate } from '@com
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import { Button, StatusBadge } from '../../../shared/ui';
+import { Button, StatusBadge, Textarea } from '../../../shared/ui';
 import { customerNotesQuery, customerTimelineQuery } from '../api/queries';
 import { customersMessages as m } from '../lib/messages';
 
@@ -50,11 +50,10 @@ export function ActivityPanel({ client, customerId, canWrite }: Props) {
         <h2 className="text-sm font-semibold">{t(m.activity.notesTitle)}</h2>
         {canWrite ? (
           <div className="flex flex-col gap-2">
-            <textarea
+            <Textarea
               aria-label={t(m.activity.notePlaceholder)}
               placeholder={t(m.activity.notePlaceholder)}
               rows={3}
-              className="border-border bg-panel rounded-md border px-2 py-1 text-sm"
               value={body}
               onChange={(event) => {
                 setBody(event.target.value);

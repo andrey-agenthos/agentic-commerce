@@ -2,7 +2,7 @@ import type { ComparisonOp, Scalar } from '@commerce/contracts';
 import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useT } from '../i18n';
-import { Checkbox, Popover, inputClass } from '../ui';
+import { Checkbox, DatePicker, Input, Popover, Select } from '../ui';
 import type { FilterFieldDef } from './definition';
 import { chipText, opMessage } from './filter-chips';
 import type { FilterChip } from './list-state';
@@ -86,25 +86,18 @@ function TextEditor({
       {ops.length > 1 ? (
         <label className="flex flex-col gap-1 text-sm">
           {t(listMessages.operator)}
-          <select
-            className={inputClass}
+          <Select
             value={op}
-            onChange={(event) => {
-              setOp(event.target.value as ComparisonOp);
+            onValueChange={(next) => {
+              setOp(next as ComparisonOp);
             }}
-          >
-            {ops.map((item) => (
-              <option key={item} value={item}>
-                {t(opMessage(item))}
-              </option>
-            ))}
-          </select>
+            options={ops.map((item) => ({ value: item, label: t(opMessage(item)) }))}
+          />
         </label>
       ) : null}
       <label className="flex flex-col gap-1 text-sm">
         {t(field.label)}
-        <input
-          className={inputClass}
+        <Input
           value={text}
           {...(entity ? { placeholder: t(listMessages.idsHint) } : {})}
           onChange={(event) => {
@@ -132,16 +125,14 @@ function BooleanEditor({ field, initial, onApply }: EditorProps) {
     >
       <label className="flex flex-col gap-1 text-sm">
         {t(field.label)}
-        <select
-          className={inputClass}
+        <Select
           value={value}
-          onChange={(event) => {
-            setValue(event.target.value);
-          }}
-        >
-          <option value="true">{t(listMessages.yes)}</option>
-          <option value="false">{t(listMessages.no)}</option>
-        </select>
+          onValueChange={setValue}
+          options={[
+            { value: 'true', label: t(listMessages.yes) },
+            { value: 'false', label: t(listMessages.no) },
+          ]}
+        />
       </label>
       <button type="submit" className={primaryClass}>
         {t(listMessages.applyFilter)}
@@ -192,9 +183,8 @@ function NumberRangeEditor({ field, initial, onApply }: EditorProps) {
     >
       <label className="flex flex-col gap-1 text-sm">
         {t(listMessages.min)}
-        <input
+        <Input
           type="number"
-          className={inputClass}
           value={from}
           onChange={(event) => {
             setFrom(event.target.value);
@@ -203,9 +193,8 @@ function NumberRangeEditor({ field, initial, onApply }: EditorProps) {
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t(listMessages.max)}
-        <input
+        <Input
           type="number"
-          className={inputClass}
           value={to}
           onChange={(event) => {
             setTo(event.target.value);
@@ -269,25 +258,11 @@ function DateRangeEditor({ field, initial, onApply }: EditorProps) {
       </div>
       <label className="flex flex-col gap-1 text-sm">
         {t(listMessages.from)}
-        <input
-          type="date"
-          className={inputClass}
-          value={from}
-          onChange={(event) => {
-            setFrom(event.target.value);
-          }}
-        />
+        <DatePicker value={from} onChange={setFrom} />
       </label>
       <label className="flex flex-col gap-1 text-sm">
         {t(listMessages.to)}
-        <input
-          type="date"
-          className={inputClass}
-          value={to}
-          onChange={(event) => {
-            setTo(event.target.value);
-          }}
-        />
+        <DatePicker value={to} onChange={setTo} />
       </label>
       <button type="submit" className={primaryClass} disabled={!chip}>
         {t(listMessages.applyFilter)}
@@ -359,9 +334,8 @@ export function AddFilter({ fields, onApply }: AddFilterProps) {
         />
       ) : (
         <div className="flex flex-col gap-2">
-          <input
+          <Input
             aria-label={t(listMessages.findField)}
-            className={inputClass}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);

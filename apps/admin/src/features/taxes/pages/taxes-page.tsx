@@ -19,12 +19,14 @@ import { useT } from '../../../shared/i18n';
 import {
   Button,
   Dialog,
+  Checkbox,
+  Input,
   PageHeader,
+  Select,
   StatusBadge,
   Tabs,
   TabsList,
   TabsTrigger,
-  inputClass,
 } from '../../../shared/ui';
 import { SimulatorTab } from '../components/simulator-tab';
 import { taxClassesQuery, taxRatesQuery } from '../api/queries';
@@ -330,9 +332,9 @@ export function TaxesPage() {
                     const value = edits[editKey] ?? (shown ? String(Number(shown.rate)) : '');
                     return (
                       <td key={column.key} className="py-1 pr-2">
-                        <input
+                        <Input
                           aria-label={t(m.rates.cell, { country, column: column.label })}
-                          className={`${inputClass} num w-24`}
+                          className="num w-24"
                           inputMode="decimal"
                           value={value}
                           disabled={!canWrite}
@@ -359,9 +361,9 @@ export function TaxesPage() {
           </table>
           {canWrite ? (
             <div className="mt-4 flex items-center gap-2">
-              <input
+              <Input
                 aria-label={t(m.rates.countryCode)}
-                className={`${inputClass} w-24`}
+                className="w-24"
                 maxLength={2}
                 placeholder="PL"
                 value={newCountry}
@@ -477,8 +479,7 @@ export function TaxesPage() {
           <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1 text-sm font-medium">
               {t(m.classes.name)}
-              <input
-                className={inputClass}
+              <Input
                 value={form.name}
                 onChange={(event) => {
                   setForm({ ...form, name: event.target.value });
@@ -487,8 +488,7 @@ export function TaxesPage() {
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium">
               {t(m.classes.code)}
-              <input
-                className={inputClass}
+              <Input
                 value={form.code}
                 onChange={(event) => {
                   setForm({ ...form, code: event.target.value });
@@ -497,27 +497,23 @@ export function TaxesPage() {
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium">
               {t(m.classes.category)}
-              <select
-                className={inputClass}
+              <Select
                 value={form.rate_category}
-                onChange={(event) => {
+                onValueChange={(next) => {
                   setForm({
                     ...form,
-                    rate_category: event.target.value as ClassForm['rate_category'],
+                    rate_category: next as ClassForm['rate_category'],
                   });
                 }}
-              >
-                {TAX_RATE_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {t(m.categories[category])}
-                  </option>
-                ))}
-              </select>
+                options={TAX_RATE_CATEGORIES.map((category) => ({
+                  value: category,
+                  label: t(m.categories[category]),
+                }))}
+              />
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium">
               {t(m.classes.description)}
-              <input
-                className={inputClass}
+              <Input
                 value={form.description}
                 onChange={(event) => {
                   setForm({ ...form, description: event.target.value });
@@ -557,22 +553,16 @@ export function TaxesPage() {
           <p>{t(m.remove.body)}</p>
           <label className="flex flex-col gap-1 font-medium">
             {t(m.remove.reassign)}
-            <select
-              className={inputClass}
+            <Select
               value={reassignTo}
-              onChange={(event) => {
-                setReassignTo(event.target.value);
-              }}
-            >
-              <option value="">{t(m.remove.choose)}</option>
-              {classes.items
-                .filter((row) => row.id !== removing?.id)
-                .map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name}
-                  </option>
-                ))}
-            </select>
+              onValueChange={setReassignTo}
+              options={[
+                { value: '', label: t(m.remove.choose) },
+                ...classes.items
+                  .filter((row) => row.id !== removing?.id)
+                  .map((row) => ({ value: row.id, label: row.name })),
+              ]}
+            />
           </label>
           {problem ? (
             <p role="alert" className="text-bad-fg text-xs">
@@ -603,12 +593,11 @@ export function TaxesPage() {
           <legend className="mb-1 font-medium">{t(m.prefill.classes)}</legend>
           {classes.items.map((row) => (
             <label key={row.id} className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={prefillClasses.includes(row.id)}
-                onChange={(event) => {
+                onCheckedChange={(checked) => {
                   setPrefillClasses(
-                    event.target.checked
+                    checked
                       ? [...prefillClasses, row.id]
                       : prefillClasses.filter((id) => id !== row.id),
                   );
@@ -618,13 +607,7 @@ export function TaxesPage() {
             </label>
           ))}
           <label className="mt-2 flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={overwrite}
-              onChange={(event) => {
-                setOverwrite(event.target.checked);
-              }}
-            />
+            <Checkbox checked={overwrite} onCheckedChange={setOverwrite} />
             {t(m.prefill.overwrite)}
           </label>
           {problem ? (

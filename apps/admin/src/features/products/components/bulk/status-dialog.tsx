@@ -3,7 +3,7 @@ import { productBulkUpdate } from '../../api/catalog-contracts';
 import { useState } from 'react';
 import { useT } from '../../../../shared/i18n';
 import type { BulkDialogProps } from '../../../../shared/list';
-import { inputClass } from '../../../../shared/ui';
+import { Select } from '../../../../shared/ui';
 import { selectionInput } from '../../lib/bulk';
 import { productMessages as m } from '../../lib/messages';
 import { BulkDialog } from './bulk-dialog';
@@ -36,19 +36,11 @@ export function StatusDialog(props: BulkDialogProps) {
     >
       <label className="flex flex-col gap-1">
         {t(m.bulk.statusLabel)}
-        <select
-          className={inputClass}
+        <Select
           value={status}
-          onChange={(event) => {
-            setStatus(event.target.value);
-          }}
-        >
-          {OPTIONS.map(([value, label]) => (
-            <option key={value} value={value}>
-              {t(label)}
-            </option>
-          ))}
-        </select>
+          onValueChange={setStatus}
+          options={OPTIONS.map(([value, label]) => ({ value, label: t(label) }))}
+        />
       </label>
     </BulkDialog>
   );

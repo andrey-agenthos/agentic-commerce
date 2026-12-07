@@ -11,7 +11,15 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, PageHeader, inputClass } from '../../../shared/ui';
+import {
+  Button,
+  Checkbox,
+  DatePicker,
+  Input,
+  PageHeader,
+  Select,
+  Tooltip,
+} from '../../../shared/ui';
 import { staffAlertTypesQuery, staffPreferencesQuery } from '../api/queries';
 import { staffAlertMessages as m } from '../lib/messages';
 
@@ -29,6 +37,70 @@ type ConfigFieldProps = {
   current: Record<string, unknown>;
 };
 
+const HOURS = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'));
+const MINUTES = ['00', '15', '30', '45'];
+
+function parts(iso: string | null) {
+  if (iso === null) return { date: '', hour: '09', minute: '00' };
+  const at = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    date: `${String(at.getFullYear())}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`,
+    hour: pad(at.getHours()),
+    minute: pad(at.getMinutes()),
+  };
+}
+
+type MutedUntilProps = {
+  label: string;
+  value: string | null;
+  onSave: (next: string | null) => void;
+};
+
+function MutedUntil({ label, value, onSave }: MutedUntilProps) {
+  const current = parts(value);
+  const minutes = MINUTES.includes(current.minute) ? MINUTES : [...MINUTES, current.minute].sort();
+  const commit = (next: Partial<typeof current>) => {
+    const merged = { ...current, ...next };
+    if (merged.date === '') {
+      if (value !== null) onSave(null);
+      return;
+    }
+    const iso = new Date(`${merged.date}T${merged.hour}:${merged.minute}`).toISOString();
+    if (iso !== value) onSave(iso);
+  };
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-1">
+      <DatePicker
+        className="w-36"
+        aria-label={label}
+        value={current.date}
+        onChange={(date) => {
+          commit({ date });
+        }}
+      />
+      <Select
+        className="w-16"
+        aria-label={label}
+        value={current.hour}
+        onValueChange={(hour) => {
+          commit({ hour });
+        }}
+        options={HOURS.map((hour) => ({ value: hour, label: hour }))}
+      />
+      <Select
+        className="w-16"
+        aria-label={label}
+        value={current.minute}
+        onValueChange={(minute) => {
+          commit({ minute });
+        }}
+        options={minutes.map((minute) => ({ value: minute, label: minute }))}
+      />
+    </div>
+  );
+}
+
 function ConfigField({ alert, keyName, value, onSave, current }: ConfigFieldProps) {
   const t = useT();
   const kind = alert.config[keyName];
@@ -37,12 +109,11 @@ function ConfigField({ alert, keyName, value, onSave, current }: ConfigFieldProp
   if (kind === 'bool') {
     return (
       <label className="flex items-center gap-1 text-xs" htmlFor={id}>
-        <input
+        <Checkbox
           id={id}
-          type="checkbox"
           checked={value === true}
-          onChange={(event) => {
-            onSave({ ...current, [keyName]: event.target.checked });
+          onCheckedChange={(checked) => {
+            onSave({ ...current, [keyName]: checked });
           }}
         />
         {label}
@@ -53,9 +124,9 @@ function ConfigField({ alert, keyName, value, onSave, current }: ConfigFieldProp
   return (
     <label className="flex items-center gap-1 text-xs" htmlFor={id}>
       {label}
-      <input
+      <Input
         id={id}
-        className={`${inputClass} w-24`}
+        className="w-24"
         defaultValue={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
         onBlur={(event) => {
           const text = event.target.value.trim();
@@ -182,71 +253,58 @@ export function NotificationsPage() {
                           {name}
                         </th>
                         <td>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             aria-label={`${name}: ${t(m.columns.inApp)}`}
                             checked={pref.in_app}
-                            onChange={(event) => {
-                              change(alert.key, { in_app: event.target.checked });
+                            onCheckedChange={(checked) => {
+                              change(alert.key, { in_app: checked });
                             }}
                           />
                         </td>
                         <td>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             aria-label={`${name}: ${t(m.columns.email)}`}
                             checked={pref.email}
-                            onChange={(event) => {
-                              change(alert.key, { email: event.target.checked });
+                            onCheckedChange={(checked) => {
+                              change(alert.key, { email: checked });
                             }}
                           />
                         </td>
                         <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`${name}: ${t(m.columns.slack)}`}
-                            title={t(m.slackHint)}
-                            checked={pref.slack}
-                            disabled={pref.slack_target === null}
-                            onChange={(event) => {
-                              change(alert.key, { slack: event.target.checked });
-                            }}
-                          />
+                          <Tooltip content={t(m.slackHint)}>
+                            <span className="inline-flex">
+                              <Checkbox
+                                aria-label={`${name}: ${t(m.columns.slack)}`}
+                                checked={pref.slack}
+                                disabled={pref.slack_target === null}
+                                onCheckedChange={(checked) => {
+                                  change(alert.key, { slack: checked });
+                                }}
+                              />
+                            </span>
+                          </Tooltip>
                         </td>
                         <td>
-                          <select
-                            className={inputClass}
+                          <Select
+                            className="w-40"
                             aria-label={`${name}: ${t(m.columns.delivery)}`}
                             value={pref.delivery}
-                            onChange={(event) => {
+                            onValueChange={(value) => {
                               change(alert.key, {
-                                delivery: event.target
-                                  .value as StaffNotificationPreference['delivery'],
+                                delivery: value as StaffNotificationPreference['delivery'],
                               });
                             }}
-                          >
-                            {(['immediate', 'hourly_digest', 'daily_digest'] as const).map(
-                              (delivery) => (
-                                <option key={delivery} value={delivery}>
-                                  {t(m.deliveries[delivery])}
-                                </option>
-                              ),
+                            options={(['immediate', 'hourly_digest', 'daily_digest'] as const).map(
+                              (delivery) => ({ value: delivery, label: t(m.deliveries[delivery]) }),
                             )}
-                          </select>
+                          />
                         </td>
                         <td>
-                          <input
-                            type="datetime-local"
-                            className={inputClass}
-                            aria-label={`${name}: ${t(m.columns.muted)}`}
-                            defaultValue={pref.muted_until?.slice(0, 16) ?? ''}
-                            onBlur={(event) => {
-                              const next =
-                                event.target.value === ''
-                                  ? null
-                                  : new Date(event.target.value).toISOString();
-                              if (next !== pref.muted_until)
-                                change(alert.key, { muted_until: next });
+                          <MutedUntil
+                            label={`${name}: ${t(m.columns.muted)}`}
+                            value={pref.muted_until}
+                            onSave={(next) => {
+                              change(alert.key, { muted_until: next });
                             }}
                           />
                         </td>

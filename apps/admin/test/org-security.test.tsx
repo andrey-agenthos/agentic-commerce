@@ -6,6 +6,11 @@ import { failure, json, member, page, recorder, role } from './org-fixture';
 
 vi.setConfig({ testTimeout: 15_000 });
 
+async function pick(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, name: string) {
+  await user.click(trigger);
+  await user.click(await screen.findByRole('option', { name }));
+}
+
 function permission(
   code: string,
   scope: 'org' | 'environment',
@@ -103,7 +108,7 @@ describe('custom roles (F02.7)', () => {
     await screen.findByLabelText('Name');
     expect(screen.getByText('Select at least one permission.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save role' })).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText('Level'), 'org');
+    await pick(user, screen.getByLabelText('Level'), 'Organization');
     // The caller holds org.members:read but not org.billing:manage.
     expect(screen.getByRole('checkbox', { name: /org\.members:read/ })).toBeEnabled();
     expect(screen.getByRole('checkbox', { name: /org\.billing:manage/ })).toBeDisabled();
@@ -159,7 +164,7 @@ describe('custom roles (F02.7)', () => {
     const dialog = await screen.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Delete' });
     expect(confirm).toBeDisabled();
-    await user.selectOptions(within(dialog).getByLabelText('Reassign members to'), 'rol_other');
+    await pick(user, within(dialog).getByLabelText('Reassign members to'), 'Pickers');
     await user.click(confirm);
     await waitFor(() => {
       expect(requests.some((r) => r.method === 'DELETE')).toBe(true);
@@ -271,8 +276,7 @@ describe('ownership transfer (F02.9)', () => {
       },
     });
     const select = await screen.findByLabelText('New Owner');
-    await within(select).findByRole('option', { name: 'Marko Petrović' });
-    await user.selectOptions(select, 'mem_2');
+    await pick(user, select, 'Marko Petrović');
     await user.click(screen.getByRole('button', { name: 'Transfer ownership' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Offer ownership to Marko Petrović?')).toBeInTheDocument();

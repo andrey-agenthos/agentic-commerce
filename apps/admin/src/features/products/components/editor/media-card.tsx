@@ -16,7 +16,7 @@ import { useReadOnly } from '../../../../shared/access';
 import { Card } from '../../../../shared/form';
 import { useT } from '../../../../shared/i18n';
 import { AssetPicker } from '../../../../shared/inputs';
-import { Button, Checkbox, Dialog, StatusBadge, inputClass } from '../../../../shared/ui';
+import { Button, Checkbox, Dialog, Input, Select, StatusBadge } from '../../../../shared/ui';
 import { editorMessages as m } from '../../lib/editor-messages';
 
 type MediaCardProps = {
@@ -265,25 +265,21 @@ function MediaDialog({
       <div className="flex flex-col gap-3 text-sm">
         <label className="flex flex-col gap-1">
           {t(m.media.role)}
-          <select
-            className={inputClass}
+          <Select
             value={role}
-            onChange={(event) => {
-              const next = MEDIA_ROLE_VALUES.find((value) => value === event.target.value);
+            onValueChange={(selected) => {
+              const next = MEDIA_ROLE_VALUES.find((value) => value === selected);
               if (next) setRole(next);
             }}
-          >
-            {MEDIA_ROLE_VALUES.map((value) => (
-              <option key={value} value={value}>
-                {t(m.media.roles[value])}
-              </option>
-            ))}
-          </select>
+            options={MEDIA_ROLE_VALUES.map((value) => ({
+              value,
+              label: t(m.media.roles[value]),
+            }))}
+          />
         </label>
         <label className="flex flex-col gap-1">
           {t(m.media.alt)}
-          <input
-            className={inputClass}
+          <Input
             value={alt}
             maxLength={250}
             onChange={(event) => {
@@ -293,8 +289,7 @@ function MediaDialog({
         </label>
         <label className="flex flex-col gap-1">
           {t(m.media.caption)}
-          <input
-            className={inputClass}
+          <Input
             value={caption}
             maxLength={500}
             onChange={(event) => {

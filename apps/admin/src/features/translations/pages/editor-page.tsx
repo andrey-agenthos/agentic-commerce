@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { languagesQuery } from '../../languages';
 import { useT } from '../../../shared/i18n';
-import { Button, PageHeader, StatusBadge, inputClass } from '../../../shared/ui';
+import { Button, PageHeader, Select, StatusBadge, Textarea } from '../../../shared/ui';
 import { translationGetQuery } from '../api/queries';
 import { translationMessages as m } from '../lib/messages';
 
@@ -118,9 +118,8 @@ function EditorForm({ entityType, entityId, locale, details, canPublish }: FormP
                 <label htmlFor={`tr-${name}`} className="text-sm font-medium">
                   {t(m.editor.fieldLabel, { field: label })}
                 </label>
-                <textarea
+                <Textarea
                   id={`tr-${name}`}
-                  className={inputClass}
                   rows={2}
                   value={value}
                   onChange={(event) => {
@@ -215,20 +214,14 @@ export function TranslationEditorPage() {
             ) : (
               <StatusBadge tone="bad">{t(m.states.missing)}</StatusBadge>
             )}
-            <select
-              className={inputClass}
+            <Select
               aria-label={t(m.list.locale)}
               value={locale}
-              onChange={(event) => {
-                void navigate({ search: { locale: event.target.value } });
+              onValueChange={(next) => {
+                void navigate({ search: { locale: next } });
               }}
-            >
-              {targets.map((item) => (
-                <option key={item.locale} value={item.locale}>
-                  {item.effective_name}
-                </option>
-              ))}
-            </select>
+              options={targets.map((item) => ({ value: item.locale, label: item.effective_name }))}
+            />
           </>
         }
       />

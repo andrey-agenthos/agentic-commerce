@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useFormat, useT } from '../i18n';
-import { cn } from '../ui/cn';
-import { inputClass } from '../ui/input';
+import { Input } from '../ui/input';
 import { inputMessages } from './messages';
 import { decimalSeparator, displayMoney, padMoney, parseMoney } from './money';
 
@@ -62,7 +61,7 @@ export function MoneyInput({
         >
           {currency.symbol}
         </span>
-        <input
+        <Input
           {...(id === undefined ? {} : { id })}
           {...(name === undefined ? {} : { name })}
           {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
@@ -75,7 +74,7 @@ export function MoneyInput({
           aria-describedby={
             [describedBy, hint === null ? null : hintId].filter(Boolean).join(' ') || undefined
           }
-          className={cn(inputClass, 'num pl-8 pr-12 text-right')}
+          className={'num pl-8 pr-12 text-right'}
           onChange={(event) => {
             const raw = event.target.value;
             const parsed = parseMoney(raw, {

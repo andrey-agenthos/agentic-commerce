@@ -18,7 +18,10 @@ import {
   ConfirmDialog,
   StatusBadge,
   cn,
-  inputClass,
+  Input,
+  RadioGroup,
+  RadioGroupItem,
+  Select,
 } from '../../../../shared/ui';
 import { isPrice, priceWarnings } from '../../lib/money';
 import { editorMessages as m } from '../../lib/editor-messages';
@@ -238,14 +241,14 @@ export function VariantsCard({
     const value = String(valueOf(variant, selected?.slug ?? '', drafts[variant.id], cell));
     const problem = invalid(variant.id, cell, value);
     return (
-      <input
+      <Input
         value={value}
         disabled={!canWrite}
         aria-label={t(v.grid.cellLabel, { column: label, name: variant.display_name })}
         aria-invalid={problem ? true : undefined}
         title={problem || undefined}
         inputMode={numeric ? 'decimal' : undefined}
-        className={cn(inputClass, numeric && 'num w-24 text-right', problem && 'border-bad-dot')}
+        className={cn(numeric && 'num w-24 text-right', problem && 'border-bad-dot')}
         onChange={(event) => {
           set(variant.id, cell, event.target.value);
         }}
@@ -259,19 +262,15 @@ export function VariantsCard({
         {listed.length > 0 ? (
           <label className="flex items-center gap-2 text-sm">
             {t(v.grid.channel)}
-            <select
-              className={inputClass}
+            <Select
               value={selected?.slug ?? ''}
-              onChange={(event) => {
-                setChannel(event.target.value);
-              }}
-            >
-              {listed.map((item) => (
-                <option key={item.slug} value={item.slug}>
-                  {t(productMessages.channelLabel, { name: item.name, code: item.code })}
-                </option>
-              ))}
-            </select>
+              onValueChange={setChannel}
+              className="w-auto"
+              options={listed.map((item) => ({
+                value: item.slug,
+                label: t(productMessages.channelLabel, { name: item.name, code: item.code }),
+              }))}
+            />
           </label>
         ) : (
           <p className="text-muted-fg text-sm">{t(v.grid.noChannels)}</p>
@@ -344,16 +343,18 @@ export function VariantsCard({
               return (
                 <tr key={variant.id} className={cn('align-top', errors[variant.id] && 'bg-bad-bg')}>
                   <td className="py-1 pr-2">
-                    <input
-                      type="radio"
-                      name="default-variant"
-                      checked={variant.is_default}
-                      disabled={!canWrite || setDefault.isPending}
-                      aria-label={t(v.grid.setDefault, { name: variant.display_name })}
-                      onChange={() => {
+                    <RadioGroup
+                      value={variant.is_default ? variant.id : ''}
+                      onValueChange={() => {
                         setDefault.mutate(variant.id);
                       }}
-                    />
+                    >
+                      <RadioGroupItem
+                        value={variant.id}
+                        disabled={!canWrite || setDefault.isPending}
+                        aria-label={t(v.grid.setDefault, { name: variant.display_name })}
+                      />
+                    </RadioGroup>
                   </td>
                   <td className="px-1 py-1">{variant.selection_signature ?? ''}</td>
                   <td className="px-1 py-1">{cellInput(variant, 'name', t(v.grid.name), false)}</td>

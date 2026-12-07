@@ -13,11 +13,12 @@ import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
 import {
   Button,
+  Checkbox,
   ConfirmDialog,
   Dialog,
+  Input,
   PageHeader,
   StatusBadge,
-  inputClass,
 } from '../../../shared/ui';
 import { languagesQuery } from '../api/queries';
 import { languageMessages as m } from '../lib/messages';
@@ -136,9 +137,8 @@ export function LanguagesPage() {
       <label htmlFor={`language-${name}`} className="text-sm font-medium">
         {t(label)}
       </label>
-      <input
+      <Input
         id={`language-${name}`}
-        className={inputClass}
         value={fields[name]}
         disabled={name === 'locale' && editing?.mode === 'edit'}
         onChange={(event) => {
@@ -316,13 +316,7 @@ export function LanguagesPage() {
         <div className="flex flex-col gap-3 text-sm">
           <p>{t(m.makeDefault.body)}</p>
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={keepCurrent}
-              onChange={(event) => {
-                setKeepCurrent(event.target.checked);
-              }}
-            />
+            <Checkbox checked={keepCurrent} onCheckedChange={setKeepCurrent} />
             {t(m.makeDefault.markUpToDate)}
           </label>
           {tooLow ? (

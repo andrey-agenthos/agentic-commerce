@@ -178,7 +178,8 @@ describe('taxes screen (F12 §12.4)', () => {
       ['taxes:read', 'channels:read'],
       '/demo/webshop/production/settings/taxes?tab=simulator',
     );
-    await user.selectOptions(await screen.findByLabelText('Channel'), 'chn_1');
+    await user.click(await screen.findByRole('combobox', { name: 'Channel' }));
+    await user.click(await screen.findByRole('option', { name: 'Bosnia shop' }));
     await user.type(screen.getByLabelText('Country'), 'ba');
     await user.type(screen.getByLabelText('Total 1'), '117.00');
     await user.click(screen.getByRole('button', { name: 'Calculate' }));

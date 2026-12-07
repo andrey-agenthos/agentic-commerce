@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { useController, useFormContext } from 'react-hook-form';
 import { useReadOnly } from '../../../../shared/access';
 import { useT } from '../../../../shared/i18n';
-import { Checkbox, cn, inputClass } from '../../../../shared/ui';
+import { Checkbox, Input, Select, Textarea, cn } from '../../../../shared/ui';
 import { editorMessages as m } from '../../lib/editor-messages';
 
 type FieldProps = {
@@ -122,14 +122,9 @@ export function TextField({
       }
     >
       {multiline ? (
-        <textarea rows={3} className={cn(inputClass, 'h-auto py-1.5')} {...common} />
+        <Textarea rows={3} {...common} />
       ) : (
-        <input
-          type={type}
-          inputMode={inputMode}
-          className={cn(inputClass, mono && 'num')}
-          {...common}
-        />
+        <Input type={type} inputMode={inputMode} className={cn(mono && 'num')} {...common} />
       )}
     </FieldFrame>
   );
@@ -158,7 +153,7 @@ export function CheckboxField({ name, label, hint, disabled = false, className }
   );
 }
 
-/** A native select bound to the form: the options are the contract's values. */
+/** A select bound to the form: the options are the contract's values. */
 export function SelectField({
   name,
   label,
@@ -172,19 +167,14 @@ export function SelectField({
   const { field } = useController({ name, control });
   return (
     <FieldFrame id={id} label={label} error={undefined} className={className}>
-      <select
+      <Select
         id={id}
-        className={inputClass}
-        {...field}
+        name={field.name}
         value={typeof field.value === 'string' ? field.value : ''}
+        onValueChange={field.onChange}
+        options={options}
         disabled={disabled || readOnly}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      />
     </FieldFrame>
   );
 }

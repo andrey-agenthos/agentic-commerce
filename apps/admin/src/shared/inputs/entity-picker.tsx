@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useT } from '../i18n';
 import { cn } from '../ui/cn';
-import { inputClass } from '../ui/input';
+import { Input } from '../ui/input';
 import { inputMessages } from './messages';
 import { useDebounced } from './use-debounced';
 
@@ -113,7 +113,7 @@ export function EntityPicker({
           ))}
         </ul>
       ) : null}
-      <input
+      <Input
         role="combobox"
         aria-label={label}
         aria-expanded={open}
@@ -127,7 +127,6 @@ export function EntityPicker({
         autoComplete="off"
         disabled={disabled}
         value={inputValue}
-        className={inputClass}
         onFocus={() => {
           setOpen(true);
         }}

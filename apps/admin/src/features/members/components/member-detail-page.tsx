@@ -8,11 +8,14 @@ import { OrgError, useOrg, type OrgContext } from '../../../shared/org-access';
 import {
   Button,
   ConfirmDialog,
+  DatePicker,
   Dialog,
   ErrorPanel,
   Input,
   PageHeader,
+  Select,
   StatusBadge,
+  Textarea,
 } from '../../../shared/ui';
 import { switchTargetsQuery } from '../../dashboard';
 import { rolesQuery } from '../../roles';
@@ -28,11 +31,8 @@ import {
   type MemberAction,
 } from '../api/queries';
 import { memberMessages } from '../messages';
-import { SELECT_CLASS } from './members-panel';
 
 const route = getRouteApi('/o/$orgSlug/members/$memberId');
-const TEXTAREA_CLASS =
-  'border-border-strong bg-bg w-full rounded-md border px-2.5 py-1.5 text-sm outline-none focus:border-accent focus:glow-focus';
 const MANAGED_SOURCES = new Set(['scim', 'jit']);
 
 /** Replaces `update_roles` input: the assignments this call may replace, as the API takes them. */
@@ -197,22 +197,17 @@ function MemberBody({ org, orgSlug, member }: BodyProps) {
           </p>
         ) : (
           <div className="flex items-center gap-2">
-            <select
+            <Select
               aria-label={t(memberMessages.roleSection)}
-              className={SELECT_CLASS}
+              className="w-56"
               disabled={!canWrite}
               value={roleId}
-              onChange={(event) => {
-                setRoleId(event.target.value);
-              }}
-            >
-              {member.org_role ? null : <option value="">{t(memberMessages.noRole)}</option>}
-              {orgRoles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={setRoleId}
+              options={[
+                ...(member.org_role ? [] : [{ value: '', label: t(memberMessages.noRole) }]),
+                ...orgRoles.map((role) => ({ value: role.id, label: role.name })),
+              ]}
+            />
             {canWrite ? (
               <Button
                 disabled={changeRole.isPending || roleId === '' || roleId === member.org_role?.id}
@@ -347,10 +342,9 @@ function MemberBody({ org, orgSlug, member }: BodyProps) {
         {canWrite ? (
           <label className="flex flex-col gap-1 text-sm">
             <span>{t(memberMessages.noteLabel)}</span>
-            <textarea
+            <Textarea
               rows={3}
               maxLength={1000}
-              className={TEXTAREA_CLASS}
               value={note}
               onChange={(event) => {
                 setNote(event.target.value);
@@ -510,45 +504,23 @@ function AddAssignmentBody({ org, memberId, stores, open, onOpenChange, onAdded 
       <div className="flex flex-col gap-3 text-sm">
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t(memberMessages.assignmentStore)}</span>
-          <select
-            className={SELECT_CLASS}
+          <Select
             value={effectiveStore}
-            onChange={(event) => {
-              setStoreId(event.target.value);
-            }}
-          >
-            {stores.map((store) => (
-              <option key={store.id} value={store.id}>
-                {store.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setStoreId}
+            options={stores.map((store) => ({ value: store.id, label: store.name }))}
+          />
         </label>
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t(memberMessages.assignmentRole)}</span>
-          <select
-            className={SELECT_CLASS}
+          <Select
             value={effectiveRole}
-            onChange={(event) => {
-              setRoleId(event.target.value);
-            }}
-          >
-            {storeRoles.map((role) => (
-              <option key={role.id} value={role.id}>
-                {role.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setRoleId}
+            options={storeRoles.map((role) => ({ value: role.id, label: role.name }))}
+          />
         </label>
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t(memberMessages.assignmentExpires)}</span>
-          <Input
-            type="date"
-            value={expires}
-            onChange={(event) => {
-              setExpires(event.target.value);
-            }}
-          />
+          <DatePicker value={expires} onChange={setExpires} />
         </label>
         {mutation.isError ? <OrgError error={mutation.error} /> : null}
       </div>

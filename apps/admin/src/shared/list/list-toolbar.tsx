@@ -1,7 +1,7 @@
 import { Search, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
-import { KEY_SEARCH, Kbd, inputClass } from '../ui';
+import { Input, KEY_SEARCH, Kbd } from '../ui';
 import type { AnyListDefinition } from './definition';
 import { DisplayMenu } from './display-menu';
 import { AddFilter, FilterChipView } from './filter-builder';
@@ -47,13 +47,13 @@ function SearchBox({ value, onCommit }: { value: string; onCommit: (value: strin
         aria-hidden="true"
         className="text-muted-fg pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
       />
-      <input
+      <Input
         ref={field}
         type="search"
         aria-label={t(listMessages.search)}
         placeholder={t(listMessages.searchPlaceholder)}
         value={draft}
-        className={`${inputClass} peer h-7 pr-7 pl-8 [&::-webkit-search-cancel-button]:appearance-none`}
+        className="peer h-7 pr-7 pl-8 [&::-webkit-search-cancel-button]:appearance-none"
         onChange={(event) => {
           const next = event.target.value;
           setDraft(next);

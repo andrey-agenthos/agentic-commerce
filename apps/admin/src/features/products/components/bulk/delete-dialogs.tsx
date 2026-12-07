@@ -4,7 +4,7 @@ import { productBulkDelete, productDuplicate, productPurge } from '../../api/cat
 import { useState } from 'react';
 import { useT } from '../../../../shared/i18n';
 import type { BulkDialogProps } from '../../../../shared/list';
-import { inputClass } from '../../../../shared/ui';
+import { Input } from '../../../../shared/ui';
 import { runEach } from '../../lib/bulk';
 import { productMessages as m } from '../../lib/messages';
 import { BulkDialog } from './bulk-dialog';
@@ -104,10 +104,9 @@ export function PurgeDialog(props: BulkDialogProps) {
     >
       <label className="flex flex-col gap-1">
         {t(m.bulk.purgeType, { phrase })}
-        <input
+        <Input
           aria-label={t(m.bulk.purgeTypeLabel)}
           autoComplete="off"
-          className={inputClass}
           value={typed}
           onChange={(event) => {
             setTyped(event.target.value);

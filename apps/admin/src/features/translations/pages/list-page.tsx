@@ -13,9 +13,10 @@ import { useT } from '../../../shared/i18n';
 import {
   Button,
   Checkbox,
+  Input,
   PageHeader,
+  Select,
   StatusBadge,
-  inputClass,
   type StatusTone,
 } from '../../../shared/ui';
 import { translationListQuery } from '../api/queries';
@@ -119,45 +120,34 @@ export function TranslationListPage() {
         </Link>
         <label className="flex items-center gap-2 text-sm">
           {t(m.list.locale)}
-          <select
-            className={inputClass}
+          <Select
             value={locale}
-            onChange={(event) => {
-              void navigate({ search: { locale: event.target.value } });
+            onValueChange={(next) => {
+              void navigate({ search: { locale: next } });
             }}
-          >
-            {targets.map((item) => (
-              <option key={item.locale} value={item.locale}>
-                {item.effective_name}
-              </option>
-            ))}
-          </select>
+            options={targets.map((item) => ({ value: item.locale, label: item.effective_name }))}
+          />
         </label>
         <label className="flex items-center gap-2 text-sm">
           {t(m.list.state)}
-          <select
-            className={inputClass}
+          <Select
             value={search.state ?? ''}
-            onChange={(event) => {
+            onValueChange={(next) => {
               void navigate({
                 search: (previous) => ({
                   ...previous,
-                  state: event.target.value === '' ? undefined : event.target.value,
+                  state: next === '' ? undefined : next,
                   after: undefined,
                 }),
               });
             }}
-          >
-            <option value="">{t(m.list.allStates)}</option>
-            {STATES.map((state) => (
-              <option key={state} value={state}>
-                {t(m.states[state])}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t(m.list.allStates) },
+              ...STATES.map((state) => ({ value: state, label: t(m.states[state]) })),
+            ]}
+          />
         </label>
-        <input
-          className={inputClass}
+        <Input
           aria-label={t(m.list.search)}
           placeholder={t(m.list.search)}
           defaultValue={search.q ?? ''}

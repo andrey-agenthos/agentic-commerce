@@ -16,9 +16,11 @@ import {
   Button,
   ConfirmDialog,
   Dialog,
+  Checkbox,
+  Input,
   PageHeader,
+  Select,
   StatusBadge,
-  inputClass,
 } from '../../../shared/ui';
 import { exchangeRateSettingsQuery, exchangeRatesQuery } from '../api/queries';
 import { exchangeRateMessages as m } from '../lib/messages';
@@ -151,9 +153,8 @@ export function ExchangeRatesPage() {
     </div>
   );
   const text = (id: string, value: string, set: (next: string) => void, disabled = !canWrite) => (
-    <input
+    <Input
       id={id}
-      className={inputClass}
       value={value}
       disabled={disabled}
       onChange={(event) => {
@@ -209,22 +210,19 @@ export function ExchangeRatesPage() {
         {field(
           'xr-provider',
           m.settings.provider,
-          <select
+          <Select
             id="xr-provider"
-            className={inputClass}
             value={form.provider}
             disabled={!canWrite}
-            onChange={(event) => {
+            onValueChange={(next) => {
               setSaved(false);
-              setForm({ ...form, provider: event.target.value as typeof form.provider });
+              setForm({ ...form, provider: next as typeof form.provider });
             }}
-          >
-            {PROVIDERS.map((provider) => (
-              <option key={provider} value={provider}>
-                {t(m.providers[provider])}
-              </option>
-            ))}
-          </select>,
+            options={PROVIDERS.map((provider) => ({
+              value: provider,
+              label: t(m.providers[provider]),
+            }))}
+          />,
         )}
         {field(
           'xr-base',
@@ -236,22 +234,19 @@ export function ExchangeRatesPage() {
         {field(
           'xr-schedule',
           m.settings.schedule,
-          <select
+          <Select
             id="xr-schedule"
-            className={inputClass}
             value={form.sync_schedule}
             disabled={!canWrite}
-            onChange={(event) => {
+            onValueChange={(next) => {
               setSaved(false);
-              setForm({ ...form, sync_schedule: event.target.value as typeof form.sync_schedule });
+              setForm({ ...form, sync_schedule: next as typeof form.sync_schedule });
             }}
-          >
-            {SCHEDULES.map((schedule) => (
-              <option key={schedule} value={schedule}>
-                {t(m.schedules[schedule])}
-              </option>
-            ))}
-          </select>,
+            options={SCHEDULES.map((schedule) => ({
+              value: schedule,
+              label: t(m.schedules[schedule]),
+            }))}
+          />,
         )}
         {field(
           'xr-time',
@@ -268,25 +263,23 @@ export function ExchangeRatesPage() {
           }),
         )}
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={form.derive_inverse}
             disabled={!canWrite}
-            onChange={(event) => {
+            onCheckedChange={(checked) => {
               setSaved(false);
-              setForm({ ...form, derive_inverse: event.target.checked });
+              setForm({ ...form, derive_inverse: checked });
             }}
           />
           {t(m.settings.deriveInverse)}
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={form.derive_cross_via_base}
             disabled={!canWrite}
-            onChange={(event) => {
+            onCheckedChange={(checked) => {
               setSaved(false);
-              setForm({ ...form, derive_cross_via_base: event.target.checked });
+              setForm({ ...form, derive_cross_via_base: checked });
             }}
           />
           {t(m.settings.deriveCross)}

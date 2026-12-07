@@ -8,7 +8,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState, type SubmitEvent } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
-import { Button, PageHeader, inputClass } from '../../../shared/ui';
+import { Button, Checkbox, Input, PageHeader, Select } from '../../../shared/ui';
 import { reasonsQuery } from '../api/queries';
 import { inventoryMessages as m } from '../lib/messages';
 
@@ -115,8 +115,7 @@ export function ReasonsPage() {
           <form className="flex flex-wrap items-end gap-3" onSubmit={add}>
             <label className="flex flex-col gap-1 text-sm">
               {t(m.reasons.code)}
-              <input
-                className={inputClass}
+              <Input
                 required
                 minLength={2}
                 value={code}
@@ -127,8 +126,7 @@ export function ReasonsPage() {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               {t(m.reasons.name)}
-              <input
-                className={inputClass}
+              <Input
                 required
                 value={name}
                 onChange={(event) => {
@@ -138,26 +136,20 @@ export function ReasonsPage() {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               {t(m.reasons.direction)}
-              <select
-                className={inputClass}
+              <Select
                 value={direction}
-                onChange={(event) => {
-                  setDirection(event.target.value as typeof direction);
+                onValueChange={(value) => {
+                  setDirection(value as typeof direction);
                 }}
-              >
-                <option value="both">{t(m.reasons.directionBoth)}</option>
-                <option value="increase">{t(m.reasons.directionIncrease)}</option>
-                <option value="decrease">{t(m.reasons.directionDecrease)}</option>
-              </select>
+                options={[
+                  { value: 'both', label: t(m.reasons.directionBoth) },
+                  { value: 'increase', label: t(m.reasons.directionIncrease) },
+                  { value: 'decrease', label: t(m.reasons.directionDecrease) },
+                ]}
+              />
             </label>
             <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={requiresNote}
-                onChange={(event) => {
-                  setRequiresNote(event.target.checked);
-                }}
-              />
+              <Checkbox checked={requiresNote} onCheckedChange={setRequiresNote} />
               {t(m.reasons.requiresNote)}
             </label>
             <Button type="submit" variant="primary">

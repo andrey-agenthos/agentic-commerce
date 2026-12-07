@@ -11,7 +11,8 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
-  inputClass,
+  Input,
+  Select,
 } from '../../../../shared/ui';
 import { productVariantsGenerate, type GeneratePlanRow } from '../../api/catalog-contracts';
 import { attributeValuesQuery, productTypeQuery } from '../../api/queries';
@@ -299,8 +300,7 @@ export function GeneratorDialog({
         <div className="flex flex-col gap-3 text-sm">
           <label className="flex flex-col gap-1">
             {t(v.generator.skuTemplate)}
-            <input
-              className={inputClass}
+            <Input
               value={skuTemplate}
               onChange={(event) => {
                 setSkuTemplate(event.target.value);
@@ -310,23 +310,21 @@ export function GeneratorDialog({
           </label>
           <label className="flex flex-col gap-1">
             {t(v.generator.skuCase)}
-            <select
-              className={inputClass}
+            <Select
               value={skuCase}
-              onChange={(event) => {
-                const next = event.target.value;
+              onValueChange={(next) => {
                 if (next === 'upper' || next === 'lower' || next === 'keep') setSkuCase(next);
               }}
-            >
-              <option value="upper">{t(v.generator.caseUpper)}</option>
-              <option value="lower">{t(v.generator.caseLower)}</option>
-              <option value="keep">{t(v.generator.caseKeep)}</option>
-            </select>
+              options={[
+                { value: 'upper', label: t(v.generator.caseUpper) },
+                { value: 'lower', label: t(v.generator.caseLower) },
+                { value: 'keep', label: t(v.generator.caseKeep) },
+              ]}
+            />
           </label>
           <label className="flex flex-col gap-1">
             {t(v.generator.nameTemplate)}
-            <input
-              className={inputClass}
+            <Input
               value={nameTemplate}
               onChange={(event) => {
                 setNameTemplate(event.target.value);
@@ -359,8 +357,8 @@ export function GeneratorDialog({
                         ? v.generator.compareAt
                         : v.generator.cost,
                   )}
-                  <input
-                    className={`${inputClass} num text-right`}
+                  <Input
+                    className="num text-right"
                     inputMode="decimal"
                     value={prices[channel.slug]?.[field] ?? ''}
                     onChange={(event) => {

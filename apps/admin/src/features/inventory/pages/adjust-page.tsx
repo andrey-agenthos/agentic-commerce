@@ -4,7 +4,7 @@ import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState, type SubmitEvent } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, PageHeader, inputClass } from '../../../shared/ui';
+import { Button, Input, PageHeader, Select } from '../../../shared/ui';
 import { reasonsQuery, warehouseChoicesQuery } from '../api/queries';
 import { inventoryMessages as m } from '../lib/messages';
 
@@ -79,8 +79,7 @@ export function AdjustPage() {
       >
         <label className="flex flex-col gap-1 text-sm">
           {t(m.adjust.sku)}
-          <input
-            className={inputClass}
+          <Input
             required
             value={sku}
             onChange={(event) => {
@@ -90,39 +89,29 @@ export function AdjustPage() {
         </label>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.adjust.warehouse)}
-          <select
-            className={inputClass}
-            required
+          <Select
             value={warehouseId}
-            onChange={(event) => {
-              setWarehouseId(event.target.value);
-            }}
-          >
-            <option value="">{t(m.adjust.choose)}</option>
-            {warehouses.items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setWarehouseId}
+            placeholder={t(m.adjust.choose)}
+            options={warehouses.items.map((item) => ({ value: item.id, label: item.name }))}
+          />
         </label>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.adjust.mode)}
-          <select
-            className={inputClass}
+          <Select
             value={setMode ? 'set' : 'delta'}
-            onChange={(event) => {
-              setSetMode(event.target.value === 'set');
+            onValueChange={(value) => {
+              setSetMode(value === 'set');
             }}
-          >
-            <option value="delta">{t(m.adjust.modeDelta)}</option>
-            <option value="set">{t(m.adjust.modeSet)}</option>
-          </select>
+            options={[
+              { value: 'delta', label: t(m.adjust.modeDelta) },
+              { value: 'set', label: t(m.adjust.modeSet) },
+            ]}
+          />
         </label>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.adjust.quantity)}
-          <input
-            className={inputClass}
+          <Input
             type="number"
             step={1}
             required
@@ -134,27 +123,17 @@ export function AdjustPage() {
         </label>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.adjust.reason)}
-          <select
-            className={inputClass}
-            required
+          <Select
             value={reasonCode}
-            onChange={(event) => {
-              setReasonCode(event.target.value);
-            }}
-          >
-            <option value="">{t(m.adjust.choose)}</option>
-            {choices.map((item) => (
-              <option key={item.id} value={item.code}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setReasonCode}
+            placeholder={t(m.adjust.choose)}
+            options={choices.map((item) => ({ value: item.code, label: item.name }))}
+          />
         </label>
         {reason?.captures_unit_cost === true ? (
           <label className="flex flex-col gap-1 text-sm">
             {t(m.adjust.unitCost)}
-            <input
-              className={inputClass}
+            <Input
               inputMode="decimal"
               value={cost}
               onChange={(event) => {
@@ -165,8 +144,7 @@ export function AdjustPage() {
         ) : null}
         <label className="flex flex-col gap-1 text-sm">
           {t(m.adjust.note)}
-          <input
-            className={inputClass}
+          <Input
             required={reason?.requires_note === true}
             value={note}
             onChange={(event) => {
@@ -181,7 +159,11 @@ export function AdjustPage() {
           </p>
         )}
         <div>
-          <Button type="submit" variant="primary" disabled={busy}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || warehouseId === '' || reasonCode === ''}
+          >
             {t(m.adjust.submit)}
           </Button>
         </div>

@@ -128,7 +128,8 @@ describe('list page framework (F25.4)', () => {
     await user.click(screen.getByRole('button', { name: 'Previous' }));
     expect(await screen.findByText('1001')).toBeInTheDocument();
     expect(view.searchRef.current.after).toBeUndefined();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Rows per page' }), '20');
+    await user.click(screen.getByRole('combobox', { name: 'Rows per page' }));
+    await user.click(await screen.findByRole('option', { name: '20' }));
     await waitFor(() => {
       expect(view.urls.at(-1)?.searchParams.get('first')).toBe('20');
     });

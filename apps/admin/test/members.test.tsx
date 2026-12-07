@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.setConfig({ testTimeout: 15_000 });
+
+async function pick(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, name: string) {
+  await user.click(trigger);
+  await user.click(await screen.findByRole('option', { name }));
+}
 import { ORGANIZATION, renderDashboard } from './dashboard-fixture';
 import { failure, json, member, page, recorder, role } from './org-fixture';
 
@@ -90,7 +95,7 @@ describe('members list (F02.5)', () => {
     const user = userEvent.setup();
     const { requests, router } = render('/o/demo/members');
     await screen.findByRole('table');
-    await user.selectOptions(screen.getByLabelText('Status'), 'suspended');
+    await pick(user, screen.getByLabelText('Status'), 'Suspended');
     await waitFor(() => {
       expect(requests.some((r) => r.url.includes('status=suspended'))).toBe(true);
     });
@@ -178,8 +183,7 @@ describe('invitations (F02.6)', () => {
       within(dialog).getByLabelText('Email addresses'),
       'new@acme.test, ana@acme.test\nx@other.test',
     );
-    await within(dialog).findByRole('option', { name: 'Developer' });
-    await user.selectOptions(within(dialog).getByLabelText('Organization role'), 'rol_dev');
+    await pick(user, within(dialog).getByLabelText('Organization role'), 'Developer');
     await user.click(within(dialog).getByRole('button', { name: 'Send 3 invitations' }));
     expect(await within(dialog).findByText('1 invitation sent.')).toBeInTheDocument();
     expect(within(dialog).getByText('Already a member.')).toBeInTheDocument();
@@ -278,8 +282,7 @@ describe('member detail (F02.5)', () => {
     expect(await screen.findByText('Managed by your identity provider')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove access/ })).toBeNull();
     const select = await screen.findByLabelText('Organization role');
-    await within(select).findByRole('option', { name: 'Developer' });
-    await user.selectOptions(select, 'rol_dev');
+    await pick(user, select, 'Developer');
     await user.click(screen.getByRole('button', { name: 'Change role' }));
     expect(await screen.findByText('Role updated.')).toBeInTheDocument();
     const put = requests.find((r) => r.method === 'PUT');
@@ -300,8 +303,7 @@ describe('member detail (F02.5)', () => {
             : undefined,
     });
     const select = await screen.findByLabelText('Organization role');
-    await within(select).findByRole('option', { name: 'Developer' });
-    await user.selectOptions(select, 'rol_dev');
+    await pick(user, select, 'Developer');
     await user.click(screen.getByRole('button', { name: 'Change role' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('needs a recent sign-in');
   });

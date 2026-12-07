@@ -6,7 +6,8 @@ import { useT } from '../i18n';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 import { Dialog } from '../ui/dialog';
-import { inputClass } from '../ui/input';
+import { Input } from '../ui/input';
+import { Select } from '../ui/select';
 import { inputMessages } from './messages';
 import { useDebounced } from './use-debounced';
 
@@ -144,47 +145,40 @@ function PickerBody({
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <div className="flex flex-wrap gap-2">
-        <input
+        <Input
           type="search"
           aria-label={t(inputMessages.assetSearch)}
           placeholder={t(inputMessages.assetSearch)}
-          className={cn(inputClass, 'max-w-60')}
+          className="max-w-60"
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
           }}
         />
-        <select
+        <Select
           aria-label={t(inputMessages.assetKind)}
-          className={cn(inputClass, 'w-40')}
+          className="w-40"
           value={kind}
-          onChange={(event) => {
-            setKind(event.target.value as '' | AssetKind);
+          onValueChange={(next) => {
+            setKind(next as '' | AssetKind);
           }}
-        >
-          {KIND_FILTERS.filter(
+          options={KIND_FILTERS.filter(
             (option) => option.value === '' || !acceptKinds || acceptKinds.includes(option.value),
-          ).map((option) => (
-            <option key={option.value} value={option.value}>
-              {t(option.message)}
-            </option>
-          ))}
-        </select>
-        <select
+          ).map((option) => ({ value: option.value, label: t(option.message) }))}
+        />
+        <Select
           aria-label={t(inputMessages.assetFolder)}
-          className={cn(inputClass, 'w-48')}
+          className="w-48"
           value={folder}
-          onChange={(event) => {
-            setFolder(event.target.value);
-          }}
-        >
-          <option value="">{t(inputMessages.assetFolderAll)}</option>
-          {(folders.data?.items ?? []).map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.path_names}
-            </option>
-          ))}
-        </select>
+          onValueChange={setFolder}
+          options={[
+            { value: '', label: t(inputMessages.assetFolderAll) },
+            ...(folders.data?.items ?? []).map((item) => ({
+              value: item.id,
+              label: item.path_names,
+            })),
+          ]}
+        />
       </div>
       <div className="flex min-h-0 gap-3">
         <div className="min-h-0 flex-1 overflow-auto">
@@ -254,8 +248,7 @@ function PickerBody({
             {allowAltOverride ? (
               <label className="flex flex-col gap-1 text-xs">
                 {t(inputMessages.assetAlt)}
-                <input
-                  className={inputClass}
+                <Input
                   value={alts[focused.id] ?? focused.alt ?? ''}
                   onChange={(event) => {
                     setAlts({ ...alts, [focused.id]: event.target.value });

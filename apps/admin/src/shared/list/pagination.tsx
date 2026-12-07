@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useT } from '../i18n';
-import { Button } from '../ui';
+import { Button, Select } from '../ui';
 import { listMessages } from './messages';
 
 type PaginationProps = {
@@ -50,19 +50,14 @@ export function Pagination({
       </span>
       <label className="text-muted-fg flex items-center gap-2 text-xs">
         {t(listMessages.pageSize)}
-        <select
-          className="border-border-strong bg-bg h-7 rounded-md border px-1.5 text-xs"
-          value={size}
-          onChange={(event) => {
-            onSize(Number(event.target.value));
+        <Select
+          className="h-7 w-auto text-xs"
+          value={String(size)}
+          onValueChange={(next) => {
+            onSize(Number(next));
           }}
-        >
-          {sizes.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
+          options={sizes.map((option) => ({ value: String(option), label: String(option) }))}
+        />
       </label>
       <span className="flex gap-1">
         <Button

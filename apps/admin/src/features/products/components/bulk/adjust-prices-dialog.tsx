@@ -9,7 +9,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../../shared/i18n';
 import type { BulkDialogProps } from '../../../../shared/list';
-import { Button, Checkbox, inputClass } from '../../../../shared/ui';
+import { Button, Checkbox, Input, Select } from '../../../../shared/ui';
 import { useStoreContext } from '../../hooks/use-channels';
 import { selectionInput } from '../../lib/bulk';
 import { productMessages as m } from '../../lib/messages';
@@ -39,7 +39,7 @@ const TARGETS: readonly Option<(typeof ADJUST_PRICE_TARGETS)[number]>[] = [
   ['price_to_compare_at', m.bulk.applyBoth],
 ];
 
-function Select<T extends string>({
+function OptionSelect<T extends string>({
   label,
   value,
   options,
@@ -54,19 +54,16 @@ function Select<T extends string>({
   return (
     <label className="flex flex-col gap-1">
       {label}
-      <select
-        className={inputClass}
+      <Select
         value={value}
-        onChange={(event) => {
-          onChange(event.target.value as T);
+        onValueChange={(next) => {
+          onChange(next as T);
         }}
-      >
-        {options.map(([option, text]) => (
-          <option key={option} value={option}>
-            {option.startsWith('x.') ? option : t(text)}
-          </option>
-        ))}
-      </select>
+        options={options.map(([option, text]) => ({
+          value: option,
+          label: option.startsWith('x.') ? option : t(text),
+        }))}
+      />
     </label>
   );
 }
@@ -126,26 +123,20 @@ export function AdjustPricesDialog(props: BulkDialogProps) {
     >
       <label className="flex flex-col gap-1">
         {t(m.bulk.channel)}
-        <select
-          className={inputClass}
+        <Select
           value={channelSlug}
-          onChange={(event) => {
-            setChannel(event.target.value);
-          }}
-        >
-          {channels.map((item) => (
-            <option key={item.slug} value={item.slug}>
-              {t(m.channelLabel, { name: item.name, code: item.code })}
-            </option>
-          ))}
-        </select>
+          onValueChange={setChannel}
+          options={channels.map((item) => ({
+            value: item.slug,
+            label: t(m.channelLabel, { name: item.name, code: item.code }),
+          }))}
+        />
       </label>
-      <Select label={t(m.bulk.mode)} value={mode} options={MODES} onChange={setMode} />
+      <OptionSelect label={t(m.bulk.mode)} value={mode} options={MODES} onChange={setMode} />
       <div className="flex flex-col gap-1">
         <label htmlFor="adjust-value">{t(m.bulk.value)}</label>
-        <input
+        <Input
           id="adjust-value"
-          className={inputClass}
           inputMode="decimal"
           value={value}
           aria-describedby="adjust-value-hint"
@@ -158,13 +149,18 @@ export function AdjustPricesDialog(props: BulkDialogProps) {
           {t(m.bulk.valueHint)}
         </span>
       </div>
-      <Select
+      <OptionSelect
         label={t(m.bulk.rounding)}
         value={rounding}
         options={ROUNDING}
         onChange={setRounding}
       />
-      <Select label={t(m.bulk.applyTo)} value={applyTo} options={TARGETS} onChange={setApplyTo} />
+      <OptionSelect
+        label={t(m.bulk.applyTo)}
+        value={applyTo}
+        options={TARGETS}
+        onChange={setApplyTo}
+      />
       {preview.data ? (
         <p role="status">
           {t(m.bulk.previewResult, { ok: preview.data.ok, failed: preview.data.failed })}

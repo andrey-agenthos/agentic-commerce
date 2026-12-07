@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
 import { OrgError, errorCode, type OrgContext } from '../../../shared/org-access';
-import { Button, Dialog, Input } from '../../../shared/ui';
+import { Button, Dialog, Input, Select } from '../../../shared/ui';
 import { deleteRole, duplicateRole, invalidateRoles } from '../api/queries';
 import { roleMessages } from '../messages';
 
@@ -117,20 +117,14 @@ function DeleteBody({ org, role, alternatives, onClose, onDone }: DeleteProps) {
         {needsTarget ? (
           <label className="flex flex-col gap-1">
             <span className="font-medium">{t(roleMessages.reassignLabel)}</span>
-            <select
-              className="border-border-strong bg-bg h-8 rounded-md border px-2 text-sm"
+            <Select
               value={target}
-              onChange={(event) => {
-                setTarget(event.target.value);
-              }}
-            >
-              <option value="" />
-              {options.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={setTarget}
+              options={[
+                { value: '', label: '' },
+                ...options.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+              ]}
+            />
           </label>
         ) : null}
         {mutation.isError && errorCode(mutation.error) !== 'DEPENDENCY' ? (

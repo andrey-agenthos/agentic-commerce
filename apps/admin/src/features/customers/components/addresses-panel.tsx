@@ -10,7 +10,7 @@ import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
-import { Button, ConfirmDialog, Dialog, StatusBadge, inputClass } from '../../../shared/ui';
+import { Button, ConfirmDialog, Dialog, Input, StatusBadge } from '../../../shared/ui';
 import { customerAddressesQuery } from '../api/queries';
 import { customersMessages as m } from '../lib/messages';
 
@@ -84,12 +84,7 @@ function AddressForm({
       <label htmlFor={`address-${id}`} className="text-sm font-medium">
         {label}
       </label>
-      <input
-        id={`address-${id}`}
-        type="text"
-        className={inputClass}
-        {...register(id, { required })}
-      />
+      <Input id={`address-${id}`} type="text" {...register(id, { required })} />
     </div>
   );
 

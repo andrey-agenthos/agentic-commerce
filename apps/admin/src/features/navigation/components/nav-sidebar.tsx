@@ -82,7 +82,9 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
             >
               {section.items.map((item) => {
                 const href = navItemHref(location, item);
-                const Icon = navIcon(item.key);
+                // Only top-level entries carry an icon (Home items, section rows); children do not.
+                // In the icon rail the hierarchy is gone and the icon is all that remains.
+                const Icon = section.key === 'home' || collapsed ? navIcon(item.key) : null;
                 const text = label(item);
                 return (
                   <li key={item.key}>
@@ -102,7 +104,9 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
                         collapsed && 'justify-center',
                       )}
                     >
-                      <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+                      {Icon ? (
+                        <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+                      ) : null}
                       <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>{text}</span>
                       {item.key === active ? (
                         <span

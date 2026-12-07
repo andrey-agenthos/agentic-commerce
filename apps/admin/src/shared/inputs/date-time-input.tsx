@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useT } from '../i18n';
 import { Button } from '../ui/button';
-import { inputClass } from '../ui/input';
+import { Input } from '../ui/input';
 import { addDays, dateInZone, instantFromWallTime, isIsoDate, wallTimeInZone } from './date-time';
 import { inputMessages } from './messages';
 
@@ -71,7 +71,7 @@ export function DateTimeInput({
 
   return (
     <div className="flex flex-col gap-1">
-      <input
+      <Input
         type="text"
         aria-label={label}
         placeholder={example}
@@ -80,7 +80,7 @@ export function DateTimeInput({
         disabled={disabled}
         value={text}
         aria-invalid={invalid || bad ? true : undefined}
-        className={`${inputClass} num`}
+        className="num"
         onChange={(event) => {
           const raw = event.target.value;
           setDraft(raw);

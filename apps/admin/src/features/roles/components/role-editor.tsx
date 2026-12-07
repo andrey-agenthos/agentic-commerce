@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
 import { OrgError, type OrgContext } from '../../../shared/org-access';
-import { Button, Checkbox, Input } from '../../../shared/ui';
+import { Button, Checkbox, Input, Select } from '../../../shared/ui';
 import { createRole, invalidateRoles, updateRole } from '../api/queries';
 import { groupFor, impliedBy } from '../lib/permission-tree';
 import { roleMessages } from '../messages';
@@ -16,9 +16,6 @@ type RoleEditorProps = {
   onClose: () => void;
   onSaved: (role: Role) => void;
 };
-
-const SELECT_CLASS =
-  'border-border-strong bg-bg h-8 rounded-md border px-2 text-sm outline-none focus:border-accent focus:glow-focus';
 
 /** The custom role editor (F02 12.14): name, description, level, the permission matrix by group. */
 export function RoleEditor({ org, catalog, role, onClose, onSaved }: RoleEditorProps) {
@@ -99,18 +96,18 @@ export function RoleEditor({ org, catalog, role, onClose, onSaved }: RoleEditorP
         </label>
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t(roleMessages.level)}</span>
-          <select
-            className={SELECT_CLASS}
+          <Select
             value={level}
             disabled={role !== undefined}
-            onChange={(event) => {
-              setLevel(event.target.value === 'org' ? 'org' : 'store');
+            onValueChange={(value) => {
+              setLevel(value === 'org' ? 'org' : 'store');
               setSelected(new Set());
             }}
-          >
-            <option value="org">{t(roleMessages.levelOrg)}</option>
-            <option value="store">{t(roleMessages.levelStore)}</option>
-          </select>
+            options={[
+              { value: 'org', label: t(roleMessages.levelOrg) },
+              { value: 'store', label: t(roleMessages.levelStore) },
+            ]}
+          />
         </label>
       </div>
 

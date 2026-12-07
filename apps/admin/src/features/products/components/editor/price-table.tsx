@@ -2,7 +2,7 @@ import type { VariantChannelListing } from '@commerce/contracts';
 import { useController, useFormContext, useWatch } from 'react-hook-form';
 import { useReadOnly } from '../../../../shared/access';
 import { useT } from '../../../../shared/i18n';
-import { Button, Checkbox, cn, inputClass } from '../../../../shared/ui';
+import { Button, Checkbox, Input } from '../../../../shared/ui';
 import { editorMessages as m } from '../../lib/editor-messages';
 import { marginPercent, priceWarnings } from '../../lib/money';
 import { productMessages } from '../../lib/messages';
@@ -26,14 +26,14 @@ function PriceInput({ name, label, disabled }: { name: string; label: string; di
   const { field, fieldState } = useController({ name, control });
   return (
     <div className="flex flex-col gap-0.5">
-      <input
+      <Input
         {...field}
         value={typeof field.value === 'string' ? field.value : ''}
         aria-label={label}
         aria-invalid={fieldState.error ? true : undefined}
         inputMode="decimal"
         disabled={disabled}
-        className={cn(inputClass, 'num w-28 text-right')}
+        className="num w-28 text-right"
       />
       {fieldState.error?.message ? (
         <span role="alert" className="text-bad-fg text-xs">

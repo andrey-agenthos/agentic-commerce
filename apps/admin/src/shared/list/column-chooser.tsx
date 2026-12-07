@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
-import { Button, Checkbox, Popover, inputClass } from '../ui';
+import { Button, Checkbox, Input, Popover } from '../ui';
 import { defaultColumnKeys, metadataColumn } from './columns';
 import type { ListColumn, AnyListDefinition } from './definition';
 import { listMessages } from './messages';
@@ -52,9 +52,8 @@ export function ColumnChooser({
     <Popover align="end" trigger={trigger}>
       <div className="flex flex-col gap-2">
         {header}
-        <input
+        <Input
           aria-label={t(listMessages.findColumn)}
-          className={inputClass}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -118,9 +117,8 @@ export function ColumnChooser({
               setMetadataKey('');
             }}
           >
-            <input
+            <Input
               aria-label={t(listMessages.addMetadataColumn)}
-              className={inputClass}
               value={metadataKey}
               onChange={(event) => {
                 setMetadataKey(event.target.value);

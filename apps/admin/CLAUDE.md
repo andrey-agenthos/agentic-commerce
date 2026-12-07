@@ -12,7 +12,8 @@ Vite SPA, React 19 with the React Compiler, TanStack Router and Query, Tailwind 
 
 ## Design (spec/design/admin-ui/README.md)
 
-- shadcn/ui on Radix: build UI from `shared/ui` (Button, Input, Checkbox, Tabs, StatusBadge, PageHeader, Popover, Dialog); add the missing primitive there, not inline. Lists use TanStack Table (`shared/list`), ⌘K is cmdk (`app/components/command-palette.tsx`).
+- **shadcn/ui on Radix always, never a native control (FE-48a).** No `<select>`/`<option>`/`<datalist>`, no `<input type="checkbox|radio|range|date|time|color">`, no bare styled `<button>`/`<input>`/`<textarea>`, no `window.confirm/alert/prompt`, no `title=` as the only tooltip. Use `Select`, `Combobox`, `Checkbox`, `RadioGroup`, `Switch`, `Calendar` date picker, `AlertDialog`, `Tooltip`, `DropdownMenu`, `Button`, `Input`, `Textarea` from `shared/ui`. If the one you need is missing, **add it there from shadcn first** (then use it); never fall back to the native element "for now" or build a lookalike inline. Lint fails on native controls outside `shared/ui`.
+- Build UI from `shared/ui` (Button, Input, Checkbox, Select, Tabs, StatusBadge, PageHeader, Popover, Dialog); add the missing primitive there, not inline. Lists use TanStack Table (`shared/list`), ⌘K is cmdk (`app/components/command-palette.tsx`).
 - Quiet monochrome zinc; **colour only for status** (`StatusBadge`: ok/warn/bad/info, draft and archived grey); **glow (`glow-selected`, `glow-focus`, `glow-bulk-bar`) only for selected or focused**; primary button solid black (`variant="primary"`), never `bg-accent`.
 - The sidebar is the near-black `.sb-dark` frame (`app/components/sidebar-frame.tsx`); there is no top header. Every page starts with `PageHeader` (row 1: sidebar toggle, title, tabs, actions); lists add one filter row (row 2), then the table fills the viewport with fixed header and footer.
 - Geist and Geist Mono (`num` utility for SKUs, prices, counts), body 13 px, row density 44/56 px.

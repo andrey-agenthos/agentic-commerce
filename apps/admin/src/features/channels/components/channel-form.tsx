@@ -1,7 +1,7 @@
 import { ApiRequestError } from '@commerce/api-client';
 import { useState, type ReactNode } from 'react';
-import { useForm } from 'react-hook-form';
-import { Button, inputClass } from '../../../shared/ui';
+import { Controller, useForm } from 'react-hook-form';
+import { Button, Input, Select, Textarea } from '../../../shared/ui';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { channelMessages as m } from '../lib/messages';
 
@@ -32,6 +32,7 @@ export function ChannelForm({ fields, values, canWrite, save, extra }: Props) {
   const [rootError, setRootError] = useState<MessageDescriptor | null>(null);
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setError,
@@ -85,7 +86,6 @@ export function ChannelForm({ fields, values, canWrite, save, extra }: Props) {
           'aria-invalid': message ? true : undefined,
           'aria-describedby': message ? `${id}-error` : undefined,
           placeholder: field.placeholder,
-          ...register(field.name),
         };
         return (
           <div key={field.name} className="flex flex-col gap-1">
@@ -93,17 +93,27 @@ export function ChannelForm({ fields, values, canWrite, save, extra }: Props) {
               {t(field.label)}
             </label>
             {field.kind === 'textarea' ? (
-              <textarea rows={3} className={`${inputClass} h-auto py-1.5`} {...common} />
+              <Textarea rows={3} {...common} {...register(field.name)} />
             ) : field.kind === 'select' ? (
-              <select className={inputClass} {...common}>
-                {field.options?.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {t(option.label)}
-                  </option>
-                ))}
-              </select>
+              <Controller
+                control={control}
+                name={field.name}
+                render={({ field: controlled }) => (
+                  <Select
+                    id={id}
+                    disabled={disabled}
+                    invalid={message !== undefined}
+                    value={controlled.value}
+                    onValueChange={controlled.onChange}
+                    options={(field.options ?? []).map((option) => ({
+                      value: option.value,
+                      label: t(option.label),
+                    }))}
+                  />
+                )}
+              />
             ) : (
-              <input type="text" className={inputClass} {...common} />
+              <Input type="text" {...common} {...register(field.name)} />
             )}
             {field.locked ? <p className="text-muted-fg text-xs">{t(field.locked)}</p> : null}
             {field.hint ? <p className="text-muted-fg text-xs">{t(field.hint)}</p> : null}

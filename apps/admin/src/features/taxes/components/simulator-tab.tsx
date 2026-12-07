@@ -4,7 +4,7 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, inputClass } from '../../../shared/ui';
+import { Button, Input, Select } from '../../../shared/ui';
 import { simulatorChannelsQuery } from '../api/queries';
 import { taxMessages as m } from '../lib/messages';
 
@@ -55,25 +55,19 @@ export function SimulatorTab({ classes }: { classes: TaxClass[] }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-sm">
           {t(m.simulator.channel)}
-          <select
-            className={inputClass}
+          <Select
             value={channelId}
-            onChange={(event) => {
-              setChannelId(event.target.value);
-            }}
-          >
-            <option value="" />
-            {channels.items.map((channel) => (
-              <option key={channel.id} value={channel.id}>
-                {channel.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setChannelId}
+            options={[
+              { value: '', label: '' },
+              ...channels.items.map((channel) => ({ value: channel.id, label: channel.name })),
+            ]}
+          />
         </label>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.simulator.country)}
-          <input
-            className={`${inputClass} num w-20`}
+          <Input
+            className="num w-20"
             maxLength={2}
             value={country}
             onChange={(event) => {
@@ -83,8 +77,8 @@ export function SimulatorTab({ classes }: { classes: TaxClass[] }) {
         </label>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.simulator.area)}
-          <input
-            className={`${inputClass} num w-28`}
+          <Input
+            className="num w-28"
             value={area}
             onChange={(event) => {
               setArea(event.target.value);
@@ -98,25 +92,21 @@ export function SimulatorTab({ classes }: { classes: TaxClass[] }) {
           <div key={row.key} className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1 text-sm">
               {t(m.simulator.line, { number: index + 1 })}
-              <select
-                className={inputClass}
+              <Select
                 value={row.tax_class_id}
-                onChange={(event) => {
-                  setRow(index, { tax_class_id: event.target.value });
+                onValueChange={(next) => {
+                  setRow(index, { tax_class_id: next });
                 }}
-              >
-                <option value="">{t(m.simulator.defaultClass)}</option>
-                {classes.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: t(m.simulator.defaultClass) },
+                  ...classes.map((entry) => ({ value: entry.id, label: entry.name })),
+                ]}
+              />
             </label>
             <label className="flex flex-col gap-1 text-sm">
               {t(m.simulator.total)}
-              <input
-                className={`${inputClass} num w-28`}
+              <Input
+                className="num w-28"
                 inputMode="decimal"
                 aria-label={`${t(m.simulator.total)} ${String(index + 1)}`}
                 value={row.total}
@@ -138,8 +128,8 @@ export function SimulatorTab({ classes }: { classes: TaxClass[] }) {
         </div>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.simulator.shipping)}
-          <input
-            className={`${inputClass} num w-28`}
+          <Input
+            className="num w-28"
             inputMode="decimal"
             value={shipping}
             onChange={(event) => {

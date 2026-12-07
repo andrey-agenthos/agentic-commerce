@@ -3,9 +3,9 @@ import { channelCreate, channelSettingsDefaults } from '@commerce/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { Button, PageHeader, inputClass } from '../../../shared/ui';
+import { Button, Checkbox, Input, PageHeader } from '../../../shared/ui';
 import { splitList } from '../lib/convert';
 import { channelMessages as m } from '../lib/messages';
 
@@ -175,7 +175,7 @@ export function ChannelCreatePage() {
         <label htmlFor={`wizard-${name}`} className="text-sm font-medium">
           {t(label)}
         </label>
-        <input id={`wizard-${name}`} type="text" className={inputClass} {...register(name)} />
+        <Input id={`wizard-${name}`} type="text" {...register(name)} />
         {hint ? <p className="text-muted-fg text-xs">{t(hint)}</p> : null}
         {error ? (
           <p role="alert" className="text-bad-fg text-xs">
@@ -306,7 +306,17 @@ export function ChannelCreatePage() {
           <div className="flex flex-col gap-4">
             {field('storefront_base_url', m.fields.baseUrl)}
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" {...register('activate')} />
+              <Controller
+                control={control}
+                name="activate"
+                render={({ field: controlled }) => (
+                  <Checkbox
+                    checked={controlled.value}
+                    onCheckedChange={controlled.onChange}
+                    onBlur={controlled.onBlur}
+                  />
+                )}
+              />
               {t(m.wizard.activateNow)}
             </label>
             <section>

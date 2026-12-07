@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useT } from '../../../../shared/i18n';
 import { DateTimeInput } from '../../../../shared/inputs';
 import type { BulkDialogProps } from '../../../../shared/list';
-import { Checkbox } from '../../../../shared/ui';
+import { Checkbox, RadioGroup, RadioGroupItem } from '../../../../shared/ui';
 import { useStoreContext } from '../../hooks/use-channels';
 import { productMessages as m } from '../../lib/messages';
 import { BulkDialog } from './bulk-dialog';
@@ -43,28 +43,21 @@ export function PublishDialog(props: BulkDialogProps) {
       <ChannelCheckboxes channels={channels} value={selected} onChange={setSelected} />
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 font-medium">{t(m.bulk.publishOn)}</legend>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name="publish-on"
-            checked={!scheduled}
-            onChange={() => {
-              setScheduled(false);
-            }}
-          />
-          {t(m.bulk.now)}
-        </label>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name="publish-on"
-            checked={scheduled}
-            onChange={() => {
-              setScheduled(true);
-            }}
-          />
-          {t(m.bulk.scheduledAt)}
-        </label>
+        <RadioGroup
+          value={scheduled ? 'scheduled' : 'now'}
+          onValueChange={(next) => {
+            setScheduled(next === 'scheduled');
+          }}
+        >
+          <label className="flex items-center gap-2">
+            <RadioGroupItem value="now" />
+            {t(m.bulk.now)}
+          </label>
+          <label className="flex items-center gap-2">
+            <RadioGroupItem value="scheduled" />
+            {t(m.bulk.scheduledAt)}
+          </label>
+        </RadioGroup>
         {scheduled ? (
           <DateTimeInput
             mode="datetime"

@@ -22,6 +22,7 @@ Migrations, operations (Admin + Storefront where specified), MCP exposure throug
 - **Domain events only through the outbox** (F04.8): declare the event in `packages/contracts` (`eventRegistry.define`), emit it with `emitEvent` from `@commerce/events` inside the business transaction. No direct queue writes for domain events.
 - **Never reach into another module's tables.** Use its operations or events; if one is not built yet, build against the interface in the spec with a stub (91 rule 3).
 - **Contracts change in the spec first.** If the implementation shows a gap in `03-cross-module-contracts.md` or a feature doc, update the doc in the same PR and say so in the PR description.
+- **shadcn/ui on Radix, never native controls** (05 FE-48a): dropdowns, checkboxes, radios, switches, date fields, confirmations and tooltips are always the shadcn/Radix component from `shared/ui` / `packages/ui`. No `<select>`, `<input type="checkbox">`, `confirm()`. A missing component is added there first, not worked around.
 - **No user-facing string literals** in UI, server responses or emails; every string is an F26 message (01 §17).
 - **Versions are pinned exactly** (`.npmrc` `save-exact`). TypeScript stays on 6.0.x until typescript-eslint supports 7. A new technology not in `04-tech-stack.md` is recorded in its §9 first.
 

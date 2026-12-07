@@ -11,7 +11,8 @@ import { useId, useState } from 'react';
 import type { z } from 'zod';
 import { useT, type MessageDescriptor } from '../i18n';
 import { Button } from '../ui/button';
-import { inputClass } from '../ui/input';
+import { Input } from '../ui/input';
+import { Select } from '../ui/select';
 import {
   addressFieldOrder,
   lastAddressField,
@@ -127,24 +128,23 @@ export function AddressForm({
         <label htmlFor={`${baseId}-country`} className="text-sm font-medium">
           {t(inputMessages.addressCountry)}
         </label>
-        <select
+        <Select
           id={`${baseId}-country`}
           disabled={disabled}
-          className={inputClass}
           value={value.country}
-          onChange={(event) => {
+          onValueChange={(next) => {
             setPostalError(false);
             validate.reset();
-            onChange({ country: event.target.value, validation_status: 'unvalidated' });
+            onChange({ country: next, validation_status: 'unvalidated' });
           }}
-        >
-          <option value="">{t(inputMessages.addressSelect)}</option>
-          {available.map((item) => (
-            <option key={item.code} value={item.code}>
-              {flag(item.code) + SPACE + item.name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: t(inputMessages.addressSelect) },
+            ...available.map((item) => ({
+              value: item.code,
+              label: flag(item.code) + SPACE + item.name,
+            })),
+          ]}
+        />
       </div>
       {order.map((field) => {
         const id = `${baseId}-${field}`;
@@ -161,26 +161,25 @@ export function AddressForm({
               {required ? <span aria-hidden="true">{REQUIRED_MARK}</span> : null}
             </label>
             {field === 'country_area' && country && country.subdivisions.length > 0 ? (
-              <select
+              <Select
                 id={id}
                 disabled={disabled}
                 required={required}
-                className={inputClass}
+                {...(field === last ? { onBlur: checkAll } : {})}
                 value={text}
-                onChange={(event) => {
-                  set(field, event.target.value);
+                onValueChange={(next) => {
+                  set(field, next);
                 }}
-                onBlur={field === last ? checkAll : undefined}
-              >
-                <option value="">{t(inputMessages.addressSelect)}</option>
-                {country.subdivisions.map((subdivision) => (
-                  <option key={subdivision.code} value={subdivision.code}>
-                    {subdivision.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: t(inputMessages.addressSelect) },
+                  ...country.subdivisions.map((subdivision) => ({
+                    value: subdivision.code,
+                    label: subdivision.name,
+                  })),
+                ]}
+              />
             ) : (
-              <input
+              <Input
                 id={id}
                 disabled={disabled}
                 required={required}
@@ -190,7 +189,6 @@ export function AddressForm({
                 placeholder={field === 'postal_code' ? example : undefined}
                 aria-invalid={postalBad || serverError ? true : undefined}
                 aria-describedby={postalBad || serverError ? errorId : undefined}
-                className={inputClass}
                 onChange={(event) => {
                   set(field, event.target.value);
                   if (field === 'postal_code') setPostalError(false);

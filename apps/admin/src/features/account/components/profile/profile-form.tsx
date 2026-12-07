@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { useT, type MessageDescriptor } from '../../../../shared/i18n';
-import { Button, Checkbox, Input, inputClass } from '../../../../shared/ui';
+import { Button, Checkbox, Input, RadioGroup, RadioGroupItem, Select } from '../../../../shared/ui';
 import { useAccountApi } from '../../hooks/use-account';
 import { securityMessages } from '../../security-messages';
 import { ErrorLine } from '../error-line';
@@ -96,13 +96,18 @@ export function ProfileForm({ user, onReloaded }: Props) {
       <label htmlFor={`profile-${name}`} className="text-sm font-medium">
         {t(label)}
       </label>
-      <select id={`profile-${name}`} className={inputClass} {...form.register(name)}>
-        {list.map((item) => (
-          <option key={item.value} value={item.value}>
-            {item.label}
-          </option>
-        ))}
-      </select>
+      <Controller
+        control={form.control}
+        name={name}
+        render={({ field }) => (
+          <Select
+            id={`profile-${name}`}
+            value={field.value}
+            onValueChange={field.onChange}
+            options={list}
+          />
+        )}
+      />
     </div>
   );
 
@@ -172,12 +177,20 @@ export function ProfileForm({ user, onReloaded }: Props) {
       )}
       <fieldset className="flex flex-col gap-1.5 text-sm">
         <legend className="mb-1 font-medium">{t(m.profile.dateFormat)}</legend>
-        {DATE_FORMATS.map(({ value, label }) => (
-          <label key={value} className="flex items-center gap-2">
-            <input type="radio" value={value} {...form.register('date_format')} />
-            {t(label)}
-          </label>
-        ))}
+        <Controller
+          control={form.control}
+          name="date_format"
+          render={({ field }) => (
+            <RadioGroup value={field.value} onValueChange={field.onChange}>
+              {DATE_FORMATS.map(({ value, label }) => (
+                <label key={value} className="flex items-center gap-2">
+                  <RadioGroupItem value={value} />
+                  {t(label)}
+                </label>
+              ))}
+            </RadioGroup>
+          )}
+        />
       </fieldset>
       <label className="flex items-center gap-2 text-sm">
         <Controller

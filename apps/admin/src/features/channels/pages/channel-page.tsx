@@ -20,7 +20,7 @@ import {
   Button,
   Dialog,
   PageHeader,
-  inputClass,
+  Input,
   StatusBadge,
   Tabs,
   TabsList,
@@ -339,10 +339,9 @@ export function ChannelPage() {
         <label htmlFor="channel-copy-name" className="text-sm font-medium">
           {t(m.fields.name)}
         </label>
-        <input
+        <Input
           id="channel-copy-name"
           type="text"
-          className={inputClass}
           value={copyName}
           onChange={(event) => {
             setCopyName(event.target.value);

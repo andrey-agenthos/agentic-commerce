@@ -2,7 +2,7 @@ import { callOperation, ApiRequestError, type ApiClientOptions } from '@commerce
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../../shared/i18n';
-import { Button, Dialog, inputClass } from '../../../../shared/ui';
+import { Button, Dialog, Input } from '../../../../shared/ui';
 import { productDuplicate } from '../../api/catalog-contracts';
 import { editorMessages as m } from '../../lib/editor-messages';
 
@@ -54,8 +54,7 @@ export function DuplicateDialog({
     >
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t(m.duplicate.name)}
-        <input
-          className={inputClass}
+        <Input
           value={name}
           maxLength={250}
           onChange={(event) => {

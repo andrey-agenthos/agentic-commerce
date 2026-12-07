@@ -9,7 +9,9 @@ import {
   Dialog,
   EmptyPanel,
   ErrorPanel,
+  Select,
   StatusBadge,
+  Textarea,
   type StatusTone,
 } from '../../../shared/ui';
 import { rolesQuery } from '../../roles';
@@ -22,7 +24,6 @@ import {
 } from '../api/queries';
 import { INVITATION_STATUSES, type MembersSearch } from '../lib/search';
 import { memberMessages } from '../messages';
-import { SELECT_CLASS } from './members-panel';
 
 const TONE: Record<Invitation['status'], StatusTone> = {
   pending: 'info',
@@ -69,24 +70,23 @@ export function InvitationsPanel({ org, search, update }: PanelProps) {
   return (
     <>
       <div className="border-border flex items-center gap-2 border-b px-4 py-2">
-        <select
+        <Select
           aria-label={t(memberMessages.invitationStatusFilter)}
-          className={SELECT_CLASS}
+          className="w-44"
           value={search.invitation_status ?? ''}
-          onChange={(event) => {
+          onValueChange={(value) => {
             update({
-              invitation_status: (event.target.value ||
-                undefined) as MembersSearch['invitation_status'],
+              invitation_status: (value || undefined) as MembersSearch['invitation_status'],
             });
           }}
-        >
-          <option value="">{t(memberMessages.statusAny)}</option>
-          {INVITATION_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {t(memberMessages.invitationStatus[status])}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: t(memberMessages.statusAny) },
+            ...INVITATION_STATUSES.map((status) => ({
+              value: status,
+              label: t(memberMessages.invitationStatus[status]),
+            })),
+          ]}
+        />
       </div>
       {action.isError ? (
         <div className="px-4 pt-3">
@@ -284,26 +284,17 @@ function EditInvitationDialog({ org, invitation, onClose }: EditProps) {
       <div className="flex flex-col gap-3 text-sm">
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t(memberMessages.inviteRole)}</span>
-          <select
-            className={SELECT_CLASS}
+          <Select
             value={roleId ?? current}
-            onChange={(event) => {
-              setRoleId(event.target.value);
-            }}
-          >
-            {orgRoles.map((role) => (
-              <option key={role.id} value={role.id}>
-                {role.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setRoleId}
+            options={orgRoles.map((role) => ({ value: role.id, label: role.name }))}
+          />
         </label>
         <label className="flex flex-col gap-1">
           <span className="font-medium">{t(memberMessages.inviteMessage)}</span>
-          <textarea
+          <Textarea
             rows={2}
             maxLength={500}
-            className="border-border-strong bg-bg w-full rounded-md border px-2.5 py-1.5 text-sm"
             value={message ?? invitation?.message ?? ''}
             onChange={(event) => {
               setMessage(event.target.value);

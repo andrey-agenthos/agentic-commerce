@@ -5,7 +5,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
-import { Button, Checkbox, inputClass } from '../../../shared/ui';
+import { Button, Checkbox, Select } from '../../../shared/ui';
 import { channelTaxConfigQuery, taxAppsQuery } from '../api/queries';
 import { taxMessages as m } from '../lib/messages';
 
@@ -129,39 +129,41 @@ function ChannelTaxesForm({ channelId, config, appsAvailable, writable }: FormPr
         {toggle('display_gross_prices')}
         <label className="flex items-center gap-2 text-sm">
           {t(m.channel.basis)}
-          <select
-            className={inputClass}
+          <Select
             disabled={!writable || !form.prices_entered_with_tax}
             value={form.gross_price_basis}
-            onChange={(event) => {
+            onValueChange={(next) => {
               setForm((current) => ({
                 ...current,
-                gross_price_basis: event.target.value as Form['gross_price_basis'],
+                gross_price_basis: next as Form['gross_price_basis'],
               }));
             }}
-          >
-            <option value="stable_gross">{t(m.channel.basisGross)}</option>
-            <option value="stable_net">{t(m.channel.basisNet)}</option>
-          </select>
+            options={[
+              { value: 'stable_gross', label: t(m.channel.basisGross) },
+              { value: 'stable_net', label: t(m.channel.basisNet) },
+            ]}
+          />
         </label>
         <label className="flex items-center gap-2 text-sm">
           {t(m.channel.strategy)}
-          <select
-            className={inputClass}
+          <Select
             disabled={!writable}
             value={form.strategy}
-            onChange={(event) => {
+            onValueChange={(next) => {
               setForm((current) => ({
                 ...current,
-                strategy: event.target.value as Form['strategy'],
+                strategy: next as Form['strategy'],
               }));
             }}
-          >
-            <option value="flat_rates">{t(m.channel.flatRates)}</option>
-            <option value="tax_app" disabled={!appsAvailable}>
-              {appsAvailable ? t(m.channel.taxApp) : t(m.channel.noApps)}
-            </option>
-          </select>
+            options={[
+              { value: 'flat_rates', label: t(m.channel.flatRates) },
+              {
+                value: 'tax_app',
+                label: appsAvailable ? t(m.channel.taxApp) : t(m.channel.noApps),
+                disabled: !appsAvailable,
+              },
+            ]}
+          />
         </label>
       </section>
 

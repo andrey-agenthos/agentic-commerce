@@ -3,6 +3,7 @@ import { ApiRequestError } from '@commerce/api-client';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
 import type { InlineEditDef, ListRow } from './definition';
+import { Input } from '../ui';
 import { listMessages } from './messages';
 
 type InlineCellProps<Row extends ListRow> = {
@@ -69,7 +70,7 @@ export function InlineCell<Row extends ListRow>({
   }
   return (
     <div className="flex flex-col gap-1">
-      <input
+      <Input
         ref={(node) => {
           node?.focus();
         }}
@@ -78,7 +79,7 @@ export function InlineCell<Row extends ListRow>({
         type={edit.kind === 'number' ? 'number' : 'text'}
         disabled={pending}
         value={value}
-        className="border-border bg-panel w-full rounded border px-1.5 py-0.5 text-sm"
+        className="h-7 px-1.5"
         onChange={(event) => {
           setValue(event.target.value);
         }}

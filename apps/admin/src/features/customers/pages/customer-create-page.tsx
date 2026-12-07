@@ -4,7 +4,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
-import { Button, PageHeader, inputClass } from '../../../shared/ui';
+import { Button, Input, PageHeader, Textarea } from '../../../shared/ui';
 import { customersMessages as m } from '../lib/messages';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
@@ -75,10 +75,9 @@ export function CustomerCreatePage() {
       <label htmlFor={`customer-${id}`} className="text-sm font-medium">
         {label}
       </label>
-      <input
+      <Input
         id={`customer-${id}`}
         type={type}
-        className={inputClass}
         {...register(id, id === 'email' ? { required: t(m.form.emailRequired) } : {})}
       />
       {formState.errors[id] ? (
@@ -118,7 +117,7 @@ export function CustomerCreatePage() {
           <label htmlFor="customer-note" className="text-sm font-medium">
             {t(m.form.note)}
           </label>
-          <textarea id="customer-note" rows={3} className={inputClass} {...register('note')} />
+          <Textarea id="customer-note" rows={3} {...register('note')} />
         </div>
         <div>
           <Button type="submit" variant="primary" disabled={formState.isSubmitting}>

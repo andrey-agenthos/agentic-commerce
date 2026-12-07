@@ -1,7 +1,7 @@
 import type { Warehouse } from '@commerce/contracts';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
-import { Button, inputClass } from '../../../shared/ui';
+import { Button, Checkbox, Input, Select, Textarea } from '../../../shared/ui';
 import { WEEKDAYS, fromOpeningHours, toOpeningHours, type Weekday } from '../lib/hours';
 import { warehousesMessages as m } from '../lib/messages';
 
@@ -124,10 +124,9 @@ export function WarehouseForm({ warehouse, readOnly = false, onSubmit }: Props) 
       <label htmlFor={`warehouse-${id}`} className="text-sm font-medium">
         {label}
       </label>
-      <input
+      <Input
         id={`warehouse-${id}`}
         type="text"
-        className={inputClass}
         disabled={readOnly}
         {...register(id as 'name', rules)}
       />
@@ -167,7 +166,13 @@ export function WarehouseForm({ warehouse, readOnly = false, onSubmit }: Props) 
 
       <h2 className="text-sm font-semibold">{t(m.form.fulfillment)}</h2>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" disabled={readOnly} {...register('is_shipping_enabled')} />
+        <Controller
+          control={control}
+          name="is_shipping_enabled"
+          render={({ field }) => (
+            <Checkbox checked={field.value} disabled={readOnly} onCheckedChange={field.onChange} />
+          )}
+        />
         {t(m.form.isShipping)}
       </label>
       <div className="grid grid-cols-3 gap-4">
@@ -179,12 +184,11 @@ export function WarehouseForm({ warehouse, readOnly = false, onSubmit }: Props) 
         <legend className="mb-1 text-sm font-medium">{t(m.form.businessDays)}</legend>
         {WEEKDAYS.map((day, index) => (
           <label key={day} className="flex items-center gap-1.5 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               disabled={readOnly}
               checked={businessDays.includes(index + 1)}
-              onChange={(event) => {
-                const next = event.target.checked
+              onCheckedChange={(checked) => {
+                const next = checked
                   ? [...businessDays, index + 1]
                   : businessDays.filter((n) => n !== index + 1);
                 setValue('business_days', next, { shouldDirty: true });
@@ -197,32 +201,46 @@ export function WarehouseForm({ warehouse, readOnly = false, onSubmit }: Props) 
 
       <h2 className="text-sm font-semibold">{t(m.form.pickup)}</h2>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" disabled={readOnly} {...register('is_private')} />
+        <Controller
+          control={control}
+          name="is_private"
+          render={({ field }) => (
+            <Checkbox checked={field.value} disabled={readOnly} onCheckedChange={field.onChange} />
+          )}
+        />
         {t(m.form.isPrivate)}
       </label>
       <div className="flex flex-col gap-1">
         <label htmlFor="warehouse-click_and_collect_option" className="text-sm font-medium">
           {t(m.form.pickupOption)}
         </label>
-        <select
-          id="warehouse-click_and_collect_option"
-          className={inputClass}
-          disabled={readOnly}
-          {...register('click_and_collect_option')}
-        >
-          <option value="disabled">{t(m.pickupOptions.disabled)}</option>
-          <option value="local_stock">{t(m.pickupOptions.local_stock)}</option>
-          <option value="all_warehouses">{t(m.pickupOptions.all_warehouses)}</option>
-        </select>
+        <Controller
+          control={control}
+          name="click_and_collect_option"
+          render={({ field }) => (
+            <Select
+              id="warehouse-click_and_collect_option"
+              disabled={readOnly}
+              value={field.value}
+              onValueChange={(value) => {
+                field.onChange(value);
+              }}
+              options={[
+                { value: 'disabled', label: t(m.pickupOptions.disabled) },
+                { value: 'local_stock', label: t(m.pickupOptions.local_stock) },
+                { value: 'all_warehouses', label: t(m.pickupOptions.all_warehouses) },
+              ]}
+            />
+          )}
+        />
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="warehouse-pickup_instructions" className="text-sm font-medium">
           {t(m.form.pickupInstructions)}
         </label>
-        <textarea
+        <Textarea
           id="warehouse-pickup_instructions"
           rows={3}
-          className={inputClass}
           disabled={readOnly}
           {...register('pickup_instructions')}
         />
@@ -236,9 +254,8 @@ export function WarehouseForm({ warehouse, readOnly = false, onSubmit }: Props) 
             <label htmlFor={`warehouse-hours-${day}`} className="text-sm">
               {t(m.weekdays[day])}
             </label>
-            <input
+            <Input
               id={`warehouse-hours-${day}`}
-              className={inputClass}
               disabled={readOnly}
               {...register(`hours.${day}`)}
             />

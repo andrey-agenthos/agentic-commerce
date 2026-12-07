@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { useFormat, useT, type MessageDescriptor } from '../i18n';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
-import { inputClass } from '../ui/input';
+import { Input } from '../ui/input';
 import { inputMessages } from './messages';
 import {
   EMPTY_DOC,
@@ -280,9 +280,9 @@ function Toolbar({
             applyLink();
           }}
         >
-          <input
+          <Input
             aria-label={t(inputMessages.richLinkPrompt)}
-            className={cn(inputClass, 'max-w-72')}
+            className="max-w-72"
             value={link}
             aria-invalid={linkBad ? true : undefined}
             onChange={(event) => {

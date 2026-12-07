@@ -21,7 +21,7 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
-  inputClass,
+  Input,
 } from '../../../shared/ui';
 import { customerQuery } from '../api/queries';
 import { ActivityPanel } from '../components/activity-panel';
@@ -114,13 +114,7 @@ export function CustomerPage() {
       <label htmlFor={`customer-${id}`} className="text-sm font-medium">
         {label}
       </label>
-      <input
-        id={`customer-${id}`}
-        type="text"
-        className={inputClass}
-        disabled={!canWrite}
-        {...register(id)}
-      />
+      <Input id={`customer-${id}`} type="text" disabled={!canWrite} {...register(id)} />
     </div>
   );
 
@@ -310,9 +304,8 @@ export function CustomerPage() {
         <label htmlFor="disable-reason" className="mb-1 block text-sm font-medium">
           {t(m.detail.disableReason)}
         </label>
-        <input
+        <Input
           id="disable-reason"
-          className={inputClass}
           value={reason}
           onChange={(event) => {
             setReason(event.target.value);

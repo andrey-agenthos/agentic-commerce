@@ -14,6 +14,7 @@ import { useState, type ReactNode } from 'react';
 import { useAccess } from '../access';
 import { useT } from '../i18n';
 import { Button } from '../ui/button';
+import { Checkbox } from '../ui/checkbox';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { Dialog } from '../ui/dialog';
 import { Input } from '../ui/input';
@@ -360,13 +361,7 @@ function SaveViewDialog({
         </label>
         {canShare ? (
           <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={shared}
-              onChange={(event) => {
-                setShared(event.target.checked);
-              }}
-            />
+            <Checkbox checked={shared} onCheckedChange={setShared} />
             {t(viewMessages.shared)}
           </label>
         ) : null}

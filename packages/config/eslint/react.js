@@ -22,6 +22,38 @@ const ELEMENTS = [
   { type: 'routes', pattern: 'src/routes' },
 ];
 
+// FE-32: Zustand stores are read through a selector.
+const STORE_SELECTOR = [
+  {
+    selector: 'CallExpression[callee.name=/^use[A-Za-z]*Store$/][arguments.length=0]',
+    message: 'FE-32: read the store through a selector (useShallow for several fields).',
+  },
+];
+
+// FE-48a: shadcn/ui on Radix, never a native control. Allowed only in shared/ui and packages/ui.
+const NATIVE_CONTROL_MESSAGE =
+  'FE-48a: use the shadcn/Radix component from shared/ui (add it there first if it is missing), not a native control.';
+const NATIVE_CONTROLS = [
+  {
+    selector: 'JSXOpeningElement[name.name=/^(select|option|datalist)$/]',
+    message: NATIVE_CONTROL_MESSAGE,
+  },
+  {
+    selector:
+      'JSXOpeningElement[name.name="input"]:has(JSXAttribute[name.name="type"][value.value=/^(checkbox|radio|range|date|time|datetime-local|month|week|color)$/])',
+    message: NATIVE_CONTROL_MESSAGE,
+  },
+  {
+    selector: 'JSXOpeningElement[name.name=/^(input|textarea)$/]',
+    message: 'FE-48a: use Input / Textarea from shared/ui.',
+  },
+  {
+    selector:
+      'CallExpression[callee.name=/^(confirm|alert|prompt)$/], CallExpression[callee.object.name="window"][callee.property.name=/^(confirm|alert|prompt)$/]',
+    message: 'FE-48a: use ConfirmDialog / a toast, not window.confirm, alert or prompt.',
+  },
+];
+
 /**
  * @param {{ tsconfigRootDir: string, ignores?: string[] }} options
  */
@@ -105,15 +137,13 @@ export function reactPreset({ tsconfigRootDir, ignores = [] }) {
             ],
           },
         ],
-        // FE-32: Zustand stores are read through a selector.
-        'no-restricted-syntax': [
-          'error',
-          {
-            selector: 'CallExpression[callee.name=/^use[A-Za-z]*Store$/][arguments.length=0]',
-            message: 'FE-32: read the store through a selector (useShallow for several fields).',
-          },
-        ],
+        'no-restricted-syntax': ['error', ...STORE_SELECTOR, ...NATIVE_CONTROLS],
       },
+    },
+    {
+      // The wrappers themselves are where the native element lives.
+      files: ['**/shared/ui/**', '../../packages/ui/**'],
+      rules: { 'no-restricted-syntax': ['error', ...STORE_SELECTOR] },
     },
     {
       // Tests may use literals and fixtures.
@@ -121,6 +151,8 @@ export function reactPreset({ tsconfigRootDir, ignores = [] }) {
       rules: {
         'local/no-jsx-text-literals': 'off',
         'no-restricted-globals': 'off',
+        // Test fixtures may render bare elements; the app code may not (FE-48a).
+        'no-restricted-syntax': ['error', ...STORE_SELECTOR],
         '@typescript-eslint/no-non-null-assertion': 'off',
       },
     },

@@ -4,7 +4,15 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { Button, Checkbox, EmptyPanel, ErrorPanel, Input, PageHeader } from '../../../shared/ui';
+import {
+  Button,
+  Checkbox,
+  EmptyPanel,
+  ErrorPanel,
+  Input,
+  PageHeader,
+  Select,
+} from '../../../shared/ui';
 import { auditEntriesQuery } from '../api/queries';
 import { RANGES, filterOfSearch, type AuditSearch } from '../lib/filters';
 import { auditMessages } from '../messages';
@@ -21,9 +29,6 @@ const RANGE_LABEL: Record<(typeof RANGES)[number], MessageDescriptor> = {
   '30d': auditMessages.range30d,
   all: auditMessages.rangeAll,
 };
-
-const SELECT_CLASS =
-  'border-border-strong bg-bg h-8 rounded-md border px-2 text-sm outline-none focus:border-accent focus:glow-focus';
 
 /** The audit log screen (F02 12.16): filter bar in the URL, table with cursor paging, drawer, export, verify. */
 export function AuditLogPage() {
@@ -101,61 +106,57 @@ export function AuditLogPage() {
           event.preventDefault();
         }}
       >
-        <select
+        <Select
           aria-label={t(auditMessages.range)}
-          className={SELECT_CLASS}
+          className="w-36"
           value={search.range ?? '7d'}
-          onChange={(event) => {
-            update({ range: event.target.value as (typeof RANGES)[number] });
+          onValueChange={(value) => {
+            update({ range: value as (typeof RANGES)[number] });
           }}
-        >
-          {RANGES.map((range) => (
-            <option key={range} value={range}>
-              {t(RANGE_LABEL[range])}
-            </option>
-          ))}
-        </select>
-        <select
+          options={RANGES.map((range) => ({ value: range, label: t(RANGE_LABEL[range]) }))}
+        />
+        <Select
           aria-label={t(auditMessages.category)}
-          className={SELECT_CLASS}
+          className="w-44"
           value={search.category ?? ''}
-          onChange={(event) => {
-            update({ category: (event.target.value || undefined) as AuditSearch['category'] });
+          onValueChange={(value) => {
+            update({ category: (value || undefined) as AuditSearch['category'] });
           }}
-        >
-          <option value="">{t(auditMessages.categoryAll)}</option>
-          {AUDIT_CATEGORIES.map((category) => (
-            <option key={category} value={category}>
-              {t(auditMessages.categories[category])}
-            </option>
-          ))}
-        </select>
-        <select
+          options={[
+            { value: '', label: t(auditMessages.categoryAll) },
+            ...AUDIT_CATEGORIES.map((category) => ({
+              value: category,
+              label: t(auditMessages.categories[category]),
+            })),
+          ]}
+        />
+        <Select
           aria-label={t(auditMessages.outcome)}
-          className={SELECT_CLASS}
+          className="w-40"
           value={search.outcome ?? ''}
-          onChange={(event) => {
-            update({ outcome: (event.target.value || undefined) as AuditSearch['outcome'] });
+          onValueChange={(value) => {
+            update({ outcome: (value || undefined) as AuditSearch['outcome'] });
           }}
-        >
-          <option value="">{t(auditMessages.outcomeAll)}</option>
-          {AUDIT_OUTCOMES.map((outcome) => (
-            <option key={outcome} value={outcome}>
-              {t(auditMessages.outcomes[outcome])}
-            </option>
-          ))}
-        </select>
-        <select
+          options={[
+            { value: '', label: t(auditMessages.outcomeAll) },
+            ...AUDIT_OUTCOMES.map((outcome) => ({
+              value: outcome,
+              label: t(auditMessages.outcomes[outcome]),
+            })),
+          ]}
+        />
+        <Select
           aria-label={t(auditMessages.environmentScope)}
-          className={SELECT_CLASS}
+          className="w-44"
           value={search.scope ?? ''}
-          onChange={(event) => {
-            update({ scope: (event.target.value || undefined) as AuditSearch['scope'] });
+          onValueChange={(value) => {
+            update({ scope: (value || undefined) as AuditSearch['scope'] });
           }}
-        >
-          <option value="">{t(auditMessages.environmentAny)}</option>
-          <option value="org">{t(auditMessages.environmentOrgOnly)}</option>
-        </select>
+          options={[
+            { value: '', label: t(auditMessages.environmentAny) },
+            { value: 'org', label: t(auditMessages.environmentOrgOnly) },
+          ]}
+        />
         {(
           [
             ['operation', auditMessages.operation, auditMessages.operationHint],

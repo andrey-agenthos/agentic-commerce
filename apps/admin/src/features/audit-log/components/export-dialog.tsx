@@ -3,7 +3,7 @@ import type { AuditFilter } from '@commerce/contracts';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, Checkbox, Dialog } from '../../../shared/ui';
+import { Button, Checkbox, Dialog, RadioGroup, RadioGroupItem } from '../../../shared/ui';
 import { startAuditExport } from '../api/queries';
 import { auditMessages } from '../messages';
 
@@ -44,21 +44,22 @@ export function ExportDialog({ api, open, onOpenChange, filter }: ExportDialogPr
       }
     >
       <div className="flex flex-col gap-3 text-sm">
-        <fieldset className="flex gap-4">
+        <fieldset>
           <legend className="mb-1 font-medium">{t(messages.format)}</legend>
-          {(['csv', 'jsonl'] as const).map((value) => (
-            <label key={value} className="flex items-center gap-1.5">
-              <input
-                type="radio"
-                name="audit-export-format"
-                checked={format === value}
-                onChange={() => {
-                  setFormat(value);
-                }}
-              />
-              {t(messages[value])}
-            </label>
-          ))}
+          <RadioGroup
+            className="flex-row gap-4"
+            value={format}
+            onValueChange={(value) => {
+              setFormat(value as 'csv' | 'jsonl');
+            }}
+          >
+            {(['csv', 'jsonl'] as const).map((value) => (
+              <label key={value} className="flex items-center gap-1.5">
+                <RadioGroupItem value={value} />
+                {t(messages[value])}
+              </label>
+            ))}
+          </RadioGroup>
         </fieldset>
         <label className="flex items-center gap-2">
           <Checkbox

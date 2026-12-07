@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
 import { OrgError, type OrgContext } from '../../../shared/org-access';
-import { Button, ConfirmDialog } from '../../../shared/ui';
+import { Button, ConfirmDialog, Select } from '../../../shared/ui';
 import { rolesQuery } from '../../roles';
 import {
   cancelTransfer,
@@ -13,9 +13,6 @@ import {
   transferTargetsQuery,
 } from '../api/queries';
 import { securityMessages } from '../messages';
-
-const SELECT_CLASS =
-  'border-border-strong bg-bg h-8 rounded-md border px-2 text-sm outline-none focus:border-accent focus:glow-focus';
 
 /** The Transfer ownership block of the danger zone (F02 12.15): start, see the pending offer, cancel. */
 export function OwnershipTransferCard({ org }: { org: OrgContext }) {
@@ -95,37 +92,28 @@ export function OwnershipTransferCard({ org }: { org: OrgContext }) {
           ) : null}
           <label className="flex flex-col gap-1">
             <span className="font-medium">{t(securityMessages.transferTarget)}</span>
-            <select
-              className={SELECT_CLASS}
+            <Select
               value={targetId}
-              onChange={(event) => {
-                setTargetId(event.target.value);
-              }}
-            >
-              <option value="">{t(securityMessages.transferTargetPlaceholder)}</option>
-              {candidates.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.user.full_name ?? member.user.email}
-                </option>
-              ))}
-            </select>
+              onValueChange={setTargetId}
+              options={[
+                { value: '', label: t(securityMessages.transferTargetPlaceholder) },
+                ...candidates.map((member) => ({
+                  value: member.id,
+                  label: member.user.full_name ?? member.user.email,
+                })),
+              ]}
+            />
           </label>
           <label className="flex flex-col gap-1">
             <span className="font-medium">{t(securityMessages.transferDemote)}</span>
-            <select
-              className={SELECT_CLASS}
+            <Select
               value={demoteTo}
-              onChange={(event) => {
-                setDemoteTo(event.target.value);
-              }}
-            >
-              <option value="">{t(securityMessages.transferStay)}</option>
-              {orgRoles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={setDemoteTo}
+              options={[
+                { value: '', label: t(securityMessages.transferStay) },
+                ...orgRoles.map((role) => ({ value: role.id, label: role.name })),
+              ]}
+            />
           </label>
           <div>
             <Button

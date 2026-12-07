@@ -5,7 +5,7 @@ import {
   type ThemePreference,
 } from '../../../shared/hooks/use-theme-preference';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { PageHeader } from '../../../shared/ui';
+import { PageHeader, RadioGroup, RadioGroupItem } from '../../../shared/ui';
 import { switchTargetsQuery } from '../../dashboard';
 import { myOrganizationsQuery } from '../../organizations';
 import { accountMessages } from '../messages';
@@ -126,19 +126,19 @@ export function AppearancePage() {
       <PageHeader title={t(accountMessages.sections.appearance)} />
       <fieldset className="flex flex-col gap-2 p-4 text-sm">
         <legend className="mb-1 font-medium">{t(accountMessages.appearance.theme)}</legend>
-        {THEMES.map(({ value, label }) => (
-          <label key={value} className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="theme"
-              checked={theme === value}
-              onChange={() => {
-                setTheme(value);
-              }}
-            />
-            {t(label)}
-          </label>
-        ))}
+        <RadioGroup
+          value={theme}
+          onValueChange={(next) => {
+            setTheme(THEMES.find((item) => item.value === next)?.value ?? theme);
+          }}
+        >
+          {THEMES.map(({ value, label }) => (
+            <label key={value} className="flex items-center gap-2">
+              <RadioGroupItem value={value} />
+              {t(label)}
+            </label>
+          ))}
+        </RadioGroup>
       </fieldset>
     </>
   );

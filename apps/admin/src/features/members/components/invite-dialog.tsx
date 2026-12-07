@@ -2,15 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
 import { OrgError, codeMessage, type OrgContext } from '../../../shared/org-access';
-import { Button, Dialog } from '../../../shared/ui';
+import { Button, Dialog, Select, Textarea } from '../../../shared/ui';
 import { rolesQuery } from '../../roles';
 import { createInvitations, invalidateMembers } from '../api/queries';
 import { memberMessages } from '../messages';
-import { SELECT_CLASS } from './members-panel';
 
 export const MAX_INVITES = 50;
-const TEXTAREA_CLASS =
-  'border-border-strong bg-bg w-full rounded-md border px-2.5 py-1.5 text-sm outline-none focus:border-accent focus:glow-focus';
 
 export function parseEmails(text: string): string[] {
   return [...new Set(text.split(/[\s,;]+/).filter((item) => item !== ''))];
@@ -96,10 +93,9 @@ function InviteDialogBody({ org, open, onOpenChange }: InviteDialogProps) {
         <div className="flex flex-col gap-3 text-sm">
           <label className="flex flex-col gap-1">
             <span className="font-medium">{t(memberMessages.inviteEmails)}</span>
-            <textarea
+            <Textarea
               rows={3}
               aria-label={t(memberMessages.inviteEmails)}
-              className={TEXTAREA_CLASS}
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
@@ -116,26 +112,17 @@ function InviteDialogBody({ org, open, onOpenChange }: InviteDialogProps) {
           </label>
           <label className="flex flex-col gap-1">
             <span className="font-medium">{t(memberMessages.inviteRole)}</span>
-            <select
-              className={SELECT_CLASS}
+            <Select
               value={effectiveRole}
-              onChange={(event) => {
-                setRoleId(event.target.value);
-              }}
-            >
-              {orgRoles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={setRoleId}
+              options={orgRoles.map((role) => ({ value: role.id, label: role.name }))}
+            />
           </label>
           <label className="flex flex-col gap-1">
             <span className="font-medium">{t(memberMessages.inviteMessage)}</span>
-            <textarea
+            <Textarea
               rows={2}
               maxLength={500}
-              className={TEXTAREA_CLASS}
               value={message}
               onChange={(event) => {
                 setMessage(event.target.value);

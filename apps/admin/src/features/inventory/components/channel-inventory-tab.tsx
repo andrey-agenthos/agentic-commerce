@@ -12,7 +12,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
-import { Button, Checkbox, inputClass } from '../../../shared/ui';
+import { Button, Checkbox, Input, Select } from '../../../shared/ui';
 import {
   channelInventorySettingsQuery,
   channelWarehousesQuery,
@@ -158,21 +158,12 @@ function WarehouseOrder({
       )}
       {writable && free.length > 0 ? (
         <div className="flex gap-2">
-          <select
-            className={inputClass}
+          <Select
             aria-label={t(m.channel.addWarehouse)}
             value={adding}
-            onChange={(event) => {
-              setAdding(event.target.value);
-            }}
-          >
-            <option value="" />
-            {free.map((choice) => (
-              <option key={choice.id} value={choice.id}>
-                {choice.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setAdding}
+            options={free.map((choice) => ({ value: choice.id, label: choice.name }))}
+          />
           <Button
             disabled={adding === ''}
             onClick={() => {
@@ -257,31 +248,31 @@ function SettingsForm({
       <h3 className="text-sm font-medium">{t(m.channel.settings)}</h3>
       <label className="flex items-center gap-2 text-sm">
         {t(m.channel.allocationStrategy)}
-        <select
-          className={inputClass}
+        <Select
           disabled={!writable}
           value={form.allocation_strategy}
-          onChange={(event) => {
-            set('allocation_strategy', event.target.value as Form['allocation_strategy']);
+          onValueChange={(value) => {
+            set('allocation_strategy', value as Form['allocation_strategy']);
           }}
-        >
-          <option value="prioritize_sorting_order">{t(m.channel.strategySorting)}</option>
-          <option value="prioritize_high_stock">{t(m.channel.strategyHighStock)}</option>
-        </select>
+          options={[
+            { value: 'prioritize_sorting_order', label: t(m.channel.strategySorting) },
+            { value: 'prioritize_high_stock', label: t(m.channel.strategyHighStock) },
+          ]}
+        />
       </label>
       <label className="flex items-center gap-2 text-sm">
         {t(m.channel.allocateOn)}
-        <select
-          className={inputClass}
+        <Select
           disabled={!writable}
           value={form.allocate_on}
-          onChange={(event) => {
-            set('allocate_on', event.target.value as Form['allocate_on']);
+          onValueChange={(value) => {
+            set('allocate_on', value as Form['allocate_on']);
           }}
-        >
-          <option value="order_created">{t(m.channel.allocateOrderCreated)}</option>
-          <option value="payment">{t(m.channel.allocatePayment)}</option>
-        </select>
+          options={[
+            { value: 'order_created', label: t(m.channel.allocateOrderCreated) },
+            { value: 'payment', label: t(m.channel.allocatePayment) },
+          ]}
+        />
       </label>
       <label className="flex items-center gap-2 text-sm">
         <Checkbox
@@ -295,8 +286,7 @@ function SettingsForm({
       </label>
       <label className="flex items-center gap-2 text-sm">
         {t(m.channel.reservationTtl)}
-        <input
-          className={inputClass}
+        <Input
           type="number"
           min={1}
           max={1440}
@@ -309,24 +299,23 @@ function SettingsForm({
       </label>
       <label className="flex items-center gap-2 text-sm">
         {t(m.channel.backorderPolicy)}
-        <select
-          className={inputClass}
+        <Select
           disabled={!writable}
           value={form.backorder_policy}
-          onChange={(event) => {
-            set('backorder_policy', event.target.value as Form['backorder_policy']);
+          onValueChange={(value) => {
+            set('backorder_policy', value as Form['backorder_policy']);
           }}
-        >
-          <option value="disallow">{t(m.channel.backorderDisallow)}</option>
-          <option value="allow">{t(m.channel.backorderAllow)}</option>
-          <option value="allow_with_limit">{t(m.channel.backorderLimit)}</option>
-        </select>
+          options={[
+            { value: 'disallow', label: t(m.channel.backorderDisallow) },
+            { value: 'allow', label: t(m.channel.backorderAllow) },
+            { value: 'allow_with_limit', label: t(m.channel.backorderLimit) },
+          ]}
+        />
       </label>
       {form.backorder_policy === 'allow_with_limit' ? (
         <label className="flex items-center gap-2 text-sm">
           {t(m.channel.backorderLimitDefault)}
-          <input
-            className={inputClass}
+          <Input
             type="number"
             min={1}
             disabled={!writable}
@@ -342,23 +331,22 @@ function SettingsForm({
       ) : null}
       <label className="flex items-center gap-2 text-sm">
         {t(m.channel.displayMode)}
-        <select
-          className={inputClass}
+        <Select
           disabled={!writable}
           value={form.stock_display_mode}
-          onChange={(event) => {
-            set('stock_display_mode', event.target.value as Form['stock_display_mode']);
+          onValueChange={(value) => {
+            set('stock_display_mode', value as Form['stock_display_mode']);
           }}
-        >
-          <option value="exact">{t(m.channel.displayExact)}</option>
-          <option value="low_stock_hint">{t(m.channel.displayHint)}</option>
-          <option value="in_out_only">{t(m.channel.displayInOut)}</option>
-        </select>
+          options={[
+            { value: 'exact', label: t(m.channel.displayExact) },
+            { value: 'low_stock_hint', label: t(m.channel.displayHint) },
+            { value: 'in_out_only', label: t(m.channel.displayInOut) },
+          ]}
+        />
       </label>
       <label className="flex items-center gap-2 text-sm">
         {t(m.channel.lowThreshold)}
-        <input
-          className={inputClass}
+        <Input
           type="number"
           min={0}
           disabled={!writable}

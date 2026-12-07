@@ -9,15 +9,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import {
+  useController,
   useForm,
   useWatch,
   type Control,
   type FieldValues,
   type Resolver,
-  type UseFormRegister,
   type UseFormSetError,
 } from 'react-hook-form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
+import { Input, Select, Textarea } from '../../../shared/ui';
 import { storeSettingsQuery } from '../api/queries';
 import { toFormValues, toPayload, type FieldDef } from '../lib/fields';
 import { settingsMessages } from '../lib/messages';
@@ -38,47 +39,59 @@ type SectionFormProps = {
   canWrite: boolean;
 };
 
-const inputClass =
-  'border-border bg-panel w-full max-w-md rounded border px-2 py-1 text-sm disabled:opacity-60';
-
 function FieldRow({
   field,
-  register,
+  control,
   error,
   disabled,
 }: {
   field: FieldDef;
-  register: UseFormRegister<FieldValues>;
+  control: Control;
   error: string | undefined;
   disabled: boolean;
 }) {
   const t = useT();
   const id = `settings-${field.name}`;
+  const { field: bound } = useController({ control, name: field.name });
+  const raw: unknown = bound.value;
+  const value = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
   const common = {
     id,
     disabled,
     'aria-invalid': error ? true : undefined,
     'aria-describedby': error ? `${id}-error` : undefined,
-    className: inputClass,
-    ...register(field.name),
+    className: 'max-w-md',
+    name: bound.name,
+    value,
+    onBlur: bound.onBlur,
+  };
+  const onChange = (event: { target: { value: string } }) => {
+    bound.onChange(event.target.value);
   };
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium">
         {t(field.label)}
       </label>
-      {field.kind === 'textarea' ? <textarea rows={3} {...common} /> : null}
+      {field.kind === 'textarea' ? <Textarea rows={3} {...common} onChange={onChange} /> : null}
       {field.kind === 'select' ? (
-        <select {...common}>
-          {field.options?.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label ? t(option.label) : option.value}
-            </option>
-          ))}
-        </select>
+        <Select
+          id={id}
+          disabled={disabled}
+          invalid={Boolean(error)}
+          className="max-w-md"
+          value={value}
+          onValueChange={bound.onChange}
+          options={(field.options ?? []).map((option) => ({
+            value: option.value,
+            label: option.label ? t(option.label) : option.value,
+          }))}
+        />
       ) : null}
-      {field.kind === 'text' || field.kind === 'color' ? <input type="text" {...common} /> : null}
-      {field.kind === 'number' ? <input type="number" {...common} /> : null}
+      {field.kind === 'text' || field.kind === 'color' ? (
+        <Input type="text" {...common} onChange={onChange} />
+      ) : null}
+      {field.kind === 'number' ? <Input type="number" {...common} onChange={onChange} /> : null}
       {field.hint ? <p className="text-muted-fg text-xs">{t(field.hint)}</p> : null}
       {error ? (
         <p id={`${id}-error`} role="alert" className="text-bad-fg text-xs">
@@ -128,7 +141,6 @@ export function SectionForm({ def, groups, settings, environmentId, canWrite }: 
     (zodResolver(schema as never) as unknown as Resolver)(toInput(values), context, options);
 
   const {
-    register,
     handleSubmit,
     reset,
     setError,
@@ -185,7 +197,7 @@ export function SectionForm({ def, groups, settings, environmentId, canWrite }: 
             <FieldRow
               key={field.name}
               field={field}
-              register={register}
+              control={control}
               error={errorOf(field.name)}
               disabled={!canWrite}
             />
