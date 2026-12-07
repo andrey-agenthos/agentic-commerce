@@ -71,6 +71,8 @@ export const assetFileReplaced = eventRegistry.define({
     previous_version_number: z.number().int(),
     new_version_number: z.number().int(),
     delivery_rev: z.number().int(),
+    /** Set when the change was `asset.revert_version`: the version number that was current before. */
+    reverted_from: z.number().int().optional(),
   }),
   sample: {
     asset: { ...SAMPLE_ASSET, status: 'ready' },

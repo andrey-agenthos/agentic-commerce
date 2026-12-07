@@ -16,4 +16,6 @@ export const jobs: ScheduledJob[] = [
   // F09.5 §8.10: purge of trashed assets past their retention, hourly; §8.9.2 usage reconciliation, nightly. Processed by the API (`MediaModule`).
   { name: 'media.purge', everyMs: HOUR_MS },
   { name: 'media.usage_reconcile', everyMs: 24 * HOUR_MS },
+  // F09.6 §8.10: superseded versions past `version_retention_days`, hourly.
+  { name: 'media.version_purge', everyMs: HOUR_MS },
 ];
