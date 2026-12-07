@@ -356,7 +356,7 @@ erDiagram
 - BR-F25-52 All timestamps display in the store timezone by default with the timezone abbreviation on hover; `ui.time_display = mine` switches to the user's timezone with an indicator.
 - BR-F25-53 Money is always displayed with its currency (formatted by UI locale), never converted silently; converted amounts (reporting currency) are labeled "≈".
 - BR-F25-54 IDs: every detail page shows the prefixed public ID with a copy button; `external_reference` shown when present.
-- BR-F25-55 Create surface: an entity is created in a quick-create dialog when it passes the four tests of §12.8.1 and on a create page otherwise. Dialog entities have no `/new` route; they open through `?new` on the list route.
+- BR-F25-55 Create and edit share one form on one surface, and creating never opens a different form: the surface is a dialog (≤ 6 inputs), a drawer (default) or a page (§12.8.1). Create from a list returns to the list with a bottom-right toast (10 s) linking to the new entity. Row click opens the detail surface; drawer and dialog entities have no `/new` route.
 
 ---
 
@@ -987,7 +987,7 @@ Rules: section order fixed as above; within sections modules may not reorder; pi
 Layout top → bottom:
 1. **Page header**: title, count ("1 204 orders" — exact up to 10 000, then "10 000+"), status tabs (fixed filters from the list definition, with counts), primary action (e.g. "Create order"), secondary actions menu (Import, Export, app `*.list.action` mounts).
 2. **Toolbar**: search input (debounced 300 ms, searches the list op `search`), "Filter" button (filter builder), active filter **chips** (each chip: "Status is Unfulfilled, Partially fulfilled ✕"; click to edit), channel chip (from header filter), "Clear all"; right side: the **Views** menu (§12.7), an icon-only **Display** button (columns and density), sort menu (also via column headers), refresh.
-3. **Table** (virtualized for > 100 rows/page): sticky header, optional pinned columns, row checkbox column, row click opens detail (⌘/Ctrl-click → new tab; middle-click supported because rows contain real links), hover quick actions (≤ 3 icons, e.g. "Fulfil", "Print"), inline edit cells where registered (click or Enter to edit; Enter saves via update op with `expected_version`; Esc cancels; errors shown in cell tooltip and toast).
+3. **Table** (virtualized for > 100 rows/page): sticky header, optional pinned columns, row checkbox column, row click opens the detail surface declared by the list (drawer by default, §12.8.1; ⌘/Ctrl-click → new tab; middle-click supported because rows contain real links), hover quick actions (≤ 3 icons, e.g. "Fulfil", "Print"), inline edit cells where registered (click or Enter to edit; Enter saves via update op with `expected_version`; Esc cancels; errors shown in cell tooltip and toast).
 4. **Bulk action bar** (appears when ≥ 1 selected, sticky bottom): "12 selected · Select all 1 204 matching" link; actions (permission-filtered; e.g. Fulfil, Add tag, Export, Delete); > 100 selected or "all matching" ⇒ runs as F23 bulk operation with progress in the job tracker; destructive bulk in production with > 10 items ⇒ typed confirmation (BR-F25-06); after completion toast with "View results" and, if supported, **Undo** (F23 undo snapshot).
 5. **Pagination**: cursor-based "Previous / Next" with page size select (20, 50, 100); keyboard `J/K` moves row focus, `X` toggles selection, `Enter` opens.
 7. **Export link**: "Export" opens F23 export modal pre-filled with current filter, columns and sort.
@@ -1016,45 +1016,40 @@ Layout: **Header** (breadcrumbs `Orders › #1042`; title; status pills; ID with
 Form behaviour:
 - **Dirty state** tracked per field vs loaded snapshot; card headers show a dot when they contain changes.
 - **Sticky save bar** (bottom, full content width) appears when dirty: "Unsaved changes" + **Discard** + **Save** (primary; ⌘S). While saving: spinner, inputs disabled. On success: toast "Product saved", bar hides. On validation error: bar shows "3 errors" link scrolling to first error.
-- **Create** is either a **quick-create dialog** or a **create page**, chosen by §12.8.1. A create page uses this same pattern with "Create" instead of "Save"; after create, navigate to the detail route (replace history).
+- **Create** uses the same form as edit, on the surface chosen by §12.8.1 (dialog, drawer or page). Only a create *page* navigates after saving (to the detail route, replacing history); dialog and drawer creates return to the list.
 - **Unsaved-changes guard** (BR-F25-51): modal "You have unsaved changes" [Stay] [Discard changes]; `beforeunload` prompt on tab close.
 - **Validation display**: inline under the field (red text + icon, `aria-invalid`, `aria-describedby`); card error badge; top error summary for non-field errors; messages use the server message localized via code → i18n map (fallback server text).
 - **Conflict**: §12.9.
 - **Read-only mode** for users without write permission (BR-F25-12): banner "You have view-only access".
 - **Deleted/archived entity**: header banner with Restore action (where supported).
 
-### 12.8.1 Creating an entity: dialog or page
+### 12.8.1 Creating and editing: one form, three surfaces
 
-An entity is created in a **quick-create dialog** when it meets **all four** tests, otherwise on a **create page**. The list definition (§8.3) declares which one with `create: "dialog" | "page"`, so the module owner decides once and the choice is checked in review against these tests.
+Rules:
+1. **Create and edit are the same form on the same surface.** Create is the edit form, empty. It holds every field needed to finish the entity; only sections that need a saved entity (History, "Used in", product assignment lists) are hidden until it exists. Creating never ends in a different, larger form, so a user is never sent from "New brand" to a second form with more inputs.
+2. **Create never navigates away from the list.** After Create the surface closes and the user is back on the list, with the confirmation toast below.
+3. **The surface follows the size of the whole form**, declared by the list definition (§8.3) as `detail: { surface, width }`:
 
-| # | Test for a dialog |
-|---|---|
-| 1 | At most **6 inputs** to create: what the operation requires plus a few common optional ones. Everything else is edited on the detail page afterwards. |
-| 2 | **No wizard** and no steps; no repeating rows, uploads, live preview or rule builder in the form. |
-| 3 | **One operation call** (`<entity>.create`) with no dependent writes. |
-| 4 | The created entity is **valid and useful without further setup**, so stopping after the dialog is a fine outcome. |
-
-Which entities use which (modules may add rows; a row that breaks a test is a page):
-
-| Entity | Surface | Dialog fields / why a page |
+| Surface | Use when | Entities |
 |---|---|---|
-| Category (F08) | Dialog | Name, Parent (tree select, preselected from the selected node; "Top level" first), Visible on storefront. Slug is derived from the name and editable. |
-| Collection (F08) | Dialog | Name, Type (Manual / Smart). Conditions, products and channel availability are edited on the detail page; a new smart collection has no conditions and matches no products until some are added. |
-| Brand (F08) | Dialog | Name, Website URL (optional), Visible. Logos and GPSR data are edited on the detail page. |
-| Tag (F08) | Dialog | Name, Colour, Visibility (Internal / Public). The list's inline new row (F08 §12.6) is the same dialog's fields in row form; both call `tag.create`. |
-| Product (F07) | **Page** | Many fields, variants, media, per-channel prices; a product-type chooser (small modal) comes first, then the editor in create mode (F07 §12.2). |
-| Draft order, customer, warehouse, channel, store, journey, voucher, price list, import/export | **Page** or wizard | Address blocks, line items, per-channel configuration, steps or rule builders. Re-test each against the table when its slice is built. |
+| **Dialog** (480 px) | The entire form has ≤ 6 inputs and no sections | Tag |
+| **Drawer** (right, width by content) | One entity's form with sections or tabs, up to a rule builder with preview. **The default.** | Brand (md), Category (md, shown in the tree's right pane), Collection (xl: conditions with live preview, products), warehouse (md), customer (lg), channel (lg) and other settings entities. Module owners pick the width |
+| **Page** | Data-heavy editors with their own navigation, several tabs of tables, or a builder canvas | Product (variants, media, per-channel prices; F07), order and draft order, journey builder, store setup, imports |
 
-**Dialog anatomy and behaviour**
-- Modal, 480 px wide (560 px with a two-column field row), title "New {entity}", fields stacked, first field focused, `Enter` submits from any single-line field, `Esc` closes. Below 768 px it is a full-screen sheet (§12.20).
-- Footer: **Cancel** · **Create**. Entities that have a detail page add a secondary **Create and open**, which closes the dialog and navigates to the detail route. The primary button shows a spinner and the inputs are disabled while saving. Every create sends an `Idempotency-Key` (BR-F25-50).
-- Validation is inline under the field; server errors map to fields through §8.11, and non-field errors show in a banner at the top of the dialog. The dialog stays open on error.
-- Closing a dialog with edited fields asks "Discard this {entity}?" inline in the dialog. The route-level unsaved-changes guard (BR-F25-51) does not apply, because the dialog is not a route.
-- **After create:** the dialog closes, a toast "{Entity} created" offers **Open**, and the list refetches, scrolls to the new row and highlights it for 2 s. When opened from a picker ("Create brand '{q}'", §12.11 entity pickers), the dialog is prefilled with the typed name and the new entity is selected in the picker on success; nothing navigates.
-- **Entry points** are the list's primary action, the empty-state CTA, the entity pickers, ⌘K "New {entity}" and setup-guide CTAs. All of them open the same dialog through the list route's `?new` search parameter, for example `/catalog/brands?new`, so the dialog is linkable and the browser Back button closes it. Entities created in a dialog have **no `/new` route**.
-- Hidden when the user lacks the write permission (BR-F25-12), like any other create action.
+Drawer widths: **sm** 420 px, **md** 560 px (one column, up to about 15 fields in sections), **lg** 800 px (two columns or an embedded table), **xl** 1040 px (editor with preview). Maximum 90 % of the viewport; below 1024 px the drawer is full width. Modules may add rows; a form that outgrows its surface moves up a level in its own slice.
 
-**Create page:** as §12.8, with "Create" in the save bar. Where a choice must come first (product type), a small chooser dialog precedes the page and its result is fixed in the page.
+**Drawer behaviour**
+- **Opens on row click**, on the name link and on `Enter` for the focused row. ⌘/Ctrl-click and middle-click open the entity's real route (`/catalog/brands/{id}`) in a new tab, and that route, loaded directly, renders the same drawer over its list (deep links and sharing keep working). Create opens with `?new` on the list route. Drawer entities have no separate `/new` route.
+- Header: title, status, ID with copy (BR-F25-54), previous / next arrows (follow the list's current sort and filter), "⋯" menu, close. Body scrolls; sections are cards, larger entities use tabs. Footer is the sticky save bar of §12.8: edit shows **Discard · Save** (⌘S), create shows **Cancel · Create**.
+- Modal with a light scrim; the list stays visible behind and updates live as the entity saves. `Esc`, the close icon and a scrim click close it; with unsaved changes the drawer asks "Discard changes?" inline instead of the route guard (BR-F25-51).
+- **Edit save:** the drawer stays open, toast "Saved", the row behind updates. Conflicts use §12.9.
+- The dialog (tag) behaves the same way as a 480 px modal: first field focused, `Enter` submits, `Esc` closes.
+
+**After create** (dialog or drawer): the surface closes, the list refetches, scrolls to the new row and highlights it for 2 s, and a toast appears **bottom-right for 10 s** (pauses while hovered or focused): "{Entity} '{name}' created" with a link **View {name}** that opens the entity's drawer. When the form was opened from an entity picker ("Create brand '{q}'", §12.11), it is prefilled with the typed name, the new entity is selected in the picker on success, and nothing navigates.
+
+**Entry points** into create: the list's primary action, the empty-state CTA, entity pickers, ⌘K "New {entity}" and setup-guide CTAs. All of them open the same surface through `?new`.
+
+**Page entities** follow §12.8 (create page with "Create" in the save bar). Where a choice must come first (product type), a small chooser dialog precedes the page and its result is fixed in the page.
 
 ### 12.9 Conflict dialog
 
@@ -1111,7 +1106,7 @@ Table/timeline of `activity.list`: time, actor (avatar; badges for App, API key,
 
 **Job tracker** (header icon with circular progress when ≥ 1 running and count badge): popover listing jobs (§8.9): icon per kind, title ("Import products · products_dec.csv"), progress bar with "12 400 / 20 000", status, started time / duration; actions: Cancel (if cancellable), View details (route to job page), Download (exports), View errors (imports with row errors). Completed jobs show success/failure state for `jobs.tracker.show_finished_hours`. When a job finishes while the user is online: toast "Import finished — 19 870 created, 130 failed [View errors]".
 
-**Toasts** (bottom-left stack, max 3 visible): success (auto-dismiss 4 s), info (6 s), warning (8 s), error (persistent until dismissed; includes error code & "Copy details" with request id), undo toast (8 s, "Product archived [Undo]"). Toasts are announced via `aria-live` (polite for success/info, assertive for errors), pause on hover/focus, dismissible with Esc when focused.
+**Toasts** (bottom-right stack, max 3 visible): success (auto-dismiss 4 s; create toasts with a "View" link 10 s, §12.8.1), info (6 s), warning (8 s), error (persistent until dismissed; includes error code & "Copy details" with request id), undo toast (8 s, "Product archived [Undo]"). Toasts are announced via `aria-live` (polite for success/info, assertive for errors), pause on hover/focus, dismissible with Esc when focused.
 
 ### 12.16 Keyboard shortcuts
 
@@ -1269,7 +1264,8 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 - AC-F25-03 Given the user is on `/orders?filter=…` in production and switches to staging, then the route `/orders` with the same filter is opened in staging and the channel filter maps by channel slug.
 - AC-F25-04 Given a user restricted to channel PL, then the channel filter lists only PL and cannot be cleared to other channels, and the orders list request always includes channel PL.
 - AC-F25-05 Given a dirty product form, when the user clicks a nav item, then the unsaved-changes modal appears and navigation happens only after "Discard changes".
-- AC-F25-05a Given the brands list, when the user clicks "New brand", then a dialog opens over the list at `/catalog/brands?new`, there is no `/new` route, Back closes the dialog, and on Create the dialog closes, the new row is highlighted and a toast offers Open (BR-F25-55).
+- AC-F25-05a Given the brands list, when the user clicks "New brand", then a drawer with the full brand form (the same form as editing) opens at `/catalog/brands?new` with no `/new` route; on Create it closes, the new row is highlighted and a bottom-right toast lasting 10 s links to the brand, whose drawer opens on click (BR-F25-55).
+- AC-F25-05b Given the brands list, when the user clicks a row, then that brand's drawer opens; ⌘-click opens `/catalog/brands/{id}` in a new tab, which renders the same drawer over the list.
 - AC-F25-06 Given user A and B load product P (version 5); A saves name; B saves description, then B's save auto-merges (no dialog) and the product has both changes (version 7).
 - AC-F25-07 Given A and B both change the name, then B sees the conflict dialog with both names and can choose one.
 - AC-F25-08 Given a saved view with `filter.status = ["unfulfilled"]` shared with role "Order manager", then members with that role see it in the Views menu and others do not.
@@ -1304,7 +1300,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 | **F25.4 List page framework** | List registry, table component (virtualized), filter builder & chips, column chooser, density, pagination, bulk bar, inline edit, export link, states | F25.2, F04 API conventions | Orders list stub passes keyboard & a11y tests |
 | **F25.5 Saved views & preferences** | `saved_view`, `user_preference`, ops, Views menu UI, pinned nav items, recent items | F25.4 | AC-F25-08, 09 |
 | **F25.6 Detail/form framework** | Detail layout, save bar, dirty tracking, unsaved guard, error mapping (§8.11), conflict auto-merge & dialog, history panel (`history.list`), metadata editor | F25.2, F02 audit | AC-F25-05, 06, 07 |
-| **F25.7 Shared input components** | Rich text editor, asset picker (F09), address form (F05.1), money input, entity pickers, date pickers, confirm dialogs, quick-create dialog shell (§12.8.1: `?new` route param, footer, after-create behaviour, picker hand-off) | F25.6, F09, F05.1 | Component a11y suite green |
+| **F25.7 Shared input components** | Rich text editor, asset picker (F09), address form (F05.1), money input, entity pickers, date pickers, confirm dialogs, create/edit drawer and dialog shell (§12.8.1: widths, row-click and deep-link routes, `?new`, save bar, after-create toast, picker hand-off) | F25.6, F09, F05.1 | Component a11y suite green |
 | **F25.8 Channel filter context** | Header channel filter, restricted-user rules, list integration, env-switch mapping by slug | F25.4, F05.3 | AC-F25-04 |
 | **F25.9 Notification inbox & router** | `staff_notification`, router consuming events with F05 catalog/prefs, collapsing, realtime channel, inbox drawer, email/Slack dispatch, digests, org-level alerts | F25.1, F05.13, F04 event bus, F24 Slack (optional) | AC-F25-11..14 |
 | **F25.10 Home & layouts** | `dashboard_layout`, widget framework, customize mode, catalog (widgets backed by module ops; stubs until modules exist), role/env defaults | F25.6, F22 widget data (stub ok) | AC-F25-15..17, 23 |

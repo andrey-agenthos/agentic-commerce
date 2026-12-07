@@ -103,35 +103,35 @@ Design decisions:
 - Sections are **flat bordered panels on the panel grey**, no shadows; the page stays within two control rows like the list.
 - Variant prices show **one channel at a time** (EU/US switch, amber dot on the channel with missing prices) instead of a column group per channel, so the grid fits the main column; wider grids scroll sideways inside the panel.
 
-Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4), change-type wizard (§12.5), media edit drawer and asset picker, AI assistant panel (§12.3.10), create mode (the page; the create dialogs are in §8), conflict banner (EC-01), phone layout.
+Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4), change-type wizard (§12.5), media edit drawer and asset picker, AI assistant panel (§12.3.10), create mode (the page; the dialog and drawers are in §8), conflict banner (EC-01), phone layout.
 
-## 8. Create surfaces: dialog or page
+## 8. Create and edit surfaces: dialog, drawer or page
 
-Rule, normative in [F25 §12.8.1](../../features/F25-dashboard-shells.md): small forms (≤ 6 inputs, no steps, no repeating rows or uploads, one operation, useful without further setup) are created in a **dialog over the list**; large ones are created on a **page**. Category, collection, brand and tag use the dialog; product (and draft order, customer, warehouse, channel, store) use a page.
+Normative in [F25 §12.8.1](../../features/F25-dashboard-shells.md). Create and edit are **one form on one surface**; creating never opens a second, larger form and always returns to the list.
 
-**Dialog anatomy** (shadcn `Dialog` + `Form`, react-hook-form + zod)
+| Surface | When | Entities |
+|---|---|---|
+| Dialog, 480 px | Whole form ≤ 6 inputs | Tag |
+| Drawer, right | One entity's form with sections or tabs. **Default.** Opens on row click | Brand (md 560), category (md, the tree's right pane), collection (xl 1040), warehouse (md), customer (lg 800), channel (lg) |
+| Page | Own navigation, tables, builders | Product, order, draft order, journey builder, store setup |
+
+Drawer widths: sm 420 · md 560 · lg 800 · xl 1040 (max 90 % of the viewport, full width under 1024 px).
+
+**Drawer anatomy** (shadcn `Sheet` + `Form`, react-hook-form + zod)
 
 | Part | Design |
 |---|---|
-| Container | 480 px, 12 px radius (the card radius), hairline border, no shadow beyond the overlay; overlay is the quiet zinc scrim. Full-screen sheet under 768 px |
-| Header | "New brand", 16/600, close icon top right. No description line unless a field needs explaining |
-| Body | Fields stacked, 12 px labels, 8 px control radius. Name first and focused; slug sits under it as a muted derived value with an "Edit" link, not as a second input. Optional fields come after required ones; nothing is collapsed |
-| Footer | Right-aligned: ghost **Cancel**, outline **Create and open** (only for entities with a detail page), solid **Create** (primary, glows on hover like every primary). Spinner in the primary while saving |
-| Errors | Inline under the field in red with icon; non-field errors as a banner above the footer. The dialog never closes on error |
-| After create | Dialog closes, toast "Brand created · Open", the new row scrolls into view with the accent tint used for edited cells in the editor, fading after 2 s |
+| Container | Slides in from the right, hairline left border, light scrim; the list stays visible and updates live behind it |
+| Header | Title, status badge, ID with copy, previous / next arrows (list order), ⋯ menu, close |
+| Body | Sections as flat bordered panels on the panel grey (like the product editor, §7); tabs for larger entities. Create shows every section except those that need a saved entity |
+| Footer | Sticky bar with the editor's inverse styling and accent glow: edit shows Discard · Save ⌘S only while dirty; create shows Cancel · Create |
+| Closing | Esc, close icon or scrim; with edits an inline "Discard changes?" |
 
-Per entity:
+**Toast after create:** bottom-right, 10 s, pauses on hover; "Brand 'Acme Sport' created" with a **View Acme Sport** link that opens its drawer. The list scrolls to the new row and tints it with the accent for 2 s. Edit save shows "Saved" and leaves the drawer open.
 
-| Entity | Fields | Notes |
-|---|---|---|
-| Category | Name · Parent (tree select) · Visible on storefront | Parent preselected from the selected tree node; "Top level" is the first option |
-| Collection | Name · Type (two radio cards: Manual, Smart, one line each) | The type cards are the only non-input in any create dialog. Conditions come on the detail page |
-| Brand | Name · Website URL · Visible | Logos and GPSR on the detail page |
-| Tag | Name · Colour (the 12-preset palette popover) · Visibility (Internal / Public segmented) | The list also keeps its inline new row |
+**Create page** (product): the product editor of §7 in create mode, type fixed from the chooser dialog, save bar reading "Create".
 
-**Create page** (product): the product editor of §7 in create mode, with the type fixed from the chooser dialog that opens first, the save bar reading "Create", and readiness shown as for a draft.
-
-Board `canvas/CreateDialogs.dc.html` draws brand (default and validation), collection, category and tag dialogs, the picker hand-off and the after-create state. Not designed yet: the product type chooser and the dark theme of the dialogs.
+Board `canvas/CreateDialogs.dc.html` is the first draft with brand, collection and category as dialogs. It is **superseded** for those three (they are drawers now) and still valid for the tag dialog, the validation state, the picker hand-off and the after-create row tint. Not designed yet: the drawers (brand md, collection xl), the toast, the product type chooser, dark theme.
 
 ## 9. Files
 
@@ -142,7 +142,7 @@ Board `canvas/CreateDialogs.dc.html` draws brand (default and validation), colle
 | `canvas/ProductsMedia.dc.html` | Product list with large photo thumbnails + grid view |
 | `canvas/Journey.dc.html` | Automation journey builder (interactive: drag, connect, edit, simulate, publish) |
 | `canvas/ProductEdit.dc.html` | Product editor (interactive: edit fields, prices, alt text; readiness check, save bar, channel availability) |
-| `canvas/CreateDialogs.dc.html` | Quick-create dialogs: brand (default, validation), collection, category, tag, from a picker, after create |
+| `canvas/CreateDialogs.dc.html` | First draft of create forms as dialogs (superseded for brand, collection, category by §8; tag dialog still valid) |
 | `canvas/Language.dc.html` | Design-language sheet: principles, neutrals, signals, page anatomy, states, badges, component mapping |
 | `canvas/canvas.json` | Canvas layout index |
 | `assets/*.png` | The three sneaker photos used in the photo mockup |

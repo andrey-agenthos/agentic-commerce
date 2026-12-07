@@ -1470,7 +1470,7 @@ Storefront API needs no permission codes (publishable key) and only exposes visi
 
 ## 12. Dashboard UI
 
-Navigation (F25): **Catalog › Categories**, **Catalog › Collections**, **Catalog › Brands**, **Catalog › Tags** (Tags also reachable from Settings › Catalog). Create actions on these four lists open the F25 §12.8.1 quick-create dialog; there are no `/new` routes. All screens follow F25 shell conventions (page header with title + primary action, unsaved-changes bar with Save/Discard, `expected_version` conflict banner "This category was changed by {actor} at {time}. Reload / Overwrite", keyboard shortcut `⌘S` save, `⌘K` command palette entries "New category", "New collection", "Go to category…").
+Navigation (F25): **Catalog › Categories**, **Catalog › Collections**, **Catalog › Brands**, **Catalog › Tags** (Tags also reachable from Settings › Catalog). Create and edit share one form on one surface (F25 §12.8.1): tags use a dialog, brands and collections a drawer, and categories the tree's right pane. Creating never opens a second, larger form, returns to the list with a toast linking to the item, and there are no `/new` routes; a row click opens the detail. All screens follow F25 shell conventions (page header with title + primary action, unsaved-changes bar with Save/Discard, `expected_version` conflict banner "This category was changed by {actor} at {time}. Reload / Overwrite", keyboard shortcut `⌘S` save, `⌘K` command palette entries "New category", "New collection", "Go to category…").
 
 ### 12.1 Categories — tree screen (`/catalog/categories`)
 
@@ -1480,7 +1480,7 @@ Layout: two panes. **Left pane (360 px, resizable)**: tree editor. **Right pane*
 
 | Element | Behaviour |
 |---|---|
-| Header | Title "Categories", counter "{n} categories", primary button **+ New category** (opens the quick-create dialog, F25 §12.8.1: Name, Parent, Visible on storefront; Parent is preselected as the selected node, otherwise Top level; the new node is selected and revealed in the tree), overflow menu: Import tree (JSON/CSV via F23), Export, Expand all, Collapse all. |
+| Header | Title "Categories", counter "{n} categories", primary button **+ New category** (opens the right pane in create mode with the full General form of §12.2.1, Parent preselected as the selected node, otherwise Top level; **Create** selects and reveals the new node and shows the F25 §12.8.1 toast with a link to it), overflow menu: Import tree (JSON/CSV via F23), Export, Expand all, Collapse all. |
 | Search box | Placeholder "Search categories…"; debounced 250 ms; matches name (any locale), slug, external reference; matching nodes highlighted (bold, yellow mark), non-matching branches collapsed, ancestors of matches auto-expanded; "No categories match '{q}'" empty text; `Esc` clears. |
 | Node row | Drag handle (⋮⋮), expand chevron (if children), optional icon thumbnail (16 px), name (localized to dashboard language with fallback), muted slug on hover, badges: **Hidden** (grey eye-off when `is_visible=false`; italic name when hidden via ancestor), product count (`product_count_total`, tooltip "412 products incl. subcategories · 120 directly"), pins count pin icon if > 0. |
 | Selection | Click selects & loads detail on the right (URL `/catalog/categories/{id}`). Checkbox appears on hover/`Shift` for multi-select; `Shift+click` range-select within visible rows; `⌘A` selects all visible. |
@@ -1577,10 +1577,12 @@ Metadata: shared F25 key/value editor for public and private metadata (limits 01
 | Filters | Type (manual/smart), Channel + availability state (Live/Scheduled/Hidden/Ended/Not listed), Has products (yes/no), Materialization status, Contains product (product picker), Uses rule field (select), Updated date range; search by name/slug. Saved views (F25 `saved_view`). |
 | Sort | Name, Products, Updated (default desc), Created |
 | Bulk actions | Publish in channels… (modal: channel multi-select, publish now / schedule datetime), Unpublish in channels…, Rematerialize (smart), Delete… |
-| Primary action | **+ New collection** → opens the quick-create dialog (F25 §12.8.1) with **Name** and **Type**: **Manual** ("Hand-pick products and order them") / **Smart** ("Products are added automatically based on conditions"); **Create** adds the collection to the list, **Create and open** goes to its detail page |
+| Primary action | **+ New collection** → opens the collection drawer (xl) in create mode: the full form of §12.4 with **Type** chosen first (**Manual** "Hand-pick products and order them" / **Smart** "Products are added automatically based on conditions"), then General, Conditions or Products, Channel availability, SEO. **Create** returns to the list with the F25 §12.8.1 toast |
 | Empty state | "Group products into collections" + explanation of manual vs smart + **Create collection** |
 
 ### 12.4 Collection detail (`/catalog/collections/{id}`)
+
+Rendered as an **xl drawer** over the list (F25 §12.8.1); the route is the deep link. Create uses the same form.
 
 Header: name, type badge, product count, materialization status chip (smart), overflow: Duplicate, Convert to manual/smart…, Rematerialize now, View on storefront (channel), Copy ID, Delete.
 
@@ -1629,11 +1631,13 @@ Right column cards:
 
 #### 12.5.1 Brand list (`/catalog/brands`)
 
-Primary action **+ New brand** opens the quick-create dialog (F25 §12.8.1): **Name** (required, /250), **Website URL** (optional), **Visible** (default on); slug is derived from the name. **Create** adds the row; **Create and open** goes to the brand detail page (§12.5.2) for logos and GPSR data. The same dialog opens from "Create brand '{q}'" in the product editor, prefilled with `{q}`.
+A row click opens the brand drawer (md, §12.5.2). **+ New brand** opens the same drawer empty with all of its sections (General, Logos & images, GPSR), so a brand is entered completely in one go; **Create** returns to the list with the F25 §12.8.1 toast. "Create brand '{q}'" in the product editor opens it prefilled with `{q}` and selects the new brand on success.
 
 Columns: checkbox, logo, name, slug, products (count), visible (toggle inline with confirm when turning off), featured star, country of origin (flag), GPSR status (✔ complete / ⚠ "EU responsible person missing" / — not set), updated. Filters: visible, featured, has products, country, GPSR status. Sort: name (default), manual order (enables drag reorder of rows; writes `brand.reorder`), products, updated. Bulk: Show, Hide, Feature, Unfeature, Merge… (≥ 2 selected: modal choose target among selected + "Products: {n} will be moved to '{target}'. Source brands will be deleted and their pages redirected."), Delete…. Empty state: "Add brands to power brand pages and filters" + **Add brand** + **Import**.
 
 #### 12.5.2 Brand detail (`/catalog/brands/{id}`)
+
+Rendered as an **md drawer** (560 px) over the list; the cards below are its sections. Create uses the same form. The Products card appears only once the brand exists.
 
 Cards: **General** (Name /250 required, Slug with path preview `/brands/`, Description rich text + AI, Website URL, Country of origin select, Visible toggle, Featured toggle), **Logos & images** (Logo, Logo for dark backgrounds, Banner — F09 pickers with transparent-background checkerboard preview), **Manufacturer & compliance (GPSR)** (Legal name; Address — shared address form 01 §5.1 with per-country fields; Email; Contact URL; **EU responsible person** section toggle "Manufacturer is outside the EU" auto-on when address country is non-EU: name, address form, email, phone; inline warning when required data missing: "EU law (GPSR) requires an EU responsible person for non-EU manufacturers selling in the EU."), **Products** (table of products with this brand: thumbnail, name, status, category; **Assign products** modal; bulk Remove brand), **SEO** (as 12.2.5), **Translations**, **Metadata**, **History**. Delete modal: shows product count; checkbox "Remove brand from {n} products" required when n > 0; lists smart collections that reference the brand ("conditions will be updated").
 
@@ -1645,7 +1649,7 @@ Single list screen with inline editing:
 |---|---|
 | Columns | Checkbox, colour dot (click → colour palette popover 12 presets + custom hex), name (inline edit, `Enter` saves; uniqueness error "Tag '{name}' already exists."), slug (muted), visibility (**Internal** / **Public** segmented; switching to public shows confirm "Public tags are visible to shoppers via the Storefront API on {n} products."), products count (link → product list filtered by tag), description (inline, /500), updated |
 | Filters & search | Visibility (internal/public), has products; search name |
-| Actions | **+ New tag** (inline new row at top; the quick-create dialog of F25 §12.8.1 with Name, Colour and Visibility is used where there is no row to edit, e.g. from the product editor's "Create tag '{name}'"), bulk: Make public, Make internal, Merge… (choose target), Delete… (confirm "Remove tag from {n} products? This cannot be undone.") |
+| Actions | **+ New tag** (inline new row at top; the tag dialog, F25 §12.8.1, with the same fields is used where there is no row, e.g. from the product editor's "Create tag '{name}'"), bulk: Make public, Make internal, Merge… (choose target), Delete… (confirm "Remove tag from {n} products? This cannot be undone.") |
 | Empty state | "Tags help you organize products. Internal tags are only visible to staff; public tags can be used by your storefront." **Create tag** |
 
 Product-side tag editing (F07 organization card) uses a chip input: type to search existing tags (colour dots, "Public" badge), `Enter` on non-existing name shows "Create tag '{name}'" (requires `tags:write`; created internal by default).
