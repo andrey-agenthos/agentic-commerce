@@ -8,7 +8,7 @@ import { useChannelFilter } from '../channel-filter';
 import { useT } from '../i18n';
 import { Button, EmptyPanel, ErrorPanel, PageHeader, Tabs, TabsList, TabsTrigger } from '../ui';
 import { preferencesQuery, savePreference } from '../preferences';
-import { isPristine, savedViewsQuery, viewToSearch, ViewTabs } from '../views';
+import { isPristine, savedViewsQuery, viewToSearch, ViewMenu } from '../views';
 import { BulkBar } from './bulk-bar';
 import { defaultColumnKeys, resolveColumns } from './columns';
 import {
@@ -292,48 +292,50 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
           </Tabs>
         ) : null}
       </PageHeader>
-      {resource !== null && (views.length > 0 || can('dashboard:read')) ? (
-        <ViewTabs
-          api={api}
-          environmentId={environmentId}
-          resourceKey={resource}
-          views={views}
-          defaultViewId={defaultViewId}
-          activeId={activeViewId}
-          state={state}
-          columns={visibleColumns}
-          density={density}
-          pinnedIds={pins.filter((pin) => pin.type === 'saved_view').map((pin) => pin.ref)}
-          onTogglePin={(view) => {
-            const pinned = pins.some((pin) => pin.type === 'saved_view' && pin.ref === view.id);
-            const next = pinned
-              ? pins.filter((pin) => !(pin.type === 'saved_view' && pin.ref === view.id))
-              : [...pins, { type: 'saved_view', ref: view.id, label: view.name }];
-            // A failed save puts the server's list back through the refetch.
-            void savePreference(api, environmentId, queryClient, 'nav.pinned', next)
-              .catch(() => undefined)
-              .then(() => pinsQuery.refetch());
-          }}
-          onSelect={(view) => {
-            if (view === null) {
-              change({
-                view: 'all',
-                filter: undefined,
-                sort: undefined,
-                q: undefined,
-                channel: clearedChannel,
-              });
-              return;
-            }
-            const viewState = viewToSearch(view);
-            change({ ...viewState });
-            const keys = view.definition.columns.map((column) => column.key);
-            if (keys.length > 0) setVisibleColumns(keys);
-            if (view.definition.density) setDensity(view.definition.density);
-          }}
-        />
-      ) : null}
       <ListToolbar
+        views={
+          resource !== null && (views.length > 0 || can('dashboard:read')) ? (
+            <ViewMenu
+              api={api}
+              environmentId={environmentId}
+              resourceKey={resource}
+              views={views}
+              defaultViewId={defaultViewId}
+              activeId={activeViewId}
+              state={state}
+              columns={visibleColumns}
+              density={density}
+              pinnedIds={pins.filter((pin) => pin.type === 'saved_view').map((pin) => pin.ref)}
+              onTogglePin={(view) => {
+                const pinned = pins.some((pin) => pin.type === 'saved_view' && pin.ref === view.id);
+                const next = pinned
+                  ? pins.filter((pin) => !(pin.type === 'saved_view' && pin.ref === view.id))
+                  : [...pins, { type: 'saved_view', ref: view.id, label: view.name }];
+                // A failed save puts the server's list back through the refetch.
+                void savePreference(api, environmentId, queryClient, 'nav.pinned', next)
+                  .catch(() => undefined)
+                  .then(() => pinsQuery.refetch());
+              }}
+              onSelect={(view) => {
+                if (view === null) {
+                  change({
+                    view: 'all',
+                    filter: undefined,
+                    sort: undefined,
+                    q: undefined,
+                    channel: clearedChannel,
+                  });
+                  return;
+                }
+                const viewState = viewToSearch(view);
+                change({ ...viewState });
+                const keys = view.definition.columns.map((column) => column.key);
+                if (keys.length > 0) setVisibleColumns(keys);
+                if (view.definition.density) setDensity(view.definition.density);
+              }}
+            />
+          ) : null
+        }
         definition={definition}
         state={state}
         channelLabel={channelLabel}

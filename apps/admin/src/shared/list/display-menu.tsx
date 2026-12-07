@@ -34,9 +34,13 @@ export function DisplayMenu({
       visible={visibleColumns}
       onChange={onColumns}
       trigger={
-        <Button size="sm" variant="secondary">
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={t(listMessages.display)}
+          title={t(listMessages.display)}
+        >
           <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-          {t(listMessages.display)}
         </Button>
       }
       header={

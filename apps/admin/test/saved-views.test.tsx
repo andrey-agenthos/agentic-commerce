@@ -87,23 +87,23 @@ describe('saved views (F25.5)', () => {
     expect(withRecentVisit(many, visit('new'))).toHaveLength(20);
   });
 
-  it('shows the tabs and applies the default view when the URL has no state', async () => {
+  it('shows the active view in the filter bar and applies the default view when the URL has no state', async () => {
     const view = renderList({ respond: respondWith({ defaultViewId: 'svw_unpaid' }) });
-    expect(await screen.findByRole('tab', { name: /Needs payment/ })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /Saved views: Needs payment/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Saved views' })).toBeNull();
     await waitFor(() => {
       const last = view.urls.filter((url) => url.pathname.endsWith('/order')).at(-1);
       expect(last?.searchParams.get('filter')).toContain('unpaid');
     });
   });
 
-  it('"All" opts out of the default view', async () => {
+  it('"No saved view" opts out of the default view', async () => {
     const user = userEvent.setup();
     const view = renderList({ respond: respondWith({ defaultViewId: 'svw_unpaid' }) });
-    await user.click(
-      await within(await screen.findByRole('tablist', { name: 'Saved views' })).findByRole('tab', {
-        name: 'All',
-      }),
-    );
+    await user.click(await screen.findByRole('button', { name: /Saved views: Needs payment/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'No saved view' }));
     await waitFor(() => {
       expect(view.searchRef.current.view).toBe('all');
     });
@@ -114,7 +114,10 @@ describe('saved views (F25.5)', () => {
   it('selecting a view writes its state to the URL', async () => {
     const user = userEvent.setup();
     const view = renderList({ respond: respondWith({}) });
-    await user.click(await screen.findByRole('tab', { name: /Needs payment/ }));
+    await user.click(await screen.findByRole('button', { name: /Saved views: Views/ }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByText('Your views')).toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitemradio', { name: /Needs payment/ }));
     await waitFor(() => {
       expect(view.searchRef.current.view).toBe('svw_unpaid');
     });
@@ -128,9 +131,24 @@ describe('saved views (F25.5)', () => {
       initialSearch: { view: 'svw_unpaid' },
       respond,
     });
-    await user.click(await screen.findByRole('button', { name: 'Pin to navigation' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Unpin' })).toBeInTheDocument();
-    });
+    const trigger = await screen.findByRole('button', { name: /Saved views: Needs payment/ });
+    await user.click(trigger);
+    await user.click(await screen.findByRole('menuitem', { name: 'Pin to navigation' }));
+    await user.click(trigger);
+    expect(await screen.findByRole('menuitem', { name: 'Unpin' })).toBeInTheDocument();
+  });
+
+  it('offers "Save view" only when the list is narrowed or the view is modified', async () => {
+    renderList({ respond: respondWith({}) });
+    await screen.findByRole('button', { name: /Saved views: Views/ });
+    expect(screen.queryByRole('button', { name: 'Save view' })).toBeNull();
+  });
+
+  it('offers "Update view" when the active view is modified', async () => {
+    renderList({ initialSearch: { view: 'svw_unpaid', q: 'anna' }, respond: respondWith({}) });
+    expect(await screen.findByRole('button', { name: 'Update view' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Saved views: Needs payment \(Modified\)/ }),
+    ).toBeInTheDocument();
   });
 });

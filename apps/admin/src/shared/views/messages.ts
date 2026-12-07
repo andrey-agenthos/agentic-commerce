@@ -1,8 +1,12 @@
 import { defineMessage } from '../i18n';
 
 export const viewMessages = {
-  tabs: defineMessage({ key: 'views.tabs', source: 'Saved views' }),
-  all: defineMessage({ key: 'views.all', source: 'All' }),
+  menu: defineMessage({ key: 'views.menu', source: 'Saved views' }),
+  views: defineMessage({ key: 'views.views', source: 'Views' }),
+  none: defineMessage({ key: 'views.none', source: 'No saved view' }),
+  own: defineMessage({ key: 'views.own', source: 'Your views' }),
+  sharedGroup: defineMessage({ key: 'views.shared_group', source: 'Shared views' }),
+  saveAsNew: defineMessage({ key: 'views.save_as_new', source: 'Save as new view…' }),
   save: defineMessage({ key: 'views.save', source: 'Save view' }),
   update: defineMessage({ key: 'views.update', source: 'Update view' }),
   delete: defineMessage({ key: 'views.delete', source: 'Delete view' }),

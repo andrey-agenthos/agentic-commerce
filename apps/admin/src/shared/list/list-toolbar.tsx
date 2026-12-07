@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
 import { KEY_SEARCH, Kbd, inputClass } from '../ui';
 import type { AnyListDefinition } from './definition';
@@ -88,11 +88,13 @@ type ListToolbarProps = {
   onClearAll: () => void;
   onColumns: (columns: string[]) => void;
   onDensity: (density: Density) => void;
+  /** The saved-views menu and its save button (F25.5), placed before Display. */
+  views?: ReactNode;
 };
 
 /**
  * Row 2 of the list page (design README §2): search (`/`), the chips of the applied filters,
- * "+ Filter" and Display (columns and density). Chips appear only for applied filters.
+ * "+ Filter", the saved views and Display (columns and density). Chips appear only for applied filters.
  */
 export function ListToolbar({
   definition,
@@ -108,6 +110,7 @@ export function ListToolbar({
   onClearAll,
   onColumns,
   onDensity,
+  views,
 }: ListToolbarProps) {
   const t = useT();
   const active = state.chips.length > 0 || state.q !== '' || (!!state.channel && !channelLocked);
@@ -163,7 +166,8 @@ export function ListToolbar({
           {t(listMessages.clearAll)}
         </button>
       ) : null}
-      <span className="ml-auto">
+      <span className="ml-auto flex items-center gap-2">
+        {views}
         <DisplayMenu
           definition={definition}
           visibleColumns={visibleColumns}

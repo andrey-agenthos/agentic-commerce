@@ -1,4 +1,4 @@
-// Saved views of a list (F25.5): tabs, state mapping and the queries behind them.
+// Saved views of a list (F25.5): the views menu, state mapping and the queries behind them.
 export { savedViewsQuery } from './queries';
 export { viewMessages } from './messages';
 export {
@@ -9,4 +9,4 @@ export {
   stateToDefinition,
   viewToSearch,
 } from './view-state';
-export { ViewTabs } from './view-tabs';
+export { ViewMenu } from './view-menu';

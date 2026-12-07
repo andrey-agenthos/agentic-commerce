@@ -20,8 +20,8 @@ A modernized take on the Saleor dashboard's simplicity: black-and-white, more co
 | Region | Contents | Behaviour |
 |---|---|---|
 | Sidebar | Store switcher (with environment badge, e.g. amber "Sandbox"), notifications, ⌘K search, grouped nav (General · Catalog · Content), Extensions, Configuration, user | Near-black `#0B0B0C` by default; "tinted" light-grey alternative. Active item = lighter tile + glowing accent dot |
-| Row 1 — page header | Sidebar toggle, title + count, **status tabs** (All / Published / Draft / Scheduled / Archived with counts), Import, Export, primary action | No breadcrumb row; tabs act as saved views of the page |
-| Row 2 — filter bar | Search (`/` shortcut), filter chips (active chip tinted with accent), "+ Filter", Save view, table/grid toggle, **Display** (columns + density) | Chips only for applied filters |
+| Row 1 — page header | Sidebar toggle, title + count, **status tabs** (All / Published / Draft / Scheduled / Archived with counts), Import, Export, primary action | No breadcrumb row; tabs are fixed status filters of the list |
+| Row 2 — filter bar | Search (`/` shortcut), filter chips (active chip tinted with accent), "+ Filter", **Views** menu (+ Save view when narrowed), table/grid toggle, icon-only **Display** (columns + density) | Chips only for applied filters |
 | Table | Full width, edge to edge, no card | Fills the remaining viewport height. **Column header and footer are fixed; only rows scroll** |
 | Footer | "N of M products", selected count, rows per page, pagination | Fixed at the bottom of the table region |
 | Bulk bar | Selected count, Publish, Channels, Export, Delete, clear | Floats above the footer **only while rows are selected**; inverse colours with accent glow |

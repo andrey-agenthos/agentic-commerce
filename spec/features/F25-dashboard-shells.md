@@ -128,7 +128,7 @@
 | `definition_schema_version` | integer | N | 1 | | List filter schema version at save time |
 | `icon` | text | Y | NULL | from icon set | |
 | `color` | text | Y | NULL | `^#[0-9A-Fa-f]{6}$` | |
-| `sort_order` | integer | N | 0 | | Order of shared/system views in the view tabs |
+| `sort_order` | integer | N | 0 | | Order of shared/system views in the Views menu |
 | ＋ std | | | | | |
 
 Indexes: `ix_svw_resource (environment_id, resource_key, visibility, sort_order)`, `ix_svw_owner (environment_id, owner_user_id, resource_key)`, `uq_svw_name_private (environment_id, owner_user_id, resource_key, lower(name)) WHERE visibility='private'`, `uq_svw_name_shared (environment_id, resource_key, lower(name)) WHERE visibility='shared'`. Limits: ≤ 50 private views per user per resource; ≤ 50 shared views per resource.
@@ -984,12 +984,11 @@ Rules: section order fixed as above; within sections modules may not reorder; pi
 ### 12.5 List page pattern (all entity lists)
 
 Layout top → bottom:
-1. **Page header**: title, count ("1 204 orders" — exact up to 10 000, then "10 000+"), primary action (e.g. "Create order"), secondary actions menu (Import, Export, app `*.list.action` mounts).
-2. **View tabs**: system views + shared views + "My views" dropdown; overflow into "More"; "+ Save view" when the current state differs from the active view (shows "Save" / "Save as new").
-3. **Toolbar**: search input (debounced 300 ms, searches the list op `search`), "Filter" button (filter builder), active filter **chips** (each chip: "Status is Unfulfilled, Partially fulfilled ✕"; click to edit), channel chip (from header filter), "Clear all"; right side: column chooser, density toggle, sort menu (also via column headers), refresh.
-4. **Table** (virtualized for > 100 rows/page): sticky header, optional pinned columns, row checkbox column, row click opens detail (⌘/Ctrl-click → new tab; middle-click supported because rows contain real links), hover quick actions (≤ 3 icons, e.g. "Fulfil", "Print"), inline edit cells where registered (click or Enter to edit; Enter saves via update op with `expected_version`; Esc cancels; errors shown in cell tooltip and toast).
-5. **Bulk action bar** (appears when ≥ 1 selected, sticky bottom): "12 selected · Select all 1 204 matching" link; actions (permission-filtered; e.g. Fulfil, Add tag, Export, Delete); > 100 selected or "all matching" ⇒ runs as F23 bulk operation with progress in the job tracker; destructive bulk in production with > 10 items ⇒ typed confirmation (BR-F25-06); after completion toast with "View results" and, if supported, **Undo** (F23 undo snapshot).
-6. **Pagination**: cursor-based "Previous / Next" with page size select (20, 50, 100); keyboard `J/K` moves row focus, `X` toggles selection, `Enter` opens.
+1. **Page header**: title, count ("1 204 orders" — exact up to 10 000, then "10 000+"), status tabs (fixed filters from the list definition, with counts), primary action (e.g. "Create order"), secondary actions menu (Import, Export, app `*.list.action` mounts).
+2. **Toolbar**: search input (debounced 300 ms, searches the list op `search`), "Filter" button (filter builder), active filter **chips** (each chip: "Status is Unfulfilled, Partially fulfilled ✕"; click to edit), channel chip (from header filter), "Clear all"; right side: the **Views** menu (§12.7), an icon-only **Display** button (columns and density), sort menu (also via column headers), refresh.
+3. **Table** (virtualized for > 100 rows/page): sticky header, optional pinned columns, row checkbox column, row click opens detail (⌘/Ctrl-click → new tab; middle-click supported because rows contain real links), hover quick actions (≤ 3 icons, e.g. "Fulfil", "Print"), inline edit cells where registered (click or Enter to edit; Enter saves via update op with `expected_version`; Esc cancels; errors shown in cell tooltip and toast).
+4. **Bulk action bar** (appears when ≥ 1 selected, sticky bottom): "12 selected · Select all 1 204 matching" link; actions (permission-filtered; e.g. Fulfil, Add tag, Export, Delete); > 100 selected or "all matching" ⇒ runs as F23 bulk operation with progress in the job tracker; destructive bulk in production with > 10 items ⇒ typed confirmation (BR-F25-06); after completion toast with "View results" and, if supported, **Undo** (F23 undo snapshot).
+5. **Pagination**: cursor-based "Previous / Next" with page size select (20, 50, 100); keyboard `J/K` moves row focus, `X` toggles selection, `Enter` opens.
 7. **Export link**: "Export" opens F23 export modal pre-filled with current filter, columns and sort.
 
 States: **loading** (table skeleton 10 rows; keep previous data with subtle progress bar on refetch); **empty (no data at all)** — illustration, module-provided title/body/CTA (e.g. "Add your first product") + docs link + "Import"; **empty (filters)** — "No orders match your filters" + "Clear filters"; **error** — inline panel with message, error code, request id, Retry.
@@ -1004,9 +1003,10 @@ Column chooser: popover with searchable checklist of columns (default + optional
 
 ### 12.7 Saved views UI
 
+- **Views menu** in the list's filter bar (the same row as search, chips and "+ Filter", before the icon-only Display button), not a row of its own. The button shows the active view's name ("Views" when none), with a dot when the current state differs from the saved definition. The menu lists "No saved view", then "Your views" and "Shared views" (check mark on the active one, "Default view" mark on the default), then actions on the active view: Set/Remove default, Pin to navigation (adds to `nav.pinned`), Delete (confirm); and "Save as new view…".
+- A "Save view" button appears next to the menu only when the list is narrowed (filters, search or sort) and no view is active; "Update view" appears when the active view is modified and editable ("Reset" = pick the view again).
 - "Save view" modal: Name (≤ 80), Description, Visibility (Only me / Shared — shared requires permission) and Share with (All members / Selected roles multi-select), Icon & color, "Set as my default for this list" checkbox.
-- View tab "⋯" menu: Rename, Duplicate, Share/Unshare, Set as default, Pin to navigation (adds to `nav.pinned`), Delete (confirm).
-- Modified indicator: dot on the tab when current state ≠ saved definition; "Reset" restores the view.
+- Status tabs (§12.5) stay in the page header and are not saved views: they are fixed filters declared by the list definition.
 
 ### 12.8 Detail / form page pattern
 
@@ -1237,7 +1237,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 - AC-F25-05 Given a dirty product form, when the user clicks a nav item, then the unsaved-changes modal appears and navigation happens only after "Discard changes".
 - AC-F25-06 Given user A and B load product P (version 5); A saves name; B saves description, then B's save auto-merges (no dialog) and the product has both changes (version 7).
 - AC-F25-07 Given A and B both change the name, then B sees the conflict dialog with both names and can choose one.
-- AC-F25-08 Given a saved view with `filter.status = ["unfulfilled"]` shared with role "Order manager", then members with that role see it in view tabs and others do not.
+- AC-F25-08 Given a saved view with `filter.status = ["unfulfilled"]` shared with role "Order manager", then members with that role see it in the Views menu and others do not.
 - AC-F25-09 Given a user without `dashboard:manage_shared_views`, when calling `saved_view.create` with `visibility = shared`, then `PERMISSION_DENIED`.
 - AC-F25-10 Given ⌘K and query "1042", then the first result is order #1042 (if it exists and the user can read it) within 300 ms.
 - AC-F25-11 Given a `payment.dispute.opened` event for a channel the user can access and the user's preference in_app+slack, then within 5 s an unread critical notification exists for the user and a Slack message is sent to the configured target.
@@ -1267,7 +1267,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 | **F25.2 Navigation & permission-aware UI** | Nav data model, `dashboard.navigation` with badges & plan gating, hide/disable rules library, read-only mode | F25.1, F03 entitlements | AC-F25-01 |
 | **F25.3 Org dashboard screens layout** | Org IA pages (layout & navigation; content forms by F01–F04 slices), personal account shell | F25.2, F01/F02/F03/F04 screens | All org routes reachable |
 | **F25.4 List page framework** | List registry, table component (virtualized), filter builder & chips, column chooser, density, pagination, bulk bar, inline edit, export link, states | F25.2, F04 API conventions | Orders list stub passes keyboard & a11y tests |
-| **F25.5 Saved views & preferences** | `saved_view`, `user_preference`, ops, view tabs UI, pinned nav items, recent items | F25.4 | AC-F25-08, 09 |
+| **F25.5 Saved views & preferences** | `saved_view`, `user_preference`, ops, Views menu UI, pinned nav items, recent items | F25.4 | AC-F25-08, 09 |
 | **F25.6 Detail/form framework** | Detail layout, save bar, dirty tracking, unsaved guard, error mapping (§8.11), conflict auto-merge & dialog, history panel (`history.list`), metadata editor | F25.2, F02 audit | AC-F25-05, 06, 07 |
 | **F25.7 Shared input components** | Rich text editor, asset picker (F09), address form (F05.1), money input, entity pickers, date pickers, confirm dialogs | F25.6, F09, F05.1 | Component a11y suite green |
 | **F25.8 Channel filter context** | Header channel filter, restricted-user rules, list integration, env-switch mapping by slug | F25.4, F05.3 | AC-F25-04 |

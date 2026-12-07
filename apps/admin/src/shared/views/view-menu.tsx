@@ -1,3 +1,4 @@
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   savedViewCreate,
   savedViewDelete,
@@ -8,20 +9,20 @@ import {
 } from '@commerce/contracts';
 import { callOperation, ApiRequestError, type ApiClientOptions } from '@commerce/api-client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Bookmark, Check, ChevronDown } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useAccess } from '../access';
 import { useT } from '../i18n';
 import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { Dialog } from '../ui/dialog';
 import { Input } from '../ui/input';
-import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import { viewMessages } from './messages';
 import { savedViewsQuery } from './queries';
 import type { ListState } from '../list/list-state';
 import { isDirty, stateToDefinition } from './view-state';
 
-type ViewTabsProps = {
+type ViewMenuProps = {
   api: ApiClientOptions;
   environmentId: string;
   resourceKey: SavedViewResource;
@@ -38,8 +39,33 @@ type ViewTabsProps = {
   pinnedIds?: readonly string[];
 };
 
-/** The view tabs of a list (F25 12.5): all, the system, shared and own views, and what to do with them. */
-export function ViewTabs({
+const itemClass =
+  'data-[highlighted]:bg-subtle data-[disabled]:text-muted-fg flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none data-[disabled]:cursor-not-allowed';
+
+function ViewItem({ value, children }: { value: string; children: ReactNode }) {
+  return (
+    <DropdownMenu.RadioItem value={value} className={`${itemClass} pl-7 relative`}>
+      <DropdownMenu.ItemIndicator className="absolute left-2 inline-flex">
+        <Check aria-hidden="true" className="size-3.5" />
+      </DropdownMenu.ItemIndicator>
+      {children}
+    </DropdownMenu.RadioItem>
+  );
+}
+
+function ViewGroupLabel({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenu.Label className="text-muted-fg px-2 pt-2 pb-1 text-xs font-medium">
+      {children}
+    </DropdownMenu.Label>
+  );
+}
+
+/**
+ * The saved views of a list in the filter bar (F25 12.7, design README §2 row 2): a "Views" menu to
+ * pick a view and manage the active one, and "Save view" / "Update view" when there is something to save.
+ */
+export function ViewMenu({
   api,
   environmentId,
   resourceKey,
@@ -52,7 +78,7 @@ export function ViewTabs({
   onSelect,
   onTogglePin,
   pinnedIds = [],
-}: ViewTabsProps) {
+}: ViewMenuProps) {
   const t = useT();
   const { can } = useAccess();
   const queryClient = useQueryClient();
@@ -90,31 +116,116 @@ export function ViewTabs({
   const dirty = active ? isDirty(active, state) : false;
   const isDefault = active !== undefined && active.id === defaultViewId;
   const pinned = active !== undefined && pinnedIds.includes(active.id);
+  // Without a view, there is something to save once the list differs from its plain state.
+  const narrowed = state.chips.length > 0 || state.q !== '' || state.sort.length > 0;
+  const showSave = active ? dirty : narrowed;
+  const own = views.filter((view) => view.visibility === 'private');
+  const shared = views.filter((view) => view.visibility !== 'private');
+  const label = (view: SavedView) => (
+    <>
+      <span className="truncate">{view.name}</span>
+      {view.id === defaultViewId ? (
+        <span className="text-muted-fg ml-auto text-xs">{t(viewMessages.defaultMark)}</span>
+      ) : null}
+    </>
+  );
 
   return (
-    <div className="border-border flex flex-wrap items-center gap-2 border-b px-4 py-1.5">
-      <Tabs
-        value={activeId}
-        onValueChange={(value) => {
-          onSelect(views.find((view) => view.id === value) ?? null);
-        }}
-      >
-        <TabsList aria-label={t(viewMessages.tabs)}>
-          <TabsTrigger value="all">{t(viewMessages.all)}</TabsTrigger>
-          {views.map((view) => (
-            <TabsTrigger key={view.id} value={view.id}>
-              {view.name}
-              {view.id === defaultViewId ? (
-                <span className="sr-only">{t(viewMessages.defaultMark)}</span>
+    <>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="max-w-56"
+            aria-label={`${t(viewMessages.menu)}: ${active ? active.name : t(viewMessages.views)}${dirty ? ` (${t(viewMessages.modified)})` : ''}`}
+          >
+            <Bookmark aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">{active ? active.name : t(viewMessages.views)}</span>
+            {dirty ? (
+              <span aria-hidden="true" className="bg-accent size-1.5 shrink-0 rounded-full" />
+            ) : null}
+            <ChevronDown aria-hidden="true" className="text-muted-fg size-3.5 shrink-0" />
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={6}
+            className="bg-bg border-border z-50 max-h-[70vh] w-64 overflow-auto rounded-lg border p-1 shadow-lg"
+          >
+            <DropdownMenu.RadioGroup
+              value={activeId}
+              onValueChange={(value) => {
+                onSelect(views.find((view) => view.id === value) ?? null);
+              }}
+            >
+              <ViewItem value="all">{t(viewMessages.none)}</ViewItem>
+              {own.length > 0 ? <ViewGroupLabel>{t(viewMessages.own)}</ViewGroupLabel> : null}
+              {own.map((view) => (
+                <ViewItem key={view.id} value={view.id}>
+                  {label(view)}
+                </ViewItem>
+              ))}
+              {shared.length > 0 ? (
+                <ViewGroupLabel>{t(viewMessages.sharedGroup)}</ViewGroupLabel>
               ) : null}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-      {dirty ? <span className="text-muted-fg text-xs">{t(viewMessages.modified)}</span> : null}
+              {shared.map((view) => (
+                <ViewItem key={view.id} value={view.id}>
+                  {label(view)}
+                </ViewItem>
+              ))}
+            </DropdownMenu.RadioGroup>
+            <DropdownMenu.Separator className="bg-border my-1 h-px" />
+            {active ? (
+              <>
+                <DropdownMenu.Item
+                  className={itemClass}
+                  disabled={makeDefault.isPending}
+                  onSelect={() => {
+                    makeDefault.mutate(isDefault ? null : active.id);
+                  }}
+                >
+                  {t(isDefault ? viewMessages.clearDefault : viewMessages.makeDefault)}
+                </DropdownMenu.Item>
+                {onTogglePin ? (
+                  <DropdownMenu.Item
+                    className={itemClass}
+                    onSelect={() => {
+                      onTogglePin(active);
+                    }}
+                  >
+                    {t(pinned ? viewMessages.unpin : viewMessages.pin)}
+                  </DropdownMenu.Item>
+                ) : null}
+                {active.can_edit ? (
+                  <DropdownMenu.Item
+                    className={`${itemClass} text-bad-fg`}
+                    onSelect={() => {
+                      setDeleting(true);
+                    }}
+                  >
+                    {t(viewMessages.delete)}
+                  </DropdownMenu.Item>
+                ) : null}
+                <DropdownMenu.Separator className="bg-border my-1 h-px" />
+              </>
+            ) : null}
+            <DropdownMenu.Item
+              className={itemClass}
+              onSelect={() => {
+                setSaving(true);
+              }}
+            >
+              {t(viewMessages.saveAsNew)}
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
       {active?.can_edit && dirty ? (
         <Button
           size="sm"
+          variant="secondary"
           disabled={update.isPending}
           onClick={() => {
             update.mutate(active);
@@ -122,51 +233,16 @@ export function ViewTabs({
         >
           {t(viewMessages.update)}
         </Button>
-      ) : null}
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => {
-          setSaving(true);
-        }}
-      >
-        {t(viewMessages.save)}
-      </Button>
-      {active ? (
-        <>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={makeDefault.isPending}
-            onClick={() => {
-              makeDefault.mutate(isDefault ? null : active.id);
-            }}
-          >
-            {t(isDefault ? viewMessages.clearDefault : viewMessages.makeDefault)}
-          </Button>
-          {onTogglePin ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                onTogglePin(active);
-              }}
-            >
-              {t(pinned ? viewMessages.unpin : viewMessages.pin)}
-            </Button>
-          ) : null}
-          {active.can_edit ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setDeleting(true);
-              }}
-            >
-              {t(viewMessages.delete)}
-            </Button>
-          ) : null}
-        </>
+      ) : showSave ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setSaving(true);
+          }}
+        >
+          {t(viewMessages.save)}
+        </Button>
       ) : null}
       {saving ? (
         <SaveViewDialog
@@ -198,7 +274,7 @@ export function ViewTabs({
           }}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
