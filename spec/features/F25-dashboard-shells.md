@@ -356,6 +356,7 @@ erDiagram
 - BR-F25-52 All timestamps display in the store timezone by default with the timezone abbreviation on hover; `ui.time_display = mine` switches to the user's timezone with an indicator.
 - BR-F25-53 Money is always displayed with its currency (formatted by UI locale), never converted silently; converted amounts (reporting currency) are labeled "≈".
 - BR-F25-54 IDs: every detail page shows the prefixed public ID with a copy button; `external_reference` shown when present.
+- BR-F25-55 Create surface: an entity is created in a quick-create dialog when it passes the four tests of §12.8.1 and on a create page otherwise. Dialog entities have no `/new` route; they open through `?new` on the list route.
 
 ---
 
@@ -1015,12 +1016,45 @@ Layout: **Header** (breadcrumbs `Orders › #1042`; title; status pills; ID with
 Form behaviour:
 - **Dirty state** tracked per field vs loaded snapshot; card headers show a dot when they contain changes.
 - **Sticky save bar** (bottom, full content width) appears when dirty: "Unsaved changes" + **Discard** + **Save** (primary; ⌘S). While saving: spinner, inputs disabled. On success: toast "Product saved", bar hides. On validation error: bar shows "3 errors" link scrolling to first error.
-- **Create pages** use the same pattern with "Create" instead of "Save"; after create, navigate to the detail route (replace history).
+- **Create** is either a **quick-create dialog** or a **create page**, chosen by §12.8.1. A create page uses this same pattern with "Create" instead of "Save"; after create, navigate to the detail route (replace history).
 - **Unsaved-changes guard** (BR-F25-51): modal "You have unsaved changes" [Stay] [Discard changes]; `beforeunload` prompt on tab close.
 - **Validation display**: inline under the field (red text + icon, `aria-invalid`, `aria-describedby`); card error badge; top error summary for non-field errors; messages use the server message localized via code → i18n map (fallback server text).
 - **Conflict**: §12.9.
 - **Read-only mode** for users without write permission (BR-F25-12): banner "You have view-only access".
 - **Deleted/archived entity**: header banner with Restore action (where supported).
+
+### 12.8.1 Creating an entity: dialog or page
+
+An entity is created in a **quick-create dialog** when it meets **all four** tests, otherwise on a **create page**. The list definition (§8.3) declares which one with `create: "dialog" | "page"`, so the module owner decides once and the choice is checked in review against these tests.
+
+| # | Test for a dialog |
+|---|---|
+| 1 | At most **6 inputs** to create: what the operation requires plus a few common optional ones. Everything else is edited on the detail page afterwards. |
+| 2 | **No wizard** and no steps; no repeating rows, uploads, live preview or rule builder in the form. |
+| 3 | **One operation call** (`<entity>.create`) with no dependent writes. |
+| 4 | The created entity is **valid and useful without further setup**, so stopping after the dialog is a fine outcome. |
+
+Which entities use which (modules may add rows; a row that breaks a test is a page):
+
+| Entity | Surface | Dialog fields / why a page |
+|---|---|---|
+| Category (F08) | Dialog | Name, Parent (tree select, preselected from the selected node; "Top level" first), Visible on storefront. Slug is derived from the name and editable. |
+| Collection (F08) | Dialog | Name, Type (Manual / Smart). Conditions, products and channel availability are edited on the detail page; a new smart collection has no conditions and matches no products until some are added. |
+| Brand (F08) | Dialog | Name, Website URL (optional), Visible. Logos and GPSR data are edited on the detail page. |
+| Tag (F08) | Dialog | Name, Colour, Visibility (Internal / Public). The list's inline new row (F08 §12.6) is the same dialog's fields in row form; both call `tag.create`. |
+| Product (F07) | **Page** | Many fields, variants, media, per-channel prices; a product-type chooser (small modal) comes first, then the editor in create mode (F07 §12.2). |
+| Draft order, customer, warehouse, channel, store, journey, voucher, price list, import/export | **Page** or wizard | Address blocks, line items, per-channel configuration, steps or rule builders. Re-test each against the table when its slice is built. |
+
+**Dialog anatomy and behaviour**
+- Modal, 480 px wide (560 px with a two-column field row), title "New {entity}", fields stacked, first field focused, `Enter` submits from any single-line field, `Esc` closes. Below 768 px it is a full-screen sheet (§12.20).
+- Footer: **Cancel** · **Create**. Entities that have a detail page add a secondary **Create and open**, which closes the dialog and navigates to the detail route. The primary button shows a spinner and the inputs are disabled while saving. Every create sends an `Idempotency-Key` (BR-F25-50).
+- Validation is inline under the field; server errors map to fields through §8.11, and non-field errors show in a banner at the top of the dialog. The dialog stays open on error.
+- Closing a dialog with edited fields asks "Discard this {entity}?" inline in the dialog. The route-level unsaved-changes guard (BR-F25-51) does not apply, because the dialog is not a route.
+- **After create:** the dialog closes, a toast "{Entity} created" offers **Open**, and the list refetches, scrolls to the new row and highlights it for 2 s. When opened from a picker ("Create brand '{q}'", §12.11 entity pickers), the dialog is prefilled with the typed name and the new entity is selected in the picker on success; nothing navigates.
+- **Entry points** are the list's primary action, the empty-state CTA, the entity pickers, ⌘K "New {entity}" and setup-guide CTAs. All of them open the same dialog through the list route's `?new` search parameter, for example `/catalog/brands?new`, so the dialog is linkable and the browser Back button closes it. Entities created in a dialog have **no `/new` route**.
+- Hidden when the user lacks the write permission (BR-F25-12), like any other create action.
+
+**Create page:** as §12.8, with "Create" in the save bar. Where a choice must come first (product type), a small chooser dialog precedes the page and its result is fixed in the page.
 
 ### 12.9 Conflict dialog
 
@@ -1235,6 +1269,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 - AC-F25-03 Given the user is on `/orders?filter=…` in production and switches to staging, then the route `/orders` with the same filter is opened in staging and the channel filter maps by channel slug.
 - AC-F25-04 Given a user restricted to channel PL, then the channel filter lists only PL and cannot be cleared to other channels, and the orders list request always includes channel PL.
 - AC-F25-05 Given a dirty product form, when the user clicks a nav item, then the unsaved-changes modal appears and navigation happens only after "Discard changes".
+- AC-F25-05a Given the brands list, when the user clicks "New brand", then a dialog opens over the list at `/catalog/brands?new`, there is no `/new` route, Back closes the dialog, and on Create the dialog closes, the new row is highlighted and a toast offers Open (BR-F25-55).
 - AC-F25-06 Given user A and B load product P (version 5); A saves name; B saves description, then B's save auto-merges (no dialog) and the product has both changes (version 7).
 - AC-F25-07 Given A and B both change the name, then B sees the conflict dialog with both names and can choose one.
 - AC-F25-08 Given a saved view with `filter.status = ["unfulfilled"]` shared with role "Order manager", then members with that role see it in the Views menu and others do not.
@@ -1269,7 +1304,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 | **F25.4 List page framework** | List registry, table component (virtualized), filter builder & chips, column chooser, density, pagination, bulk bar, inline edit, export link, states | F25.2, F04 API conventions | Orders list stub passes keyboard & a11y tests |
 | **F25.5 Saved views & preferences** | `saved_view`, `user_preference`, ops, Views menu UI, pinned nav items, recent items | F25.4 | AC-F25-08, 09 |
 | **F25.6 Detail/form framework** | Detail layout, save bar, dirty tracking, unsaved guard, error mapping (§8.11), conflict auto-merge & dialog, history panel (`history.list`), metadata editor | F25.2, F02 audit | AC-F25-05, 06, 07 |
-| **F25.7 Shared input components** | Rich text editor, asset picker (F09), address form (F05.1), money input, entity pickers, date pickers, confirm dialogs | F25.6, F09, F05.1 | Component a11y suite green |
+| **F25.7 Shared input components** | Rich text editor, asset picker (F09), address form (F05.1), money input, entity pickers, date pickers, confirm dialogs, quick-create dialog shell (§12.8.1: `?new` route param, footer, after-create behaviour, picker hand-off) | F25.6, F09, F05.1 | Component a11y suite green |
 | **F25.8 Channel filter context** | Header channel filter, restricted-user rules, list integration, env-switch mapping by slug | F25.4, F05.3 | AC-F25-04 |
 | **F25.9 Notification inbox & router** | `staff_notification`, router consuming events with F05 catalog/prefs, collapsing, realtime channel, inbox drawer, email/Slack dispatch, digests, org-level alerts | F25.1, F05.13, F04 event bus, F24 Slack (optional) | AC-F25-11..14 |
 | **F25.10 Home & layouts** | `dashboard_layout`, widget framework, customize mode, catalog (widgets backed by module ops; stubs until modules exist), role/env defaults | F25.6, F22 widget data (stub ok) | AC-F25-15..17, 23 |

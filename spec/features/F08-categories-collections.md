@@ -1470,7 +1470,7 @@ Storefront API needs no permission codes (publishable key) and only exposes visi
 
 ## 12. Dashboard UI
 
-Navigation (F25): **Catalog › Categories**, **Catalog › Collections**, **Catalog › Brands**, **Catalog › Tags** (Tags also reachable from Settings › Catalog). All screens follow F25 shell conventions (page header with title + primary action, unsaved-changes bar with Save/Discard, `expected_version` conflict banner "This category was changed by {actor} at {time}. Reload / Overwrite", keyboard shortcut `⌘S` save, `⌘K` command palette entries "New category", "New collection", "Go to category…").
+Navigation (F25): **Catalog › Categories**, **Catalog › Collections**, **Catalog › Brands**, **Catalog › Tags** (Tags also reachable from Settings › Catalog). Create actions on these four lists open the F25 §12.8.1 quick-create dialog; there are no `/new` routes. All screens follow F25 shell conventions (page header with title + primary action, unsaved-changes bar with Save/Discard, `expected_version` conflict banner "This category was changed by {actor} at {time}. Reload / Overwrite", keyboard shortcut `⌘S` save, `⌘K` command palette entries "New category", "New collection", "Go to category…").
 
 ### 12.1 Categories — tree screen (`/catalog/categories`)
 
@@ -1480,7 +1480,7 @@ Layout: two panes. **Left pane (360 px, resizable)**: tree editor. **Right pane*
 
 | Element | Behaviour |
 |---|---|
-| Header | Title "Categories", counter "{n} categories", primary button **+ New category** (creates root unless a node is selected → asks "Root / Inside {selected}"), overflow menu: Import tree (JSON/CSV via F23), Export, Expand all, Collapse all. |
+| Header | Title "Categories", counter "{n} categories", primary button **+ New category** (opens the quick-create dialog, F25 §12.8.1: Name, Parent, Visible on storefront; Parent is preselected as the selected node, otherwise Top level; the new node is selected and revealed in the tree), overflow menu: Import tree (JSON/CSV via F23), Export, Expand all, Collapse all. |
 | Search box | Placeholder "Search categories…"; debounced 250 ms; matches name (any locale), slug, external reference; matching nodes highlighted (bold, yellow mark), non-matching branches collapsed, ancestors of matches auto-expanded; "No categories match '{q}'" empty text; `Esc` clears. |
 | Node row | Drag handle (⋮⋮), expand chevron (if children), optional icon thumbnail (16 px), name (localized to dashboard language with fallback), muted slug on hover, badges: **Hidden** (grey eye-off when `is_visible=false`; italic name when hidden via ancestor), product count (`product_count_total`, tooltip "412 products incl. subcategories · 120 directly"), pins count pin icon if > 0. |
 | Selection | Click selects & loads detail on the right (URL `/catalog/categories/{id}`). Checkbox appears on hover/`Shift` for multi-select; `Shift+click` range-select within visible rows; `⌘A` selects all visible. |
@@ -1577,7 +1577,7 @@ Metadata: shared F25 key/value editor for public and private metadata (limits 01
 | Filters | Type (manual/smart), Channel + availability state (Live/Scheduled/Hidden/Ended/Not listed), Has products (yes/no), Materialization status, Contains product (product picker), Uses rule field (select), Updated date range; search by name/slug. Saved views (F25 `saved_view`). |
 | Sort | Name, Products, Updated (default desc), Created |
 | Bulk actions | Publish in channels… (modal: channel multi-select, publish now / schedule datetime), Unpublish in channels…, Rematerialize (smart), Delete… |
-| Primary action | **+ New collection** → modal "Choose type": **Manual** ("Hand-pick products and order them") / **Smart** ("Products are added automatically based on conditions") → opens detail in create mode |
+| Primary action | **+ New collection** → opens the quick-create dialog (F25 §12.8.1) with **Name** and **Type**: **Manual** ("Hand-pick products and order them") / **Smart** ("Products are added automatically based on conditions"); **Create** adds the collection to the list, **Create and open** goes to its detail page |
 | Empty state | "Group products into collections" + explanation of manual vs smart + **Create collection** |
 
 ### 12.4 Collection detail (`/catalog/collections/{id}`)
@@ -1629,6 +1629,8 @@ Right column cards:
 
 #### 12.5.1 Brand list (`/catalog/brands`)
 
+Primary action **+ New brand** opens the quick-create dialog (F25 §12.8.1): **Name** (required, /250), **Website URL** (optional), **Visible** (default on); slug is derived from the name. **Create** adds the row; **Create and open** goes to the brand detail page (§12.5.2) for logos and GPSR data. The same dialog opens from "Create brand '{q}'" in the product editor, prefilled with `{q}`.
+
 Columns: checkbox, logo, name, slug, products (count), visible (toggle inline with confirm when turning off), featured star, country of origin (flag), GPSR status (✔ complete / ⚠ "EU responsible person missing" / — not set), updated. Filters: visible, featured, has products, country, GPSR status. Sort: name (default), manual order (enables drag reorder of rows; writes `brand.reorder`), products, updated. Bulk: Show, Hide, Feature, Unfeature, Merge… (≥ 2 selected: modal choose target among selected + "Products: {n} will be moved to '{target}'. Source brands will be deleted and their pages redirected."), Delete…. Empty state: "Add brands to power brand pages and filters" + **Add brand** + **Import**.
 
 #### 12.5.2 Brand detail (`/catalog/brands/{id}`)
@@ -1643,7 +1645,7 @@ Single list screen with inline editing:
 |---|---|
 | Columns | Checkbox, colour dot (click → colour palette popover 12 presets + custom hex), name (inline edit, `Enter` saves; uniqueness error "Tag '{name}' already exists."), slug (muted), visibility (**Internal** / **Public** segmented; switching to public shows confirm "Public tags are visible to shoppers via the Storefront API on {n} products."), products count (link → product list filtered by tag), description (inline, /500), updated |
 | Filters & search | Visibility (internal/public), has products; search name |
-| Actions | **+ New tag** (inline new row at top), bulk: Make public, Make internal, Merge… (choose target), Delete… (confirm "Remove tag from {n} products? This cannot be undone.") |
+| Actions | **+ New tag** (inline new row at top; the quick-create dialog of F25 §12.8.1 with Name, Colour and Visibility is used where there is no row to edit, e.g. from the product editor's "Create tag '{name}'"), bulk: Make public, Make internal, Merge… (choose target), Delete… (confirm "Remove tag from {n} products? This cannot be undone.") |
 | Empty state | "Tags help you organize products. Internal tags are only visible to staff; public tags can be used by your storefront." **Create tag** |
 
 Product-side tag editing (F07 organization card) uses a chip input: type to search existing tags (colour dots, "Public" badge), `Enter` on non-existing name shows "Create tag '{name}'" (requires `tags:write`; created internal by default).

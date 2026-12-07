@@ -103,9 +103,37 @@ Design decisions:
 - Sections are **flat bordered panels on the panel grey**, no shadows; the page stays within two control rows like the list.
 - Variant prices show **one channel at a time** (EU/US switch, amber dot on the channel with missing prices) instead of a column group per channel, so the grid fits the main column; wider grids scroll sideways inside the panel.
 
-Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4), change-type wizard (§12.5), media edit drawer and asset picker, AI assistant panel (§12.3.10), create mode, conflict banner (EC-01), phone layout.
+Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4), change-type wizard (§12.5), media edit drawer and asset picker, AI assistant panel (§12.3.10), create mode (the page; the create dialogs are in §8), conflict banner (EC-01), phone layout.
 
-## 8. Files
+## 8. Create surfaces: dialog or page
+
+Rule, normative in [F25 §12.8.1](../../features/F25-dashboard-shells.md): small forms (≤ 6 inputs, no steps, no repeating rows or uploads, one operation, useful without further setup) are created in a **dialog over the list**; large ones are created on a **page**. Category, collection, brand and tag use the dialog; product (and draft order, customer, warehouse, channel, store) use a page.
+
+**Dialog anatomy** (shadcn `Dialog` + `Form`, react-hook-form + zod)
+
+| Part | Design |
+|---|---|
+| Container | 480 px, 12 px radius (the card radius), hairline border, no shadow beyond the overlay; overlay is the quiet zinc scrim. Full-screen sheet under 768 px |
+| Header | "New brand", 16/600, close icon top right. No description line unless a field needs explaining |
+| Body | Fields stacked, 12 px labels, 8 px control radius. Name first and focused; slug sits under it as a muted derived value with an "Edit" link, not as a second input. Optional fields come after required ones; nothing is collapsed |
+| Footer | Right-aligned: ghost **Cancel**, outline **Create and open** (only for entities with a detail page), solid **Create** (primary, glows on hover like every primary). Spinner in the primary while saving |
+| Errors | Inline under the field in red with icon; non-field errors as a banner above the footer. The dialog never closes on error |
+| After create | Dialog closes, toast "Brand created · Open", the new row scrolls into view with the accent tint used for edited cells in the editor, fading after 2 s |
+
+Per entity:
+
+| Entity | Fields | Notes |
+|---|---|---|
+| Category | Name · Parent (tree select) · Visible on storefront | Parent preselected from the selected tree node; "Top level" is the first option |
+| Collection | Name · Type (two radio cards: Manual, Smart, one line each) | The type cards are the only non-input in any create dialog. Conditions come on the detail page |
+| Brand | Name · Website URL · Visible | Logos and GPSR on the detail page |
+| Tag | Name · Colour (the 12-preset palette popover) · Visibility (Internal / Public segmented) | The list also keeps its inline new row |
+
+**Create page** (product): the product editor of §7 in create mode, with the type fixed from the chooser dialog that opens first, the save bar reading "Create", and readiness shown as for a draft.
+
+Board `canvas/CreateDialogs.dc.html` draws brand (default and validation), collection, category and tag dialogs, the picker hand-off and the after-create state. Not designed yet: the product type chooser and the dark theme of the dialogs.
+
+## 9. Files
 
 | Path | What |
 |---|---|
@@ -114,6 +142,7 @@ Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4
 | `canvas/ProductsMedia.dc.html` | Product list with large photo thumbnails + grid view |
 | `canvas/Journey.dc.html` | Automation journey builder (interactive: drag, connect, edit, simulate, publish) |
 | `canvas/ProductEdit.dc.html` | Product editor (interactive: edit fields, prices, alt text; readiness check, save bar, channel availability) |
+| `canvas/CreateDialogs.dc.html` | Quick-create dialogs: brand (default, validation), collection, category, tag, from a picker, after create |
 | `canvas/Language.dc.html` | Design-language sheet: principles, neutrals, signals, page anatomy, states, badges, component mapping |
 | `canvas/canvas.json` | Canvas layout index |
 | `assets/*.png` | The three sneaker photos used in the photo mockup |
@@ -121,7 +150,7 @@ Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4
 
 The `.dc.html` files are the canvas source format: they render inside the live canvas, not as standalone pages (they load the canvas runtime `support.js`, and images are referenced by canvas asset URLs). Asset URL → file: `/_blob/5c33631c…` = `court-low-grey.png`, `/_blob/d9caf1e4…` = `hi-top-patent-black-gold.png`, `/_blob/40e9de98…` = `knit-runner-white-red.png`. Sample data (store "Acme Store", user "Alex Kim", products and prices) is placeholder.
 
-## 9. Open items
+## 10. Open items
 
 - **Not yet designed:** the product editor's sub-screens (see §7); loading (skeleton rows), empty-catalog and error states; phone layout of tables (card list vs horizontal scroll).
 - **Decisions pending:** final accent colour; sidebar tone (dark vs tinted).

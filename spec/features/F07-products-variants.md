@@ -1889,6 +1889,8 @@ Bulk results: toast "n updated, m failed" with "View details" (drawer listing fa
 
 ### 12.2 Create product flow
 
+A product is created on a **page**, not in a dialog (F25 §12.8.1): it needs variants, media and per-channel prices, which fail the dialog tests. Only the type chooser below is a dialog.
+
 1. **Choose product type** modal: searchable list of product types with kind badge, has-variants icon, attribute count; button "Create new product type" (opens F06 in new tab). Keyboard selectable.
 2. Navigates to the **product editor in create mode** (same layout as edit, unsaved) with the type fixed in the Organization card (changeable before first save without impact analysis).
 3. First save validates and creates the product (+ default variant if single-variant type) with status Draft unless the user chose "Save & publish".
