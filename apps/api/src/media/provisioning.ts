@@ -1,16 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { db, schema, sql } from '@commerce/db';
+import { SYSTEM_PRESETS } from '@commerce/media';
 import { randomPathToken } from './rules.js';
 
 /**
  * F09 provisioning of an environment (§5.3, §5.10), called by the F02 provider in the new
  * environment's scope. Idempotent: a second call changes nothing. Writes the `media_settings`
  * row with its defaults and the system folders (`System/Imports`, …) with their private defaults
- * (BR-F09-13).
+ * (BR-F09-13), and the eleven system image presets (§8.3.4).
  */
 export async function provisionMedia(): Promise<{
   settingsCreated: boolean;
   foldersCreated: number;
+  presetsCreated: number;
 }> {
   const environmentId = (
     await db.execute<{ id: string }>(sql`select current_setting('app.environment_id')::uuid as id`)
@@ -70,5 +72,31 @@ export async function provisionMedia(): Promise<{
     });
     created += 1;
   }
-  return { settingsCreated: inserted.length > 0, foldersCreated: created };
+
+  const seeded = await db
+    .insert(schema.imageTransformPreset)
+    .values(
+      SYSTEM_PRESETS.map((preset, index) => ({
+        name: preset.name,
+        slug: preset.slug,
+        params: preset.params,
+        srcset_widths: preset.srcsetWidths === null ? null : [...preset.srcsetWidths],
+        pregenerate: preset.pregenerate,
+        ...(preset.allowOverrides === undefined
+          ? {}
+          : { allow_overrides: [...preset.allowOverrides] }),
+        is_system: true,
+        sort: index,
+        created_by_type: 'system' as const,
+        updated_by_type: 'system' as const,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: schema.imageTransformPreset.id });
+
+  return {
+    settingsCreated: inserted.length > 0,
+    foldersCreated: created,
+    presetsCreated: seeded.length,
+  };
 }

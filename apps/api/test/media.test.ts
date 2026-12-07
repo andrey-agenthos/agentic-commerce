@@ -193,7 +193,7 @@ describe('rules', () => {
 describe('provisioning (§5.3, §5.10)', () => {
   it('creates the settings and the system folders once, private by default', async () => {
     const again = await inEnvironment(() => provisionMedia());
-    expect(again).toEqual({ settingsCreated: false, foldersCreated: 0 });
+    expect(again).toEqual({ settingsCreated: false, foldersCreated: 0, presetsCreated: 0 });
     const settings = await get('/media-settings');
     expect(settings.status).toBe(200);
     expect(settings.body).toMatchObject({
