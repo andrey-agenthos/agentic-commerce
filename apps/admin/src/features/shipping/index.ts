@@ -1,0 +1,16 @@
+// The public surface of the shipping feature (FE-02): Settings › Shipping › Zones (F17.1).
+export { ZonesPage } from './pages/zones-page';
+export { ZonePage } from './pages/zone-page';
+export { ZoneCreatePage } from './pages/zone-create-page';
+export { zoneQuery } from './api/queries';
+export { shippingMessages } from './lib/messages';
+export { ZONE_TEMPLATES, type ZoneTemplate } from './lib/zone-form';
+export { toCsv } from './lib/coverage-csv';
+export { TILES } from './lib/tile-map';
+export {
+  countriesPayload,
+  localizeZoneError,
+  zoneIssues,
+  zoneToValues,
+  type CountryRowValues,
+} from './lib/zone-form';

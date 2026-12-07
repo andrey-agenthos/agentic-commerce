@@ -2,7 +2,7 @@ import { SAVED_VIEW_RESOURCES, type SavedViewResource } from '@commerce/contract
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { Download } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useAccess } from '../access';
 import { useChannelFilter } from '../channel-filter';
 import { useT } from '../i18n';
@@ -53,6 +53,10 @@ export type ListPageProps<Row extends ListRow> = {
   onOpen: (href: string) => void;
   /** Opens the F23 export modal; without it the Export action is not shown. */
   onExport?: (request: ExportRequest) => void;
+  /** Extra header actions of the module (a panel opener), before the secondary links. */
+  headerActions?: ReactNode;
+  /** Extra actions of the empty state, after the call to action (templates). */
+  emptyActions?: ReactNode;
   /** Wall clock for relative dates (tests pin it). */
   now?: number;
 };
@@ -73,6 +77,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
     channelLocked: lockedProp,
     onOpen,
     onExport,
+    headerActions,
   } = props;
   const t = useT();
   const channelFilter = useChannelFilter();
@@ -222,6 +227,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
         title={t(definition.title)}
         actions={
           <>
+            {headerActions}
             {definition.export && onExport && can(definition.export.permission) ? (
               <Button
                 onClick={() => {
@@ -482,6 +488,7 @@ function ListResults<Row extends ListRow>({
   base,
   formatting,
   onOpen,
+  emptyActions,
 }: ListResultsProps<Row>) {
   const t = useT();
   const { can } = useAccess();
@@ -523,19 +530,22 @@ function ListResults<Row extends ListRow>({
         title={t(definition.emptyState.title)}
         body={t(definition.emptyState.body)}
         actions={
-          cta && can(cta.permission) ? (
-            <a
-              href={cta.href(base)}
-              className="bg-inverse-bg text-inverse-fg glow-primary-hover inline-flex h-8 items-center rounded-md px-3 text-sm font-medium"
-              onClick={(event) => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
-                event.preventDefault();
-                onOpen(cta.href(base));
-              }}
-            >
-              {t(cta.label)}
-            </a>
-          ) : null
+          <>
+            {cta && can(cta.permission) ? (
+              <a
+                href={cta.href(base)}
+                className="bg-inverse-bg text-inverse-fg glow-primary-hover inline-flex h-8 items-center rounded-md px-3 text-sm font-medium"
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey) return;
+                  event.preventDefault();
+                  onOpen(cta.href(base));
+                }}
+              >
+                {t(cta.label)}
+              </a>
+            ) : null}
+            {emptyActions}
+          </>
         }
       />
     );

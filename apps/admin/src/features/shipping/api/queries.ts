@@ -1,0 +1,53 @@
+import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
+import {
+  countryList,
+  countrySubdivisionList,
+  shippingZoneCoverageCheck,
+  shippingZoneGet,
+  warehouseList,
+} from '@commerce/contracts';
+import { queryOptions } from '@tanstack/react-query';
+
+/** Reference data changes with a data version, not within a session. */
+const REFERENCE_STALE_MS = 3_600_000;
+
+export function zoneQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(operationQueryOptions({ ...client, environmentId }, shippingZoneGet, { id }));
+}
+
+export function countriesQuery(client: ApiClientOptions, environmentId: string, locale: string) {
+  return queryOptions({
+    ...operationQueryOptions({ ...client, environmentId }, countryList, { locale }),
+    staleTime: REFERENCE_STALE_MS,
+  });
+}
+
+export function subdivisionsQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  country: string,
+  locale: string,
+) {
+  return queryOptions({
+    ...operationQueryOptions({ ...client, environmentId }, countrySubdivisionList, {
+      country_code: country,
+      selectable: true,
+      locale,
+    }),
+    staleTime: REFERENCE_STALE_MS,
+  });
+}
+
+export function warehousesQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, warehouseList, { first: 100 }),
+  );
+}
+
+export function coverageQuery(client: ApiClientOptions, environmentId: string, channelId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, shippingZoneCoverageCheck, {
+      channel_id: channelId,
+    }),
+  );
+}
