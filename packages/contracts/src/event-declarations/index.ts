@@ -6,3 +6,4 @@ export * from './audit-log.js';
 export * from './identity.js';
 export * from './webhooks.js';
 export * from './api-keys.js';
+export * from './integrations.js';
