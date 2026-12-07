@@ -88,3 +88,5 @@ import './inventory.js';
 export * from './inventory.js';
 import './attribute-assignment.js';
 export * from './attribute-assignment.js';
+import './impact.js';
+export * from './impact.js';

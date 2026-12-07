@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
+import { ImpactReportSchema } from './impact.js';
 import { registry } from './registry.js';
 
 export const ATTRIBUTE_TYPE_VALUES = ['product_type', 'page_type', 'customer_type'] as const;
@@ -312,13 +313,18 @@ export const attributeDelete = registry.define({
   kind: 'delete',
   title: 'Delete an attribute',
   summary:
-    'Deletes an attribute with its values. Without `confirm: true` (or with `dry_run: true`) nothing is deleted and the impact is returned. An attribute that a product type uses cannot be deleted yet (`DEPENDENCY`).',
+    'Deletes an attribute with its values and the assignments that use it. Without `confirm: true` (or with `dry_run: true`) nothing is deleted and the impact report is returned. An attribute that tells variants apart in a type whose products have several variants cannot be deleted (`ATTRIBUTE_IN_USE_AS_SELECTION`). Above 10 000 assignments the delete runs as a bulk operation under a schema-change lock.',
   input: z.object({
     id: Reference,
     dry_run: z.boolean().optional(),
     confirm: z.boolean().optional(),
   }),
-  output: z.object({ deleted: z.boolean(), impact: AttributeImpactSchema }),
+  output: z.object({
+    deleted: z.boolean(),
+    impact: AttributeImpactSchema,
+    /** The §8.8 report: references from other modules, published products, sync or async execution. */
+    report: ImpactReportSchema.optional(),
+  }),
   permissions: ['attributes:delete'],
   destructive: true,
 });
@@ -572,16 +578,87 @@ export const attributeValueDelete = registry.define({
   kind: 'delete',
   title: 'Delete an attribute value',
   summary:
-    'Deletes a value. A value that owners hold needs `confirm: true` (`DEPENDENCY` with the counts otherwise). Built-in boolean values cannot be deleted (`SYSTEM_VALUE`).',
+    'Deletes a value. A value that owners hold needs `confirm: true` (`DEPENDENCY` with the counts otherwise). A value that variants use as a selection value cannot be deleted (`VALUE_IN_USE_AS_SELECTION`) unless `replacement_value_id` is given: the delete then runs as a merge into the replacement. Built-in boolean values cannot be deleted (`SYSTEM_VALUE`).',
   input: z.object({
     id: Reference,
     attribute: Reference.optional(),
+    replacement_value_id: Reference.optional(),
     dry_run: z.boolean().optional(),
     confirm: z.boolean().optional(),
   }),
-  output: z.object({ deleted: z.boolean(), usage_count: z.number().int() }),
+  output: z.object({
+    deleted: z.boolean(),
+    usage_count: z.number().int(),
+    impact: ImpactReportSchema.optional(),
+    /** The value the owners were moved to, when `replacement_value_id` was given. */
+    replaced_by: z.string().optional(),
+  }),
   permissions: ['attributes:delete'],
   destructive: true,
+});
+
+export const MAX_MERGE_SOURCES = 100;
+
+export const attributeValueMerge = registry.define({
+  name: 'attribute_value.merge',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Merge attribute values',
+  summary:
+    'Moves every owner of the `sources` onto `target` and deletes the sources; their slugs keep resolving to the target. Without `confirm: true` (or with `dry_run: true`) nothing changes and the impact report is returned. Refused when a product would end up with two variants that have the same selection values (`MERGE_WOULD_DUPLICATE_VARIANTS`).',
+  input: z.object({
+    attribute: Reference,
+    target: Reference,
+    sources: z.array(Reference).min(1).max(MAX_MERGE_SOURCES),
+    dry_run: z.boolean().optional(),
+    confirm: z.boolean().optional(),
+  }),
+  output: z.object({
+    merged: z.boolean(),
+    target: z.string(),
+    merged_count: z.number().int(),
+    affected: z.object({
+      products: z.number().int(),
+      variants: z.number().int(),
+      pages: z.number().int(),
+    }),
+    impact: ImpactReportSchema,
+  }),
+  permissions: ['attributes:write'],
+  destructive: true,
+});
+
+export const DUPLICATE_STRATEGY_VALUES = ['normalized_name', 'fuzzy', 'swatch_hex'] as const;
+
+export const attributeValueFindDuplicates = registry.define({
+  name: 'attribute_value.find_duplicates',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Find duplicate attribute values',
+  summary:
+    'Groups the values of an attribute that look alike: equal names after removing case, accents and punctuation, names within two edits (names of 5 or more characters) or equal swatch colors. Each group suggests the most used value as the merge target.',
+  input: z.object({
+    attribute: Reference,
+    strategy: z.array(z.enum(DUPLICATE_STRATEGY_VALUES)).min(1).max(3).optional(),
+  }),
+  output: z.object({
+    groups: z.array(
+      z.object({
+        reason: z.enum(DUPLICATE_STRATEGY_VALUES),
+        suggested_target: z.string(),
+        values: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            slug: z.string().nullable(),
+            swatch_hex: z.string().nullable(),
+            usage_count: z.number().int(),
+          }),
+        ),
+      }),
+    ),
+  }),
+  permissions: ['attributes:read'],
 });
 
 export const attributeValueBulkDelete = registry.define({
@@ -792,6 +869,27 @@ export const attributeValueDeleted = eventRegistry.define({
     value: { id: 'atv_7Gq', slug: 'navy', name: 'Navy' },
     reason: 'admin',
     affected: { products: 0, variants: 0, pages: 0 },
+  },
+  requiredPermission: 'attributes:read',
+});
+
+export const attributeValuesMerged = eventRegistry.define({
+  type: 'attribute.values_merged',
+  emitterModule: 'F06',
+  subjectType: 'attribute',
+  description:
+    'Values of an attribute were merged into another, or a value was deleted with a replacement. Rules that name a source value should name the target.',
+  data: z.object({
+    attribute: AttributeRef,
+    target: z.object({ id: z.string(), slug: z.string().nullable(), name: z.string() }),
+    sources: z.array(z.object({ id: z.string(), slug: z.string().nullable(), name: z.string() })),
+    affected: Affected,
+  }),
+  sample: {
+    attribute: { id: 'atr_col', slug: 'color' },
+    target: { id: 'atv_navy', slug: 'navy', name: 'Navy' },
+    sources: [{ id: 'atv_db', slug: 'dark-blue', name: 'Dark Blue' }],
+    affected: { products: 41, variants: 188, pages: 0 },
   },
   requiredPermission: 'attributes:read',
 });
