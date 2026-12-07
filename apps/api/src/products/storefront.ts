@@ -21,7 +21,13 @@ import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/inde
 import { likeEscape, parseCatalogFilter } from './list-sql.js';
 import { money, purchasability } from './listing-present.js';
 import { rankSql } from './product-list.js';
-import type { CatalogSettings, DeliveredAsset, ProductDependencies } from './ports.js';
+import type {
+  CatalogSettings,
+  DeliveredAsset,
+  ProductDependencies,
+  StorefrontAttribute,
+} from './ports.js';
+import { groupAttributes } from './ports.js';
 import { fromGrams } from './rules.js';
 import { environmentOf } from './support.js';
 
@@ -554,19 +560,27 @@ export function storefrontHandlers(deps: ProductDependencies) {
     channel: StorefrontChannel,
     loaded: Loaded,
     now: Date,
+    show: {
+      groupBy?: 'attribute_group' | undefined;
+      unitSystem?: 'metric' | 'imperial' | undefined;
+    } = {},
   ): Promise<StorefrontProduct> {
     const { product, type, listing, text } = loaded;
     const variantIds = loaded.variants.map((entry) => entry.row.id);
-    const selection = (await deps.assignments.storefrontSelection?.(type.id, variantIds)) ?? {
+    const selection = (await deps.assignments.storefrontSelection?.(
+      type.id,
+      variantIds,
+      options(channel),
+    )) ?? {
       axes: [],
       byVariant: new Map<string, Record<string, string>>(),
     };
     const variants: StorefrontVariant[] = [];
     for (const entry of loaded.variants) {
-      const own = await deps.assignments.storefrontAttributes?.({
-        kind: 'variant',
-        id: entry.row.id,
-      });
+      const own = await deps.assignments.storefrontAttributes?.(
+        { kind: 'variant', id: entry.row.id },
+        options(channel),
+      );
       variants.push(
         variantView(
           loaded,
@@ -584,10 +598,10 @@ export function storefrontHandlers(deps: ProductDependencies) {
     const media = mediaView(loaded);
     const assets = loaded.assets;
     const og = product.og_image_asset_id ? assets.get(product.og_image_asset_id) : undefined;
-    const productAttributes = await deps.assignments.storefrontAttributes?.({
-      kind: 'product',
-      id: product.id,
-    });
+    const productAttributes = await deps.assignments.storefrontAttributes?.(
+      { kind: 'product', id: product.id },
+      { ...options(channel), unitSystem: show.unitSystem },
+    );
     const summary = summaryOf(
       product,
       type,
@@ -602,6 +616,9 @@ export function storefrontHandlers(deps: ProductDependencies) {
       description: text?.description ?? product.description,
       ...(await storefrontLabels(environmentOf(context).id, product.id, channel.id)),
       attributes: (productAttributes ?? []).map(attributeView),
+      ...(show.groupBy === 'attribute_group'
+        ? { attribute_groups: groupAttributes(productAttributes ?? []).map(groupView) }
+        : {}),
       media,
       selection_attributes: selection.axes.map((axis) => ({
         slug: axis.slug,
@@ -636,17 +653,35 @@ export function storefrontHandlers(deps: ProductDependencies) {
     };
   }
 
-  const attributeView = (value: {
-    attribute: { slug: string; name: string; inputType: string; group: string | null };
-    values: { slug: string | null; name: string }[];
-  }): StorefrontVariant['attributes'][number] => ({
+  /** What the attribute projections of F06 need to know of the request. */
+  const options = (channel: StorefrontChannel) => ({
+    locale: channel.locale,
+    channelId: channel.id,
+  });
+
+  const attributeView = (value: StorefrontAttribute): StorefrontVariant['attributes'][number] => ({
     attribute: {
       slug: value.attribute.slug,
       name: value.attribute.name,
       input_type: value.attribute.inputType,
       group: value.attribute.group,
+      ...(value.attribute.unit !== undefined ? { unit: value.attribute.unit } : {}),
+      ...(value.attribute.helpText !== undefined ? { help_text: value.attribute.helpText } : {}),
+      ...(value.attribute.isVariantSelection !== undefined
+        ? {
+            is_variant_selection: value.attribute.isVariantSelection,
+            selection_display: value.attribute.selectionDisplay ?? null,
+          }
+        : {}),
+      ...(value.attribute.required !== undefined ? { required: value.attribute.required } : {}),
     },
     values: value.values,
+    ...(value.displayValue !== undefined ? { display_value: value.displayValue } : {}),
+  });
+
+  const groupView = (entry: ReturnType<typeof groupAttributes>[number]) => ({
+    group: entry.group,
+    attributes: entry.attributes.map(attributeView),
   });
 
   function surrogateKeys(loaded: Loaded, channel: StorefrontChannel): string[] {
@@ -667,7 +702,10 @@ export function storefrontHandlers(deps: ProductDependencies) {
     const found = await findVisible(context, channel, input.id, now);
     const loaded = await load(context, channel, found);
     cacheHeaders(context, surrogateKeys(loaded, channel), [loaded.listing], now);
-    return fullProduct(context, channel, loaded, now);
+    return fullProduct(context, channel, loaded, now, {
+      groupBy: input.group_by,
+      unitSystem: input.unit_system,
+    });
   };
 
   const variantGet: OperationHandler<typeof storefrontVariantGet> = async (input, context) => {
@@ -700,8 +738,15 @@ export function storefrontHandlers(deps: ProductDependencies) {
     const loaded = await load(context, channel, found);
     const entry = loaded.variants.find((candidate) => candidate.row.id === variant.id);
     if (!entry) throw new ApiError({ code: 'NOT_FOUND', field: 'id' });
-    const selection = await deps.assignments.storefrontSelection?.(found.type.id, [variant.id]);
-    const own = await deps.assignments.storefrontAttributes?.({ kind: 'variant', id: variant.id });
+    const selection = await deps.assignments.storefrontSelection?.(
+      found.type.id,
+      [variant.id],
+      options(channel),
+    );
+    const own = await deps.assignments.storefrontAttributes?.(
+      { kind: 'variant', id: variant.id },
+      options(channel),
+    );
     const view = variantView(
       loaded,
       entry,

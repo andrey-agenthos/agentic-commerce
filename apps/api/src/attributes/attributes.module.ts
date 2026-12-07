@@ -46,6 +46,10 @@ import {
   productTypeUnassignAttributes,
   productTypeUpdate,
   productTypeUpdateAttributeAssignment,
+  storefrontAttributeGet,
+  storefrontAttributeList,
+  storefrontAttributeValueList,
+  storefrontProductFacets,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
@@ -69,6 +73,8 @@ import {
   UtcStoreContext,
   type AttributeDependencies,
 } from './ports.js';
+import { attributeStorefrontHandlers } from './storefront.js';
+import { KeyChannelAccess } from '../products/ports.js';
 import { valueHandlers } from './value.handlers.js';
 
 const ATTRIBUTE_DEPENDENCIES = Symbol('ATTRIBUTE_DEPENDENCIES');
@@ -155,6 +161,11 @@ export class AttributesModule implements OnModuleInit {
     this.handlers.implement(productTypeDuplicate, t.duplicate);
     this.handlers.implement(productTypeDelete, t.delete);
     this.handlers.implement(productTypeBulkDelete, t.bulkDelete);
+    const sf = attributeStorefrontHandlers(this.deps, new KeyChannelAccess());
+    this.handlers.implement(storefrontAttributeList, sf.list);
+    this.handlers.implement(storefrontAttributeGet, sf.get);
+    this.handlers.implement(storefrontAttributeValueList, sf.valueList);
+    this.handlers.implement(storefrontProductFacets, sf.facets);
     this.handlers.implement(attributeValueList, v.list);
     this.handlers.implement(attributeValueCreate, v.create);
     this.handlers.implement(attributeValueBulkCreate, v.bulkCreate);

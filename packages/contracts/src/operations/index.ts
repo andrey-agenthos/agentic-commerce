@@ -106,3 +106,7 @@ import './shipping-zone.js';
 export * from './shipping-zone.js';
 import './shipping-method.js';
 export * from './shipping-method.js';
+import './discounts.js';
+export * from './discounts.js';
+import './attribute-storefront.js';
+export * from './attribute-storefront.js';

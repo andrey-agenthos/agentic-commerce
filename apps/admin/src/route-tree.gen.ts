@@ -62,8 +62,12 @@ import { Route as OrgSlugStoreSlugEnvSlugOrdersIndexRouteImport } from './routes
 import { Route as OrgSlugStoreSlugEnvSlugProductsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.index'
 import { Route as OrgSlugStoreSlugEnvSlugProductsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.new'
 import { Route as OrgSlugStoreSlugEnvSlugProductsTrashRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.trash'
+import { Route as OrgSlugStoreSlugEnvSlugPromotionsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.index'
+import { Route as OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.$promotionId'
+import { Route as OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.new'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.data-retention'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsDiscountsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.discounts'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.exchange-rates'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.general'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.inventory-reasons'
@@ -372,6 +376,24 @@ const OrgSlugStoreSlugEnvSlugProductsTrashRoute =
     path: '/products/trash',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugPromotionsIndexRoute =
+  OrgSlugStoreSlugEnvSlugPromotionsIndexRouteImport.update({
+    id: '/promotions/',
+    path: '/promotions/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute =
+  OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRouteImport.update({
+    id: '/promotions/$promotionId',
+    path: '/promotions/$promotionId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugPromotionsNewRoute =
+  OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport.update({
+    id: '/promotions/new',
+    path: '/promotions/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsBrandingRoute =
   OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport.update({
     id: '/settings/branding',
@@ -382,6 +404,12 @@ const OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute =
   OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport.update({
     id: '/settings/data-retention',
     path: '/settings/data-retention',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute =
+  OrgSlugStoreSlugEnvSlugSettingsDiscountsRouteImport.update({
+    id: '/settings/discounts',
+    path: '/settings/discounts',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute =
@@ -586,8 +614,11 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/discounts': typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons': typeof OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute
@@ -603,6 +634,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
@@ -665,8 +697,11 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/discounts': typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons': typeof OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute
@@ -682,6 +717,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/inventory': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
@@ -748,8 +784,11 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/discounts': typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/general': typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons': typeof OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute
@@ -765,6 +804,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
@@ -832,8 +872,11 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/discounts'
     | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
     | '/$orgSlug/$storeSlug/$envSlug/settings/general'
     | '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons'
@@ -849,6 +892,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
@@ -911,8 +955,11 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/discounts'
     | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
     | '/$orgSlug/$storeSlug/$envSlug/settings/general'
     | '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons'
@@ -928,6 +975,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
     | '/$orgSlug/$storeSlug/$envSlug/products'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions'
     | '/$orgSlug/$storeSlug/$envSlug/tags'
     | '/$orgSlug/$storeSlug/$envSlug/translations'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
@@ -993,8 +1041,11 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/discounts'
     | '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
     | '/$orgSlug/$storeSlug/$envSlug/settings/general'
     | '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons'
@@ -1010,6 +1061,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
@@ -1416,6 +1468,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugProductsTrashRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/promotions/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/promotions/'
+      path: '/promotions'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/promotions/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+      path: '/promotions/$promotionId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/promotions/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+      path: '/promotions/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/branding': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
       path: '/settings/branding'
@@ -1428,6 +1501,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/data-retention'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/discounts': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/discounts'
+      path: '/settings/discounts'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/discounts'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': {
@@ -1689,8 +1769,11 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugInventoryMovementsRoute: typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   OrgSlugStoreSlugEnvSlugProductsNewRoute: typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   OrgSlugStoreSlugEnvSlugProductsTrashRoute: typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
+  OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  OrgSlugStoreSlugEnvSlugPromotionsNewRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute
   OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
   OrgSlugStoreSlugEnvSlugSettingsGeneralRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
   OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute
@@ -1706,6 +1789,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugInventoryIndexRoute: typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
   OrgSlugStoreSlugEnvSlugProductsIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
+  OrgSlugStoreSlugEnvSlugPromotionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   OrgSlugStoreSlugEnvSlugTagsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
@@ -1743,10 +1827,16 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugProductsNewRoute,
     OrgSlugStoreSlugEnvSlugProductsTrashRoute:
       OrgSlugStoreSlugEnvSlugProductsTrashRoute,
+    OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute:
+      OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute,
+    OrgSlugStoreSlugEnvSlugPromotionsNewRoute:
+      OrgSlugStoreSlugEnvSlugPromotionsNewRoute,
     OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
       OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
     OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute:
       OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute,
+    OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute:
+      OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute,
     OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute:
       OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute,
     OrgSlugStoreSlugEnvSlugSettingsGeneralRoute:
@@ -1777,6 +1867,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugOrdersIndexRoute,
     OrgSlugStoreSlugEnvSlugProductsIndexRoute:
       OrgSlugStoreSlugEnvSlugProductsIndexRoute,
+    OrgSlugStoreSlugEnvSlugPromotionsIndexRoute:
+      OrgSlugStoreSlugEnvSlugPromotionsIndexRoute,
     OrgSlugStoreSlugEnvSlugTagsIndexRoute:
       OrgSlugStoreSlugEnvSlugTagsIndexRoute,
     OrgSlugStoreSlugEnvSlugTranslationsIndexRoute:

@@ -202,6 +202,7 @@ export * from './operations/attribute-group.js';
 export * from './operations/attribute-assignment.js';
 export * from './operations/impact.js';
 export * from './operations/attribute-conversion.js';
+export * from './operations/attribute-storefront.js';
 export * from './operations/product-type.js';
 export * from './operations/product.js';
 export * from './operations/product-catalog.js';
@@ -229,3 +230,4 @@ export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './war
 export * from './operations/inventory.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';
+export * from './operations/discounts.js';

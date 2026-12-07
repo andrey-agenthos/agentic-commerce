@@ -167,16 +167,13 @@ export function personalTokenHandlers(deps: PersonalTokenDeps) {
       order by ${orderBy(list.sort, prefixed(COLUMNS))}
       limit ${list.first + 1}`);
     // Raw rows carry snake_case columns with text timestamps.
-    const rows = result.rows.map(
-      (r) =>
-        ({
-          ...r,
-          expires_at: new Date(r.expires_at),
-          last_used_at: r.last_used_at && new Date(r.last_used_at),
-          revoked_at: r.revoked_at && new Date(r.revoked_at),
-          created_at: new Date(r.created_at),
-        }),
-    );
+    const rows = result.rows.map((r) => ({
+      ...r,
+      expires_at: new Date(r.expires_at),
+      last_used_at: r.last_used_at && new Date(r.last_used_at),
+      revoked_at: r.revoked_at && new Date(r.revoked_at),
+      created_at: new Date(r.created_at),
+    }));
     const built = buildPage(rows, list, cursorQuery, context.cursors);
     return { ...built, items: built.items.map(presentToken) };
   }
@@ -375,7 +372,5 @@ export function personalTokenHandlers(deps: PersonalTokenDeps) {
 
 /** The list columns as the aliased `pat.` columns of a raw query. */
 function prefixed(columns: SortColumns): SortColumns {
-  return Object.fromEntries(
-    Object.keys(columns).map((key) => [key, sql.raw(`pat.${key}`)]),
-  );
+  return Object.fromEntries(Object.keys(columns).map((key) => [key, sql.raw(`pat.${key}`)]));
 }

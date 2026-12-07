@@ -113,8 +113,18 @@ export const StorefrontAttributeSchema = z.object({
     name: z.string(),
     input_type: z.string(),
     group: z.string().nullable(),
+    unit: z.string().nullable().optional(),
+    help_text: z.string().nullable().optional(),
+    is_variant_selection: z.boolean().optional(),
+    selection_display: z.string().nullable().optional(),
+    required: z.boolean().optional(),
   }),
-  values: z.array(z.object({ slug: z.string().nullable(), name: z.string() })),
+  /** `slug` and `name`, plus the fields of the input type (F06 §9.1): `swatch`, `numeric`, `date`, … */
+  values: z.array(
+    z.object({ slug: z.string().nullable(), name: z.string() }).catchall(z.unknown()),
+  ),
+  /** The values as a person reads them in the locale (F06 §9.1). */
+  display_value: z.string().optional(),
 });
 
 export const UNPURCHASABLE_REASONS = [
@@ -157,6 +167,17 @@ export const StorefrontProductSchema = StorefrontProductSummarySchema.extend({
   tags: z.array(z.object({ name: z.string(), slug: z.string() })),
   collections: z.array(z.object({ name: z.string(), slug: z.string() })),
   attributes: z.array(StorefrontAttributeSchema),
+  /** Present with `group_by: attribute_group`: the attributes by group, ungrouped last (F06 §9.1). */
+  attribute_groups: z
+    .array(
+      z.object({
+        group: z
+          .object({ slug: z.string(), name: z.string(), description: z.string().nullable() })
+          .nullable(),
+        attributes: z.array(StorefrontAttributeSchema),
+      }),
+    )
+    .optional(),
   media: z.array(StorefrontMediaSchema),
   selection_attributes: z.array(StorefrontSelectionAttributeSchema),
   variants: z.array(StorefrontVariantSchema),
@@ -183,7 +204,13 @@ export const storefrontProductGet = registry.define({
   title: 'Get a product',
   summary:
     'A product with its variants, media, pricing and availability in a channel. `id` is the product id or its slug (a localized slug with `locale`); `ext:` references are not accepted. A product that is not visible in the channel is NOT_FOUND. `channel` is required unless the key is limited to one channel.',
-  input: z.object({ id: z.string().min(1).max(300), channel: ChannelInput, locale: LocaleInput }),
+  input: z.object({
+    id: z.string().min(1).max(300),
+    channel: ChannelInput,
+    locale: LocaleInput,
+    group_by: z.enum(['attribute_group']).optional(),
+    unit_system: z.enum(['metric', 'imperial']).optional(),
+  }),
   output: StorefrontProductSchema,
   http: { path: '/product/{id}' },
   channelScoped: true,
