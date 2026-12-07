@@ -228,3 +228,4 @@ export * from './operations/webhook.js';
 export * from './integrations.js';
 export { REDACTED, redactSecrets } from './redact.js';
 export * from './operations/integrations.js';
+export * from './operations/discounts.js';

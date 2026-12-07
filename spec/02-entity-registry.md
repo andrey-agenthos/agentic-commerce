@@ -251,7 +251,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `promotion_translation` | E | — | |
 | `promotion_rule` | E | `prr` | Conditions (catalogue predicate, order predicate, bundle groups) + reward |
 | `promotion_rule_channel` | E | — | |
-| `promotion_bundle_group` | E | — | Required item groups for bundle/BXGY rules (selector + min qty) |
+| `promotion_bundle_group` | E | `bgr` (nested) | Required item groups for bundle/BXGY rules (selector + min qty) |
 | `voucher` | E | `vch` | Code-based discount definition (type, scope, limits, schedule, eligibility) |
 | `voucher_code` | E | `vcc` | One or many codes per voucher (bulk-generated, single-use, per-customer unique codes from automations) |
 | `voucher_channel_listing` | E | — | Value & min spend per channel |
