@@ -1,4 +1,14 @@
 import {
+  orgApiKeyCreate,
+  orgApiKeyGet,
+  orgApiKeyList,
+  orgApiKeyRevoke,
+  orgApiKeyRotate,
+  orgApiKeyUpdate,
+  personalAccessTokenCreate,
+  personalAccessTokenList,
+  personalAccessTokenListForOrg,
+  personalAccessTokenRevoke,
   apiKeyCreate,
   apiKeyGet,
   apiKeyList,
@@ -21,7 +31,12 @@ import type { Redis } from 'ioredis';
 import { API_KEY_SWEEP_JOB, apiKeySweeper } from './sweeper.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import type { AccessResolver } from '../access/resolver.js';
+import type { EnvironmentResolver } from '../gateway/ports.js';
+import { NoStepUp, type StepUp } from '../members/ports.js';
 import { apiKeyHandlers } from './api-keys.handlers.js';
+import { orgKeyHandlers } from './org-keys.handlers.js';
+import { personalTokenHandlers } from './personal-tokens.js';
 import {
   API_KEY_EVENTS,
   API_KEY_OPTIONS,
@@ -47,6 +62,18 @@ export type ApiKeysModuleOptions = {
   notifier?: ApiKeyNotifier;
   /** A BullMQ connection (`createRedis`): when set, this process runs the `api_keys.sweep` job the worker schedules. */
   jobsConnection?: Redis;
+  /** F04.4: reads what a user holds, for the no-escalation rule of organization keys and token memberships. */
+  access?: AccessResolver;
+  environments?: EnvironmentResolver;
+  /** F01 step-up for creating and rotating organization keys and creating tokens. Default: none. */
+  stepUp?: StepUp;
+};
+
+const API_KEY_EXTRAS = Symbol('API_KEY_EXTRAS');
+type ApiKeyExtras = {
+  access?: AccessResolver | undefined;
+  environments?: EnvironmentResolver | undefined;
+  stepUp?: StepUp | undefined;
 };
 
 /** Binds the `api_key.*` operations (F04.2). */
@@ -62,6 +89,7 @@ export class ApiKeysModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     @Inject(API_KEY_EVENTS) private readonly events: ApiKeyEvents,
     @Inject(API_KEY_NOTIFIER) private readonly notifier: ApiKeyNotifier,
     @Inject(API_KEY_JOBS) private readonly jobs: Redis | null,
+    @Inject(API_KEY_EXTRAS) private readonly extras: ApiKeyExtras,
   ) {}
 
   static forRoot(options: ApiKeysModuleOptions): DynamicModule {
@@ -75,6 +103,14 @@ export class ApiKeysModule implements OnModuleInit, OnApplicationBootstrap, OnAp
         },
         { provide: API_KEY_NOTIFIER, useValue: options.notifier ?? new NoopApiKeyNotifier() },
         { provide: API_KEY_JOBS, useValue: options.jobsConnection ?? null },
+        {
+          provide: API_KEY_EXTRAS,
+          useValue: {
+            access: options.access,
+            environments: options.environments,
+            stepUp: options.stepUp,
+          } satisfies ApiKeyExtras,
+        },
         { provide: API_KEY_EVENTS, useValue: options.events ?? new OutboxApiKeyEvents() },
       ],
     };
@@ -108,5 +144,30 @@ export class ApiKeysModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(apiKeyUpdate, keys.update);
     this.handlers.implement(apiKeyRotate, keys.rotate);
     this.handlers.implement(apiKeyRevoke, keys.revoke);
+
+    const audit = new DatabaseAuditWriter();
+    const stepUp = this.extras.stepUp ?? new NoStepUp();
+    const orgKeys = orgKeyHandlers({
+      options: this.options,
+      audit,
+      access: this.extras.access,
+      stepUp,
+    });
+    this.handlers.implement(orgApiKeyList, orgKeys.list);
+    this.handlers.implement(orgApiKeyGet, orgKeys.get);
+    this.handlers.implement(orgApiKeyCreate, orgKeys.create);
+    this.handlers.implement(orgApiKeyUpdate, orgKeys.update);
+    this.handlers.implement(orgApiKeyRotate, orgKeys.rotate);
+    this.handlers.implement(orgApiKeyRevoke, orgKeys.revoke);
+    const tokens = personalTokenHandlers({
+      options: this.options,
+      access: this.extras.access,
+      environments: this.extras.environments,
+      stepUp,
+    });
+    this.handlers.implement(personalAccessTokenList, tokens.list);
+    this.handlers.implement(personalAccessTokenCreate, tokens.create);
+    this.handlers.implement(personalAccessTokenRevoke, tokens.revoke);
+    this.handlers.implement(personalAccessTokenListForOrg, tokens.listForOrg);
   }
 }
