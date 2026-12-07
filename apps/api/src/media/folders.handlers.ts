@@ -27,8 +27,16 @@ import {
   refreshFolderStats,
   siblingNamed,
 } from './folders.js';
-import { presentAssets, presentFolder, presentSettings, type FolderRow } from './present.js';
+import {
+  assetId,
+  presentAssets,
+  presentFolder,
+  presentSettings,
+  type FolderRow,
+} from './present.js';
 import { normalizeTag } from './rules.js';
+import type { MediaDependencies } from './ports.js';
+import { actorFromContext, trashAsset } from './trash.js';
 
 const FOLDER_LIST: ListSpec = { sortable: ['name', 'sort'], defaultSort: [{ field: 'name' }] };
 const FOLDER_COLUMNS = { id: sql`f.id`, name: sql`lower(f.name)`, sort: sql`f.sort` };
@@ -48,7 +56,10 @@ const folderAudit = (row: FolderRow) => ({
   color: row.color,
 });
 
-export function folderHandlers(audit: AuditWriter) {
+export function folderHandlers(
+  audit: AuditWriter,
+  deps: Pick<MediaDependencies, 'storage' | 'cdn'>,
+) {
   async function emitFolder(
     type: 'asset_folder.created' | 'asset_folder.updated' | 'asset_folder.deleted',
     row: FolderRow,
@@ -275,31 +286,11 @@ export function folderHandlers(audit: AuditWriter) {
       let movedAssets = 0;
       let trashedAssets = 0;
       if (input.mode === 'trash_contents') {
-        // BR-F09-22: blocked while any asset is in use (the F09.5 delete policy `detach` joins later).
-        const used = treeAssets.filter((a) => a.usage > 0);
-        if (used.length > 0) {
-          throw new ApiError({
-            code: 'DEPENDENCY',
-            details: { used_assets: used.length },
-          });
-        }
-        if (treeAssets.length > 0) {
-          const settings = await settingsRow();
-          await db
-            .update(schema.asset)
-            .set({
-              deleted_at: sql`now()`,
-              deleted_by_type: actor.type,
-              deleted_by_id: actor.id,
-              purge_after: sql`now() + make_interval(days => ${settings.trash_retention_days})`,
-              folder_id: null,
-            })
-            .where(
-              inArray(
-                schema.asset.id,
-                treeAssets.map((a) => a.id),
-              ),
-            );
+        // BR-F09-22: each asset is trashed under the environment's delete policy; one that is in use
+        // blocks the whole delete (`block`) or is detached first (`detach`). All in this transaction.
+        const trashActor = actorFromContext(context);
+        for (const asset of treeAssets) {
+          await trashAsset(assetId(asset.id), undefined, trashActor, deps, audit);
         }
         trashedAssets = treeAssets.length;
         for (const folder of [...below].reverse()) {

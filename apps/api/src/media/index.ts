@@ -11,3 +11,18 @@ export { MediaPipelineRunner } from './pipeline.js';
 export { ClamdScanner, EicarScanner, EICAR } from './scanner.js';
 export type { MalwareScanner } from './ports.js';
 export { lookupAssetFacts } from './lookup.js';
+export {
+  USAGE_ENTITIES,
+  clearUsageHandlers,
+  reconcileEnvironmentUsages,
+  registerUsageDetacher,
+  registerUsageEntity,
+  registerUsageSource,
+  removeEntityUsages,
+  syncAssetUsages,
+  type DetachRequest,
+  type UsageEntity,
+  type UsageRef,
+  type UsageSourceRef,
+} from './usages.js';
+export { purgeDueAssets, reconcileAllUsages } from './trash.js';

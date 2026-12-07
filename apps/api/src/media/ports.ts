@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
 import { EicarScanner } from './scanner.js';
 import { InMemoryMediaStorage } from './storage.memory.js';
+import { DatabaseUsages } from './usages.js';
 /**
  * Ports to modules that are not built yet (91 rule 3). Each default accepts everything and is
- * replaced when the owning slice lands: F05.3 for locales, F09.5 for the usage index.
+ * replaced when the owning slice lands: F05.3 for locales.
  */
 
 /** F05.3 `environment_locale`. */
@@ -161,7 +162,7 @@ export type MediaDependencies = {
 export function defaultMediaDependencies(): MediaDependencies {
   return {
     locales: new AnyLocale(),
-    usages: new NoUsages(),
+    usages: new DatabaseUsages(),
     storage: new InMemoryMediaStorage(),
     scanner: new EicarScanner(),
     entitlements: new UnlimitedMedia(),

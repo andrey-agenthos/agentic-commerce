@@ -20,6 +20,11 @@ const MESSAGES = {
   UPLOAD_INCOMPLETE: 'The upload is not complete: parts or the object are missing.',
   UPLOAD_SIZE_MISMATCH: 'The uploaded size differs from the declared size.',
   CHECKSUM_MISMATCH: 'The uploaded file does not match the declared checksum.',
+  ASSET_NOT_FOUND: 'The asset does not exist.',
+  ASSET_DELETED: 'The asset is in the trash and cannot be referenced.',
+  ASSET_NOT_READY: 'The asset failed processing or is quarantined and cannot be referenced.',
+  UNKNOWN_USAGE_ENTITY: 'The entity type is not registered in the usage index.',
+  DETACH_INCOMPLETE: 'Some usages of the asset cannot be removed automatically.',
 } as const;
 export type MediaErrorCode = keyof typeof MESSAGES;
 

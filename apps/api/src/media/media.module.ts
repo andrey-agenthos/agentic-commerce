@@ -1,4 +1,10 @@
 import {
+  assetBulkDelete,
+  assetDelete,
+  assetEmptyTrash,
+  assetPurge,
+  assetRestore,
+  assetUsages,
   assetBulkUpdate,
   assetFacets,
   assetFolderCreate,
@@ -41,9 +47,12 @@ import {
   Logger,
   Module,
   type DynamicModule,
+  type OnApplicationBootstrap,
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import type { Redis } from 'ioredis';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import type { AuditWriter } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
@@ -51,10 +60,12 @@ import { folderHandlers, settingsHandlers, tagHandlers } from './folders.handler
 import { deliveryHandlers } from './delivery.handlers.js';
 import { assetHandlers } from './media.handlers.js';
 import { presetHandlers } from './presets.handlers.js';
+import { trashHandlers } from './trash.handlers.js';
 import { uploadHandlers } from './uploads.handlers.js';
 import { MediaDeliveryController } from './delivery.controller.js';
 import { MEDIA_DEPENDENCIES, MEDIA_OPTIONS } from './media.tokens.js';
 import { MediaPipelineRunner } from './pipeline.js';
+import { purgeDueAssets, reconcileAllUsages } from './trash.js';
 import { RenditionRunner } from './renditions.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
 
@@ -62,13 +73,20 @@ export type MediaModuleOptions = Partial<MediaDependencies> & {
   audit?: AuditWriter;
   /** Runs the F09.3 ingestion pipeline in this process every so many milliseconds (off when unset). */
   pipelineIntervalMs?: number;
+  /** The Redis connection of the scheduled jobs; without it the purge and reconciliation jobs do not run. */
+  jobsConnection?: Redis;
 };
+
+/** The worker schedules these jobs (apps/worker/src/jobs); the API runs them (F09 §8.9.2, §8.10). */
+export const MEDIA_PURGE_JOB = 'media.purge';
+export const MEDIA_USAGE_RECONCILE_JOB = 'media.usage_reconcile';
 
 /** Binds the F09.1 operations (assets, folders, tags, translations, media settings) and the F09.2 upload sessions. */
 @Module({})
-export class MediaModule implements OnModuleInit, OnApplicationShutdown {
+export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   #timer: NodeJS.Timeout | undefined;
   #running = false;
+  #jobs: RunningJobs[] = [];
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -88,6 +106,7 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
             const overrides: MediaModuleOptions = { ...options };
             delete overrides.audit;
             delete overrides.pipelineIntervalMs;
+            delete overrides.jobsConnection;
             return { ...defaultMediaDependencies(), ...overrides };
           },
         },
@@ -99,11 +118,12 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
     const { audit = new DatabaseAuditWriter(), pipelineIntervalMs } = this.options;
     const deps = this.deps;
     const assets = assetHandlers(deps, audit);
-    const folders = folderHandlers(audit);
+    const folders = folderHandlers(audit, deps);
     const tags = tagHandlers(audit);
     const uploads = uploadHandlers(deps, audit);
     const presets = presetHandlers(audit, deps);
     const delivery = deliveryHandlers(deps);
+    const trash = trashHandlers(deps, audit);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
     h.implement(assetList, assets.list);
@@ -113,6 +133,12 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
     h.implement(assetMove, assets.move);
     h.implement(assetTranslate, assets.translate);
     h.implement(assetTranslations, assets.translations);
+    h.implement(assetDelete, trash.delete);
+    h.implement(assetBulkDelete, trash.bulkDelete);
+    h.implement(assetRestore, trash.restore);
+    h.implement(assetPurge, trash.purge);
+    h.implement(assetEmptyTrash, trash.emptyTrash);
+    h.implement(assetUsages, trash.usages);
     h.implement(assetFolderList, folders.list);
     h.implement(assetFolderCreate, folders.create);
     h.implement(assetFolderUpdate, folders.update);
@@ -163,7 +189,35 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
     }
   }
 
-  onApplicationShutdown(): void {
+  onApplicationBootstrap(): void {
+    const connection = this.options.jobsConnection;
+    if (!connection) return;
+    const audit = this.options.audit ?? new DatabaseAuditWriter();
+    const log = new Logger('media-jobs');
+    const onError = (error: unknown) => {
+      log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+    };
+    this.#jobs.push(
+      startJobProcessor(
+        MEDIA_PURGE_JOB,
+        async () => {
+          await purgeDueAssets(this.deps, audit);
+        },
+        { connection, onError },
+      ),
+      startJobProcessor(
+        MEDIA_USAGE_RECONCILE_JOB,
+        async () => {
+          const outcome = await reconcileAllUsages();
+          if (outcome.drift > 0) log.warn(`media.usage_drift ${String(outcome.drift)}`);
+        },
+        { connection, onError },
+      ),
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
     if (this.#timer) clearInterval(this.#timer);
+    await Promise.all(this.#jobs.map((job) => job.stop()));
   }
 }

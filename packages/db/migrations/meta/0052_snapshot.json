@@ -1,6 +1,6 @@
 {
-  "id": "5b15dbfd-50e4-49e6-8b49-b0b2ee1f9df2",
-  "prevId": "065b95a2-6755-4191-958e-2fc88733e044",
+  "id": "d94cc5f2-8616-4857-ac43-ae51dd75e603",
+  "prevId": "aa52f226-2342-41d8-889a-9644cfa1987f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15180,6 +15180,241 @@
         "asset_translation_text_lengths": {
           "name": "asset_translation_text_lengths",
           "value": "(\"asset_translation\".\"alt\" is null or char_length(\"asset_translation\".\"alt\") <= 512) and (\"asset_translation\".\"title\" is null or char_length(\"asset_translation\".\"title\") <= 255) and (\"asset_translation\".\"caption\" is null or char_length(\"asset_translation\".\"caption\") <= 1000) and (\"asset_translation\".\"description\" is null or char_length(\"asset_translation\".\"description\") <= 5000)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.asset_usage": {
+      "name": "asset_usage",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "environment_id": {
+          "name": "environment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "current_setting('app.environment_id')::uuid"
+        },
+        "asset_id": {
+          "name": "asset_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_type": {
+          "name": "entity_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field": {
+          "name": "field",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sub_ref": {
+          "name": "sub_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_storefront_visible": {
+          "name": "is_storefront_visible",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by_type": {
+          "name": "created_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "asset_usage_key_uq": {
+          "name": "asset_usage_key_uq",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "asset_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "entity_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "field",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"locale\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"sub_ref\", '')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "asset_usage_entity_idx": {
+          "name": "asset_usage_entity_idx",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "entity_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "asset_usage_asset_idx": {
+          "name": "asset_usage_asset_idx",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "asset_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "asset_usage_environment_id_environment_id_fk": {
+          "name": "asset_usage_environment_id_environment_id_fk",
+          "tableFrom": "asset_usage",
+          "tableTo": "environment",
+          "columnsFrom": [
+            "environment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "asset_usage_asset_id_asset_id_fk": {
+          "name": "asset_usage_asset_id_asset_id_fk",
+          "tableFrom": "asset_usage",
+          "tableTo": "asset",
+          "columnsFrom": [
+            "asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation": {
+          "name": "tenant_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
+          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
+        }
+      },
+      "checkConstraints": {
+        "asset_usage_field_length": {
+          "name": "asset_usage_field_length",
+          "value": "char_length(\"asset_usage\".\"field\") between 1 and 128"
+        },
+        "asset_usage_sub_ref_length": {
+          "name": "asset_usage_sub_ref_length",
+          "value": "\"asset_usage\".\"sub_ref\" is null or char_length(\"asset_usage\".\"sub_ref\") <= 64"
         }
       },
       "isRLSEnabled": false

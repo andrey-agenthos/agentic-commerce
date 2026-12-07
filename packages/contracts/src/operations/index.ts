@@ -48,6 +48,8 @@ import './media-pipeline.js';
 export * from './media-pipeline.js';
 import './media-delivery.js';
 export * from './media-delivery.js';
+import './media-usage.js';
+export * from './media-usage.js';
 import './saved-views.js';
 export * from './saved-views.js';
 import './product.js';
