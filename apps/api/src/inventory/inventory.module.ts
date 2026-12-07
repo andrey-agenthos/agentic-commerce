@@ -6,6 +6,14 @@ import {
   channelWarehouseReorder,
   channelWarehouseUnassign,
   inventoryAdjust,
+  inventoryAllocateLines,
+  inventoryAllocateOrder,
+  inventoryAllocations,
+  inventoryDeallocate,
+  inventoryDeductForFulfillment,
+  inventoryHoldForPayment,
+  inventoryReallocate,
+  inventoryRestock,
   inventoryAdjustmentReasonCreate,
   inventoryAdjustmentReasonDelete,
   inventoryAdjustmentReasonList,
@@ -45,6 +53,7 @@ import {
   type InventoryModuleOptions,
 } from './ports.js';
 import { reasonHandlers } from './reasons.js';
+import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
 import { RESERVATION_SWEEP_JOB, sweepTick } from './reservations.js';
 import { stockHandlers } from './stock.handlers.js';
@@ -137,5 +146,15 @@ export class InventoryModule
     this.handlers.implement(inventoryReserveCheckout, reservations.reserve);
     this.handlers.implement(inventoryRefreshReservations, reservations.refresh);
     this.handlers.implement(inventoryReleaseCheckout, reservations.release);
+
+    const allocations = allocationHandlers(this.deps);
+    this.handlers.implement(inventoryAllocateOrder, allocations.allocateOrder);
+    this.handlers.implement(inventoryAllocateLines, allocations.allocateLines);
+    this.handlers.implement(inventoryHoldForPayment, allocations.holdForPayment);
+    this.handlers.implement(inventoryDeallocate, allocations.deallocate);
+    this.handlers.implement(inventoryReallocate, allocations.reallocate);
+    this.handlers.implement(inventoryDeductForFulfillment, allocations.deductForFulfillment);
+    this.handlers.implement(inventoryRestock, allocations.restock);
+    this.handlers.implement(inventoryAllocations, allocations.allocations);
   }
 }

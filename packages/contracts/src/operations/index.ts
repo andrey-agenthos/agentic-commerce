@@ -98,6 +98,8 @@ import './inventory-availability.js';
 export * from './inventory-availability.js';
 import './inventory-reservations.js';
 export * from './inventory-reservations.js';
+import './inventory-allocations.js';
+export * from './inventory-allocations.js';
 import './attribute-assignment.js';
 export * from './attribute-assignment.js';
 import './impact.js';
