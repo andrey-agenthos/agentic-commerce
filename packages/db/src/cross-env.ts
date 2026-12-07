@@ -55,6 +55,8 @@ export const CROSS_ENV_REASONS = {
     "F04.9: the dispatcher claims the next due webhook_delivery of any environment (FOR UPDATE SKIP LOCKED) and then sends it inside that environment's scope.",
   api_key_expiry:
     "F04.3: the 5-minute sweeper lists the environment API keys of all environments that expire, finished a rotation overlap or are due an expiry warning, then works on each inside its environment's scope.",
+  availability_recompute_claim:
+    "F10.5: the recompute job lists the environments that have queued variant × channel availability recomputations, then drains each queue inside that environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

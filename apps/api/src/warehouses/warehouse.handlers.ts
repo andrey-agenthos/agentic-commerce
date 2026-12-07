@@ -36,6 +36,7 @@ import {
   emitWarehousesChanged,
   findChannelRow,
 } from '../inventory/channel-assignment.js';
+import { enqueueForWarehouse } from '../inventory/availability-queue.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import type { WarehouseBlocker, WarehouseDependencies } from './ports.js';
@@ -643,6 +644,15 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
     if (Object.keys(diff).length > 0) {
       await emit(context, 'warehouse.updated', updated.id, await snapshotOf(updated), diff);
     }
+    if (
+      updated.is_active !== current.is_active ||
+      updated.is_shipping_enabled !== current.is_shipping_enabled ||
+      updated.is_private !== current.is_private ||
+      updated.click_and_collect_option !== current.click_and_collect_option
+    ) {
+      // F10.5 §8.12: availability in the channels the warehouse serves changes with it.
+      await enqueueForWarehouse(updated.id);
+    }
     return updated;
   }
 
@@ -659,6 +669,7 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
         ...actorColumns(context),
       })
       .where(eq(schema.warehouse.id, row.id));
+    await enqueueForWarehouse(row.id);
     await writeAudit(deps.audit, context, {
       operation: 'warehouse.delete',
       action: 'delete',

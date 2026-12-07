@@ -127,6 +127,30 @@ export const UNPURCHASABLE_REASONS = [
   'custom_amount_bounds_missing',
 ] as const;
 
+/** F10 §8.18, §9.10: what a shopper sees of the stock of a variant, shaped by `stock_display_mode`. */
+export const STOREFRONT_STOCK_STATUS = [
+  'in_stock',
+  'low_stock',
+  'out_of_stock',
+  'backorder',
+  'preorder',
+  'not_tracked',
+] as const;
+export const StorefrontStockSchema = z.object({
+  stock_status: z.enum(STOREFRONT_STOCK_STATUS),
+  is_available: z.boolean(),
+  /** Exact quantity (at most 9999) per the display mode; null when hidden or not limited. */
+  quantity_available: z.number().int().nullable(),
+  is_low_stock: z.boolean(),
+  /** The most one checkout may hold: the variant's per-order maximum and, in `exact` mode, the stock. */
+  max_quantity_per_checkout: z.number().int().nullable(),
+  preorder: z
+    .object({ end_at: z.iso.datetime().nullable(), remaining: z.number().int().nullable() })
+    .nullable(),
+  backorder: z.boolean(),
+});
+export type StorefrontStock = z.infer<typeof StorefrontStockSchema>;
+
 export const StorefrontVariantSchema = z.object({
   id: z.string(),
   sku: z.string().nullable(),
@@ -141,6 +165,8 @@ export const StorefrontVariantSchema = z.object({
   unpurchasable_reason: z.enum(UNPURCHASABLE_REASONS).nullable(),
   /** From F10; null while F10 is not built and for variants that do not track inventory. */
   quantity_available: z.number().int().nullable(),
+  /** From F10 (§9.10); null while the availability engine has no answer for the variant. */
+  availability: StorefrontStockSchema.nullable(),
   is_preorder: z.boolean(),
   quantity_limits: z.object({
     min: z.number().int(),
@@ -270,6 +296,7 @@ export const StorefrontAvailabilitySchema = z.object({
       purchasable: z.boolean(),
       reason: z.enum(UNPURCHASABLE_REASONS).nullable(),
       quantity_available: z.number().int().nullable(),
+      availability: StorefrontStockSchema.nullable(),
       is_preorder: z.boolean(),
       ships_on: z.string().nullable(),
     }),

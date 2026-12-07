@@ -27,6 +27,7 @@ export const CONSUMER_KEYS = [
   'audit_projection',
   'catalog_membership',
   'collection_membership',
+  'inventory_availability',
 ] as const;
 export type ConsumerKey = (typeof CONSUMER_KEYS)[number];
 

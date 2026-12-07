@@ -223,5 +223,6 @@ export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './custom
 export * from './operations/warehouse.js';
 export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './warehouse-errors.js';
 export * from './operations/inventory.js';
+export * from './operations/inventory-availability.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';

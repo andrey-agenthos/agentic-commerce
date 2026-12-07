@@ -94,6 +94,8 @@ import './warehouse.js';
 export * from './warehouse.js';
 import './inventory.js';
 export * from './inventory.js';
+import './inventory-availability.js';
+export * from './inventory-availability.js';
 import './attribute-assignment.js';
 export * from './attribute-assignment.js';
 import './impact.js';

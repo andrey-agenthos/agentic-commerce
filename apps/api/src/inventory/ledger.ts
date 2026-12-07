@@ -1,5 +1,6 @@
 import { ApiError, encodePublicId } from '@commerce/contracts';
 import { db, eq, newId, schema, sql, type ActorType } from '@commerce/db';
+import { enqueueForStock } from './availability-queue.js';
 import { emit, notFound, type EventContext } from '../attributes/support.js';
 
 // F10 §5.5, §5.8, §8.13, §8.16 the ledger core: every change to `quantity_on_hand`,
@@ -292,6 +293,8 @@ export class StockChangeSet {
         });
       }
     }
+    // F10.5 §8.12: every channel that serves the warehouse of a changed row recomputes.
+    await enqueueForStock([...this.#touched.keys()]);
     this.#touched.clear();
   }
 }

@@ -1,3 +1,4 @@
+import { enqueueForChannel, enqueueForWarehouse } from './availability-queue.js';
 import {
   ApiError,
   CHANNEL_INVENTORY_SETTINGS_FIELDS,
@@ -304,6 +305,7 @@ export function channelInventoryHandlers(deps: InventoryDependencies) {
       if (result.changed) {
         await audit(context, 'channel_warehouse.assign', channel, before, result.order);
         await emitWarehousesChanged(context, channel);
+        await enqueueForChannel(channel.id);
       }
       const warnings = warehouses
         .filter((row) => !row.is_active)
@@ -328,6 +330,8 @@ export function channelInventoryHandlers(deps: InventoryDependencies) {
       if (result.changed) {
         await audit(context, 'channel_warehouse.unassign', channel, before, result.order);
         await emitWarehousesChanged(context, channel);
+        await enqueueForChannel(channel.id);
+        for (const row of warehouses) await enqueueForWarehouse(row.id, [channel.id]);
       }
       return presentAssignment(channel);
     }) satisfies OperationHandler<typeof channelWarehouseUnassign>,
@@ -351,6 +355,7 @@ export function channelInventoryHandlers(deps: InventoryDependencies) {
         await writeOrder(channel, ids, context.principal.actor);
         await audit(context, 'channel_warehouse.reorder', channel, before, ids);
         await emitWarehousesChanged(context, channel);
+        await enqueueForChannel(channel.id);
       }
       return presentAssignment(channel);
     }) satisfies OperationHandler<typeof channelWarehouseReorder>,
@@ -404,6 +409,7 @@ export function channelInventoryHandlers(deps: InventoryDependencies) {
       });
       const diff = diffFields(current, updated, CHANNEL_INVENTORY_SETTINGS_FIELDS);
       if (Object.keys(diff).length > 0) {
+        await enqueueForChannel(channel.id);
         await emit(
           context,
           'channel.inventory_settings_updated',
