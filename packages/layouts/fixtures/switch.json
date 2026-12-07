@@ -48,17 +48,9 @@
       },
       "layout": "full",
       "expect": {
-        "slots": [
-          "a"
-        ],
-        "unplaced": [
-          "blkBBBBBB1",
-          "blkCCCCCC1"
-        ],
-        "moved": [
-          "blkBBBBBB1",
-          "blkCCCCCC1"
-        ]
+        "slots": ["a"],
+        "unplaced": ["blkBBBBBB1", "blkCCCCCC1"],
+        "moved": ["blkBBBBBB1", "blkCCCCCC1"]
       }
     },
     {
@@ -99,10 +91,7 @@
       },
       "layout": "3x2",
       "expect": {
-        "slots": [
-          "a",
-          "b"
-        ],
+        "slots": ["a", "b"],
         "unplaced": [],
         "moved": []
       }

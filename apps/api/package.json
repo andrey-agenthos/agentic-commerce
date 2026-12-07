@@ -18,6 +18,7 @@
     "@commerce/contracts": "workspace:*",
     "@commerce/db": "workspace:*",
     "@commerce/events": "workspace:*",
+    "@commerce/layouts": "workspace:*",
     "@commerce/media": "workspace:*",
     "@commerce/messages": "workspace:*",
     "@commerce/rich-text": "workspace:*",

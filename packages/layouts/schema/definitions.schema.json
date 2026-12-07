@@ -4,12 +4,7 @@
   "title": "Storefront layout definition set (F27 §8.1)",
   "description": "Structural rules only. Cross-references (accepts, default_layout, areas, zone defaults) and limits that count across the document are in the conformance fixtures: fixtures/definitions/*.json.",
   "type": "object",
-  "required": [
-    "format",
-    "blocks",
-    "sections",
-    "templates"
-  ],
+  "required": ["format", "blocks", "sections", "templates"],
   "additionalProperties": false,
   "properties": {
     "format": {
@@ -52,9 +47,7 @@
   "$defs": {
     "label": {
       "type": "object",
-      "required": [
-        "en"
-      ],
+      "required": ["en"],
       "additionalProperties": {
         "type": "string",
         "minLength": 1,
@@ -63,9 +56,7 @@
     },
     "help": {
       "type": "object",
-      "required": [
-        "en"
-      ],
+      "required": ["en"],
       "additionalProperties": {
         "type": "string",
         "minLength": 1,
@@ -76,9 +67,7 @@
       "oneOf": [
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -118,9 +107,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -157,9 +144,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -200,9 +185,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -230,10 +213,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type",
-            "options"
-          ],
+          "required": ["type", "options"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -261,10 +241,7 @@
               "maxItems": 50,
               "items": {
                 "type": "object",
-                "required": [
-                  "value",
-                  "label"
-                ],
+                "required": ["value", "label"],
                 "additionalProperties": false,
                 "properties": {
                   "value": {
@@ -281,9 +258,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -315,9 +290,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -381,18 +354,13 @@
               "maximum": 20000
             },
             "alt": {
-              "enum": [
-                "optional",
-                "required"
-              ]
+              "enum": ["optional", "required"]
             }
           }
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -404,11 +372,7 @@
                   "$ref": "#/$defs/label"
                 },
                 {
-                  "enum": [
-                    "none",
-                    "optional",
-                    "required"
-                  ]
+                  "enum": ["none", "optional", "required"]
                 }
               ]
             },
@@ -429,24 +393,14 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "entity",
-                  "path",
-                  "url"
-                ]
+                "enum": ["entity", "path", "url"]
               }
             },
             "entity_types": {
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "product",
-                  "category",
-                  "collection",
-                  "brand",
-                  "page"
-                ]
+                "enum": ["product", "category", "collection", "brand", "page"]
               }
             },
             "label_max": {
@@ -458,9 +412,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -489,9 +441,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -517,11 +467,7 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "manual",
-                  "collection",
-                  "category"
-                ]
+                "enum": ["manual", "collection", "category"]
               }
             },
             "min": {
@@ -547,9 +493,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -575,9 +519,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -603,9 +545,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -631,9 +571,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -669,9 +607,7 @@
       "oneOf": [
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -711,9 +647,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -750,9 +684,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -793,9 +725,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -823,10 +753,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type",
-            "options"
-          ],
+          "required": ["type", "options"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -854,10 +781,7 @@
               "maxItems": 50,
               "items": {
                 "type": "object",
-                "required": [
-                  "value",
-                  "label"
-                ],
+                "required": ["value", "label"],
                 "additionalProperties": false,
                 "properties": {
                   "value": {
@@ -874,9 +798,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -908,9 +830,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -974,18 +894,13 @@
               "maximum": 20000
             },
             "alt": {
-              "enum": [
-                "optional",
-                "required"
-              ]
+              "enum": ["optional", "required"]
             }
           }
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -997,11 +912,7 @@
                   "$ref": "#/$defs/label"
                 },
                 {
-                  "enum": [
-                    "none",
-                    "optional",
-                    "required"
-                  ]
+                  "enum": ["none", "optional", "required"]
                 }
               ]
             },
@@ -1022,24 +933,14 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "entity",
-                  "path",
-                  "url"
-                ]
+                "enum": ["entity", "path", "url"]
               }
             },
             "entity_types": {
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "product",
-                  "category",
-                  "collection",
-                  "brand",
-                  "page"
-                ]
+                "enum": ["product", "category", "collection", "brand", "page"]
               }
             },
             "label_max": {
@@ -1051,9 +952,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -1082,9 +981,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -1110,11 +1007,7 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "manual",
-                  "collection",
-                  "category"
-                ]
+                "enum": ["manual", "collection", "category"]
               }
             },
             "min": {
@@ -1140,9 +1033,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -1168,9 +1059,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -1196,9 +1085,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -1224,9 +1111,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -1258,10 +1143,7 @@
         },
         {
           "type": "object",
-          "required": [
-            "type",
-            "item"
-          ],
+          "required": ["type", "item"],
           "additionalProperties": false,
           "properties": {
             "type": {
@@ -1330,10 +1212,7 @@
           }
         },
         "on_unavailable": {
-          "enum": [
-            "hide_block",
-            "keep_empty"
-          ]
+          "enum": ["hide_block", "keep_empty"]
         },
         "deprecated": {
           "type": "boolean"
@@ -1342,10 +1221,7 @@
     },
     "layoutOption": {
       "type": "object",
-      "required": [
-        "areas",
-        "slots"
-      ],
+      "required": ["areas", "slots"],
       "additionalProperties": false,
       "properties": {
         "label": {
@@ -1356,9 +1232,7 @@
         },
         "areas": {
           "type": "object",
-          "required": [
-            "desktop"
-          ],
+          "required": ["desktop"],
           "additionalProperties": false,
           "properties": {
             "desktop": {
@@ -1400,9 +1274,7 @@
           },
           "additionalProperties": {
             "type": "object",
-            "required": [
-              "accepts"
-            ],
+            "required": ["accepts"],
             "additionalProperties": false,
             "properties": {
               "accepts": {
@@ -1427,9 +1299,7 @@
     },
     "section": {
       "type": "object",
-      "required": [
-        "layouts"
-      ],
+      "required": ["layouts"],
       "additionalProperties": false,
       "properties": {
         "label": {
@@ -1484,9 +1354,7 @@
     },
     "zone": {
       "type": "object",
-      "required": [
-        "key"
-      ],
+      "required": ["key"],
       "additionalProperties": false,
       "properties": {
         "key": {
@@ -1519,20 +1387,14 @@
           "maximum": 30
         },
         "mode": {
-          "enum": [
-            "open",
-            "content_only",
-            "fixed"
-          ]
+          "enum": ["open", "content_only", "fixed"]
         },
         "default": {
           "type": "array",
           "maxItems": 30,
           "items": {
             "type": "object",
-            "required": [
-              "type"
-            ],
+            "required": ["type"],
             "additionalProperties": false,
             "properties": {
               "type": {
@@ -1558,9 +1420,7 @@
                 },
                 "additionalProperties": {
                   "type": "object",
-                  "required": [
-                    "type"
-                  ],
+                  "required": ["type"],
                   "additionalProperties": false,
                   "properties": {
                     "type": {
@@ -1580,10 +1440,7 @@
     },
     "template": {
       "type": "object",
-      "required": [
-        "targets",
-        "zones"
-      ],
+      "required": ["targets", "zones"],
       "additionalProperties": false,
       "properties": {
         "label": {
@@ -1597,15 +1454,7 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "home",
-              "custom",
-              "product",
-              "category",
-              "collection",
-              "brand",
-              "page"
-            ]
+            "enum": ["home", "custom", "product", "category", "collection", "brand", "page"]
           }
         },
         "custom_keys": {

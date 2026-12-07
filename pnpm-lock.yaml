@@ -204,6 +204,9 @@ importers:
       '@commerce/events':
         specifier: workspace:*
         version: link:../../packages/events
+      '@commerce/layouts':
+        specifier: workspace:*
+        version: link:../../packages/layouts
       '@commerce/media':
         specifier: workspace:*
         version: link:../../packages/media

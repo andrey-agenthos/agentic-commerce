@@ -51,15 +51,11 @@
             "layouts": {
               "full": {
                 "areas": {
-                  "desktop": [
-                    "a"
-                  ]
+                  "desktop": ["a"]
                 },
                 "slots": {
                   "a": {
-                    "accepts": [
-                      "promo"
-                    ]
+                    "accepts": ["promo"]
                   }
                 }
               }
@@ -115,10 +111,7 @@
         {
           "op": "replace",
           "path": "/sections/hero/layouts/1+2/areas/desktop",
-          "value": [
-            "a b",
-            "a a"
-          ]
+          "value": ["a b", "a a"]
         }
       ],
       "schema_valid": true,
@@ -136,9 +129,7 @@
           "op": "add",
           "path": "/sections/hero/layouts/full/slots/z",
           "value": {
-            "accepts": [
-              "promo"
-            ]
+            "accepts": ["promo"]
           }
         }
       ],
@@ -156,9 +147,7 @@
         {
           "op": "replace",
           "path": "/sections/hero/layouts/full/areas/desktop",
-          "value": [
-            "a b"
-          ]
+          "value": ["a b"]
         }
       ],
       "schema_valid": true,
@@ -175,10 +164,7 @@
         {
           "op": "replace",
           "path": "/sections/hero/layouts/1+2/areas/mobile",
-          "value": [
-            "a",
-            "b"
-          ]
+          "value": ["a", "b"]
         }
       ],
       "schema_valid": true,
@@ -291,9 +277,7 @@
         {
           "op": "add",
           "path": "/templates/home/custom_keys",
-          "value": [
-            "x"
-          ]
+          "value": ["x"]
         }
       ],
       "schema_valid": true,
@@ -343,9 +327,7 @@
         {
           "op": "add",
           "path": "/templates/home/zones/3/accepts",
-          "value": [
-            "hero"
-          ]
+          "value": ["hero"]
         }
       ],
       "schema_valid": true,
@@ -430,17 +412,7 @@
         {
           "op": "replace",
           "path": "/sections/hero/variants",
-          "value": [
-            "a1",
-            "a2",
-            "a3",
-            "a4",
-            "a5",
-            "a6",
-            "a7",
-            "a8",
-            "a9"
-          ]
+          "value": ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]
         }
       ],
       "schema_valid": false,
@@ -457,9 +429,7 @@
         {
           "op": "replace",
           "path": "/sections/faq/fields/intro/blocks",
-          "value": [
-            "html"
-          ]
+          "value": ["html"]
         }
       ],
       "schema_valid": true,
@@ -493,9 +463,7 @@
         {
           "op": "replace",
           "path": "/blocks/promo/fields/image/aspect_ratio",
-          "value": [
-            "wide"
-          ]
+          "value": ["wide"]
         }
       ],
       "schema_valid": false,

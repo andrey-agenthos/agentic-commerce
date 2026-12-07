@@ -370,9 +370,7 @@
       "expect": {
         "valid": true,
         "issues": [],
-        "node_ids_kept": [
-          "noticeAAA1"
-        ]
+        "node_ids_kept": ["noticeAAA1"]
       }
     },
     {
@@ -1792,9 +1790,7 @@
       "expect": {
         "valid": true,
         "issues": [],
-        "node_ids_replaced": [
-          "bogus00001"
-        ]
+        "node_ids_replaced": ["bogus00001"]
       }
     },
     {
@@ -2006,9 +2002,7 @@
               "fields": {
                 "products": {
                   "source": "manual",
-                  "product_ids": [
-                    "prd_0000000000000000000001"
-                  ],
+                  "product_ids": ["prd_0000000000000000000001"],
                   "limit": 13
                 }
               }
@@ -2282,13 +2276,8 @@
       "expect": {
         "valid": true,
         "issues": [],
-        "node_ids_kept": [
-          "heroAAAAA1",
-          "blockAAAA1"
-        ],
-        "node_ids_replaced": [
-          "bogus00002"
-        ]
+        "node_ids_kept": ["heroAAAAA1", "blockAAAA1"],
+        "node_ids_replaced": ["bogus00002"]
       }
     },
     {
@@ -2371,12 +2360,8 @@
       "expect": {
         "valid": true,
         "issues": [],
-        "node_ids_kept": [
-          "heroAAAAA1"
-        ],
-        "node_ids_replaced": [
-          "blockBBBB1"
-        ]
+        "node_ids_kept": ["heroAAAAA1"],
+        "node_ids_replaced": ["blockBBBB1"]
       }
     },
     {
@@ -2452,9 +2437,7 @@
       "expect": {
         "valid": true,
         "issues": [],
-        "node_ids_kept": [
-          "faqAAAAAA1"
-        ]
+        "node_ids_kept": ["faqAAAAAA1"]
       }
     }
   ]

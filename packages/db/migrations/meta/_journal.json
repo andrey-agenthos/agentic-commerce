@@ -393,6 +393,13 @@
       "when": 1796658729089,
       "tag": "0055_media_path_token_rotation",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796661224998,
+      "tag": "0056_f27_storefront_clients",
+      "breakpoints": true
     }
   ]
 }

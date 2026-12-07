@@ -25,36 +25,71 @@ const field = (type, props = {}, { label = { $ref: '#/$defs/label' }, extra = []
 });
 const entityTypes = ['product', 'category', 'collection', 'brand', 'page'];
 const baseFields = [
-  field('text', { max: int(1, 2000), multiline: bool, pattern: { type: 'string', maxLength: 200 }, default: { type: 'string' } }),
+  field('text', {
+    max: int(1, 2000),
+    multiline: bool,
+    pattern: { type: 'string', maxLength: 200 },
+    default: { type: 'string' },
+  }),
   field('rich_text', { blocks: strings(), max_bytes: int(1, 65536) }),
-  field('number', { min: { type: 'number' }, max: { type: 'number' }, step: { type: 'number', exclusiveMinimum: 0 }, integer: bool, default: { type: 'number' } }),
+  field('number', {
+    min: { type: 'number' },
+    max: { type: 'number' },
+    step: { type: 'number', exclusiveMinimum: 0 },
+    integer: bool,
+    default: { type: 'number' },
+  }),
   field('boolean', { default: bool }),
-  field('select', {
-    options: {
-      type: 'array',
-      minItems: 1,
-      maxItems: 50,
-      items: {
-        type: 'object',
-        required: ['value', 'label'],
-        additionalProperties: false,
-        properties: { value: { type: 'string', minLength: 1 }, label: { $ref: '#/$defs/label' } },
+  field(
+    'select',
+    {
+      options: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 50,
+        items: {
+          type: 'object',
+          required: ['value', 'label'],
+          additionalProperties: false,
+          properties: { value: { type: 'string', minLength: 1 }, label: { $ref: '#/$defs/label' } },
+        },
       },
     },
-  }, { extra: ['options'] }),
+    { extra: ['options'] },
+  ),
   field('date_time', { min: { type: 'string' }, max: { type: 'string' } }),
   field('asset', {
-    kinds: strings({ enum: ['image', 'video', 'external_video', 'audio', 'document', 'model_3d', 'spin_360', 'other'] }),
-    aspect_ratio: { oneOf: [{ type: 'string', pattern: '^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$' }, { type: 'array', items: { type: 'string', pattern: '^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$' } }] },
+    kinds: strings({
+      enum: [
+        'image',
+        'video',
+        'external_video',
+        'audio',
+        'document',
+        'model_3d',
+        'spin_360',
+        'other',
+      ],
+    }),
+    aspect_ratio: {
+      oneOf: [
+        { type: 'string', pattern: '^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$' },
+        { type: 'array', items: { type: 'string', pattern: '^[1-9][0-9]{0,2}:[1-9][0-9]{0,2}$' } },
+      ],
+    },
     min_width: int(1, 20000),
     min_height: int(1, 20000),
     alt: { enum: ['optional', 'required'] },
   }),
-  field('link', {
-    allow: strings({ enum: ['entity', 'path', 'url'] }),
-    entity_types: strings({ enum: entityTypes }),
-    label_max: int(1, 200),
-  }, { label: { oneOf: [{ $ref: '#/$defs/label' }, { enum: ['none', 'optional', 'required'] }] } }),
+  field(
+    'link',
+    {
+      allow: strings({ enum: ['entity', 'path', 'url'] }),
+      entity_types: strings({ enum: entityTypes }),
+      label_max: int(1, 200),
+    },
+    { label: { oneOf: [{ $ref: '#/$defs/label' }, { enum: ['none', 'optional', 'required'] }] } },
+  ),
   field('product', { allow_variant: bool }),
   field('product_list', {
     sources: strings({ enum: ['manual', 'collection', 'category'] }),
@@ -74,14 +109,26 @@ const fieldMap = (ref) => ({
   propertyNames: key,
   additionalProperties: { $ref: ref },
 });
-const listField = field('list', {
-  item: fieldMap('#/$defs/itemField'),
-  min: int(0, 50),
-  max: int(1, 50),
-}, { extra: ['item'] });
+const listField = field(
+  'list',
+  {
+    item: fieldMap('#/$defs/itemField'),
+    min: int(0, 50),
+    max: int(1, 50),
+  },
+  { extra: ['item'] },
+);
 
 const accepts = { type: 'array', minItems: 1, items: key, uniqueItems: true };
-const areaRows = { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', pattern: '^\\s*(\\.+|[a-z][a-z0-9_]{0,15})(\\s+(\\.+|[a-z][a-z0-9_]{0,15})){0,11}\\s*$' } };
+const areaRows = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 12,
+  items: {
+    type: 'string',
+    pattern: '^\\s*(\\.+|[a-z][a-z0-9_]{0,15})(\\s+(\\.+|[a-z][a-z0-9_]{0,15})){0,11}\\s*$',
+  },
+};
 const slotKey = { type: 'string', pattern: '^(\\*|[a-z][a-z0-9_]{0,15})$' };
 const layoutKey = { type: 'string', pattern: '^[a-z0-9][a-z0-9_+]{0,47}$' };
 
@@ -96,9 +143,24 @@ const schema = {
   additionalProperties: false,
   properties: {
     format: { const: 1 },
-    blocks: { type: 'object', maxProperties: 200, propertyNames: key, additionalProperties: { $ref: '#/$defs/block' } },
-    sections: { type: 'object', maxProperties: 100, propertyNames: key, additionalProperties: { $ref: '#/$defs/section' } },
-    templates: { type: 'object', maxProperties: 50, propertyNames: key, additionalProperties: { $ref: '#/$defs/template' } },
+    blocks: {
+      type: 'object',
+      maxProperties: 200,
+      propertyNames: key,
+      additionalProperties: { $ref: '#/$defs/block' },
+    },
+    sections: {
+      type: 'object',
+      maxProperties: 100,
+      propertyNames: key,
+      additionalProperties: { $ref: '#/$defs/section' },
+    },
+    templates: {
+      type: 'object',
+      maxProperties: 50,
+      propertyNames: key,
+      additionalProperties: { $ref: '#/$defs/template' },
+    },
   },
   $defs: {
     label: textMap(64),
@@ -155,7 +217,13 @@ const schema = {
         variants: { type: 'array', maxItems: 8, items: key, uniqueItems: true },
         default_layout: layoutKey,
         hide_when_empty: bool,
-        layouts: { type: 'object', minProperties: 1, maxProperties: 8, propertyNames: layoutKey, additionalProperties: { $ref: '#/$defs/layoutOption' } },
+        layouts: {
+          type: 'object',
+          minProperties: 1,
+          maxProperties: 8,
+          propertyNames: layoutKey,
+          additionalProperties: { $ref: '#/$defs/layoutOption' },
+        },
         deprecated: bool,
       },
     },
@@ -205,7 +273,12 @@ const schema = {
       properties: {
         label: { $ref: '#/$defs/label' },
         help: { $ref: '#/$defs/help' },
-        targets: { type: 'array', minItems: 1, uniqueItems: true, items: { enum: ['home', 'custom', 'product', 'category', 'collection', 'brand', 'page'] } },
+        targets: {
+          type: 'array',
+          minItems: 1,
+          uniqueItems: true,
+          items: { enum: ['home', 'custom', 'product', 'category', 'collection', 'brand', 'page'] },
+        },
         custom_keys: { type: 'array', minItems: 1, items: key },
         zones: { type: 'array', minItems: 1, maxItems: 10, items: { $ref: '#/$defs/zone' } },
         deprecated: bool,
@@ -213,4 +286,7 @@ const schema = {
     },
   },
 };
-writeFileSync(new URL('../schema/definitions.schema.json', import.meta.url), `${JSON.stringify(schema, null, 2)}\n`);
+writeFileSync(
+  new URL('../schema/definitions.schema.json', import.meta.url),
+  `${JSON.stringify(schema, null, 2)}\n`,
+);
