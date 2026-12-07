@@ -70,3 +70,4 @@ export {
   type PresetParamsJson,
   type SystemPreset,
 } from './presets.js';
+export { CONTENT_TYPES, renderImage, type RenderOptions, type Rendered } from './render.js';
