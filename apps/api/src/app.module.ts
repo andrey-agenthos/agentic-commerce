@@ -12,6 +12,8 @@ import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
+import { ShippingModule } from './shipping/shipping.module.js';
+import type { ShippingModuleOptions } from './shipping/ports.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 import type { WebhooksModuleOptions } from './webhooks/ports.js';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
@@ -48,6 +50,7 @@ import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
 import { TaxesModule } from './taxes/taxes.module.js';
 import { ChannelSettingsRegistry } from './channels/providers.js';
+import { ChannelShippingProvider } from './shipping/channel-shipping.js';
 import { ChannelTaxSettingsProvider } from './taxes/channel-tax.js';
 import { NoTaxProviders } from './taxes/ports.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
@@ -108,6 +111,7 @@ export class AppModule implements OnApplicationShutdown {
       brands?: BrandsModuleOptions;
       customers?: CustomersModuleOptions;
       warehouses?: WarehousesModuleOptions;
+      shipping?: ShippingModuleOptions;
       webhooks?: WebhooksModuleOptions;
       apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
@@ -138,6 +142,7 @@ export class AppModule implements OnApplicationShutdown {
       brands,
       customers,
       warehouses,
+      shipping,
       webhooks,
       apiKeys,
       inventory,
@@ -179,6 +184,7 @@ export class AppModule implements OnApplicationShutdown {
               ChannelsModule.forRoot({
                 providers: new ChannelSettingsRegistry()
                   .register(new ChannelInventorySettingsProvider())
+                  .register(new ChannelShippingProvider())
                   .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() })),
                 assignments: channelWarehouseAssignments,
               }),
@@ -206,6 +212,7 @@ export class AppModule implements OnApplicationShutdown {
               BrandsModule.forRoot(brands),
               CustomersModule.forRoot(customers),
               WarehousesModule.forRoot(warehouses),
+              ShippingModule.forRoot(shipping),
               WebhooksModule.forRoot(webhooks),
               InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),
