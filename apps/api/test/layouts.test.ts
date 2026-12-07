@@ -346,9 +346,8 @@ describe('layout_definition.push (AC-F27-01)', () => {
 
   it('rejects invalid definitions with a path per issue', async () => {
     const broken = shop();
-    (broken.templates['home'] as { zones: { accepts?: string[] }[] }).zones[0]!.accepts = [
-      'no_such_section',
-    ];
+    const zones = (broken.templates['home'] as { zones: { accepts?: string[] }[] }).zones;
+    zones[0] = { ...zones[0], accepts: ['no_such_section'] };
     const result = await push('web', broken);
     expect(result.status).toBe(422);
     const error = errorOf(result.body);
@@ -512,7 +511,7 @@ describe('breaking pushes (AC-F27-02, push part)', () => {
     const next = shop();
     const result = await inEnvironment(() =>
       handlers.push(
-        { client_key: 'web', definitions: next, ...SDK, allow_breaking: true } as never,
+        { client_key: 'web', definitions: next, ...SDK, allow_breaking: true },
         context('user'),
       ),
     );
@@ -529,9 +528,6 @@ describe('breaking pushes (AC-F27-02, push part)', () => {
 describe('storefront_client.update and delete', () => {
   it('asks to confirm narrowing the channels when layouts use the dropped ones', async () => {
     const layouts = new FakeLayouts();
-    const handlers = layoutsHandlers(
-      resolveLayoutsDependencies({ audit: new NoopAuditWriter(), layouts }),
-    );
     const context = {
       environment: env,
       operation: 'storefront_client.update',
@@ -555,7 +551,6 @@ describe('storefront_client.update and delete', () => {
         },
       }),
     );
-    void handlers;
     await inEnvironment(() =>
       handlers2.update({ id: 'mobile', channel_ids: ['one', 'two'] }, context),
     );

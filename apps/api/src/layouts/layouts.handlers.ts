@@ -279,7 +279,11 @@ export function layoutsHandlers(deps: LayoutsDependencies) {
 
   const create: OperationHandler<typeof storefrontClientCreate> = async (input, context) => {
     environmentOf(context);
-    if (input.preview_url_template != null && previewTemplateProblem(input.preview_url_template)) {
+    if (
+      input.preview_url_template !== undefined &&
+      input.preview_url_template !== null &&
+      previewTemplateProblem(input.preview_url_template)
+    ) {
       throw invalid('preview_url_template', 'preview_template');
     }
     const channelIds = await resolveChannels(input.channel_ids ?? []);
@@ -459,7 +463,7 @@ export function layoutsHandlers(deps: LayoutsDependencies) {
         environment_id: environment.id,
         storefront_client_id: client.id,
         number,
-        definitions: definitions as unknown as Record<string, unknown>,
+        definitions: definitions,
         definitions_hash: hash,
         sdk_name: input.sdk_name,
         sdk_version: input.sdk_version,
