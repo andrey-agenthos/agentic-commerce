@@ -10,6 +10,7 @@ import { DEVELOPMENT_API_KEY_PEPPER } from '../../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../../src/gateway/ports.js';
 import type { CategoriesModuleOptions } from '../../src/categories/categories.module.js';
 import type { ProductsModuleOptions } from '../../src/products/products.module.js';
+import type { MediaModuleOptions } from '../../src/media/media.module.js';
 import type { WarehousesModuleOptions } from '../../src/warehouses/ports.js';
 
 export type Json = Record<string, unknown>;
@@ -26,6 +27,7 @@ export async function startCatalogApp(options: {
   products?: ProductsModuleOptions;
   categories?: CategoriesModuleOptions;
   warehouses?: WarehousesModuleOptions;
+  media?: MediaModuleOptions;
   attributes?: Parameters<typeof createApp>[1] extends infer O
     ? O extends { attributes?: infer A }
       ? A
@@ -90,6 +92,7 @@ export async function startCatalogApp(options: {
       ...(options.products ? { products: options.products } : {}),
       ...(options.categories ? { categories: options.categories } : {}),
       ...(options.warehouses ? { warehouses: options.warehouses } : {}),
+      ...(options.media ? { media: options.media } : {}),
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },
   );

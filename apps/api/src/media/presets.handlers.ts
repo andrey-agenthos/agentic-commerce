@@ -11,7 +11,7 @@ import {
   type imageTransformPresetUpdate,
   type ListSpec,
 } from '@commerce/contracts';
-import { and, db, eq, schema, sql } from '@commerce/db';
+import { afterCommit, and, db, eq, schema, sql } from '@commerce/db';
 import { emitEvent } from '@commerce/events';
 import { presetParams, type PresetParamsJson } from '@commerce/media';
 import type { AuditWriter } from '../audit/ports.js';
@@ -20,6 +20,7 @@ import { buildPage, keysetWhere, orderBy } from '../lists/index.js';
 import { actorOf, auditWrite } from './assets.js';
 import { asApiError, findPreset, presetId, type PresetRow } from './delivery.js';
 import { mediaError } from './folders.js';
+import type { MediaDependencies } from './ports.js';
 
 const PRESET_LIST: ListSpec = {
   sortable: ['sort', 'name', 'slug'],
@@ -78,7 +79,7 @@ async function assertPregenerateRoom(excluding?: string): Promise<void> {
   }
 }
 
-export function presetHandlers(audit: AuditWriter) {
+export function presetHandlers(audit: AuditWriter, deps: MediaDependencies) {
   async function emit(
     type:
       | 'image_transform_preset.created'
@@ -98,6 +99,10 @@ export function presetHandlers(audit: AuditWriter) {
       correlationId: context.requestId,
     });
   }
+
+  /** A failed purge must not undo the saved change; the cache entries expire with their key anyway. */
+  const purge = (id: string): Promise<void> =>
+    deps.cdn.purge([presetId(id)]).catch(() => undefined);
 
   async function require(ref: string, lock = false): Promise<PresetRow> {
     const uuid = decodePublicId('itp', ref);
@@ -254,6 +259,8 @@ export function presetHandlers(audit: AuditWriter) {
         'applies_to',
       ].some((key) => key in delta);
       if (rendersDifferently) {
+        // §8.5.4: the CDN entries tagged with the preset go within 60 seconds (AC-F09-34).
+        afterCommit(() => purge(row.id));
         await db
           .update(schema.assetRendition)
           .set({ status: 'pending', attempts: 0 })
@@ -281,6 +288,7 @@ export function presetHandlers(audit: AuditWriter) {
       await db
         .delete(schema.imageTransformPreset)
         .where(eq(schema.imageTransformPreset.id, current.id));
+      afterCommit(() => purge(current.id));
       await emit('image_transform_preset.deleted', current, context);
       await auditWrite(audit, context, {
         operation: 'image_transform_preset.delete',

@@ -41,6 +41,8 @@ export const CROSS_ENV_REASONS = {
     'F08.10: the hourly job queues smart collections whose rules use a short time window (within_last_days and similar) across all environments for a rebuild (§8.8.4).',
   collection_visibility_schedule:
     "F08.8: the scheduler finds the environments whose collection channel listings reached their publish or unpublish time, then flips each listing inside that environment's scope.",
+  media_delivery_lookup:
+    "F09.4: the public media host maps {media_path_token} of a delivery URL to its environment before any scope exists; the lookup reads that one media_settings row and its environment, and the request is then served inside the environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

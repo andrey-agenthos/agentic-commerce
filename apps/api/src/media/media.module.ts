@@ -50,10 +50,11 @@ import { deliveryHandlers } from './delivery.handlers.js';
 import { assetHandlers } from './media.handlers.js';
 import { presetHandlers } from './presets.handlers.js';
 import { uploadHandlers } from './uploads.handlers.js';
+import { MediaDeliveryController } from './delivery.controller.js';
+import { MEDIA_DEPENDENCIES, MEDIA_OPTIONS } from './media.tokens.js';
 import { MediaPipelineRunner } from './pipeline.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
 
-const MEDIA_OPTIONS = Symbol('MEDIA_OPTIONS');
 export type MediaModuleOptions = Partial<MediaDependencies> & {
   audit?: AuditWriter;
   /** Runs the F09.3 ingestion pipeline in this process every so many milliseconds (off when unset). */
@@ -69,20 +70,36 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(MEDIA_OPTIONS) private readonly options: MediaModuleOptions,
+    @Inject(MEDIA_DEPENDENCIES) private readonly deps: MediaDependencies,
   ) {}
 
   static forRoot(options: MediaModuleOptions = {}): DynamicModule {
-    return { module: MediaModule, providers: [{ provide: MEDIA_OPTIONS, useValue: options }] };
+    return {
+      module: MediaModule,
+      controllers: [MediaDeliveryController],
+      providers: [
+        { provide: MEDIA_OPTIONS, useValue: options },
+        {
+          provide: MEDIA_DEPENDENCIES,
+          useFactory: (): MediaDependencies => {
+            const overrides: MediaModuleOptions = { ...options };
+            delete overrides.audit;
+            delete overrides.pipelineIntervalMs;
+            return { ...defaultMediaDependencies(), ...overrides };
+          },
+        },
+      ],
+    };
   }
 
   onModuleInit(): void {
-    const { audit = new DatabaseAuditWriter(), pipelineIntervalMs, ...overrides } = this.options;
-    const deps: MediaDependencies = { ...defaultMediaDependencies(), ...overrides };
+    const { audit = new DatabaseAuditWriter(), pipelineIntervalMs } = this.options;
+    const deps = this.deps;
     const assets = assetHandlers(deps, audit);
     const folders = folderHandlers(audit);
     const tags = tagHandlers(audit);
     const uploads = uploadHandlers(deps, audit);
-    const presets = presetHandlers(audit);
+    const presets = presetHandlers(audit, deps);
     const delivery = deliveryHandlers(deps);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
