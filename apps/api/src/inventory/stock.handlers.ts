@@ -41,6 +41,7 @@ import {
   toScaled,
   type StockRow,
 } from './ledger.js';
+import { BACKORDERED_OF_S } from './commitments.js';
 import type { InventoryDependencies } from './ports.js';
 import { findReason } from './reasons.js';
 
@@ -57,6 +58,7 @@ type Joined = StockRow & {
   product_id: string;
   product_name: string;
   warehouse_name: string;
+  quantity_backordered: number;
 };
 
 const STOCK_FROM = sql`from stock s
@@ -64,7 +66,8 @@ const STOCK_FROM = sql`from stock s
   join product p on p.id = v.product_id
   join warehouse w on w.id = s.warehouse_id and w.deleted_at is null`;
 const STOCK_COLUMNS = sql`s.*, v.sku::text as variant_sku, v.name as variant_name, v.product_id,
-  p.name as product_name, lower(p.name) as product_name_key, w.name as warehouse_name`;
+  p.name as product_name, lower(p.name) as product_name_key, w.name as warehouse_name,
+  ${BACKORDERED_OF_S} as quantity_backordered`;
 
 const canSeeCost = (context: OperationContext) =>
   context.principal.permissions.has('products:read_cost');
@@ -94,7 +97,7 @@ function presentStock(row: Joined, cost: boolean): Stock {
     reorder_quantity: row.reorder_quantity,
     allow_backorder: row.allow_backorder,
     backorder_limit: row.backorder_limit,
-    quantity_backordered: 0,
+    quantity_backordered: row.quantity_backordered,
     bin_location: row.bin_location,
     ...(cost
       ? {
@@ -200,7 +203,7 @@ const FILTER_COLUMNS: FilterColumns = {
 
 const SELLABLE_SQL = sql`greatest(0, s.quantity_available - s.safety_stock)`;
 
-/** §12.4 stock status chips. `backordered` needs F10.7 allocations: none exist yet. */
+/** §12.4 stock status chips. `backordered`: allocations or active reservations beyond stock. */
 export function statusSql(status: string): SQL {
   switch (status) {
     case 'in_stock':
@@ -211,6 +214,8 @@ export function statusSql(status: string): SQL {
       return sql`s.quantity_available <= 0`;
     case 'negative':
       return sql`s.quantity_on_hand < 0`;
+    case 'backordered':
+      return sql`${BACKORDERED_OF_S} > 0`;
     case 'over_reorder':
       return sql`s.reorder_point is not null and ${SELLABLE_SQL} > s.reorder_point`;
     default:

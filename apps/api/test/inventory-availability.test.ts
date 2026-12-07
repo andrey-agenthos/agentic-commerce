@@ -211,6 +211,9 @@ class TestCommitments implements StockCommitments {
   ownReservations(checkoutId: string, ids: readonly string[]) {
     return this.none.ownReservations(checkoutId, ids);
   }
+  expiredReservations(ids: readonly string[]) {
+    return this.none.expiredReservations(ids);
+  }
   rowSummary(stockId: string) {
     return this.none.rowSummary(stockId);
   }

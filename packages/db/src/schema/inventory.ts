@@ -27,7 +27,8 @@ import { warehouse } from './warehouses.js';
 
 // F10 inventory (slices F10.2, F10.3): `channel_warehouse`, `channel_inventory_settings`,
 // `inventory_adjustment_reason`, `stock` and the `stock_movement` ledger. Spec: F10 §5.3–5.5, 5.8, 5.11.
-// Reservations, allocations, transfers and stocktakes arrive with later slices.
+// F10.6/F10.7 add `stock_reservation` and `stock_allocation` (end of file); transfers and
+// stocktakes arrive with later slices.
 
 export const ALLOCATION_STRATEGIES = ['prioritize_sorting_order', 'prioritize_high_stock'] as const;
 export const ALLOCATE_ON = ['order_created', 'payment'] as const;
@@ -456,3 +457,159 @@ export const availabilityRecompute = pgTable(
   ],
 );
 export type AvailabilityRecomputeRow = typeof availabilityRecompute.$inferSelect;
+
+// ---------------------------------------------------------------------------------------------
+// F10.6 reservations and F10.7 allocations (§5.6, §5.7, 03 C-04)
+
+export const COMMITMENT_KINDS = ['stock', 'preorder'] as const;
+export type CommitmentKind = (typeof COMMITMENT_KINDS)[number];
+
+/** 03 C-04: what holds a reservation. Only `checkout_line` is written until F11/F18 drafts exist. */
+export const RESERVATION_REFERENCE_TYPES = [
+  'checkout_line',
+  'post_purchase_offer',
+  'draft_order_line',
+] as const;
+export type ReservationReferenceType = (typeof RESERVATION_REFERENCE_TYPES)[number];
+
+/**
+ * F10 §5.6 `stock_reservation`: a short-lived checkout hold (01 §7). Ephemeral, hard-deleted on
+ * release, expiry or conversion; `quantity_reserved` of the stock row is the cached Σ.
+ * `checkout_id` and `checkout_line_id` have no foreign key yet: `checkout` and `checkout_line`
+ * belong to F15.1, whose migration adds `FK … ON DELETE CASCADE` (§5.6).
+ */
+export const stockReservation = pgTable(
+  'stock_reservation',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    reference_type: text('reference_type', { enum: RESERVATION_REFERENCE_TYPES })
+      .notNull()
+      .default('checkout_line'),
+    reference_id: uuid('reference_id').notNull(),
+    checkout_id: uuid('checkout_id'),
+    checkout_line_id: uuid('checkout_line_id'),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: COMMITMENT_KINDS }).notNull().default('stock'),
+    stock_id: uuid('stock_id').references(() => stock.id, { onDelete: 'cascade' }),
+    warehouse_id: uuid('warehouse_id').references(() => warehouse.id, { onDelete: 'cascade' }),
+    quantity: integer('quantity').notNull(),
+    quantity_backordered: integer('quantity_backordered').notNull().default(0),
+    expires_at: timestamptz('expires_at').notNull(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'res_reference_type',
+      sql`${t.reference_type} IN ('checkout_line','post_purchase_offer','draft_order_line')`,
+    ),
+    check(
+      'res_checkout_line',
+      sql`${t.reference_type} <> 'checkout_line' OR (${t.checkout_line_id} = ${t.reference_id} AND ${t.checkout_id} IS NOT NULL)`,
+    ),
+    check('res_kind', sql`${t.kind} IN ('stock','preorder')`),
+    check(
+      'res_stock_kind',
+      sql`(${t.kind} = 'stock') = (${t.stock_id} IS NOT NULL AND ${t.warehouse_id} IS NOT NULL)`,
+    ),
+    check('res_quantity_positive', sql`${t.quantity} > 0`),
+    check('res_backordered_range', sql`${t.quantity_backordered} BETWEEN 0 AND ${t.quantity}`),
+    uniqueIndex('ux_res_line_stock')
+      .on(t.environment_id, t.reference_type, t.reference_id, t.stock_id)
+      .where(sql`${t.stock_id} IS NOT NULL`),
+    uniqueIndex('ux_res_line_pre')
+      .on(t.environment_id, t.reference_type, t.reference_id)
+      .where(sql`${t.kind} = 'preorder'`),
+    index('ix_res_expiry').on(t.environment_id, t.expires_at),
+    index('ix_res_stock').on(t.environment_id, t.stock_id),
+    index('ix_res_checkout').on(t.environment_id, t.checkout_id),
+    index('ix_res_preorder')
+      .on(t.environment_id, t.variant_id, t.channel_id)
+      .where(sql`${t.kind} = 'preorder'`),
+  ],
+);
+export type StockReservationRow = typeof stockReservation.$inferSelect;
+
+export const ALLOCATION_SOURCES = [
+  'order_created',
+  'payment',
+  'reservation',
+  'edit',
+  'manual',
+  'reallocation',
+  'preorder_conversion',
+  'import',
+] as const;
+export type AllocationSource = (typeof ALLOCATION_SOURCES)[number];
+
+/**
+ * F10 §5.7 `stock_allocation`: a firm hold of an order line on a stock row (or a preorder hold).
+ * `quantity_allocated` of the stock row is the cached Σ of the `stock` kind; rows reaching 0 are
+ * deleted in the same transaction (the ledger keeps the history). `order_id` and `order_line_id`
+ * have no foreign key yet: `sales_order` and `order_line` belong to F18.1, whose migration adds
+ * them (`order_line_id … ON DELETE CASCADE`).
+ */
+export const stockAllocation = pgTable(
+  'stock_allocation',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id').notNull(),
+    order_line_id: uuid('order_line_id').notNull(),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id),
+    kind: text('kind', { enum: COMMITMENT_KINDS }).notNull().default('stock'),
+    stock_id: uuid('stock_id').references(() => stock.id),
+    warehouse_id: uuid('warehouse_id').references(() => warehouse.id),
+    quantity: integer('quantity').notNull(),
+    quantity_backordered: integer('quantity_backordered').notNull().default(0),
+    source: text('source', { enum: ALLOCATION_SOURCES }).notNull(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('alloc_kind', sql`${t.kind} IN ('stock','preorder')`),
+    check(
+      'alloc_stock_kind',
+      sql`(${t.kind} = 'stock') = (${t.stock_id} IS NOT NULL AND ${t.warehouse_id} IS NOT NULL)`,
+    ),
+    check('alloc_quantity_non_negative', sql`${t.quantity} >= 0`),
+    check('alloc_backordered_range', sql`${t.quantity_backordered} BETWEEN 0 AND ${t.quantity}`),
+    check(
+      'alloc_source',
+      sql`${t.source} IN ('order_created','payment','reservation','edit','manual','reallocation','preorder_conversion','import')`,
+    ),
+    uniqueIndex('ux_alloc_line_stock')
+      .on(t.environment_id, t.order_line_id, t.stock_id)
+      .where(sql`${t.stock_id} IS NOT NULL`),
+    uniqueIndex('ux_alloc_line_pre')
+      .on(t.environment_id, t.order_line_id)
+      .where(sql`${t.kind} = 'preorder'`),
+    index('ix_alloc_stock')
+      .on(t.environment_id, t.stock_id)
+      .where(sql`${t.quantity} > 0`),
+    index('ix_alloc_order').on(t.environment_id, t.order_id),
+    index('ix_alloc_line').on(t.environment_id, t.order_line_id),
+    index('ix_alloc_backorder')
+      .on(t.environment_id, t.variant_id)
+      .where(sql`${t.quantity_backordered} > 0`),
+    index('ix_alloc_preorder')
+      .on(t.environment_id, t.variant_id, t.channel_id)
+      .where(sql`${t.kind} = 'preorder'`),
+  ],
+);
+export type StockAllocationRow = typeof stockAllocation.$inferSelect;

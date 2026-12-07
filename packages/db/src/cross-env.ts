@@ -59,6 +59,8 @@ export const CROSS_ENV_REASONS = {
     "F04.3: the 5-minute sweeper lists the environment API keys of all environments that expire, finished a rotation overlap or are due an expiry warning, then works on each inside its environment's scope.",
   availability_recompute_claim:
     "F10.5: the recompute job lists the environments that have queued variant × channel availability recomputations, then drains each queue inside that environment's scope.",
+  reservation_sweep_claim:
+    "F10.6: the 60-second reservation sweeper lists the environments that have expired checkout reservations, then deletes them and corrects the reserved quantities inside each environment's scope.",
   integration_definition_seed:
     'F24.1: the deploy seeds integration_definition, a global table, from the definition files in the repository.',
   integration_health_scan:

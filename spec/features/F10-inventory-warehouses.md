@@ -351,8 +351,10 @@ Purpose: checkout holds (01 §7).
 |---|---|---|---|---|---|
 | id | uuid | N | uuidv7() | PK | |
 | environment_id | uuid | N | | | |
-| checkout_id | uuid | N | | FK → checkout.id ON DELETE CASCADE | Denormalized for bulk release |
-| checkout_line_id | uuid | N | | FK → checkout_line.id ON DELETE CASCADE | Fixed FK (registry §3) |
+| reference_type | text enum(`checkout_line`,`post_purchase_offer`,`draft_order_line`) | N | `checkout_line` | | What holds the units (03 C-04) |
+| reference_id | uuid | N | | | The holding line; = `checkout_line_id` when `reference_type = checkout_line` |
+| checkout_id | uuid | Y | | FK → checkout.id ON DELETE CASCADE | Denormalized for bulk release |
+| checkout_line_id | uuid | Y | | FK → checkout_line.id ON DELETE CASCADE; NOT NULL iff `reference_type = checkout_line` | Fixed FK (registry §3) |
 | variant_id | uuid | N | | FK → product_variant.id | |
 | channel_id | uuid | N | | FK → channel.id | |
 | kind | text enum(`stock`,`preorder`) | N | `stock` | | |
@@ -364,7 +366,7 @@ Purpose: checkout holds (01 §7).
 | created_at | timestamptz | N | now() | | |
 | updated_at | timestamptz | N | now() | | |
 
-Indexes: `ux_res_line_stock (checkout_line_id, stock_id) WHERE stock_id IS NOT NULL`; `ux_res_line_pre (checkout_line_id) WHERE kind = 'preorder'`; `ix_res_expiry (environment_id, expires_at)`; `ix_res_stock (stock_id)`; `ix_res_checkout (environment_id, checkout_id)`; `ix_res_preorder (environment_id, variant_id, channel_id) WHERE kind = 'preorder'`.
+Indexes: `ux_res_line_stock (environment_id, reference_type, reference_id, stock_id) WHERE stock_id IS NOT NULL`; `ux_res_line_pre (environment_id, reference_type, reference_id) WHERE kind = 'preorder'`; `ix_res_expiry (environment_id, expires_at)`; `ix_res_stock (stock_id)`; `ix_res_checkout (environment_id, checkout_id)`; `ix_res_preorder (environment_id, variant_id, channel_id) WHERE kind = 'preorder'`.
 Hard-deleted on release/expiry/conversion. No standard columns besides those listed (ephemeral).
 
 ### 5.7 `stock_allocation`
@@ -1648,10 +1650,10 @@ Conventions per 01 §11: cursor lists (`first ≤ 100`, `after`), `filter`, `sor
 
 | Op | Caller | Input | Output | Notes |
 |---|---|---|---|---|
-| `inventory.check_lines` | F15 | `checkout_id?`, `channel_id`, `destination`, `lines[{line_id, variant_id, quantity, parent_line_id?}]` | `problems[]` | Read-only; excludes own reservations |
-| `inventory.reserve_checkout` | F15 | as above | `{problems[], reservation_expires_at}` | Idempotent re-sync (§8.4) |
-| `inventory.refresh_reservations` | F15 | `checkout_id` | `{expires_at}` | Extends TTL only |
-| `inventory.release_checkout` | F15 | `checkout_id` | — | |
+| `inventory.check_lines` | F15 | `checkout_id?`, `channel_id`, `destination?`, `pickup_warehouse_id?`, `authenticated?`, `has_email?`, `lines[{line_id, variant_id, quantity, parent_line_id?}]` | `problems[{code, variant_id, required, available, line_ids[]}]` | Read-only; excludes own reservations |
+| `inventory.reserve_checkout` | F15 | as above, `checkout_id` required | `{problems[], reservation_expires_at, reservations[]}` | Idempotent re-sync (§8.4); `authenticated`/`has_email` decide BR-F10-22 until F15 passes the checkout itself |
+| `inventory.refresh_reservations` | F15 | `checkout_id` | `{expires_at}` | Extends TTL only; `null` when nothing is held |
+| `inventory.release_checkout` | F15 | `checkout_id` | `{released}` | |
 | `inventory.hold_for_payment` | F18 | `order_id`, `checkout_id`, `until` | — | §8.5.1 |
 | `inventory.allocate_order` | F18 | `order_id`, `line_map {checkout_line_id → order_line_id}`, `allow_oversell?`, `allow_safety_stock?` | `{allocations[], oversold[]}` | Must run in caller's transaction |
 | `inventory.allocate_lines` | F18 (edits) | `order_id`, `lines[{order_line_id, quantity}]` | as above | |
@@ -2081,6 +2083,9 @@ Stubs until the owning slice lands: `stock_movement.export` (F23), `inventory.sy
 **Build status of F10.4 and F10.5 (as built):** migration 0056 adds `variant_channel_availability` (primary key `variant_id, channel_id`; `published_state` and `pending_state_since` carry the §8.12 debounce) and `availability_recompute` (the recompute queue, one row per `variant_id, channel_id`, written by upsert inside the business transaction that changed the stock, a channel assignment or a setting, and drained by the job `inventory.availability_recompute` every 5 s). Operations: `stock.grid` (`GET /stock/grid`, variants × warehouses, at most 24 warehouses, cells null where there is no stock row; batch edit uses `inventory.adjust` with `set_quantity`, at most 100 per call, so the dashboard sends one request per 100 cells), `inventory.availability` (`POST /inventory/availability`, up to 100 variants) and `inventory.explain_availability` (the explain tool; MCP-exposed through the registry). `stock.get` also returns `allocations` and `reservations` summaries for the row drawer. The storefront variant gets `availability` (§8.18 display modes) and `storefront_product.availability` returns it per variant.
 Differences from the sections above: the grid is its own operation (`stock.grid`) rather than a mode of `stock.list`; with no destination the channel's `default_country` decides the fulfillable warehouses (open question 5 applied); BR-F10-19 is read as "service, digital and gift_card variants without shipping count as untracked unless they have stock rows".
 Stubs until the owning slice lands: F17 `zones_covering` (every channel warehouse counts, `zones.source = 'stub'` in the explain output), the F11 bundle component contract (no bundles), reservations, allocations and preorder usage (`StockCommitments`, zero until F10.6–F10.8). The debounced events `variant.out_of_stock`, `variant.back_in_stock` and `variant.low_stock` and the `variant.availability_by_store` operation belong to F10.11 and F10.13; the materialised state and its debounce columns are already maintained.
+
+**Build status of F10.6 (as built):** migration 0061 adds `stock_reservation` (with the 03 C-04 `reference_type`/`reference_id` columns; `checkout_id` and `checkout_line_id` nullable) and `stock_allocation` (used by F10.7; created here because the commitment port reads both). Neither table has foreign keys to `checkout`, `checkout_line`, `sales_order` or `order_line` yet: F15.1 and F18.1 add them when those tables exist. Operations `inventory.check_lines` (`POST /inventory/check-lines`, `inventory:read`), `inventory.reserve_checkout`, `inventory.refresh_reservations` and `inventory.release_checkout` (`checkouts:write`, one audit entry per mutation, resource type `checkout`); the sweeper is the job `inventory.reservation_sweep` (every minute, `FOR UPDATE SKIP LOCKED`, one environment scope per run, `stock.updated` with reason `reservation_expired` when a row's sellable crosses zero). Lock order everywhere: own reservation rows (by id) → `stock` rows (ascending id) → allocations; the atomic path (one guarded `UPDATE`) runs only when the checkout holds nothing yet and each line fits on its first stock row; everything else takes the locked path. `quantity_backordered` and the `backordered` status are now real (Σ of allocations and active reservations), and the availability engine ignores anyone's expired-but-unswept reservations (BR-F10-26). Unassigning a warehouse from a channel (BR-F10-10), deactivating a warehouse (BR-F10-04) and turning a reservation toggle off (BR-F10-12) release the affected reservations inline, in the same transaction.
+Differences from the sections above: until F15 exists the checkout facts come in the input (`authenticated`, `has_email`, `destination`, `pickup_warehouse_id`); either reservation toggle turning off releases every reservation of the channel, because who owns a checkout is not known yet; refreshing keeps each row's own TTL (`expires_at - updated_at`); a re-sync does not emit `stock.updated` (reservations do not change on hand). Not built yet: preorder reservations (preorder lines are checked against the threshold but not held; F10.8) and the `checkout.expired`/`order.paid` safety-net consumers (F15/F18 events do not exist yet).
 
 Parallelization: F10.1 → (F10.2 ∥ F10.3) → (F10.4 ∥ F10.5 ∥ F10.9 ∥ F10.10 ∥ F10.14) → F10.6 → F10.7 → (F10.8 ∥ F10.11 ∥ F10.13 ∥ F10.15) → F10.12.
 

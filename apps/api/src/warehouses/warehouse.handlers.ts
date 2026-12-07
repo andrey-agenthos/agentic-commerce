@@ -37,6 +37,7 @@ import {
   findChannelRow,
 } from '../inventory/channel-assignment.js';
 import { enqueueForWarehouse } from '../inventory/availability-queue.js';
+import { releaseWarehouseReservations } from '../inventory/reservations.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import type { WarehouseBlocker, WarehouseDependencies } from './ports.js';
@@ -653,6 +654,8 @@ export function warehouseHandlers(deps: WarehouseDependencies) {
       // F10.5 §8.12: availability in the channels the warehouse serves changes with it.
       await enqueueForWarehouse(updated.id);
     }
+    // F10.6 BR-F10-04 (b): an inactive warehouse holds no checkout reservation.
+    if (current.is_active && !updated.is_active) await releaseWarehouseReservations(updated.id);
     return updated;
   }
 

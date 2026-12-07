@@ -360,7 +360,7 @@ export const StockSchema = z.object({
   reorder_quantity: z.number().int().nullable(),
   allow_backorder: z.boolean().nullable(),
   backorder_limit: z.number().int().nullable(),
-  /** Σ backordered allocations and reservations; 0 until F10.6/F10.7 exist. */
+  /** Σ backordered of the allocations and active reservations of the row. */
   quantity_backordered: z.number().int(),
   bin_location: z.string().nullable(),
   /** Absent without `products:read_cost` (BR-F10-21). */
@@ -395,13 +395,13 @@ export const stockList = registry.define({
 });
 
 export const StockDetailSchema = StockSchema.extend({
-  /** Open allocations of the row (F10.7); zero until allocations exist. */
+  /** Open allocations of the row (F10.7). */
   allocations: z.object({
     count: z.number().int(),
     quantity: z.number().int(),
     quantity_backordered: z.number().int(),
   }),
-  /** Active checkout reservations of the row (F10.6); zero until reservations exist. */
+  /** Active checkout reservations of the row (F10.6). */
   reservations: z.object({ count: z.number().int(), quantity: z.number().int() }),
 });
 export type StockDetail = z.infer<typeof StockDetailSchema>;

@@ -229,6 +229,7 @@ export { SHIPPING_ERRORS, shippingError, type ShippingErrorCode } from './shippi
 export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './warehouse-errors.js';
 export * from './operations/inventory.js';
 export * from './operations/inventory-availability.js';
+export * from './operations/inventory-reservations.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';
 export * from './operations/layouts.js';

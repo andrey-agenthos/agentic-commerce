@@ -27,6 +27,7 @@ import {
 } from './availability.js';
 import { sellableOf } from './ledger.js';
 import type { InventoryDependencies } from './ports.js';
+import { BACKORDERED_OF_S } from './commitments.js';
 import { statusSql } from './stock.handlers.js';
 
 // F10 §9.4 `inventory.availability`, the explain tool (§9.11) and the inventory grid (§12.4 A).
@@ -82,6 +83,7 @@ type GridStock = {
   safety_stock: number;
   reorder_point: number | null;
   version: number;
+  backordered: number;
 };
 
 /** `warehouse_ids` as an array, a JSON array in text or a comma separated list. */
@@ -277,8 +279,8 @@ export function availabilityHandlers(deps: InventoryDependencies) {
               await db.execute<GridStock>(sql`
                 select id, variant_id, warehouse_id, quantity_on_hand, quantity_allocated,
                   quantity_reserved, quantity_available, quantity_incoming, safety_stock,
-                  reorder_point, version
-                from stock where environment_id = ${environment.id}
+                  reorder_point, version, ${BACKORDERED_OF_S} as backordered
+                from stock s where environment_id = ${environment.id}
                   and variant_id in (${uuidList(page.items.map((row) => row.id))})
                   and warehouse_id in (${uuidList(warehouseIds)})`)
             ).rows;
@@ -310,7 +312,7 @@ export function availabilityHandlers(deps: InventoryDependencies) {
             }),
             quantity_incoming: row.quantity_incoming,
             reorder_point: row.reorder_point,
-            has_backordered: false,
+            has_backordered: row.backordered > 0,
             version: row.version,
           };
         });

@@ -39,7 +39,7 @@ export const GridCellSchema = z.object({
   quantity_sellable: z.number().int(),
   quantity_incoming: z.number().int(),
   reorder_point: z.number().int().nullable(),
-  /** True when backordered allocations exist (F10.7; false until then). */
+  /** True when backordered allocations or reservations exist on the row. */
   has_backordered: z.boolean(),
   version: z.number().int(),
 });

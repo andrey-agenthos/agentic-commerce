@@ -12,7 +12,11 @@ import {
   inventoryAdjustmentReasonUpdate,
   inventoryAvailability,
   inventoryBulkSet,
+  inventoryCheckLines,
   inventoryExplainAvailability,
+  inventoryRefreshReservations,
+  inventoryReleaseCheckout,
+  inventoryReserveCheckout,
   stockCreate,
   stockDelete,
   stockGet,
@@ -41,18 +45,21 @@ import {
   type InventoryModuleOptions,
 } from './ports.js';
 import { reasonHandlers } from './reasons.js';
+import { reservationHandlers } from './reservation.handlers.js';
+import { RESERVATION_SWEEP_JOB, sweepTick } from './reservations.js';
 import { stockHandlers } from './stock.handlers.js';
 
 const INVENTORY_DEPENDENCIES = Symbol('INVENTORY_DEPENDENCIES');
 const INVENTORY_OPTIONS = Symbol('INVENTORY_OPTIONS');
 
-/** Binds the channel assignment, inventory settings, stock, ledger and reason operations of F10.2/F10.3. */
+/** Binds the operations of F10.2–F10.7: channel assignment, settings, stock, ledger, reasons, availability, reservations and allocations. */
 @Module({})
 export class InventoryModule
   implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
 {
   readonly #log = new Logger(InventoryModule.name);
   #recompute: RunningJobs | undefined;
+  #sweep: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -71,10 +78,18 @@ export class InventoryModule
         this.#log.error(error instanceof Error ? error.stack : String(error));
       },
     });
+    // F10.6 §8.17: expired checkout reservations are deleted and their units given back.
+    this.#sweep = startJobProcessor(RESERVATION_SWEEP_JOB, () => sweepTick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#recompute?.stop();
+    await this.#sweep?.stop();
   }
 
   static forRoot(options: InventoryModuleOptions = {}): DynamicModule {
@@ -116,5 +131,11 @@ export class InventoryModule
     this.handlers.implement(stockGrid, availability.grid);
     this.handlers.implement(inventoryAvailability, availability.availability);
     this.handlers.implement(inventoryExplainAvailability, availability.explain);
+
+    const reservations = reservationHandlers(this.deps);
+    this.handlers.implement(inventoryCheckLines, reservations.checkLines);
+    this.handlers.implement(inventoryReserveCheckout, reservations.reserve);
+    this.handlers.implement(inventoryRefreshReservations, reservations.refresh);
+    this.handlers.implement(inventoryReleaseCheckout, reservations.release);
   }
 }

@@ -26,4 +26,6 @@ export const jobs: ScheduledJob[] = [
   { name: 'media.version_purge', everyMs: HOUR_MS },
   // F10.5 §8.12: drains the availability recompute queue of every environment; processed by the API (`InventoryModule`).
   { name: 'inventory.availability_recompute', everyMs: 5 * 1000 },
+  // F10.6 §8.17: deletes expired checkout reservations and gives their units back; processed by the API (`InventoryModule`).
+  { name: 'inventory.reservation_sweep', everyMs: MINUTE_MS },
 ];
