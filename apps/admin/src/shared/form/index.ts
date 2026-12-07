@@ -4,6 +4,7 @@ export { ConflictDialog } from './conflict-dialog';
 export { CheckboxField } from './checkbox-field';
 export { DetailList, DetailSheet } from './detail-sheet';
 export { Field } from './field';
+export { SelectField, SwitchField, TextField } from './fields';
 export { EntitySurface } from './entity-surface';
 export { DetailForm } from './detail-form';
 export { DetailHeader, DetailLayout, type Crumb } from './detail-layout';

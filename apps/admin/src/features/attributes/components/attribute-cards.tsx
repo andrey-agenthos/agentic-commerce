@@ -1,11 +1,10 @@
 import type { Attribute } from '@commerce/contracts';
 import { useFormContext, useWatch } from 'react-hook-form';
-import { Card } from '../../../shared/form';
+import { Card, SelectField, SwitchField, TextField } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { CONFIG_FIELDS } from '../lib/attribute-form';
 import { isFacetable, UNIQUE_TYPES, type InputType } from '../lib/input-types';
 import { attributesMessages as m } from '../lib/messages';
-import { SelectField, SwitchField, TextField } from './fields';
 
 type GroupOption = { value: string; label: string };
 

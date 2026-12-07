@@ -61,6 +61,11 @@ export const ENVIRONMENT_PREFERENCES = {
     }),
     fallback: { filter: 'unread' },
   },
+  /** F06 §12.4.1: attribute group cards of the renderer the user collapsed or expanded (group id → collapsed). */
+  'attributes.collapsed_groups': {
+    schema: z.record(z.string().max(100), z.boolean()),
+    fallback: {},
+  },
   'jobs.tracker': {
     schema: z.object({ show_finished_hours: z.number().int().min(1).max(720) }),
     fallback: { show_finished_hours: 24 },
