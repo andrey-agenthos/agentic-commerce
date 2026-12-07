@@ -1,0 +1,581 @@
+[
+  {
+    "key": "monri",
+    "name": "Monri WebPay",
+    "vendor": "Monri Payments",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Card payments in Bosnia and Herzegovina: Components or Redirect, 3-D Secure, tokenization.",
+    "description": "Card payments in Bosnia and Herzegovina: Components or Redirect, 3-D Secure, tokenization.",
+    "logo_url": "https://assets.commerce.example/integrations/monri.svg",
+    "regions": ["BA", "HR", "SI", "RO", "MK"],
+    "capabilities": [
+      "payments.authorize",
+      "payments.charge",
+      "payments.capture",
+      "payments.refund",
+      "payments.cancel",
+      "payments.tokenize",
+      "payments.stored_methods",
+      "payments.webhooks",
+      "payments.3ds",
+      "payments.redirect",
+      "payments.wallets"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "merchant_key": {
+          "type": "string",
+          "title": "Merchant key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "authenticity_token": {
+          "type": "string",
+          "title": "Authenticity token",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "shop_id": {
+          "type": "string",
+          "title": "Shop ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["merchant_key", "authenticity_token", "shop_id"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "title": "Integration mode",
+          "enum": ["components", "redirect"]
+        },
+        "statement_descriptor": {
+          "type": "string",
+          "title": "Statement descriptor",
+          "maxLength": 22
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 0,
+    "supported_countries": ["BA"],
+    "supported_currencies": ["BAM", "EUR"],
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "hmac_sha256",
+      "events": ["payment.authorized", "payment.charged", "payment.failed"],
+      "auto_register": false
+    },
+    "rate_limit": {
+      "requests_per_second": 10,
+      "burst": 20,
+      "per": "connection"
+    }
+  },
+  {
+    "key": "stripe",
+    "name": "Stripe Payments",
+    "vendor": "Stripe",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Cards, wallets, BLIK, P24 and Klarna through Stripe.",
+    "description": "Cards, wallets, BLIK, P24 and Klarna through Stripe.",
+    "logo_url": "https://assets.commerce.example/integrations/stripe.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "payments.authorize",
+      "payments.charge",
+      "payments.capture",
+      "payments.capture_partial",
+      "payments.refund",
+      "payments.refund_partial",
+      "payments.cancel",
+      "payments.tokenize",
+      "payments.stored_methods",
+      "payments.webhooks",
+      "payments.disputes",
+      "payments.3ds",
+      "payments.wallets",
+      "payments.blik",
+      "payments.bnpl"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "secret_key": {
+          "type": "string",
+          "title": "Restricted key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "publishable_key": {
+          "type": "string",
+          "title": "Publishable key",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "webhook_secret": {
+          "type": "string",
+          "title": "Webhook signing secret",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["secret_key", "publishable_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 1,
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "provider_sdk",
+      "auto_register": true
+    }
+  },
+  {
+    "key": "payu",
+    "name": "PayU",
+    "vendor": "PayU",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "BLIK, pay-by-link, cards and instalments.",
+    "description": "BLIK, pay-by-link, cards and instalments.",
+    "logo_url": "https://assets.commerce.example/integrations/payu.svg",
+    "regions": ["PL", "EU"],
+    "capabilities": [
+      "payments.charge",
+      "payments.refund",
+      "payments.webhooks",
+      "payments.blik",
+      "payments.redirect"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "pos_id": {
+          "type": "string",
+          "title": "POS ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "client_id": {
+          "type": "string",
+          "title": "Client ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "client_secret": {
+          "type": "string",
+          "title": "Client secret",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "second_key": {
+          "type": "string",
+          "title": "Second key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["pos_id", "client_id", "client_secret", "second_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 2
+  },
+  {
+    "key": "przelewy24",
+    "name": "Przelewy24",
+    "vendor": "PayPro",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "BLIK, pay-by-link and cards.",
+    "description": "BLIK, pay-by-link and cards.",
+    "logo_url": "https://assets.commerce.example/integrations/przelewy24.svg",
+    "regions": ["PL"],
+    "capabilities": [
+      "payments.charge",
+      "payments.refund",
+      "payments.webhooks",
+      "payments.blik",
+      "payments.redirect"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "merchant_id": {
+          "type": "string",
+          "title": "Merchant ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "pos_id": {
+          "type": "string",
+          "title": "POS ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "crc": {
+          "type": "string",
+          "title": "CRC key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["merchant_id", "pos_id", "crc", "api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 3
+  },
+  {
+    "key": "paypal",
+    "name": "PayPal",
+    "vendor": "PayPal",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "PayPal wallet and Pay Later.",
+    "description": "PayPal wallet and Pay Later.",
+    "logo_url": "https://assets.commerce.example/integrations/paypal.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "payments.authorize",
+      "payments.charge",
+      "payments.capture",
+      "payments.refund",
+      "payments.webhooks",
+      "payments.redirect"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "title": "Client ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "client_secret": {
+          "type": "string",
+          "title": "Client secret",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["client_id", "client_secret"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 4
+  },
+  {
+    "key": "adyen",
+    "name": "Adyen",
+    "vendor": "Adyen",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Cards, BLIK, iDEAL, Klarna and wallets.",
+    "description": "Cards, BLIK, iDEAL, Klarna and wallets.",
+    "logo_url": "https://assets.commerce.example/integrations/adyen.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "payments.authorize",
+      "payments.charge",
+      "payments.capture",
+      "payments.capture_partial",
+      "payments.capture_multiple",
+      "payments.refund",
+      "payments.cancel",
+      "payments.tokenize",
+      "payments.disputes",
+      "payments.webhooks",
+      "payments.wallets",
+      "payments.blik"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "hmac_key": {
+          "type": "string",
+          "title": "HMAC key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "merchant_account": {
+          "type": "string",
+          "title": "Merchant account",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["api_key", "hmac_key", "merchant_account"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 5
+  },
+  {
+    "key": "klarna",
+    "name": "Klarna Payments",
+    "vendor": "Klarna",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Buy now, pay later.",
+    "description": "Buy now, pay later.",
+    "logo_url": "https://assets.commerce.example/integrations/klarna.svg",
+    "regions": ["EU", "US"],
+    "capabilities": ["payments.authorize", "payments.capture", "payments.refund", "payments.bnpl"],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 6
+  },
+  {
+    "key": "mollie",
+    "name": "Mollie",
+    "vendor": "Mollie",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "iDEAL, Bancontact, BLIK and cards.",
+    "description": "iDEAL, Bancontact, BLIK and cards.",
+    "logo_url": "https://assets.commerce.example/integrations/mollie.svg",
+    "regions": ["EU"],
+    "capabilities": [
+      "payments.charge",
+      "payments.refund",
+      "payments.webhooks",
+      "payments.blik",
+      "payments.redirect"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "same_credentials_flag",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 7
+  },
+  {
+    "key": "tpay",
+    "name": "Tpay",
+    "vendor": "Tpay",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "BLIK and pay-by-link.",
+    "description": "BLIK and pay-by-link.",
+    "logo_url": "https://assets.commerce.example/integrations/tpay.svg",
+    "regions": ["PL"],
+    "capabilities": ["payments.charge", "payments.blik", "payments.redirect"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 8
+  },
+  {
+    "key": "paynow",
+    "name": "Paynow (mBank)",
+    "vendor": "mElements",
+    "category": "payment",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "BLIK and pay-by-link by mBank.",
+    "description": "BLIK and pay-by-link by mBank.",
+    "logo_url": "https://assets.commerce.example/integrations/paynow.svg",
+    "regions": ["PL"],
+    "capabilities": ["payments.charge", "payments.blik", "payments.redirect"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 9
+  }
+]

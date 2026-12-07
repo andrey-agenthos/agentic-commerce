@@ -1,0 +1,1167 @@
+[
+  {
+    "key": "allegro",
+    "name": "Allegro",
+    "vendor": "Allegro",
+    "category": "marketplace",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Publish offers and import orders from Allegro.",
+    "description": "Publish offers and import orders from Allegro.",
+    "logo_url": "https://assets.commerce.example/integrations/allegro.svg",
+    "regions": ["PL", "EU"],
+    "capabilities": [
+      "offers.publish",
+      "offers.update_stock",
+      "offers.update_price",
+      "offers.end",
+      "orders.import",
+      "orders.fulfillment_push",
+      "returns.import",
+      "categories.parameters"
+    ],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 58,
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://allegro.pl/auth/oauth/authorize",
+      "token_url": "https://allegro.pl/auth/oauth/token",
+      "sandbox_authorization_url": "https://allegro.pl.allegrosandbox.pl/auth/oauth/authorize",
+      "sandbox_token_url": "https://allegro.pl.allegrosandbox.pl/auth/oauth/token",
+      "scopes": [
+        "allegro:api:sale:offers:write",
+        "allegro:api:orders:read",
+        "allegro:api:orders:write"
+      ],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": true,
+        "refresh_before_seconds": 600
+      },
+      "account_info_method": "get_account"
+    }
+  },
+  {
+    "key": "amazon_marketplace",
+    "name": "Amazon Marketplace",
+    "vendor": "Amazon",
+    "category": "marketplace",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Offers and orders on Amazon Marketplace.",
+    "description": "Offers and orders on Amazon Marketplace.",
+    "logo_url": "https://assets.commerce.example/integrations/amazon_marketplace.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["offers.publish", "offers.update_stock", "orders.import"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 59,
+    "app_identifier": "first-party.amazon_marketplace",
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.amazon_marketplace.example/authorize",
+      "token_url": "https://auth.amazon_marketplace.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "ebay",
+    "name": "eBay",
+    "vendor": "eBay",
+    "category": "marketplace",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Offers and orders on eBay.",
+    "description": "Offers and orders on eBay.",
+    "logo_url": "https://assets.commerce.example/integrations/ebay.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["offers.publish", "offers.update_stock", "orders.import"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 60,
+    "app_identifier": "first-party.ebay",
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.ebay.example/authorize",
+      "token_url": "https://auth.ebay.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "empik",
+    "name": "Empik Marketplace",
+    "vendor": "Empik",
+    "category": "marketplace",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Offers and orders on Empik Marketplace.",
+    "description": "Offers and orders on Empik Marketplace.",
+    "logo_url": "https://assets.commerce.example/integrations/empik.svg",
+    "regions": ["PL"],
+    "capabilities": ["offers.publish", "offers.update_stock", "orders.import"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 61,
+    "app_identifier": "first-party.empik",
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.empik.example/authorize",
+      "token_url": "https://auth.empik.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "google_merchant_center",
+    "name": "Google Merchant Center",
+    "vendor": "Google",
+    "category": "product_feed",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Hosted feed, Merchant API push and item statuses.",
+    "description": "Hosted feed, Merchant API push and item statuses.",
+    "logo_url": "https://assets.commerce.example/integrations/google_merchant_center.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["feed.hosted_file", "feed.api_push", "feed.item_statuses"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 62,
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.google_merchant_center.example/authorize",
+      "token_url": "https://auth.google_merchant_center.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "meta_catalog",
+    "name": "Meta (Facebook/Instagram) Catalog",
+    "vendor": "Meta",
+    "category": "product_feed",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Catalog feed for Facebook and Instagram.",
+    "description": "Catalog feed for Facebook and Instagram.",
+    "logo_url": "https://assets.commerce.example/integrations/meta_catalog.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["feed.hosted_file", "feed.api_push", "feed.item_statuses"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 63,
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.meta_catalog.example/authorize",
+      "token_url": "https://auth.meta_catalog.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "ceneo",
+    "name": "Ceneo",
+    "vendor": "Ceneo",
+    "category": "product_feed",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Hosted XML feed for Ceneo.",
+    "description": "Hosted XML feed for Ceneo.",
+    "logo_url": "https://assets.commerce.example/integrations/ceneo.svg",
+    "regions": ["PL"],
+    "capabilities": ["feed.hosted_file"],
+    "auth_type": "none",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 64
+  },
+  {
+    "key": "generic_feed",
+    "name": "Generic CSV/XML feed",
+    "vendor": "Platform",
+    "category": "product_feed",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Hosted CSV or XML product feed.",
+    "description": "Hosted CSV or XML product feed.",
+    "logo_url": "https://assets.commerce.example/integrations/generic_feed.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["feed.hosted_file", "feed.sftp"],
+    "auth_type": "none",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": true,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 65
+  },
+  {
+    "key": "ga4",
+    "name": "Google Analytics 4 (Measurement Protocol)",
+    "vendor": "Google",
+    "category": "analytics",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Server-side GA4 events.",
+    "description": "Server-side GA4 events.",
+    "logo_url": "https://assets.commerce.example/integrations/ga4.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["events.send", "events.validate"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "measurement_id": {
+          "type": "string",
+          "title": "Measurement ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "api_secret": {
+          "type": "string",
+          "title": "API secret",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["measurement_id", "api_secret"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 66
+  },
+  {
+    "key": "meta_capi",
+    "name": "Meta Conversions API",
+    "vendor": "Meta",
+    "category": "analytics",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Server-side Meta events.",
+    "description": "Server-side Meta events.",
+    "logo_url": "https://assets.commerce.example/integrations/meta_capi.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["events.send", "events.validate"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "pixel_id": {
+          "type": "string",
+          "title": "Pixel ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "access_token": {
+          "type": "string",
+          "title": "Access token",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["pixel_id", "access_token"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 67
+  },
+  {
+    "key": "tiktok_events",
+    "name": "TikTok Events API",
+    "vendor": "TikTok",
+    "category": "analytics",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Server-side TikTok events.",
+    "description": "Server-side TikTok events.",
+    "logo_url": "https://assets.commerce.example/integrations/tiktok_events.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["events.send"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 68
+  },
+  {
+    "key": "segment",
+    "name": "Segment",
+    "vendor": "Twilio",
+    "category": "analytics",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Track and identify calls.",
+    "description": "Track and identify calls.",
+    "logo_url": "https://assets.commerce.example/integrations/segment.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["events.send"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 69,
+    "app_identifier": "first-party.segment"
+  },
+  {
+    "key": "signifyd",
+    "name": "Signifyd",
+    "vendor": "Signifyd",
+    "category": "fraud",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Fraud screening with chargeback guarantee.",
+    "description": "Fraud screening with chargeback guarantee.",
+    "logo_url": "https://assets.commerce.example/integrations/signifyd.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "fraud.screen_order",
+      "fraud.guarantee",
+      "fraud.feedback",
+      "fraud.async_decision"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 70
+  },
+  {
+    "key": "stripe_radar",
+    "name": "Stripe Radar",
+    "vendor": "Stripe",
+    "category": "fraud",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Risk score read from Stripe payments.",
+    "description": "Risk score read from Stripe payments.",
+    "logo_url": "https://assets.commerce.example/integrations/stripe_radar.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["fraud.screen_checkout"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {
+        "credentials_from_connection_id": {
+          "type": "string",
+          "title": "Share credentials of the Stripe connection"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 71
+  },
+  {
+    "key": "google_address_validation",
+    "name": "Google Address Validation + Places Autocomplete",
+    "vendor": "Google",
+    "category": "address_validation",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Address validation and autocomplete.",
+    "description": "Address validation and autocomplete.",
+    "logo_url": "https://assets.commerce.example/integrations/google_address_validation.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["address.validate", "address.autocomplete", "address.geocode"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 72
+  },
+  {
+    "key": "loqate",
+    "name": "Loqate",
+    "vendor": "GBG",
+    "category": "address_validation",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Address validation and autocomplete.",
+    "description": "Address validation and autocomplete.",
+    "logo_url": "https://assets.commerce.example/integrations/loqate.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["address.validate", "address.autocomplete"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 73,
+    "app_identifier": "first-party.loqate"
+  },
+  {
+    "key": "algolia",
+    "name": "Algolia",
+    "vendor": "Algolia",
+    "category": "search",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Hosted search engine.",
+    "description": "Hosted search engine.",
+    "logo_url": "https://assets.commerce.example/integrations/algolia.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["search.index", "search.query", "search.synonyms", "search.facets"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string",
+          "title": "Application ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "admin_api_key": {
+          "type": "string",
+          "title": "Admin API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["app_id", "admin_api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 74
+  },
+  {
+    "key": "typesense",
+    "name": "Typesense",
+    "vendor": "Typesense",
+    "category": "search",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Search engine.",
+    "description": "Search engine.",
+    "logo_url": "https://assets.commerce.example/integrations/typesense.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["search.index", "search.query", "search.synonyms", "search.facets"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "title": "Host",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false,
+          "pattern": "^https://"
+        },
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["host", "api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 75
+  },
+  {
+    "key": "meilisearch",
+    "name": "Meilisearch",
+    "vendor": "Meilisearch",
+    "category": "search",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Search engine.",
+    "description": "Search engine.",
+    "logo_url": "https://assets.commerce.example/integrations/meilisearch.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["search.index", "search.query", "search.synonyms", "search.facets"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "title": "Host",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false,
+          "pattern": "^https://"
+        },
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["host", "api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 76
+  },
+  {
+    "key": "contentful",
+    "name": "Contentful",
+    "vendor": "Contentful",
+    "category": "cms",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Headless CMS.",
+    "description": "Headless CMS.",
+    "logo_url": "https://assets.commerce.example/integrations/contentful.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["cms.entries_pull", "cms.references_push", "cms.webhooks"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 77,
+    "app_identifier": "first-party.contentful"
+  },
+  {
+    "key": "sanity",
+    "name": "Sanity",
+    "vendor": "Sanity",
+    "category": "cms",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Headless CMS.",
+    "description": "Headless CMS.",
+    "logo_url": "https://assets.commerce.example/integrations/sanity.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["cms.entries_pull", "cms.references_push", "cms.webhooks"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 78,
+    "app_identifier": "first-party.sanity"
+  },
+  {
+    "key": "zendesk",
+    "name": "Zendesk",
+    "vendor": "Zendesk",
+    "category": "helpdesk",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Customer sync and sidebar.",
+    "description": "Customer sync and sidebar.",
+    "logo_url": "https://assets.commerce.example/integrations/zendesk.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["helpdesk.customers_sync", "helpdesk.tickets", "helpdesk.sidebar"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 79,
+    "app_identifier": "first-party.zendesk",
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.zendesk.example/authorize",
+      "token_url": "https://auth.zendesk.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "gorgias",
+    "name": "Gorgias",
+    "vendor": "Gorgias",
+    "category": "helpdesk",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Customer sync and sidebar.",
+    "description": "Customer sync and sidebar.",
+    "logo_url": "https://assets.commerce.example/integrations/gorgias.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["helpdesk.customers_sync", "helpdesk.tickets", "helpdesk.sidebar"],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 80,
+    "app_identifier": "first-party.gorgias"
+  },
+  {
+    "key": "nbp",
+    "name": "NBP exchange rates",
+    "vendor": "Narodowy Bank Polski",
+    "category": "exchange_rates",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Daily rates of the Polish central bank.",
+    "description": "Daily rates of the Polish central bank.",
+    "logo_url": "https://assets.commerce.example/integrations/nbp.svg",
+    "regions": ["PL"],
+    "capabilities": ["rates.get"],
+    "auth_type": "none",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 84
+  },
+  {
+    "key": "ecb",
+    "name": "ECB exchange rates",
+    "vendor": "European Central Bank",
+    "category": "exchange_rates",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Daily euro reference rates.",
+    "description": "Daily euro reference rates.",
+    "logo_url": "https://assets.commerce.example/integrations/ecb.svg",
+    "regions": ["EU"],
+    "capabilities": ["rates.get"],
+    "auth_type": "none",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 85
+  },
+  {
+    "key": "cbbh",
+    "name": "Central Bank of BiH exchange rates",
+    "vendor": "Central Bank of Bosnia and Herzegovina",
+    "category": "exchange_rates",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Daily rates of the Central Bank of Bosnia and Herzegovina.",
+    "description": "Daily rates of the Central Bank of Bosnia and Herzegovina.",
+    "logo_url": "https://assets.commerce.example/integrations/cbbh.svg",
+    "regions": ["BA"],
+    "capabilities": ["rates.get"],
+    "auth_type": "none",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 86
+  },
+  {
+    "key": "openexchangerates",
+    "name": "Open Exchange Rates",
+    "vendor": "Open Exchange Rates",
+    "category": "exchange_rates",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Exchange rates by API.",
+    "description": "Exchange rates by API.",
+    "logo_url": "https://assets.commerce.example/integrations/openexchangerates.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["rates.get"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 87
+  },
+  {
+    "key": "deepl",
+    "name": "DeepL",
+    "vendor": "DeepL",
+    "category": "machine_translation",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Machine translation.",
+    "description": "Machine translation.",
+    "logo_url": "https://assets.commerce.example/integrations/deepl.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["translate.text", "translate.glossary"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 88
+  },
+  {
+    "key": "google_translate",
+    "name": "Google Cloud Translation",
+    "vendor": "Google",
+    "category": "machine_translation",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Machine translation.",
+    "description": "Machine translation.",
+    "logo_url": "https://assets.commerce.example/integrations/google_translate.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["translate.text", "translate.glossary"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 89
+  }
+]

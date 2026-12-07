@@ -59,6 +59,10 @@ export const CROSS_ENV_REASONS = {
     "F04.3: the 5-minute sweeper lists the environment API keys of all environments that expire, finished a rotation overlap or are due an expiry warning, then works on each inside its environment's scope.",
   availability_recompute_claim:
     "F10.5: the recompute job lists the environments that have queued variant × channel availability recomputations, then drains each queue inside that environment's scope.",
+  integration_definition_seed:
+    'F24.1: the deploy seeds integration_definition, a global table, from the definition files in the repository.',
+  integration_health_scan:
+    "F24.4: the 1-minute health job lists the active integration connections of all environments whose health check is due, then runs each check inside its environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;
