@@ -1,0 +1,806 @@
+[
+  {
+    "key": "amazon_ses",
+    "name": "Amazon SES",
+    "vendor": "Amazon Web Services",
+    "category": "email",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Transactional and campaign email through Amazon SES.",
+    "description": "Transactional and campaign email through Amazon SES.",
+    "logo_url": "https://assets.commerce.example/integrations/amazon_ses.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "email.send",
+      "email.batch",
+      "email.attachments",
+      "email.webhooks",
+      "email.domains"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "access_key_id": {
+          "type": "string",
+          "title": "Access key ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "secret_access_key": {
+          "type": "string",
+          "title": "Secret access key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "region": {
+          "type": "string",
+          "title": "AWS region",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["access_key_id", "secret_access_key", "region"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 34,
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "provider_sdk",
+      "events": ["message.delivered", "message.bounced", "message.complained"],
+      "auto_register": true
+    }
+  },
+  {
+    "key": "smtp",
+    "name": "Generic SMTP",
+    "vendor": "SMTP",
+    "category": "email",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Send email through any SMTP server (no delivery events).",
+    "description": "Send email through any SMTP server (no delivery events).",
+    "logo_url": "https://assets.commerce.example/integrations/smtp.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["email.send", "email.attachments"],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "title": "Host",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "port": {
+          "type": "string",
+          "title": "Port",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false,
+          "pattern": "^[0-9]{1,5}$"
+        },
+        "security": {
+          "type": "string",
+          "title": "Security",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false,
+          "enum": ["none", "starttls", "tls"]
+        },
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["host", "port", "security", "username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 35
+  },
+  {
+    "key": "postmark",
+    "name": "Postmark",
+    "vendor": "Postmark",
+    "category": "email",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Email delivery through Postmark.",
+    "description": "Email delivery through Postmark.",
+    "logo_url": "https://assets.commerce.example/integrations/postmark.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["email.send", "email.batch", "email.webhooks", "email.domains"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 36,
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "hmac_sha256",
+      "auto_register": true
+    }
+  },
+  {
+    "key": "sendgrid",
+    "name": "SendGrid",
+    "vendor": "Twilio",
+    "category": "email",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Email delivery through SendGrid.",
+    "description": "Email delivery through SendGrid.",
+    "logo_url": "https://assets.commerce.example/integrations/sendgrid.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "email.send",
+      "email.batch",
+      "email.webhooks",
+      "email.domains",
+      "email.suppressions_sync"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 37,
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "hmac_sha256",
+      "auto_register": true
+    }
+  },
+  {
+    "key": "mailgun",
+    "name": "Mailgun",
+    "vendor": "Sinch",
+    "category": "email",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Email delivery through Mailgun.",
+    "description": "Email delivery through Mailgun.",
+    "logo_url": "https://assets.commerce.example/integrations/mailgun.svg",
+    "regions": ["GLOBAL", "EU"],
+    "capabilities": ["email.send", "email.webhooks", "email.domains", "email.suppressions_sync"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 38,
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "hmac_sha256",
+      "auto_register": true
+    }
+  },
+  {
+    "key": "twilio_sms",
+    "name": "Twilio (SMS)",
+    "vendor": "Twilio",
+    "category": "sms",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "SMS with delivery webhooks, inbound STOP and number lookup.",
+    "description": "SMS with delivery webhooks, inbound STOP and number lookup.",
+    "logo_url": "https://assets.commerce.example/integrations/twilio_sms.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "sms.send",
+      "sms.unicode",
+      "sms.alphanumeric_sender",
+      "sms.delivery_reports",
+      "sms.inbound",
+      "sms.number_lookup"
+    ],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "account_sid": {
+          "type": "string",
+          "title": "Account SID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "auth_token": {
+          "type": "string",
+          "title": "Auth token",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["account_sid", "auth_token"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 39,
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "hmac_sha1",
+      "auto_register": false
+    }
+  },
+  {
+    "key": "smsapi_pl",
+    "name": "SMSAPI.pl",
+    "vendor": "LINK Mobility",
+    "category": "sms",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Polish SMS gateway.",
+    "description": "Polish SMS gateway.",
+    "logo_url": "https://assets.commerce.example/integrations/smsapi_pl.svg",
+    "regions": ["PL"],
+    "capabilities": ["sms.send", "sms.unicode", "sms.alphanumeric_sender", "sms.delivery_reports"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 40
+  },
+  {
+    "key": "vonage_sms",
+    "name": "Vonage (SMS)",
+    "vendor": "Vonage",
+    "category": "sms",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "SMS with delivery reports.",
+    "description": "SMS with delivery reports.",
+    "logo_url": "https://assets.commerce.example/integrations/vonage_sms.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["sms.send", "sms.delivery_reports"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 41
+  },
+  {
+    "key": "fcm",
+    "name": "Firebase Cloud Messaging",
+    "vendor": "Google",
+    "category": "push",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Push notifications through FCM.",
+    "description": "Push notifications through FCM.",
+    "logo_url": "https://assets.commerce.example/integrations/fcm.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["push.android", "push.web", "push.ios", "push.topics"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "service_account_json": {
+          "type": "string",
+          "title": "Service account JSON",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["service_account_json"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 42
+  },
+  {
+    "key": "apns",
+    "name": "Apple Push Notification service",
+    "vendor": "Apple",
+    "category": "push",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "iOS push notifications.",
+    "description": "iOS push notifications.",
+    "logo_url": "https://assets.commerce.example/integrations/apns.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["push.ios"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "key_p8": {
+          "type": "string",
+          "title": "Token key (.p8)",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "key_id": {
+          "type": "string",
+          "title": "Key ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "team_id": {
+          "type": "string",
+          "title": "Team ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["key_p8", "key_id", "team_id"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 43
+  },
+  {
+    "key": "onesignal",
+    "name": "OneSignal",
+    "vendor": "OneSignal",
+    "category": "push",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Push by external user id.",
+    "description": "Push by external user id.",
+    "logo_url": "https://assets.commerce.example/integrations/onesignal.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["push.ios", "push.android", "push.web"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 44
+  },
+  {
+    "key": "twilio_whatsapp",
+    "name": "WhatsApp via Twilio",
+    "vendor": "Twilio",
+    "category": "whatsapp",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "WhatsApp templates and session messages.",
+    "description": "WhatsApp templates and session messages.",
+    "logo_url": "https://assets.commerce.example/integrations/twilio_whatsapp.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["whatsapp.templates", "whatsapp.session_messages", "whatsapp.inbound"],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 45
+  },
+  {
+    "key": "meta_whatsapp",
+    "name": "WhatsApp Cloud API (Meta)",
+    "vendor": "Meta",
+    "category": "whatsapp",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "WhatsApp Business Cloud API.",
+    "description": "WhatsApp Business Cloud API.",
+    "logo_url": "https://assets.commerce.example/integrations/meta_whatsapp.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "whatsapp.templates",
+      "whatsapp.session_messages",
+      "whatsapp.media",
+      "whatsapp.inbound"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 46
+  },
+  {
+    "key": "infobip_viber",
+    "name": "Viber Business Messages via Infobip",
+    "vendor": "Infobip",
+    "category": "viber",
+    "secondary_categories": ["sms"],
+    "provider_type": "builtin",
+    "short_description": "Viber messages with delivery and seen reports.",
+    "description": "Viber messages with delivery and seen reports.",
+    "logo_url": "https://assets.commerce.example/integrations/infobip_viber.svg",
+    "regions": ["GLOBAL", "EU"],
+    "capabilities": [
+      "viber.send",
+      "viber.rich_media",
+      "viber.delivery_reports",
+      "viber.block_events",
+      "viber.sms_failover"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "base_url": {
+          "type": "string",
+          "title": "Base URL",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false,
+          "pattern": "^https://"
+        }
+      },
+      "required": ["api_key", "base_url"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 47
+  },
+  {
+    "key": "vonage_viber",
+    "name": "Viber via Vonage Messages API",
+    "vendor": "Vonage",
+    "category": "viber",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Viber messages through Vonage.",
+    "description": "Viber messages through Vonage.",
+    "logo_url": "https://assets.commerce.example/integrations/vonage_viber.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["viber.send", "viber.rich_media", "viber.delivery_reports"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 48
+  },
+  {
+    "key": "slack",
+    "name": "Slack",
+    "vendor": "Slack",
+    "category": "chat",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Post staff alerts to Slack.",
+    "description": "Post staff alerts to Slack.",
+    "logo_url": "https://assets.commerce.example/integrations/slack.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["chat.post_message"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 90,
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.slack.example/authorize",
+      "token_url": "https://auth.slack.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  },
+  {
+    "key": "ms_teams",
+    "name": "Microsoft Teams",
+    "vendor": "Microsoft",
+    "category": "chat",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Post staff alerts to Teams.",
+    "description": "Post staff alerts to Teams.",
+    "logo_url": "https://assets.commerce.example/integrations/ms_teams.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["chat.post_message"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 91,
+    "app_identifier": "first-party.ms_teams",
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.ms_teams.example/authorize",
+      "token_url": "https://auth.ms_teams.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    }
+  }
+]
