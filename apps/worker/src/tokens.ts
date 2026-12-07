@@ -1,6 +1,13 @@
 import type { EventRegistry } from '@commerce/contracts';
 import type { BrokenChain } from '@commerce/db';
-import type { ConsumerDefinition, ScheduledJob } from '@commerce/events';
+import type {
+  ConsumerDefinition,
+  HostResolver,
+  ScheduledJob,
+  SecretVault,
+  Sender,
+  WebhookNotifier,
+} from '@commerce/events';
 
 export const WORKER_CONFIG = Symbol('WORKER_CONFIG');
 export const WORKER_OPTIONS = Symbol('WORKER_OPTIONS');
@@ -12,6 +19,15 @@ export type WorkerOptions = {
   jobs?: readonly ScheduledJob[];
   /** Event declarations to seed. Default: the platform registry. */
   events?: EventRegistry;
+  /** Webhook dispatcher (F04.9). Default: the real transport and DNS, the vault from `WEBHOOK_SECRET_KEY`. */
+  webhooks?: {
+    vault?: SecretVault;
+    send?: Sender;
+    resolve?: HostResolver;
+    notifier?: WebhookNotifier;
+    /** Tick of the dispatcher loop; 0 turns it off. Default 1000 ms. */
+    intervalMs?: number;
+  };
   attempts?: number;
   backoffMs?: (attempt: number) => number;
   relayMinAgeMs?: number;
