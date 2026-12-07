@@ -42,7 +42,6 @@ import {
   overlapError,
   specificityOf,
   type CleanCountry,
-  type CountryInput,
   type ZoneWarning,
 } from './zone-rules.js';
 
@@ -51,7 +50,6 @@ import {
 
 type ZoneRow = schema.ShippingZoneRow;
 type CreateInput = Parameters<OperationHandler<typeof shippingZoneCreate>>[0];
-type UpdateInput = Parameters<OperationHandler<typeof shippingZoneUpdate>>[0];
 
 const shzId = (id: string) => encodePublicId('shz', id);
 const whId = (id: string) => encodePublicId('wh', id);

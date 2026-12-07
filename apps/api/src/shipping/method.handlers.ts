@@ -132,6 +132,8 @@ const FILTER_COLUMNS: FilterColumns = {
   external_reference: { expr: sql`external_reference`, type: 'text' },
 };
 
+const has = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined;
+
 const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 
 const actorColumns = (context: OperationContext) => ({
@@ -178,7 +180,11 @@ function tierBasis(
       const dimension = method.rate_config['dimension'];
       return dimension === 'price' || dimension === 'quantity' ? dimension : 'weight';
     }
-    default:
+    case 'flat':
+    case 'per_item':
+    case 'free':
+    case 'carrier_calculated':
+    case 'external_app':
       return undefined;
   }
 }
@@ -311,7 +317,7 @@ export function methodHandlers(deps: ShippingDependencies) {
     }
     const min = merged['min_order_value_amount'] as string | null | undefined;
     const max = merged['max_order_value_amount'] as string | null | undefined;
-    if (max != null && parseDecimal(max) <= parseDecimal(min ?? '0')) {
+    if (has(max) && parseDecimal(max) <= parseDecimal(min ?? '0')) {
       throw invalid(`${field}.max_order_value`, 'max_not_above_min');
     }
     if (existing) {
@@ -372,32 +378,30 @@ export function methodHandlers(deps: ShippingDependencies) {
     for (const [index, item] of items.entries()) {
       const at = `${field}[${String(index)}]`;
       const hasDestination =
-        item.destination_country != null ||
-        item.destination_subdivision != null ||
-        item.destination_postal_pattern != null;
+        has(item.destination_country) ||
+        has(item.destination_subdivision) ||
+        has(item.destination_postal_pattern);
       if (hasDestination && method.rate_type !== 'table') {
         throw invalid(at, 'destination_only_for_table');
       }
       const min = amount(item.min_value ?? '0', boundPlaces, `${at}.min_value`);
-      const max =
-        item.max_value == null ? null : amount(item.max_value, boundPlaces, `${at}.max_value`);
+      const max = !has(item.max_value)
+        ? null
+        : amount(item.max_value, boundPlaces, `${at}.max_value`);
       if (max !== null && max <= min) throw invalid(`${at}.max_value`, 'max_not_above_min');
-      const perAmount =
-        item.per_unit_amount == null
-          ? null
-          : amount(item.per_unit_amount, decimals, `${at}.per_unit_amount`);
-      const perSize =
-        item.per_unit_size == null
-          ? null
-          : amount(item.per_unit_size, boundPlaces, `${at}.per_unit_size`);
+      const perAmount = !has(item.per_unit_amount)
+        ? null
+        : amount(item.per_unit_amount, decimals, `${at}.per_unit_amount`);
+      const perSize = !has(item.per_unit_size)
+        ? null
+        : amount(item.per_unit_size, boundPlaces, `${at}.per_unit_size`);
       if ((perAmount === null) !== (perSize === null) || (perSize !== null && perSize <= 0n)) {
         throw invalid(`${at}.per_unit_size`, 'per_unit_pair');
       }
-      const postal =
-        item.destination_postal_pattern == null
-          ? null
-          : checkPattern(item.destination_postal_pattern, `${at}.destination_postal_pattern`);
-      if (postal !== null && item.destination_country == null) {
+      const postal = !has(item.destination_postal_pattern)
+        ? null
+        : checkPattern(item.destination_postal_pattern, `${at}.destination_postal_pattern`);
+      if (postal !== null && !has(item.destination_country)) {
         throw invalid(`${at}.destination_country`, 'country_required_for_postal');
       }
       rows.push({
@@ -428,7 +432,7 @@ export function methodHandlers(deps: ShippingDependencies) {
       const list = groups.get(key) ?? [];
       list.push({
         min: parseDecimal(row.min_value as string),
-        max: row.max_value == null ? null : parseDecimal(row.max_value),
+        max: !has(row.max_value) ? null : parseDecimal(row.max_value),
         index,
       });
       groups.set(key, list);
@@ -564,8 +568,8 @@ export function methodHandlers(deps: ShippingDependencies) {
       checkRateConfig(rateType, input.rate_config);
       out.rate_config = input.rate_config;
     }
-    if (input.carrier_account_id != null) throw invalid('carrier_account_id', 'not_available');
-    if (input.external_app_id != null) throw invalid('external_app_id', 'not_available');
+    if (has(input.carrier_account_id)) throw invalid('carrier_account_id', 'not_available');
+    if (has(input.external_app_id)) throw invalid('external_app_id', 'not_available');
     if (input.carrier_service_code !== undefined)
       out.carrier_service_code = input.carrier_service_code;
     if (input.pickup_point_provider !== undefined)
@@ -667,6 +671,7 @@ export function methodHandlers(deps: ShippingDependencies) {
         throw invalid('fulfillment_type', 'fulfillment_type_not_available');
       }
       const {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the zone id is resolved above
         shipping_zone_id: _z,
         channel_listings,
         tiers,
@@ -674,7 +679,6 @@ export function methodHandlers(deps: ShippingDependencies) {
         excluded_product_ids,
         ...fields
       } = input;
-      void _z;
       const values = await fieldValues(fields, {
         rate_type: input.rate_type ?? 'flat',
         fulfillment_type: input.fulfillment_type ?? 'ship_to_address',
@@ -755,9 +759,8 @@ export function methodHandlers(deps: ShippingDependencies) {
       if (input.expected_version !== undefined) {
         assertExpectedVersion(current.version, input.expected_version);
       }
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- both are handled before
       const { id: _id, expected_version: _v, ...fields } = input;
-      void _id;
-      void _v;
       const values = await fieldValues(fields as FieldInput, current);
       const next = { ...current, ...values } as MethodRow;
       checkMerged(next);
@@ -1052,7 +1055,7 @@ export function methodHandlers(deps: ShippingDependencies) {
     translate: (async (input, context) => {
       const environment = environmentOf(context);
       const method = await findMethod(environment.id, input.id, { lock: true, field: 'id' });
-      if (input.name != null && input.name.length > 200) throw invalid('name', 'invalid_length');
+      if (has(input.name) && input.name.length > 200) throw invalid('name', 'invalid_length');
       checkDescription(input.description);
       const hash = sourceHash(method.name, method.description);
       await db
