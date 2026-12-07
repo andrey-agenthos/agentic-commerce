@@ -1,11 +1,7 @@
 // F06 §8.10, §8.11, §9.2: input type conversion, unit change and the check of held values against
 // the current `input_config` (slice F06.8). Handlers: apps/api/src/attributes/conversion.handlers.ts.
 import { z } from 'zod';
-import {
-  AttributeSchema,
-  INPUT_TYPE_VALUES,
-  UNIT_SYSTEM_VALUES,
-} from './attribute.js';
+import { AttributeSchema, INPUT_TYPE_VALUES, UNIT_SYSTEM_VALUES } from './attribute.js';
 import { ImpactReportSchema } from './impact.js';
 import { registry } from './registry.js';
 

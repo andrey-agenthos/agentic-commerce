@@ -16,7 +16,15 @@ import {
   slugBase,
   UNIQUE_ALLOWED_TYPES,
 } from './rules.js';
-import { canonical, decimal, parseDecimal, round, scaleOf, toFixed, wholeDigits } from './validation/decimal.js';
+import {
+  canonical,
+  decimal,
+  parseDecimal,
+  round,
+  scaleOf,
+  toFixed,
+  wholeDigits,
+} from './validation/decimal.js';
 
 // F06 §8.10: input type conversion. `planConversion` is read-only and answers the preview (the
 // matrix, what would be lost, warnings); `applyConversion` transforms the held values in place
@@ -168,7 +176,9 @@ async function ownedRows(attributeId: string, kind: InputType): Promise<OwnedRow
 }
 
 /** The distinct texts, keyed like the choice name rule (BR-F06-12), in first-seen order. */
-function distinctTexts(rows: readonly OwnedRow[]): Map<string, { name: string; owners: OwnedRow[] }> {
+function distinctTexts(
+  rows: readonly OwnedRow[],
+): Map<string, { name: string; owners: OwnedRow[] }> {
   const groups = new Map<string, { name: string; owners: OwnedRow[] }>();
   for (const row of rows) {
     const text = (row.plain_text ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
@@ -213,7 +223,10 @@ export async function planConversion(
   }
   const config = convertedConfig(to, row.input_config, options.inputConfig);
   if ('issues' in config) {
-    plan.blocking.push({ code: 'INVALID', details: { reason: 'input_config', issues: config.issues } });
+    plan.blocking.push({
+      code: 'INVALID',
+      details: { reason: 'input_config', issues: config.issues },
+    });
     return plan;
   }
   plan.config = config.config;
@@ -293,7 +306,10 @@ export async function planConversion(
       break;
     }
     case 'date_time>date':
-      plan.warnings.push({ code: 'TIME_OF_DAY_LOST', details: { timezone: await deps.store.timezone() } });
+      plan.warnings.push({
+        code: 'TIME_OF_DAY_LOST',
+        details: { timezone: await deps.store.timezone() },
+      });
       break;
     case 'plain_text>dropdown':
     case 'plain_text>multiselect': {
@@ -330,7 +346,10 @@ export async function planConversion(
           if (failures.length < 100) {
             const kind = owned.owner_product_id ? 'product' : 'variant';
             failures.push({
-              owner: ownerPublic(kind, (owned.owner_product_id ?? owned.owner_variant_id) as string),
+              owner: ownerPublic(
+                kind,
+                (owned.owner_product_id ?? owned.owner_variant_id) as string,
+              ),
               value: text.slice(0, 100),
               reason: reason ?? 'not_a_number',
             });
@@ -569,7 +588,9 @@ export async function applyConversion(
     ...unit,
   };
   if (!unique) {
-    await db.execute(sql`update attribute_value set unique_key = null where attribute_id = ${id}::uuid`);
+    await db.execute(
+      sql`update attribute_value set unique_key = null where attribute_id = ${id}::uuid`,
+    );
   }
   return { attribute, summary };
 }
@@ -691,7 +712,11 @@ async function choicesToText(row: AttributeRow, context: OperationContext) {
           plain_text: text,
           status: translation.status,
           translated_by: translation.translated_by,
-          source_hash: valueSourceHash({ name: text.slice(0, 255), plain_text: text, rich_text: null }),
+          source_hash: valueSourceHash({
+            name: text.slice(0, 255),
+            plain_text: text,
+            rich_text: null,
+          }),
         });
       }
       created += chunk.length;
@@ -712,10 +737,17 @@ export function throwBlocked(blocking: readonly Issue[]): never {
   const first = blocking[0];
   if (!first) throw new ApiError({ code: 'INTERNAL' });
   if (first.code === 'INVALID') {
-    throw new ApiError({ code: 'INVALID', field: 'input_config', ...(first.details ? { details: first.details } : {}) });
+    throw new ApiError({
+      code: 'INVALID',
+      field: 'input_config',
+      ...(first.details ? { details: first.details } : {}),
+    });
   }
   if (first.code === 'PLAN_LIMIT_EXCEEDED') {
-    throw new ApiError({ code: 'PLAN_LIMIT_EXCEEDED', ...(first.details ? { details: first.details } : {}) });
+    throw new ApiError({
+      code: 'PLAN_LIMIT_EXCEEDED',
+      ...(first.details ? { details: first.details } : {}),
+    });
   }
   throw attributeError(
     first.code as Parameters<typeof attributeError>[0],

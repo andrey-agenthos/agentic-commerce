@@ -82,7 +82,13 @@ async function product(body: Json): Promise<{ id: string; variants: { id: string
 const convert = (id: string, body: Json) => post(`/attribute/${id}/convert-input-type`, body);
 const unit = (id: string, body: Json) => post(`/attribute/${id}/change-unit`, body);
 
-type Held = { name: string; kind: string; text: string | null; numeric: string | null; base: string | null };
+type Held = {
+  name: string;
+  kind: string;
+  text: string | null;
+  numeric: string | null;
+  base: string | null;
+};
 async function held(productId: string, attr: string): Promise<Held[]> {
   const found = await app.inEnvironment(() =>
     db.execute<Held>(
@@ -135,7 +141,10 @@ async function simple(attr: string, entry: (typeId: string) => Json) {
 }
 
 beforeAll(async () => {
-  app = await startCatalogApp({ slug: 'attribute-conversion', attributes: { schemaChange: engine } });
+  app = await startCatalogApp({
+    slug: 'attribute-conversion',
+    attributes: { schemaChange: engine },
+  });
   token = await app.seedKey(PERMISSIONS);
 }, 120_000);
 afterAll(() => app.stop());
@@ -174,7 +183,10 @@ describe('dropdown and multiselect', () => {
       attribute: { input_type: 'multiselect' },
     });
     expect((await row(attr))?.input_type).toBe('multiselect');
-    expect((await valueRows(attr)).map((entry) => entry.kind)).toEqual(['multiselect', 'multiselect']);
+    expect((await valueRows(attr)).map((entry) => entry.kind)).toEqual([
+      'multiselect',
+      'multiselect',
+    ]);
     for (const [i, id] of products.entries()) {
       const names = (await held(id, attr)).map((entry) => entry.name);
       expect(names, `product ${String(i)}`).toEqual([i % 2 === 0 ? 'Red' : 'Blue']);
@@ -302,7 +314,11 @@ describe('free text', () => {
     const done = await convert(attr, { to_input_type: 'rich_text', confirm: true });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     const stored = await app.inEnvironment(() =>
-      db.execute<{ rich_text: { blocks: { type: string; data: { text: string } }[] }; plaintext: string; name: string }>(
+      db.execute<{
+        rich_text: { blocks: { type: string; data: { text: string } }[] };
+        plaintext: string;
+        name: string;
+      }>(
         sql`select rich_text, rich_text_plaintext as plaintext, name from attribute_value
           where attribute_id = ${raw(attr)}::uuid`,
       ),
@@ -358,9 +374,18 @@ describe('free text', () => {
   it('turns distinct texts into predefined values and points the owners at them', async () => {
     const attr = await attribute({ input_type: 'plain_text' });
     const t = await type({ has_variants: false, product_attributes: [{ attribute: attr }] });
-    const a = await product({ product_type: t, attributes: [{ attribute: attr, plain_text: 'Organic cotton' }] });
-    const b = await product({ product_type: t, attributes: [{ attribute: attr, plain_text: 'organic  COTTON' }] });
-    const c = await product({ product_type: t, attributes: [{ attribute: attr, plain_text: 'Linen' }] });
+    const a = await product({
+      product_type: t,
+      attributes: [{ attribute: attr, plain_text: 'Organic cotton' }],
+    });
+    const b = await product({
+      product_type: t,
+      attributes: [{ attribute: attr, plain_text: 'organic  COTTON' }],
+    });
+    const c = await product({
+      product_type: t,
+      attributes: [{ attribute: attr, plain_text: 'Linen' }],
+    });
 
     const done = await convert(attr, { to_input_type: 'dropdown', confirm: true });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
@@ -385,10 +410,15 @@ describe('free text', () => {
     const attr = await attribute();
     const red = await valueOf(attr, 'Red');
     await valueOf(attr, 'Unused');
-    const { product: p } = await simple(attr, () => ({ attribute: attr, dropdown: { value: red } }));
+    const { product: p } = await simple(attr, () => ({
+      attribute: attr,
+      dropdown: { value: red },
+    }));
     const done = await convert(attr, { to_input_type: 'plain_text', confirm: true });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
-    expect(await held(p.id, attr)).toMatchObject([{ kind: 'plain_text', text: 'Red', name: 'Red' }]);
+    expect(await held(p.id, attr)).toMatchObject([
+      { kind: 'plain_text', text: 'Red', name: 'Red' },
+    ]);
     expect((await row(attr))?.value_count).toBe(0);
     const left = await valueRows(attr);
     expect(left).toHaveLength(1);
@@ -402,13 +432,22 @@ describe('free text', () => {
   it('parses plain text into numbers, listing what is not a number', async () => {
     const attr = await attribute({ input_type: 'plain_text' });
     const t = await type({ has_variants: false, product_attributes: [{ attribute: attr }] });
-    const ok = await product({ product_type: t, attributes: [{ attribute: attr, plain_text: '12.5' }] });
-    const bad = await product({ product_type: t, attributes: [{ attribute: attr, plain_text: 'twelve' }] });
+    const ok = await product({
+      product_type: t,
+      attributes: [{ attribute: attr, plain_text: '12.5' }],
+    });
+    const bad = await product({
+      product_type: t,
+      attributes: [{ attribute: attr, plain_text: 'twelve' }],
+    });
 
     const preview = await convert(attr, { to_input_type: 'numeric', dry_run: true });
     const report = preview.body['report'] as {
       blocked: boolean;
-      blocking_reasons: { code: string; details: { failures: { value: string; owner: { id: string } }[] } }[];
+      blocking_reasons: {
+        code: string;
+        details: { failures: { value: string; owner: { id: string } }[] };
+      }[];
     };
     expect(report.blocked).toBe(true);
     expect(report.blocking_reasons[0]?.code).toBe('CONVERSION_DATA_LOSS');
@@ -422,7 +461,9 @@ describe('free text', () => {
     expect(fixed.status, JSON.stringify(fixed.body)).toBe(200);
     const done = await convert(attr, { to_input_type: 'numeric', confirm: true });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
-    expect(await held(ok.id, attr)).toMatchObject([{ kind: 'numeric', numeric: '12.500000', name: '12.50' }]);
+    expect(await held(ok.id, attr)).toMatchObject([
+      { kind: 'numeric', numeric: '12.500000', name: '12.50' },
+    ]);
     expect((await row(attr))?.input_config).toMatchObject({ decimal_places: 2 });
     expect((await row(attr))?.unit_system).toBe('none');
   });
@@ -436,9 +477,14 @@ describe('free text', () => {
     expect(await row(number)).toMatchObject({ unit_system: 'none', unit: null });
 
     const link = await attribute({ input_type: 'url' });
-    const { product: lp } = await simple(link, () => ({ attribute: link, url: 'https://example.com/a' }));
+    const { product: lp } = await simple(link, () => ({
+      attribute: link,
+      url: 'https://example.com/a',
+    }));
     expect((await convert(link, { to_input_type: 'plain_text', confirm: true })).status).toBe(200);
-    expect(await held(lp.id, link)).toMatchObject([{ kind: 'plain_text', text: 'https://example.com/a' }]);
+    expect(await held(lp.id, link)).toMatchObject([
+      { kind: 'plain_text', text: 'https://example.com/a' },
+    ]);
 
     const mail = await attribute({ input_type: 'email' });
     const { product: mp } = await simple(mail, () => ({ attribute: mail, email: 'a@example.com' }));
@@ -451,7 +497,9 @@ describe('free text', () => {
     const { product: p } = await simple(attr, () => ({ attribute: attr, date: '2026-03-04' }));
     const done = await convert(attr, { to_input_type: 'date_time', confirm: true });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
-    expect(await held(p.id, attr)).toMatchObject([{ kind: 'date_time', name: '2026-03-04T00:00:00Z' }]);
+    expect(await held(p.id, attr)).toMatchObject([
+      { kind: 'date_time', name: '2026-03-04T00:00:00Z' },
+    ]);
 
     const refused = await convert(attr, { to_input_type: 'date', confirm: true });
     expect(errorOf(refused)?.code).toBe('CONVERSION_DATA_LOSS');
@@ -466,15 +514,24 @@ describe('attribute.change_unit', () => {
     const make = async () => {
       const attr = await attribute({ input_type: 'numeric', unit_system: 'length', unit: 'cm' });
       const t = await type({ has_variants: false, product_attributes: [{ attribute: attr }] });
-      const one = await product({ product_type: t, attributes: [{ attribute: attr, numeric: '10' }] });
-      const two = await product({ product_type: t, attributes: [{ attribute: attr, numeric: '20' }] });
+      const one = await product({
+        product_type: t,
+        attributes: [{ attribute: attr, numeric: '10' }],
+      });
+      const two = await product({
+        product_type: t,
+        attributes: [{ attribute: attr, numeric: '20' }],
+      });
       return { attr, one, two };
     };
 
     const converted = await make();
     const preview = await unit(converted.attr, { unit: 'mm', mode: 'convert', dry_run: true });
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    expect(preview.body).toMatchObject({ applied: false, report: { affected: { assignments: 2 } } });
+    expect(preview.body).toMatchObject({
+      applied: false,
+      report: { affected: { assignments: 2 } },
+    });
     const done = await unit(converted.attr, { unit: 'mm', mode: 'convert', confirm: true });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     expect(done.body).toMatchObject({ applied: true, attribute: { unit: 'mm' } });
@@ -521,7 +578,12 @@ describe('attribute.change_unit', () => {
   it('stays inside the unit system once values exist and moves freely before', async () => {
     const attr = await attribute({ input_type: 'numeric', unit_system: 'length', unit: 'cm' });
     await simple(attr, () => ({ attribute: attr, numeric: '3' }));
-    const wrong = await unit(attr, { unit: 'kg', unit_system: 'weight', mode: 'relabel', confirm: true });
+    const wrong = await unit(attr, {
+      unit: 'kg',
+      unit_system: 'weight',
+      mode: 'relabel',
+      confirm: true,
+    });
     expect(wrong.status).toBe(422);
     expect(errorOf(wrong)?.code).toBe('UNIT_INCOMPATIBLE');
     const unknown = await unit(attr, { unit: 'kg', mode: 'relabel', confirm: true });
@@ -538,7 +600,11 @@ describe('attribute.change_unit', () => {
   });
 
   it('relabels a custom unit label without converting', async () => {
-    const attr = await attribute({ input_type: 'numeric', unit_system: 'custom', unit_label: 'months' });
+    const attr = await attribute({
+      input_type: 'numeric',
+      unit_system: 'custom',
+      unit_label: 'months',
+    });
     const { product: p } = await simple(attr, () => ({ attribute: attr, numeric: '12' }));
     const refused = await unit(attr, { unit_label: 'weeks', mode: 'convert', confirm: true });
     expect(errorOf(refused)?.code).toBe('UNIT_INCOMPATIBLE');

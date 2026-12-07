@@ -31,7 +31,7 @@ import {
 } from './support.js';
 import { canonical, cmp, decimal, parseDecimal, round } from './validation/decimal.js';
 import { convert, formatWithUnit, isCatalogSystem, toBase } from './validation/units.js';
-import { unwrapEnvelope, validateOwnedValue, OWNED_TYPES } from './validation/validate.js';
+import { validateOwnedValue, OWNED_TYPES } from './validation/validate.js';
 
 // F06 §8.10 conversion, §8.11 unit change and `attribute.validate_existing` (BR-F06-08), run
 // through the §7.2 schema-change flow of F06.7 (preview, lock, sync or queued execution).
@@ -264,7 +264,8 @@ export function conversionHandlers(deps: AttributeDependencies) {
     ) {
       throw invalid('unit', 'unchanged');
     }
-    const catalog = isCatalogSystem(target.unit_system) && target.unit !== null && row.unit !== null;
+    const catalog =
+      isCatalogSystem(target.unit_system) && target.unit !== null && row.unit !== null;
     if (input.mode === 'convert' && held > 0 && !catalog) {
       throw attributeError('UNIT_INCOMPATIBLE', 'mode', {
         reason: 'no_conversion_between_units',
@@ -279,11 +280,20 @@ export function conversionHandlers(deps: AttributeDependencies) {
         let rounded = 0;
         for (const entry of rows) {
           const value = decimal(entry.numeric_value);
-          const exact = convert(value, target.unit_system as 'weight', row.unit ?? '', target.unit ?? '', 12);
+          const exact = convert(
+            value,
+            target.unit_system as 'weight',
+            row.unit ?? '',
+            target.unit ?? '',
+            12,
+          );
           if (cmp(exact, round(exact, places)) !== 0) rounded += 1;
         }
         if (rounded > 0) {
-          warnings.push({ code: 'VALUES_ROUNDED', details: { values: rounded, decimal_places: places } });
+          warnings.push({
+            code: 'VALUES_ROUNDED',
+            details: { values: rounded, decimal_places: places },
+          });
         }
       } else {
         warnings.push({ code: 'BASE_VALUES_RECOMPUTED', details: { values: held } });
@@ -362,7 +372,13 @@ export function conversionHandlers(deps: AttributeDependencies) {
       // A custom label: only the generated labels change.
       const updates = rows.map((entry) => ({
         id: entry.id,
-        name: formatWithUnit(decimal(entry.numeric_value), places, 'custom', null, target.unit_label),
+        name: formatWithUnit(
+          decimal(entry.numeric_value),
+          places,
+          'custom',
+          null,
+          target.unit_label,
+        ),
       }));
       for (let start = 0; start < updates.length; start += CHUNK) {
         await db.execute(
@@ -372,13 +388,10 @@ export function conversionHandlers(deps: AttributeDependencies) {
         );
       }
     }
-    const updated = await finish(
-      UNIT,
-      row,
-      { ...target, input_config: config },
-      context,
-      { mode: input.mode, values: held },
-    );
+    const updated = await finish(UNIT, row, { ...target, input_config: config }, context, {
+      mode: input.mode,
+      values: held,
+    });
     // Relabelled numbers have new base values, so numeric option axes get new signatures.
     if (input.mode === 'relabel' && held > 0) {
       const types = await db.execute<{ product_type_id: string }>(
@@ -427,10 +440,22 @@ export function conversionHandlers(deps: AttributeDependencies) {
         return held.url_value;
       case 'email':
         return held.email_value;
-      default:
+      case 'dropdown':
+      case 'multiselect':
+      case 'swatch':
+      case 'boolean':
+      case 'reference':
+      case 'multi_reference':
         return null;
     }
   }
+
+  const reasonOf = (
+    item: { code: string; details?: Record<string, unknown> | undefined } | undefined,
+  ): string => {
+    const reason = item?.details?.['reason'];
+    return typeof reason === 'string' ? reason : (item?.code ?? 'INVALID');
+  };
 
   const ownerOf = (held: { owner_product_id: string | null; owner_variant_id: string | null }) =>
     held.owner_product_id
@@ -480,7 +505,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
               items.push({
                 owner: ownerOf(held),
                 value: raw,
-                reason: String(first?.details?.['reason'] ?? first?.code ?? 'INVALID'),
+                reason: reasonOf(first),
                 code: first?.code ?? 'INVALID',
               });
             }
