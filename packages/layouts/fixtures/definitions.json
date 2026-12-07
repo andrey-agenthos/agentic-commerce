@@ -1,0 +1,511 @@
+{
+  "description": "F27 §8.1 / BR-F27-01. `patch` is an RFC 6902 patch of shop.definitions.json. `schema_valid`: does definitions.schema.json accept the result. `issues`: what the validator must report ({code, path}, order irrelevant); empty = valid.",
+  "cases": [
+    {
+      "name": "valid shop set",
+      "patch": [],
+      "schema_valid": true,
+      "issues": []
+    },
+    {
+      "name": "format 2 is refused",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format",
+          "value": 2
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "format"
+        }
+      ]
+    },
+    {
+      "name": "unknown top-level key",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/extra",
+          "value": {}
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "extra"
+        }
+      ]
+    },
+    {
+      "name": "section key must be snake_case",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/Hero2",
+          "value": {
+            "layouts": {
+              "full": {
+                "areas": {
+                  "desktop": ["a"]
+                },
+                "slots": {
+                  "a": {
+                    "accepts": ["promo"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.Hero2"
+        }
+      ]
+    },
+    {
+      "name": "slot accepts an unknown block type",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/layouts/full/slots/a/accepts/0",
+          "value": "ghost"
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "BLOCK_UNKNOWN",
+          "path": "sections.hero.layouts.full.slots.a.accepts[0]"
+        }
+      ]
+    },
+    {
+      "name": "zone accepts an unknown section type",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/0/accepts/0",
+          "value": "ghost"
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "SECTION_TYPE_UNKNOWN",
+          "path": "templates.home.zones[0].accepts[0]"
+        }
+      ]
+    },
+    {
+      "name": "a grid area must be a rectangle",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/layouts/1+2/areas/desktop",
+          "value": ["a b", "a a"]
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.hero.layouts.1+2.areas.desktop"
+        }
+      ]
+    },
+    {
+      "name": "slot key missing from the areas",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/hero/layouts/full/slots/z",
+          "value": {
+            "accepts": ["promo"]
+          }
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.hero.layouts.full.slots.z"
+        }
+      ]
+    },
+    {
+      "name": "area without a slot",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/layouts/full/areas/desktop",
+          "value": ["a b"]
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.hero.layouts.full.slots"
+        }
+      ]
+    },
+    {
+      "name": "mobile areas must hold the same slots as desktop",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/layouts/1+2/areas/mobile",
+          "value": ["a", "b"]
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.hero.layouts.1+2.areas.mobile"
+        }
+      ]
+    },
+    {
+      "name": "labels need an English text",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/blocks/promo/label",
+          "value": {
+            "pl": "Kafelek"
+          }
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "REQUIRED",
+          "path": "blocks.promo.label.en"
+        }
+      ]
+    },
+    {
+      "name": "labels are at most 64 characters",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/blocks/promo/label/en",
+          "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "blocks.promo.label.en"
+        }
+      ]
+    },
+    {
+      "name": "translatable is only for text, rich_text, asset and link",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/promo_strip/fields/count/translatable",
+          "value": true
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.promo_strip.fields.count.translatable"
+        }
+      ]
+    },
+    {
+      "name": "there is no color field type (BR-F27-04)",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/blocks/promo/fields/tint",
+          "value": {
+            "type": "color"
+          }
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "blocks.promo.fields.tint.type"
+        }
+      ]
+    },
+    {
+      "name": "list nesting depth is 1",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/sections/faq/fields/items/item/more",
+          "value": {
+            "type": "list",
+            "item": {
+              "x": {
+                "type": "text"
+              }
+            }
+          }
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.faq.fields.items.item.more"
+        }
+      ]
+    },
+    {
+      "name": "custom_keys only with the custom target",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/templates/home/custom_keys",
+          "value": ["x"]
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "templates.home.custom_keys"
+        }
+      ]
+    },
+    {
+      "name": "custom target needs custom_keys",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/templates/cart_drawer/custom_keys"
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "REQUIRED",
+          "path": "templates.cart_drawer.custom_keys"
+        }
+      ]
+    },
+    {
+      "name": "default_layout must be a declared option",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/default_layout",
+          "value": "nope"
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "LAYOUT_OPTION_UNKNOWN",
+          "path": "sections.hero.default_layout"
+        }
+      ]
+    },
+    {
+      "name": "a fixed zone has no configuration",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/templates/home/zones/3/accepts",
+          "value": ["hero"]
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "templates.home.zones[3].accepts"
+        }
+      ]
+    },
+    {
+      "name": "zone defaults must validate as documents",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/0/default/0/type",
+          "value": "faq"
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "SECTION_TYPE_NOT_ALLOWED",
+          "path": "templates.home.zones[0].default[0].type"
+        }
+      ]
+    },
+    {
+      "name": "zone keys are unique",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/1/key",
+          "value": "top"
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "templates.home.zones[1].key"
+        }
+      ]
+    },
+    {
+      "name": "text pattern must compile",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/blocks/promo/fields/headline/pattern",
+          "value": "("
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "blocks.promo.fields.headline.pattern"
+        }
+      ]
+    },
+    {
+      "name": "select default must be an option",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/promo_strip/fields/tone/default",
+          "value": "ghost"
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.promo_strip.fields.tone.default"
+        }
+      ]
+    },
+    {
+      "name": "at most 8 variants",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/hero/variants",
+          "value": ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "TOO_MANY_ITEMS",
+          "path": "sections.hero.variants"
+        }
+      ]
+    },
+    {
+      "name": "rich_text may not allow html blocks",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sections/faq/fields/intro/blocks",
+          "value": ["html"]
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "sections.faq.fields.intro.blocks[0]"
+        }
+      ]
+    },
+    {
+      "name": "zone min above max",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/templates/home/zones/0/min",
+          "value": 2
+        }
+      ],
+      "schema_valid": true,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "templates.home.zones[0].min"
+        }
+      ]
+    },
+    {
+      "name": "aspect ratio syntax",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/blocks/promo/fields/image/aspect_ratio",
+          "value": ["wide"]
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "blocks.promo.fields.image.aspect_ratio[0]"
+        }
+      ]
+    },
+    {
+      "name": "a section needs layout options",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/sections/category_tiles/layouts"
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "REQUIRED",
+          "path": "sections.category_tiles.layouts"
+        }
+      ]
+    },
+    {
+      "name": "unknown key inside a field spec",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/blocks/promo/fields/headline/css",
+          "value": "color:red"
+        }
+      ],
+      "schema_valid": false,
+      "issues": [
+        {
+          "code": "INVALID",
+          "path": "blocks.promo.fields.headline.css"
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "id": "bf4a3ea6-9870-4508-9363-2573e48a20b9",
+  "id": "1524e9f8-a655-4fd4-bbdd-98b8bc159cd5",
   "prevId": "6ae2fd58-de61-45f2-a724-afee4cca0572",
   "version": "7",
   "dialect": "postgresql",
@@ -28966,120 +28966,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.availability_recompute": {
-      "name": "availability_recompute",
-      "schema": "",
-      "columns": {
-        "environment_id": {
-          "name": "environment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "current_setting('app.environment_id')::uuid"
-        },
-        "variant_id": {
-          "name": "variant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_at": {
-          "name": "requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ix_availability_recompute_due": {
-          "name": "ix_availability_recompute_due",
-          "columns": [
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "availability_recompute_environment_id_environment_id_fk": {
-          "name": "availability_recompute_environment_id_environment_id_fk",
-          "tableFrom": "availability_recompute",
-          "tableTo": "environment",
-          "columnsFrom": [
-            "environment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "availability_recompute_variant_id_product_variant_id_fk": {
-          "name": "availability_recompute_variant_id_product_variant_id_fk",
-          "tableFrom": "availability_recompute",
-          "tableTo": "product_variant",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "availability_recompute_channel_id_channel_id_fk": {
-          "name": "availability_recompute_channel_id_channel_id_fk",
-          "tableFrom": "availability_recompute",
-          "tableTo": "channel",
-          "columnsFrom": [
-            "channel_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "availability_recompute_variant_id_channel_id_pk": {
-          "name": "availability_recompute_variant_id_channel_id_pk",
-          "columns": [
-            "variant_id",
-            "channel_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_isolation": {
-          "name": "tenant_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "public"
-          ],
-          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
-          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.channel_inventory_settings": {
       "name": "channel_inventory_settings",
       "schema": "",
@@ -30542,231 +30428,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.variant_channel_availability": {
-      "name": "variant_channel_availability",
-      "schema": "",
-      "columns": {
-        "environment_id": {
-          "name": "environment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "current_setting('app.environment_id')::uuid"
-        },
-        "variant_id": {
-          "name": "variant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quantity_sellable": {
-          "name": "quantity_sellable",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "quantity_backorderable": {
-          "name": "quantity_backorderable",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quantity_preorderable": {
-          "name": "quantity_preorderable",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "click_and_collect_quantity": {
-          "name": "click_and_collect_quantity",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state_changed_at": {
-          "name": "state_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "published_state": {
-          "name": "published_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "published_state_at": {
-          "name": "published_state_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "pending_state_since": {
-          "name": "pending_state_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "low_stock_threshold": {
-          "name": "low_stock_threshold",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "computed_at": {
-          "name": "computed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ix_vca_state": {
-          "name": "ix_vca_state",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "channel_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ix_vca_pending": {
-          "name": "ix_vca_pending",
-          "columns": [
-            {
-              "expression": "environment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "pending_state_since",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"variant_channel_availability\".\"pending_state_since\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "variant_channel_availability_environment_id_environment_id_fk": {
-          "name": "variant_channel_availability_environment_id_environment_id_fk",
-          "tableFrom": "variant_channel_availability",
-          "tableTo": "environment",
-          "columnsFrom": [
-            "environment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "variant_channel_availability_variant_id_product_variant_id_fk": {
-          "name": "variant_channel_availability_variant_id_product_variant_id_fk",
-          "tableFrom": "variant_channel_availability",
-          "tableTo": "product_variant",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "variant_channel_availability_channel_id_channel_id_fk": {
-          "name": "variant_channel_availability_channel_id_channel_id_fk",
-          "tableFrom": "variant_channel_availability",
-          "tableTo": "channel",
-          "columnsFrom": [
-            "channel_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "variant_channel_availability_variant_id_channel_id_pk": {
-          "name": "variant_channel_availability_variant_id_channel_id_pk",
-          "columns": [
-            "variant_id",
-            "channel_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_isolation": {
-          "name": "tenant_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "public"
-          ],
-          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
-          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
-        }
-      },
-      "checkConstraints": {
-        "vca_sellable_non_negative": {
-          "name": "vca_sellable_non_negative",
-          "value": "\"variant_channel_availability\".\"quantity_sellable\" >= 0"
-        },
-        "vca_state": {
-          "name": "vca_state",
-          "value": "\"variant_channel_availability\".\"state\" IN ('in_stock','low_stock','out_of_stock','backorder','preorder','not_tracked')"
-        },
-        "vca_published_state": {
-          "name": "vca_published_state",
-          "value": "\"variant_channel_availability\".\"published_state\" IN ('in_stock','low_stock','out_of_stock','backorder','preorder','not_tracked')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.webhook_delivery": {
       "name": "webhook_delivery",
       "schema": "",
@@ -31900,6 +31561,423 @@
         }
       },
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.layout_definition_version": {
+      "name": "layout_definition_version",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "environment_id": {
+          "name": "environment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "current_setting('app.environment_id')::uuid"
+        },
+        "storefront_client_id": {
+          "name": "storefront_client_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "definitions": {
+          "name": "definitions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "definitions_hash": {
+          "name": "definitions_hash",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sdk_name": {
+          "name": "sdk_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sdk_version": {
+          "name": "sdk_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "compatibility_report": {
+          "name": "compatibility_report",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "applied_with_breaking": {
+          "name": "applied_with_breaking",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by_type": {
+          "name": "created_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "uq_layout_definition_version_number": {
+          "name": "uq_layout_definition_version_number",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "storefront_client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ix_layout_definition_version_hash": {
+          "name": "ix_layout_definition_version_hash",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "storefront_client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "definitions_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "layout_definition_version_environment_id_environment_id_fk": {
+          "name": "layout_definition_version_environment_id_environment_id_fk",
+          "tableFrom": "layout_definition_version",
+          "tableTo": "environment",
+          "columnsFrom": [
+            "environment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "layout_definition_version_storefront_client_id_storefront_client_id_fk": {
+          "name": "layout_definition_version_storefront_client_id_storefront_client_id_fk",
+          "tableFrom": "layout_definition_version",
+          "tableTo": "storefront_client",
+          "columnsFrom": [
+            "storefront_client_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation": {
+          "name": "tenant_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
+          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
+        }
+      },
+      "checkConstraints": {
+        "layout_definition_version_number_positive": {
+          "name": "layout_definition_version_number_positive",
+          "value": "\"layout_definition_version\".\"number\" >= 1"
+        },
+        "layout_definition_version_sdk_length": {
+          "name": "layout_definition_version_sdk_length",
+          "value": "char_length(\"layout_definition_version\".\"sdk_name\") <= 64 and char_length(\"layout_definition_version\".\"sdk_version\") <= 64"
+        },
+        "layout_definition_version_source_size": {
+          "name": "layout_definition_version_source_size",
+          "value": "pg_column_size(\"layout_definition_version\".\"source\") <= 4096"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.storefront_client": {
+      "name": "storefront_client",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by_type": {
+          "name": "created_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_type": {
+          "name": "updated_by_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_id": {
+          "name": "updated_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "private_metadata": {
+          "name": "private_metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "environment_id": {
+          "name": "environment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "current_setting('app.environment_id')::uuid"
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_ids": {
+          "name": "channel_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "preview_url_template": {
+          "name": "preview_url_template",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active_definition_version_id": {
+          "name": "active_definition_version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_pushed_at": {
+          "name": "last_pushed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "uq_storefront_client_key": {
+          "name": "uq_storefront_client_key",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ix_storefront_client_channels": {
+          "name": "ix_storefront_client_channels",
+          "columns": [
+            {
+              "expression": "channel_ids",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "storefront_client_environment_id_environment_id_fk": {
+          "name": "storefront_client_environment_id_environment_id_fk",
+          "tableFrom": "storefront_client",
+          "tableTo": "environment",
+          "columnsFrom": [
+            "environment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "storefront_client_active_definition_version_id_layout_definition_version_id_fk": {
+          "name": "storefront_client_active_definition_version_id_layout_definition_version_id_fk",
+          "tableFrom": "storefront_client",
+          "tableTo": "layout_definition_version",
+          "columnsFrom": [
+            "active_definition_version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation": {
+          "name": "tenant_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)",
+          "withCheck": "environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)"
+        }
+      },
+      "checkConstraints": {
+        "storefront_client_key_format": {
+          "name": "storefront_client_key_format",
+          "value": "\"storefront_client\".\"key\" ~ '^[a-z][a-z0-9_-]{1,47}$'"
+        },
+        "storefront_client_name_length": {
+          "name": "storefront_client_name_length",
+          "value": "char_length(\"storefront_client\".\"name\") between 1 and 128"
+        },
+        "storefront_client_preview_url": {
+          "name": "storefront_client_preview_url",
+          "value": "\"storefront_client\".\"preview_url_template\" is null or (\"storefront_client\".\"preview_url_template\" ~ '^https://' and char_length(\"storefront_client\".\"preview_url_template\") <= 2048 and position('{path}' in \"storefront_client\".\"preview_url_template\") > 0 and position('{token}' in \"storefront_client\".\"preview_url_template\") > 0)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.integration_connection": {

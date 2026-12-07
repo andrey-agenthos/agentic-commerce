@@ -60,7 +60,7 @@ export const BUILTIN_TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'product_relation_*',
     'recommendation_*',
   ],
-  content: ['page_*', 'page_type_*', 'menu_*', 'url_redirect_*', 'seo_*'],
+  content: ['page_*', 'page_type_*', 'menu_*', 'url_redirect_*', 'seo_*', 'storefront_layout_*'],
   analytics: ['analytics_*', 'report_*', 'search_*'],
   operations: ['import_job_*', 'export_job_*', 'bulk_operation_*', 'integration_*'],
   settings: [
@@ -70,7 +70,16 @@ export const BUILTIN_TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'payment_gateway_*',
     'notification_setting_*',
   ],
-  developer: ['api_key_*', 'webhook_*', 'app_*', 'domain_event_*', 'api_request_log_*', 'mcp_*'],
+  developer: [
+    'api_key_*',
+    'webhook_*',
+    'app_*',
+    'domain_event_*',
+    'api_request_log_*',
+    'mcp_*',
+    'storefront_client_*',
+    'layout_definition_*',
+  ],
   all: ['*'],
 };
 

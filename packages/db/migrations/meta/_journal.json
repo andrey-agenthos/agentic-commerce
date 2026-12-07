@@ -411,8 +411,15 @@
     {
       "idx": 58,
       "version": "7",
-      "when": 1796665657457,
-      "tag": "0058_availability",
+      "when": 1796665660968,
+      "tag": "0058_f27_storefront_clients",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796666647556,
+      "tag": "0059_availability",
       "breakpoints": true
     }
   ]

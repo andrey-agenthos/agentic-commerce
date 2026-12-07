@@ -1,0 +1,2444 @@
+{
+  "description": "F27 §8.4. `definitions_patch` (RFC 6902) applies to shop.definitions.json. `phase` write|publish. `previous` is the stored draft. `assets` / `entities` are the lookup facts (entity keys `<type>:<id>`). `expect.issues` are {code, path} (order irrelevant); node_ids_kept / node_ids_replaced list ids that must / must not survive in the returned document.",
+  "defaults": {
+    "template": "home",
+    "target_type": "home"
+  },
+  "cases": [
+    {
+      "name": "a complete hero is valid for write and publish",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": []
+      }
+    },
+    {
+      "name": "publish: the same hero is valid",
+      "phase": "publish",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": []
+      }
+    },
+    {
+      "name": "AC-F27-04 a product_card in slot a (promo only)",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "SLOT_TYPE_NOT_ALLOWED",
+            "path": "zones.top[0].slots.a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AC-F27-05 a 4th section in a zone with max 3",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "body": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Hi"
+              }
+            },
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Hi"
+              }
+            },
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Hi"
+              }
+            },
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Hi"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ZONE_LIMIT",
+            "path": "zones.body"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AC-F27-06 adding a section to a content_only zone",
+      "phase": "write",
+      "previous": {
+        "format": 1,
+        "zones": {
+          "notices": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Welcome"
+              },
+              "id": "noticeAAA1",
+              "variant": null,
+              "slots": {}
+            }
+          ]
+        }
+      },
+      "document": {
+        "format": 1,
+        "zones": {
+          "notices": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Welcome"
+              },
+              "id": "noticeAAA1"
+            },
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Second"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ZONE_STRUCTURE_LOCKED",
+            "path": "zones.notices"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AC-F27-06 editing a field of a content_only zone",
+      "phase": "write",
+      "previous": {
+        "format": 1,
+        "zones": {
+          "notices": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Welcome"
+              },
+              "id": "noticeAAA1",
+              "variant": null,
+              "slots": {}
+            }
+          ]
+        }
+      },
+      "document": {
+        "format": 1,
+        "zones": {
+          "notices": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Changed"
+              },
+              "id": "noticeAAA1"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": [],
+        "node_ids_kept": ["noticeAAA1"]
+      }
+    },
+    {
+      "name": "AC-F27-06 writing to a fixed zone",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "brand_story": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Hi"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ZONE_FIXED",
+            "path": "zones.brand_story"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AC-F27-07 unplaced blocks are valid in a draft",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "full",
+              "fields": {},
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello"
+                  }
+                }
+              },
+              "unplaced": [
+                {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": [],
+        "published_has_unplaced": false
+      }
+    },
+    {
+      "name": "a slot the layout option does not have",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "full",
+              "fields": {},
+              "slots": {
+                "b": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "SLOT_UNKNOWN",
+            "path": "zones.top[0].slots.b"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a \"*\" slot applies to every area of the grid, and only those",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "3x2",
+              "fields": {},
+              "slots": {
+                "e": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello"
+                  }
+                },
+                "z": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "SLOT_UNKNOWN",
+            "path": "zones.top[0].slots.z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AC-F27-08 a 4:3 image where 16:9 and 4:5 are accepted",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 1200
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ASSET_CONSTRAINT",
+            "path": "zones.top[0].slots.a.fields.image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AC-F27-08 a 16:9 image within 2 %",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 905
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": []
+      }
+    },
+    {
+      "name": "an image below min_width",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1000,
+          "height": 562
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ASSET_CONSTRAINT",
+            "path": "zones.top[0].slots.a.fields.image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a private asset is refused",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "private",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ASSET_CONSTRAINT",
+            "path": "zones.top[0].slots.a.fields.image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a missing asset",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {},
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "REFERENCE_NOT_FOUND",
+            "path": "zones.top[0].slots.a.fields.image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AC-F27-08 text over max 60",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.top[0].slots.a.fields.headline"
+          }
+        ]
+      }
+    },
+    {
+      "name": "text at max counts characters, not bytes",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "žžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžž"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": []
+      }
+    },
+    {
+      "name": "required field is checked at publish only",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {}
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": []
+      }
+    },
+    {
+      "name": "publish: required fields",
+      "phase": "publish",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {}
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "REQUIRED",
+            "path": "zones.top[0].slots.a.fields.image"
+          },
+          {
+            "code": "REQUIRED",
+            "path": "zones.top[0].slots.a.fields.headline"
+          }
+        ]
+      }
+    },
+    {
+      "name": "publish: required slot is empty",
+      "phase": "publish",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "fields": {},
+              "slots": {}
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "SLOT_REQUIRED",
+            "path": "zones.top[0].slots.a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "publish: zone minimum",
+      "phase": "publish",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Hi"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ZONE_LIMIT",
+            "path": "zones.top"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown keys are rejected, not stripped",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              },
+              "css": "x"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.top[0].css"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown fields are rejected",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "nope": 1
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.top[0].fields.nope"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a section type the zone does not accept",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "Hi"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "SECTION_TYPE_NOT_ALLOWED",
+            "path": "zones.top[0].type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown layout option",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "nope",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "LAYOUT_OPTION_UNKNOWN",
+            "path": "zones.top[0].layout"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown variant",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "neon",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.top[0].variant"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown zone",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "nowhere": []
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "ZONE_UNKNOWN",
+            "path": "zones.nowhere"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a home template does not serve product layouts",
+      "phase": "write",
+      "target_type": "product",
+      "document": {
+        "format": 1,
+        "zones": {}
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "TEMPLATE_TARGET_MISMATCH",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown template",
+      "phase": "write",
+      "template": "ghost",
+      "document": {
+        "format": 1,
+        "zones": {}
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "TEMPLATE_UNKNOWN",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "javascript: links are refused (LINK_SCHEME_FORBIDDEN)",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello",
+                    "cta": {
+                      "href": "javascript:alert(1)",
+                      "label": "x"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "LINK_SCHEME_FORBIDDEN",
+            "path": "zones.top[0].slots.a.fields.cta.href"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a link kind the field does not allow",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello",
+                    "cta": {
+                      "href": "https://example.com",
+                      "label": "x"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.top[0].slots.a.fields.cta.href"
+          }
+        ]
+      }
+    },
+    {
+      "name": "publish: link label required",
+      "phase": "publish",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello",
+                    "cta": {
+                      "href": "/sale"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "REQUIRED",
+            "path": "zones.top[0].slots.a.fields.cta.label"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an entity that does not exist",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "REFERENCE_NOT_FOUND",
+            "path": "zones.top[0].slots.b.fields.product"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unpublished entity only warns (BR-F27-15)",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": false
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": [],
+        "warnings": [
+          {
+            "code": "REFERENCE_UNPUBLISHED",
+            "path": "zones.top[0].slots.b.fields.product"
+          }
+        ]
+      }
+    },
+    {
+      "name": "list items get server ids and respect max",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "body": [
+            {
+              "type": "faq",
+              "layout": "list",
+              "fields": {
+                "items": [
+                  {
+                    "id": "bogus00001",
+                    "question": "Q1"
+                  },
+                  {
+                    "question": "Q2"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": [],
+        "node_ids_replaced": ["bogus00001"]
+      }
+    },
+    {
+      "name": "a list over max",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "faq",
+              "layout": "list",
+              "fields": {
+                "items": [
+                  {
+                    "question": "Q1"
+                  },
+                  {
+                    "question": "Q2"
+                  },
+                  {
+                    "question": "Q3"
+                  },
+                  {
+                    "question": "Q4"
+                  },
+                  {
+                    "question": "Q5"
+                  },
+                  {
+                    "question": "Q6"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "TOO_MANY_ITEMS",
+            "path": "zones.body[0].fields.items"
+          }
+        ]
+      }
+    },
+    {
+      "name": "publish: list minimum",
+      "phase": "publish",
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Up to 40% off",
+                    "cta": {
+                      "href": "entity:collection/col_0000000000000000000001",
+                      "label": "Shop now"
+                    }
+                  }
+                },
+                "b": {
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                },
+                "c": {
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "body": [
+            {
+              "type": "faq",
+              "layout": "list",
+              "fields": {
+                "items": []
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "REQUIRED",
+            "path": "zones.body[0].fields.items"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a list item field limit",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "faq",
+              "layout": "list",
+              "fields": {
+                "items": [
+                  {
+                    "question": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.body[0].fields.items[0].question"
+          }
+        ]
+      }
+    },
+    {
+      "name": "product_list: a source the field does not allow",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "product_row",
+              "layout": "row",
+              "fields": {
+                "products": {
+                  "source": "category",
+                  "category_id": "cat_0000000000000000000001",
+                  "limit": 4
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.body[0].fields.products.source"
+          }
+        ]
+      }
+    },
+    {
+      "name": "product_list: limit above max",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "product_row",
+              "layout": "row",
+              "fields": {
+                "products": {
+                  "source": "manual",
+                  "product_ids": ["prd_0000000000000000000001"],
+                  "limit": 13
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.body[0].fields.products.limit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "product_list: from a collection",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "product_row",
+              "layout": "row",
+              "fields": {
+                "products": {
+                  "source": "collection",
+                  "collection_id": "col_0000000000000000000001",
+                  "limit": 4
+                }
+              }
+            }
+          ]
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": []
+      }
+    },
+    {
+      "name": "number step, integer and select",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "x",
+                "count": 3,
+                "tone": "ghost"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.body[0].fields.count"
+          },
+          {
+            "code": "INVALID",
+            "path": "zones.body[0].fields.tone"
+          }
+        ]
+      }
+    },
+    {
+      "name": "date_time must be ISO 8601 UTC",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "promo_strip",
+              "layout": "strip",
+              "fields": {
+                "message": "x",
+                "starts": "2026-12-24 10:00"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "INVALID",
+            "path": "zones.body[0].fields.starts"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rich_text with an allowed block",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "faq",
+              "layout": "list",
+              "fields": {
+                "intro": {
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "data": {
+                        "text": "Hello"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": []
+      }
+    },
+    {
+      "name": "rich_text with a block the catalog excludes",
+      "phase": "write",
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "faq",
+              "layout": "list",
+              "fields": {
+                "intro": {
+                  "blocks": [
+                    {
+                      "type": "html",
+                      "data": {
+                        "html": "<b>x</b>"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "BLOCK_TYPE_NOT_ALLOWED",
+            "path": "zones.body[0].fields.intro.blocks[0].type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "node ids of the previous draft are kept, others replaced (BR-F27-13)",
+      "phase": "write",
+      "previous": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "id": "heroAAAAA1",
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "id": "blockAAAA1",
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "id": "heroAAAAA1",
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "a": {
+                  "id": "blockAAAA1",
+                  "type": "promo",
+                  "fields": {
+                    "image": {
+                      "asset_id": "ast_0000000000000000000001"
+                    },
+                    "headline": "Hello"
+                  }
+                },
+                "b": {
+                  "id": "bogus00002",
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": [],
+        "node_ids_kept": ["heroAAAAA1", "blockAAAA1"],
+        "node_ids_replaced": ["bogus00002"]
+      }
+    },
+    {
+      "name": "replacing a block by another type creates a new node (BR-F27-13)",
+      "phase": "write",
+      "previous": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "id": "heroAAAAA1",
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "b": {
+                  "id": "blockBBBB1",
+                  "type": "product_card",
+                  "fields": {
+                    "product": {
+                      "product_id": "prd_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "document": {
+        "format": 1,
+        "zones": {
+          "top": [
+            {
+              "id": "heroAAAAA1",
+              "type": "hero",
+              "layout": "1+2",
+              "variant": "light",
+              "fields": {
+                "heading": "Winter sale"
+              },
+              "slots": {
+                "b": {
+                  "id": "blockBBBB1",
+                  "type": "category_tile",
+                  "fields": {
+                    "category": {
+                      "id": "cat_0000000000000000000001"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "assets": {
+        "ast_0000000000000000000001": {
+          "kind": "image",
+          "visibility": "public",
+          "trashed": false,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "entities": {
+        "product:prd_0000000000000000000001": {
+          "published": true
+        },
+        "category:cat_0000000000000000000001": {
+          "published": true
+        },
+        "collection:col_0000000000000000000001": {
+          "published": true
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": [],
+        "node_ids_kept": ["heroAAAAA1"],
+        "node_ids_replaced": ["blockBBBB1"]
+      }
+    },
+    {
+      "name": "a deprecated section type cannot be added anew (BR-F27-06)",
+      "phase": "write",
+      "definitions_patch": [
+        {
+          "op": "add",
+          "path": "/sections/faq/deprecated",
+          "value": true
+        }
+      ],
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "type": "faq",
+              "layout": "list",
+              "fields": {}
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": false,
+        "issues": [
+          {
+            "code": "SECTION_DEPRECATED",
+            "path": "zones.body[0].type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a deprecated section type keeps validating where it exists",
+      "phase": "write",
+      "definitions_patch": [
+        {
+          "op": "add",
+          "path": "/sections/faq/deprecated",
+          "value": true
+        }
+      ],
+      "previous": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "id": "faqAAAAAA1",
+              "type": "faq",
+              "layout": "list",
+              "variant": null,
+              "fields": {},
+              "slots": {}
+            }
+          ]
+        }
+      },
+      "document": {
+        "format": 1,
+        "zones": {
+          "body": [
+            {
+              "id": "faqAAAAAA1",
+              "type": "faq",
+              "layout": "list",
+              "fields": {}
+            }
+          ]
+        }
+      },
+      "expect": {
+        "valid": true,
+        "issues": [],
+        "node_ids_kept": ["faqAAAAAA1"]
+      }
+    }
+  ]
+}
