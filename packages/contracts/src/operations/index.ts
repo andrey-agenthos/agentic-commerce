@@ -102,3 +102,5 @@ import './attribute-conversion.js';
 export * from './attribute-conversion.js';
 import './webhook.js';
 export * from './webhook.js';
+import './integrations.js';
+export * from './integrations.js';
