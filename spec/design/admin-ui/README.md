@@ -53,12 +53,20 @@ See [`tokens.css`](tokens.css) for every value. Summary:
 | Status tabs | Tabs |
 | Filter chips | Popover + Command |
 | Row selection | Checkbox |
+| Dropdown fields, rows per page, sort | Select (searchable or long lists: Combobox = Popover + Command) |
+| Yes/no settings, on/off | Switch (Checkbox for multi-select lists and row selection) |
+| Single choice from a few options | RadioGroup, or ToggleGroup for segmented switches |
+| Dates and times | Calendar in a Popover (date picker) |
+| Confirm destructive actions | AlertDialog |
+| Hints on icon buttons | Tooltip |
 | Row actions | DropdownMenu |
 | Bulk bar | Toolbar |
 | Navigation | Sidebar + Collapsible |
 | Global search ⌘K | Command (cmdk) |
 | Journey canvas | React Flow (`@xyflow/react`) with custom node/edge components styled from the tokens; palette drag via its drop API |
 | Step settings panel | Sheet (docked) + Form (react-hook-form + zod, schemas from the F19 node catalog) |
+
+**Rule: shadcn/ui on Radix, never the native control (FE-48a in [05](../../05-frontend-conventions.md)).** No browser `<select>`, native checkbox or radio, native date input or `confirm()` dialog anywhere in the dashboards; they look different on every OS and cannot take the tokens, glow or dark theme. If the component is missing from `shared/ui`, add it from shadcn first. The mockups already show the Radix look for every control above.
 
 ## 6. Automation — journey builder
 
@@ -105,33 +113,25 @@ Design decisions:
 
 Not designed yet: variant detail page (§12.6), variant matrix generator (§12.4), change-type wizard (§12.5), media edit drawer and asset picker, AI assistant panel (§12.3.10), create mode (the page; the dialog and drawers are in §8), conflict banner (EC-01), phone layout.
 
-## 8. Create and edit surfaces: dialog, drawer or page
+## 8. Viewing, creating and editing: sheet, dialog or page
 
-Normative in [F25 §12.8.1](../../features/F25-dashboard-shells.md). Create and edit are **one form on one surface**; creating never opens a second, larger form and always returns to the list.
+Normative in [F25 §12.8.1](../../features/F25-dashboard-shells.md). A row click opens a **read-only side sheet** with an **Edit** button; Edit opens a **centred dialog** with the form; Create is the same dialog, empty. Creating never opens a second, larger form and always returns to the list.
 
-| Surface | When | Entities |
+| Surface | Use | Entities |
 |---|---|---|
-| Dialog, 480 px | Whole form ≤ 6 inputs | Tag |
-| Drawer, right | One entity's form with sections or tabs. **Default.** Opens on row click | Brand (md 560), category (md, the tree's right pane), collection (xl 1040), warehouse (md), customer (lg 800), channel (lg) |
+| Sheet (shadcn `Sheet`, full height, right edge, slides in and out) | Details on row click, read-only, with Edit in its footer | Brand (md 560), tag (sm 420), category (md), collection (lg 800), warehouse, customer, channel |
+| Dialog (shadcn `Dialog`, always centred) | Create and edit form. Modal 480 px; large about 1040 px for the collection rule builder | The same entities |
 | Page | Own navigation, tables, builders | Product, order, draft order, journey builder, store setup |
 
-Drawer widths: sm 420 · md 560 · lg 800 · xl 1040 (max 90 % of the viewport, full width under 1024 px).
+Sheet widths: sm 420 · md 560 · lg 800 · xl 1040 (max 90 % of the viewport, full width under 1024 px).
 
-**Drawer anatomy** (shadcn `Sheet` + `Form`, react-hook-form + zod)
+**Dialog anatomy:** title; body with the fields (shadcn `Input`, `Checkbox`, `Select`, never native controls); footer with **Delete** at the bottom left (red border, red text) in edit mode, and on the right Cancel · Discard changes (edit, dirty) · Create or Save. Closing asks "Discard changes?" inline when there are edits.
 
-| Part | Design |
-|---|---|
-| Container | Slides in from the right, hairline left border, light scrim; the list stays visible and updates live behind it |
-| Header | Title, status badge, ID with copy, previous / next arrows (list order), ⋯ menu, close |
-| Body | Sections as flat bordered panels on the panel grey (like the product editor, §7); tabs for larger entities. Create shows every section except those that need a saved entity |
-| Footer | Sticky bar with the editor's inverse styling and accent glow: edit shows Discard · Save ⌘S only while dirty; create shows Cancel · Create |
-| Closing | Esc, close icon or scrim; with edits an inline "Discard changes?" |
-
-**Toast after create:** bottom-right, 10 s, pauses on hover; "Brand 'Acme Sport' created" with a **View Acme Sport** link that opens its drawer. The list scrolls to the new row and tints it with the accent for 2 s. Edit save shows "Saved" and leaves the drawer open.
+**Toast after create:** bottom-right, 10 s, pauses on hover; "Brand 'Acme Sport' created" with a **View Acme Sport** link that opens its sheet. Edit save shows "Saved".
 
 **Create page** (product): the product editor of §7 in create mode, type fixed from the chooser dialog, save bar reading "Create".
 
-Board `canvas/CreateDialogs.dc.html` is the first draft with brand, collection and category as dialogs. It is **superseded** for those three (they are drawers now) and still valid for the tag dialog, the validation state, the picker hand-off and the after-create row tint. Not designed yet: the drawers (brand md, collection xl), the toast, the product type chooser, dark theme.
+Board `canvas/CreateDialogs.dc.html` is an early draft and does not show the sheet-then-dialog flow; the app and F25 §12.8.1 are the reference.
 
 ## 9. Files
 

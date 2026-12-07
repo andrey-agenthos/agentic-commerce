@@ -14,6 +14,10 @@ export const listSearchSchema = z.object({
   channel: z.string().optional(),
   after: z.string().optional(),
   size: z.string().optional(),
+  /** The open detail sheet (an entity id), or `new` for the create dialog (F25 §12.8.1). */
+  item: z.string().optional(),
+  /** `1` with an `item` id: the edit dialog is open over its detail sheet. */
+  edit: z.string().optional(),
 });
 export type ListSearch = z.infer<typeof listSearchSchema>;
 

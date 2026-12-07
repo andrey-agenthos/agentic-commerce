@@ -13,6 +13,7 @@ export const buttonVariants = cva(
         secondary: 'border-border-strong bg-bg hover:bg-subtle border',
         ghost: 'hover:bg-subtle',
         danger: 'bg-bad-dot text-white',
+        'danger-outline': 'border-bad-dot text-bad-fg bg-bg hover:bg-bad-bg border',
       },
       size: {
         sm: 'h-7 px-2.5',

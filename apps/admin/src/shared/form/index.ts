@@ -1,6 +1,10 @@
 // The public surface of the detail/form framework (F25.6, 12.8–12.10).
 export { Card, useCardState } from './card';
 export { ConflictDialog } from './conflict-dialog';
+export { CheckboxField } from './checkbox-field';
+export { DetailList, DetailSheet } from './detail-sheet';
+export { Field } from './field';
+export { EntitySurface } from './entity-surface';
 export { DetailForm } from './detail-form';
 export { DetailHeader, DetailLayout, type Crumb } from './detail-layout';
 export { toFormPath, mapApiErrors, type MappedErrors } from './error-mapping';

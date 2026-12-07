@@ -118,6 +118,62 @@ body {
   box-shadow: var(--ring-focus-visible);
 }
 
+/*
+ * Enter and exit motion of the Radix dialog primitives, keyed on their `data-state`: the same
+ * vocabulary as shadcn's `animate-in` / `animate-out` utilities, without the extra package.
+ * A side sheet slides in from and out to the right edge; a centred dialog fades and scales.
+ */
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ui-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ui-sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes ui-sheet-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes ui-dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+.ui-overlay[data-state='open'] {
+  animation: ui-fade-in 150ms ease-out;
+}
+.ui-overlay[data-state='closed'] {
+  animation: ui-fade-out 150ms ease-in forwards;
+}
+.ui-sheet[data-state='open'] {
+  animation: ui-sheet-in 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-sheet[data-state='closed'] {
+  animation: ui-sheet-out 200ms ease-in forwards;
+}
+.ui-dialog[data-state='open'] {
+  animation: ui-dialog-in 150ms ease-out;
+}
+.ui-dialog[data-state='closed'] {
+  animation: ui-dialog-out 120ms ease-in forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

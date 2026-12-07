@@ -12,7 +12,7 @@ export const brandsList: ListDefinition<BrandListRow> = {
   resourceName: m.resource,
   countLabel: m.count,
   rowLabel: (row) => row.name,
-  rowHref: (row, base) => `${base}/brands/${row.id}`,
+  rowHref: (row, base) => `${base}/brands?item=${row.id}`,
   defaultSort: [{ field: 'sort_order', direction: 'asc' }],
   columns: [
     { key: 'name', label: m.columns.name, type: 'link', sortable: true, default: true },
@@ -38,12 +38,12 @@ export const brandsList: ListDefinition<BrandListRow> = {
   filterFields: [{ key: 'name', label: m.filters.name, editor: 'text', ops: ['contains'] }],
   primaryAction: {
     label: m.create,
-    href: (base) => `${base}/brands/new`,
+    href: (base) => `${base}/brands?item=new`,
     permission: 'brands:write',
   },
   emptyState: {
     title: m.emptyTitle,
     body: m.emptyBody,
-    cta: { label: m.create, href: (base) => `${base}/brands/new`, permission: 'brands:write' },
+    cta: { label: m.create, href: (base) => `${base}/brands?item=new`, permission: 'brands:write' },
   },
 };

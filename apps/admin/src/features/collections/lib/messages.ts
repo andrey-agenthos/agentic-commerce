@@ -29,6 +29,12 @@ export const collectionsMessages = {
     running: m('status.running', 'Updating'),
     failed: m('status.failed', 'Failed'),
   },
+  toast: {
+    created: m('toast.created', 'Collection ‘{name}’ created'),
+    view: m('toast.view', 'View {name}'),
+    saved: m('toast.saved', 'Collection ‘{name}’ saved'),
+    deleted: m('toast.deleted', 'Collection ‘{name}’ deleted'),
+  },
   form: {
     name: m('form.name', 'Name'),
     kind: m('form.kind', 'Kind'),
@@ -61,6 +67,9 @@ export const collectionsMessages = {
     empty: m('rules.empty', 'Add at least one rule.'),
   },
   detail: {
+    title: m('detail.title', 'Collection'),
+    loading: m('detail.loading', 'Loading…'),
+    loadFailed: m('detail.load_failed', 'The collection could not be loaded.'),
     products: m('detail.products', '{count} products'),
     pins: m('detail.pins', '{count} pinned'),
     exclusions: m('detail.exclusions', '{count} excluded'),

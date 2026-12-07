@@ -31,7 +31,16 @@ export const tagsMessages = {
     failed: m('form.failed', 'The tag could not be saved.'),
     required: m('form.required', 'Enter a name.'),
   },
+  toast: {
+    created: m('toast.created', 'Tag ‘{name}’ created'),
+    view: m('toast.view', 'View {name}'),
+    saved: m('toast.saved', 'Tag ‘{name}’ saved'),
+    deleted: m('toast.deleted', 'Tag ‘{name}’ deleted'),
+  },
   detail: {
+    title: m('detail.title', 'Tag'),
+    loading: m('detail.loading', 'Loading…'),
+    loadFailed: m('detail.load_failed', 'The tag could not be loaded.'),
     products: m('detail.products', '{count} products carry this tag'),
     delete: m('detail.delete', 'Delete'),
     deleteTitle: m('detail.delete_title', 'Delete this tag?'),

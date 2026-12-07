@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
 
@@ -74,8 +75,11 @@ describe('categories', () => {
     expect(screen.getByRole('link', { name: 'Create category' })).toBeTruthy();
   });
 
-  it('shows a category with its form', async () => {
-    render(`${BASE}/categories/cat_1`, ['categories:read', 'categories:write']);
+  it('shows a category in a sheet and edits it in a dialog', async () => {
+    const user = userEvent.setup();
+    render(`${BASE}/categories?item=cat_1`, ['categories:read', 'categories:write']);
+    const sheet = await screen.findByRole('dialog', { name: 'Sneakers' });
+    await user.click(within(sheet).getByRole('button', { name: 'Edit' }));
     expect(await screen.findByDisplayValue('Sneakers')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
   });

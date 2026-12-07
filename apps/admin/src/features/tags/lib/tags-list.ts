@@ -12,7 +12,7 @@ export const tagsList: ListDefinition<TagListRow> = {
   resourceName: m.resource,
   countLabel: m.count,
   rowLabel: (row) => row.name,
-  rowHref: (row, base) => `${base}/tags/${row.id}`,
+  rowHref: (row, base) => `${base}/tags?item=${row.id}`,
   defaultSort: [{ field: 'name', direction: 'asc' }],
   columns: [
     { key: 'name', label: m.columns.name, type: 'link', sortable: true, default: true },
@@ -36,12 +36,12 @@ export const tagsList: ListDefinition<TagListRow> = {
   filterFields: [{ key: 'name', label: m.filters.name, editor: 'text', ops: ['contains'] }],
   primaryAction: {
     label: m.create,
-    href: (base) => `${base}/tags/new`,
+    href: (base) => `${base}/tags?item=new`,
     permission: 'tags:write',
   },
   emptyState: {
     title: m.emptyTitle,
     body: m.emptyBody,
-    cta: { label: m.create, href: (base) => `${base}/tags/new`, permission: 'tags:write' },
+    cta: { label: m.create, href: (base) => `${base}/tags?item=new`, permission: 'tags:write' },
   },
 };

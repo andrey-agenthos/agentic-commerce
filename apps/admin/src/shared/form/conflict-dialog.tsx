@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useT, type MessageDescriptor } from '../i18n';
-import { ConfirmDialog, Dialog } from '../ui';
+import { ConfirmDialog, Dialog, RadioGroup, RadioGroupItem } from '../ui';
 import { formMessages } from './messages';
 import type { ConflictState, VersionedResource } from './use-detail-form';
 
@@ -120,35 +120,31 @@ function ConflictBody<R extends VersionedResource>({
                     {label}
                   </th>
                   <td className="py-2 pr-3">
-                    <label className="flex items-start gap-2">
-                      <input
-                        type="radio"
-                        name={`conflict-${field}`}
-                        // Focus starts on the first conflicting field (12.9).
-                        // eslint-disable-next-line jsx-a11y/no-autofocus -- FE-48: dialog focus management
-                        autoFocus={index === 0}
-                        checked={choices[field] === 'mine'}
-                        aria-label={t(formMessages.conflict.keepMine, { field: label })}
-                        onChange={() => {
-                          setChoices({ ...choices, [field]: 'mine' });
-                        }}
-                      />
-                      <span>{show(field, conflict.mine[field])}</span>
-                    </label>
-                  </td>
-                  <td className="py-2">
-                    <label className="flex items-start gap-2">
-                      <input
-                        type="radio"
-                        name={`conflict-${field}`}
-                        checked={choices[field] === 'theirs'}
-                        aria-label={t(formMessages.conflict.useTheirs, { field: label })}
-                        onChange={() => {
-                          setChoices({ ...choices, [field]: 'theirs' });
-                        }}
-                      />
-                      <span>{show(field, conflict.theirs[field])}</span>
-                    </label>
+                    <RadioGroup
+                      aria-label={label}
+                      value={choices[field] ?? ''}
+                      onValueChange={(next) => {
+                        setChoices({ ...choices, [field]: next === 'theirs' ? 'theirs' : 'mine' });
+                      }}
+                    >
+                      <label className="flex items-start gap-2">
+                        <RadioGroupItem
+                          value="mine"
+                          // Focus starts on the first conflicting field (12.9).
+                          // eslint-disable-next-line jsx-a11y/no-autofocus -- FE-48: dialog focus management
+                          autoFocus={index === 0}
+                          aria-label={t(formMessages.conflict.keepMine, { field: label })}
+                        />
+                        <span>{show(field, conflict.mine[field])}</span>
+                      </label>
+                      <label className="flex items-start gap-2">
+                        <RadioGroupItem
+                          value="theirs"
+                          aria-label={t(formMessages.conflict.useTheirs, { field: label })}
+                        />
+                        <span>{show(field, conflict.theirs[field])}</span>
+                      </label>
+                    </RadioGroup>
                   </td>
                 </tr>
               );

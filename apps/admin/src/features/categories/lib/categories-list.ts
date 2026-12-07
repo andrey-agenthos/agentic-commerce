@@ -12,7 +12,7 @@ export const categoriesList: ListDefinition<CategoryListRow> = {
   resourceName: m.resource,
   countLabel: m.count,
   rowLabel: (row) => row.name,
-  rowHref: (row, base) => `${base}/categories/${row.id}`,
+  rowHref: (row, base) => `${base}/categories?item=${row.id}`,
   defaultSort: [{ field: 'sort_order', direction: 'asc' }],
   columns: [
     { key: 'name', label: m.columns.name, type: 'link', sortable: true, default: true },
@@ -26,7 +26,7 @@ export const categoriesList: ListDefinition<CategoryListRow> = {
   filterFields: [{ key: 'name', label: m.filters.name, editor: 'text', ops: ['contains'] }],
   primaryAction: {
     label: m.create,
-    href: (base) => `${base}/categories/new`,
+    href: (base) => `${base}/categories?item=new`,
     permission: 'categories:write',
   },
   emptyState: {
@@ -34,7 +34,7 @@ export const categoriesList: ListDefinition<CategoryListRow> = {
     body: m.emptyBody,
     cta: {
       label: m.create,
-      href: (base) => `${base}/categories/new`,
+      href: (base) => `${base}/categories?item=new`,
       permission: 'categories:write',
     },
   },

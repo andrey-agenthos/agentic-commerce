@@ -2,7 +2,7 @@ import { callOperation, type ApiClientOptions } from '@commerce/api-client';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../i18n';
-import { Dialog, ErrorPanel } from '../ui';
+import { ErrorPanel, Select, Sheet } from '../ui';
 import { ACTOR_TYPES, historyListStub, type ActorType, type HistoryEntry } from './history-op';
 import { formMessages } from './messages';
 
@@ -128,28 +128,19 @@ export function HistoryPanel({
   });
   const entries = query.data?.pages.flatMap((page) => page.items) ?? [];
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      variant="drawer"
-      title={t(formMessages.history_.title)}
-    >
+    <Sheet open={open} onOpenChange={onOpenChange} title={t(formMessages.history_.title)}>
       <label className="mb-2 flex flex-col gap-1 text-sm">
         {t(formMessages.history_.actorType)}
-        <select
-          className="border-border bg-panel rounded border px-2 py-1"
+        <Select
           value={actor}
-          onChange={(event) => {
-            setActor(event.target.value as ActorType | '');
+          onValueChange={(next) => {
+            setActor(next as ActorType | '');
           }}
-        >
-          <option value="">{t(formMessages.history_.anyActor)}</option>
-          {ACTOR_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {t(ACTOR_LABEL[type])}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: t(formMessages.history_.anyActor) },
+            ...ACTOR_TYPES.map((type) => ({ value: type, label: t(ACTOR_LABEL[type]) })),
+          ]}
+        />
       </label>
       {query.isError ? (
         <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
@@ -172,6 +163,6 @@ export function HistoryPanel({
           {t(formMessages.history_.loadMore)}
         </button>
       ) : null}
-    </Dialog>
+    </Sheet>
   );
 }

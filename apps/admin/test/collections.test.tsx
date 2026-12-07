@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
 
@@ -128,14 +128,15 @@ describe('collections, brands', () => {
   });
 
   it('shows the rules of a smart collection', async () => {
-    render(`${BASE}/collections/col_1`, ['collections:read', 'collections:write']);
-    expect(await screen.findByDisplayValue('shirt')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy();
+    render(`${BASE}/collections?item=col_1`, ['collections:read', 'collections:write']);
+    const sheet = await screen.findByRole('dialog', { name: /Summer sale/ });
+    expect(within(sheet).getByText(/shirt/)).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Edit' })).toBeTruthy();
   });
 
   it('warns on a brand without an EU responsible person', async () => {
-    render(`${BASE}/brands/brd_1`, ['brands:read', 'brands:write']);
-    expect(await screen.findByDisplayValue('Acme')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('no EU responsible person');
+    render(`${BASE}/brands?item=brd_1`, ['brands:read', 'brands:write']);
+    expect(await screen.findByRole('dialog', { name: 'Acme' })).toBeTruthy();
+    expect(await screen.findByText(/no EU responsible person/)).toBeTruthy();
   });
 });

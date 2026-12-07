@@ -1,6 +1,7 @@
 // The public surface of the list framework (F25.4, 12.5): a module fulfils a `ListDefinition`
 // and mounts `ListPage`; the route validates its search with `listSearchSchema`.
 export { ListPage, type ListPageProps } from './list-page';
+export { itemHandlers } from './item-state';
 export { listMessages } from './messages';
 export { listQuery, type ListResult } from './list-query';
 export {

@@ -113,6 +113,10 @@ apps/admin/src/
 - **FE-46** Components may read data with the feature's queryOptions where they use it (Query dedupes the requests); they do not receive a `QueryClient`, call `fetch`, or hold server data in state.
 - **FE-47** Every route has a pending and an error state: the router defaults from `app/`, or the route's own `pendingComponent`/`errorComponent`. Sections that load on their own use `Suspense` plus an error boundary from `packages/ui`.
 - **FE-48 [lint]** Accessibility: use `packages/ui` (Radix) primitives for interactive elements; no `onClick` on non-interactive elements; every input has a label; images have `alt`.
+- **FE-48a [lint]** **shadcn/ui on Radix first, native elements never for controls.** Every interactive control is a shadcn/ui component built on a Radix primitive, taken from `shared/ui` (admin) or `packages/ui` (shared): `Select` (never `<select>` or `<datalist>`), `Combobox` (Popover + Command, for searchable or large option lists), `Checkbox` (never `<input type="checkbox">`), `RadioGroup`, `Switch`, `Slider`, `Calendar` + `Popover` date picker (never `<input type="date|time|datetime-local">`), `Tabs`, `Dialog`/`Sheet`/`AlertDialog` (never `window.confirm`/`alert`), `DropdownMenu`, `Tooltip` (never a `title` attribute as the only hint), `Popover`, `Toggle`/`ToggleGroup`, `Progress`. Text-like inputs (`Input`, `Textarea`) and `Button` are also the shadcn components, not bare `<input>`/`<textarea>`/`<button>` with ad-hoc classes. Native elements stay only for non-control semantics (`<a>`, `<form>`, `<label>`, `<table>`, headings, lists) and for `<input type="file">` and hidden inputs, wrapped by a `shared/ui` component.
+  - **If the shadcn/Radix component does not exist in `shared/ui` yet, add it there first** (`pnpm dlx shadcn@latest add <name>` or the equivalent, then style it on the tokens), then use it. Do not fall back to the native element "for now", and do not build a one-off lookalike inline.
+  - A form field wraps these through the shadcn `Form`/`Field` primitives and `useController` (FE-62), so Radix controls work inside React Hook Form.
+  - Enforced by `no-restricted-syntax` on `JSX` `<select>`, `<option>`, `<datalist>`, `<input type="checkbox|radio|range|date|time|datetime-local|color">` and on `window.confirm|alert|prompt` outside `shared/ui`/`packages/ui` (where the wrapper lives). An exception is an `eslint-disable-next-line … -- FE-48a: <reason>` (§11).
 - **FE-49 [lint]** No user-facing string literals in JSX; all text through F26 `t()` (BR-F26-02). All numbers, money, dates and units through the F26 formatting library (BR-F26-30).
 - **FE-50** Styling with Tailwind utilities and the tokens in `spec/design/admin-ui/tokens.css`. No raw hex colors or arbitrary pixel values where a token exists; no inline `style` except for values computed at runtime (canvas positions, virtualized row offsets).
 
@@ -162,6 +166,7 @@ apps/admin/src/
 | `eslint-plugin-boundaries` plus `no-restricted-imports` | `shared` ↛ `features` (boundaries); feature → feature only via `index.ts` (a `**/features/*/**` import pattern is restricted; imports inside a feature are relative); `packages/ui` ↛ `apps` | FE-01 |
 | F26 rules from `packages/messages` | No string literals in JSX, no manual formatting. Until F26.1 lands, the local rule `local/no-jsx-text-literals` in `packages/config` stands in for the first half | FE-49 |
 | Local rules (`no-restricted-syntax`, `no-restricted-imports`, small custom rules in `packages/config`) | No `fetch` outside `api-client`; no importing `api-client` internals; whole-store Zustand reads; `use…` functions that call no hooks; `useMemo`/`useCallback`/`memo` without an explanatory comment | FE-11, FE-20, FE-32, FE-70 |
+| `no-restricted-syntax` selectors in `packages/config` | Native form controls in JSX (`select`, `option`, `datalist`, `input` of type checkbox, radio, range, date, time, datetime-local, color) and `window.confirm`/`alert`/`prompt`; allowed only inside `shared/ui` and `packages/ui` | FE-48a |
 | `@eslint-community/eslint-plugin-eslint-comments` | Every `eslint-disable` names the rule and gives a reason (`-- reason`) | §11 |
 
 `eslint-plugin-react` 7.37 does not detect the React version under ESLint 10, so the preset pins `settings.react.version`; raise it with React. TypeScript `tsc --noEmit` runs in the same CI job. Next.js apps add `eslint-config-next` (core web vitals) on top of this preset.
@@ -179,6 +184,7 @@ A reviewer (human or `/code-review`) checks, citing the rule ID:
 5. Does a new `shared/` or `packages/ui` item really have a second user (FE-05)?
 6. Do forms reuse the contract schema and the shared unsaved-changes guard (FE-60, FE-64)?
 7. Is every route's pending and error state handled (FE-47)?
+8. Is every dropdown, checkbox, radio, switch, date field and confirmation a shadcn/Radix component, and was a missing one added to `shared/ui` instead of falling back to a native element (FE-48a)?
 
 ---
 

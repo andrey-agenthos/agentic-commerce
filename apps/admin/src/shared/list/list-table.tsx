@@ -34,6 +34,10 @@ export type Density = 'comfortable' | 'compact';
 /** Compact 44 px (default), comfortable 56 px (design README §2). */
 const ROW_HEIGHT: Record<Density, number> = { comfortable: 56, compact: 44 };
 
+/** Elements inside a row that handle their own click. */
+const INTERACTIVE =
+  'a,button,input,select,textarea,label,[role="checkbox"],[role="switch"],[role="menuitem"],[contenteditable="true"]';
+
 type ListTableProps<Row extends ListRow> = {
   definition: ListDefinition<Row>;
   columns: readonly ListColumn[];
@@ -308,8 +312,15 @@ export function ListTable<Row extends ListRow>({
                 aria-rowindex={index + 2}
                 aria-selected={isSelected}
                 data-focused={row.id === focusedId ? 'true' : undefined}
-                className="hover:bg-row-hover aria-selected:row-selected group data-[focused=true]:bg-subtle"
+                className="hover:bg-row-hover aria-selected:row-selected group data-[focused=true]:bg-subtle cursor-pointer"
                 style={{ height: ROW_HEIGHT[density] }}
+                onClick={(event) => {
+                  // A click on the row itself opens it (F25 §12.8.1); controls inside keep their own click.
+                  const target = event.target as HTMLElement;
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  if (target.closest(INTERACTIVE) || window.getSelection()?.toString()) return;
+                  onOpen(definition.rowHref(row.original, base));
+                }}
               >
                 <td className="border-border w-10 border-b py-0 pr-0 pl-4">
                   <Checkbox

@@ -3,7 +3,7 @@ import type { AuditEntry } from '@commerce/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import { Button, Dialog, ErrorPanel } from '../../../shared/ui';
+import { Button, ErrorPanel, Sheet } from '../../../shared/ui';
 import { auditEntryQuery } from '../api/queries';
 import { viewChange, type ChangeView } from '../lib/filters';
 import { auditMessages } from '../messages';
@@ -77,13 +77,12 @@ export function EntryDrawer({ api, entry, onClose, onShowResource }: EntryDrawer
   const detail = full.data ?? entry;
 
   return (
-    <Dialog
+    <Sheet
       open={entry !== undefined}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       title={t(messages.title)}
-      variant="drawer"
     >
       {detail === undefined ? null : (
         <div className="flex flex-col gap-4 text-sm">
@@ -229,6 +228,6 @@ export function EntryDrawer({ api, entry, onClose, onShowResource }: EntryDrawer
           )}
         </div>
       )}
-    </Dialog>
+    </Sheet>
   );
 }

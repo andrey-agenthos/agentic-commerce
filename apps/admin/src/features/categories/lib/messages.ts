@@ -36,7 +36,16 @@ export const categoryMessages = {
     failed: m('form.failed', 'The category could not be saved.'),
     required: m('form.required', 'Enter a name.'),
   },
+  toast: {
+    created: m('toast.created', 'Category ‘{name}’ created'),
+    view: m('toast.view', 'View {name}'),
+    saved: m('toast.saved', 'Category ‘{name}’ saved'),
+    deleted: m('toast.deleted', 'Category ‘{name}’ deleted'),
+  },
   detail: {
+    title: m('detail.title', 'Category'),
+    loading: m('detail.loading', 'Loading…'),
+    loadFailed: m('detail.load_failed', 'The category could not be loaded.'),
     path: m('detail.path', 'Storefront path'),
     products: m('detail.products', '{direct} direct, {total} including subcategories'),
     delete: m('detail.delete', 'Delete'),

@@ -2,6 +2,7 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useThemeClass } from '../shared/hooks/use-theme-class';
 import { I18nProvider, type I18nRuntime } from '../shared/i18n';
+import { ToastProvider, TooltipProvider } from '../shared/ui';
 
 type ProvidersProps = { queryClient: QueryClient; i18n?: I18nRuntime; children: ReactNode };
 
@@ -10,7 +11,11 @@ export function Providers({ queryClient, i18n, children }: ProvidersProps) {
   useThemeClass();
   return (
     <QueryClientProvider client={queryClient}>
-      <I18nProvider {...(i18n ? { runtime: i18n } : {})}>{children}</I18nProvider>
+      <I18nProvider {...(i18n ? { runtime: i18n } : {})}>
+        <TooltipProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </TooltipProvider>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }

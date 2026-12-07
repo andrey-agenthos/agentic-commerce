@@ -1470,7 +1470,7 @@ Storefront API needs no permission codes (publishable key) and only exposes visi
 
 ## 12. Dashboard UI
 
-Navigation (F25): **Catalog › Categories**, **Catalog › Collections**, **Catalog › Brands**, **Catalog › Tags** (Tags also reachable from Settings › Catalog). Create and edit share one form on one surface (F25 §12.8.1): tags use a dialog, brands and collections a drawer, and categories the tree's right pane. Creating never opens a second, larger form, returns to the list with a toast linking to the item, and there are no `/new` routes; a row click opens the detail. All screens follow F25 shell conventions (page header with title + primary action, unsaved-changes bar with Save/Discard, `expected_version` conflict banner "This category was changed by {actor} at {time}. Reload / Overwrite", keyboard shortcut `⌘S` save, `⌘K` command palette entries "New category", "New collection", "Go to category…").
+Navigation (F25): **Catalog › Categories**, **Catalog › Collections**, **Catalog › Brands**, **Catalog › Tags** (Tags also reachable from Settings › Catalog). Create and edit share one form on one surface (F25 §12.8.1): a row opens a read-only side sheet whose Edit button opens a centred dialog, and create is that dialog empty (categories keep the tree's right pane). Creating never opens a second, larger form, returns to the list with a toast linking to the item, and there are no `/new` routes; a row click opens the detail. All screens follow F25 shell conventions (page header with title + primary action, unsaved-changes bar with Save/Discard, `expected_version` conflict banner "This category was changed by {actor} at {time}. Reload / Overwrite", keyboard shortcut `⌘S` save, `⌘K` command palette entries "New category", "New collection", "Go to category…").
 
 ### 12.1 Categories — tree screen (`/catalog/categories`)
 
@@ -1483,7 +1483,7 @@ Layout: two panes. **Left pane (360 px, resizable)**: tree editor. **Right pane*
 | Header | Title "Categories", counter "{n} categories", primary button **+ New category** (opens the right pane in create mode with the full General form of §12.2.1, Parent preselected as the selected node, otherwise Top level; **Create** selects and reveals the new node and shows the F25 §12.8.1 toast with a link to it), overflow menu: Import tree (JSON/CSV via F23), Export, Expand all, Collapse all. |
 | Search box | Placeholder "Search categories…"; debounced 250 ms; matches name (any locale), slug, external reference; matching nodes highlighted (bold, yellow mark), non-matching branches collapsed, ancestors of matches auto-expanded; "No categories match '{q}'" empty text; `Esc` clears. |
 | Node row | Drag handle (⋮⋮), expand chevron (if children), optional icon thumbnail (16 px), name (localized to dashboard language with fallback), muted slug on hover, badges: **Hidden** (grey eye-off when `is_visible=false`; italic name when hidden via ancestor), product count (`product_count_total`, tooltip "412 products incl. subcategories · 120 directly"), pins count pin icon if > 0. |
-| Selection | Click selects & loads detail on the right (URL `/catalog/categories/{id}`). Checkbox appears on hover/`Shift` for multi-select; `Shift+click` range-select within visible rows; `⌘A` selects all visible. |
+| Selection | Click selects & loads detail on the right (URL `/catalog/categories?item={id}`). Checkbox appears on hover/`Shift` for multi-select; `Shift+click` range-select within visible rows; `⌘A` selects all visible. |
 | Drag & drop | Drag a node (or multi-selection) — drop indicator: line **before/after** a node (reorder/move as sibling) or highlighted node **inside** (become last child; hover 600 ms over collapsed node expands it). Invalid targets (self/descendants) show red "not-allowed" cursor with tooltip "Can't move a category into itself". If drop would exceed depth 10, the indicator turns red with tooltip "Too deep: this move would create {n} levels (max 10)". On drop: optimistic move; calls `category.move` (or `bulk_move`); on error rollback with toast. If the moved subtree contains visible categories a toast offers "Redirects created for {n} URLs · Undo" (Undo = move back, redirects deleted). |
 | Keyboard | ↑/↓ move focus, ←/→ collapse/expand, `Enter` open detail, `F2` rename inline, `⌘↑/⌘↓` move up/down among siblings, `Tab`/`Shift+Tab` indent (make child of previous sibling)/outdent (make sibling of parent) — same validations as drag. |
 | Context menu (right-click / ⋯) | Add subcategory · Rename · Move to… (opens picker modal) · Hide/Show on storefront · View products · View on storefront (opens channel storefront URL + slug_path, disabled if no storefront URL in F05) · Copy ID · Delete… |
@@ -1509,7 +1509,7 @@ Step 1 loads `category.delete(dry_run=true)` impact.
 | Redirects | Checkbox "Redirect old URLs to '{target}'" (default on). |
 | Footer | Cancel · **Delete** (red). For async (large) deletes: modal switches to progress bar bound to the bulk_operation; can close (continues in background; notification on completion). |
 
-### 12.2 Category detail (right pane / full page `/catalog/categories/{id}`)
+### 12.2 Category detail (right pane, `/catalog/categories?item={id}`)
 
 Header: breadcrumb trail (clickable ancestors), name (h1), visibility badge, buttons: **View on storefront** (channel dropdown), overflow: Duplicate structure (copy subtree without products), Copy ID, Delete. Tabs: **General**, **Products**, **Subcategories**, **Filters (facets)**, **SEO**, **Translations**, **Metadata**, **History**.
 
@@ -1577,12 +1577,12 @@ Metadata: shared F25 key/value editor for public and private metadata (limits 01
 | Filters | Type (manual/smart), Channel + availability state (Live/Scheduled/Hidden/Ended/Not listed), Has products (yes/no), Materialization status, Contains product (product picker), Uses rule field (select), Updated date range; search by name/slug. Saved views (F25 `saved_view`). |
 | Sort | Name, Products, Updated (default desc), Created |
 | Bulk actions | Publish in channels… (modal: channel multi-select, publish now / schedule datetime), Unpublish in channels…, Rematerialize (smart), Delete… |
-| Primary action | **+ New collection** → opens the collection drawer (xl) in create mode: the full form of §12.4 with **Type** chosen first (**Manual** "Hand-pick products and order them" / **Smart** "Products are added automatically based on conditions"), then General, Conditions or Products, Channel availability, SEO. **Create** returns to the list with the F25 §12.8.1 toast |
+| Primary action | **+ New collection** → opens the collection dialog (large) in create mode: the full form of §12.4 with **Type** chosen first (**Manual** "Hand-pick products and order them" / **Smart** "Products are added automatically based on conditions"), then General, Conditions or Products, Channel availability, SEO. **Create** returns to the list with the F25 §12.8.1 toast |
 | Empty state | "Group products into collections" + explanation of manual vs smart + **Create collection** |
 
-### 12.4 Collection detail (`/catalog/collections/{id}`)
+### 12.4 Collection detail (`/catalog/collections?item={id}`)
 
-Rendered as an **xl drawer** over the list (F25 §12.8.1); the route is the deep link. Create uses the same form.
+Rendered as a **read-only lg sheet** over the list with an Edit button that opens the large form dialog (F25 §12.8.1); `?item={id}` is the deep link. Create uses the same dialog, empty.
 
 Header: name, type badge, product count, materialization status chip (smart), overflow: Duplicate, Convert to manual/smart…, Rematerialize now, View on storefront (channel), Copy ID, Delete.
 
@@ -1631,13 +1631,13 @@ Right column cards:
 
 #### 12.5.1 Brand list (`/catalog/brands`)
 
-A row click opens the brand drawer (md, §12.5.2). **+ New brand** opens the same drawer empty with all of its sections (General, Logos & images, GPSR), so a brand is entered completely in one go; **Create** returns to the list with the F25 §12.8.1 toast. "Create brand '{q}'" in the product editor opens it prefilled with `{q}` and selects the new brand on success.
+A row click opens the brand sheet (md, §12.5.2) with an Edit button. **+ New brand** opens the edit dialog empty with all of its sections (General, Logos & images, GPSR), so a brand is entered completely in one go; **Create** returns to the list with the F25 §12.8.1 toast. "Create brand '{q}'" in the product editor opens it prefilled with `{q}` and selects the new brand on success.
 
 Columns: checkbox, logo, name, slug, products (count), visible (toggle inline with confirm when turning off), featured star, country of origin (flag), GPSR status (✔ complete / ⚠ "EU responsible person missing" / — not set), updated. Filters: visible, featured, has products, country, GPSR status. Sort: name (default), manual order (enables drag reorder of rows; writes `brand.reorder`), products, updated. Bulk: Show, Hide, Feature, Unfeature, Merge… (≥ 2 selected: modal choose target among selected + "Products: {n} will be moved to '{target}'. Source brands will be deleted and their pages redirected."), Delete…. Empty state: "Add brands to power brand pages and filters" + **Add brand** + **Import**.
 
-#### 12.5.2 Brand detail (`/catalog/brands/{id}`)
+#### 12.5.2 Brand detail (`/catalog/brands?item={id}`)
 
-Rendered as an **md drawer** (560 px) over the list; the cards below are its sections. Create uses the same form. The Products card appears only once the brand exists.
+Rendered as a **read-only md sheet** (560 px) over the list with an Edit button; the cards below are its sections and the form's. Create uses the same dialog. The Products card appears only once the brand exists.
 
 Cards: **General** (Name /250 required, Slug with path preview `/brands/`, Description rich text + AI, Website URL, Country of origin select, Visible toggle, Featured toggle), **Logos & images** (Logo, Logo for dark backgrounds, Banner — F09 pickers with transparent-background checkerboard preview), **Manufacturer & compliance (GPSR)** (Legal name; Address — shared address form 01 §5.1 with per-country fields; Email; Contact URL; **EU responsible person** section toggle "Manufacturer is outside the EU" auto-on when address country is non-EU: name, address form, email, phone; inline warning when required data missing: "EU law (GPSR) requires an EU responsible person for non-EU manufacturers selling in the EU."), **Products** (table of products with this brand: thumbnail, name, status, category; **Assign products** modal; bulk Remove brand), **SEO** (as 12.2.5), **Translations**, **Metadata**, **History**. Delete modal: shows product count; checkbox "Remove brand from {n} products" required when n > 0; lists smart collections that reference the brand ("conditions will be updated").
 

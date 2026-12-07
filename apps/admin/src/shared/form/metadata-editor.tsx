@@ -1,6 +1,7 @@
 import { useFieldArray, useController, useWatch, type Control } from 'react-hook-form';
 import { useReadOnly } from '../access';
 import { useT, type MessageDescriptor } from '../i18n';
+import { Checkbox, Input, Textarea } from '../ui';
 import { formMessages } from './messages';
 import {
   METADATA_LIMITS,
@@ -9,8 +10,6 @@ import {
   type MetadataEntry,
   type RowProblem,
 } from './metadata';
-
-const inputClass = 'border-border bg-panel w-full rounded border px-2 py-1 text-sm';
 
 type RowProps = {
   control: Control;
@@ -36,31 +35,29 @@ function Row({ control, name, index, problem, appId, readOnly, onRemove }: RowPr
   return (
     <li className="flex flex-col gap-1">
       <div className="flex items-start gap-2">
-        <input
+        <Input
           {...key.field}
           value={keyText}
           disabled={locked}
           aria-label={t(formMessages.metadata.key)}
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? errorId : undefined}
-          className={inputClass}
         />
         {json.field.value === true ? (
-          <textarea
+          <Textarea
             {...value.field}
             value={String(value.field.value ?? '')}
             disabled={locked}
             aria-label={t(formMessages.metadata.value)}
-            className={`${inputClass} font-mono`}
+            className="font-mono"
             rows={2}
           />
         ) : (
-          <input
+          <Input
             {...value.field}
             value={String(value.field.value ?? '')}
             disabled={locked}
             aria-label={t(formMessages.metadata.value)}
-            className={inputClass}
           />
         )}
         {namespace ? (
@@ -69,13 +66,10 @@ function Row({ control, name, index, problem, appId, readOnly, onRemove }: RowPr
           </span>
         ) : null}
         <label className="flex items-center gap-1 text-xs whitespace-nowrap">
-          <input
-            type="checkbox"
+          <Checkbox
             disabled={locked}
             checked={json.field.value === true}
-            onChange={(event) => {
-              json.field.onChange(event.target.checked);
-            }}
+            onCheckedChange={json.field.onChange}
           />
           {t(formMessages.metadata.json)}
         </label>

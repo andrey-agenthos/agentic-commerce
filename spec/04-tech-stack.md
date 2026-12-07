@@ -241,6 +241,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 **Decided for F01.5–F01.8:** `@simplewebauthn/server` 14.1.0 (WebAuthn ceremonies in `packages/auth`; the library Better Auth's passkey plugin wraps, used directly because F01 keeps its own factor tables, 06 AT-03), `@simplewebauthn/browser` 14.0.0 (the dashboard's `navigator.credentials` calls and conditional UI) and `qrcode` 1.5.4 (the TOTP enrolment QR as SVG). TOTP (RFC 6238) is 40 lines on `node:crypto` and needs no library; secrets are encrypted by the `SecretVault` port (AES-256-GCM key derived from `BETTER_AUTH_SECRET` until a KMS adapter exists).
 
+**Decided for FE-48a:** `@radix-ui/react-select`, `-switch`, `-radio-group`, `-tooltip` and `react-day-picker` (the engine of shadcn's Calendar and date picker) join the admin stack so that no dashboard control is a native element; recorded before the dependencies were added.
+
 **Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |

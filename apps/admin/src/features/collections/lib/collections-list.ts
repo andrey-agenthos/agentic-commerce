@@ -12,7 +12,7 @@ export const collectionsList: ListDefinition<CollectionListRow> = {
   resourceName: m.resource,
   countLabel: m.count,
   rowLabel: (row) => row.name,
-  rowHref: (row, base) => `${base}/collections/${row.id}`,
+  rowHref: (row, base) => `${base}/collections?item=${row.id}`,
   defaultSort: [{ field: 'name', direction: 'asc' }],
   columns: [
     { key: 'name', label: m.columns.name, type: 'link', sortable: true, default: true },
@@ -44,7 +44,7 @@ export const collectionsList: ListDefinition<CollectionListRow> = {
   filterFields: [{ key: 'name', label: m.filters.name, editor: 'text', ops: ['contains'] }],
   primaryAction: {
     label: m.create,
-    href: (base) => `${base}/collections/new`,
+    href: (base) => `${base}/collections?item=new`,
     permission: 'collections:write',
   },
   emptyState: {
@@ -52,7 +52,7 @@ export const collectionsList: ListDefinition<CollectionListRow> = {
     body: m.emptyBody,
     cta: {
       label: m.create,
-      href: (base) => `${base}/collections/new`,
+      href: (base) => `${base}/collections?item=new`,
       permission: 'collections:write',
     },
   },
