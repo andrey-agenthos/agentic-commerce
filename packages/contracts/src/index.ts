@@ -226,6 +226,7 @@ export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './war
 export * from './operations/inventory.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';
+export * from './operations/layouts.js';
 export * from './integrations.js';
 export { REDACTED, redactSecrets } from './redact.js';
 export * from './operations/integrations.js';

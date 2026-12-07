@@ -394,8 +394,8 @@ Rules checked on push, beyond JSON shape:
 | `boolean` | `default` | boolean | no |
 | `select` | `options: [{value, label}]` (≤ 50), `default` | option value | no |
 | `date_time` | `min?`, `max?` (ISO) | ISO 8601 UTC | no |
-| `asset` | `kinds` (F09 asset kinds), `aspect_ratio?` (one or a list), `min_width?`, `min_height?`, `alt: optional\|required` | `{asset_id, alt_override?}` | optional (whole value per locale, e.g. images containing text) |
-| `link` | `allow: [entity, path, url]`, `entity_types?`, `label: none\|optional\|required`, `label_max` | `{href, label?, open_in_new_tab}`; `href` ∈ `entity:<type>/<id>`, `/path`, `https://…` | label only |
+| `asset` | `kinds` (F09 asset kinds), `aspect_ratio?` (one or a list), `min_width?`, `min_height?`, `alt: optional\|required` (`required` means `alt_override` is required) | `{asset_id, alt_override?}` | optional (whole value per locale, e.g. images containing text) |
+| `link` | `allow: [entity, path, url]`, `entity_types?`, `label: none\|optional\|required` (a string; per-locale labels are the value's `label`, not the field's common `label` map), `label_max` | `{href, label?, open_in_new_tab}`; `href` ∈ `entity:<type>/<id>`, `/path`, `https://…` | label only |
 | `product` | `allow_variant` | `{product_id, variant_id?}` | no |
 | `product_list` | `sources ⊆ [manual, collection, category]`, `min`, `max` (≤ 24), `sorts?`, `exclude_out_of_stock` | `{source, product_ids?, collection_id?, category_id?, limit, sort?}` | no |
 | `category` / `collection` / `brand` | — | `{id}` | no |
@@ -528,7 +528,7 @@ Target lookups are ≤ 6 indexed reads, served from a per-client in-memory index
 
 ## 9. API
 
-Errors follow 01 §11. Domain codes: `LAYOUT_DEFINITIONS_INVALID`, `LAYOUT_DEFINITIONS_BREAKING`, `STOREFRONT_CLIENT_UNKNOWN`, `CHANNEL_NOT_SERVED`, `TEMPLATE_UNKNOWN`, `TEMPLATE_TARGET_MISMATCH`, `ZONE_UNKNOWN`, `ZONE_FIXED`, `ZONE_STRUCTURE_LOCKED`, `ZONE_LIMIT`, `SECTION_TYPE_NOT_ALLOWED`, `SECTION_DEPRECATED`, `LAYOUT_OPTION_UNKNOWN`, `SLOT_UNKNOWN`, `SLOT_TYPE_NOT_ALLOWED`, `SLOT_REQUIRED`, `ASSET_CONSTRAINT`, `REFERENCE_NOT_FOUND`, `LINK_SCHEME_FORBIDDEN`, `NEEDS_ATTENTION` (publish blocked), `INVALID_PREVIEW_TOKEN`.
+Errors follow 01 §11. Domain codes: `LAYOUT_DEFINITIONS_INVALID`, `LAYOUT_DEFINITIONS_BREAKING`, `STOREFRONT_CLIENT_UNKNOWN`, `CHANNEL_NOT_SERVED`, `TEMPLATE_UNKNOWN`, `TEMPLATE_TARGET_MISMATCH`, `ZONE_UNKNOWN`, `ZONE_FIXED`, `ZONE_STRUCTURE_LOCKED`, `ZONE_LIMIT`, `SECTION_TYPE_NOT_ALLOWED`, `SECTION_DEPRECATED`, `LAYOUT_OPTION_UNKNOWN`, `SLOT_UNKNOWN`, `SLOT_TYPE_NOT_ALLOWED`, `SLOT_REQUIRED`, `ASSET_CONSTRAINT`, `REFERENCE_NOT_FOUND`, `LINK_SCHEME_FORBIDDEN`, `NEEDS_ATTENTION` (publish blocked), `INVALID_PREVIEW_TOKEN`. Added by F27.1: `BLOCK_UNKNOWN`, `SECTION_TYPE_UNKNOWN`, `BLOCK_DEPRECATED`, `LAYOUT_OPTION_DEPRECATED` (a deprecated block or layout option cannot be newly used, like `SECTION_DEPRECATED`, BR-F27-06) and the warning `REFERENCE_UNPUBLISHED` (a referenced product or category exists but is not published; the draft saves, publishing is checked again). `LAYOUT_DEFINITIONS_INVALID` carries one item per issue: `field` is `definitions.<path>`, `details.issue` the validator code.
 
 ### 9.1 Admin operations [MVP]
 
@@ -689,7 +689,7 @@ MVP ships no F27 screens. Editing is done through the Admin API and MCP, and fir
 
 | Slice | MVP | Scope | Depends on | Done when |
 |---|---|---|---|---|
-| **F27.1** Definitions & document library | **MVP** | Meta-schema (§8.1), field types (§8.2), document validator (§8.4), change classifier (§8.5), compatibility checker (§8.6). Published as a language-neutral JSON-schema + conformance fixtures shared by server and SDK | F21.1 (rich-text subset), F04 core | Conformance suite green on server and SDK; AC-F27-04–08 at library level |
+| **F27.1** Definitions & document library | **MVP** | Meta-schema (§8.1), field types (§8.2), document validator (§8.4), change classifier (§8.5), compatibility checker (§8.6). Published as a language-neutral JSON-schema + conformance fixtures shared by server and SDK (`packages/layouts/schema/definitions.schema.json`, `packages/layouts/fixtures/*.json`; patches are RFC 6902) | F21.1 (rich-text subset), F04 core | Conformance suite green on server and SDK; AC-F27-04–08 at library level |
 | **F27.2** Storefront clients & definition push | **MVP** | `storefront_client`, `layout_definition_version`, push (dry run, breaking gate, idempotency), list/get, events, audit, permissions | F27.1, F05.3 (channels), F02 permission catalog | AC-F27-01, 02 (push part) |
 | **F27.3** Layouts core | **MVP** | `storefront_layout`, create/seed, update, granular ops, `allowed_actions`, `validate`, permission classification incl. channel extractor, reference checks (F07/F08 reads), assets (F09 + `asset_usage.sync`), attention state, S-04 export/import/reset/purge, consumed delete events | F27.2, F07.1, F08.1, F09 core | AC-F27-03–08, 15, 16, 19 |
 | **F27.4** Publish, revisions & preview | **MVP** | `storefront_layout_revision`, publish, discard, revisions, restore, preview tokens, retention job | F27.3 | AC-F27-09, 10 (admin part), 14 |

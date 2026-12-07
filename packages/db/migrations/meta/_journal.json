@@ -407,6 +407,13 @@
       "when": 1796660668033,
       "tag": "0057_integrations_framework",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796665660968,
+      "tag": "0058_f27_storefront_clients",
+      "breakpoints": true
     }
   ]
 }

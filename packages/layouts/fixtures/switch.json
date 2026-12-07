@@ -1,0 +1,100 @@
+{
+  "description": "F27 BR-F27-14 layout option switch.",
+  "cases": [
+    {
+      "name": "AC-F27-07 1+2 → full keeps the promo in a, moves b and c to unplaced",
+      "section": {
+        "id": "heroAAAAA1",
+        "type": "hero",
+        "layout": "1+2",
+        "variant": "light",
+        "fields": {
+          "heading": "Winter sale"
+        },
+        "slots": {
+          "a": {
+            "id": "blkAAAAAA1",
+            "type": "promo",
+            "fields": {
+              "image": {
+                "asset_id": "ast_0000000000000000000001"
+              },
+              "headline": "Up to 40% off",
+              "cta": {
+                "href": "entity:collection/col_0000000000000000000001",
+                "label": "Shop now"
+              }
+            }
+          },
+          "b": {
+            "id": "blkBBBBBB1",
+            "type": "product_card",
+            "fields": {
+              "product": {
+                "product_id": "prd_0000000000000000000001"
+              }
+            }
+          },
+          "c": {
+            "id": "blkCCCCCC1",
+            "type": "category_tile",
+            "fields": {
+              "category": {
+                "id": "cat_0000000000000000000001"
+              }
+            }
+          }
+        }
+      },
+      "layout": "full",
+      "expect": {
+        "slots": ["a"],
+        "unplaced": ["blkBBBBBB1", "blkCCCCCC1"],
+        "moved": ["blkBBBBBB1", "blkCCCCCC1"]
+      }
+    },
+    {
+      "name": "1+2 → 3x2 keeps everything a slot accepts",
+      "section": {
+        "id": "heroAAAAA1",
+        "type": "hero",
+        "layout": "1+2",
+        "variant": "light",
+        "fields": {
+          "heading": "Winter sale"
+        },
+        "slots": {
+          "a": {
+            "id": "blkAAAAAA1",
+            "type": "promo",
+            "fields": {
+              "image": {
+                "asset_id": "ast_0000000000000000000001"
+              },
+              "headline": "Up to 40% off",
+              "cta": {
+                "href": "entity:collection/col_0000000000000000000001",
+                "label": "Shop now"
+              }
+            }
+          },
+          "b": {
+            "id": "blkBBBBBB1",
+            "type": "product_card",
+            "fields": {
+              "product": {
+                "product_id": "prd_0000000000000000000001"
+              }
+            }
+          }
+        }
+      },
+      "layout": "3x2",
+      "expect": {
+        "slots": ["a", "b"],
+        "unplaced": [],
+        "moved": []
+      }
+    }
+  ]
+}

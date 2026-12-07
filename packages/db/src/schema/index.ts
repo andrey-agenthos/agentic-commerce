@@ -31,5 +31,6 @@ export * from './customers.js';
 export * from './warehouses.js';
 export * from './inventory.js';
 export * from './webhooks.js';
+export * from './layouts.js';
 export * from './integrations.js';
 export * from './discounts.js';
