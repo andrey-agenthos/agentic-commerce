@@ -169,7 +169,7 @@ export const assetTransformUrl = registry.define({
     url: z.string(),
     width: z.number().int(),
     height: z.number().int(),
-    format_hint: z.enum(['avif', 'webp', 'jpeg', 'png', 'gif', 'original']),
+    format_hint: z.enum(['auto', 'avif', 'webp', 'jpeg', 'png', 'gif', 'original']),
     signed: z.boolean(),
   }),
   permissions: ['assets:read'],

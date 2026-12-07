@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { EicarScanner } from './scanner.js';
 import { InMemoryMediaStorage } from './storage.memory.js';
 /**
@@ -102,7 +103,53 @@ export interface MalwareScanner {
 }
 export const MEDIA_SCANNER = Symbol('MEDIA_SCANNER');
 
+/**
+ * F09.4 delivery: where public URLs point and the keys that sign them. F09.7 replaces the key
+ * source with the KMS-backed secrets of `media_settings.signing_secret_ref` and owns rotation.
+ */
+export interface MediaDelivery {
+  /** The public media host, without scheme (`media.example.com`). */
+  host(): string;
+  /** The current signing key and, during rotation, the previous one. */
+  signingKeys(secretRef: string): { current: SigningKey; previous?: SigningKey };
+}
+export interface SigningKey {
+  kid: string;
+  secret: string;
+}
+/** Derives per-environment keys from one master secret until F09.7 stores real ones. */
+export class DerivedMediaDelivery implements MediaDelivery {
+  host(): string {
+    return process.env['MEDIA_HOST'] ?? 'media.localhost';
+  }
+  signingKeys(secretRef: string): { current: SigningKey } {
+    const master =
+      process.env['MEDIA_SIGNING_MASTER'] ??
+      process.env['BETTER_AUTH_SECRET'] ??
+      (process.env['NODE_ENV'] === 'production' ? undefined : 'development-media-signing-master');
+    if (master === undefined) throw new Error('MEDIA_SIGNING_MASTER is not set.');
+    const secret = createHmac('sha256', master).update(secretRef).digest('base64url');
+    return { current: { kid: secretRef.split('/').at(-1) ?? '1', secret } };
+  }
+}
+export const MEDIA_DELIVERY = Symbol('MEDIA_DELIVERY');
+
+/** Purges CDN entries by surrogate key (§8.5.4); the Cloudflare adapter replaces the default. */
+export interface MediaCdn {
+  purge(tags: readonly string[]): Promise<void>;
+}
+export class NoCdn implements MediaCdn {
+  readonly purged: string[][] = [];
+  purge(tags: readonly string[]): Promise<void> {
+    this.purged.push([...tags]);
+    return Promise.resolve();
+  }
+}
+export const MEDIA_CDN = Symbol('MEDIA_CDN');
+
 export type MediaDependencies = {
+  delivery: MediaDelivery;
+  cdn: MediaCdn;
   scanner: MalwareScanner;
   locales: MediaLocales;
   usages: MediaUsages;
@@ -119,6 +166,8 @@ export function defaultMediaDependencies(): MediaDependencies {
     scanner: new EicarScanner(),
     entitlements: new UnlimitedMedia(),
     pipeline: new NoPipeline(),
+    delivery: new DerivedMediaDelivery(),
+    cdn: new NoCdn(),
     now: () => new Date(),
   };
 }

@@ -8,6 +8,8 @@ import {
   assetGet,
   assetList,
   assetMove,
+  assetSrcset,
+  assetTransformUrl,
   assetTagDelete,
   assetTagList,
   assetTagRename,
@@ -15,6 +17,13 @@ import {
   assetTranslations,
   assetUpdate,
   assetUploadInline,
+  imageTransformPresetCreate,
+  imageTransformPresetDelete,
+  imageTransformPresetGet,
+  imageTransformPresetList,
+  imageTransformPresetPreview,
+  imageTransformPresetUpdate,
+  mediaSrcset,
   mediaSettingsGet,
   uploadSessionCancel,
   uploadSessionComplete,
@@ -37,7 +46,9 @@ import { DatabaseAuditWriter } from '../audit/writer.js';
 import type { AuditWriter } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { folderHandlers, settingsHandlers, tagHandlers } from './folders.handlers.js';
+import { deliveryHandlers } from './delivery.handlers.js';
 import { assetHandlers } from './media.handlers.js';
+import { presetHandlers } from './presets.handlers.js';
 import { uploadHandlers } from './uploads.handlers.js';
 import { MediaPipelineRunner } from './pipeline.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
@@ -71,6 +82,8 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
     const folders = folderHandlers(audit);
     const tags = tagHandlers(audit);
     const uploads = uploadHandlers(deps, audit);
+    const presets = presetHandlers(audit);
+    const delivery = deliveryHandlers(deps);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
     h.implement(assetList, assets.list);
@@ -97,6 +110,15 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
     h.implement(uploadSessionCancel, uploads.cancel);
     h.implement(uploadSessionRetry, uploads.retry);
     h.implement(assetUploadInline, uploads.uploadInline);
+    h.implement(imageTransformPresetList, presets.list);
+    h.implement(imageTransformPresetGet, presets.get);
+    h.implement(imageTransformPresetCreate, presets.create);
+    h.implement(imageTransformPresetUpdate, presets.update);
+    h.implement(imageTransformPresetDelete, presets.delete);
+    h.implement(imageTransformPresetPreview, delivery.preview);
+    h.implement(assetTransformUrl, delivery.transformUrl);
+    h.implement(assetSrcset, delivery.srcset);
+    h.implement(mediaSrcset, delivery.storefrontSrcset);
 
     if (pipelineIntervalMs !== undefined) {
       const runner = new MediaPipelineRunner(deps, audit);

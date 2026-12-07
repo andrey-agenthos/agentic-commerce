@@ -10,6 +10,11 @@ const MESSAGES = {
   SYSTEM_FOLDER_READONLY: 'System folders cannot be renamed, moved or deleted.',
   ASSET_IN_PRIVATE_CONTEXT:
     'The asset is used where it must stay private, so it cannot be made public.',
+  SYSTEM_PRESET_READONLY: 'System presets cannot be deleted, and their slug cannot change.',
+  PRESET_PREGENERATE_LIMIT: 'At most 10 presets may pre-generate renditions.',
+  TRANSFORM_PARAM_INVALID: 'A transform parameter is unknown or out of range.',
+  SIGNATURE_REQUIRED: 'This transform needs a signed URL.',
+  ASSET_PRIVATE: 'Private assets are delivered through signed URLs, not public transforms.',
   FILE_TOO_LARGE: 'The file is larger than the limit for its kind.',
   KIND_MISMATCH: 'The file is of a different kind than the asset it should replace.',
   UPLOAD_INCOMPLETE: 'The upload is not complete: parts or the object are missing.',
