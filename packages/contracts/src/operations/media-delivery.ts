@@ -232,6 +232,57 @@ export const mediaSrcset = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// Storefront assets (§9.5)
+
+export const PublicAssetSchema = z.object({
+  id: AssetRef,
+  kind: z.literal('image'),
+  alt: z.string().nullable(),
+  title: z.string().nullable(),
+  caption: z.string().nullable(),
+  credit: z.string().nullable(),
+  width: z.number().int(),
+  height: z.number().int(),
+  focal_point: z.object({ x: z.number(), y: z.number() }).nullable(),
+  placeholder: z.object({
+    blurhash: z.string().nullable(),
+    lqip: z.string().nullable(),
+    dominant_color: z.string().nullable(),
+  }),
+  /** The asset through the `pdp_main` preset: a sensible default; use `media.srcset` for more. */
+  url: z.string(),
+});
+export type PublicAsset = z.infer<typeof PublicAssetSchema>;
+
+export const mediaAsset = registry.define({
+  name: 'media.asset',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Read a public asset',
+  summary:
+    'A public image with its alt text, size, focal point, placeholder and a delivery URL. Private, trashed, unfinished and license-blocked assets answer NOT_FOUND. Other kinds arrive with their pipelines.',
+  input: z.object({ id: AssetRef, locale: Locale.optional() }),
+  output: PublicAssetSchema,
+  permissions: [],
+  mcp: { exclude: true },
+  http: { method: 'GET', path: '/media/asset' },
+});
+
+export const mediaAssets = registry.define({
+  name: 'media.assets',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Read public assets in a batch',
+  summary:
+    'Up to 100 public assets by id, in the order asked. Ids that are not public and deliverable are left out.',
+  input: z.object({ ids: z.array(AssetRef).min(1).max(100), locale: Locale.optional() }),
+  output: z.object({ items: z.array(PublicAssetSchema) }),
+  permissions: [],
+  mcp: { exclude: true },
+  http: { method: 'POST', path: '/media/assets' },
+});
+
+// ---------------------------------------------------------------------------------------------
 // Events (F09 §10.1)
 
 export const SAMPLE_PRESET: ImageTransformPreset = {

@@ -23,6 +23,8 @@ import {
   imageTransformPresetList,
   imageTransformPresetPreview,
   imageTransformPresetUpdate,
+  mediaAsset,
+  mediaAssets,
   mediaSrcset,
   mediaSettingsGet,
   uploadSessionCancel,
@@ -137,6 +139,8 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
     h.implement(assetTransformUrl, delivery.transformUrl);
     h.implement(assetSrcset, delivery.srcset);
     h.implement(mediaSrcset, delivery.storefrontSrcset);
+    h.implement(mediaAsset, delivery.storefrontAsset);
+    h.implement(mediaAssets, delivery.storefrontAssets);
 
     if (pipelineIntervalMs !== undefined) {
       const runner = new MediaPipelineRunner(deps, audit);

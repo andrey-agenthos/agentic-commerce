@@ -904,7 +904,7 @@ Transform segment = comma-separated `key_value` tokens, keys lowercase, order-in
 | `g` | `focal` \| `auto` \| `center` \| `north` \| `south` \| `east` \| `west` \| `northeast` \| `northwest` \| `southeast` \| `southwest` \| `face` \| `x{0-1}y{0-1}` | `focal` (falls back to `center` when no focal point) | Crop gravity for `cover`; `auto` = saliency/entropy; `face` = face detection (falls back to focal) |
 | `c` | `x,y,w,h` normalized 0–1 (4 decimals) e.g. `c_0.1,0.05,0.8,0.9` — encoded as `c_0.1:0.05:0.8:0.9` | — | Explicit pre-crop before resize; `c_stored` uses `asset.default_crop` |
 | `f` | `auto` \| `avif` \| `webp` \| `jpeg` \| `png` \| `gif` \| `original` | `auto` if `media_settings.auto_format` else `original` | |
-| `q` | 1–100 \| `auto` \| `auto_low` \| `auto_high` | `auto` | `auto` = default_quality adjusted per format (AVIF −20, WebP −5) and DPR (≥2 ⇒ −10, min 40) |
+| `q` | 1–100 \| `auto` \| `auto_low` \| `auto_high` | `auto` | `auto` = default_quality adjusted per format (AVIF −20, WebP −5) and DPR (≥2 ⇒ −10, min 40); `auto_high` is `auto` +10 and `auto_low` is `auto` −15, both clamped to 1–100 |
 | `dpr` | 1 \| 1.5 \| 2 \| 3 \| 4 | 1 | Multiplies w/h; result clamped by BR-F09-50/51 |
 | `bg` | `RRGGBB` \| `RRGGBBAA` \| `transparent` | `FFFFFF` for jpeg, transparent otherwise | Padding / alpha flatten color |
 | `blur` | 1–250 | — | Gaussian sigma = value/10 (0.1–25) |
@@ -1022,6 +1022,8 @@ verify: constant-time compare against current key and, if not expired, previous 
 | `off` | Everything except signed-only params (`upscale`, `meta`, `t`) |
 | `presets_unsigned` (default) | `-`, `p_{slug}` (+ keys in `allow_overrides`), and ad-hoc transforms where `w`/`h` ∈ `allowed_widths` (h may be any value derived from `ar`), `fit`, `g` (named), `f`, `q_auto*`, `dpr ∈ {1,1.5,2,3}`, `ar` ∈ {1:1, 4:5, 3:4, 2:3, 16:9, 9:16, 16:7, 21:9, 3:2} |
 | `required` | Nothing; all transform URLs must be signed (Storefront API returns signed URLs) |
+
+The preset's `srcset_widths` and the asset's intrinsic width are also allowed unsigned, so the §8.7 helper (and AC-F09-28's `[480,640,768,960,1200,1500]`) never needs a signature outside `required` mode.
 
 Ad-hoc unsigned requests with non-allowed widths are rejected `403 SIGNATURE_REQUIRED` (not snapped silently, to keep behavior explicit). The Storefront API and SDK always snap to `allowed_widths` (ceil) when generating unsigned URLs.
 
@@ -1360,6 +1362,15 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 > - Images: orientation is applied and the stored original loses EXIF/XMP/IPTC and GPS (JPEG: lossless segment surgery; a rotated JPEG and PNG/WebP/AVIF/TIFF/GIF are re-encoded, keeping ICC). SVG is sanitized per `svg_policy`; `data:image/svg+xml` hrefs are dropped as well as other external references, and vectors skip the raster steps (no dominant colors or placeholder until F09.4 rasterizes them). Presets with `pregenerate` and AI alt text arrive with F09.4 / F09.6.
 > - Audio, video, 3D and spin assets pass the common steps and stay `processing`; their processors (F09.6 and later) finish them. `document` and `other` become `ready` after the common steps.
 > - HEIC/HEIF is accepted, stored and scanned but cannot be decoded by the prebuilt image library: processing fails `IMAGE_FORMAT_UNSUPPORTED` until open decision TS-08 in 04 is settled.
+
+> **Implementation note (F09.4).**
+> - Decided in 04 §1: an origin service built on `sharp` in the API, reading originals from the object store, with the CDN caching responses in front. The transformer sits behind the `ImageTransformer` port, so a Cloudflare Images adapter can replace it. The public delivery route (`/{token}/{i|o|v|x}/{asset}/r{rev}/{transform}/{filename}.{ext}`) is hand-written in `apps/api/src/media/delivery.controller.ts`, an infrastructure-route exception to 04 §8 rule 1 like the health probes; `v` and `x` answer 404 until F09.7 and F09.9.
+> - `provisionMedia` seeds the 11 system presets of §8.3.4 (read-only, `SYSTEM_PRESET_READONLY`). Existing environments are not backfilled.
+> - Pregeneration: presets with `pregenerate` (max 10 per environment) queue `asset_rendition` rows (AVIF, WebP and JPEG or PNG) when an asset becomes ready; a `RenditionRunner` (cross-env reason `media_rendition_claim`) renders and stores them, and the route serves a stored rendition before rendering. A preset change that affects rendering sets its renditions pending again and purges `itp_{id}` through the `MediaCdn` port (default no-op until the Cloudflare adapter).
+> - Gaps filled in the grammar: `g_auto` and `g_face` fall back to the focal point until analysis exists (F09.6+). AVIF above 24 MP falls back to WebP with `X-Format-Fallback`.
+> - `asset.transform_url` and `asset.srcset` return `format_hint` `auto` for `f_auto`. `image_transform_preset.preview` rejects a nested `p` and returns a signed URL valid for 10 minutes.
+> - Signing keys are derived from `MEDIA_SIGNING_MASTER` (or the auth secret) until F09.7 brings KMS-backed keys and rotation. Transform-cache MISS counts for metering arrive with F09.11.
+> - Storefront `media.asset(s)` return the §9.5 `PublicAsset` for images (public, ready, not trashed, not license-blocked); other kinds follow with their pipelines. `url` is the `pdp_main` preset.
 > - Events: `asset.ready`, `asset.processing_failed`, `asset.quarantined` and `asset.file_replaced` (a replacement does not emit `asset.updated`).
 
 ### 9.4 Admin operations — folders, tags, presets, settings

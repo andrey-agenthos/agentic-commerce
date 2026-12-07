@@ -378,6 +378,64 @@ describe('asset.srcset and media.srcset (AC-F09-28)', () => {
   });
 });
 
+describe('media.asset and media.assets (§9.5)', () => {
+  it('returns the public shape with placeholder and a delivery URL', async () => {
+    const { id } = await asset({ width: 1500, height: 1000 });
+    const result = await app.call(pk, 'GET', `/media/asset?id=${id}`, undefined, 'storefront');
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      id,
+      kind: 'image',
+      alt: 'A photo',
+      width: 1500,
+      height: 1000,
+      placeholder: { blurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj', dominant_color: '#336699' },
+    });
+    expect(result.body['url']).toContain('/p_pdp_main/');
+  });
+
+  it('hides private, unfinished and trashed assets', async () => {
+    for (const hidden of [
+      await asset({ visibility: 'private' }),
+      await asset({ status: 'processing' }),
+      await asset({ deleted_at: new Date() }),
+    ]) {
+      const gone = await app.call(
+        pk,
+        'GET',
+        `/media/asset?id=${hidden.id}`,
+        undefined,
+        'storefront',
+      );
+      expect(gone.status).toBe(404);
+    }
+  });
+
+  it('batches in the order asked and leaves out what is not deliverable', async () => {
+    const first = await asset();
+    const hidden = await asset({ visibility: 'private' });
+    const second = await asset();
+    const result = await app.call(
+      pk,
+      'POST',
+      '/media/assets',
+      { ids: [second.id, hidden.id, first.id] },
+      'storefront',
+    );
+    expect(result.status).toBe(200);
+    const items = result.body['items'] as { id: string }[];
+    expect(items.map((item) => item.id)).toEqual([second.id, first.id]);
+    const tooMany = await app.call(
+      pk,
+      'POST',
+      '/media/assets',
+      { ids: Array.from({ length: 101 }, () => first.id) },
+      'storefront',
+    );
+    expect(tooMany.status).toBe(422);
+  });
+});
+
 describe('image_transform_preset.preview', () => {
   it('returns a signed URL for 10 minutes and the output size', async () => {
     const { id } = await asset();
