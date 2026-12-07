@@ -35,7 +35,7 @@
 | Domain events | Transactional outbox → BullMQ | Decided |
 | Durable automations (F19 journeys) | Temporal, self-hosted on Railway | Decided |
 | Behavioural analytics store (R-24) | ClickHouse-compatible columnar database | **Open** (§9) |
-| Media storage & transforms | Cloudflare R2 + Cloudflare Images | Decided |
+| Media storage & transforms | Cloudflare R2 for storage, `sharp` origin service for transforms with Cloudflare caching in front (F09.4; Cloudflare Images stays an option behind the `ImageTransformer` port) | Decided |
 | Media ingestion & image processing (F09.3) | `sharp` (libvips) for decode, auto-orient, metadata stripping, downscaling and LQIP; `blurhash` for placeholders; `file-type` for magic-byte sniffing; `fast-xml-parser` with its split-out `fast-xml-builder` and `fast-xml-validator` for SVG sanitizing; ClamAV (`clamd` over TCP, own protocol client) for virus scans | Decided (F09.3) |
 | Edge / CDN for APIs | None at launch | Decided |
 | Identity & auth | Better Auth (server-side sessions, staff and shoppers) + own OAuth 2.1 layer for MCP clients; rules in `06-auth-and-tenancy.md` | Decided |
@@ -205,7 +205,7 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 ### 7.2 Media and edge
 
-- **Cloudflare R2** holds originals (F09) and compiled F26 catalog bundles. **Cloudflare Images** handles on-the-fly resizing and format negotiation. Media and catalog bundles are therefore served through Cloudflare's network even though the APIs are not.
+- **Cloudflare R2** holds originals (F09) and compiled F26 catalog bundles. The `sharp` transform service (F09.4) handles on-the-fly resizing and format negotiation, cached by Cloudflare. Media and catalog bundles are therefore served through Cloudflare's network even though the APIs are not.
 - **No CDN in front of the APIs at launch.** Storefront API requests go straight to Railway. Consequences we accept: no edge caching for storefront reads (the reference storefront relies on Next.js caching and revalidation instead), no WAF, and the C-11 bot-protection config needs a CAPTCHA provider configured on its own (Cloudflare Turnstile works without the CDN). The surrogate-key headers from §4.2 make adding a CDN later a configuration change.
 - Merchant storefront domains point at their own storefront hosts, not at our API, so this decision does not block them. **Checkout domains (F02 kind `checkout`, F30) are different:** they point at our `hosted-checkout` service, so we must terminate TLS for many merchant hostnames (TS-07).
 
@@ -236,6 +236,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 ## 9. Open decisions
 
 **Decided since the first draft:** `sharp`, `blurhash`, `file-type`, `fast-xml-parser`, `fast-xml-builder` and `fast-xml-validator` join the stack (§1) with the new `packages/media` (§2) for F09.3, recorded before the dependencies were added; HEIC/HEIF decoding is not covered by sharp's prebuilt libvips and stays open as TS-08.
+
+**Decided for F09.4:** image transforms are served by an origin service built on `sharp` in `apps/api` (the same dependency as F09.3, no new technology), reading originals from Cloudflare R2. Cloudflare's network caches the responses in front of it (cache key = path + format bucket, surrogate keys per F09 §8.5.4). Cloudflare Images is not used for delivery at launch; the transformer sits behind a port (`ImageTransformer`), so a Cloudflare Images adapter can replace it if Railway CPU cost warrants. The `/{token}/…` delivery route is an infrastructure route like the health probes, an exception to rule 1 in §8.
 
 **Decided for F01.5–F01.8:** `@simplewebauthn/server` 14.1.0 (WebAuthn ceremonies in `packages/auth`; the library Better Auth's passkey plugin wraps, used directly because F01 keeps its own factor tables, 06 AT-03), `@simplewebauthn/browser` 14.0.0 (the dashboard's `navigator.credentials` calls and conditional UI) and `qrcode` 1.5.4 (the TOTP enrolment QR as SVG). TOTP (RFC 6238) is 40 lines on `node:crypto` and needs no library; secrets are encrypted by the `SecretVault` port (AES-256-GCM key derived from `BETTER_AUTH_SECRET` until a KMS adapter exists).
 

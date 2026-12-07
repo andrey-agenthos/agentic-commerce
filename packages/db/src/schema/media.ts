@@ -1,7 +1,7 @@
 // F09 media & digital asset management. One writer: the T0-D track (slices F09.1–F09.3).
 // Spec: spec/features/F09-media-assets.md §5. F09.1 owns `asset`, `asset_version`, `asset_folder`,
 // `asset_tag`, `asset_translation` and `media_settings`; F09.2 adds `upload_session`.
-// `asset_rendition`, `asset_usage` and `image_transform_preset` arrive with their slices.
+// F09.4 adds `image_transform_preset` and `asset_rendition`; `asset_usage` arrives with F09.5.
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -768,5 +768,152 @@ export const mediaSettings = pgTable(
     check('media_settings_version_days', sql`${t.version_retention_days} between 0 and 365`),
     check('media_settings_ttl_range', sql`${t.private_url_ttl_s} between 60 and 604800`),
     check('media_settings_license_days', sql`${t.license_warning_days} between 1 and 180`),
+  ],
+);
+
+export const RENDITION_ROLES = [
+  'image_preset',
+  'placeholder',
+  'hls_master',
+  'hls_media_playlist',
+  'dash_manifest',
+  'video_ladder_rung',
+  'mp4_fallback',
+  'poster',
+  'thumbnail_sprite',
+  'sprite_vtt',
+  'loop_clip',
+  'caption',
+  'audio_transcode',
+  'waveform',
+  'document_preview',
+  'document_text',
+  'model_glb',
+  'model_glb_optimized',
+  'model_usdz',
+  'model_poster',
+  'model_validation_report',
+  'spin_frame',
+  'external_poster',
+  'app_output',
+] as const;
+export type RenditionRole = (typeof RENDITION_ROLES)[number];
+export const RENDITION_SOURCES = ['derived', 'uploaded', 'app'] as const;
+export const RENDITION_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
+export const CAPTION_KINDS = ['subtitles', 'captions', 'descriptions', 'chapters'] as const;
+export const PRESET_APPLIES_TO = [
+  'image',
+  'video',
+  'spin_360',
+  'model_3d',
+  'document',
+  'external_video',
+] as const;
+export type PresetAppliesTo = (typeof PRESET_APPLIES_TO)[number];
+/** §5.9: at most this many presets per environment may eagerly generate renditions. */
+export const MAX_PREGENERATED_PRESETS = 10;
+
+export type PresetParams = Record<string, string | number | boolean>;
+
+/** §5.9 `image_transform_preset` (prefix `itp`): a named transform used as `p_<slug>` in URLs. */
+export const imageTransformPreset = pgTable(
+  'image_transform_preset',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description'),
+    params: jsonb('params').$type<PresetParams>().notNull(),
+    allow_overrides: textArray('allow_overrides')
+      .notNull()
+      .default(sql`'{dpr,f}'::text[]`),
+    srcset_widths: integerArray('srcset_widths'),
+    pregenerate: boolean('pregenerate').notNull().default(false),
+    applies_to: textArray('applies_to')
+      .notNull()
+      .default(sql`'{image}'::text[]`),
+    is_system: boolean('is_system').notNull().default(false),
+    sort: integer('sort').notNull().default(0),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('image_transform_preset_env_slug_uq').on(t.environment_id, t.slug),
+    check('image_transform_preset_name_length', sql`char_length(${t.name}) between 1 and 100`),
+    check('image_transform_preset_slug_format', sql`${t.slug} ~ '^[a-z0-9][a-z0-9_]{1,47}$'`),
+    check(
+      'image_transform_preset_description_length',
+      sql`${t.description} is null or char_length(${t.description}) <= 500`,
+    ),
+    check(
+      'image_transform_preset_srcset_count',
+      sql`${t.srcset_widths} is null or cardinality(${t.srcset_widths}) between 1 and 12`,
+    ),
+  ],
+);
+
+/** §5.5 `asset_rendition`: persisted derived or attached files. On-the-fly transforms never land here. */
+export const assetRendition = pgTable(
+  'asset_rendition',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id),
+    asset_id: uuid('asset_id')
+      .notNull()
+      .references((): AnyPgColumn => asset.id, { onDelete: 'cascade' }),
+    asset_version_id: uuid('asset_version_id').references((): AnyPgColumn => assetVersion.id, {
+      onDelete: 'cascade',
+    }),
+    role: text('role', { enum: RENDITION_ROLES }).notNull(),
+    preset_id: uuid('preset_id').references((): AnyPgColumn => imageTransformPreset.id, {
+      onDelete: 'cascade',
+    }),
+    params_hash: char('params_hash', { length: 16 }),
+    format: text('format'),
+    mime_type: text('mime_type').notNull(),
+    storage_key: text('storage_key'),
+    bytes: bigint('bytes', { mode: 'number' }),
+    width: integer('width'),
+    height: integer('height'),
+    duration_ms: integer('duration_ms'),
+    bitrate_kbps: integer('bitrate_kbps'),
+    codec: text('codec'),
+    label: text('label'),
+    sequence_index: integer('sequence_index'),
+    locale: text('locale'),
+    caption_kind: text('caption_kind', { enum: CAPTION_KINDS }),
+    is_default: boolean('is_default').notNull().default(false),
+    source: text('source', { enum: RENDITION_SOURCES }).notNull().default('derived'),
+    // F04 apps own the `app` table; the foreign key arrives with it.
+    source_app_id: uuid('source_app_id'),
+    status: text('status', { enum: RENDITION_STATUSES }).notNull().default('pending'),
+    error_code: text('error_code'),
+    attempts: smallint('attempts').notNull().default(0),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    updated_at: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdateFn(() => new Date()),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    oneOf('asset_rendition_role_enum', t.role, RENDITION_ROLES),
+    oneOf('asset_rendition_source_enum', t.source, RENDITION_SOURCES),
+    oneOf('asset_rendition_status_enum', t.status, RENDITION_STATUSES),
+    index('asset_rendition_asset_idx').on(t.environment_id, t.asset_id, t.role),
+    index('asset_rendition_version_idx').on(t.asset_version_id),
+    uniqueIndex('asset_rendition_preset_uq')
+      .on(t.asset_version_id, t.preset_id, t.params_hash, t.format)
+      .where(sql`${t.role} = 'image_preset'`),
+    index('asset_rendition_pending_idx')
+      .on(t.status, t.updated_at)
+      .where(sql`${t.status} in ('pending', 'processing')`),
+    check('asset_rendition_attempts_range', sql`${t.attempts} between 0 and 5`),
+    check('asset_rendition_label_length', sql`${t.label} is null or char_length(${t.label}) <= 64`),
+    check(
+      'asset_rendition_caption_kind',
+      sql`(${t.role} = 'caption') = (${t.caption_kind} is not null)`,
+    ),
+    check('asset_rendition_sequence', sql`${t.sequence_index} is null or ${t.sequence_index} >= 0`),
   ],
 );
