@@ -14,6 +14,7 @@ import { Button, ConfirmDialog, Popover, StatusBadge } from '../../../../shared/
 import { editorMessages as m } from '../../lib/editor-messages';
 import { productMessages } from '../../lib/messages';
 import { readinessIssues, type ReadinessIssue } from '../../lib/readiness';
+import { ChangeTypeDialog } from './change-type-dialog';
 import { DuplicateDialog } from './duplicate-dialog';
 
 type ProductHeaderProps = {
@@ -24,6 +25,8 @@ type ProductHeaderProps = {
   canWrite: boolean;
   canPublish: boolean;
   canDelete: boolean;
+  /** `inventory:adjust`: a duplicate may copy the stock locations. */
+  canAdjustStock: boolean;
   onChanged: (product: Product) => void;
   onOpen: (href: string) => void;
   onHistory: () => void;
@@ -57,12 +60,15 @@ export function ProductHeader({
   canWrite,
   canPublish,
   canDelete,
+  canAdjustStock,
   onChanged,
   onOpen,
   onHistory,
 }: ProductHeaderProps) {
   const t = useT();
   const [duplicating, setDuplicating] = useState(false);
+  const [changingType, setChangingType] = useState(false);
+  const [reverted, setReverted] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [menu, setMenu] = useState(false);
   const issues = readinessIssues(product);
@@ -180,6 +186,16 @@ export function ProductHeader({
                     variant="ghost"
                     onClick={() => {
                       setMenu(false);
+                      setChangingType(true);
+                    }}
+                  >
+                    {t(m.actions.changeType)}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setMenu(false);
                       void navigator.clipboard.writeText(product.id);
                     }}
                   >
@@ -236,6 +252,7 @@ export function ProductHeader({
           client={client}
           productId={product.id}
           productName={product.name}
+          canAdjustStock={canAdjustStock}
           onClose={() => {
             setDuplicating(false);
           }}
@@ -244,6 +261,25 @@ export function ProductHeader({
             onOpen(id === null ? `${base}/products` : `${base}/products/${id}`);
           }}
         />
+      ) : null}
+      {changingType ? (
+        <ChangeTypeDialog
+          client={client}
+          product={product}
+          onClose={() => {
+            setChangingType(false);
+          }}
+          onChanged={(next, revertedToDraft) => {
+            setChangingType(false);
+            setReverted(revertedToDraft);
+            onChanged(next);
+          }}
+        />
+      ) : null}
+      {reverted ? (
+        <p role="status" className="bg-warn-bg text-warn-fg rounded px-3 py-2 text-sm">
+          {t(m.changeType.revertedToDraft)}
+        </p>
       ) : null}
       <ConfirmDialog
         open={deleting}
