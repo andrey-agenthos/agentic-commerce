@@ -14,6 +14,7 @@ import { provisionMedia } from '../src/media/provisioning.js';
 import { InMemoryMediaStorage } from '../src/media/storage.memory.js';
 import { NoopAuditWriter } from '../src/audit/ports.js';
 import { MediaPipelineRunner, retryDelayMs } from '../src/media/pipeline.js';
+import { RenditionRunner } from '../src/media/renditions.js';
 import { defaultMediaDependencies } from '../src/media/ports.js';
 import { EICAR } from '../src/media/scanner.js';
 import { jpegHasGps } from '@commerce/media';
@@ -405,6 +406,41 @@ describe('the ingestion pipeline (F09 §8.2)', () => {
     const stored = Buffer.from(storage.objects.get(version!.storage_key)!.body).toString('utf8');
     expect(stored).not.toMatch(/script|onclick/);
     expect(stored).toContain('<rect');
+  });
+
+  it('queues and renders the pre-generated preset renditions of a ready image (§8.2 step 12)', async () => {
+    const { assetId } = await upload('pregen.jpg', await photo(800, 600, false), 'image/jpeg');
+    await runner.drain();
+    const uuid = uuidOf('ast', assetId);
+    const rows = () =>
+      inEnvironment(() =>
+        db
+          .select()
+          .from(schema.assetRendition)
+          .where(sql`${schema.assetRendition.asset_id} = ${uuid}`),
+      );
+    const queued = await rows();
+    // thumb_160 and admin_grid pre-generate; each in AVIF, WebP and JPEG (no alpha).
+    expect(queued).toHaveLength(6);
+    expect(new Set(queued.map((r) => r.format))).toEqual(new Set(['avif', 'webp', 'jpeg']));
+    expect(queued.every((r) => r.status === 'pending' && r.role === 'image_preset')).toBe(true);
+
+    const renditions = new RenditionRunner({
+      ...defaultMediaDependencies(),
+      storage,
+      now: () => clock,
+    });
+    // Earlier images of this suite queued theirs too: drain them all.
+    expect(await renditions.tick(1000)).toBeGreaterThanOrEqual(6);
+    const done = await rows();
+    expect(done.every((r) => r.status === 'ready' && r.storage_key !== null)).toBe(true);
+    const grid = done.find((r) => r.label === 'admin_grid' && r.format === 'webp')!;
+    expect([grid.width, grid.height]).toEqual([320, 320]);
+    expect(grid.bytes).toBeGreaterThan(0);
+    expect(storage.objects.has(grid.storage_key!)).toBe(true);
+    const thumb = done.find((r) => r.label === 'thumb_160' && r.format === 'jpeg')!;
+    expect([thumb.width, thumb.height]).toEqual([160, 160]);
+    expect(await renditions.tick(1000)).toBe(0);
   });
 
   it('a replacement swaps the current version only when it is ready', async () => {

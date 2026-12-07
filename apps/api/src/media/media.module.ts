@@ -53,6 +53,7 @@ import { uploadHandlers } from './uploads.handlers.js';
 import { MediaDeliveryController } from './delivery.controller.js';
 import { MEDIA_DEPENDENCIES, MEDIA_OPTIONS } from './media.tokens.js';
 import { MediaPipelineRunner } from './pipeline.js';
+import { RenditionRunner } from './renditions.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
 
 export type MediaModuleOptions = Partial<MediaDependencies> & {
@@ -139,12 +140,14 @@ export class MediaModule implements OnModuleInit, OnApplicationShutdown {
 
     if (pipelineIntervalMs !== undefined) {
       const runner = new MediaPipelineRunner(deps, audit);
+      const renditions = new RenditionRunner(deps);
       const log = new Logger('media-pipeline');
       this.#timer = setInterval(() => {
         if (this.#running) return;
         this.#running = true;
         runner
           .tick()
+          .then(() => renditions.tick())
           .catch((error: unknown) => {
             log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
           })

@@ -21,6 +21,7 @@ import {
   CONTENT_TYPES,
 } from '@commerce/media';
 import { findPreset, presetId, resolveTransform } from './delivery.js';
+import { findRendition } from './renditions.js';
 import type { MediaDependencies } from './ports.js';
 
 export interface DeliveryRequest {
@@ -345,6 +346,18 @@ export class MediaDeliveryService {
 
     const cacheKey = `env/${environmentId}/tcache/${version.id}/${hash}-${bucket}`;
     const made = await this.#renderOnce(cacheKey, async () => {
+      // A pre-generated rendition of exactly this request (§8.2 step 12) needs no render.
+      const stored =
+        preset && Object.keys(resolved.overrides).length === 0
+          ? await findRendition({
+              versionId: version.id,
+              presetId: preset.id,
+              paramsHash: hash,
+              format: bucket,
+            })
+          : null;
+      const pregenerated = stored === null ? null : await this.deps.storage.get(stored);
+      if (pregenerated) return pregenerated;
       const source = await this.deps.storage.get(version.storage_key);
       if (!source) return null;
       const focal =

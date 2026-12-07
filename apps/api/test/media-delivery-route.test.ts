@@ -4,7 +4,8 @@ import { sign, signatureInput } from '@commerce/media';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { forgetTokens } from '../src/media/delivery.route.js';
-import { DerivedMediaDelivery, NoCdn } from '../src/media/ports.js';
+import { DerivedMediaDelivery, NoCdn, defaultMediaDependencies } from '../src/media/ports.js';
+import { RenditionRunner, queueRenditions } from '../src/media/renditions.js';
 import { provisionMedia } from '../src/media/provisioning.js';
 import { InMemoryMediaStorage } from '../src/media/storage.memory.js';
 import { startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
@@ -253,6 +254,34 @@ describe('transform cache', () => {
     expect(
       [...storage.objects.keys()].filter((k) => k.includes(`/tcache/${versionId}/`)),
     ).toHaveLength(1);
+  });
+});
+
+describe('pre-generated renditions', () => {
+  it('serves a ready rendition without reading the original', async () => {
+    const { id, uuid, versionId } = await makeAsset();
+    await app.inEnvironment(async () => {
+      const [asset] = await db.select().from(schema.asset).where(eq(schema.asset.id, uuid));
+      const [version] = await db
+        .select()
+        .from(schema.assetVersion)
+        .where(eq(schema.assetVersion.id, versionId));
+      if (!asset || !version) throw new Error('missing fixture');
+      expect(await queueRenditions(asset, version)).toBe(6);
+    });
+    await new RenditionRunner({ ...defaultMediaDependencies(), storage }).tick(1000);
+    const original = `env/${app.env.id}/originals/${uuid}/v1/original.jpg`;
+    const reads = vi.spyOn(storage, 'get');
+    try {
+      const res = await fetchMedia(path(id, 'p_thumb_160'), { accept: 'image/webp' });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toBe('image/webp');
+      const meta = await sharp(res.rawPayload).metadata();
+      expect([meta.width, meta.height]).toEqual([160, 160]);
+      expect(reads.mock.calls.some(([key]) => key === original)).toBe(false);
+    } finally {
+      reads.mockRestore();
+    }
   });
 });
 

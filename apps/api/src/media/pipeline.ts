@@ -14,6 +14,7 @@ import type { AuditWriter } from '../audit/ports.js';
 import { dimensionColumns } from './assets.js';
 import { refreshFolderStats } from './folders.js';
 import type { MediaDependencies } from './ports.js';
+import { queueRenditions } from './renditions.js';
 import { assetId, presentAssets } from './present.js';
 import { extensionOf, kindOfMime } from './rules.js';
 import { presentSession, type SessionRow } from './uploads.js';
@@ -614,6 +615,8 @@ export class MediaPipelineRunner {
         .returning();
     }
     if (!updated) return;
+    // §8.2 step 12: pre-generated preset renditions of the version that is now current.
+    await queueRenditions(updated, version);
     const [presented] = await presentAssets([updated]);
     if (!presented) return;
     if (replacing) {
