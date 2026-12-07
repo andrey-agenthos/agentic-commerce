@@ -1,0 +1,3 @@
+ALTER TABLE "media_settings" ADD COLUMN "previous_media_path_token" char(10);--> statement-breakpoint
+ALTER TABLE "media_settings" ADD COLUMN "previous_path_token_expires_at" timestamp with time zone;--> statement-breakpoint
+CREATE UNIQUE INDEX "media_settings_previous_path_token_uq" ON "media_settings" USING btree ("previous_media_path_token") WHERE "media_settings"."previous_media_path_token" is not null;

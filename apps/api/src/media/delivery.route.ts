@@ -3,7 +3,7 @@
 // URL signature instead of a credential, and it has to be cacheable by a CDN. `serveDelivery` is
 // the whole decision; the controller only maps it to Fastify.
 import { decodePublicId } from '@commerce/contracts';
-import { db, eq, runCrossEnv, runInScope, schema } from '@commerce/db';
+import { db, eq, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import {
   TransformError,
   type OutputFormat,
@@ -15,12 +15,13 @@ import {
   parseDeliveryPath,
   parseTransform,
   renderImage,
+  sign,
   signatureInput,
   verifySignature,
   withDefaults,
   CONTENT_TYPES,
 } from '@commerce/media';
-import { findPreset, presetId, resolveTransform } from './delivery.js';
+import { activeKeys, findPreset, presetId, resolveTransform } from './delivery.js';
 import { findRendition } from './renditions.js';
 import type { MediaDependencies } from './ports.js';
 
@@ -66,6 +67,8 @@ interface TokenTarget {
   environmentId: string;
   organizationId: string;
   expires: number;
+  /** The token is a rotated-out one: requests are redirected to this current token (§9.4). */
+  redirectTo?: string;
 }
 const TOKEN_TTL_MS = 30_000;
 const targets = new Map<string, TokenTarget>();
@@ -80,10 +83,15 @@ export async function resolveToken(token: string, now: number): Promise<TokenTar
         environmentId: schema.mediaSettings.environment_id,
         organizationId: schema.environment.organization_id,
         status: schema.environment.status,
+        current: schema.mediaSettings.media_path_token,
       })
       .from(schema.mediaSettings)
       .innerJoin(schema.environment, eq(schema.environment.id, schema.mediaSettings.environment_id))
-      .where(eq(schema.mediaSettings.media_path_token, token))
+      .where(
+        sql`${schema.mediaSettings.media_path_token} = ${token}
+          or (${schema.mediaSettings.previous_media_path_token} = ${token}
+              and ${schema.mediaSettings.previous_path_token_expires_at} > ${new Date(now)})`,
+      )
       .limit(1),
   );
   const row = rows[0];
@@ -91,10 +99,11 @@ export async function resolveToken(token: string, now: number): Promise<TokenTar
     targets.delete(token);
     return null;
   }
-  const target = {
+  const target: TokenTarget = {
     environmentId: row.environmentId,
     organizationId: row.organizationId,
     expires: now + TOKEN_TTL_MS,
+    ...(row.current === token ? {} : { redirectTo: row.current }),
   };
   targets.set(token, target);
   return target;
@@ -161,27 +170,90 @@ export class MediaDeliveryService {
 
   async serve(request: DeliveryRequest): Promise<DeliveryResponse> {
     const parsed = parseDeliveryPath(request.path);
-    if (!parsed || (parsed.type !== 'i' && parsed.type !== 'o')) return failure(404, 'NOT_FOUND');
+    if (!parsed || parsed.type === 'v') return failure(404, 'NOT_FOUND');
     const target = await resolveToken(parsed.token, this.deps.now().getTime());
     if (!target) return failure(404, 'NOT_FOUND');
-    return runInScope(
+    const response = await runInScope(
       {
         kind: 'environment',
         organizationId: target.organizationId,
         environmentId: target.environmentId,
       },
-      () => this.#serveInScope(request, parsed, target.environmentId),
+      () => this.#serveInScope(request, parsed, target.environmentId, target.redirectTo),
     );
+    return parsed.type === 'x' ? privatize(response) : response;
+  }
+
+  /**
+   * A request under a rotated-out path token: the same path under the current token (§9.4). A
+   * valid signature is re-issued for the new token, so signed and private URLs keep working.
+   */
+  #redirectToken(
+    request: DeliveryRequest,
+    parsed: NonNullable<ReturnType<typeof parseDeliveryPath>>,
+    current: string,
+    keys: ReturnType<typeof activeKeys>,
+  ): DeliveryResponse {
+    const location = request.path.replace(`/${parsed.token}/`, `/${current}/`);
+    const query = { ...request.query };
+    const given = query['s'];
+    if (given !== undefined) {
+      const inner = parsed.type === 'x';
+      const exp = Number(query['exp']);
+      const kid = query['kid'];
+      const dl = query['dl'] === '1';
+      const candidates = [keys.current, ...(keys.previous ? [keys.previous] : [])].filter(
+        (key) => !inner || key.kid === kid,
+      );
+      const base = {
+        type: parsed.type,
+        assetId: parsed.assetId,
+        rev: parsed.rev,
+        path: parsed.type === 'x' || parsed.type === 'v' ? parsed.rest : signedPathOf(parsed),
+        ...(inner && kid !== undefined && Number.isSafeInteger(exp)
+          ? { private: { exp, kid, dl } }
+          : {}),
+      };
+      const valid = verifySignature(
+        candidates.map((key) => key.secret),
+        signatureInput({ token: parsed.token, ...base }),
+        given,
+      );
+      const signer = candidates[0];
+      if (valid && signer) {
+        query['s'] = sign(signer.secret, signatureInput({ token: current, ...base }));
+      }
+    }
+    const pairs: [string, string][] = [];
+    for (const [key, value] of Object.entries(query))
+      if (value !== undefined) pairs.push([key, value]);
+    const search = new URLSearchParams(pairs).toString();
+    return {
+      status: 301,
+      headers: {
+        Location: search ? `${location}?${search}` : location,
+        'Cache-Control': 'public, max-age=300',
+      },
+    };
   }
 
   async #serveInScope(
     request: DeliveryRequest,
     parsed: NonNullable<ReturnType<typeof parseDeliveryPath>>,
     environmentId: string,
+    redirectTo: string | undefined,
   ): Promise<DeliveryResponse> {
     const settings = (await db.select().from(schema.mediaSettings).limit(1))[0];
     const assetUuid = decodePublicId('ast', parsed.assetId);
     if (!settings || assetUuid === undefined) return failure(404, 'NOT_FOUND');
+    const now = this.deps.now();
+    const keys = activeKeys(this.deps.delivery, settings, now);
+    if (redirectTo !== undefined) return this.#redirectToken(request, parsed, redirectTo, keys);
+    const isPrivate = parsed.type === 'x';
+    const inner = isPrivate ? innerOfPrivate(parsed) : null;
+    if (isPrivate && !inner) return failure(404, 'NOT_FOUND', NO_STORE);
+    // From here on `view` is what is served: the path of a public URL, or what a private one wraps.
+    const view = inner ?? parsed;
     const asset = (
       await db.select().from(schema.asset).where(eq(schema.asset.id, assetUuid)).limit(1)
     )[0];
@@ -190,7 +262,7 @@ export class MediaDeliveryService {
       !asset ||
       asset.deleted_at !== null ||
       asset.status !== 'ready' ||
-      asset.visibility !== 'public' ||
+      (!isPrivate && asset.visibility !== 'public') ||
       asset.current_version_id === null
     ) {
       return failure(404, 'NOT_FOUND', {
@@ -198,6 +270,9 @@ export class MediaDeliveryService {
         'Cache-Tag': `ast_${parsed.assetId}`,
       });
     }
+    // A private URL is bound to the revision it was signed for: a newer file or a visibility
+    // change ends it (it cannot be redirected, the signature would no longer match).
+    if (isPrivate && parsed.rev !== asset.delivery_rev) return failure(404, 'NOT_FOUND');
     if (parsed.rev > asset.delivery_rev) return failure(404, 'NOT_FOUND');
     if (parsed.rev < asset.delivery_rev) {
       // Old links keep working: the same path at the current revision (§8.5.1).
@@ -232,20 +307,55 @@ export class MediaDeliveryService {
     )[0];
     if (!version) return failure(404, 'NOT_FOUND');
 
-    const keys = this.deps.delivery.signingKeys(settings.signing_secret_ref);
-    const secrets = [keys.current.secret, ...(keys.previous ? [keys.previous.secret] : [])];
-    const signed = verifySignature(
-      secrets,
-      signatureInput({
-        token: parsed.token,
-        type: parsed.type,
-        assetId: parsed.assetId,
-        rev: parsed.rev,
-        path:
-          parsed.type === 'i' ? parsed.rest : `${parsed.filename ?? ''}.${parsed.extension ?? ''}`,
-      }),
-      request.query['s'],
-    );
+    let signed: boolean;
+    let privateDownload = false;
+    if (isPrivate) {
+      // §8.5.2: the key is named by `kid`; only the current key and an unexpired previous one count.
+      const exp = Number(request.query['exp']);
+      const kid = request.query['kid'];
+      privateDownload = request.query['dl'] === '1';
+      const key = [keys.current, ...(keys.previous ? [keys.previous] : [])].find(
+        (candidate) => candidate.kid === kid,
+      );
+      const valid =
+        key !== undefined &&
+        kid !== undefined &&
+        Number.isSafeInteger(exp) &&
+        verifySignature(
+          [key.secret],
+          signatureInput({
+            token: parsed.token,
+            type: 'x',
+            assetId: parsed.assetId,
+            rev: parsed.rev,
+            path: parsed.rest,
+            private: { exp, kid, dl: privateDownload },
+          }),
+          request.query['s'],
+        );
+      if (!valid) return failure(403, 'INVALID_SIGNATURE');
+      if (exp * 1000 <= now.getTime()) return failure(403, 'URL_EXPIRED');
+      signed = true;
+    } else {
+      signed = verifySignature(
+        [keys.current.secret, ...(keys.previous ? [keys.previous.secret] : [])],
+        signatureInput({
+          token: parsed.token,
+          type: parsed.type,
+          assetId: parsed.assetId,
+          rev: parsed.rev,
+          path: signedPathOf(parsed),
+        }),
+        request.query['s'],
+      );
+      // BR-F09-56: the referrer check is for public, unsigned delivery only.
+      if (
+        !signed &&
+        hotlinkBlocked(settings.hotlink_allowed_referrers, request.headers['referer'])
+      ) {
+        return failure(403, 'HOTLINK_FORBIDDEN');
+      }
+    }
 
     const common: Record<string, string> = {
       'Access-Control-Allow-Origin': '*',
@@ -253,7 +363,7 @@ export class MediaDeliveryService {
       'X-Asset-Id': parsed.assetId,
     };
 
-    if (parsed.type === 'o') {
+    if (view.type === 'o') {
       if (!signed && settings.signing_mode === 'required')
         return failure(403, 'SIGNATURE_REQUIRED');
       const original = await this.deps.storage.get(version.storage_key);
@@ -266,6 +376,11 @@ export class MediaDeliveryService {
         ETag: `"${version.checksum_sha256.slice(0, 16)}-o"`,
         'Surrogate-Key': surrogate,
         'Cache-Tag': surrogate.replaceAll(' ', ','),
+        ...(privateDownload
+          ? {
+              'Content-Disposition': `attachment; filename="${view.filename ?? asset.seo_filename}.${view.extension ?? asset.extension ?? ''}"`,
+            }
+          : {}),
         ...(svg
           ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }
           : {}),
@@ -274,7 +389,7 @@ export class MediaDeliveryService {
 
     let urlParams: TransformParams;
     try {
-      urlParams = parseTransform(parsed.rest);
+      urlParams = parseTransform(view.rest);
     } catch (error) {
       if (error instanceof TransformError) return failure(400, error.code);
       throw error;
@@ -388,7 +503,7 @@ export class MediaDeliveryService {
       'Content-Type': CONTENT_TYPES[format],
       'X-Cache': made.hit ? 'HIT' : 'MISS',
       ...(bucket === 'avif' && format === 'webp' ? { 'X-Format-Fallback': 'avif-too-large' } : {}),
-      ...(params.dl === 1
+      ...(params.dl === 1 || privateDownload
         ? {
             'Content-Disposition': `attachment; filename="${asset.seo_filename}.${format === 'jpeg' ? 'jpg' : format}"`,
           }
@@ -427,6 +542,62 @@ export class MediaDeliveryService {
       ? { status: 200, headers: out }
       : { status: 200, headers: out, body };
   }
+}
+
+const NO_STORE: Record<string, string> = { 'Cache-Control': 'private, no-store' };
+
+/** `signature_input` path of a public `i` or `o` URL: the transform, or the file name. */
+function signedPathOf(parsed: NonNullable<ReturnType<typeof parseDeliveryPath>>): string {
+  return parsed.type === 'i' ? parsed.rest : `${parsed.filename ?? ''}.${parsed.extension ?? ''}`;
+}
+
+/** What a private URL wraps: `i/{transform}/{file}.{ext}` or `o/{file}.{ext}`. */
+function innerOfPrivate(
+  parsed: NonNullable<ReturnType<typeof parseDeliveryPath>>,
+): { type: 'i' | 'o'; rest: string; filename: string; extension: string } | null {
+  const match = /^(?:i\/([^/]+)\/([^/]+)|o\/([^/]+))$/.exec(parsed.rest);
+  if (!match) return null;
+  const name = match[2] ?? match[3] ?? '';
+  const dot = name.lastIndexOf('.');
+  return {
+    type: match[1] === undefined ? 'o' : 'i',
+    rest: match[1] ?? '',
+    filename: dot > 0 ? name.slice(0, dot) : name,
+    extension: dot > 0 ? name.slice(dot + 1) : '',
+  };
+}
+
+/** BR-F09-10: private responses are never shared-cached and carry no surrogate keys. */
+function privatize(response: DeliveryResponse): DeliveryResponse {
+  const headers: Record<string, string> = { ...response.headers, ...NO_STORE };
+  delete headers['Surrogate-Key'];
+  delete headers['Cache-Tag'];
+  delete headers['Access-Control-Allow-Origin'];
+  delete headers['Vary'];
+  return { ...response, headers };
+}
+
+/**
+ * BR-F09-56: whether a request is refused by the referrer allow-list. A request without a
+ * `Referer` (typed address, privacy tools) is allowed; `*.example.com` matches any subdomain.
+ */
+export function hotlinkBlocked(
+  allowed: readonly string[] | null,
+  referer: string | string[] | undefined,
+): boolean {
+  if (allowed === null || allowed.length === 0) return false;
+  const header = one(referer);
+  if (header === undefined || header === '') return false;
+  let host: string;
+  try {
+    host = new URL(header).hostname.toLowerCase();
+  } catch {
+    return true;
+  }
+  return !allowed.some((pattern) => {
+    const p = pattern.toLowerCase();
+    return p.startsWith('*.') ? host.endsWith(p.slice(1)) : host === p;
+  });
 }
 
 function formatOfMime(mime: string): OutputFormat {
