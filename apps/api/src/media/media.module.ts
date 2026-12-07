@@ -6,6 +6,10 @@ import {
   assetRestore,
   assetUsages,
   assetReplaceFile,
+  assetSignedUrl,
+  mediaSettingsUpdate,
+  mediaSettingsRotateSigningSecret,
+  mediaSettingsRotatePathToken,
   assetVersions,
   assetRevertVersion,
   assetBulkUpdate,
@@ -64,6 +68,7 @@ import { deliveryHandlers } from './delivery.handlers.js';
 import { assetHandlers } from './media.handlers.js';
 import { presetHandlers } from './presets.handlers.js';
 import { trashHandlers } from './trash.handlers.js';
+import { privateHandlers } from './private.handlers.js';
 import { versionHandlers } from './versions.handlers.js';
 import { purgeExpiredVersions } from './versions.js';
 import { uploadHandlers } from './uploads.handlers.js';
@@ -131,6 +136,7 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     const delivery = deliveryHandlers(deps);
     const trash = trashHandlers(deps, audit);
     const versions = versionHandlers(deps, audit);
+    const priv = privateHandlers(deps, audit);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
     h.implement(assetList, assets.list);
@@ -147,6 +153,10 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     h.implement(assetEmptyTrash, trash.emptyTrash);
     h.implement(assetUsages, trash.usages);
     h.implement(assetReplaceFile, versions.replaceFile);
+    h.implement(assetSignedUrl, priv.signedUrl);
+    h.implement(mediaSettingsUpdate, priv.update);
+    h.implement(mediaSettingsRotateSigningSecret, priv.rotateSigningSecret);
+    h.implement(mediaSettingsRotatePathToken, priv.rotatePathToken);
     h.implement(assetVersions, versions.list);
     h.implement(assetRevertVersion, versions.revert);
     h.implement(assetFolderList, folders.list);
