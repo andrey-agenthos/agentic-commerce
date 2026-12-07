@@ -198,6 +198,7 @@ Indexes: `uq_user_pref (user_id, coalesce(organization_id, '00000000-0000-0000-0
 | `assistant.panel` | G | `{ open: bool, width: 320–720, model_hint?: string }` | `{open:false, width:420}` |
 | `notifications.inbox` | E | `{ filter: "all"\|"unread"\|"mentions", show_archived: bool }` | `{filter:"unread"}` |
 | `jobs.tracker` | E | `{ show_finished_hours: 24 }` | 24 |
+| `attributes.collapsed_groups` | E | `{ "<attribute_group_id>": bool }` (F06 §12.4.1 renderer cards the user collapsed or expanded; absent = group default) | `{}` |
 | `notifications.org_alerts` | O | `{ "<org alert_type>": { in_app: bool, email: bool } }` | catalog defaults (§8.6.4) |
 
 UI language, timezone and personal locale are **not** stored here; they are F01 `user_account` fields.

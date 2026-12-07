@@ -1,5 +1,6 @@
 export { Button, buttonVariants } from './button';
 export { Checkbox } from './checkbox';
+export { Combobox, type ComboboxOption } from './combobox';
 export { cn } from './cn';
 export { ConfirmDialog } from './confirm-dialog';
 export { Dialog } from './dialog';

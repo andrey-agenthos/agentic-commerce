@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { useController, useFormContext } from 'react-hook-form';
-import { useReadOnly } from '../../../shared/access';
-import { Input, Select, Switch, Textarea, type SelectOption } from '../../../shared/ui';
+import { useReadOnly } from '../access';
+import { Input, Select, Switch, Textarea, type SelectOption } from '../ui';
 
 type Base = { name: string; label: string; hint?: ReactNode; disabled?: boolean };
 

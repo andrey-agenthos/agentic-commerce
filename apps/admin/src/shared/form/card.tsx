@@ -23,6 +23,11 @@ type CardProps = {
   fields?: readonly string[];
   control?: Control;
   collapsible?: boolean;
+  /** Controlled collapse state (a remembered preference); `collapsible` is implied. */
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
+  /** Buttons at the end of the header row. */
+  actions?: ReactNode;
   children: ReactNode;
 };
 
@@ -32,12 +37,14 @@ function CardHeader({
   errorCount,
   collapsed,
   onToggle,
+  actions,
 }: {
   title: string;
   dirty: boolean;
   errorCount: number;
   collapsed: boolean | null;
   onToggle: () => void;
+  actions?: ReactNode;
 }) {
   const t = useT();
   return (
@@ -65,6 +72,7 @@ function CardHeader({
           {t(collapsed ? formMessages.expand : formMessages.collapse)}
         </button>
       )}
+      {actions}
     </div>
   );
 }
@@ -75,6 +83,7 @@ function StatefulHeader(props: {
   title: string;
   collapsed: boolean | null;
   onToggle: () => void;
+  actions?: ReactNode;
 }) {
   const state = useCardState(props.control as unknown as Control<never>, props.fields);
   return (
@@ -84,6 +93,7 @@ function StatefulHeader(props: {
       errorCount={state.errorCount}
       collapsed={props.collapsed}
       onToggle={props.onToggle}
+      actions={props.actions}
     />
   );
 }
@@ -95,13 +105,18 @@ export function Card({
   fields,
   control,
   collapsible = false,
+  collapsed: controlled,
+  onCollapsedChange,
+  actions,
   children,
 }: CardProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [own, setOwn] = useState(false);
+  const collapsed = controlled ?? own;
   const toggle = () => {
-    setCollapsed(!collapsed);
+    if (controlled === undefined) setOwn(!collapsed);
+    onCollapsedChange?.(!collapsed);
   };
-  const state = collapsible ? collapsed : null;
+  const state = collapsible || controlled !== undefined ? collapsed : null;
   return (
     <section
       className="bg-panel border-border flex flex-col gap-3 rounded-lg border p-4"
@@ -114,6 +129,7 @@ export function Card({
           title={title}
           collapsed={state}
           onToggle={toggle}
+          actions={actions}
         />
       ) : (
         <CardHeader
@@ -122,6 +138,7 @@ export function Card({
           errorCount={0}
           collapsed={state}
           onToggle={toggle}
+          actions={actions}
         />
       )}
       {description ? <p className="text-muted-fg text-sm">{description}</p> : null}
