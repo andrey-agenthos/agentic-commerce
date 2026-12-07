@@ -8,19 +8,10 @@ import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { OperationHandler } from '../gateway/handlers.js';
 import { attributeIntegration } from './attribute-integration.js';
 import { viewerOf, type ListingService } from './listings.js';
-import type { AttributeOwner, ProductDependencies } from './ports.js';
+import type { AttributeOwner, MembershipField, ProductDependencies } from './ports.js';
 import { createdColumns, type ProductService } from './service.js';
 import { freeSlug, normalizeText, slugOf } from './rules.js';
-import {
-  emit,
-  environmentOf,
-  findProduct,
-  invalid,
-  Issues,
-  omit,
-  typeOf,
-  writeAudit,
-} from './support.js';
+import { emit, environmentOf, findProduct, Issues, omit, typeOf, writeAudit } from './support.js';
 import { renderSku, validateSkuTemplate } from './templates.js';
 
 type VariantRow = schema.ProductVariantRow;
@@ -46,7 +37,13 @@ export function productDuplicator(
       if (!input.sku_template) throw new ApiError({ code: 'REQUIRED', field: 'sku_template' });
       validateSkuTemplate(input.sku_template, new Set());
     }
-    if (input.stock) throw invalid('stock', 'stock_copy_unavailable');
+    if (input.stock && !context.principal.permissions.has('inventory:adjust')) {
+      throw new ApiError({
+        code: 'PERMISSION_DENIED',
+        field: 'stock',
+        details: { required: ['inventory:adjust'] },
+      });
+    }
 
     const sourceVariants = await db
       .select()
@@ -411,7 +408,27 @@ export function productDuplicator(
         await service.variantSnapshot(variant, product),
       );
     }
-    return { product: await service.present(product, viewerOf(context)), bulk_operation: null };
+
+    // F08 memberships and F10 stock rows through their owners (they emit and audit their side).
+    const memberships = await deps.memberships.of(source.id, context);
+    const copies: [boolean, MembershipField][] = [
+      [input.categories, 'additional_category_ids'],
+      [input.tags, 'tag_ids'],
+      [input.collections, 'collection_ids'],
+    ];
+    for (const [wanted, field] of copies) {
+      const refs = memberships[field];
+      if (wanted && refs.length > 0)
+        await deps.memberships.change('add', field, row.id, refs, context);
+    }
+    if (input.stock && variantMap.size > 0) {
+      await deps.stock.copyRows(
+        [...variantMap].map(([from, to]) => ({ from, to: to.id })),
+        context,
+      );
+    }
+    const latest = await findProduct(environment.id, encodePublicId('prd', row.id));
+    return { product: await service.present(latest, viewerOf(context)), bulk_operation: null };
   };
 
   return { duplicate };

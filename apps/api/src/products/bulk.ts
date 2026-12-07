@@ -19,7 +19,7 @@ import {
 import { and, db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import type { ListingService } from './listings.js';
-import type { ProductDependencies } from './ports.js';
+import { MEMBERSHIP_PERMISSIONS, type ProductDependencies } from './ports.js';
 import type { ProductHandlers } from './product.handlers.js';
 import type { VariantHandlers } from './variant.handlers.js';
 import { emit, environmentOf, findProduct, findVariant, invalid, writeAudit } from './support.js';
@@ -437,6 +437,7 @@ export function bulkHandlers(
     const entries: Record<string, unknown>[] = [];
     const listingOps: Extract<BulkUpdateOperation, { op: 'channel_listing' }>[] = [];
     const priceOps: [Extract<BulkUpdateOperation, { op: 'adjust_price' }>, number][] = [];
+    const membershipOps: [Extract<BulkUpdateOperation, { op: 'add' | 'remove' }>, string][] = [];
     for (const [index, operation] of operations.entries()) {
       const field = `operations[${String(index)}]`;
       if (operation.op === 'set') {
@@ -452,8 +453,16 @@ export function bulkHandlers(
           target[key] = operation.value;
         }
       } else if (operation.op === 'add' || operation.op === 'remove') {
-        // Tags, additional categories and collections are stored by F08.
-        throw invalid(field, 'unsupported_until_f08', { field: operation.field });
+        // Tags, additional categories and manual collections are stored by F08.
+        const required = MEMBERSHIP_PERMISSIONS[operation.field];
+        if (!context.principal.permissions.has(required)) {
+          throw new ApiError({
+            code: 'PERMISSION_DENIED',
+            field,
+            details: { required: [required] },
+          });
+        }
+        membershipOps.push([operation, field]);
       } else if (operation.op === 'set_attribute') {
         entries.push({ attribute: operation.attribute, ...operation.value });
       } else if (operation.op === 'channel_listing') listingOps.push(operation);
@@ -498,6 +507,30 @@ export function bulkHandlers(
     }
     for (const [operation, index] of priceOps) {
       await adjustPrices(context, product.id, operation, index);
+    }
+    for (const [operation, field] of membershipOps) {
+      try {
+        await deps.memberships.change(
+          operation.op,
+          operation.field,
+          product.id,
+          operation.value,
+          context,
+        );
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        throw new ApiError(
+          error.items.map((entry) => ({
+            code: entry.code,
+            message: entry.message,
+            messageKey: entry.message_key,
+            // The owner's field names its own input; the item points at the operation's value.
+            field: `${field}.value`,
+            ...(entry.details ? { details: entry.details } : {}),
+          })),
+          { status: error.status },
+        );
+      }
     }
   }
 

@@ -31,6 +31,20 @@ const PERMISSIONS = [
   'product_types:write',
 ];
 
+/** F08 and F10 permissions: memberships and stock rows of duplicates and bulk edits. */
+const CATALOG_PERMISSIONS = [
+  'tags:read',
+  'tags:write',
+  'categories:read',
+  'categories:write',
+  'collections:read',
+  'collections:write',
+  'warehouses:read',
+  'warehouses:write',
+  'inventory:read',
+  'inventory:adjust',
+];
+
 type Item = {
   id: string;
   status: string;
@@ -65,6 +79,7 @@ let key: string;
 let reader: string;
 let noCost: string;
 let noPurge: string;
+let catalogKey: string;
 let pl: { uuid: string; id: string };
 let plainType: string;
 const jobs: BulkOperationJob[] = [];
@@ -88,6 +103,7 @@ beforeAll(async () => {
   reader = await app.seedKey(['products:read']);
   noCost = await app.seedKey(PERMISSIONS.filter((code) => code !== 'products:read_cost'));
   noPurge = await app.seedKey(PERMISSIONS.filter((code) => code !== 'settings:write'));
+  catalogKey = await app.seedKey([...PERMISSIONS, ...CATALOG_PERMISSIONS]);
   const type = await post('/product-type', { name: uniqueName('Plain'), has_variants: true });
   plainType = type.body['id'] as string;
 }, 120_000);
@@ -97,6 +113,35 @@ const post = (url: string, body: Json, token = key) => app.call(token, 'POST', u
 const get = async (id: string) =>
   (await app.call(key, 'GET', `/product/${id}`)).body as unknown as ProductBody;
 const category = () => encodePublicId('cat', randomUUID());
+const catalogPost = (url: string, body: Json) => post(url, body, catalogKey);
+const created = async (url: string, body: Json) => {
+  const made = await catalogPost(url, body);
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  return made.body['id'] as string;
+};
+/** The F08 memberships of a product, read from F08's tables (public ids, sorted). */
+async function membershipsOf(productId: string) {
+  const id = decodePublicId('prd', productId) as string;
+  return app.inEnvironment(async () => {
+    const tags = await db
+      .select({ id: schema.productTag.tag_id })
+      .from(schema.productTag)
+      .where(eq(schema.productTag.product_id, id));
+    const categories = await db
+      .select({ id: schema.productCategory.category_id })
+      .from(schema.productCategory)
+      .where(eq(schema.productCategory.product_id, id));
+    const collections = await db
+      .select({ id: schema.collectionProduct.collection_id })
+      .from(schema.collectionProduct)
+      .where(eq(schema.collectionProduct.product_id, id));
+    return {
+      tags: tags.map((row) => encodePublicId('tag', row.id)).sort(),
+      categories: categories.map((row) => encodePublicId('cat', row.id)).sort(),
+      collections: collections.map((row) => encodePublicId('col', row.id)).sort(),
+    };
+  });
+}
 let sequence = 0;
 const sku = (base = 'B') => `${base}-${String((sequence += 1))}-${randomUUID().slice(0, 4)}`;
 
@@ -211,7 +256,7 @@ describe('product.duplicate (§8.9)', () => {
     expect((await get(source.id)).channel_listings[0]?.is_published).toBe(true);
   });
 
-  it('keeps barcodes and suffixes SKUs on request; refuses stock copy', async () => {
+  it('keeps barcodes and suffixes SKUs on request; stock copy needs inventory:adjust', async () => {
     const source = await product({}, [{ sku: 'DUPSRC-1', gtin: '5901234123457' }]);
     const made = await post(`/product/${source.id}/duplicate`, {
       name: 'Suffix copy',
@@ -231,9 +276,68 @@ describe('product.duplicate (§8.9)', () => {
       sku_template: 'T-{seq:2}',
     });
     expect((templated.body['product'] as ProductBody).variants[0]?.sku).toBe('T-01');
+    // Copying stock rows needs inventory:adjust.
     const stock = await post(`/product/${source.id}/duplicate`, { name: 'x', stock: true });
-    expect(stock.status).toBe(422);
+    expect(stock.status).toBe(403);
     expect((await post(`/product/${source.id}/duplicate`, { name: 'y' }, reader)).status).toBe(403);
+  });
+
+  it('copies additional categories, tags, manual collections and stock rows (§8.9)', async () => {
+    const extra = await created('/category', { name: uniqueName('Extra') });
+    const tag = await created('/tag', { name: uniqueName('Copied') });
+    const manual = await created('/collection', { name: uniqueName('Manual'), kind: 'manual' });
+    const warehouse = await created('/warehouse', {
+      name: uniqueName('Dup WH'),
+      address: { street_address_1: 'Kralja Petra I 12', city: 'Banja Luka', country: 'BA' },
+    });
+    const source = await product({}, [{ sku: sku('ST') }, { sku: sku('ST') }]);
+    const tagged = await catalogPost('/product/bulk-update', {
+      ids: [source.id],
+      operations: [
+        { op: 'add', field: 'tag_ids', value: [tag] },
+        { op: 'add', field: 'additional_category_ids', value: [extra] },
+        { op: 'add', field: 'collection_ids', value: [manual] },
+      ],
+    });
+    expect((tagged.body as unknown as Bulk).ok, JSON.stringify(tagged.body)).toBe(1);
+    const stocked = await catalogPost('/stock', {
+      variant_id: source.variants[0]?.id,
+      warehouse_id: warehouse,
+      quantity_on_hand: 7,
+    });
+    expect(stocked.status, JSON.stringify(stocked.body)).toBe(201);
+
+    const made = await catalogPost(`/product/${source.id}/duplicate`, {
+      name: uniqueName('With links'),
+      stock: true,
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const copy = made.body['product'] as ProductBody;
+    expect(await membershipsOf(copy.id)).toEqual({
+      tags: [tag],
+      categories: [extra],
+      collections: [manual],
+    });
+    const filter = encodeURIComponent(JSON.stringify({ variant_id: { eq: copy.variants[0]?.id } }));
+    const rows = await app.call(catalogKey, 'GET', `/stock?filter=${filter}`);
+    expect(
+      (rows.body['items'] as { quantity_on_hand: number; warehouse: { id: string } }[]).map(
+        (row) => [row.warehouse.id, row.quantity_on_hand],
+      ),
+    ).toEqual([[warehouse, 0]]);
+
+    // Leaving the options off copies none of them.
+    const bare = await catalogPost(`/product/${source.id}/duplicate`, {
+      name: uniqueName('Bare'),
+      tags: false,
+      categories: false,
+      collections: false,
+    });
+    expect(await membershipsOf((bare.body['product'] as ProductBody).id)).toEqual({
+      tags: [],
+      categories: [],
+      collections: [],
+    });
   });
 
   it('hands a copy of more than 100 variants to the bulk queue', async () => {
@@ -545,7 +649,7 @@ describe('product.bulk_update (§8.19)', () => {
     expect((await get(other.id)).primary_category).toBeNull();
   });
 
-  it('previews with dry_run and refuses what F08 stores', async () => {
+  it('previews with dry_run', async () => {
     const item = await product();
     const dry = await post('/product/bulk-update', {
       ids: [item.id],
@@ -555,14 +659,95 @@ describe('product.bulk_update (§8.19)', () => {
     expect((dry.body as unknown as Bulk).ok).toBe(1);
     expect((await get(item.id)).primary_category).toBeNull();
     expect((await get(item.id)).version).toBe(item.version);
+  });
 
-    const tags = await post('/product/bulk-update', {
-      ids: [item.id],
-      operations: [{ op: 'add', field: 'tag_ids', value: ['tag_x'] }],
+  it('adds and removes tags, additional categories and manual collections through F08', async () => {
+    const [a, b] = [await product(), await product()];
+    const primary = await created('/category', { name: uniqueName('Primary') });
+    const extra = await created('/category', { name: uniqueName('Extra') });
+    const tag = await created('/tag', { name: uniqueName('Summer') });
+    const manual = await created('/collection', { name: uniqueName('Picks'), kind: 'manual' });
+    const smart = await created('/collection', {
+      name: uniqueName('Smart'),
+      kind: 'smart',
+      rule_match: 'all',
+      evaluation_scope: 'global',
+      rules: [{ field: 'name', operator: 'contains', value: { text: 'never-matches-anything' } }],
     });
-    expect((tags.body as unknown as Bulk).results[0]?.error).toMatchObject({
-      code: 'INVALID',
-      details: { reason: 'unsupported_until_f08' },
+    const ids = [a.id, b.id];
+    await catalogPost('/product/bulk-update', {
+      ids: [a.id],
+      operations: [{ op: 'set', field: 'primary_category_id', value: primary }],
+    });
+
+    // dry_run writes nothing.
+    const dry = await catalogPost('/product/bulk-update', {
+      ids,
+      operations: [{ op: 'add', field: 'tag_ids', value: [tag] }],
+      dry_run: true,
+    });
+    expect((dry.body as unknown as Bulk).ok).toBe(2);
+    expect((await membershipsOf(a.id)).tags).toEqual([]);
+
+    const added = await catalogPost('/product/bulk-update', {
+      ids,
+      operations: [
+        { op: 'add', field: 'tag_ids', value: [tag] },
+        // BR-F07-46: the primary category of `a` is left out silently.
+        { op: 'add', field: 'additional_category_ids', value: [extra, primary] },
+        { op: 'add', field: 'collection_ids', value: [manual] },
+      ],
+    });
+    expect((added.body as unknown as Bulk).ok, JSON.stringify(added.body)).toBe(2);
+    expect(await membershipsOf(a.id)).toEqual({
+      tags: [tag],
+      categories: [extra],
+      collections: [manual],
+    });
+    expect(await membershipsOf(b.id)).toEqual({
+      tags: [tag],
+      categories: [extra, primary].sort(),
+      collections: [manual],
+    });
+    const updated = (await app.eventsOf('product.updated')).filter(
+      (event) => (event.data as { id: string }).id === a.id,
+    );
+    expect(updated.some((event) => event.changes?.['tag_ids'] !== undefined)).toBe(true);
+
+    // Adding again is not an error; removing takes them off.
+    const again = await catalogPost('/product/bulk-update', {
+      ids,
+      operations: [{ op: 'add', field: 'tag_ids', value: [tag] }],
+    });
+    expect((again.body as unknown as Bulk).ok).toBe(2);
+    const removed = await catalogPost('/product/bulk-update', {
+      ids,
+      operations: [
+        { op: 'remove', field: 'tag_ids', value: [tag] },
+        { op: 'remove', field: 'additional_category_ids', value: [extra] },
+        { op: 'remove', field: 'collection_ids', value: [manual] },
+      ],
+    });
+    expect((removed.body as unknown as Bulk).ok).toBe(2);
+    expect(await membershipsOf(a.id)).toEqual({ tags: [], categories: [], collections: [] });
+    expect((await membershipsOf(b.id)).categories).toEqual([primary]);
+
+    // A smart collection is refused per item, and F08's permission is needed.
+    const refused = await catalogPost('/product/bulk-update', {
+      ids: [a.id],
+      operations: [{ op: 'add', field: 'collection_ids', value: [smart] }],
+    });
+    expect((refused.body as unknown as Bulk).results[0]?.error).toMatchObject({
+      code: 'COLLECTION_KIND_MISMATCH',
+      field: 'operations[0].value',
+    });
+    const denied = await post('/product/bulk-update', {
+      ids: [a.id],
+      operations: [{ op: 'add', field: 'tag_ids', value: [tag] }],
+    });
+    expect((denied.body as unknown as Bulk).results[0]?.error).toMatchObject({
+      code: 'PERMISSION_DENIED',
+      details: { required: ['tags:write'] },
     });
   });
 

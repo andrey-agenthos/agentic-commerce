@@ -136,6 +136,7 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
               canWrite={can(permissions, 'products:write')}
               canPublish={canPublish}
               canDelete={can(permissions, 'products:delete')}
+              canAdjustStock={can(permissions, 'inventory:adjust')}
               onChanged={changed}
               onOpen={open}
               onHistory={() => {

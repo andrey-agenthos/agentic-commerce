@@ -69,6 +69,7 @@ beforeAll(async () => {
           stock.push({ variant, warehouse, quantity });
           return Promise.resolve();
         },
+        copyRows: () => Promise.resolve(),
       },
     },
   });

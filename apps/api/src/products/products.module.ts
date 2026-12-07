@@ -55,10 +55,12 @@ import {
   NoPublishChecks,
   PendingAttributeAssignments,
   UnavailableBulkOperations,
+  UnavailableCatalogMemberships,
   UnavailableStock,
   type ProductDependencies,
 } from './ports.js';
 import { bulkHandlers } from './bulk.js';
+import { OperationCatalogMemberships, OperationStock } from './catalog-companions.js';
 import { typeChanger } from './change-type.js';
 import { productDuplicator } from './duplicate.js';
 import { variantGenerator } from './generator.js';
@@ -80,6 +82,7 @@ export function resolveProductDependencies(
   return {
     bulk: options.bulk ?? new UnavailableBulkOperations(),
     stock: options.stock ?? new UnavailableStock(),
+    memberships: options.memberships ?? new UnavailableCatalogMemberships(),
     assetUsages: options.assetUsages ?? new NoAssetUsages(),
     settings: options.settings ?? new DatabaseCatalogSettings(),
     channels: options.channels ?? new KeyChannelAccess(),
@@ -118,8 +121,20 @@ export class ProductsModule implements OnModuleInit {
   }
 
   onModuleInit(): void {
-    const p = productHandlers(this.deps);
-    const v = variantHandlers(this.deps, p.service, p.listings, p.media);
+    // F08 memberships and F10 stock go through the owners' operations unless a test replaces them.
+    const deps: ProductDependencies = {
+      ...this.deps,
+      stock:
+        this.deps.stock instanceof UnavailableStock
+          ? new OperationStock(this.handlers)
+          : this.deps.stock,
+      memberships:
+        this.deps.memberships instanceof UnavailableCatalogMemberships
+          ? new OperationCatalogMemberships(this.handlers)
+          : this.deps.memberships,
+    };
+    const p = productHandlers(deps);
+    const v = variantHandlers(deps, p.service, p.listings, p.media);
     this.handlers.implement(productCreate, p.create);
     this.handlers.implement(productGet, p.get);
     this.handlers.implement(productUpdate, p.update);
@@ -142,16 +157,16 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(variantUpdate, v.update);
     this.handlers.implement(variantDelete, v.delete);
     // F07.8 and F07.9
-    const bulk = bulkHandlers(this.deps, p, v, p.listings);
+    const bulk = bulkHandlers(deps, p, v, p.listings);
     this.handlers.implement(
       productVariantsGenerate,
-      variantGenerator(this.deps, p.service, p.listings).generate,
+      variantGenerator(deps, p.service, p.listings).generate,
     );
     this.handlers.implement(
       productDuplicate,
-      productDuplicator(this.deps, p.service, p.listings).duplicate,
+      productDuplicator(deps, p.service, p.listings).duplicate,
     );
-    this.handlers.implement(productChangeType, typeChanger(this.deps, p.service).change);
+    this.handlers.implement(productChangeType, typeChanger(deps, p.service).change);
     this.handlers.implement(productBulkUpdate, bulk.productUpdate);
     this.handlers.implement(productBulkCreate, bulk.productCreate);
     this.handlers.implement(productBulkDelete, bulk.productDelete);
@@ -162,9 +177,9 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(variantBulkUpdate, bulk.variantUpdate);
     this.handlers.implement(variantBulkDelete, bulk.variantDelete);
     this.handlers.implement(variantChannelListingBulkUpdate, bulk.listingBulkUpdate);
-    this.handlers.implement(productList, productListHandlers(this.deps).list);
-    this.handlers.implement(variantList, variantListHandlers(this.deps).list);
-    const sf = storefrontHandlers(this.deps);
+    this.handlers.implement(productList, productListHandlers(deps).list);
+    this.handlers.implement(variantList, variantListHandlers(deps).list);
+    const sf = storefrontHandlers(deps);
     this.handlers.implement(storefrontProductGet, sf.get);
     this.handlers.implement(storefrontProductList, sf.list);
     this.handlers.implement(storefrontVariantGet, sf.variantGet);
