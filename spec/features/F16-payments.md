@@ -1142,7 +1142,7 @@ Access: publishable key + checkout access (F15 BR-F15-12) or order access (F18 o
 
 | Operation | Input | Output | Errors |
 |---|---|---|---|
-| `payment.methods_list` | `checkout_id` \| `order_id` | available methods §8.1 (with saved methods for authenticated customer) | NOT_FOUND |
+| `payment.methods_list` | `checkout_id` \| `order_id`, `locale?` | available methods §8.1 (with saved methods for authenticated customer) | NOT_FOUND, ORDER_NOT_PAYABLE |
 | `payment.gateway_initialize` | target, `gateways: [{id, data?}]`, `amount?` | `[{ gateway_id, data, errors[] }]` | GATEWAY_NOT_AVAILABLE |
 | `payment.transaction_initialize` | target, `payment_method_id` (cpy) or (`gateway_id`, `method_type`), `amount?`, `store_payment_method?` (none/on_session/off_session; requires customer), `customer_payment_method_id?`, `data?` (≤ 32 KB), `return_url?` (allow-listed origins of channel), `idempotency_key`* | `{ transaction, event: {type, message}, action: {type, url?, data?} \| null, data (client), pending: bool }` | CHECKOUT_NOT_READY_FOR_PAYMENT {problems}, AMOUNT_EXCEEDS_DUE, AMOUNT_PRECISION_INVALID, PAYMENT_METHOD_NOT_AVAILABLE, PAYMENT_ATTEMPTS_EXCEEDED, PAYMENT_DECLINED_RISK, PAN_NOT_ALLOWED, EXTENSION_FAILED, GATEWAY_ERROR {failure_code, message} |
 | `payment.transaction_process` | `transaction_id`, `data?` | same as initialize | TRANSACTION_NOT_PROCESSABLE, EXTENSION_FAILED |
@@ -1181,11 +1181,21 @@ Access: publishable key + checkout access (F15 BR-F15-12) or order access (F18 o
 | `payment_gateway.rotate_webhook_token` | id | Gateway + new `webhook_url` | `payments:write` | — | — |
 | `payment_gateway.register_wallet_domain` | id, domain | `{ registered, instructions }` | `payments:write` | — | NOT_SUPPORTED |
 | `channel_payment_method.list` | channel_id | methods (sorted) | `payments:read` | — | — |
+| `channel_payment_method.get` | id | method with translations | `payments:read` | — | NOT_FOUND |
+| `channel_payment_method.simulate` | channel_id, amount, billing_country?, shipping_country?, is_guest?, customer_group_ids?, delivery_kind?, locale? | available methods §8.1 (as `payment.methods_list`) | `payments:read` | — | — |
 | `channel_payment_method.create` / `.update` | channel_id, gateway_id, method_type, display_name, description, instructions, icon, rules (§5.2) | method | `payments:write` | `channel_payment_method.updated` | INVALID (BR-F16-03), UNIQUE |
 | `channel_payment_method.reorder` | channel_id, ordered ids | methods | `payments:write` | idem | — |
 | `channel_payment_method.delete` | id | `{deleted}` | `payments:write` | idem | — |
 | `channel_payment_method.translate` | id, locale, display_name, description, instructions | translation | `translations:write` | — | — |
 | `channel_payment_settings.get` / `.update` | channel_id, fields (§5.4) | settings | `payments:read` / `payments:write` | `channel_payment_settings.updated` | INVALID, DEPENDENCY (fraud connection missing) |
+
+Notes (F16.1):
+- `channel_payment_method.simulate` runs §8.1 for a made-up shopper; it backs the live preview of §12.2 and lets agents check a configuration without a checkout. `channel_payment_method.translate` emits `channel_payment_method.updated` (`changes: ["translations"]`) and returns the method.
+- Until F16.4, `payment_gateway.create` with `kind = connector` fails with INVALID (`connector_gateways_not_available`); `kind = app` arrives with F16.3 (`app_gateways_not_available` before).
+- A manual gateway created without `mode` takes `live` in production and `test` elsewhere (§8.14).
+- Reference templates (§5.1.3) are checked against the worst-case placeholder lengths `order_number` 12, `*_short` 8, `yyyy` 4, `random6` 6; the rendered reference must fit 35 characters.
+- `fraud_check ≠ off` needs a usable F24 fraud connection (DEPENDENCY). Until the fraud hook (§8.13) is built no connection qualifies (stub port `FraudConnections`).
+- `payment.methods_list` on a cancelled or expired order fails with ORDER_NOT_PAYABLE (409).
 
 ### 9.4 Admin operations — transactions, actions, disputes
 

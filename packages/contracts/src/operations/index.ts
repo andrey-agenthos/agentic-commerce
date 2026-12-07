@@ -116,3 +116,5 @@ import './discounts.js';
 export * from './discounts.js';
 import './attribute-storefront.js';
 export * from './attribute-storefront.js';
+import './payment-config.js';
+export * from './payment-config.js';
