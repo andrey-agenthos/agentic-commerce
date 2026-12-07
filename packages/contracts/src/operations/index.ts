@@ -94,3 +94,5 @@ import './impact.js';
 export * from './impact.js';
 import './webhook.js';
 export * from './webhook.js';
+import './discounts.js';
+export * from './discounts.js';
