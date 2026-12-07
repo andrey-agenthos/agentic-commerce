@@ -38,6 +38,7 @@ import {
   writeOrder,
 } from './channel-assignment.js';
 import type { InventoryDependencies } from './ports.js';
+import { reservationService } from './reservations.js';
 import { findWarehouse } from '../warehouses/warehouse.handlers.js';
 
 // F10 §5.3, §5.4, §6.2, §9.3 channel assignment and inventory settings (slice F10.2), and the F05
@@ -250,6 +251,7 @@ export const channelWarehouseAssignments = {
 };
 
 export function channelInventoryHandlers(deps: InventoryDependencies) {
+  const reservations = reservationService(deps);
   async function resolveWarehouses(
     environmentId: string,
     refs: readonly string[],
@@ -328,6 +330,11 @@ export function channelInventoryHandlers(deps: InventoryDependencies) {
         context.principal.actor,
       );
       if (result.changed) {
+        // BR-F10-10: the channel's reservations on those warehouses are released.
+        await reservations.releaseChannelWarehouses(
+          channel.id,
+          warehouses.map((row) => row.id),
+        );
         await audit(context, 'channel_warehouse.unassign', channel, before, result.order);
         await emitWarehousesChanged(context, channel);
         await enqueueForChannel(channel.id);
@@ -408,6 +415,13 @@ export function channelInventoryHandlers(deps: InventoryDependencies) {
         after: updated,
       });
       const diff = diffFields(current, updated, CHANNEL_INVENTORY_SETTINGS_FIELDS);
+      // BR-F10-12: turning a reservation toggle off deletes the channel's reservations.
+      const guestsOff = current.reservation_enabled && !updated.reservation_enabled;
+      const signedInOff =
+        current.reservation_authenticated_enabled && !updated.reservation_authenticated_enabled;
+      if (guestsOff || signedInOff) {
+        await reservations.releaseChannel(channel.id);
+      }
       if (Object.keys(diff).length > 0) {
         await enqueueForChannel(channel.id);
         await emit(

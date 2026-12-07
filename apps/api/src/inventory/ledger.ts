@@ -2,6 +2,7 @@ import { ApiError, encodePublicId } from '@commerce/contracts';
 import { db, eq, newId, schema, sql, type ActorType } from '@commerce/db';
 import { enqueueForStock } from './availability-queue.js';
 import { emit, notFound, type EventContext } from '../attributes/support.js';
+import { coverBackorders, flagOverAllocation } from './backorders.js';
 
 // F10 §5.5, §5.8, §8.13, §8.16 the ledger core: every change to `quantity_on_hand`,
 // `quantity_allocated` and `quantity_incoming` goes through `applyMovement`, which updates the
@@ -23,8 +24,8 @@ export type MovementInput = {
   onHandDelta?: number;
   allocatedDelta?: number;
   incomingDelta?: number;
-  reference?: { type: schema.MovementReferenceType; id?: string; number?: string };
-  orderId?: string;
+  reference?: { type: schema.MovementReferenceType; id?: string; number?: string | undefined };
+  orderId?: string | undefined;
   adjustmentReasonId?: string;
   /** Cost per unit of the units moved in (receipts); updates the weighted average (§8.16). */
   unitCost?: { amount: string; currency: string };
@@ -77,7 +78,12 @@ export const sellableOf = (
     row.quantity_on_hand - row.quantity_allocated - row.quantity_reserved - row.safety_stock,
   );
 
-export type AppliedMovement = { before: StockRow; after: StockRow; movementId: string };
+export type AppliedMovement = {
+  before: StockRow;
+  after: StockRow;
+  movementId: string;
+  reason: schema.MovementReason;
+};
 
 /** Locks the row, applies the deltas, appends the ledger row (BR-F10-15, §5.8.1). */
 export async function applyMovement(
@@ -162,7 +168,7 @@ export async function applyMovement(
     actor_type: context.principal.actor.type,
     actor_id: context.principal.actor.id,
   });
-  return { before, after, movementId };
+  return { before, after, movementId, reason: input.reason };
 }
 
 /**
@@ -237,6 +243,10 @@ export class StockChangeSet {
   async apply(input: MovementInput): Promise<AppliedMovement> {
     const result = await applyMovement(this.context, input);
     this.touch(input.stockId, input.reason, input.batchId);
+    // F10.7: arrivals cover backorders (§8.5.4), losses flag over-allocation (§8.5.5).
+    const onHandDelta = input.onHandDelta ?? 0;
+    if (onHandDelta > 0) await coverBackorders(this.context, result.after);
+    if (onHandDelta < 0) await flagOverAllocation(this.context, result.after);
     return result;
   }
 

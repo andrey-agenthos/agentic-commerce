@@ -1,5 +1,6 @@
 import { PURCHASABLE_STATES } from '@commerce/contracts';
 import { db, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
+import { publishDueTransitions } from './availability-events.js';
 import { availabilityEngine } from './availability.js';
 import type { InventoryDependencies } from './ports.js';
 
@@ -7,7 +8,7 @@ import type { InventoryDependencies } from './ports.js';
 // (variant, channel) writes a request row inside the business transaction; the
 // `inventory.availability_recompute` job drains the queue and keeps the materialized state.
 // Events on debounced transitions (`variant.out_of_stock`, `variant.back_in_stock`,
-// `variant.low_stock`) are F10.11 and read `pending_state_since` and `published_state`.
+// `variant.low_stock`) are published by availability-events.ts (F10.11) after each drain.
 
 export const AVAILABILITY_RECOMPUTE_JOB = 'inventory.availability_recompute';
 
@@ -107,7 +108,9 @@ export function availabilityRecomputer(
     for (const [channelId, variantIds] of byChannel) {
       await recomputeChannel(channelId, variantIds);
     }
-    return claimed.rows.length;
+    // F10.11: crossings that outlasted the channel debounce are published.
+    const published = await publishDueTransitions();
+    return claimed.rows.length + published;
   }
 
   /** Recomputes and upserts the rows of the variants in one channel. */
@@ -205,6 +208,10 @@ export function availabilityRecomputer(
       const found = await db.execute<{ environment_id: string; organization_id: string }>(sql`
         select distinct q.environment_id, e.organization_id
         from availability_recompute q join environment e on e.id = q.environment_id
+        union
+        select distinct a.environment_id, e.organization_id
+        from variant_channel_availability a join environment e on e.id = a.environment_id
+        where a.pending_state_since is not null
         limit 100`);
       return found.rows;
     });

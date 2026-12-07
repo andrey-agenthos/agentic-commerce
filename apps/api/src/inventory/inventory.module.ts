@@ -6,13 +6,26 @@ import {
   channelWarehouseReorder,
   channelWarehouseUnassign,
   inventoryAdjust,
+  inventoryAllocateLines,
+  inventoryAllocateOrder,
+  inventoryAllocations,
+  inventoryDeallocate,
+  inventoryDeductForFulfillment,
+  inventoryHoldForPayment,
+  inventoryReallocate,
+  inventoryReconcile,
+  inventoryRestock,
   inventoryAdjustmentReasonCreate,
   inventoryAdjustmentReasonDelete,
   inventoryAdjustmentReasonList,
   inventoryAdjustmentReasonUpdate,
   inventoryAvailability,
   inventoryBulkSet,
+  inventoryCheckLines,
   inventoryExplainAvailability,
+  inventoryRefreshReservations,
+  inventoryReleaseCheckout,
+  inventoryReserveCheckout,
   stockCreate,
   stockDelete,
   stockGet,
@@ -41,18 +54,25 @@ import {
   type InventoryModuleOptions,
 } from './ports.js';
 import { reasonHandlers } from './reasons.js';
+import { allocationHandlers } from './allocation.handlers.js';
+import { reservationHandlers } from './reservation.handlers.js';
+import { RECONCILE_JOB, reconcileTick } from './reconciliation.js';
+import { reconciliationHandlers } from './reconciliation.handlers.js';
+import { RESERVATION_SWEEP_JOB, sweepTick } from './reservations.js';
 import { stockHandlers } from './stock.handlers.js';
 
 const INVENTORY_DEPENDENCIES = Symbol('INVENTORY_DEPENDENCIES');
 const INVENTORY_OPTIONS = Symbol('INVENTORY_OPTIONS');
 
-/** Binds the channel assignment, inventory settings, stock, ledger and reason operations of F10.2/F10.3. */
+/** Binds the operations of F10.2–F10.7: channel assignment, settings, stock, ledger, reasons, availability, reservations and allocations. */
 @Module({})
 export class InventoryModule
   implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
 {
   readonly #log = new Logger(InventoryModule.name);
   #recompute: RunningJobs | undefined;
+  #sweep: RunningJobs | undefined;
+  #reconcile: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -71,10 +91,26 @@ export class InventoryModule
         this.#log.error(error instanceof Error ? error.stack : String(error));
       },
     });
+    // F10.6 §8.17: expired checkout reservations are deleted and their units given back.
+    this.#sweep = startJobProcessor(RESERVATION_SWEEP_JOB, () => sweepTick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
+    // F10.11 §8.19: nightly reconciliation of the cached stock quantities.
+    this.#reconcile = startJobProcessor(RECONCILE_JOB, () => reconcileTick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#recompute?.stop();
+    await this.#sweep?.stop();
+    await this.#reconcile?.stop();
   }
 
   static forRoot(options: InventoryModuleOptions = {}): DynamicModule {
@@ -116,5 +152,23 @@ export class InventoryModule
     this.handlers.implement(stockGrid, availability.grid);
     this.handlers.implement(inventoryAvailability, availability.availability);
     this.handlers.implement(inventoryExplainAvailability, availability.explain);
+
+    const reservations = reservationHandlers(this.deps);
+    this.handlers.implement(inventoryCheckLines, reservations.checkLines);
+    this.handlers.implement(inventoryReserveCheckout, reservations.reserve);
+    this.handlers.implement(inventoryRefreshReservations, reservations.refresh);
+    this.handlers.implement(inventoryReleaseCheckout, reservations.release);
+
+    const allocations = allocationHandlers(this.deps);
+    this.handlers.implement(inventoryAllocateOrder, allocations.allocateOrder);
+    this.handlers.implement(inventoryAllocateLines, allocations.allocateLines);
+    this.handlers.implement(inventoryHoldForPayment, allocations.holdForPayment);
+    this.handlers.implement(inventoryDeallocate, allocations.deallocate);
+    this.handlers.implement(inventoryReallocate, allocations.reallocate);
+    this.handlers.implement(inventoryDeductForFulfillment, allocations.deductForFulfillment);
+    this.handlers.implement(inventoryRestock, allocations.restock);
+    this.handlers.implement(inventoryAllocations, allocations.allocations);
+
+    this.handlers.implement(inventoryReconcile, reconciliationHandlers(this.deps).reconcile);
   }
 }

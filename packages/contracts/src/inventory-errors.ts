@@ -66,6 +66,56 @@ export const INVENTORY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  INSUFFICIENT_STOCK: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.INSUFFICIENT_STOCK',
+      source: 'There is not enough stock to fulfil this request.',
+      description:
+        'Message of the inventory error code INSUFFICIENT_STOCK (allocation, reallocation or fulfillment needs more units than the warehouses can give), shown to developers and in the dashboard.',
+      ui_element: 'message',
+    }),
+  },
+  NO_FULFILLABLE_WAREHOUSE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NO_FULFILLABLE_WAREHOUSE',
+      source: 'No warehouse of this channel can fulfil an order to this destination.',
+      description:
+        'Message of the inventory error code NO_FULFILLABLE_WAREHOUSE (the channel has no active warehouse that ships to the order destination), shown to developers and in the dashboard.',
+      ui_element: 'message',
+    }),
+  },
+  NOT_FULFILLABLE_FROM_WAREHOUSE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOT_FULFILLABLE_FROM_WAREHOUSE',
+      source: 'This order cannot be fulfilled from the chosen warehouse.',
+      description:
+        'Message of the inventory error code NOT_FULFILLABLE_FROM_WAREHOUSE (reallocation to a warehouse that does not serve the order channel or is inactive), shown to developers and in the dashboard.',
+      ui_element: 'message',
+    }),
+  },
+  PREORDER_LIMIT_REACHED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PREORDER_LIMIT_REACHED',
+      source: 'The preorder limit of this variant is reached.',
+      description:
+        'Message of the inventory error code PREORDER_LIMIT_REACHED, shown to developers and in the dashboard when a staff order asks for more preorder units than remain.',
+      ui_element: 'message',
+    }),
+  },
+  PREORDER_NOT_RELEASED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PREORDER_NOT_RELEASED',
+      source: 'This line is still a preorder and cannot be fulfilled yet.',
+      description:
+        'Message of the inventory error code PREORDER_NOT_RELEASED, shown to developers and in the dashboard when a fulfillment includes a line whose preorder has not ended.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type InventoryErrorCode = keyof typeof INVENTORY_ERRORS;

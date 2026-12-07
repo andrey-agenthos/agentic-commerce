@@ -374,6 +374,7 @@ export function availabilityEngine(deps: {
     const own = params.excludeCheckoutId
       ? await deps.commitments.ownReservations(params.excludeCheckoutId, stockIds)
       : new Map<string, number>();
+    const expired = await deps.commitments.expiredReservations(stockIds);
     const preorderIds = [...facts.values()]
       .filter((variant) => variant.isPreorder)
       .map((v) => v.id);
@@ -479,7 +480,9 @@ export function availabilityEngine(deps: {
         list.map((row) => {
           const backorderedHere = backordered.get(row.stockId) ?? 0;
           const ownHere = own.get(row.stockId) ?? 0;
-          const adjusted = { ...row, reserved: Math.max(0, row.reserved - ownHere) };
+          // BR-F10-25/26: own active and anyone's expired reservations do not count.
+          const freed = ownHere + (expired.get(row.stockId) ?? 0);
+          const adjusted = { ...row, reserved: Math.max(0, row.reserved - freed) };
           return {
             stockId: row.stockId,
             warehouseId: row.warehouseId,

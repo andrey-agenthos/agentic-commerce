@@ -3,6 +3,7 @@ import { db, schema, sql } from '@commerce/db';
 import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { DbStockCommitments } from './commitments.js';
 
 // Ports of the inventory module (F10.2, F10.3). Modules that do not exist yet plug in through them.
 
@@ -71,7 +72,8 @@ export class NoBundles implements BundleComponents {
 
 /**
  * What reservations (F10.6), allocations (F10.7) and preorders (F10.8) hold against availability.
- * None exist yet, so the default holds nothing.
+ * The default reads `stock_reservation` and `stock_allocation` (`DbStockCommitments`);
+ * `NoCommitments` holds nothing (tests of the engine alone).
  */
 export interface StockCommitments {
   /** Σ `quantity_backordered` of the allocations and active reservations of each stock row. */
@@ -84,6 +86,11 @@ export interface StockCommitments {
   ): Promise<Map<string, { channel: number; global: number }>>;
   /** Units of the stock rows reserved by one checkout (they do not count against it, BR-F10-25). */
   ownReservations(checkoutId: string, stockIds: readonly string[]): Promise<Map<string, number>>;
+  /**
+   * Units of expired reservations the sweeper has not deleted yet, per row: availability ignores
+   * them at once although `quantity_reserved` still counts them (BR-F10-26).
+   */
+  expiredReservations(stockIds: readonly string[]): Promise<Map<string, number>>;
   /** The allocations and active reservations of one row, for the row drawer (§12.4). */
   rowSummary(stockId: string): Promise<{
     allocations: { count: number; quantity: number; quantity_backordered: number };
@@ -99,6 +106,9 @@ export class NoCommitments implements StockCommitments {
     return Promise.resolve(new Map<string, { channel: number; global: number }>());
   }
   ownReservations(): Promise<Map<string, number>> {
+    return Promise.resolve(new Map<string, number>());
+  }
+  expiredReservations(): Promise<Map<string, number>> {
     return Promise.resolve(new Map<string, number>());
   }
   rowSummary() {
@@ -130,6 +140,6 @@ export function resolveInventoryDependencies(
     references: options.references ?? new DbInventoryReferences(),
     zones: options.zones ?? new AllChannelWarehouses(),
     bundles: options.bundles ?? new NoBundles(),
-    commitments: options.commitments ?? new NoCommitments(),
+    commitments: options.commitments ?? new DbStockCommitments(),
   };
 }
