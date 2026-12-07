@@ -44,6 +44,7 @@ import type { CategoriesModuleOptions } from './categories/categories.module.js'
 import type { CollectionsModuleConfig } from './collections/collections.module.js';
 import type { InventoryModuleOptions } from './inventory/ports.js';
 import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
+import type { PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
@@ -104,6 +105,8 @@ export async function createApp(
     inventory?: InventoryModuleOptions;
     /** F13: the ports of the discount module and the Redis connection of its scheduled jobs. */
     discounts?: DiscountsModuleConfig;
+    /** F12: the ports of the price list module and the Redis connection of its scheduler. */
+    priceLists?: PriceListsModuleConfig;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
@@ -199,6 +202,8 @@ export async function createApp(
     collections?: CollectionsModuleConfig;
     /** F13: the ports of the discount module and the Redis connection of its scheduled jobs. */
     discounts?: DiscountsModuleConfig;
+    /** F12: the ports of the price list module and the Redis connection of its scheduler. */
+    priceLists?: PriceListsModuleConfig;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
     auditLog?: AuditLogModuleOptions;
@@ -233,6 +238,7 @@ export async function createApp(
       members: { jobsConnection: jobsRedis, ...options.members },
       collections: { jobsConnection: jobsRedis, ...options.collections },
       discounts: { jobsConnection: jobsRedis, ...options.discounts },
+      priceLists: { jobsConnection: jobsRedis, ...options.priceLists },
       integrations: { jobsConnection: jobsRedis, ...options.integrations },
       media: { jobsConnection: jobsRedis, ...options.media },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },

@@ -116,3 +116,5 @@ import './discounts.js';
 export * from './discounts.js';
 import './attribute-storefront.js';
 export * from './attribute-storefront.js';
+import './price-lists.js';
+export * from './price-lists.js';

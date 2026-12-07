@@ -21,6 +21,7 @@ import { InventoryModule } from './inventory/inventory.module.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
 import { EngineStockAvailability } from './inventory/storefront-availability.js';
 import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
+import { PriceListsModule, type PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import {
   IntegrationsModule,
   type IntegrationsModuleConfig,
@@ -117,6 +118,7 @@ export class AppModule implements OnApplicationShutdown {
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
       discounts?: DiscountsModuleConfig;
+      priceLists?: PriceListsModuleConfig;
       integrations?: IntegrationsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** Stores, environments and the provisioning engine (F02.13); the platform domain comes from `config`. */
@@ -148,6 +150,7 @@ export class AppModule implements OnApplicationShutdown {
       inventory,
       collections,
       discounts,
+      priceLists,
       integrations,
       auditLog,
       ...gatewayOptions
@@ -217,6 +220,7 @@ export class AppModule implements OnApplicationShutdown {
               InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),
               DiscountsModule.forRoot(discounts),
+              PriceListsModule.forRoot(priceLists),
               IntegrationsModule.forRoot(integrations),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),

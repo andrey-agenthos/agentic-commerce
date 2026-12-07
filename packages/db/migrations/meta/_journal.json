@@ -428,6 +428,13 @@
       "when": 1796667484895,
       "tag": "0060_shipping",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796681698470,
+      "tag": "0061_price_lists",
+      "breakpoints": true
     }
   ]
 }
