@@ -234,8 +234,9 @@ const MethodFields = {
 };
 
 /** Every field but the fulfillment type (fixed at creation) is optional on update. */
-const { fulfillment_type: _fixed, name: NameField, ...OtherFields } = MethodFields;
-void _fixed;
+const { name: NameField, ...WithoutName } = MethodFields;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the fulfillment type is fixed at creation
+const { fulfillment_type: _fixed, ...OtherFields } = WithoutName;
 const UpdatableFields = { name: NameField.optional(), ...OtherFields };
 
 export const shippingMethodList = registry.define({
