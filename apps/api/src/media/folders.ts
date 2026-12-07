@@ -24,6 +24,8 @@ const MESSAGES = {
   ASSET_DELETED: 'The asset is in the trash and cannot be referenced.',
   ASSET_NOT_READY: 'The asset failed processing or is quarantined and cannot be referenced.',
   UNKNOWN_USAGE_ENTITY: 'The entity type is not registered in the usage index.',
+  VERSION_NOT_REVERTIBLE:
+    'This version cannot be made current: it is already current, still processing or no longer stored.',
   DETACH_INCOMPLETE: 'Some usages of the asset cannot be removed automatically.',
 } as const;
 export type MediaErrorCode = keyof typeof MESSAGES;

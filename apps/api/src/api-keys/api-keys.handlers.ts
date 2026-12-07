@@ -6,10 +6,13 @@ import {
   resolveList,
   type ApiKey,
   type apiKeyList,
+  type apiKeyRotate,
   type ListSpec,
 } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
 import type { z } from 'zod';
+import { writeAudit } from '../attributes/support.js';
+import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { normalizeCidr, normalizeOrigin } from './network.js';
@@ -198,6 +201,7 @@ export type ApiKeyHandlerDeps = {
   options: ApiKeyOptions;
   catalog: PermissionCatalog;
   events: ApiKeyEvents;
+  audit?: AuditWriter;
   maxKeysPerEnvironment?: number;
   now?: () => Date;
 };
@@ -322,7 +326,11 @@ export function apiKeyHandlers(deps: ApiKeyHandlerDeps) {
         .returning();
       const row = rows[0] as Row;
       const view = presentKey(row);
-      await deps.events.emit('api_key.created', { api_key: view, request_id: context.requestId });
+      await deps.events.emit('api_key.created', {
+        api_key: view,
+        request_id: context.requestId,
+        actor: context.principal.actor,
+      });
       return { ...view, secret: publishable ? null : generated.token };
     },
 
@@ -397,8 +405,119 @@ export function apiKeyHandlers(deps: ApiKeyHandlerDeps) {
         api_key: view,
         changes: Object.keys(changes),
         request_id: context.requestId,
+        actor: context.principal.actor,
       });
       return view;
+    },
+
+    rotate: async (input: z.output<typeof apiKeyRotate.input>, context: OperationContext) => {
+      const environment = environmentOf(context);
+      const current = await loadKey(keyId(input.id), environment.id);
+      if (current.status !== 'active') {
+        throw new ApiError({ code: 'STATE_TRANSITION', details: { status: current.status } });
+      }
+      if (current.kind === 'secret') {
+        // BR-F04-04: handing out a new full-admin secret needs the full-admin permission set.
+        assertNoEscalation(
+          [...deps.catalog.environmentPermissions()],
+          context.principal.permissions,
+        );
+      }
+      const kind = current.kind as EnvironmentKeyKind;
+      const overlapMs = {
+        '0': 0,
+        PT1H: 3_600_000,
+        PT24H: 86_400_000,
+        P3D: 259_200_000,
+        P7D: 604_800_000,
+      }[input.overlap];
+      const at = now();
+      const generated = generateToken(kind, current.mode ?? 'live');
+      const publishable = kind === 'publishable';
+      const newId_ = newId();
+      // Names are unique among live keys: the old key gives its name to the new one.
+      const oldName = `${current.name.slice(0, 88)} (previous)`;
+      const actor = {
+        created_by_type: context.principal.actor.type,
+        created_by_id: context.principal.actor.id,
+      };
+      const oldRows = await db
+        .update(schema.apiKey)
+        .set({
+          name: oldName,
+          rotated_to_id: newId_,
+          version: sql`${schema.apiKey.version} + 1`,
+          updated_by_type: context.principal.actor.type,
+          updated_by_id: context.principal.actor.id,
+          ...(overlapMs === 0
+            ? {
+                status: 'revoked' as const,
+                revoked_at: at,
+                revoked_by_type: context.principal.actor.type,
+                revoked_by_id: context.principal.actor.id,
+                revoke_reason: 'rotation' as const,
+              }
+            : {
+                status: 'rolling_expiry' as const,
+                overlap_ends_at: new Date(at.getTime() + overlapMs),
+                private_metadata: { ...current.private_metadata, rotation_overlap_ms: overlapMs },
+              }),
+        })
+        .where(sql`${schema.apiKey.id} = ${current.id} and ${schema.apiKey.status} = 'active'`)
+        .returning();
+      const oldRow = oldRows[0];
+      if (!oldRow) throw new ApiError({ code: 'STATE_TRANSITION', details: { status: 'rotated' } });
+      const newRows = await db
+        .insert(schema.apiKey)
+        .values({
+          id: newId_,
+          organization_id: environment.organizationId,
+          store_id: environment.storeId,
+          environment_id: environment.id,
+          kind,
+          mode: current.mode,
+          name: current.name,
+          description: current.description,
+          token_prefix: generated.prefix as Row['token_prefix'],
+          token_hint: generated.hint,
+          secret_hash: publishable ? null : hashToken(generated.token, deps.options.pepper.secret),
+          hash_key_id: publishable ? null : deps.options.pepper.id,
+          publishable_token: publishable ? generated.token : null,
+          permissions: current.permissions,
+          channel_ids: current.channel_ids,
+          default_channel_id: current.default_channel_id,
+          allowed_origins: current.allowed_origins,
+          ip_allowlist: current.ip_allowlist,
+          api_version: current.api_version,
+          expires_at: current.expires_at,
+          rotated_from_id: current.id,
+          metadata: current.metadata,
+          ...actor,
+        })
+        .returning();
+      const newRow = newRows[0] as Row;
+      const oldView = presentKey(oldRow);
+      const newView = presentKey(newRow);
+      if (deps.audit) {
+        await writeAudit(deps.audit, context, {
+          operation: 'api_key.rotate',
+          action: 'update',
+          resource: { type: 'api_key', id: current.id, display: oldRow.name },
+          after: { rotated_to_id: newRow.id, overlap: input.overlap },
+        });
+      }
+      await deps.events.emit('api_key.rotated', {
+        api_key: newView,
+        old_key: oldView,
+        new_key: newView,
+        overlap_ends_at: iso(oldRow.overlap_ends_at),
+        request_id: context.requestId,
+        actor: context.principal.actor,
+      });
+      return {
+        new_key: { ...newView, secret: publishable ? null : generated.token },
+        old_key: oldView,
+      };
     },
 
     revoke: async (
@@ -427,6 +546,7 @@ export function apiKeyHandlers(deps: ApiKeyHandlerDeps) {
         api_key: view,
         reason: input.reason,
         request_id: context.requestId,
+        actor: context.principal.actor,
       });
       return view;
     },
