@@ -1,0 +1,213 @@
+[
+  {
+    "key": "avalara",
+    "name": "Avalara AvaTax",
+    "vendor": "Avalara",
+    "category": "tax",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Sales tax calculation, commit and refund.",
+    "description": "Sales tax calculation, commit and refund.",
+    "logo_url": "https://assets.commerce.example/integrations/avalara.svg",
+    "regions": ["US", "GLOBAL"],
+    "capabilities": [
+      "tax.calculate",
+      "tax.commit",
+      "tax.void",
+      "tax.refund",
+      "tax.exemptions",
+      "tax.codes"
+    ],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 29
+  },
+  {
+    "key": "stripe_tax",
+    "name": "Stripe Tax",
+    "vendor": "Stripe",
+    "category": "tax",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Tax calculation through Stripe.",
+    "description": "Tax calculation through Stripe.",
+    "logo_url": "https://assets.commerce.example/integrations/stripe_tax.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["tax.calculate", "tax.commit", "tax.refund"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {
+        "credentials_from_connection_id": {
+          "type": "string",
+          "title": "Share credentials of the Stripe connection"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 30
+  },
+  {
+    "key": "taxjar",
+    "name": "TaxJar",
+    "vendor": "Stripe",
+    "category": "tax",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "US sales tax.",
+    "description": "US sales tax.",
+    "logo_url": "https://assets.commerce.example/integrations/taxjar.svg",
+    "regions": ["US"],
+    "capabilities": ["tax.calculate", "tax.commit", "tax.refund"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 31
+  },
+  {
+    "key": "vies",
+    "name": "EU VIES VAT validation",
+    "vendor": "European Commission",
+    "category": "tax",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Validates EU VAT identification numbers.",
+    "description": "Validates EU VAT identification numbers.",
+    "logo_url": "https://assets.commerce.example/integrations/vies.svg",
+    "regions": ["EU"],
+    "capabilities": ["tax.vat_validation"],
+    "auth_type": "none",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": false,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 32
+  },
+  {
+    "key": "fiscal_ba",
+    "name": "Fiscalization Bosnia and Herzegovina",
+    "vendor": "Platform",
+    "category": "fiscalization",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Fiscal receipts for Republika Srpska, the Federation and Brčko District.",
+    "description": "Fiscal receipts for Republika Srpska, the Federation and Brčko District.",
+    "logo_url": "https://assets.commerce.example/integrations/fiscal_ba.svg",
+    "regions": ["BA"],
+    "capabilities": ["fiscal.sale", "fiscal.refund", "fiscal.verify"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {
+        "regime": {
+          "type": "string",
+          "title": "Regime",
+          "enum": ["srpska", "fbih", "brcko"]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": false,
+    "is_channel_scoped": false,
+    "release_stage": "alpha",
+    "catalog_priority": "P0",
+    "sort": 33,
+    "supported_countries": ["BA"]
+  }
+]

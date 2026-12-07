@@ -2,7 +2,9 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 
-const ConnectionData = z.object({ connection: z.record(z.string(), z.unknown()) }).catchall(z.unknown());
+const ConnectionData = z
+  .object({ connection: z.record(z.string(), z.unknown()) })
+  .catchall(z.unknown());
 
 const CONNECTION_SAMPLE = {
   connection: {

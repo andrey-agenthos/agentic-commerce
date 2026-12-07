@@ -1,0 +1,916 @@
+[
+  {
+    "key": "inpost",
+    "name": "InPost",
+    "vendor": "InPost",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Paczkomat lockers and courier delivery in Poland.",
+    "description": "Paczkomat lockers and courier delivery in Poland.",
+    "logo_url": "https://assets.commerce.example/integrations/inpost.svg",
+    "regions": ["PL"],
+    "capabilities": [
+      "rates.quote",
+      "labels.purchase",
+      "labels.void",
+      "labels.return",
+      "pickup_points.search",
+      "pickup_points.get",
+      "pickups.schedule",
+      "tracking.webhook",
+      "cod",
+      "manifest.close"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_token": {
+          "type": "string",
+          "title": "API token",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "organization_id": {
+          "type": "string",
+          "title": "Organization ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["api_token", "organization_id"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {
+        "default_sender_address_id": {
+          "type": "string",
+          "title": "Default sender address"
+        },
+        "default_service": {
+          "type": "string",
+          "title": "Default service"
+        },
+        "label_format": {
+          "type": "string",
+          "title": "Label format",
+          "enum": ["pdf", "zpl", "png"]
+        },
+        "label_size": {
+          "type": "string",
+          "title": "Label size",
+          "enum": ["a4", "a6"]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 10,
+    "supported_countries": ["PL"],
+    "inbound_webhook": {
+      "supported": true,
+      "signature": "hmac_sha256",
+      "events": ["tracking.updated"],
+      "auto_register": true
+    }
+  },
+  {
+    "key": "dpd_pl",
+    "name": "DPD Polska",
+    "vendor": "DPD Polska",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Courier and Pickup points in Poland.",
+    "description": "Courier and Pickup points in Poland.",
+    "logo_url": "https://assets.commerce.example/integrations/dpd_pl.svg",
+    "regions": ["PL"],
+    "capabilities": [
+      "rates.quote",
+      "labels.purchase",
+      "labels.void",
+      "pickup_points.search",
+      "tracking.poll",
+      "cod",
+      "manifest.close"
+    ],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "login": {
+          "type": "string",
+          "title": "Login",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "fid": {
+          "type": "string",
+          "title": "FID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["login", "password", "fid"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 11,
+    "supported_countries": ["PL"]
+  },
+  {
+    "key": "bh_posta_express",
+    "name": "BH Pošta Express",
+    "vendor": "BH Pošta",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Courier delivery in Bosnia and Herzegovina with cash on delivery.",
+    "description": "Courier delivery in Bosnia and Herzegovina with cash on delivery.",
+    "logo_url": "https://assets.commerce.example/integrations/bh_posta_express.svg",
+    "regions": ["BA"],
+    "capabilities": ["labels.purchase", "labels.void", "tracking.poll", "cod"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "client_id": {
+          "type": "string",
+          "title": "Client ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["api_key", "client_id"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 12,
+    "supported_countries": ["BA"]
+  },
+  {
+    "key": "bex_express",
+    "name": "BEX Express",
+    "vendor": "BEX Express",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Courier delivery in Bosnia and Herzegovina with cash on delivery.",
+    "description": "Courier delivery in Bosnia and Herzegovina with cash on delivery.",
+    "logo_url": "https://assets.commerce.example/integrations/bex_express.svg",
+    "regions": ["BA"],
+    "capabilities": ["labels.purchase", "labels.void", "tracking.poll", "cod"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_token": {
+          "type": "string",
+          "title": "API token",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "client_id": {
+          "type": "string",
+          "title": "Client ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["api_token", "client_id"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P0",
+    "sort": 13,
+    "supported_countries": ["BA"]
+  },
+  {
+    "key": "euro_express",
+    "name": "Euro Express",
+    "vendor": "Euro Express",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Courier delivery in Bosnia and Herzegovina.",
+    "description": "Courier delivery in Bosnia and Herzegovina.",
+    "logo_url": "https://assets.commerce.example/integrations/euro_express.svg",
+    "regions": ["BA"],
+    "capabilities": ["labels.purchase", "cod"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "alpha",
+    "catalog_priority": "P1",
+    "sort": 14,
+    "supported_countries": ["BA"]
+  },
+  {
+    "key": "x_express",
+    "name": "X Express",
+    "vendor": "X Express",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Courier delivery in Bosnia and Herzegovina.",
+    "description": "Courier delivery in Bosnia and Herzegovina.",
+    "logo_url": "https://assets.commerce.example/integrations/x_express.svg",
+    "regions": ["BA"],
+    "capabilities": ["labels.purchase", "cod"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "alpha",
+    "catalog_priority": "P1",
+    "sort": 15,
+    "supported_countries": ["BA"]
+  },
+  {
+    "key": "dhl_pl",
+    "name": "DHL Parcel Polska",
+    "vendor": "DHL",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Courier and POP points in Poland.",
+    "description": "Courier and POP points in Poland.",
+    "logo_url": "https://assets.commerce.example/integrations/dhl_pl.svg",
+    "regions": ["PL"],
+    "capabilities": [
+      "rates.quote",
+      "labels.purchase",
+      "labels.void",
+      "pickup_points.search",
+      "tracking.poll",
+      "cod"
+    ],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 16,
+    "supported_countries": ["PL"]
+  },
+  {
+    "key": "dhl_express",
+    "name": "DHL Express",
+    "vendor": "DHL",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "International express with customs documents.",
+    "description": "International express with customs documents.",
+    "logo_url": "https://assets.commerce.example/integrations/dhl_express.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["rates.quote", "labels.purchase", "customs", "tracking.poll"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 17
+  },
+  {
+    "key": "gls_pl",
+    "name": "GLS Poland",
+    "vendor": "GLS",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Courier and parcel shops in Poland and the EU.",
+    "description": "Courier and parcel shops in Poland and the EU.",
+    "logo_url": "https://assets.commerce.example/integrations/gls_pl.svg",
+    "regions": ["PL", "EU"],
+    "capabilities": [
+      "rates.quote",
+      "labels.purchase",
+      "labels.void",
+      "pickup_points.search",
+      "tracking.poll",
+      "cod"
+    ],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 18
+  },
+  {
+    "key": "poczta_polska",
+    "name": "Poczta Polska",
+    "vendor": "Poczta Polska",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Pocztex and e-Nadawca post office delivery.",
+    "description": "Pocztex and e-Nadawca post office delivery.",
+    "logo_url": "https://assets.commerce.example/integrations/poczta_polska.svg",
+    "regions": ["PL"],
+    "capabilities": ["labels.purchase", "pickup_points.search", "tracking.poll"],
+    "auth_type": "basic",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "password": {
+          "type": "string",
+          "title": "Password",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 19,
+    "supported_countries": ["PL"]
+  },
+  {
+    "key": "orlen_paczka",
+    "name": "ORLEN Paczka",
+    "vendor": "ORLEN",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Pickup points at ORLEN stations.",
+    "description": "Pickup points at ORLEN stations.",
+    "logo_url": "https://assets.commerce.example/integrations/orlen_paczka.svg",
+    "regions": ["PL"],
+    "capabilities": ["labels.purchase", "pickup_points.search", "tracking.poll"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 20,
+    "app_identifier": "first-party.orlen_paczka",
+    "supported_countries": ["PL"]
+  },
+  {
+    "key": "ups",
+    "name": "UPS",
+    "vendor": "UPS",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Rates, labels, access points and customs.",
+    "description": "Rates, labels, access points and customs.",
+    "logo_url": "https://assets.commerce.example/integrations/ups.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "rates.quote",
+      "labels.purchase",
+      "labels.void",
+      "pickup_points.search",
+      "customs",
+      "tracking.poll"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "title": "Client ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "client_secret": {
+          "type": "string",
+          "title": "Client secret",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["client_id", "client_secret"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 21
+  },
+  {
+    "key": "fedex",
+    "name": "FedEx",
+    "vendor": "FedEx",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Rates, labels and customs.",
+    "description": "Rates, labels and customs.",
+    "logo_url": "https://assets.commerce.example/integrations/fedex.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": ["rates.quote", "labels.purchase", "customs", "tracking.poll"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string",
+          "title": "Client ID",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "client_secret": {
+          "type": "string",
+          "title": "Client secret",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["client_id", "client_secret"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "sandbox_credentials",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 22
+  },
+  {
+    "key": "sendcloud",
+    "name": "Sendcloud",
+    "vendor": "Sendcloud",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Multi-carrier labels and service points.",
+    "description": "Multi-carrier labels and service points.",
+    "logo_url": "https://assets.commerce.example/integrations/sendcloud.svg",
+    "regions": ["EU"],
+    "capabilities": [
+      "rates.quote",
+      "labels.purchase",
+      "labels.void",
+      "labels.return",
+      "pickup_points.search",
+      "tracking.poll"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "public_key": {
+          "type": "string",
+          "title": "Public key",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        },
+        "secret_key": {
+          "type": "string",
+          "title": "Secret key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["public_key", "secret_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 23
+  },
+  {
+    "key": "shippo",
+    "name": "Shippo",
+    "vendor": "Shippo",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Multi-carrier rates and labels.",
+    "description": "Multi-carrier rates and labels.",
+    "logo_url": "https://assets.commerce.example/integrations/shippo.svg",
+    "regions": ["US", "GLOBAL"],
+    "capabilities": ["rates.quote", "labels.purchase", "labels.void", "tracking.webhook"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "same_credentials_flag",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 24
+  },
+  {
+    "key": "easypost",
+    "name": "EasyPost",
+    "vendor": "EasyPost",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Multi-carrier rates and labels, address verification.",
+    "description": "Multi-carrier rates and labels, address verification.",
+    "logo_url": "https://assets.commerce.example/integrations/easypost.svg",
+    "regions": ["US", "GLOBAL"],
+    "capabilities": [
+      "rates.quote",
+      "labels.purchase",
+      "labels.void",
+      "tracking.webhook",
+      "address.validate"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": true,
+    "test_mode_strategy": "same_credentials_flag",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 25
+  },
+  {
+    "key": "shipstation",
+    "name": "ShipStation",
+    "vendor": "ShipStation",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Order export, shipment import and tracking.",
+    "description": "Order export, shipment import and tracking.",
+    "logo_url": "https://assets.commerce.example/integrations/shipstation.svg",
+    "regions": ["US", "GLOBAL"],
+    "capabilities": ["labels.purchase", "tracking.poll"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 26,
+    "app_identifier": "first-party.shipstation"
+  },
+  {
+    "key": "furgonetka",
+    "name": "Furgonetka",
+    "vendor": "Furgonetka",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Polish multi-carrier broker.",
+    "description": "Polish multi-carrier broker.",
+    "logo_url": "https://assets.commerce.example/integrations/furgonetka.svg",
+    "regions": ["PL"],
+    "capabilities": ["rates.quote", "labels.purchase", "pickup_points.search", "tracking.poll"],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 27,
+    "app_identifier": "first-party.furgonetka",
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.furgonetka.example/authorize",
+      "token_url": "https://auth.furgonetka.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    },
+    "supported_countries": ["PL"]
+  },
+  {
+    "key": "apaczka",
+    "name": "Apaczka",
+    "vendor": "Apaczka",
+    "category": "shipping",
+    "secondary_categories": [],
+    "provider_type": "app",
+    "short_description": "Polish multi-carrier broker.",
+    "description": "Polish multi-carrier broker.",
+    "logo_url": "https://assets.commerce.example/integrations/apaczka.svg",
+    "regions": ["PL"],
+    "capabilities": ["rates.quote", "labels.purchase", "pickup_points.search", "tracking.poll"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 28,
+    "app_identifier": "first-party.apaczka",
+    "supported_countries": ["PL"]
+  }
+]

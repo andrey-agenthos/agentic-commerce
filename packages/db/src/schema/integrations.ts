@@ -141,7 +141,10 @@ export const integrationDefinition = pgTable(
       .$type<Record<string, unknown>>()
       .notNull()
       .default({}),
-    settings_schema: jsonb('settings_schema').$type<Record<string, unknown>>().notNull().default({}),
+    settings_schema: jsonb('settings_schema')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
     streams: jsonb('streams').$type<Record<string, unknown>[]>().notNull().default([]),
     mapping_types: jsonb('mapping_types').$type<Record<string, unknown>[]>().notNull().default([]),
     inbound_webhook: jsonb('inbound_webhook').$type<Record<string, unknown>>(),
@@ -215,7 +218,10 @@ export const integrationConnection = pgTable(
     channel_ids: uuid('channel_ids').array(),
     app_id: uuid('app_id'),
     credentials_ref: text('credentials_ref'),
-    credentials_hint: jsonb('credentials_hint').$type<Record<string, unknown>>().notNull().default({}),
+    credentials_hint: jsonb('credentials_hint')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
     credentials_updated_at: timestamptz('credentials_updated_at'),
     credentials_expire_at: timestamptz('credentials_expire_at'),
     oauth_access_expires_at: timestamptz('oauth_access_expires_at'),
@@ -224,13 +230,12 @@ export const integrationConnection = pgTable(
     external_account_name: text('external_account_name'),
     settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
     enabled_capabilities: text('enabled_capabilities').array(),
-    health_status: text('health_status', { enum: HEALTH_STATUS_VALUES }).notNull().default('unknown'),
+    health_status: text('health_status', { enum: HEALTH_STATUS_VALUES })
+      .notNull()
+      .default('unknown'),
     health_message: text('health_message'),
     health_checked_at: timestamptz('health_checked_at'),
-    health_state: jsonb('health_state')
-      .$type<Record<string, unknown>>()
-      .notNull()
-      .default({}),
+    health_state: jsonb('health_state').$type<Record<string, unknown>>().notNull().default({}),
     consecutive_failures: integer('consecutive_failures').notNull().default(0),
     auth_failure_since: timestamptz('auth_failure_since'),
     last_success_at: timestamptz('last_success_at'),
@@ -275,7 +280,10 @@ export const integrationConnection = pgTable(
       'integration_connection_health_enum',
       sql`${t.health_status} IN (${inList(HEALTH_STATUS_VALUES)})`,
     ),
-    check('integration_connection_status_reason_length', sql`char_length(${t.status_reason}) <= 500`),
+    check(
+      'integration_connection_status_reason_length',
+      sql`char_length(${t.status_reason}) <= 500`,
+    ),
   ],
 );
 export type IntegrationConnectionRow = typeof integrationConnection.$inferSelect;
@@ -324,7 +332,10 @@ export const integrationLog = pgTable(
     index('ix_integration_log_entity').on(t.environment_id, t.entity_id),
     index('ix_integration_log_correlation').on(t.environment_id, t.correlation_id),
     check('integration_log_kind_enum', sql`${t.kind} IN (${inList(INTEGRATION_LOG_KIND_VALUES)})`),
-    check('integration_log_level_enum', sql`${t.level} IN (${inList(INTEGRATION_LOG_LEVEL_VALUES)})`),
+    check(
+      'integration_log_level_enum',
+      sql`${t.level} IN (${inList(INTEGRATION_LOG_LEVEL_VALUES)})`,
+    ),
   ],
 );
 export type IntegrationLogRow = typeof integrationLog.$inferSelect;

@@ -1,0 +1,229 @@
+[
+  {
+    "key": "fakturownia",
+    "name": "Fakturownia",
+    "vendor": "Fakturownia",
+    "category": "invoicing",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Invoices, corrections and KSeF in Poland.",
+    "description": "Invoices, corrections and KSeF in Poland.",
+    "logo_url": "https://assets.commerce.example/integrations/fakturownia.svg",
+    "regions": ["PL"],
+    "capabilities": [
+      "invoice.issue",
+      "invoice.correction",
+      "invoice.proforma",
+      "invoice.pdf",
+      "invoice.email",
+      "invoice.ksef",
+      "invoice.oss"
+    ],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_token": {
+          "type": "string",
+          "title": "API token",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "subdomain": {
+          "type": "string",
+          "title": "Account subdomain",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-secret": false
+        }
+      },
+      "required": ["api_token", "subdomain"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 49
+  },
+  {
+    "key": "infakt",
+    "name": "inFakt",
+    "vendor": "inFakt",
+    "category": "invoicing",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Invoices and KSeF in Poland.",
+    "description": "Invoices and KSeF in Poland.",
+    "logo_url": "https://assets.commerce.example/integrations/infakt.svg",
+    "regions": ["PL"],
+    "capabilities": ["invoice.issue", "invoice.correction", "invoice.pdf", "invoice.ksef"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 50
+  },
+  {
+    "key": "wfirma",
+    "name": "wFirma",
+    "vendor": "wFirma",
+    "category": "invoicing",
+    "secondary_categories": ["accounting"],
+    "provider_type": "builtin",
+    "short_description": "Invoices and KSeF in Poland.",
+    "description": "Invoices and KSeF in Poland.",
+    "logo_url": "https://assets.commerce.example/integrations/wfirma.svg",
+    "regions": ["PL"],
+    "capabilities": ["invoice.issue", "invoice.correction", "invoice.pdf", "invoice.ksef"],
+    "auth_type": "api_key",
+    "credentials_schema": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string",
+          "title": "API key",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": ["api_key"],
+      "additionalProperties": false
+    },
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 51
+  },
+  {
+    "key": "xero",
+    "name": "Xero",
+    "vendor": "Xero",
+    "category": "accounting",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Sales documents, payments and payouts in Xero.",
+    "description": "Sales documents, payments and payouts in Xero.",
+    "logo_url": "https://assets.commerce.example/integrations/xero.svg",
+    "regions": ["GLOBAL"],
+    "capabilities": [
+      "accounting.sales_documents",
+      "accounting.payments",
+      "accounting.refunds",
+      "accounting.payouts",
+      "accounting.chart_of_accounts"
+    ],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P1",
+    "sort": 52,
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.xero.example/authorize",
+      "token_url": "https://auth.xero.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    },
+    "required_entitlement": "integrations.erp"
+  },
+  {
+    "key": "quickbooks",
+    "name": "QuickBooks Online",
+    "vendor": "Intuit",
+    "category": "accounting",
+    "secondary_categories": [],
+    "provider_type": "builtin",
+    "short_description": "Sales receipts, payments and refunds.",
+    "description": "Sales receipts, payments and refunds.",
+    "logo_url": "https://assets.commerce.example/integrations/quickbooks.svg",
+    "regions": ["US", "GLOBAL"],
+    "capabilities": [
+      "accounting.sales_documents",
+      "accounting.payments",
+      "accounting.refunds",
+      "accounting.chart_of_accounts"
+    ],
+    "auth_type": "oauth2",
+    "credentials_schema": {},
+    "settings_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "supports_test_mode": false,
+    "test_mode_strategy": "none",
+    "allow_multiple_connections": true,
+    "is_channel_scoped": false,
+    "release_stage": "ga",
+    "catalog_priority": "P2",
+    "sort": 53,
+    "auth_config": {
+      "type": "oauth2",
+      "authorization_url": "https://auth.quickbooks.example/authorize",
+      "token_url": "https://auth.quickbooks.example/token",
+      "scopes": [],
+      "pkce": true,
+      "client": "platform",
+      "token_auth_method": "client_secret_basic",
+      "refresh": {
+        "supported": true,
+        "rotate": false,
+        "refresh_before_seconds": 600
+      }
+    },
+    "required_entitlement": "integrations.erp"
+  }
+]

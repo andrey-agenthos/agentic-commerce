@@ -39,7 +39,13 @@ export const INTEGRATION_CATEGORIES = [
 export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number];
 export const IntegrationCategorySchema = z.enum(INTEGRATION_CATEGORIES);
 
-export const INTEGRATION_AUTH_TYPES = ['none', 'api_key', 'basic', 'oauth2', 'certificate'] as const;
+export const INTEGRATION_AUTH_TYPES = [
+  'none',
+  'api_key',
+  'basic',
+  'oauth2',
+  'certificate',
+] as const;
 export type IntegrationAuthType = (typeof INTEGRATION_AUTH_TYPES)[number];
 
 export const INTEGRATION_PROVIDER_TYPES = ['builtin', 'app'] as const;
@@ -419,6 +425,7 @@ export const IntegrationDefinitionSeedSchema = z.object({
   category: IntegrationCategorySchema,
   secondary_categories: z.array(IntegrationCategorySchema).default([]),
   provider_type: z.enum(INTEGRATION_PROVIDER_TYPES).default('builtin'),
+  app_identifier: z.string().max(200).optional(),
   short_description: z.string().min(1).max(160),
   description: z.string().max(10_000).default(''),
   logo_url: Https.optional(),
@@ -457,7 +464,10 @@ export const IntegrationDefinitionSeedSchema = z.object({
   required_entitlement: z.string().optional(),
   release_stage: z.enum(INTEGRATION_RELEASE_STAGES).default('ga'),
   catalog_priority: z.enum(INTEGRATION_PRIORITIES).optional(),
-  definition_version: z.string().regex(/^\d+\.\d+\.\d+$/).default('1.0.0'),
+  definition_version: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+$/)
+    .default('1.0.0'),
   is_listed: z.boolean().default(true),
   sort: z.number().int().default(0),
 });

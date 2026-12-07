@@ -279,7 +279,10 @@ export const integrationConnectionSetCredentials = registry.define({
   permissions: ['integrations:manage_credentials'],
   externalEffects: true,
   supportsExpectedVersion: true,
-  mcp: { exclude: true, notes: 'Secrets must not pass through agents (F24 §9.4); use connect_link.' },
+  mcp: {
+    exclude: true,
+    notes: 'Secrets must not pass through agents (F24 §9.4); use connect_link.',
+  },
   http: { method: 'POST', path: '/integration-connection/{id}/set-credentials' },
 });
 
@@ -373,11 +376,14 @@ export const integrationConnectionConnectLink = registry.define({
     'A dashboard deep link to the connect wizard of a definition or the credentials tab of a connection. Agents use it instead of passing credentials.',
   input: z
     .object({
-      definition_key: z.string().regex(/^[a-z][a-z0-9_]{1,63}$/).optional(),
+      definition_key: z
+        .string()
+        .regex(/^[a-z][a-z0-9_]{1,63}$/)
+        .optional(),
       id: ConnectionId.optional(),
     })
     .refine((value) => (value.definition_key === undefined) !== (value.id === undefined), {
-      message: 'Give either definition_key or id.',
+      error: 'Give either definition_key or id.',
     }),
   output: z.object({ url: z.string() }),
   permissions: ['integrations:read'],
