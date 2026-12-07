@@ -24,6 +24,7 @@ import {
   storefrontLayoutSetFields,
   storefrontLayoutSetSectionLayout,
   storefrontLayoutSetSlotBlock,
+  storefrontLayoutTranslate,
   storefrontLayoutUpdate,
   storefrontLayoutValidate,
 } from '@commerce/contracts';
@@ -35,10 +36,12 @@ import { NoStepUp } from '../members/ports.js';
 import { KeyChannelAccess } from '../products/ports.js';
 import { layoutRevisionHandlers } from './layout-revisions.handlers.js';
 import { DbLayoutAttention } from './layout-store.js';
+import { layoutTranslationHandlers } from './layout-translations.js';
 import { layoutsHandlers } from './layouts.handlers.js';
 import {
   CatalogReferenceDirectory,
   DbChannelDirectory,
+  DbLayoutLocales,
   LAYOUT_USAGE_ENTITY,
   MediaLayoutUsages,
   type LayoutsDependencies,
@@ -61,10 +64,11 @@ export function resolveLayoutsDependencies(
     assets: deps.assets ?? new MediaLayoutUsages(),
     channelAccess: deps.channelAccess ?? new KeyChannelAccess(),
     previewKeys: deps.previewKeys ?? new DerivedPreviewKeys(),
+    locales: deps.locales ?? new DbLayoutLocales(),
   };
 }
 
-/** Binds the `storefront_client.*`, `layout_definition.*` (F27.2) and `storefront_layout.*` (F27.3, F27.4) operations. */
+/** Binds the `storefront_client.*`, `layout_definition.*` (F27.2) and `storefront_layout.*` (F27.3–F27.5) operations. */
 @Module({})
 export class LayoutsModule implements OnModuleInit {
   constructor(
@@ -119,5 +123,7 @@ export class LayoutsModule implements OnModuleInit {
     this.handlers.implement(storefrontLayoutRestoreRevision, r.restoreRevision);
     this.handlers.implement(storefrontLayoutPreviewToken, r.previewToken);
     this.handlers.implement(storefrontLayoutRotatePreviewSecret, r.rotatePreviewSecret);
+    const t = layoutTranslationHandlers(this.deps, l.core);
+    this.handlers.implement(storefrontLayoutTranslate, t.translate);
   }
 }

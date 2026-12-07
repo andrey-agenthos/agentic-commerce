@@ -6,7 +6,9 @@ import { emitEvent, type ConsumerDefinition } from '@commerce/events';
  * F27 §10.2 (slice F27.3): deleting a target entity for good deletes its per-entity layouts
  * (BR-F27-20; a soft-deleted product keeps them until it is purged), and purging an asset puts
  * the layouts that still reference it into `needs_attention` (`ASSET_DELETED`). A deleted channel
- * takes its channel-scoped layouts by FK cascade. Idempotent: a replay finds nothing left to do.
+ * takes its channel-scoped layouts by FK cascade. Removing a locale from a channel drops that
+ * locale's translations of the channel's layouts (F27.5); all-channel layouts keep theirs, other
+ * channels may still use the locale. Idempotent: a replay finds nothing left to do.
  */
 
 const TARGET_OF: Record<string, { type: string; prefix: string }> = {
@@ -147,14 +149,29 @@ async function flagAssetLayouts(envelope: EventEnvelope) {
   }
 }
 
+async function dropChannelLocale(envelope: EventEnvelope) {
+  const data = envelope.data as { locale?: unknown } | null;
+  const locale = typeof data?.locale === 'string' ? data.locale : undefined;
+  if (!locale || !envelope.subject.id) return;
+  await db.execute(sql`
+    delete from storefront_layout_translation t
+     using storefront_layout l
+     where l.id = t.storefront_layout_id and l.channel_id = ${envelope.subject.id}::uuid
+       and t.locale = ${locale}`);
+}
+
 export const storefrontLayoutCleanupConsumer: ConsumerDefinition = {
   key: 'layout_cleanup',
-  types: [...Object.keys(TARGET_OF), 'asset.purged'],
+  types: [...Object.keys(TARGET_OF), 'asset.purged', 'channel.locale_removed'],
   async handle(envelope, { scope }) {
     if (scope.kind !== 'environment') return;
     await runInScope(scope, async () => {
       if (envelope.type === 'asset.purged') {
         await flagAssetLayouts(envelope);
+        return;
+      }
+      if (envelope.type === 'channel.locale_removed') {
+        await dropChannelLocale(envelope);
         return;
       }
       const target = TARGET_OF[envelope.type];

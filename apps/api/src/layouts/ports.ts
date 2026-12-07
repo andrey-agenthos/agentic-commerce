@@ -223,4 +223,28 @@ export type LayoutsDependencies = {
   channelAccess: ChannelAccess;
   /** `env_preview_key` of the preview-token HMAC (F27.4, §9.1). */
   previewKeys: PreviewKeys;
+  /** The environment's locales, for translations (F27.5). */
+  locales: LayoutLocales;
 };
+
+/** The environment's locales (F05 `environment_locale`): translations go to active, non-default ones. */
+export interface LayoutLocales {
+  enabled(): Promise<{ default: string | null; active: ReadonlySet<string> }>;
+}
+
+/** Reads F05's `environment_locale` read-only (03 C-24 d) until F05 exposes a locale read. */
+export class DbLayoutLocales implements LayoutLocales {
+  async enabled() {
+    const rows = await db
+      .select({
+        locale: schema.environmentLocale.locale,
+        is_default: schema.environmentLocale.is_default,
+      })
+      .from(schema.environmentLocale)
+      .where(sql`${schema.environmentLocale.is_active}`);
+    return {
+      default: rows.find((row) => row.is_default)?.locale ?? null,
+      active: new Set(rows.map((row) => row.locale)),
+    };
+  }
+}

@@ -36,6 +36,11 @@ import {
   type LayoutRow,
 } from './layout-store.js';
 import type { LayoutsDependencies } from './ports.js';
+import {
+  publishedTranslations,
+  restoreTranslations,
+  type TranslationSnapshot,
+} from './layout-translations.js';
 import { PREVIEW_TTL, signPreviewToken } from './preview.js';
 import type { LayoutCore } from './storefront-layouts.handlers.js';
 
@@ -149,8 +154,8 @@ export function layoutRevisionHandlers(deps: LayoutsDependencies, core: LayoutCo
         storefront_layout_id: row.id,
         number: next.rows[0]?.n ?? 1,
         document: document,
-        // F27.5 snapshots the published translations here.
-        translations: {},
+        // BR-F27-16: the published translations of the values this revision has.
+        translations: await publishedTranslations(row.id, document, definitions),
         definition_version_id: version.id,
         restored_from_revision_id: row.draft_restored_from_revision_id,
         published_by_type: actor.type,
@@ -324,6 +329,17 @@ export function layoutRevisionHandlers(deps: LayoutsDependencies, core: LayoutCo
       auditContext: { revision_id: input.revision_id, revision_number: revision.number },
       set: { draft_restored_from_revision_id: revision.id },
     });
+    // BR-F27-22: the revision's translations come back with its document.
+    const definitions = (await activeDefinitions(await loadClientRow(row.storefront_client_id)))
+      .definitions;
+    await restoreTranslations(
+      row.id,
+      row.environment_id,
+      revision.translations as TranslationSnapshot,
+      document,
+      definitions,
+      context.principal.actor,
+    );
     return result;
   };
 

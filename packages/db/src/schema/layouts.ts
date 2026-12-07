@@ -1,5 +1,6 @@
 // F27 §5.1–5.4: `storefront_client`, `layout_definition_version` (F27.2), `storefront_layout`
-// (F27.3) and `storefront_layout_revision` (F27.4); the translation table (F27.5) joins this file. One writer: the F27 track.
+// (F27.3), `storefront_layout_revision` (F27.4) and `storefront_layout_translation` (F27.5).
+// One writer: the F27 track.
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -9,6 +10,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   uniqueIndex,
   uuid,
@@ -232,5 +234,44 @@ export const storefrontLayoutRevision = pgTable(
     ),
     index('ix_storefront_layout_revision_published_at').on(t.environment_id, t.published_at),
     check('storefront_layout_revision_number_positive', sql`${t.number} >= 1`),
+  ],
+);
+
+export const LAYOUT_TRANSLATION_STATUSES = ['draft', 'published'] as const;
+
+/** One translated value: the hash of the default-locale value it translated marks it outdated. */
+export type LayoutTranslationValue = {
+  value: unknown;
+  source_hash: string;
+  translated_by: 'human' | 'machine';
+};
+
+/**
+ * F27 §5.5: one locale's translations of a layout. Deviation from 01 §12 (documented there): the
+ * translatable fields are defined by storefront code, so values are a map
+ * `{node_id: {path: LayoutTranslationValue}}` instead of one column per field.
+ */
+export const storefrontLayoutTranslation = pgTable(
+  'storefront_layout_translation',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    storefront_layout_id: uuid('storefront_layout_id')
+      .notNull()
+      .references(() => storefrontLayout.id, { onDelete: 'cascade' }),
+    locale: text('locale').notNull(),
+    values: jsonb('values')
+      .$type<Record<string, Record<string, LayoutTranslationValue>>>()
+      .notNull()
+      .default({}),
+    status: text('status', { enum: LAYOUT_TRANSLATION_STATUSES }).notNull().default('draft'),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+    updated_by_type: text('updated_by_type').$type<ActorType>(),
+    updated_by_id: uuid('updated_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.environment_id, t.storefront_layout_id, t.locale] }),
+    index('ix_storefront_layout_translation_status').on(t.environment_id, t.locale, t.status),
+    check('storefront_layout_translation_size', sql`pg_column_size(${t.values}) <= 524288`),
   ],
 );

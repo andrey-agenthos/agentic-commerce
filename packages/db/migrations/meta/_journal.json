@@ -442,6 +442,13 @@
       "when": 1796684191125,
       "tag": "0062_f27_layout_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796685305277,
+      "tag": "0063_f27_layout_translations",
+      "breakpoints": true
     }
   ]
 }

@@ -43,6 +43,7 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { allowedActions } from './allowed-actions.js';
 import { documentIssues, isUniqueViolation, layoutError, presentIssue } from './errors.js';
+import { outdatedTranslations, translationOf } from './layout-translations.js';
 import {
   activeDefinitions,
   anyTargetUuid,
@@ -319,7 +320,15 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
   const get: OperationHandler<typeof storefrontLayoutGet> = async (input, context) => {
     const row = await loadLayout(input.id);
     await assertChannelRead(context, row);
-    return viewLayout(row);
+    const layout = await viewLayout(row);
+    if (input.locale === undefined) return layout;
+    const translation = await translationOf(
+      row.id,
+      input.locale,
+      row.draft_document as unknown as LayoutDocument,
+      await definitionsOf(row),
+    );
+    return { ...layout, translation };
   };
 
   const list: OperationHandler<typeof storefrontLayoutList> = async (input, context) => {
@@ -734,7 +743,7 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
       channelOk = false;
     }
     const write = channelOk && has(context, 'layouts:write');
-    return allowedActions({
+    const actions = allowedActions({
       layoutId: encodePublicId('lay', row.id),
       version: row.version,
       templateKey: row.template_key,
@@ -748,6 +757,10 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
       },
       nodeId: input.node_id,
     });
+    return {
+      ...actions,
+      outdated_translations: await outdatedTranslations(row.id, doc, definitions),
+    };
   };
 
   const validate: OperationHandler<typeof storefrontLayoutValidate> = async (input, context) => {

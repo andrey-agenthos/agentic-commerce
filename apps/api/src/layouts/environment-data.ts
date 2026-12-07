@@ -3,7 +3,7 @@ import type { EnvironmentDataProvider } from '../environments/providers.js';
 
 /**
  * F27 §14 environment data (S-04): `seed` creates nothing (clients register and push from CI);
- * `export`/`import`/`reset`/`purge` move the clients, definition versions, layouts and revisions of one
+ * `export`/`import`/`reset`/`purge` move the clients, definition versions, layouts, revisions and translations of one
  * environment. They run in the environment's scope. The provider interface of F02 declares only
  * `seed` so far; the clone, reset and purge slices (F02.14/F02.17) call the functions below.
  */
@@ -13,6 +13,7 @@ export type LayoutsExport = {
   layout_definition_version: Record<string, unknown>[];
   storefront_layout: Record<string, unknown>[];
   storefront_layout_revision: Record<string, unknown>[];
+  storefront_layout_translation: Record<string, unknown>[];
 };
 
 export async function exportLayoutsData(): Promise<LayoutsExport> {
@@ -23,11 +24,13 @@ export async function exportLayoutsData(): Promise<LayoutsExport> {
     .select()
     .from(schema.storefrontLayoutRevision)
     .orderBy(schema.storefrontLayoutRevision.number);
+  const translations = await db.select().from(schema.storefrontLayoutTranslation);
   return {
     storefront_client: clients.map((row) => ({ ...row })),
     layout_definition_version: versions.map((row) => ({ ...row })),
     storefront_layout: layouts.map((row) => ({ ...row })),
     storefront_layout_revision: revisions.map((row) => ({ ...row })),
+    storefront_layout_translation: translations.map((row) => ({ ...row })),
   };
 }
 
@@ -49,6 +52,7 @@ export async function importLayoutsData(data: LayoutsExport, environmentId: stri
   type Version = typeof schema.layoutDefinitionVersion.$inferInsert;
   type Layout = typeof schema.storefrontLayout.$inferInsert;
   type Revision = typeof schema.storefrontLayoutRevision.$inferInsert;
+  type Translation = typeof schema.storefrontLayoutTranslation.$inferInsert;
   const stamps = ['created_at', 'updated_at', 'last_pushed_at', 'updated_event_at', 'published_at'];
   const clients = data.storefront_client.map((row) => dates(row, stamps) as Client);
   for (const client of clients) {
@@ -97,6 +101,12 @@ export async function importLayoutsData(data: LayoutsExport, environmentId: stri
       })
       .where(sql`${schema.storefrontLayout.id} = ${layout.id}`);
   }
+  for (const row of data.storefront_layout_translation) {
+    const translation = dates(row, stamps) as Translation;
+    await db
+      .insert(schema.storefrontLayoutTranslation)
+      .values({ ...translation, environment_id: environmentId });
+  }
 }
 
 /** `reset` and `purge`: every client goes, and its versions and layouts with it (FK cascade). */
@@ -117,6 +127,7 @@ export const layoutsProvider: EnvironmentDataProvider = {
     'layout_definition_version',
     'storefront_layout',
     'storefront_layout_revision',
+    'storefront_layout_translation',
   ],
   scopeGroup: 'configuration',
   dependsOn: ['F09.media'],

@@ -9,7 +9,7 @@ import { purgeLayoutRevisions } from '../src/layout-retention.js';
 
 /**
  * F27.3: the cleanup consumer (AC-F27-19 entity part, BR-F27-20, asset purge → needs_attention).
- * F27.4: revision retention (BR-F27-22).
+ * F27.4: revision retention (BR-F27-22). F27.5: a locale removed from a channel.
  */
 
 const orgId = newId();
@@ -224,5 +224,72 @@ describe('layout revision retention (BR-F27-22)', () => {
     );
     expect(layout.rows[0]).toEqual({ published: ids[2], restored: null });
     expect(await purgeLayoutRevisions()).toBe(0);
+  });
+});
+
+describe('channel.locale_removed (F27.5)', () => {
+  it("drops that locale's translations of the channel's layouts only", async () => {
+    const channelId = newId();
+    const scoped = newId();
+    await inEnv(async () => {
+      await db
+        .insert(schema.environmentLocale)
+        .values({ locale: 'en', sort_order: 0 })
+        .onConflictDoNothing();
+      await db.insert(schema.channel).values({
+        id: channelId,
+        environment_id: envId,
+        name: 'PL',
+        slug: 'pl',
+        code: 'PL',
+        currency_code: 'PLN',
+        default_country: 'PL',
+        default_locale: 'en',
+      });
+      const base = await db.execute<{
+        storefront_client_id: string;
+        draft_definition_version_id: string;
+      }>(
+        sql`select storefront_client_id, draft_definition_version_id from storefront_layout where id = ${homeLayout}::uuid`,
+      );
+      const first = base.rows[0] as {
+        storefront_client_id: string;
+        draft_definition_version_id: string;
+      };
+      await db.insert(schema.storefrontLayout).values({
+        id: scoped,
+        environment_id: envId,
+        storefront_client_id: first.storefront_client_id,
+        draft_definition_version_id: first.draft_definition_version_id,
+        preview_secret: 'y'.repeat(43),
+        target_type: 'home',
+        channel_id: channelId,
+        template_key: 'home',
+        draft_document: { zones: {} },
+      });
+      for (const layoutId of [scoped, homeLayout]) {
+        for (const locale of ['pl', 'de']) {
+          await db
+            .insert(schema.storefrontLayoutTranslation)
+            .values({ environment_id: envId, storefront_layout_id: layoutId, locale });
+        }
+      }
+    });
+    const removed = envelope('channel.locale_removed', 'channel', channelId, {
+      channel_id: 'chn_x',
+      locale: 'pl',
+    });
+    await handle(removed);
+    await handle(removed);
+    const left = await inEnv(() =>
+      db.execute<{ layout: string; locale: string }>(sql`
+        select storefront_layout_id as layout, locale from storefront_layout_translation
+         order by storefront_layout_id = ${scoped}::uuid, locale`),
+    );
+    expect(left.rows).toEqual([
+      { layout: homeLayout, locale: 'de' },
+      { layout: homeLayout, locale: 'pl' },
+      { layout: scoped, locale: 'de' },
+    ]);
   });
 });

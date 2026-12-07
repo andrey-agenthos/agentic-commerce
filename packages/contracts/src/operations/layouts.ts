@@ -1,6 +1,6 @@
 // F27 §9.1 storefront clients and definition push (slice F27.2), layouts (F27.3), publish,
-// revisions and preview (F27.4), §10.1 events. Translations (F27.5) and the Storefront read (F27.6)
-// join this file.
+// revisions and preview (F27.4), translations (F27.5), §10.1 events. The Storefront read (F27.6)
+// joins this file.
 // Handlers: apps/api/src/layouts.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
@@ -457,15 +457,47 @@ export const storefrontLayoutList = registry.define({
   http: { method: 'GET', path: '/storefront-layout' },
 });
 
+// ---- translations (F27.5, §5.5) ----
+
+export const LAYOUT_TRANSLATION_STATUSES = ['draft', 'published'] as const;
+
+/** One locale's translations of a layout, keyed by node id and field path (BR-F27-17). */
+export const LayoutTranslationSchema = z.object({
+  layout_id: z.string(),
+  locale: z.string(),
+  /** `published` translations are snapshotted into the next revision. */
+  status: z.enum(LAYOUT_TRANSLATION_STATUSES),
+  values: z.record(
+    z.string(),
+    z.record(
+      z.string(),
+      z.object({
+        value: z.unknown(),
+        translated_by: z.enum(['human', 'machine']),
+        /** The default-locale value changed since this was translated; it is still served. */
+        outdated: z.boolean(),
+      }),
+    ),
+  ),
+  outdated: z.array(z.object({ node_id: z.string(), path: z.string() })),
+  updated_at: z.iso.datetime(),
+});
+export type LayoutTranslation = z.infer<typeof LayoutTranslationSchema>;
+
+const Locale = z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
+
 export const storefrontLayoutGet = registry.define({
   name: 'storefront_layout.get',
   surface: 'admin',
   kind: 'get',
   title: 'Get a layout',
   summary:
-    'One layout (`lay_…`) with its draft document, computed state, current revision and attention reasons. To find the layout of a target, use `storefront_layout.list` with the target filters.',
-  input: z.object({ id: LayoutId }),
-  output: StorefrontLayoutSchema,
+    'One layout (`lay_…`) with its draft document, computed state, current revision and attention reasons. With `locale`, also that locale’s translations (with the outdated ones). To find the layout of a target, use `storefront_layout.list` with the target filters.',
+  input: z.object({ id: LayoutId, locale: Locale.optional() }),
+  output: StorefrontLayoutSchema.extend({
+    /** With `locale`: that locale's translations; null when it has none. */
+    translation: LayoutTranslationSchema.nullable().optional(),
+  }),
   permissions: ['layouts:read'],
   http: { method: 'GET', path: '/storefront-layout/{id}' },
 });
@@ -878,10 +910,7 @@ export const storefrontLayoutPreviewToken = registry.define({
   input: z.object({
     id: LayoutId,
     channel_id: z.string().min(1).max(100),
-    locale: z
-      .string()
-      .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
-      .optional(),
+    locale: Locale.optional(),
     ttl_s: z.number().int().min(60).max(86_400).optional(),
   }),
   output: z.object({
@@ -924,5 +953,39 @@ export const storefrontLayoutPublished = eventRegistry.define({
     client_key: 'web',
     target: { type: 'home' as const, id: null, key: null },
     channel_id: null,
+  },
+});
+
+export const storefrontLayoutTranslate = registry.define({
+  name: 'storefront_layout.translate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Translate layout values',
+  summary:
+    'Sets translations of a layout’s translatable values for one enabled locale other than the default: `values` is `{node_id: {path: value}}` with the paths `storefront_layout_allowed_actions` lists as translatable (`null` removes one). The layout structure is shared by every locale. `status: published` makes the locale part of the next publish. Returns the locale’s translations with the outdated ones (their default-locale value changed since).',
+  input: z.object({
+    id: LayoutId,
+    locale: Locale,
+    values: z.record(NodeId, z.record(z.string().min(1).max(200), z.unknown())),
+    status: z.enum(LAYOUT_TRANSLATION_STATUSES).optional(),
+    translated_by: z.enum(['human', 'machine']).optional(),
+  }),
+  output: LayoutTranslationSchema,
+  permissions: ['layouts:write', 'translations:write'],
+});
+
+export const storefrontLayoutTranslationUpdated = eventRegistry.define({
+  type: 'storefront_layout.translation.updated',
+  ...LAYOUT_EVENT,
+  description: 'Translations of a layout changed for one locale.',
+  data: z.object({
+    layout_id: z.string(),
+    locale: z.string(),
+    paths: z.array(z.object({ node_id: z.string(), path: z.string() })),
+  }),
+  sample: {
+    layout_id: 'lay_0000000000000000000001',
+    locale: 'pl',
+    paths: [{ node_id: 'a1B2c3D4e5', path: 'headline' }],
   },
 });
