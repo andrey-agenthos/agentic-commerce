@@ -22,6 +22,18 @@ import {
   customerUnlock,
   customerStatsRecompute,
   customerGroupAddMembers,
+  customerDeletionConfirm,
+  customerDeletionRequest,
+  customerMe,
+  customerMeUpdate,
+  customerOrdersList,
+  storefrontCustomerAddressCreate,
+  storefrontCustomerAddressDelete,
+  storefrontCustomerAddressList,
+  storefrontCustomerAddressSetDefault,
+  storefrontCustomerAddressUpdate,
+  storefrontCustomerSessionRevoke,
+  storefrontCustomerSessionsList,
   customerGroupArchive,
   customerGroupCreate,
   customerGroupDelete,
@@ -69,6 +81,7 @@ import {
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { accountAdminHandlers } from './account-admin.handlers.js';
+import { accountHandlers } from './account.handlers.js';
 import { accountSettingsHandlers } from './account-settings.js';
 import { addressHandlers } from './address.handlers.js';
 import { authHandlers } from './auth.handlers.js';
@@ -171,6 +184,19 @@ export class CustomersModule
     this.handlers.implement(customerUnlock, staff.unlock);
     this.handlers.useCustomerTokens(customerTokenValidator(this.deps));
     this.handlers.implement(customerStatsRecompute, statsHandlers(this.deps).recompute);
+    const me = accountHandlers(this.deps);
+    this.handlers.implement(customerMe, me.me);
+    this.handlers.implement(customerMeUpdate, me.meUpdate);
+    this.handlers.implement(storefrontCustomerAddressList, me.addressList);
+    this.handlers.implement(storefrontCustomerAddressCreate, me.addressCreate);
+    this.handlers.implement(storefrontCustomerAddressUpdate, me.addressUpdate);
+    this.handlers.implement(storefrontCustomerAddressDelete, me.addressDelete);
+    this.handlers.implement(storefrontCustomerAddressSetDefault, me.addressSetDefault);
+    this.handlers.implement(customerOrdersList, me.ordersList);
+    this.handlers.implement(storefrontCustomerSessionsList, me.sessionsList);
+    this.handlers.implement(storefrontCustomerSessionRevoke, me.sessionRevoke);
+    this.handlers.implement(customerDeletionRequest, me.deletionRequest);
+    this.handlers.implement(customerDeletionConfirm, me.deletionConfirm);
     const g = groupHandlers(this.deps);
     this.handlers.implement(customerGroupList, g.list);
     this.handlers.implement(customerGroupGet, g.get);

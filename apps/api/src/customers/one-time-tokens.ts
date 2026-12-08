@@ -15,6 +15,7 @@ export const TOKEN_TTL_MS: Partial<Record<TokenKind, number>> = {
   password_reset: 60 * 60_000,
   set_password: 7 * 86_400_000,
   email_change: 24 * 3_600_000,
+  account_deletion: 24 * 3_600_000,
 };
 
 export type IssueTokenInput = {
