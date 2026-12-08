@@ -1270,7 +1270,7 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 | Operation | Input | Output | Permission | Events | Errors |
 |---|---|---|---|---|---|
 | `asset.get` | `id` \| `external_reference` (`ext:`), `locale?` | `Asset` | `assets:read` | — | `NOT_FOUND` |
-| `asset.list` | `filter` (§9.2.1), `search`, `sort` (`created_at`, `updated_at`, `name`, `bytes`, `usage_count`, `width`, `license_expires_on`, `relevance`), `first/after`, `include_trashed` | `Asset` connection + `total_count` (approximate > 10 000) | `assets:read` | — | `INVALID` |
+| `asset.list` | `filter` (§9.2.1), `search`, `sort` (`created_at`, `updated_at`, `name`, `bytes`, `usage_count`, `width`, `license_expires_on`, `relevance`), `first/after`, `include_trashed`, `ids[≤100]` (F09.14: picker Recent tab and initial selection) | `Asset` connection + `total_count` (approximate > 10 000) | `assets:read` | — | `INVALID` |
 | `asset.facets` | `filter`, `search` | Counts by kind, status, visibility, orientation, tag (top 50), folder (children of filter folder), license_status, missing_alt, unused | `assets:read` | — | |
 | `asset.create` | `kind=external_video` + `url` **or** metadata-only placeholder for upload (`name`, `folder_id`, …) | `Asset` | `assets:write` | `asset.created` | `EXTERNAL_VIDEO_UNSUPPORTED`, `INVALID` |
 | `asset.update` | `id`, `expected_version?`, any of: `name`, `seo_filename`, `alt`, `title`, `caption`, `description`, `folder_id`, `tags` (replace), `focal_point {x,y}\|null`, `default_crop`, `rotation`, `visibility`, `license {…}`, `external_reference`, `media_details` (kind-editable keys only: poster, loop_clip, spin settings, model camera/ar, external player options), `metadata`, `private_metadata` | `Asset` | `assets:write` | `asset.updated` (+ `changes`) | `CONFLICT`, `ASSET_IN_PRIVATE_CONTEXT`, `INVALID`, `UNIQUE` (external_reference) |
@@ -1706,6 +1706,8 @@ Used by F05 (logo), F06 (file/swatch attribute values), F07 (product/variant med
 | `initial_selection` | asset ids | [] | Pre-checked, ordered |
 
 **UI:** modal (90 % viewport). Tabs: **Library** (folder tree + grid + search + filters subset: kind, tags, orientation, unused, recent), **Upload** (drop zone; uploads land in `default_folder_id`; uploaded assets auto-selected, selectable while processing), **From URL** (single URL or YouTube/Vimeo), **Recent** (last 50 assets the user uploaded or picked). Bottom **selection tray**: ordered thumbnails (drag to reorder), remove ×, count "3 / 10"; buttons **Cancel** / **Insert (n)**. Disabled assets show reason tooltip (wrong kind, private, too small, failed). Returns `[{asset_id, order}]` plus resolved preview URLs.
+
+**Implementation note (F09.14).** `apps/admin/src/shared/inputs/asset-picker.tsx` takes the props above in camelCase (`acceptKinds`, `acceptMime`, `minWidth`, `minHeight`, `min`, `max`, `visibility`, `defaultFolderId`, `allowUpload`, `initialSelection`) and returns the chosen `Asset` objects in tray order (the host maps them to `{asset_id, order}`; thumbnails come from `asset.preview_urls`). **Recent** reads the F25 preference `media.picker_recent` (asset ids, newest first, 50 at most; written on Insert) and loads them with `asset.list` `ids`. Uploads go through the dashboard's shared upload queue. Deferred: the **From URL** tab (with F09.8), the tags and orientation filters, `aspect_hint` crop overlay, `require_alt` prompt and `context`.
 
 ### 12.6 Delete flows
 

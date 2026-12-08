@@ -138,6 +138,7 @@ export function assetHandlers(deps: MediaDependencies, audit: AuditWriter) {
         search: list.search,
         sort: list.sort,
         extra: [
+          input.ids,
           input.folder_id,
           input.include_subfolders,
           input.tags_all,

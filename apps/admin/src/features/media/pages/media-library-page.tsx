@@ -27,13 +27,8 @@ import {
   Select,
   useToast,
 } from '../../../shared/ui';
-import {
-  assetQuery,
-  foldersQuery,
-  libraryQuery,
-  mediaSettingsQuery,
-  usePreviews,
-} from '../api/queries';
+import { usePreviews } from '../../../shared/uploads';
+import { assetQuery, foldersQuery, libraryQuery, mediaSettingsQuery } from '../api/queries';
 import { AssetDrawer } from '../components/asset-drawer';
 import { AssetGrid } from '../components/asset-grid';
 import { AssetTable } from '../components/asset-table';

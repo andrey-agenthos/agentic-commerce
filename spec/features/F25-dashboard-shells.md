@@ -199,6 +199,7 @@ Indexes: `uq_user_pref (user_id, coalesce(organization_id, '00000000-0000-0000-0
 | `notifications.inbox` | E | `{ filter: "all"\|"unread"\|"mentions", show_archived: bool }` | `{filter:"unread"}` |
 | `jobs.tracker` | E | `{ show_finished_hours: 24 }` | 24 |
 | `attributes.collapsed_groups` | E | `{ "<attribute_group_id>": bool }` (F06 §12.4.1 renderer cards the user collapsed or expanded; absent = group default) | `{}` |
+| `media.picker_recent` | E | `["ast_…"]` (F09 §12.5 asset picker Recent tab: last 50 assets the user picked or uploaded there, newest first) | `[]` |
 | `notifications.org_alerts` | O | `{ "<org alert_type>": { in_app: bool, email: bool } }` | catalog defaults (§8.6.4) |
 
 UI language, timezone and personal locale are **not** stored here; they are F01 `user_account` fields.

@@ -13,3 +13,4 @@ export { kindOfFile, precheckFile, type PrecheckProblem, type UploadKind } from 
 export { UploadQueueProvider, useUploadQueue, useUploads } from './upload-queue-provider';
 export { UploadQueuePanel } from './upload-queue-panel';
 export { uploadMessages } from './messages';
+export { usePreviews, useProblemText } from './previews';

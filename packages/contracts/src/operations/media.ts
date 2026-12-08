@@ -242,6 +242,8 @@ const BooleanQuery = z
   .union([z.boolean(), z.enum(['true', 'false'])])
   .transform((value) => value === true || value === 'true');
 const TagList = z.union([z.array(TagInput).max(50), z.string().max(2000)]);
+/** Up to 100 asset ids, as an array or comma-separated (GET query). */
+const IdList = z.union([z.array(AssetRef).max(100), z.string().max(3000)]);
 
 export const assetList = registry.define({
   name: 'asset.list',
@@ -249,8 +251,9 @@ export const assetList = registry.define({
   kind: 'list',
   title: 'List assets',
   summary:
-    'Lists assets of the library. `filter` (scalar fields), `folder_id`, `tags_*`, `missing_alt`, `is_used` narrow the result; `search` matches name, alt, title, tags, caption and description; sort by `relevance` needs `search`. Trashed assets are listed only with `include_trashed`.',
+    'Lists assets of the library. `filter` (scalar fields), `ids`, `folder_id`, `tags_*`, `missing_alt`, `is_used` narrow the result; `search` matches name, alt, title, tags, caption and description; sort by `relevance` needs `search`. Trashed assets are listed only with `include_trashed`.',
   input: listInput({
+    ids: IdList.optional(),
     folder_id: z.union([FolderRef, z.literal('root')]).optional(),
     include_subfolders: BooleanQuery.optional(),
     tags_all: TagList.optional(),

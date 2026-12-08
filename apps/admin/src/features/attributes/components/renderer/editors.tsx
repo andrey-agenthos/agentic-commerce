@@ -616,6 +616,7 @@ function FileEditor({
         api={context.client}
         open={open}
         onOpenChange={setOpen}
+        {...(types.length === 0 ? {} : { acceptMime: types })}
         onConfirm={(assets) => {
           const asset = assets[0];
           if (!asset) return;

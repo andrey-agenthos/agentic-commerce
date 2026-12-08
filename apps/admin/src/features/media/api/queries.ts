@@ -3,14 +3,12 @@ import {
   assetFolderList,
   assetGet,
   assetList,
-  assetPreviewUrls,
   assetTranslations,
   assetUsages,
   assetVersions,
   mediaSettingsGet,
-  type Asset,
 } from '@commerce/contracts';
-import { infiniteQueryOptions, useQuery } from '@tanstack/react-query';
+import { infiniteQueryOptions } from '@tanstack/react-query';
 import { PAGE_SIZE, libraryInput, type MediaSearch } from '../lib/library';
 
 export function foldersQuery(api: ApiClientOptions) {
@@ -58,27 +56,4 @@ export function libraryQuery(api: ApiClientOptions, search: MediaSearch) {
     getNextPageParam: (last) =>
       last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
   });
-}
-
-/** Thumbnail URLs of the ready images among `assets` (F09.13 `asset.preview_urls`). */
-export function usePreviews(api: ApiClientOptions, assets: readonly Asset[]): Map<string, string> {
-  const ready = assets.filter((asset) => asset.kind === 'image' && asset.status === 'ready');
-  // The revision is part of the key: a replaced file gets a fresh URL.
-  const revisions = ready.map((asset) => `${asset.id}:${String(asset.delivery_rev)}`);
-  const query = useQuery({
-    queryKey: [assetPreviewUrls.name, api, revisions] as const,
-    queryFn: async ({ signal }) => {
-      const urls = new Map<string, string>();
-      const ids = ready.map((asset) => asset.id);
-      for (let offset = 0; offset < ids.length; offset += 100) {
-        const batch = ids.slice(offset, offset + 100);
-        const answer = await callOperation(api, assetPreviewUrls, { ids: batch }, { signal });
-        for (const item of answer.items) if (item.url !== null) urls.set(item.id, item.url);
-      }
-      return urls;
-    },
-    staleTime: 5 * 60_000,
-    enabled: ready.length > 0,
-  });
-  return query.data ?? new Map<string, string>();
 }

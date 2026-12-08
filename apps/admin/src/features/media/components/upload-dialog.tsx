@@ -3,12 +3,7 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
 import { Button, Dialog, Input, Select } from '../../../shared/ui';
-import {
-  precheckFile,
-  uploadMessages,
-  useUploadQueue,
-  type PrecheckProblem,
-} from '../../../shared/uploads';
+import { precheckFile, useProblemText, useUploadQueue } from '../../../shared/uploads';
 import type { FolderNode } from '../lib/library';
 import { mediaMessages as m } from '../lib/messages';
 import { folderFromOption, folderOptions, parseTags } from './bulk-dialogs';
@@ -21,25 +16,6 @@ type UploadDialogProps = {
   initialFiles?: readonly File[];
   onClose: () => void;
 };
-
-export function useProblemText() {
-  const t = useT();
-  const format = useFormat();
-  return (problem: PrecheckProblem, file: File): string => {
-    switch (problem.code) {
-      case 'EMPTY':
-        return t(uploadMessages.errors.EMPTY);
-      case 'TYPE':
-        return t(uploadMessages.errors.TYPE);
-      case 'TOO_LARGE':
-        return t(uploadMessages.errors.TOO_LARGE, {
-          size: format.bytes(file.size),
-          kind: t(uploadMessages.kinds[problem.kind]),
-          max: format.bytes(problem.max),
-        });
-    }
-  };
-}
 
 /** The upload modal (F09 §12.3): files, pre-check, destination, visibility and tags. */
 export function UploadDialog({

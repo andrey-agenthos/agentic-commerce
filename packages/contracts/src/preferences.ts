@@ -66,6 +66,11 @@ export const ENVIRONMENT_PREFERENCES = {
     schema: z.record(z.string().max(100), z.boolean()),
     fallback: {},
   },
+  /** F09 §12.5: the last assets the user picked or uploaded in the asset picker, newest first. */
+  'media.picker_recent': {
+    schema: z.array(z.string().regex(/^ast_[0-9A-Za-z]{22}$/)).max(50),
+    fallback: [],
+  },
   'jobs.tracker': {
     schema: z.object({ show_finished_hours: z.number().int().min(1).max(720) }),
     fallback: { show_finished_hours: 24 },
