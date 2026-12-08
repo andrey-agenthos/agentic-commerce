@@ -15,6 +15,7 @@ import { removeEntityUsages, syncAssetUsages } from '../media/usages.js';
 import type { StepUp } from '../members/ports.js';
 import type { ChannelAccess } from '../products/ports.js';
 import type { PreviewKeys } from './preview.js';
+import type { LayoutStorefrontReads } from './storefront-reads.js';
 
 /**
  * What the layout documents (F27.3) tell the definition push (F27.2): which layouts use a
@@ -225,6 +226,13 @@ export type LayoutsDependencies = {
   previewKeys: PreviewKeys;
   /** The environment's locales, for translations (F27.5). */
   locales: LayoutLocales;
+  /**
+   * What the Storefront read needs of the owners of referenced entities (F27.6, 03 C-24 b).
+   * Default: their Storefront operations, bound by the module.
+   */
+  storefront?: LayoutStorefrontReads;
+  /** The clock of preview-token expiry on the Storefront read. */
+  now?: () => Date;
 };
 
 /** The environment's locales (F05 `environment_locale`): translations go to active, non-default ones. */

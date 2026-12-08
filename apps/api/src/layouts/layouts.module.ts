@@ -18,6 +18,7 @@ import {
   storefrontLayoutPreviewToken,
   storefrontLayoutPublish,
   storefrontLayoutRemoveSection,
+  storefrontLayoutResolve,
   storefrontLayoutRestoreRevision,
   storefrontLayoutRevisions,
   storefrontLayoutRotatePreviewSecret,
@@ -48,6 +49,8 @@ import {
 } from './ports.js';
 import { DerivedPreviewKeys } from './preview.js';
 import { storefrontLayoutHandlers } from './storefront-layouts.handlers.js';
+import { OperationStorefrontReads } from './storefront-reads.js';
+import { storefrontLayoutResolveHandler } from './storefront-resolve.js';
 
 const LAYOUTS_DEPENDENCIES = Symbol('LAYOUTS_DEPENDENCIES');
 
@@ -65,10 +68,15 @@ export function resolveLayoutsDependencies(
     channelAccess: deps.channelAccess ?? new KeyChannelAccess(),
     previewKeys: deps.previewKeys ?? new DerivedPreviewKeys(),
     locales: deps.locales ?? new DbLayoutLocales(),
+    ...(deps.storefront ? { storefront: deps.storefront } : {}),
+    ...(deps.now ? { now: deps.now } : {}),
   };
 }
 
-/** Binds the `storefront_client.*`, `layout_definition.*` (F27.2) and `storefront_layout.*` (F27.3–F27.5) operations. */
+/**
+ * Binds the `storefront_client.*`, `layout_definition.*` (F27.2) and `storefront_layout.*`
+ * (F27.3–F27.5) operations, and the Storefront read `storefront_layout.resolve` (F27.6).
+ */
 @Module({})
 export class LayoutsModule implements OnModuleInit {
   constructor(
@@ -125,5 +133,13 @@ export class LayoutsModule implements OnModuleInit {
     this.handlers.implement(storefrontLayoutRotatePreviewSecret, r.rotatePreviewSecret);
     const t = layoutTranslationHandlers(this.deps, l.core);
     this.handlers.implement(storefrontLayoutTranslate, t.translate);
+    this.handlers.implement(
+      storefrontLayoutResolve,
+      storefrontLayoutResolveHandler(
+        this.deps,
+        this.deps.storefront ?? new OperationStorefrontReads(this.handlers),
+        this.deps.now,
+      ),
+    );
   }
 }

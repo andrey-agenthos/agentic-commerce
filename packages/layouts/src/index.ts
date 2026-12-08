@@ -46,6 +46,7 @@ export {
   type TranslatablePath,
   type TranslatableEntry,
 } from './translations.js';
+export { layoutTargetTag, type LayoutTagTarget } from './cache-tags.js';
 export {
   checkCompatibility,
   type ChangeClassification,

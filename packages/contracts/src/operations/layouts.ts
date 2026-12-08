@@ -1,11 +1,15 @@
 // F27 §9.1 storefront clients and definition push (slice F27.2), layouts (F27.3), publish,
-// revisions and preview (F27.4), translations (F27.5), §10.1 events. The Storefront read (F27.6)
-// joins this file.
+// revisions and preview (F27.4), translations (F27.5), §10.1 events, and the Storefront read
+// `storefront_layout.resolve` (F27.6, §9.2).
 // Handlers: apps/api/src/layouts.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
+import { PublicAssetSchema } from './media-delivery.js';
 import { registry } from './registry.js';
+import { StorefrontCategorySchema } from './storefront-category.js';
+import { StorefrontBrandSchema, StorefrontCollectionSchema } from './storefront-collection.js';
+import { StorefrontProductSummarySchema } from './storefront-product.js';
 
 const Key = z.string().regex(/^[a-z][a-z0-9_-]{1,47}$/);
 const ChannelId = z.string().min(1).max(100);
@@ -988,4 +992,143 @@ export const storefrontLayoutTranslationUpdated = eventRegistry.define({
     locale: 'pl',
     paths: [{ node_id: 'a1B2c3D4e5', path: 'headline' }],
   },
+});
+
+// ---------------------------------------------------------------------------------------------
+// §9.2 Storefront read (slice F27.6). Named `storefront_layout.resolve` because operation names
+// are unique across surfaces and the Admin read is `storefront_layout.get`.
+
+/** What `expand` can attach to references (§8.7). */
+export const LAYOUT_EXPANSIONS = [
+  'products',
+  'categories',
+  'collections',
+  'brands',
+  'pages',
+  'assets',
+] as const;
+export type LayoutExpansion = (typeof LAYOUT_EXPANSIONS)[number];
+
+export const LAYOUT_REFERENCE_TYPES = [
+  'product',
+  'category',
+  'collection',
+  'brand',
+  'page',
+] as const;
+
+/**
+ * A referenced entity as the storefront reads it (§9.2): `available` is false when it is not
+ * visible in the request channel. `href` stays null for entities until F21.4 URL patterns exist
+ * (C-24 e). The summary of its type is present when `expand` names it.
+ */
+export const LayoutReferenceSchema = z.object({
+  type: z.enum(LAYOUT_REFERENCE_TYPES),
+  id: z.string(),
+  slug: z.string().nullable(),
+  available: z.boolean(),
+  href: z.string().nullable(),
+  variant_id: z.string().optional(),
+  product: StorefrontProductSummarySchema.optional(),
+  category: StorefrontCategorySchema.optional(),
+  collection: StorefrontCollectionSchema.optional(),
+  brand: StorefrontBrandSchema.optional(),
+});
+export type LayoutReference = z.infer<typeof LayoutReferenceSchema>;
+
+/** An `asset` field value: the asset, the alt text to show, and the public asset with `expand=assets`. */
+export const LayoutAssetValueSchema = z.object({
+  asset_id: z.string(),
+  alt: z.string().nullable(),
+  asset: PublicAssetSchema.nullable().optional(),
+});
+export type LayoutAssetValue = z.infer<typeof LayoutAssetValueSchema>;
+
+/** A `link` field value: `href` is the path or URL (null for an entity link until F21.4). */
+export const LayoutLinkValueSchema = z.object({
+  href: z.string().nullable(),
+  label: z.string().nullable(),
+  open_in_new_tab: z.boolean(),
+  target: LayoutReferenceSchema.nullable(),
+});
+export type LayoutLinkValue = z.infer<typeof LayoutLinkValueSchema>;
+
+/** A `product_list` field value, evaluated at read time (§8.7): only products visible in the channel. */
+export const LayoutProductListValueSchema = z.object({
+  source: z.enum(['manual', 'collection', 'category']),
+  sort: z.string().nullable(),
+  products: z.array(LayoutReferenceSchema),
+});
+export type LayoutProductListValue = z.infer<typeof LayoutProductListValueSchema>;
+
+const ResolvedFields = z.record(z.string(), z.unknown());
+
+export const ResolvedLayoutBlockSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  fields: ResolvedFields,
+  /** False only for a block with `on_unavailable: keep_empty` whose reference is not visible. */
+  available: z.boolean(),
+});
+export type ResolvedLayoutBlock = z.infer<typeof ResolvedLayoutBlockSchema>;
+
+export const LayoutAreasSchema = z.object({
+  desktop: z.array(z.string()),
+  tablet: z.array(z.string()).optional(),
+  mobile: z.array(z.string()).optional(),
+});
+
+export const ResolvedLayoutSectionSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  layout: z.string().nullable(),
+  /** `grid-template-areas` of the layout option; null when the definitions no longer have it. */
+  areas: LayoutAreasSchema.nullable(),
+  variant: z.string().nullable(),
+  fields: ResolvedFields,
+  slots: z.record(z.string(), ResolvedLayoutBlockSchema),
+});
+export type ResolvedLayoutSection = z.infer<typeof ResolvedLayoutSectionSchema>;
+
+export const ResolvedLayoutSchema = z.object({
+  layout_id: z.string(),
+  /** The published revision number, or `draft` with a preview token. */
+  revision: z.union([z.number().int(), z.literal('draft')]),
+  /** The layout that matched (BR-F27-30): entity, group or type default, channel or all channels. */
+  resolved_from: z.object({ target: LayoutTargetSchema, channel_id: z.string().nullable() }),
+  template: z.string(),
+  /** The locale the texts are in; untranslated values are the default locale's (BR-F27-17). */
+  locale: z.string(),
+  zones: z.record(z.string(), z.array(ResolvedLayoutSectionSchema)),
+});
+export type ResolvedLayout = z.infer<typeof ResolvedLayoutSchema>;
+
+const ExpandList = z.preprocess(
+  (value) => (typeof value === 'string' ? value.split(',').filter((part) => part !== '') : value),
+  z.array(z.enum(LAYOUT_EXPANSIONS)).max(LAYOUT_EXPANSIONS.length),
+);
+
+export const storefrontLayoutResolve = registry.define({
+  name: 'storefront_layout.resolve',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Get the layout of a page',
+  summary:
+    'The published layout of a storefront page for a client (`client` key), target and channel, resolved entity first, then the group default (product or page type), then the type default, each channel-specific before all-channel (§8.7). `layout` is null when nothing matches: the storefront renders its code defaults. The target is sent flat: `target_type`, `target_id` or `target_slug`, and `target_key` for a custom placement. Texts are in `locale` with the default locale as fallback; references not visible in the channel are left out (or marked `available: false`), `product_list` fields are evaluated, and `expand` (comma list of products, categories, collections, brands, pages, assets) attaches summaries. With a `preview_token` the latest draft of the token’s layout is returned, never cached.',
+  input: z.object({
+    client: z.string().min(1).max(100),
+    target_type: z.enum(LAYOUT_TARGET_TYPES),
+    target_id: z.string().min(1).max(100).optional(),
+    target_slug: z.string().min(1).max(255).optional(),
+    target_key: z.string().min(1).max(64).optional(),
+    channel: ChannelId.optional(),
+    locale: z.string().min(2).max(35).optional(),
+    preview_token: z.string().min(1).max(1024).optional(),
+    expand: ExpandList.optional(),
+  }),
+  output: z.object({ layout: ResolvedLayoutSchema.nullable() }),
+  permissions: [],
+  http: { method: 'GET', path: '/layout' },
+  channelScoped: true,
+  mcp: { exclude: true },
 });
