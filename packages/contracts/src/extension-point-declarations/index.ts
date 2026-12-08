@@ -1,0 +1,365 @@
+// F04 §9.6: the sync extension points of the registry table. Request `data` is built by the owning
+// module (open objects here; the owner's spec section is normative); responses are validated.
+// Points of other modules (`address.validate`, `discount.evaluate_external`, …) are declared by
+// their owners when they call them.
+import { z } from 'zod';
+import { extensionPointRegistry } from '../extension-points.js';
+
+const Data = z.record(z.string(), z.unknown());
+const Decimal = z.string().regex(/^-?\d+(\.\d+)?$/);
+const Exclusions = z.object({
+  excluded: z.array(z.object({ id: z.string().min(1), reason: z.string().max(500).optional() })),
+});
+
+// -- Taxes (F12/F15/F18) ------------------------------------------------------------------------
+
+const TaxRequest = z
+  .object({
+    document: Data,
+    lines: z.array(z.object({ id: z.string() }).loose()),
+    shipping: Data.nullish(),
+  })
+  .loose();
+const TaxedAmount = { total_net: Decimal, total_gross: Decimal, tax_rate: Decimal };
+const TaxResponse = z.object({
+  lines: z.array(z.object({ id: z.string(), ...TaxedAmount })),
+  shipping: z.object(TaxedAmount).nullish(),
+});
+
+/** Every request line answered exactly once; gross never below net (§9.6 validation). */
+function checkTaxes(
+  request: z.output<typeof TaxRequest>,
+  response: z.output<typeof TaxResponse>,
+): string | null {
+  const asked = request.lines.map((line) => line.id);
+  const answered = response.lines.map((line) => line.id);
+  if (new Set(answered).size !== answered.length) return 'line_answered_twice';
+  if (asked.length !== answered.length || asked.some((id) => !answered.includes(id))) {
+    return 'lines_do_not_match';
+  }
+  const amounts = [...response.lines, ...(response.shipping ? [response.shipping] : [])];
+  if (amounts.some((a) => Number(a.total_gross) - Number(a.total_net) < 0)) return 'negative_tax';
+  return null;
+}
+
+export const checkoutCalculateTaxes = extensionPointRegistry.define({
+  key: 'checkout.calculate_taxes',
+  ownerModule: 'F12',
+  description: 'Calculates the taxes of a checkout in a channel whose tax strategy is a tax app.',
+  multiplicity: 'exclusive',
+  timeoutMs: 10_000,
+  cacheTtlSeconds: 300,
+  failureMode: 'fail_closed',
+  requiredPermission: 'taxes:read',
+  request: TaxRequest,
+  response: TaxResponse,
+  validate: checkTaxes,
+});
+
+export const orderCalculateTaxes = extensionPointRegistry.define({
+  key: 'order.calculate_taxes',
+  ownerModule: 'F12',
+  description: 'Calculates the taxes of a draft order or an order edit.',
+  multiplicity: 'exclusive',
+  failureMode: 'fail_closed',
+  requiredPermission: 'taxes:read',
+  request: TaxRequest,
+  response: TaxResponse,
+  validate: checkTaxes,
+});
+
+// -- Shipping (F17) -----------------------------------------------------------------------------
+
+export const ExternalShippingMethodSchema = z.object({
+  id: z.string().min(1).max(100),
+  name: z.string().min(1).max(200),
+  amount: Decimal,
+  currency: z.string().length(3),
+  min_delivery_days: z.number().int().min(0).nullish(),
+  max_delivery_days: z.number().int().min(0).nullish(),
+  requires_pickup_point: z.boolean().optional(),
+  description: z.string().max(2000).nullish(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const shippingListMethodsForCheckout = extensionPointRegistry.define({
+  key: 'shipping.list_methods_for_checkout',
+  ownerModule: 'F17',
+  description: 'Adds the app’s delivery methods to those a checkout can choose from.',
+  multiplicity: 'chain',
+  cacheTtlSeconds: 300,
+  failureMode: 'fail_open',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: z.array(ExternalShippingMethodSchema).max(100),
+});
+
+export const checkoutFilterShippingMethods = extensionPointRegistry.define({
+  key: 'checkout.filter_shipping_methods',
+  ownerModule: 'F17',
+  description: 'Excludes delivery methods from a checkout after the list was computed.',
+  multiplicity: 'chain',
+  timeoutMs: 5_000,
+  cacheTtlSeconds: 120,
+  failureMode: 'fail_open',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: Exclusions,
+});
+
+export const orderFilterShippingMethods = extensionPointRegistry.define({
+  key: 'order.filter_shipping_methods',
+  ownerModule: 'F17',
+  description: 'Excludes delivery methods from a draft order.',
+  multiplicity: 'chain',
+  timeoutMs: 5_000,
+  cacheTtlSeconds: 120,
+  failureMode: 'fail_open',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: Exclusions,
+});
+
+// -- Payments (F16 §2.3, §9.6) -------------------------------------------------------------------
+
+export const PAYMENT_SESSION_RESULTS = [
+  'AUTHORIZATION_SUCCESS',
+  'AUTHORIZATION_FAILURE',
+  'AUTHORIZATION_REQUEST',
+  'AUTHORIZATION_ACTION_REQUIRED',
+  'CHARGE_SUCCESS',
+  'CHARGE_FAILURE',
+  'CHARGE_REQUEST',
+  'CHARGE_ACTION_REQUIRED',
+] as const;
+export const PAYMENT_ACTION_RESULTS = [
+  'CHARGE_SUCCESS',
+  'CHARGE_FAILURE',
+  'REFUND_SUCCESS',
+  'REFUND_FAILURE',
+  'CANCEL_SUCCESS',
+  'CANCEL_FAILURE',
+] as const;
+
+const Text = z.string().max(2000).nullish();
+export const PaymentSessionResponseSchema = z.object({
+  result: z.enum(PAYMENT_SESSION_RESULTS),
+  amount: Decimal.nullish(),
+  psp_reference: z.string().max(512).nullish(),
+  message: Text,
+  failure_code: z.string().max(64).nullish(),
+  action: z.record(z.string(), z.unknown()).nullish(),
+  data: z.record(z.string(), z.unknown()).nullish(),
+  external_url: z.string().max(2048).nullish(),
+  payment_method_details: z.record(z.string(), z.unknown()).nullish(),
+});
+/** `null` (or no `result`) means the app will report the outcome later (deferred). */
+export const PaymentActionResponseSchema = z
+  .object({
+    result: z.enum(PAYMENT_ACTION_RESULTS).nullish(),
+    amount: Decimal.nullish(),
+    psp_reference: z.string().max(512).nullish(),
+    message: Text,
+  })
+  .nullable();
+const GatewayInitializeResponse = z.object({ data: z.record(z.string(), z.unknown()).nullish() });
+
+function paymentPoint<Res extends z.ZodType>(
+  key: string,
+  description: string,
+  response: Res,
+  options: {
+    timeoutMs?: number;
+    cacheTtlSeconds?: number;
+    multiplicity?: 'exclusive' | 'chain';
+    failureMode: 'fail_open' | 'fail_closed' | 'deferred';
+  },
+) {
+  return extensionPointRegistry.define({
+    key,
+    ownerModule: 'F16',
+    description,
+    multiplicity: options.multiplicity ?? 'exclusive',
+    timeoutMs: options.timeoutMs ?? 20_000,
+    cacheTtlSeconds: options.cacheTtlSeconds ?? 0,
+    failureMode: options.failureMode,
+    requiredPermission: 'payments:write',
+    request: Data,
+    response,
+  });
+}
+
+export const checkoutFilterPaymentMethods = paymentPoint(
+  'checkout.filter_payment_methods',
+  'Excludes payment methods from a checkout.',
+  Exclusions,
+  { multiplicity: 'chain', timeoutMs: 5_000, cacheTtlSeconds: 120, failureMode: 'fail_open' },
+);
+export const paymentListGateways = paymentPoint(
+  'payment.list_gateways',
+  'Lists the gateways an app offers to the storefront.',
+  z.array(z.object({ id: z.string().min(1), name: z.string() }).loose()).max(50),
+  { multiplicity: 'chain', timeoutMs: 5_000, cacheTtlSeconds: 60, failureMode: 'fail_open' },
+);
+export const paymentGatewayInitializeSession = paymentPoint(
+  'payment.gateway_initialize_session',
+  'Returns the client configuration of an app gateway.',
+  GatewayInitializeResponse,
+  { timeoutMs: 10_000, failureMode: 'fail_closed' },
+);
+export const paymentTransactionInitializeSession = paymentPoint(
+  'payment.transaction_initialize_session',
+  'Starts a payment for a checkout or an order.',
+  PaymentSessionResponseSchema,
+  { failureMode: 'fail_closed' },
+);
+export const paymentTransactionProcessSession = paymentPoint(
+  'payment.transaction_process_session',
+  'Continues a payment after the customer acted.',
+  PaymentSessionResponseSchema,
+  { failureMode: 'fail_closed' },
+);
+export const paymentTransactionChargeRequested = paymentPoint(
+  'payment.transaction_charge_requested',
+  'Captures an authorized payment.',
+  PaymentActionResponseSchema,
+  { failureMode: 'deferred' },
+);
+export const paymentTransactionRefundRequested = paymentPoint(
+  'payment.transaction_refund_requested',
+  'Refunds a charged payment.',
+  PaymentActionResponseSchema,
+  { failureMode: 'deferred' },
+);
+export const paymentTransactionCancelRequested = paymentPoint(
+  'payment.transaction_cancel_requested',
+  'Voids an authorization.',
+  PaymentActionResponseSchema,
+  { failureMode: 'deferred' },
+);
+export const paymentListStoredMethods = paymentPoint(
+  'payment.list_stored_methods',
+  'Lists the saved payment methods of a customer.',
+  z.array(z.object({ id: z.string().min(1) }).loose()).max(100),
+  { timeoutMs: 5_000, cacheTtlSeconds: 60, failureMode: 'fail_open' },
+);
+export const paymentStoredMethodDeleteRequested = paymentPoint(
+  'payment.stored_method_delete_requested',
+  'Deletes a saved payment method of a customer.',
+  z.object({ result: z.string() }).loose(),
+  { timeoutMs: 10_000, failureMode: 'fail_closed' },
+);
+export const paymentTokenizationInitializeSession = paymentPoint(
+  'payment.tokenization_initialize_session',
+  'Starts saving a payment method without a payment.',
+  z.object({ result: z.string() }).loose(),
+  { failureMode: 'fail_closed' },
+);
+export const paymentTokenizationProcessSession = paymentPoint(
+  'payment.tokenization_process_session',
+  'Continues saving a payment method.',
+  z.object({ result: z.string() }).loose(),
+  { failureMode: 'fail_closed' },
+);
+
+// -- Catalog, pricing, recommendations, checkout, integrations ------------------------------------
+
+export const stockAvailabilityOverride = extensionPointRegistry.define({
+  key: 'stock.availability_override',
+  ownerModule: 'F10',
+  description: 'Overrides the storefront availability of variants (dropship, marketplace stock).',
+  multiplicity: 'exclusive',
+  timeoutMs: 3_000,
+  cacheTtlSeconds: 60,
+  failureMode: 'fail_open',
+  requiredPermission: 'inventory:read',
+  request: Data,
+  response: z.object({
+    variants: z.array(
+      z.object({
+        variant_id: z.string(),
+        available_quantity: z.number().int().min(0).nullish(),
+        is_available: z.boolean(),
+        lead_time_days: z.number().int().min(0).nullish(),
+      }),
+    ),
+  }),
+});
+
+export const pricingPriceOverride = extensionPointRegistry.define({
+  key: 'pricing.price_override',
+  ownerModule: 'F12',
+  description: 'Overrides the base price of listed variants (step 1 of the pricing pipeline).',
+  multiplicity: 'exclusive',
+  timeoutMs: 3_000,
+  cacheTtlSeconds: 60,
+  failureMode: 'configurable',
+  requiredPermission: 'products:read',
+  request: Data,
+  response: z.object({
+    prices: z.array(
+      z.object({
+        variant_id: z.string(),
+        quantity: z.number().int().min(1),
+        unit_amount: Decimal,
+      }),
+    ),
+  }),
+});
+
+export const recommendationsProvider = extensionPointRegistry.define({
+  key: 'recommendations.provider',
+  ownerModule: 'F11',
+  description: 'Supplies the items of a placement that uses the external strategy.',
+  multiplicity: 'exclusive',
+  timeoutMs: 2_000,
+  cacheTtlSeconds: 300,
+  failureMode: 'fail_open',
+  requiredPermission: 'products:read',
+  request: Data,
+  response: z.object({
+    items: z.array(
+      z.object({
+        product_id: z.string(),
+        variant_id: z.string().nullish(),
+        score: z.number().nullish(),
+        reason: z.string().max(100).nullish(),
+      }),
+    ),
+  }),
+});
+
+export const checkoutValidate = extensionPointRegistry.define({
+  key: 'checkout.validate',
+  ownerModule: 'F15',
+  description: 'Custom rules checked before a checkout completes (fraud pre-check, restrictions).',
+  multiplicity: 'chain',
+  timeoutMs: 5_000,
+  failureMode: 'configurable',
+  requiredPermission: 'checkouts:read',
+  request: Data,
+  response: z.object({
+    valid: z.boolean(),
+    errors: z
+      .array(
+        z.object({
+          code: z.string().max(64),
+          field: z.string().max(200).nullish(),
+          message: z.string().max(500).nullish(),
+        }),
+      )
+      .optional(),
+  }),
+});
+
+export const integrationInvoke = extensionPointRegistry.define({
+  key: 'integration.invoke',
+  ownerModule: 'F24',
+  description: 'Calls a method of an app-based connector adapter.',
+  multiplicity: 'exclusive',
+  timeoutMs: 20_000,
+  failureMode: 'owner_defined',
+  requiredPermission: 'integrations:write',
+  request: Data,
+  response: z.record(z.string(), z.unknown()),
+});

@@ -18,7 +18,10 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { resolvePaymentsDependencies, type PaymentsModuleOptions } from './payments/ports.js';
 import { ChannelPaymentSettingsProvider } from './payments/settings.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
-import type { WebhooksModuleOptions } from './webhooks/ports.js';
+import { resolveWebhookDependencies, type WebhooksModuleOptions } from './webhooks/ports.js';
+import { SyncExtensionClient, type SyncExtensionOptions } from './extensions/client.js';
+import { ExtensionsModule } from './extensions/extensions.module.js';
+import { AppPaymentExtensions } from './extensions/payments.js';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
@@ -120,6 +123,8 @@ export class AppModule implements OnApplicationShutdown {
       /** Ports of payments (F16): checkouts and orders (F15/F18), fraud connections; tests inject fakes. */
       payments?: PaymentsModuleOptions;
       webhooks?: WebhooksModuleOptions;
+      /** F04.11: the sync extension client; by default it signs with the webhook vault and uses the webhook transport. */
+      extensions?: Partial<SyncExtensionOptions>;
       apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
@@ -155,6 +160,7 @@ export class AppModule implements OnApplicationShutdown {
       shipping,
       payments,
       webhooks,
+      extensions,
       apiKeys,
       inventory,
       collections,
@@ -165,6 +171,13 @@ export class AppModule implements OnApplicationShutdown {
       ...gatewayOptions
     } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
+    // F04.11: one client per process, so the circuit breakers and the response cache are shared.
+    const extensionClient = new SyncExtensionClient({
+      vault: resolveWebhookDependencies(webhooks).vault,
+      ...(webhooks?.send ? { send: webhooks.send } : {}),
+      ...(webhooks?.resolve ? { resolve: webhooks.resolve } : {}),
+      ...extensions,
+    });
     return {
       module: AppModule,
       imports: [
@@ -231,7 +244,12 @@ export class AppModule implements OnApplicationShutdown {
               CustomersModule.forRoot(customers),
               WarehousesModule.forRoot(warehouses),
               ShippingModule.forRoot(shipping),
-              PaymentsModule.forRoot(payments),
+              ExtensionsModule.forRoot(extensionClient),
+              // F16 app gateways call their apps through the sync extension points (F04.11).
+              PaymentsModule.forRoot({
+                extensions: new AppPaymentExtensions(extensionClient),
+                ...payments,
+              }),
               WebhooksModule.forRoot(webhooks),
               InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),

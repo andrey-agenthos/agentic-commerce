@@ -53,6 +53,7 @@ import type { OrganizationsModuleOptions } from './organizations/organizations.m
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
 import type { AttributesModuleOptions } from './attributes/attributes.module.js';
+import type { SyncExtensionOptions } from './extensions/client.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -116,6 +117,8 @@ export async function createApp(
     auditLog?: AuditLogModuleOptions;
     /** F27: the ports of the layout module (references, assets, preview keys); tests inject fakes. */
     layouts?: Partial<LayoutsDependencies>;
+    /** F04.11: the sync extension client's transport and clock; tests inject fakes. */
+    extensions?: Partial<SyncExtensionOptions>;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -213,6 +216,7 @@ export async function createApp(
     integrations?: IntegrationsModuleConfig;
     auditLog?: AuditLogModuleOptions;
     layouts?: Partial<LayoutsDependencies>;
+    extensions?: Partial<SyncExtensionOptions>;
   } = {
     ...gatewayBase,
     ...((config.previewSigningKey !== undefined || options.layouts !== undefined) && {

@@ -166,6 +166,25 @@ export * from './operations/org-api-key.js';
 export * from './operations/reference-data.js';
 export * from './operations/dashboard.js';
 export * from './event-declarations/index.js';
+export {
+  DEFAULT_EXTENSION_TIMEOUT_MS,
+  EXTENSION_FAILURE_MODES,
+  EXTENSION_MULTIPLICITIES,
+  EXTENSION_POINT_PATTERN,
+  ExtensionPointRegistry,
+  ExtensionPointViewSchema,
+  MAX_EXTENSION_TIMEOUT_MS,
+  createExtensionPointRegistry,
+  defineExtensionPoint,
+  extensionPointRegistry,
+  toExtensionPointView,
+  type ExtensionFailureMode,
+  type ExtensionMultiplicity,
+  type ExtensionPoint,
+  type ExtensionPointInput,
+  type ExtensionPointView,
+} from './extension-points.js';
+export * from './extension-point-declarations/index.js';
 export * from './operations/organization.js';
 export * from './operations/role.js';
 export * from './operations/member.js';
@@ -245,3 +264,4 @@ export { PRICE_LIST_ERRORS, priceListError, type PriceListErrorCode } from './pr
 export * from './operations/payment-config.js';
 export * from './operations/payment-transactions.js';
 export * from './operations/payment-session.js';
+export * from './operations/extension-point.js';

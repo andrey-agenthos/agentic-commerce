@@ -17,6 +17,7 @@ import type { InventoryModuleOptions } from '../../src/inventory/ports.js';
 import type { ShippingModuleOptions } from '../../src/shipping/ports.js';
 import type { PaymentsModuleOptions } from '../../src/payments/ports.js';
 import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
+import type { SyncExtensionOptions } from '../../src/extensions/client.js';
 
 export type Json = Record<string, unknown>;
 export type ApiResult = { status: number; body: Json };
@@ -36,6 +37,8 @@ export async function startCatalogApp(options: {
   shipping?: ShippingModuleOptions;
   payments?: PaymentsModuleOptions;
   webhooks?: WebhooksModuleOptions;
+  /** F04.11: the sync extension client's clock and transport. */
+  extensions?: Partial<SyncExtensionOptions>;
   media?: MediaModuleOptions;
   /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
   integrations?: IntegrationsModuleConfig;
@@ -109,6 +112,7 @@ export async function startCatalogApp(options: {
       ...(options.shipping ? { shipping: options.shipping } : {}),
       ...(options.payments ? { payments: options.payments } : {}),
       ...(options.webhooks ? { webhooks: options.webhooks } : {}),
+      ...(options.extensions ? { extensions: options.extensions } : {}),
       ...(options.media ? { media: options.media } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
