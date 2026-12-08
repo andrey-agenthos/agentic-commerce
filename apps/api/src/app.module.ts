@@ -29,7 +29,9 @@ import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
 import { EngineStockAvailability } from './inventory/storefront-availability.js';
+import { DiscountPriceGuard } from './discounts/catalogue-cache.js';
 import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
+import { resolveDiscountDependencies } from './discounts/ports.js';
 import { PriceListsModule, type PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import {
   IntegrationsModule,
@@ -243,6 +245,8 @@ export class AppModule implements OnApplicationShutdown {
                 attributeFilters: new DatabaseAttributeFilters(),
                 // F10.5: the storefront reads availability from the inventory engine.
                 availability: new EngineStockAvailability(resolveInventoryDependencies(inventory)),
+                // F13.4: the read path guard of promotion prices.
+                promotionPrices: new DiscountPriceGuard(resolveDiscountDependencies(discounts)),
                 ...products,
               }),
               CategoriesModule.forRoot(categories),

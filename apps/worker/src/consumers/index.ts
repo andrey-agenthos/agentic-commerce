@@ -2,6 +2,7 @@ import type { ConsumerDefinition } from '@commerce/events';
 import { storefrontCachePurgeConsumer } from './cache-purge.js';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
+import { discountCatalogConsumer } from './discounts.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
 import { webhookConsumer } from './webhooks.js';
@@ -25,4 +26,6 @@ export const consumers: ConsumerDefinition[] = [
   storefrontLayoutCleanupConsumer,
   // F04.15: Storefront cache purge by surrogate tag.
   storefrontCachePurgeConsumer,
+  // F13.4: catalogue changes queue promotion matching and promotion price refreshes.
+  discountCatalogConsumer,
 ];

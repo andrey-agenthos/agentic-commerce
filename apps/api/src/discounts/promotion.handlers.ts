@@ -28,11 +28,12 @@ import {
   type promotionValidatePredicate,
 } from '@commerce/contracts';
 import { omit } from './util.js';
+import { enqueueRefresh } from './refresh-queue.js';
 import { and, db, eq, newId, schema, sql } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import {
   diffFields,
-  emit,
+  emit as emitEvent,
   environmentOf,
   invalid,
   notFound,
@@ -73,6 +74,15 @@ type RuleInput = NonNullable<CreateInput['rules']>[number];
 type PromotionInsert = typeof schema.promotion.$inferInsert;
 
 const prmId = (id: string) => encodePublicId('prm', id);
+
+/**
+ * Emits a promotion event. Every promotion write (rules, values, status, window) queues the
+ * promotion for materialization and a price cache refresh (§8.12.2, slice F13.4).
+ */
+async function emit(...args: Parameters<typeof emitEvent>): Promise<void> {
+  await emitEvent(...args);
+  if (args[1] !== 'promotion.deleted') await enqueueRefresh('promotion', [args[2]]);
+}
 const iso = (value: Date | null) => (value === null ? null : new Date(value).toISOString());
 
 export const PROMOTION_CHANGE_FIELDS = [
@@ -1153,6 +1163,14 @@ export function promotionHandlers(deps: DiscountDependencies) {
       blockers.push({ type: 'voucher', count: Number(vouchers.rows[0]?.n) });
     if (await deps.references.hasOrderDiscounts(row.id)) blockers.push({ type: 'order_discount' });
     if (blockers.length > 0) throw new ApiError({ code: 'DEPENDENCY', details: { blockers } });
+    // The matched variants go with the promotion: their cached prices are refreshed (§8.12.3).
+    const matched = await db.execute<{ variant_id: string }>(
+      sql`select distinct variant_id from promotion_rule_variant where promotion_id = ${row.id}`,
+    );
+    await enqueueRefresh(
+      'variant',
+      matched.rows.map((entry) => entry.variant_id),
+    );
     await db.delete(schema.promotion).where(eq(schema.promotion.id, row.id));
     await writeAudit(deps.audit, context, {
       operation: 'promotion.delete',

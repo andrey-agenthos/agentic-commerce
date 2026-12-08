@@ -29,6 +29,7 @@ export const CONSUMER_KEYS = [
   'collection_membership',
   'inventory_availability',
   'layout_cleanup',
+  'discount_catalog',
 ] as const;
 export type ConsumerKey = (typeof CONSUMER_KEYS)[number];
 

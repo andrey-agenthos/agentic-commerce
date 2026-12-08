@@ -92,6 +92,7 @@ export function resolveProductDependencies(
     availability: options.availability ?? new NoStockAvailability(),
     attributeFilters: options.attributeFilters ?? new NoAttributeFilters(),
     checks: options.checks ?? new NoPublishChecks(),
+    ...(options.promotionPrices ? { promotionPrices: options.promotionPrices } : {}),
     audit,
     now: options.now ?? (() => new Date()),
   };

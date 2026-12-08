@@ -1,4 +1,5 @@
 import {
+  discountEvaluate,
   discountSettingsGet,
   discountSettingsUpdate,
   promotionActivate,
@@ -13,6 +14,8 @@ import {
   promotionEnd,
   promotionGet,
   promotionList,
+  promotionMatchedVariants,
+  promotionOffersForProduct,
   promotionPause,
   promotionResume,
   promotionTranslate,
@@ -33,6 +36,9 @@ import {
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { AUDIT_WRITER } from '../audit/ports.js';
+import { catalogueCache, DISCOUNTS_REFRESH_JOB } from './catalogue-cache.js';
+import { catalogueHandlers } from './catalogue.handlers.js';
+import { evaluateHandlers } from './evaluate.handlers.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
   resolveDiscountDependencies,
@@ -54,13 +60,16 @@ export type DiscountsModuleConfig = DiscountsModuleOptions & {
   jobsConnection?: Redis;
 };
 
-/** Binds the discount operations of F13: settings (F13.1), promotions and predicates (F13.2, F13.3). */
+/**
+ * Binds the discount operations of F13: settings (F13.1), promotions and predicates (F13.2, F13.3),
+ * materialization, price caches and offers (F13.4).
+ */
 @Module({})
 export class DiscountsModule
   implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
 {
   readonly #log = new Logger(DiscountsModule.name);
-  #running: RunningJobs | undefined;
+  #running: RunningJobs[] = [];
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -84,22 +93,31 @@ export class DiscountsModule
     const connection = this.config.jobsConnection;
     if (!connection) return;
     const scheduler = promotionScheduler();
-    this.#running = startJobProcessor(
-      DISCOUNTS_TICK_JOB,
-      async () => {
-        await scheduler.tick();
-      },
-      {
-        connection,
-        onError: (error) => {
-          this.#log.error(error instanceof Error ? error.stack : String(error));
+    const cache = catalogueCache(this.deps);
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? error.stack : String(error));
+    };
+    this.#running = [
+      startJobProcessor(
+        DISCOUNTS_TICK_JOB,
+        async () => {
+          await scheduler.tick();
         },
-      },
-    );
+        { connection, onError },
+      ),
+      // F13.4 §8.12.2 – §8.12.3: materialization and the promotion price cache.
+      startJobProcessor(
+        DISCOUNTS_REFRESH_JOB,
+        async () => {
+          await cache.tick();
+        },
+        { connection, onError },
+      ),
+    ];
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.#running?.stop();
+    await Promise.all(this.#running.map((running) => running.stop()));
   }
 
   onModuleInit(): void {
@@ -126,5 +144,9 @@ export class DiscountsModule
     this.handlers.implement(promotionBulkDelete, p.bulkDelete);
     this.handlers.implement(promotionTranslate, p.translate);
     this.handlers.implement(promotionValidatePredicate, p.validatePredicate);
+    const c = catalogueHandlers(this.deps);
+    this.handlers.implement(promotionMatchedVariants, c.matchedVariants);
+    this.handlers.implement(promotionOffersForProduct, c.offersForProduct);
+    this.handlers.implement(discountEvaluate, evaluateHandlers(this.deps).evaluate);
   }
 }

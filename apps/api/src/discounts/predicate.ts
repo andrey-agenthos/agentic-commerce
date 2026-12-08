@@ -532,6 +532,11 @@ export type Facts = {
   /** The value of a field for the unit/checkout under evaluation; `undefined` means unknown. */
   get(field: string, leaf: PredicateNode): unknown;
   currency: string;
+  /**
+   * Evaluates a leaf whose semantics are more than a comparison (`lines`, `subtotal` in exact money,
+   * `checkout_metadata`); `undefined` falls back to the generic comparison of `get`.
+   */
+  leaf?(field: string, leaf: PredicateNode): Tri | undefined;
 };
 
 const and3 = (values: Tri[]): Tri =>
@@ -589,6 +594,8 @@ export function evaluatePredicate(node: PredicateNode, facts: Facts): Tri {
   if (isObject(node['not'])) return not3(evaluatePredicate(node['not'], facts));
   const field = String(node['field']);
   const op = String(node['op']);
+  const special = facts.leaf?.(field, node);
+  if (special !== undefined) return special;
   const actual = facts.get(field, node);
   if (actual === undefined) return 'unknown';
   const value = node['value'];

@@ -30,207 +30,209 @@ F13 owns **every price reduction that is not a list price** and **every non-paym
 
 ### 1.3 Out of scope (owned elsewhere)
 
-| Topic | Owner |
-|---|---|
-| Base prices, compare-at prices, price history (Omnibus) | F07 |
-| Price lists, customer/group negotiated prices, tiered price-list prices | F12 |
-| Storing applied discounts on checkouts/orders (`checkout_discount`, `order_discount`), gift lines on carts | F15 / F18 (shape owned by F13) |
-| Loyalty points & reward catalog (F13 only executes loyalty rewards as discounts `source=loyalty` and issues codes) | F20 |
-| Cross-sell merchandising UX that creates bundle offers from relations; fixed bundle products | F11 |
-| Sending gift-card / code emails (F13 emits events + provides template variables) | F19 |
-| Shipping price computation and free-shipping thresholds defined on shipping methods | F17 |
-| Payment capture of the remaining amount due | F16 |
-| Manual staff discounts on draft orders / order edits (recorded as `source=manual` AppliedDiscount by F18, but computed by the F13 engine for allocation) | F18 (+ F13 engine) |
+| Topic                                                                                                                                                    | Owner                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Base prices, compare-at prices, price history (Omnibus)                                                                                                  | F07                            |
+| Price lists, customer/group negotiated prices, tiered price-list prices                                                                                  | F12                            |
+| Storing applied discounts on checkouts/orders (`checkout_discount`, `order_discount`), gift lines on carts                                               | F15 / F18 (shape owned by F13) |
+| Loyalty points & reward catalog (F13 only executes loyalty rewards as discounts `source=loyalty` and issues codes)                                       | F20                            |
+| Cross-sell merchandising UX that creates bundle offers from relations; fixed bundle products                                                             | F11                            |
+| Sending gift-card / code emails (F13 emits events + provides template variables)                                                                         | F19                            |
+| Shipping price computation and free-shipping thresholds defined on shipping methods                                                                      | F17                            |
+| Payment capture of the remaining amount due                                                                                                              | F16                            |
+| Manual staff discounts on draft orders / order edits (recorded as `source=manual` AppliedDiscount by F18, but computed by the F13 engine for allocation) | F18 (+ F13 engine)             |
 
 ---
 
 ## 2. Dependencies
 
-| Direction | Module | What |
-|---|---|---|
-| Requires | F05 | `channel` (currency, timezone via store settings), `currency.decimals` |
-| Requires | F06 | `product_type` (kind = gift_card / bundle / service), `attribute`, `attribute_value`, `product_attribute_value`, `variant_attribute_value` for predicates |
-| Requires | F07 | `product`, `product_variant`, `product_channel_listing`, `variant_channel_listing` (price, compare_at), price-cache columns (proposed §17) |
-| Requires | F08 | `category` (tree path), `collection_product`, `brand`, `product_tag`, `product_category` |
-| Requires | F14 | `customer`, `customer_group`, `customer_group_member`, customer order stats |
-| Requires | F04 | event outbox, scheduler, rate limiter, KMS secrets |
-| Optional | F19 | `segment` / `segment_membership` (segment-only offers); sends gift-card & code messages |
-| Optional | F20 | `loyalty_tier`, `loyalty_member` (tier-only offers); calls voucher personal-code issuance; loyalty → store credit conversion |
-| Consumed by | F15 | evaluation engine, code validation, reservations, tenders |
-| Consumed by | F18 | redemption conversion/release, refund to gift card / store credit, order edit re-evaluation |
-| Consumed by | F11 | bundle offers (`promotion.type = bundle`), near-miss hints, `promotion.offers_for_product` |
-| Consumed by | F07 / F22 | discounted price caches, discount analytics |
-| Consumed by | F20 | personal codes, discount source `loyalty` |
+| Direction   | Module    | What                                                                                                                                                      |
+| ----------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requires    | F05       | `channel` (currency, timezone via store settings), `currency.decimals`                                                                                    |
+| Requires    | F06       | `product_type` (kind = gift_card / bundle / service), `attribute`, `attribute_value`, `product_attribute_value`, `variant_attribute_value` for predicates |
+| Requires    | F07       | `product`, `product_variant`, `product_channel_listing`, `variant_channel_listing` (price, compare_at), price-cache columns (proposed §17)                |
+| Requires    | F08       | `category` (tree path), `collection_product`, `brand`, `product_tag`, `product_category`                                                                  |
+| Requires    | F14       | `customer`, `customer_group`, `customer_group_member`, customer order stats                                                                               |
+| Requires    | F04       | event outbox, scheduler, rate limiter, KMS secrets                                                                                                        |
+| Optional    | F19       | `segment` / `segment_membership` (segment-only offers); sends gift-card & code messages                                                                   |
+| Optional    | F20       | `loyalty_tier`, `loyalty_member` (tier-only offers); calls voucher personal-code issuance; loyalty → store credit conversion                              |
+| Consumed by | F15       | evaluation engine, code validation, reservations, tenders                                                                                                 |
+| Consumed by | F18       | redemption conversion/release, refund to gift card / store credit, order edit re-evaluation                                                               |
+| Consumed by | F11       | bundle offers (`promotion.type = bundle`), near-miss hints, `promotion.offers_for_product`                                                                |
+| Consumed by | F07 / F22 | discounted price caches, discount analytics                                                                                                               |
+| Consumed by | F20       | personal codes, discount source `loyalty`                                                                                                                 |
 
 ---
 
 ## 3. Concepts & glossary
 
-| Term | Definition |
-|---|---|
-| **Promotion** | Automatic discount definition (no code unless `is_code_gated`). Has 1..N **rules**. |
-| **Promotion rule** | Condition(s) + reward. A promotion of type `catalogue` may have many rules (e.g. "20 % off Suits", "10 % off Ties"); other types normally have exactly one rule. |
-| **Catalogue predicate** | JSON boolean expression over product/variant attributes deciding whether a variant (a unit) is *eligible*. |
-| **Order predicate** | JSON boolean expression over the cart/customer/context deciding whether the rule *applies*. |
-| **Bundle group** | `promotion_bundle_group`: a selector (catalogue predicate) + quantity, with a role `qualifier`, `reward` or `both`. Used by `bundle` and `buy_x_get_y`. |
-| **Instance** (bundle/BXGY application) | One disjoint set of units that satisfies every group of a rule once. A cart may contain several instances. |
-| **Unit** | One piece of quantity on a line (`line_id`, `unit_index`). Line offers work on units so "each unit used once" is enforceable. |
-| **Discount class** | Stage at which a discount acts: `catalogue` (step 2), `line` (step 3), `order` (step 4), `shipping` (step 5). Vouchers and loyalty also have a class. Combinability is defined between classes. |
-| **Voucher** | Code-based discount definition. Has 1..N **voucher codes**. |
-| **Voucher code** | A concrete redeemable string. *Shared* (one code, many users) or *unique* (single-use, bulk generated, imported, or personal/assigned to a customer). |
-| **Redemption** | A recorded use of a promotion or voucher code by a checkout/order; statuses `reserved`, `redeemed`, `released`. Limits and budgets count `reserved` (not expired) + `redeemed`. |
-| **Budget** | Promotion/voucher cap on total redemptions and/or total discount amount per channel. |
-| **Near-miss hint** | Storefront-safe message "Add 30 PLN more to get 10 % off" computed when a threshold is close but not reached. |
-| **Trace** | Admin-only explanation of why each candidate discount did or did not apply. |
-| **Tender** | Something that reduces *amount due* but not the tax base: gift cards, store credit (01 §6.3 step 8). |
-| **Gift card** | Prepaid stored-value instrument identified by a secret code; balance ledger in `gift_card_event`. |
-| **Store credit** | Customer-bound balance (no code) per currency, ledger in `store_credit_transaction` with expiring lots. |
-| **Liability** | Outstanding (unredeemed, unexpired) gift card and store credit balances the merchant owes. |
-| **Breakage** | Balance expected never to be redeemed (reported, not booked). |
+| Term                                   | Definition                                                                                                                                                                                      |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Promotion**                          | Automatic discount definition (no code unless `is_code_gated`). Has 1..N **rules**.                                                                                                             |
+| **Promotion rule**                     | Condition(s) + reward. A promotion of type `catalogue` may have many rules (e.g. "20 % off Suits", "10 % off Ties"); other types normally have exactly one rule.                                |
+| **Catalogue predicate**                | JSON boolean expression over product/variant attributes deciding whether a variant (a unit) is _eligible_.                                                                                      |
+| **Order predicate**                    | JSON boolean expression over the cart/customer/context deciding whether the rule _applies_.                                                                                                     |
+| **Bundle group**                       | `promotion_bundle_group`: a selector (catalogue predicate) + quantity, with a role `qualifier`, `reward` or `both`. Used by `bundle` and `buy_x_get_y`.                                         |
+| **Instance** (bundle/BXGY application) | One disjoint set of units that satisfies every group of a rule once. A cart may contain several instances.                                                                                      |
+| **Unit**                               | One piece of quantity on a line (`line_id`, `unit_index`). Line offers work on units so "each unit used once" is enforceable.                                                                   |
+| **Discount class**                     | Stage at which a discount acts: `catalogue` (step 2), `line` (step 3), `order` (step 4), `shipping` (step 5). Vouchers and loyalty also have a class. Combinability is defined between classes. |
+| **Voucher**                            | Code-based discount definition. Has 1..N **voucher codes**.                                                                                                                                     |
+| **Voucher code**                       | A concrete redeemable string. _Shared_ (one code, many users) or _unique_ (single-use, bulk generated, imported, or personal/assigned to a customer).                                           |
+| **Redemption**                         | A recorded use of a promotion or voucher code by a checkout/order; statuses `reserved`, `redeemed`, `released`. Limits and budgets count `reserved` (not expired) + `redeemed`.                 |
+| **Budget**                             | Promotion/voucher cap on total redemptions and/or total discount amount per channel.                                                                                                            |
+| **Near-miss hint**                     | Storefront-safe message "Add 30 PLN more to get 10 % off" computed when a threshold is close but not reached.                                                                                   |
+| **Trace**                              | Admin-only explanation of why each candidate discount did or did not apply.                                                                                                                     |
+| **Tender**                             | Something that reduces _amount due_ but not the tax base: gift cards, store credit (01 §6.3 step 8).                                                                                            |
+| **Gift card**                          | Prepaid stored-value instrument identified by a secret code; balance ledger in `gift_card_event`.                                                                                               |
+| **Store credit**                       | Customer-bound balance (no code) per currency, ledger in `store_credit_transaction` with expiring lots.                                                                                         |
+| **Liability**                          | Outstanding (unredeemed, unexpired) gift card and store credit balances the merchant owes.                                                                                                      |
+| **Breakage**                           | Balance expected never to be redeemed (reported, not booked).                                                                                                                                   |
 
 ### 3.1 Promotion types (registry enum `promotion.type`)
 
-| `type` | Pipeline step | Typical uses | Reward kinds allowed |
-|---|---|---|---|
-| `catalogue` | 2 (per unit, before cart) | "20 % off all Suits", "Ties now 99 PLN", "-30 PLN on brand X", VIP-only sale | `item_discount` (percentage, fixed, fixed_price) |
-| `buy_x_get_y` | 3 | BOGO, "buy 2 get 1 free" (3 for 2), "buy a suit, get a tie 50 % off", "buy 2 shirts get socks free" | `item_discount` on `reward` group units (percentage, fixed, fixed_price; 100 % = free) |
-| `tiered` | 3 (`tier_basis = quantity`) or 4 (`tier_basis = subtotal`) | "buy 3 get 10 %, buy 5 get 15 %", volume price "3+ for 89 PLN each", "spend 200 get 20, spend 400 get 50" | quantity: `item_discount`; subtotal: `subtotal_discount`, `gift`, `shipping_discount` |
-| `bundle` | 3 | "Suit + tie ⇒ 5 % off both", "Suit + shirt + tie for 1 499 PLN", "any 3 shirts for 199 PLN", "% off the cheapest group" | `item_discount` on units of `reward`/`both` groups or bundle-level fixed price / fixed off |
-| `order` | 4 | "10 % off orders over 300 PLN", "-50 PLN first order", "free gift with orders over 500 PLN" | `subtotal_discount`, `gift` |
-| `shipping` | 5 | "Free shipping over 199 PLN", "Free standard shipping for VIPs", "Ship for 5 PLN" | `shipping_discount` |
+| `type`        | Pipeline step                                              | Typical uses                                                                                                            | Reward kinds allowed                                                                       |
+| ------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `catalogue`   | 2 (per unit, before cart)                                  | "20 % off all Suits", "Ties now 99 PLN", "-30 PLN on brand X", VIP-only sale                                            | `item_discount` (percentage, fixed, fixed_price)                                           |
+| `buy_x_get_y` | 3                                                          | BOGO, "buy 2 get 1 free" (3 for 2), "buy a suit, get a tie 50 % off", "buy 2 shirts get socks free"                     | `item_discount` on `reward` group units (percentage, fixed, fixed_price; 100 % = free)     |
+| `tiered`      | 3 (`tier_basis = quantity`) or 4 (`tier_basis = subtotal`) | "buy 3 get 10 %, buy 5 get 15 %", volume price "3+ for 89 PLN each", "spend 200 get 20, spend 400 get 50"               | quantity: `item_discount`; subtotal: `subtotal_discount`, `gift`, `shipping_discount`      |
+| `bundle`      | 3                                                          | "Suit + tie ⇒ 5 % off both", "Suit + shirt + tie for 1 499 PLN", "any 3 shirts for 199 PLN", "% off the cheapest group" | `item_discount` on units of `reward`/`both` groups or bundle-level fixed price / fixed off |
+| `order`       | 4                                                          | "10 % off orders over 300 PLN", "-50 PLN first order", "free gift with orders over 500 PLN"                             | `subtotal_discount`, `gift`                                                                |
+| `shipping`    | 5                                                          | "Free shipping over 199 PLN", "Free standard shipping for VIPs", "Ship for 5 PLN"                                       | `shipping_discount`                                                                        |
 
 Cross-cutting **eligibility** (any type): customer groups (include/exclude), segments (F19), loyalty tiers (F20), first order only, logged-in only, channels; and **code gating** (`is_code_gated` + voucher of type `promotion`).
 
 ### 3.2 Template catalogue (dashboard "New promotion" picker → type + defaults)
 
-| Template key | Label | Resulting configuration |
-|---|---|---|
-| `catalogue_percent` | Percentage off products | `catalogue`, reward `percentage` |
-| `catalogue_fixed` | Amount off products | `catalogue`, reward `fixed` per channel |
-| `catalogue_fixed_price` | Set sale price | `catalogue`, reward `fixed_price` per channel |
-| `order_percent` | % off order | `order`, `subtotal_discount` percentage, predicate `subtotal ≥ X` |
-| `order_fixed` | Amount off order | `order`, `subtotal_discount` fixed |
-| `free_gift` | Free gift with purchase | `order`, reward `gift` |
-| `free_shipping` | Free shipping | `shipping`, `shipping_discount` percentage 100 |
-| `bogo` | Buy one get one free | `buy_x_get_y`, qualifier 1 + reward 1 same selector, 100 % |
-| `bxgy_percent` | Buy X get Y at % off | `buy_x_get_y` |
-| `cheapest_free` | 3 for 2 (cheapest free) | `buy_x_get_y`, qualifier 2 + reward 1 same selector, 100 %, `repeat = true` |
-| `spend_tiers` | Spend more, save more | `tiered`, `tier_basis = subtotal` |
-| `quantity_tiers` | Volume discount | `tiered`, `tier_basis = quantity` |
-| `bundle_percent` | Buy together & save % | `bundle`, all groups role `both`, percentage |
-| `bundle_fixed_price` | Bundle for fixed price | `bundle`, `fixed_bundle_price` per channel |
-| `mix_and_match` | Any N from X for price | `bundle`, 1 group min N, `fixed_bundle_price` |
-| `first_order` | First-order discount | `order`, `first_order_only = true` |
-| `vip_sale` | Members-only sale | `catalogue`, `eligible_customer_group_ids` |
+| Template key            | Label                   | Resulting configuration                                                     |
+| ----------------------- | ----------------------- | --------------------------------------------------------------------------- |
+| `catalogue_percent`     | Percentage off products | `catalogue`, reward `percentage`                                            |
+| `catalogue_fixed`       | Amount off products     | `catalogue`, reward `fixed` per channel                                     |
+| `catalogue_fixed_price` | Set sale price          | `catalogue`, reward `fixed_price` per channel                               |
+| `order_percent`         | % off order             | `order`, `subtotal_discount` percentage, predicate `subtotal ≥ X`           |
+| `order_fixed`           | Amount off order        | `order`, `subtotal_discount` fixed                                          |
+| `free_gift`             | Free gift with purchase | `order`, reward `gift`                                                      |
+| `free_shipping`         | Free shipping           | `shipping`, `shipping_discount` percentage 100                              |
+| `bogo`                  | Buy one get one free    | `buy_x_get_y`, qualifier 1 + reward 1 same selector, 100 %                  |
+| `bxgy_percent`          | Buy X get Y at % off    | `buy_x_get_y`                                                               |
+| `cheapest_free`         | 3 for 2 (cheapest free) | `buy_x_get_y`, qualifier 2 + reward 1 same selector, 100 %, `repeat = true` |
+| `spend_tiers`           | Spend more, save more   | `tiered`, `tier_basis = subtotal`                                           |
+| `quantity_tiers`        | Volume discount         | `tiered`, `tier_basis = quantity`                                           |
+| `bundle_percent`        | Buy together & save %   | `bundle`, all groups role `both`, percentage                                |
+| `bundle_fixed_price`    | Bundle for fixed price  | `bundle`, `fixed_bundle_price` per channel                                  |
+| `mix_and_match`         | Any N from X for price  | `bundle`, 1 group min N, `fixed_bundle_price`                               |
+| `first_order`           | First-order discount    | `order`, `first_order_only = true`                                          |
+| `vip_sale`              | Members-only sale       | `catalogue`, `eligible_customer_group_ids`                                  |
 
 ---
 
 ## 4. User stories
 
-| # | Persona | Story |
-|---|---|---|
-| US-F13-01 | Marketer | I create "Black Friday: 20 % off all Suits and 10 % off Ties" in PL and DE channels, scheduled 28 Nov 00:00–1 Dec 23:59 store time, and see the sale price on product pages the moment it starts. |
-| US-F13-02 | Marketer | I create "Buy a suit + a tie ⇒ 5 % off both" so the storefront shows "Buy together and save 5 %" on the suit PDP and the cart applies it automatically. |
-| US-F13-03 | Marketer | I create "Spend 200 PLN get 20 PLN, spend 400 PLN get 50 PLN" with EUR thresholds in the DE channel, and the cart shows "Add 30 PLN more to get 20 PLN off". |
-| US-F13-04 | Marketer | I generate 10 000 unique single-use codes `BF-XXXX-XXXX` for an influencer campaign, export them as CSV, and see per-code usage. |
-| US-F13-05 | Marketer | I cap a promotion at 5 000 PLN total discount and 1 use per customer; when the budget is spent it ends automatically and I'm notified. |
-| US-F13-06 | Marketer | I mark a clearance promotion as exclusive so it never stacks with coupons. |
-| US-F13-07 | Marketer | I paste a test cart into the simulator and see exactly which discounts apply, which don't and why. |
-| US-F13-08 | Marketer | I see per-promotion performance: redemptions, revenue, discount cost, AOV vs non-promo orders. |
-| US-F13-09 | Merchant admin | I sell gift cards (50/100/200 PLN and custom amount) that are emailed to the recipient on a chosen date with a personal message. |
-| US-F13-10 | Support agent | I look up a gift card by last 4 digits / customer email, see its ledger, resend it, extend expiry, or deactivate it (fraud). |
-| US-F13-11 | Support agent | I give a customer 50 PLN goodwill store credit with reason "late delivery"; it appears on their account and is usable at checkout. |
-| US-F13-12 | Finance | I export the gift card & store credit liability report per currency at month end. |
-| US-F13-13 | Developer | I call `voucher.issue_personal_code` from my app to give a customer a unique 15 % code valid 14 days. |
-| US-F13-14 | Automation (F19) | A "win-back" journey issues a personal code and inserts it into the email via Liquid. |
-| US-F13-15 | Loyalty (F20) | A member redeems 500 points for a 25 PLN reward that becomes a personal code / checkout discount `source=loyalty`. |
-| US-F13-16 | Shopper | I enter a code; if it isn't valid I get a clear reason ("Minimum spend 200 PLN — add 30 PLN"); if valid I see the discount line. |
-| US-F13-17 | Shopper | I check my gift card balance on the storefront. |
-| US-F13-18 | Shopper | I pay part of my order with a gift card and store credit and the rest by card. |
-| US-F13-19 | AI agent (MCP) | "Create a 15 % off promotion for the Winter collection for VIPs next weekend" → agent calls `promotion_create` with predicate & schedule, then `discount_simulate` to verify. |
-| US-F13-20 | Catalog manager | When I move a product into the "Suits" category, it automatically gets the running Suits sale price. |
+| #         | Persona          | Story                                                                                                                                                                                             |
+| --------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| US-F13-01 | Marketer         | I create "Black Friday: 20 % off all Suits and 10 % off Ties" in PL and DE channels, scheduled 28 Nov 00:00–1 Dec 23:59 store time, and see the sale price on product pages the moment it starts. |
+| US-F13-02 | Marketer         | I create "Buy a suit + a tie ⇒ 5 % off both" so the storefront shows "Buy together and save 5 %" on the suit PDP and the cart applies it automatically.                                           |
+| US-F13-03 | Marketer         | I create "Spend 200 PLN get 20 PLN, spend 400 PLN get 50 PLN" with EUR thresholds in the DE channel, and the cart shows "Add 30 PLN more to get 20 PLN off".                                      |
+| US-F13-04 | Marketer         | I generate 10 000 unique single-use codes `BF-XXXX-XXXX` for an influencer campaign, export them as CSV, and see per-code usage.                                                                  |
+| US-F13-05 | Marketer         | I cap a promotion at 5 000 PLN total discount and 1 use per customer; when the budget is spent it ends automatically and I'm notified.                                                            |
+| US-F13-06 | Marketer         | I mark a clearance promotion as exclusive so it never stacks with coupons.                                                                                                                        |
+| US-F13-07 | Marketer         | I paste a test cart into the simulator and see exactly which discounts apply, which don't and why.                                                                                                |
+| US-F13-08 | Marketer         | I see per-promotion performance: redemptions, revenue, discount cost, AOV vs non-promo orders.                                                                                                    |
+| US-F13-09 | Merchant admin   | I sell gift cards (50/100/200 PLN and custom amount) that are emailed to the recipient on a chosen date with a personal message.                                                                  |
+| US-F13-10 | Support agent    | I look up a gift card by last 4 digits / customer email, see its ledger, resend it, extend expiry, or deactivate it (fraud).                                                                      |
+| US-F13-11 | Support agent    | I give a customer 50 PLN goodwill store credit with reason "late delivery"; it appears on their account and is usable at checkout.                                                                |
+| US-F13-12 | Finance          | I export the gift card & store credit liability report per currency at month end.                                                                                                                 |
+| US-F13-13 | Developer        | I call `voucher.issue_personal_code` from my app to give a customer a unique 15 % code valid 14 days.                                                                                             |
+| US-F13-14 | Automation (F19) | A "win-back" journey issues a personal code and inserts it into the email via Liquid.                                                                                                             |
+| US-F13-15 | Loyalty (F20)    | A member redeems 500 points for a 25 PLN reward that becomes a personal code / checkout discount `source=loyalty`.                                                                                |
+| US-F13-16 | Shopper          | I enter a code; if it isn't valid I get a clear reason ("Minimum spend 200 PLN — add 30 PLN"); if valid I see the discount line.                                                                  |
+| US-F13-17 | Shopper          | I check my gift card balance on the storefront.                                                                                                                                                   |
+| US-F13-18 | Shopper          | I pay part of my order with a gift card and store credit and the rest by card.                                                                                                                    |
+| US-F13-19 | AI agent (MCP)   | "Create a 15 % off promotion for the Winter collection for VIPs next weekend" → agent calls `promotion_create` with predicate & schedule, then `discount_simulate` to verify.                     |
+| US-F13-20 | Catalog manager  | When I move a product into the "Suits" category, it automatically gets the running Suits sale price.                                                                                              |
 
 ---
+
 ## 5. Data model
 
 All tables are environment-scoped (**E**), carry `environment_id uuid NOT NULL` as first column of every index (01 T-1), and FKs are same-environment (01 T-2). "＋ standard columns" = `id, environment_id, created_at, updated_at, created_by, updated_by, version, metadata, private_metadata` (01 §4). Money columns are `numeric(19,4)` with a sibling `currency char(3)`; percentages `numeric(7,4)`.
 
 **Table inventory**
 
-| Table | Prefix | Registry | Purpose |
-|---|---|---|---|
-| `promotion` | `prm` | ✔ | Automatic discount definition |
-| `promotion_translation` | — | ✔ | [T] fields of promotion (+ bundle group labels) |
-| `promotion_rule` | `prr` | ✔ | Conditions + reward |
-| `promotion_rule_channel` | — | ✔ | Rule × channel: channel-currency reward values, caps, tiers |
-| `promotion_bundle_group` | — | ✔ | Groups for `bundle` / `buy_x_get_y` / quantity `tiered` rules |
-| `promotion_rule_variant` | — | **NEW — not in registry** | Materialized variant matches of rule/group selectors |
-| `promotion_redemption` | — | **NEW — not in registry** | Usage records for promotions (limits, budgets, stats) |
-| `voucher` | `vch` | ✔ | Code-based discount definition |
-| `voucher_code` | `vcc` | ✔ | Redeemable codes |
-| `voucher_channel_listing` | — | ✔ | Voucher × channel: value, cap, min spend |
-| `voucher_applicability` | — | ✔ | Include/exclude catalogue entities |
-| `voucher_redemption` | — | ✔ | Usage records for codes |
-| `discount_code_batch` | `dcb` | **NEW — not in registry** | Bulk code generation / import / bulk gift-card issuance jobs |
-| `gift_card` | `gc` | ✔ | Stored-value card |
-| `gift_card_event` | — | ✔ | Timeline + balance ledger |
-| `gift_card_tag` | — | ✔ | Tags on gift cards |
-| `store_credit_account` | `sca` | ✔ | Customer × currency balance |
-| `store_credit_transaction` | — | ✔ | Lot-based ledger |
-| `discount_settings` | — | **NEW — not in registry** | 1:1 environment settings for discounts, gift cards, store credit |
-| `discount_daily_stat` | — | **NEW — not in registry** | Daily performance rollup per promotion/voucher/channel |
+| Table                      | Prefix | Registry                  | Purpose                                                          |
+| -------------------------- | ------ | ------------------------- | ---------------------------------------------------------------- |
+| `promotion`                | `prm`  | ✔                         | Automatic discount definition                                    |
+| `promotion_translation`    | —      | ✔                         | [T] fields of promotion (+ bundle group labels)                  |
+| `promotion_rule`           | `prr`  | ✔                         | Conditions + reward                                              |
+| `promotion_rule_channel`   | —      | ✔                         | Rule × channel: channel-currency reward values, caps, tiers      |
+| `promotion_bundle_group`   | —      | ✔                         | Groups for `bundle` / `buy_x_get_y` / quantity `tiered` rules    |
+| `promotion_rule_variant`   | —      | **NEW — not in registry** | Materialized variant matches of rule/group selectors             |
+| `promotion_redemption`     | —      | **NEW — not in registry** | Usage records for promotions (limits, budgets, stats)            |
+| `voucher`                  | `vch`  | ✔                         | Code-based discount definition                                   |
+| `voucher_code`             | `vcc`  | ✔                         | Redeemable codes                                                 |
+| `voucher_channel_listing`  | —      | ✔                         | Voucher × channel: value, cap, min spend                         |
+| `voucher_applicability`    | —      | ✔                         | Include/exclude catalogue entities                               |
+| `voucher_redemption`       | —      | ✔                         | Usage records for codes                                          |
+| `discount_code_batch`      | `dcb`  | **NEW — not in registry** | Bulk code generation / import / bulk gift-card issuance jobs     |
+| `gift_card`                | `gc`   | ✔                         | Stored-value card                                                |
+| `gift_card_event`          | —      | ✔                         | Timeline + balance ledger                                        |
+| `gift_card_tag`            | —      | ✔                         | Tags on gift cards                                               |
+| `store_credit_account`     | `sca`  | ✔                         | Customer × currency balance                                      |
+| `store_credit_transaction` | —      | ✔                         | Lot-based ledger                                                 |
+| `discount_settings`        | —      | **NEW — not in registry** | 1:1 environment settings for discounts, gift cards, store credit |
+| `discount_daily_stat`      | —      | **NEW — not in registry** | Daily performance rollup per promotion/voucher/channel           |
 
 ### 5.1 `promotion`
 
 Automatic discount definition. One row per promotion; conditions and rewards live in rules.
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| ＋ standard columns | | | | | 01 §4 (`version` used for optimistic locking) |
-| `name` [T] | text | N | | 1–250 chars | Internal + storefront name ("Black Friday – Suits") |
-| `description` [T] | jsonb | Y | | rich text, ≤ 20 KB | Storefront terms & conditions |
-| `storefront_label` [T] | text | Y | | ≤ 60 | Badge text ("-20 %", "Bundle deal"); default generated from reward |
-| `near_miss_template` [T] | text | Y | | ≤ 200, Liquid-lite placeholders `{{missing_amount}}`, `{{missing_quantity}}`, `{{reward}}` | Overrides default near-miss copy |
-| `type` | enum(catalogue, order, shipping, buy_x_get_y, tiered, bundle) | N | | immutable after first activation | §3.1 |
-| `template_key` | text | Y | | §3.2 keys | UI template used to create it |
-| `status` | enum(draft, scheduled, active, paused, ended, archived) | N | `draft` | §7.1 | Lifecycle state |
-| `end_reason` | enum(schedule, manual, budget_exhausted, redemption_limit_reached) | Y | | set when `status = ended` | Why it ended |
-| `starts_at` | timestamptz | Y | | | Start of validity; NULL ⇒ starts on activation |
-| `ends_at` | timestamptz | Y | | `> starts_at` | End of validity; NULL ⇒ open-ended |
-| `started_at` | timestamptz | Y | | | Actual first transition to `active` |
-| `ended_at` | timestamptz | Y | | | Actual transition to `ended` |
-| `archived_at` | timestamptz | Y | | | |
-| `priority` | integer | N | 0 | 0–1000 | Higher evaluated first within its class; tie-break §8.1 |
-| `is_code_gated` | boolean | N | false | | When true the promotion only applies while a code of a linked `voucher.type = promotion` is attached |
-| `is_exclusive` | boolean | N | false | | Combines with nothing (§8.7) |
-| `combines_with_catalogue` | boolean | N | true | ignored when `type = catalogue` | May apply on units already discounted by a catalogue promotion |
-| `combines_with_line` | boolean | N | true | | May coexist with line offers (bundle/BXGY/qty tiers) on the same checkout |
-| `combines_with_order` | boolean | N | true | | May coexist with other order-class promotions |
-| `combines_with_voucher` | boolean | N | true | | May coexist with voucher codes |
-| `combines_with_shipping` | boolean | N | true | | May coexist with shipping discounts |
-| `eligible_customer_group_ids` | uuid[] | N | `'{}'` | each → `customer_group.id`; ≤ 50 | Empty = no group restriction; else customer must be in ≥ 1 |
-| `excluded_customer_group_ids` | uuid[] | N | `'{}'` | each → `customer_group.id`; ≤ 50 | Customer in any ⇒ ineligible (e.g. Wholesale) |
-| `eligible_segment_ids` | uuid[] | N | `'{}'` | each → `segment.id` (F19); ≤ 20 | Customer must be a current member of ≥ 1 |
-| `eligible_loyalty_tier_ids` | uuid[] | N | `'{}'` | each → `loyalty_tier.id` (F20); ≤ 20 | Customer's current tier must be in list |
-| `first_order_only` | boolean | N | false | | Customer/email has no prior non-cancelled order in environment |
-| `requires_login` | boolean | N | false | forced true when segments/tiers set | Guest checkouts ineligible |
-| `max_redemptions` | integer | Y | | ≥ 1 | Total orders that may use it (all channels) |
-| `max_redemptions_per_customer` | integer | Y | | ≥ 1 | Per customer (customer_id, else normalized email) |
-| `max_applications_per_order` | integer | Y | | ≥ 1; line-offer types only | Max bundle/BXGY instances or tier applications per order |
-| `budget_amounts` | jsonb | N | `'{}'` | schema §5.1.1 | Max total discount per channel |
-| `budget_overflow` | enum(cap, skip) | N | `cap` | | When remaining budget < computed discount: cap discount at remaining, or skip promotion |
-| `redemption_count` | integer | N | 0 | ≥ 0 | Cache: reserved(non-expired)+redeemed |
-| `discount_totals` | jsonb | N | `'{}'` | `{ "<channel_id>": "1234.5600" }` | Cache: discount granted per channel (redeemed + live reserved) |
-| `exclude_discounted_items` | boolean | N | false | | Skip units on compare-at sale or with catalogue discount |
-| `exclude_price_list_items` | boolean | N | true | | Skip units whose base price came from an F12 price list |
-| `exclude_predicate` | jsonb | Y | | catalogue predicate §8.2 | Units matching are never eligible |
-| `show_on_storefront` | boolean | N | true | | Listed by Storefront `promotion.list_active`, shown in badges & offers |
-| `near_miss_enabled` | boolean | N | true | | Produce near-miss hints |
-| `external_reference` | text | Y | | unique per env when not null | |
+| Column                         | Type                                                               | Null | Default | Constraints / FK                                                                           | Description                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------ | ---- | ------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| ＋ standard columns            |                                                                    |      |         |                                                                                            | 01 §4 (`version` used for optimistic locking)                                                        |
+| `name` [T]                     | text                                                               | N    |         | 1–250 chars                                                                                | Internal + storefront name ("Black Friday – Suits")                                                  |
+| `description` [T]              | jsonb                                                              | Y    |         | rich text, ≤ 20 KB                                                                         | Storefront terms & conditions                                                                        |
+| `storefront_label` [T]         | text                                                               | Y    |         | ≤ 60                                                                                       | Badge text ("-20 %", "Bundle deal"); default generated from reward                                   |
+| `near_miss_template` [T]       | text                                                               | Y    |         | ≤ 200, Liquid-lite placeholders `{{missing_amount}}`, `{{missing_quantity}}`, `{{reward}}` | Overrides default near-miss copy                                                                     |
+| `type`                         | enum(catalogue, order, shipping, buy_x_get_y, tiered, bundle)      | N    |         | immutable after first activation                                                           | §3.1                                                                                                 |
+| `template_key`                 | text                                                               | Y    |         | §3.2 keys                                                                                  | UI template used to create it                                                                        |
+| `status`                       | enum(draft, scheduled, active, paused, ended, archived)            | N    | `draft` | §7.1                                                                                       | Lifecycle state                                                                                      |
+| `end_reason`                   | enum(schedule, manual, budget_exhausted, redemption_limit_reached) | Y    |         | set when `status = ended`                                                                  | Why it ended                                                                                         |
+| `starts_at`                    | timestamptz                                                        | Y    |         |                                                                                            | Start of validity; NULL ⇒ starts on activation                                                       |
+| `ends_at`                      | timestamptz                                                        | Y    |         | `> starts_at`                                                                              | End of validity; NULL ⇒ open-ended                                                                   |
+| `started_at`                   | timestamptz                                                        | Y    |         |                                                                                            | Actual first transition to `active`                                                                  |
+| `ended_at`                     | timestamptz                                                        | Y    |         |                                                                                            | Actual transition to `ended`                                                                         |
+| `archived_at`                  | timestamptz                                                        | Y    |         |                                                                                            |                                                                                                      |
+| `priority`                     | integer                                                            | N    | 0       | 0–1000                                                                                     | Higher evaluated first within its class; tie-break §8.1                                              |
+| `is_code_gated`                | boolean                                                            | N    | false   |                                                                                            | When true the promotion only applies while a code of a linked `voucher.type = promotion` is attached |
+| `is_exclusive`                 | boolean                                                            | N    | false   |                                                                                            | Combines with nothing (§8.7)                                                                         |
+| `combines_with_catalogue`      | boolean                                                            | N    | true    | ignored when `type = catalogue`                                                            | May apply on units already discounted by a catalogue promotion                                       |
+| `combines_with_line`           | boolean                                                            | N    | true    |                                                                                            | May coexist with line offers (bundle/BXGY/qty tiers) on the same checkout                            |
+| `combines_with_order`          | boolean                                                            | N    | true    |                                                                                            | May coexist with other order-class promotions                                                        |
+| `combines_with_voucher`        | boolean                                                            | N    | true    |                                                                                            | May coexist with voucher codes                                                                       |
+| `combines_with_shipping`       | boolean                                                            | N    | true    |                                                                                            | May coexist with shipping discounts                                                                  |
+| `eligible_customer_group_ids`  | uuid[]                                                             | N    | `'{}'`  | each → `customer_group.id`; ≤ 50                                                           | Empty = no group restriction; else customer must be in ≥ 1                                           |
+| `excluded_customer_group_ids`  | uuid[]                                                             | N    | `'{}'`  | each → `customer_group.id`; ≤ 50                                                           | Customer in any ⇒ ineligible (e.g. Wholesale)                                                        |
+| `eligible_segment_ids`         | uuid[]                                                             | N    | `'{}'`  | each → `segment.id` (F19); ≤ 20                                                            | Customer must be a current member of ≥ 1                                                             |
+| `eligible_loyalty_tier_ids`    | uuid[]                                                             | N    | `'{}'`  | each → `loyalty_tier.id` (F20); ≤ 20                                                       | Customer's current tier must be in list                                                              |
+| `first_order_only`             | boolean                                                            | N    | false   |                                                                                            | Customer/email has no prior non-cancelled order in environment                                       |
+| `requires_login`               | boolean                                                            | N    | false   | forced true when segments/tiers set                                                        | Guest checkouts ineligible                                                                           |
+| `max_redemptions`              | integer                                                            | Y    |         | ≥ 1                                                                                        | Total orders that may use it (all channels)                                                          |
+| `max_redemptions_per_customer` | integer                                                            | Y    |         | ≥ 1                                                                                        | Per customer (customer_id, else normalized email)                                                    |
+| `max_applications_per_order`   | integer                                                            | Y    |         | ≥ 1; line-offer types only                                                                 | Max bundle/BXGY instances or tier applications per order                                             |
+| `budget_amounts`               | jsonb                                                              | N    | `'{}'`  | schema §5.1.1                                                                              | Max total discount per channel                                                                       |
+| `budget_overflow`              | enum(cap, skip)                                                    | N    | `cap`   |                                                                                            | When remaining budget < computed discount: cap discount at remaining, or skip promotion              |
+| `redemption_count`             | integer                                                            | N    | 0       | ≥ 0                                                                                        | Cache: reserved(non-expired)+redeemed                                                                |
+| `discount_totals`              | jsonb                                                              | N    | `'{}'`  | `{ "<channel_id>": "1234.5600" }`                                                          | Cache: discount granted per channel (redeemed + live reserved)                                       |
+| `exclude_discounted_items`     | boolean                                                            | N    | false   |                                                                                            | Skip units on compare-at sale or with catalogue discount                                             |
+| `exclude_price_list_items`     | boolean                                                            | N    | true    |                                                                                            | Skip units whose base price came from an F12 price list                                              |
+| `exclude_predicate`            | jsonb                                                              | Y    |         | catalogue predicate §8.2                                                                   | Units matching are never eligible                                                                    |
+| `show_on_storefront`           | boolean                                                            | N    | true    |                                                                                            | Listed by Storefront `promotion.list_active`, shown in badges & offers                               |
+| `near_miss_enabled`            | boolean                                                            | N    | true    |                                                                                            | Produce near-miss hints                                                                              |
+| `external_reference`           | text                                                               | Y    |         | unique per env when not null                                                               |                                                                                                      |
 
 Indexes: `(environment_id, status, starts_at)`; `(environment_id, status, ends_at)`; `(environment_id, type, status)`; `(environment_id, external_reference) UNIQUE WHERE external_reference IS NOT NULL`; GIN `(environment_id, eligible_customer_group_ids)`; trigram on `name` for search.
 
 Notes:
+
 - **No soft delete.** `promotion.delete` is allowed only when `redemption_count = 0` and no `order_discount` references it; otherwise archive.
 - `type` cannot change after the first activation (`STATE_TRANSITION`). Before that it can change only if rules are compatible.
 
@@ -245,61 +247,63 @@ Notes:
   "maxProperties": 100
 }
 ```
+
 Example (API, prefixed ids): `{ "chn_PL": "5000.00", "chn_DE": "1200.00" }`. A channel absent from the map has no amount budget.
 
 ### 5.2 `promotion_translation`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `environment_id` | uuid | N | | | |
-| `promotion_id` | uuid | N | | PK part, FK → `promotion.id` ON DELETE CASCADE | |
-| `locale` | text | N | | PK part, BCP-47, enabled in env | |
-| `name` | text | Y | | ≤ 250 | |
-| `description` | jsonb | Y | | rich text | |
-| `storefront_label` | text | Y | | ≤ 60 | |
-| `near_miss_template` | text | Y | | ≤ 200 | |
-| `group_labels` | jsonb | N | `'{}'` | `{ "<bundle_group_id>": "Tie" }`, values ≤ 80 | Translations of `promotion_bundle_group.label` (avoids a separate translation table) |
-| `translated_by` | enum(human, machine) | N | `human` | | 01 §12 |
-| `status` | enum(draft, published) | N | `published` | | |
-| `source_hash` | text | N | | | Outdated detection |
-| `updated_at` | timestamptz | N | now() | | |
+| Column               | Type                   | Null | Default     | Constraints / FK                               | Description                                                                          |
+| -------------------- | ---------------------- | ---- | ----------- | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `environment_id`     | uuid                   | N    |             |                                                |                                                                                      |
+| `promotion_id`       | uuid                   | N    |             | PK part, FK → `promotion.id` ON DELETE CASCADE |                                                                                      |
+| `locale`             | text                   | N    |             | PK part, BCP-47, enabled in env                |                                                                                      |
+| `name`               | text                   | Y    |             | ≤ 250                                          |                                                                                      |
+| `description`        | jsonb                  | Y    |             | rich text                                      |                                                                                      |
+| `storefront_label`   | text                   | Y    |             | ≤ 60                                           |                                                                                      |
+| `near_miss_template` | text                   | Y    |             | ≤ 200                                          |                                                                                      |
+| `group_labels`       | jsonb                  | N    | `'{}'`      | `{ "<bundle_group_id>": "Tie" }`, values ≤ 80  | Translations of `promotion_bundle_group.label` (avoids a separate translation table) |
+| `translated_by`      | enum(human, machine)   | N    | `human`     |                                                | 01 §12                                                                               |
+| `status`             | enum(draft, published) | N    | `published` |                                                |                                                                                      |
+| `source_hash`        | text                   | N    |             |                                                | Outdated detection                                                                   |
+| `updated_at`         | timestamptz            | N    | now()       |                                                |                                                                                      |
 
 PK `(promotion_id, locale)`; index `(environment_id, locale)`.
 
 ### 5.3 `promotion_rule`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| ＋ standard columns | | | | | |
-| `promotion_id` | uuid | N | | FK → `promotion.id` ON DELETE CASCADE | |
-| `name` | text | Y | | ≤ 120 | Internal label ("Suits 20 %") |
-| `sort_order` | integer | N | 0 | | Display & tie-break order within promotion |
-| `catalogue_predicate` | jsonb | Y | | §8.2; required for `catalogue`; optional "eligible items" filter for `order`/`tiered(subtotal)`/`shipping`; for `tiered(quantity)` selects counted units | Unit eligibility |
-| `order_predicate` | jsonb | Y | | §8.2; not allowed for `catalogue` | Cart/customer/context condition |
-| `reward_type` | enum(item_discount, subtotal_discount, shipping_discount, gift) | N | | compatibility matrix §6 BR-F13-05 | What is reduced |
-| `reward_value_type` | enum(percentage, fixed, fixed_price) | Y | | NULL iff `reward_type = gift` | |
-| `reward_value` | numeric(19,4) | Y | | percentage: 0 < v ≤ 100; must be NULL for fixed/fixed_price (they are per channel) | Default percentage for all channels |
-| `tier_basis` | enum(quantity, subtotal) | Y | | required iff promotion `type = tiered` | |
-| `tier_mode` | enum(all_units, incremental) | Y | `all_units` | `tiered` + `quantity` only | `all_units`: reached tier applies to every eligible unit; `incremental`: each unit priced by the tier its ordinal falls into |
-| `bundle_reward_mode` | enum(per_item, fixed_off_instance, fixed_instance_price) | Y | | `bundle`/`buy_x_get_y` only | §8.5 |
-| `repeat` | boolean | N | true | line offers | Apply as many instances as the cart allows (bounded by `promotion.max_applications_per_order`) |
-| `unit_selection` | enum(most_expensive_first, cheapest_first) | N | `most_expensive_first` | line offers | Order in which qualifier units are consumed; reward units are always taken from the opposite end (cheapest first) unless `reward_unit_selection` set |
-| `reward_unit_selection` | enum(cheapest_first, most_expensive_first) | N | `cheapest_first` | line offers | Which eligible units receive the reward |
-| `gift_variant_ids` | uuid[] | N | `'{}'` | each → `product_variant.id`; 1–10 when `reward_type = gift` | Candidate gift variants |
-| `gift_quantity` | integer | N | 1 | 1–10 | Units per gift |
-| `gift_selection` | enum(first_available, customer_choice) | N | `first_available` | | `customer_choice`: storefront lets shopper pick among `gift_variant_ids` (F15 `checkout.gift_select`) |
-| `shipping_method_ids` | uuid[] | N | `'{}'` | each → `shipping_method.id` (F17) | `shipping_discount`: restrict to methods; empty = all |
-| `shipping_country_codes` | char(2)[] | N | `'{}'` | | `shipping_discount`: restrict to destination countries |
+| Column                   | Type                                                            | Null | Default                | Constraints / FK                                                                                                                                         | Description                                                                                                                                          |
+| ------------------------ | --------------------------------------------------------------- | ---- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ＋ standard columns      |                                                                 |      |                        |                                                                                                                                                          |                                                                                                                                                      |
+| `promotion_id`           | uuid                                                            | N    |                        | FK → `promotion.id` ON DELETE CASCADE                                                                                                                    |                                                                                                                                                      |
+| `name`                   | text                                                            | Y    |                        | ≤ 120                                                                                                                                                    | Internal label ("Suits 20 %")                                                                                                                        |
+| `sort_order`             | integer                                                         | N    | 0                      |                                                                                                                                                          | Display & tie-break order within promotion                                                                                                           |
+| `catalogue_predicate`    | jsonb                                                           | Y    |                        | §8.2; required for `catalogue`; optional "eligible items" filter for `order`/`tiered(subtotal)`/`shipping`; for `tiered(quantity)` selects counted units | Unit eligibility                                                                                                                                     |
+| `order_predicate`        | jsonb                                                           | Y    |                        | §8.2; not allowed for `catalogue`                                                                                                                        | Cart/customer/context condition                                                                                                                      |
+| `reward_type`            | enum(item_discount, subtotal_discount, shipping_discount, gift) | N    |                        | compatibility matrix §6 BR-F13-05                                                                                                                        | What is reduced                                                                                                                                      |
+| `reward_value_type`      | enum(percentage, fixed, fixed_price)                            | Y    |                        | NULL iff `reward_type = gift`                                                                                                                            |                                                                                                                                                      |
+| `reward_value`           | numeric(19,4)                                                   | Y    |                        | percentage: 0 < v ≤ 100; must be NULL for fixed/fixed_price (they are per channel)                                                                       | Default percentage for all channels                                                                                                                  |
+| `tier_basis`             | enum(quantity, subtotal)                                        | Y    |                        | required iff promotion `type = tiered`                                                                                                                   |                                                                                                                                                      |
+| `tier_mode`              | enum(all_units, incremental)                                    | Y    | `all_units`            | `tiered` + `quantity` only                                                                                                                               | `all_units`: reached tier applies to every eligible unit; `incremental`: each unit priced by the tier its ordinal falls into                         |
+| `bundle_reward_mode`     | enum(per_item, fixed_off_instance, fixed_instance_price)        | Y    |                        | `bundle`/`buy_x_get_y` only                                                                                                                              | §8.5                                                                                                                                                 |
+| `repeat`                 | boolean                                                         | N    | true                   | line offers                                                                                                                                              | Apply as many instances as the cart allows (bounded by `promotion.max_applications_per_order`)                                                       |
+| `unit_selection`         | enum(most_expensive_first, cheapest_first)                      | N    | `most_expensive_first` | line offers                                                                                                                                              | Order in which qualifier units are consumed; reward units are always taken from the opposite end (cheapest first) unless `reward_unit_selection` set |
+| `reward_unit_selection`  | enum(cheapest_first, most_expensive_first)                      | N    | `cheapest_first`       | line offers                                                                                                                                              | Which eligible units receive the reward                                                                                                              |
+| `gift_variant_ids`       | uuid[]                                                          | N    | `'{}'`                 | each → `product_variant.id`; 1–10 when `reward_type = gift`                                                                                              | Candidate gift variants                                                                                                                              |
+| `gift_quantity`          | integer                                                         | N    | 1                      | 1–10                                                                                                                                                     | Units per gift                                                                                                                                       |
+| `gift_selection`         | enum(first_available, customer_choice)                          | N    | `first_available`      |                                                                                                                                                          | `customer_choice`: storefront lets shopper pick among `gift_variant_ids` (F15 `checkout.gift_select`)                                                |
+| `shipping_method_ids`    | uuid[]                                                          | N    | `'{}'`                 | each → `shipping_method.id` (F17)                                                                                                                        | `shipping_discount`: restrict to methods; empty = all                                                                                                |
+| `shipping_country_codes` | char(2)[]                                                       | N    | `'{}'`                 |                                                                                                                                                          | `shipping_discount`: restrict to destination countries                                                                                               |
 
 Indexes: `(environment_id, promotion_id, sort_order)`.
 
 Validation (on write; error `INVALID` with `field`):
+
 - `catalogue` type: `reward_type = item_discount`, `catalogue_predicate` required, `order_predicate` NULL.
 - `order` type: `reward_type ∈ {subtotal_discount, gift}`.
 - `shipping` type: `reward_type = shipping_discount`.
 - `buy_x_get_y`: ≥ 1 group with role `qualifier` and ≥ 1 with role `reward`; `reward_type = item_discount`.
 - `bundle`: ≥ 1 group (single group allowed: mix-and-match "any 3 for 199"); at most 10 groups.
-- `tiered` + `quantity`: exactly 1 group (role `both`) *or* `catalogue_predicate`; `reward_type = item_discount`.
+- `tiered` + `quantity`: exactly 1 group (role `both`) _or_ `catalogue_predicate`; `reward_type = item_discount`.
 - `tiered` + `subtotal`: `reward_type ∈ {subtotal_discount, gift, shipping_discount}`.
 - Max rules per promotion: 50 (`catalogue`), 1 (all other types).
 
@@ -307,17 +311,17 @@ Validation (on write; error `INVALID` with `field`):
 
 Channel participation and channel-currency values for a rule. A rule applies in a channel **iff** a row exists.
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `environment_id` | uuid | N | | | |
-| `promotion_rule_id` | uuid | N | | PK part, FK → `promotion_rule.id` ON DELETE CASCADE | |
-| `channel_id` | uuid | N | | PK part, FK → `channel.id` | |
-| `currency` | char(3) | N | | = `channel.currency` (denormalized, validated) | |
-| `reward_value` | numeric(19,4) | Y | | percentage override (0<v≤100) or amount (≥ 0.01) for fixed/fixed_price | Required when rule is fixed/fixed_price and not tiered |
-| `max_discount_amount` | numeric(19,4) | Y | | > 0 | Cap per order per rule ("20 % up to 100 PLN") |
-| `tiers` | jsonb | Y | | schema §5.4.1; required for `tiered` | Thresholds & values in channel currency |
-| `bundle_price_amount` | numeric(19,4) | Y | | > 0; required when `bundle_reward_mode ∈ {fixed_off_instance, fixed_instance_price}` | Fixed off per instance or fixed instance price |
-| `created_at` / `updated_at` | timestamptz | N | now() | | |
+| Column                      | Type          | Null | Default | Constraints / FK                                                                     | Description                                            |
+| --------------------------- | ------------- | ---- | ------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `environment_id`            | uuid          | N    |         |                                                                                      |                                                        |
+| `promotion_rule_id`         | uuid          | N    |         | PK part, FK → `promotion_rule.id` ON DELETE CASCADE                                  |                                                        |
+| `channel_id`                | uuid          | N    |         | PK part, FK → `channel.id`                                                           |                                                        |
+| `currency`                  | char(3)       | N    |         | = `channel.currency` (denormalized, validated)                                       |                                                        |
+| `reward_value`              | numeric(19,4) | Y    |         | percentage override (0<v≤100) or amount (≥ 0.01) for fixed/fixed_price               | Required when rule is fixed/fixed_price and not tiered |
+| `max_discount_amount`       | numeric(19,4) | Y    |         | > 0                                                                                  | Cap per order per rule ("20 % up to 100 PLN")          |
+| `tiers`                     | jsonb         | Y    |         | schema §5.4.1; required for `tiered`                                                 | Thresholds & values in channel currency                |
+| `bundle_price_amount`       | numeric(19,4) | Y    |         | > 0; required when `bundle_reward_mode ∈ {fixed_off_instance, fixed_instance_price}` | Fixed off per instance or fixed instance price         |
+| `created_at` / `updated_at` | timestamptz   | N    | now()   |                                                                                      |                                                        |
 
 PK `(promotion_rule_id, channel_id)`; index `(environment_id, channel_id)`.
 
@@ -325,13 +329,21 @@ PK `(promotion_rule_id, channel_id)`; index `(environment_id, channel_id)`.
 
 ```json
 {
-  "type": "array", "minItems": 1, "maxItems": 10,
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 10,
   "items": {
     "type": "object",
     "required": ["threshold", "value"],
     "properties": {
-      "threshold": { "type": "string", "description": "quantity (integer string) when tier_basis=quantity; money decimal string when subtotal" },
-      "value_type": { "enum": ["percentage", "fixed", "fixed_price"], "description": "defaults to rule.reward_value_type" },
+      "threshold": {
+        "type": "string",
+        "description": "quantity (integer string) when tier_basis=quantity; money decimal string when subtotal"
+      },
+      "value_type": {
+        "enum": ["percentage", "fixed", "fixed_price"],
+        "description": "defaults to rule.reward_value_type"
+      },
       "value": { "type": "string", "pattern": "^\\d{1,15}(\\.\\d{1,4})?$" },
       "gift_variant_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },
       "label": { "type": "string", "maxLength": 60 }
@@ -340,6 +352,7 @@ PK `(promotion_rule_id, channel_id)`; index `(environment_id, channel_id)`.
   }
 }
 ```
+
 Thresholds must be strictly increasing; values must be non-decreasing in customer benefit (validation warning, not error). Examples:
 
 ```json
@@ -355,18 +368,18 @@ Thresholds must be strictly increasing; values must be non-decreasing in custome
 
 ### 5.5 `promotion_bundle_group`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `id` | uuid | N | | PK | (exposed as `bgr_…` nested id; see §17) |
-| `environment_id` | uuid | N | | | |
-| `promotion_rule_id` | uuid | N | | FK → `promotion_rule.id` ON DELETE CASCADE | |
-| `label` | text | N | | 1–80; translations in `promotion_translation.group_labels` | "Suit", "Tie" |
-| `role` | enum(qualifier, reward, both) | N | `both` | | `qualifier`: must be present, not discounted; `reward`: present and discounted; `both`: present and discounted |
-| `selector` | jsonb | N | | catalogue predicate §8.2 | Which units can fill the group |
-| `quantity` | integer | N | 1 | 1–100 | Units consumed per instance |
-| `reward_value_override` | numeric(7,4) | Y | | 0 < v ≤ 100; only `bundle_reward_mode = per_item` with percentage | Group-specific % (e.g. suit 0 %… tie 50 %) |
-| `sort_order` | integer | N | 0 | | Display order; tie-break in matching |
-| `created_at` / `updated_at` | timestamptz | N | now() | | |
+| Column                      | Type                          | Null | Default | Constraints / FK                                                  | Description                                                                                                    |
+| --------------------------- | ----------------------------- | ---- | ------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `id`                        | uuid                          | N    |         | PK                                                                | (exposed as `bgr_…` nested id; see §17)                                                                        |
+| `environment_id`            | uuid                          | N    |         |                                                                   |                                                                                                                |
+| `promotion_rule_id`         | uuid                          | N    |         | FK → `promotion_rule.id` ON DELETE CASCADE                        |                                                                                                                |
+| `label`                     | text                          | N    |         | 1–80; translations in `promotion_translation.group_labels`        | "Suit", "Tie"                                                                                                  |
+| `role`                      | enum(qualifier, reward, both) | N    | `both`  |                                                                   | `qualifier`: must be present, not discounted; `reward`: present and discounted; `both`: present and discounted |
+| `selector`                  | jsonb                         | N    |         | catalogue predicate §8.2                                          | Which units can fill the group                                                                                 |
+| `quantity`                  | integer                       | N    | 1       | 1–100                                                             | Units consumed per instance                                                                                    |
+| `reward_value_override`     | numeric(7,4)                  | Y    |         | 0 < v ≤ 100; only `bundle_reward_mode = per_item` with percentage | Group-specific % (e.g. suit 0 %… tie 50 %)                                                                     |
+| `sort_order`                | integer                       | N    | 0       |                                                                   | Display order; tie-break in matching                                                                           |
+| `created_at` / `updated_at` | timestamptz                   | N    | now()   |                                                                   |                                                                                                                |
 
 Index `(environment_id, promotion_rule_id, sort_order)`.
 
@@ -374,16 +387,16 @@ Index `(environment_id, promotion_rule_id, sort_order)`.
 
 Materialized set of variants matching a rule's `catalogue_predicate` or a bundle group's `selector`. Makes catalogue lookups O(1) per variant and powers "matches N products" and `offers_for_product`.
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `environment_id` | uuid | N | | | |
-| `promotion_rule_id` | uuid | N | | FK → `promotion_rule.id` ON DELETE CASCADE | |
-| `bundle_group_id` | uuid | Y | | FK → `promotion_bundle_group.id` ON DELETE CASCADE | NULL = rule-level predicate |
-| `variant_id` | uuid | N | | FK → `product_variant.id` ON DELETE CASCADE | |
-| `product_id` | uuid | N | | FK → `product.id` ON DELETE CASCADE | Denormalized |
-| `promotion_id` | uuid | N | | FK → `promotion.id` ON DELETE CASCADE | Denormalized |
-| `is_excluded` | boolean | N | false | | Matches `promotion.exclude_predicate` (kept for diagnostics) |
-| `matched_at` | timestamptz | N | now() | | |
+| Column              | Type        | Null | Default | Constraints / FK                                   | Description                                                  |
+| ------------------- | ----------- | ---- | ------- | -------------------------------------------------- | ------------------------------------------------------------ |
+| `environment_id`    | uuid        | N    |         |                                                    |                                                              |
+| `promotion_rule_id` | uuid        | N    |         | FK → `promotion_rule.id` ON DELETE CASCADE         |                                                              |
+| `bundle_group_id`   | uuid        | Y    |         | FK → `promotion_bundle_group.id` ON DELETE CASCADE | NULL = rule-level predicate                                  |
+| `variant_id`        | uuid        | N    |         | FK → `product_variant.id` ON DELETE CASCADE        |                                                              |
+| `product_id`        | uuid        | N    |         | FK → `product.id` ON DELETE CASCADE                | Denormalized                                                 |
+| `promotion_id`      | uuid        | N    |         | FK → `promotion.id` ON DELETE CASCADE              | Denormalized                                                 |
+| `is_excluded`       | boolean     | N    | false   |                                                    | Matches `promotion.exclude_predicate` (kept for diagnostics) |
+| `matched_at`        | timestamptz | N    | now()   |                                                    |                                                              |
 
 Unique `(environment_id, promotion_rule_id, coalesce(bundle_group_id, '00000000-0000-0000-0000-000000000000'), variant_id)`; index `(environment_id, variant_id)`; `(environment_id, product_id)`; `(environment_id, promotion_id)`.
 
@@ -391,26 +404,26 @@ Notes: price-range leaves (`price` field) are **not** materialized (they depend 
 
 ### 5.7 `promotion_redemption` — **NEW — not in registry**
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `id` | uuid | N | | PK | |
-| `environment_id` | uuid | N | | | |
-| `promotion_id` | uuid | N | | FK → `promotion.id` | |
-| `promotion_rule_id` | uuid | Y | | FK → `promotion_rule.id` ON DELETE SET NULL | |
-| `channel_id` | uuid | N | | FK → `channel.id` | |
-| `currency` | char(3) | N | | | |
-| `checkout_id` | uuid | Y | | FK → `checkout.id` ON DELETE SET NULL | |
-| `order_id` | uuid | Y | | FK → `sales_order.id` | |
-| `customer_id` | uuid | Y | | FK → `customer.id` ON DELETE SET NULL | |
-| `customer_email` | citext | Y | | normalized §8.10 | For guest per-customer limits |
-| `discount_amount` | numeric(19,4) | N | | ≥ 0 | Total granted by this promotion in this order |
-| `application_count` | integer | N | 1 | ≥ 1 | Bundle/BXGY instances or tiers applied |
-| `status` | enum(reserved, redeemed, released) | N | `reserved` | §7.3 | |
-| `reserved_until` | timestamptz | Y | | | Reservation expiry |
-| `redeemed_at` | timestamptz | Y | | | |
-| `released_at` | timestamptz | Y | | | |
-| `release_reason` | enum(checkout_expired, discount_removed, order_cancelled, order_expired, payment_failed, manual, draft_deleted) | Y | | | |
-| `created_at` | timestamptz | N | now() | | |
+| Column              | Type                                                                                                            | Null | Default    | Constraints / FK                            | Description                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------------- | ---- | ---------- | ------------------------------------------- | --------------------------------------------- |
+| `id`                | uuid                                                                                                            | N    |            | PK                                          |                                               |
+| `environment_id`    | uuid                                                                                                            | N    |            |                                             |                                               |
+| `promotion_id`      | uuid                                                                                                            | N    |            | FK → `promotion.id`                         |                                               |
+| `promotion_rule_id` | uuid                                                                                                            | Y    |            | FK → `promotion_rule.id` ON DELETE SET NULL |                                               |
+| `channel_id`        | uuid                                                                                                            | N    |            | FK → `channel.id`                           |                                               |
+| `currency`          | char(3)                                                                                                         | N    |            |                                             |                                               |
+| `checkout_id`       | uuid                                                                                                            | Y    |            | FK → `checkout.id` ON DELETE SET NULL       |                                               |
+| `order_id`          | uuid                                                                                                            | Y    |            | FK → `sales_order.id`                       |                                               |
+| `customer_id`       | uuid                                                                                                            | Y    |            | FK → `customer.id` ON DELETE SET NULL       |                                               |
+| `customer_email`    | citext                                                                                                          | Y    |            | normalized §8.10                            | For guest per-customer limits                 |
+| `discount_amount`   | numeric(19,4)                                                                                                   | N    |            | ≥ 0                                         | Total granted by this promotion in this order |
+| `application_count` | integer                                                                                                         | N    | 1          | ≥ 1                                         | Bundle/BXGY instances or tiers applied        |
+| `status`            | enum(reserved, redeemed, released)                                                                              | N    | `reserved` | §7.3                                        |                                               |
+| `reserved_until`    | timestamptz                                                                                                     | Y    |            |                                             | Reservation expiry                            |
+| `redeemed_at`       | timestamptz                                                                                                     | Y    |            |                                             |                                               |
+| `released_at`       | timestamptz                                                                                                     | Y    |            |                                             |                                               |
+| `release_reason`    | enum(checkout_expired, discount_removed, order_cancelled, order_expired, payment_failed, manual, draft_deleted) | Y    |            |                                             |                                               |
+| `created_at`        | timestamptz                                                                                                     | N    | now()      |                                             |                                               |
 
 Indexes: `(environment_id, promotion_id, status)`; `(environment_id, promotion_id, customer_id) WHERE status <> 'released'`; `(environment_id, promotion_id, customer_email) WHERE status <> 'released'`; `(environment_id, checkout_id)`; `(environment_id, order_id)`; unique `(environment_id, promotion_id, checkout_id) WHERE status = 'reserved'`.
 
@@ -418,54 +431,54 @@ Only promotions with `max_redemptions`, `max_redemptions_per_customer`, `budget_
 
 ### 5.8 `voucher`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| ＋ standard columns | | | | | |
-| `name` [T] | text | N | | 1–250 | Shown on checkout discount line ("Welcome 10 %") |
-| `description` [T] | jsonb | Y | | rich text | Terms |
-| `type` | enum(entire_order, specific_items, shipping, free_gift, promotion) | N | | immutable after first redemption | §8.8 |
-| `status` | enum(draft, scheduled, active, paused, ended, archived) | N | `draft` | §7.1 (same machine as promotion) | |
-| `end_reason` | enum(schedule, manual, budget_exhausted, redemption_limit_reached) | Y | | | |
-| `starts_at` / `ends_at` | timestamptz | Y | | `ends_at > starts_at` | Validity window |
-| `started_at` / `ended_at` / `archived_at` | timestamptz | Y | | | |
-| `source` | enum(manual, automation, loyalty, referral, api, import) | N | `manual` | | Who created the definition (F20 rewards create `loyalty` vouchers) |
-| `code_mode` | enum(shared, unique) | N | `shared` | | UI hint: shared = 1 public code; unique = many single-use/personal codes |
-| `reward_value_type` | enum(percentage, fixed, fixed_price) | Y | | NULL for `free_gift`/`promotion`; `fixed_price` only for `shipping` | |
-| `reward_value` | numeric(19,4) | Y | | percentage default (0 < v ≤ 100) | Per-channel overrides/amounts in `voucher_channel_listing` |
-| `item_application` | enum(each_unit, eligible_subtotal, cheapest_unit) | N | `eligible_subtotal` | `specific_items` only | `each_unit`: value applied per eligible unit; `eligible_subtotal`: value applied once to the sum of eligible items and allocated; `cheapest_unit`: applied once to the single cheapest eligible unit ("apply once per order") |
-| `max_discounted_units` | integer | Y | | ≥ 1; `each_unit` only | Cap of units discounted |
-| `applicability_predicate` | jsonb | Y | | catalogue predicate §8.2 | Advanced eligibility (attributes, price range) combined with `voucher_applicability` |
-| `gift_variant_ids` | uuid[] | N | `'{}'` | 1–10 when `free_gift` | |
-| `gift_quantity` | integer | N | 1 | 1–10 | |
-| `promotion_id` | uuid | Y | | FK → `promotion.id`; required iff `type = promotion`; target must have `is_code_gated = true` | Code unlocks this promotion |
-| `shipping_country_codes` | char(2)[] | N | `'{}'` | `shipping` only | Empty = all |
-| `shipping_method_ids` | uuid[] | N | `'{}'` | `shipping` only | Empty = all |
-| `usage_limit` | integer | Y | | ≥ 1 | Total redemptions across all codes |
-| `usage_count` | integer | N | 0 | | Cache: reserved(live)+redeemed |
-| `default_code_max_uses` | integer | Y | | ≥ 1 | Default `voucher_code.max_uses` for new codes (1 = single-use) |
-| `max_uses_per_customer` | integer | Y | | ≥ 1 (1 = "once per customer") | Counted across all codes of the voucher |
-| `new_customers_only` | boolean | N | false | | No prior non-cancelled order by customer/email |
-| `staff_only` | boolean | N | false | | Only draft orders / order edits by staff (F18) or checkouts created via Admin API with staff actor |
-| `requires_login` | boolean | N | false | forced true when segment/tier eligibility set | |
-| `min_quantity` | integer | Y | | ≥ 1 | Min eligible units in cart |
-| `eligible_customer_group_ids` | uuid[] | N | `'{}'` | | as promotion |
-| `excluded_customer_group_ids` | uuid[] | N | `'{}'` | | |
-| `eligible_segment_ids` | uuid[] | N | `'{}'` | | |
-| `eligible_loyalty_tier_ids` | uuid[] | N | `'{}'` | | |
-| `combines_with_catalogue` | boolean | N | true | | Applies to units already discounted by catalogue promotions (else those units are not eligible) |
-| `combines_with_line` | boolean | N | true | | Applies alongside line offers (else units consumed by line offers not eligible) |
-| `combines_with_order_promotions` | boolean | N | true | | Else: if any order promotion applied, voucher is rejected (`VOUCHER_NOT_COMBINABLE`) unless voucher gives more (see §8.7 step "voucher vs order") |
-| `combines_with_other_vouchers` | boolean | N | false | | Needed for multi-code checkouts |
-| `combines_with_shipping` | boolean | N | true | | |
-| `exclude_discounted_items` | boolean | N | false | | |
-| `exclude_price_list_items` | boolean | N | true | | |
-| `budget_amounts` | jsonb | N | `'{}'` | as §5.1.1 | |
-| `budget_overflow` | enum(cap, skip) | N | `cap` | | |
-| `discount_totals` | jsonb | N | `'{}'` | cache | |
-| `priority` | integer | N | 0 | 0–1000 | Ordering among multiple vouchers on one checkout |
-| `personal_code_settings` | jsonb | Y | | schema §5.8.1 | Defaults for `voucher.issue_personal_code` |
-| `show_in_customer_wallet` | boolean | N | true | | Assigned codes visible in storefront `customer.vouchers` |
-| `external_reference` | text | Y | | unique per env | |
+| Column                                    | Type                                                               | Null | Default             | Constraints / FK                                                                              | Description                                                                                                                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------ | ---- | ------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ＋ standard columns                       |                                                                    |      |                     |                                                                                               |                                                                                                                                                                                                                               |
+| `name` [T]                                | text                                                               | N    |                     | 1–250                                                                                         | Shown on checkout discount line ("Welcome 10 %")                                                                                                                                                                              |
+| `description` [T]                         | jsonb                                                              | Y    |                     | rich text                                                                                     | Terms                                                                                                                                                                                                                         |
+| `type`                                    | enum(entire_order, specific_items, shipping, free_gift, promotion) | N    |                     | immutable after first redemption                                                              | §8.8                                                                                                                                                                                                                          |
+| `status`                                  | enum(draft, scheduled, active, paused, ended, archived)            | N    | `draft`             | §7.1 (same machine as promotion)                                                              |                                                                                                                                                                                                                               |
+| `end_reason`                              | enum(schedule, manual, budget_exhausted, redemption_limit_reached) | Y    |                     |                                                                                               |                                                                                                                                                                                                                               |
+| `starts_at` / `ends_at`                   | timestamptz                                                        | Y    |                     | `ends_at > starts_at`                                                                         | Validity window                                                                                                                                                                                                               |
+| `started_at` / `ended_at` / `archived_at` | timestamptz                                                        | Y    |                     |                                                                                               |                                                                                                                                                                                                                               |
+| `source`                                  | enum(manual, automation, loyalty, referral, api, import)           | N    | `manual`            |                                                                                               | Who created the definition (F20 rewards create `loyalty` vouchers)                                                                                                                                                            |
+| `code_mode`                               | enum(shared, unique)                                               | N    | `shared`            |                                                                                               | UI hint: shared = 1 public code; unique = many single-use/personal codes                                                                                                                                                      |
+| `reward_value_type`                       | enum(percentage, fixed, fixed_price)                               | Y    |                     | NULL for `free_gift`/`promotion`; `fixed_price` only for `shipping`                           |                                                                                                                                                                                                                               |
+| `reward_value`                            | numeric(19,4)                                                      | Y    |                     | percentage default (0 < v ≤ 100)                                                              | Per-channel overrides/amounts in `voucher_channel_listing`                                                                                                                                                                    |
+| `item_application`                        | enum(each_unit, eligible_subtotal, cheapest_unit)                  | N    | `eligible_subtotal` | `specific_items` only                                                                         | `each_unit`: value applied per eligible unit; `eligible_subtotal`: value applied once to the sum of eligible items and allocated; `cheapest_unit`: applied once to the single cheapest eligible unit ("apply once per order") |
+| `max_discounted_units`                    | integer                                                            | Y    |                     | ≥ 1; `each_unit` only                                                                         | Cap of units discounted                                                                                                                                                                                                       |
+| `applicability_predicate`                 | jsonb                                                              | Y    |                     | catalogue predicate §8.2                                                                      | Advanced eligibility (attributes, price range) combined with `voucher_applicability`                                                                                                                                          |
+| `gift_variant_ids`                        | uuid[]                                                             | N    | `'{}'`              | 1–10 when `free_gift`                                                                         |                                                                                                                                                                                                                               |
+| `gift_quantity`                           | integer                                                            | N    | 1                   | 1–10                                                                                          |                                                                                                                                                                                                                               |
+| `promotion_id`                            | uuid                                                               | Y    |                     | FK → `promotion.id`; required iff `type = promotion`; target must have `is_code_gated = true` | Code unlocks this promotion                                                                                                                                                                                                   |
+| `shipping_country_codes`                  | char(2)[]                                                          | N    | `'{}'`              | `shipping` only                                                                               | Empty = all                                                                                                                                                                                                                   |
+| `shipping_method_ids`                     | uuid[]                                                             | N    | `'{}'`              | `shipping` only                                                                               | Empty = all                                                                                                                                                                                                                   |
+| `usage_limit`                             | integer                                                            | Y    |                     | ≥ 1                                                                                           | Total redemptions across all codes                                                                                                                                                                                            |
+| `usage_count`                             | integer                                                            | N    | 0                   |                                                                                               | Cache: reserved(live)+redeemed                                                                                                                                                                                                |
+| `default_code_max_uses`                   | integer                                                            | Y    |                     | ≥ 1                                                                                           | Default `voucher_code.max_uses` for new codes (1 = single-use)                                                                                                                                                                |
+| `max_uses_per_customer`                   | integer                                                            | Y    |                     | ≥ 1 (1 = "once per customer")                                                                 | Counted across all codes of the voucher                                                                                                                                                                                       |
+| `new_customers_only`                      | boolean                                                            | N    | false               |                                                                                               | No prior non-cancelled order by customer/email                                                                                                                                                                                |
+| `staff_only`                              | boolean                                                            | N    | false               |                                                                                               | Only draft orders / order edits by staff (F18) or checkouts created via Admin API with staff actor                                                                                                                            |
+| `requires_login`                          | boolean                                                            | N    | false               | forced true when segment/tier eligibility set                                                 |                                                                                                                                                                                                                               |
+| `min_quantity`                            | integer                                                            | Y    |                     | ≥ 1                                                                                           | Min eligible units in cart                                                                                                                                                                                                    |
+| `eligible_customer_group_ids`             | uuid[]                                                             | N    | `'{}'`              |                                                                                               | as promotion                                                                                                                                                                                                                  |
+| `excluded_customer_group_ids`             | uuid[]                                                             | N    | `'{}'`              |                                                                                               |                                                                                                                                                                                                                               |
+| `eligible_segment_ids`                    | uuid[]                                                             | N    | `'{}'`              |                                                                                               |                                                                                                                                                                                                                               |
+| `eligible_loyalty_tier_ids`               | uuid[]                                                             | N    | `'{}'`              |                                                                                               |                                                                                                                                                                                                                               |
+| `combines_with_catalogue`                 | boolean                                                            | N    | true                |                                                                                               | Applies to units already discounted by catalogue promotions (else those units are not eligible)                                                                                                                               |
+| `combines_with_line`                      | boolean                                                            | N    | true                |                                                                                               | Applies alongside line offers (else units consumed by line offers not eligible)                                                                                                                                               |
+| `combines_with_order_promotions`          | boolean                                                            | N    | true                |                                                                                               | Else: if any order promotion applied, voucher is rejected (`VOUCHER_NOT_COMBINABLE`) unless voucher gives more (see §8.7 step "voucher vs order")                                                                             |
+| `combines_with_other_vouchers`            | boolean                                                            | N    | false               |                                                                                               | Needed for multi-code checkouts                                                                                                                                                                                               |
+| `combines_with_shipping`                  | boolean                                                            | N    | true                |                                                                                               |                                                                                                                                                                                                                               |
+| `exclude_discounted_items`                | boolean                                                            | N    | false               |                                                                                               |                                                                                                                                                                                                                               |
+| `exclude_price_list_items`                | boolean                                                            | N    | true                |                                                                                               |                                                                                                                                                                                                                               |
+| `budget_amounts`                          | jsonb                                                              | N    | `'{}'`              | as §5.1.1                                                                                     |                                                                                                                                                                                                                               |
+| `budget_overflow`                         | enum(cap, skip)                                                    | N    | `cap`               |                                                                                               |                                                                                                                                                                                                                               |
+| `discount_totals`                         | jsonb                                                              | N    | `'{}'`              | cache                                                                                         |                                                                                                                                                                                                                               |
+| `priority`                                | integer                                                            | N    | 0                   | 0–1000                                                                                        | Ordering among multiple vouchers on one checkout                                                                                                                                                                              |
+| `personal_code_settings`                  | jsonb                                                              | Y    |                     | schema §5.8.1                                                                                 | Defaults for `voucher.issue_personal_code`                                                                                                                                                                                    |
+| `show_in_customer_wallet`                 | boolean                                                            | N    | true                |                                                                                               | Assigned codes visible in storefront `customer.vouchers`                                                                                                                                                                      |
+| `external_reference`                      | text                                                               | Y    |                     | unique per env                                                                                |                                                                                                                                                                                                                               |
 
 Indexes: `(environment_id, status, ends_at)`; `(environment_id, type)`; `(environment_id, promotion_id)`; `(environment_id, external_reference) UNIQUE WHERE NOT NULL`; trigram on `name`.
 
@@ -473,69 +486,69 @@ Indexes: `(environment_id, status, ends_at)`; `(environment_id, type)`; `(enviro
 
 ```json
 {
-  "prefix": "WB-",              // ≤ 10, [A-Z0-9-]
-  "length": 10,                  // random part, 6–32
-  "charset": "crockford32",      // crockford32 | alnum_upper | digits
-  "validity_days": 14,           // per-code expires_at = issue time + days (1–730), null = voucher ends_at
+  "prefix": "WB-", // ≤ 10, [A-Z0-9-]
+  "length": 10, // random part, 6–32
+  "charset": "crockford32", // crockford32 | alnum_upper | digits
+  "validity_days": 14, // per-code expires_at = issue time + days (1–730), null = voucher ends_at
   "max_uses": 1,
-  "max_codes_per_customer": 1,   // 1–100; issuing beyond returns the existing active code (idempotent) when "reuse_existing": true
+  "max_codes_per_customer": 1, // 1–100; issuing beyond returns the existing active code (idempotent) when "reuse_existing": true
   "reuse_existing": true
 }
 ```
 
 ### 5.9 `voucher_code`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `id` | uuid | N | | PK (`vcc_`) | |
-| `environment_id` | uuid | N | | | |
-| `voucher_id` | uuid | N | | FK → `voucher.id` ON DELETE CASCADE | |
-| `code` | citext | N | | 4–64 chars `[A-Za-z0-9_-]`, stored upper-case; **unique per environment across all vouchers** | |
-| `is_active` | boolean | N | true | | Individually deactivatable |
-| `max_uses` | integer | Y | | ≥ 1 | NULL = unlimited (bounded by voucher limits) |
-| `use_count` | integer | N | 0 | | Cache: reserved(live)+redeemed |
-| `assigned_customer_id` | uuid | Y | | FK → `customer.id` ON DELETE SET NULL | Personal code: only this customer may use it |
-| `assigned_email` | citext | Y | | normalized | Personal code for guest/known email |
-| `issued_source` | enum(manual, generated, imported, api, automation, loyalty, referral) | N | `manual` | | |
-| `issued_by_type` / `issued_by_id` | actor_ref | Y | | | e.g. automation `jrn_…`, loyalty `lrd_…` |
-| `issue_reference` | text | Y | | ≤ 128; unique `(environment_id, voucher_id, issue_reference)` when not null | Idempotency for issuance (e.g. `journey_enrollment_id`) |
-| `batch_id` | uuid | Y | | FK → `discount_code_batch.id` ON DELETE SET NULL | |
-| `starts_at` | timestamptz | Y | | | Per-code start (else voucher) |
-| `expires_at` | timestamptz | Y | | | Per-code expiry (else voucher `ends_at`) |
-| `first_used_at` / `last_used_at` | timestamptz | Y | | | |
-| `deactivated_at` | timestamptz | Y | | | |
-| `created_at` / `updated_at` | timestamptz | N | now() | | |
-| `metadata` | jsonb | N | `'{}'` | 01 §4 | |
+| Column                            | Type                                                                  | Null | Default  | Constraints / FK                                                                              | Description                                             |
+| --------------------------------- | --------------------------------------------------------------------- | ---- | -------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `id`                              | uuid                                                                  | N    |          | PK (`vcc_`)                                                                                   |                                                         |
+| `environment_id`                  | uuid                                                                  | N    |          |                                                                                               |                                                         |
+| `voucher_id`                      | uuid                                                                  | N    |          | FK → `voucher.id` ON DELETE CASCADE                                                           |                                                         |
+| `code`                            | citext                                                                | N    |          | 4–64 chars `[A-Za-z0-9_-]`, stored upper-case; **unique per environment across all vouchers** |                                                         |
+| `is_active`                       | boolean                                                               | N    | true     |                                                                                               | Individually deactivatable                              |
+| `max_uses`                        | integer                                                               | Y    |          | ≥ 1                                                                                           | NULL = unlimited (bounded by voucher limits)            |
+| `use_count`                       | integer                                                               | N    | 0        |                                                                                               | Cache: reserved(live)+redeemed                          |
+| `assigned_customer_id`            | uuid                                                                  | Y    |          | FK → `customer.id` ON DELETE SET NULL                                                         | Personal code: only this customer may use it            |
+| `assigned_email`                  | citext                                                                | Y    |          | normalized                                                                                    | Personal code for guest/known email                     |
+| `issued_source`                   | enum(manual, generated, imported, api, automation, loyalty, referral) | N    | `manual` |                                                                                               |                                                         |
+| `issued_by_type` / `issued_by_id` | actor_ref                                                             | Y    |          |                                                                                               | e.g. automation `jrn_…`, loyalty `lrd_…`                |
+| `issue_reference`                 | text                                                                  | Y    |          | ≤ 128; unique `(environment_id, voucher_id, issue_reference)` when not null                   | Idempotency for issuance (e.g. `journey_enrollment_id`) |
+| `batch_id`                        | uuid                                                                  | Y    |          | FK → `discount_code_batch.id` ON DELETE SET NULL                                              |                                                         |
+| `starts_at`                       | timestamptz                                                           | Y    |          |                                                                                               | Per-code start (else voucher)                           |
+| `expires_at`                      | timestamptz                                                           | Y    |          |                                                                                               | Per-code expiry (else voucher `ends_at`)                |
+| `first_used_at` / `last_used_at`  | timestamptz                                                           | Y    |          |                                                                                               |                                                         |
+| `deactivated_at`                  | timestamptz                                                           | Y    |          |                                                                                               |                                                         |
+| `created_at` / `updated_at`       | timestamptz                                                           | N    | now()    |                                                                                               |                                                         |
+| `metadata`                        | jsonb                                                                 | N    | `'{}'`   | 01 §4                                                                                         |                                                         |
 
 Indexes: `UNIQUE (environment_id, upper(code))`; `(environment_id, voucher_id, is_active)`; `(environment_id, assigned_customer_id)`; `(environment_id, assigned_email)`; `(environment_id, batch_id)`.
 
 ### 5.10 `voucher_channel_listing`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `environment_id` | uuid | N | | | |
-| `voucher_id` | uuid | N | | PK part, FK → `voucher.id` ON DELETE CASCADE | |
-| `channel_id` | uuid | N | | PK part, FK → `channel.id` | |
-| `currency` | char(3) | N | | = channel currency | |
-| `reward_value` | numeric(19,4) | Y | | percentage override or amount; required for fixed/fixed_price | |
-| `max_discount_amount` | numeric(19,4) | Y | | > 0 | Cap for percentage vouchers |
-| `min_spent_amount` | numeric(19,4) | Y | | ≥ 0 | Min eligible subtotal (after catalogue & line offers, before order discounts) |
-| `created_at` / `updated_at` | timestamptz | N | now() | | |
+| Column                      | Type          | Null | Default | Constraints / FK                                              | Description                                                                   |
+| --------------------------- | ------------- | ---- | ------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `environment_id`            | uuid          | N    |         |                                                               |                                                                               |
+| `voucher_id`                | uuid          | N    |         | PK part, FK → `voucher.id` ON DELETE CASCADE                  |                                                                               |
+| `channel_id`                | uuid          | N    |         | PK part, FK → `channel.id`                                    |                                                                               |
+| `currency`                  | char(3)       | N    |         | = channel currency                                            |                                                                               |
+| `reward_value`              | numeric(19,4) | Y    |         | percentage override or amount; required for fixed/fixed_price |                                                                               |
+| `max_discount_amount`       | numeric(19,4) | Y    |         | > 0                                                           | Cap for percentage vouchers                                                   |
+| `min_spent_amount`          | numeric(19,4) | Y    |         | ≥ 0                                                           | Min eligible subtotal (after catalogue & line offers, before order discounts) |
+| `created_at` / `updated_at` | timestamptz   | N    | now()   |                                                               |                                                                               |
 
 PK `(voucher_id, channel_id)`. A voucher is usable in a channel **iff** a listing row exists.
 
 ### 5.11 `voucher_applicability`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `id` | uuid | N | | PK | |
-| `environment_id` | uuid | N | | | |
-| `voucher_id` | uuid | N | | FK → `voucher.id` ON DELETE CASCADE | |
-| `mode` | enum(include, exclude) | N | `include` | | |
-| `entity_type` | enum(product, variant, category, collection, brand, product_type, tag) | N | | | |
-| `entity_id` | uuid | N | | FK to the table named by `entity_type` (service-enforced; ON DELETE of target ⇒ row deleted by consumer of `*.deleted` event) | |
-| `include_descendants` | boolean | N | true | category only | |
-| `created_at` | timestamptz | N | now() | | |
+| Column                | Type                                                                   | Null | Default   | Constraints / FK                                                                                                              | Description |
+| --------------------- | ---------------------------------------------------------------------- | ---- | --------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `id`                  | uuid                                                                   | N    |           | PK                                                                                                                            |             |
+| `environment_id`      | uuid                                                                   | N    |           |                                                                                                                               |             |
+| `voucher_id`          | uuid                                                                   | N    |           | FK → `voucher.id` ON DELETE CASCADE                                                                                           |             |
+| `mode`                | enum(include, exclude)                                                 | N    | `include` |                                                                                                                               |             |
+| `entity_type`         | enum(product, variant, category, collection, brand, product_type, tag) | N    |           |                                                                                                                               |             |
+| `entity_id`           | uuid                                                                   | N    |           | FK to the table named by `entity_type` (service-enforced; ON DELETE of target ⇒ row deleted by consumer of `*.deleted` event) |             |
+| `include_descendants` | boolean                                                                | N    | true      | category only                                                                                                                 |             |
+| `created_at`          | timestamptz                                                            | N    | now()     |                                                                                                                               |             |
 
 Unique `(environment_id, voucher_id, mode, entity_type, entity_id)`; index `(environment_id, entity_type, entity_id)`. Max 5 000 rows per voucher.
 
@@ -544,88 +557,88 @@ Eligibility of a unit for `specific_items` / `free_gift` (qualifying items) / `e
 
 ### 5.12 `voucher_redemption`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `id` | uuid | N | | PK | |
-| `environment_id` | uuid | N | | | |
-| `voucher_id` | uuid | N | | FK → `voucher.id` | |
-| `voucher_code_id` | uuid | N | | FK → `voucher_code.id` | |
-| `code` | text | N | | snapshot | |
-| `channel_id` | uuid | N | | FK → `channel.id` | |
-| `currency` | char(3) | N | | | |
-| `checkout_id` | uuid | Y | | FK → `checkout.id` ON DELETE SET NULL | |
-| `order_id` | uuid | Y | | FK → `sales_order.id` (registry fixed FK) | |
-| `customer_id` | uuid | Y | | FK → `customer.id` ON DELETE SET NULL | |
-| `customer_email` | citext | Y | | normalized | |
-| `discount_amount` | numeric(19,4) | N | 0 | ≥ 0 | Total discount attributable to the code (incl. shipping, gift value) |
-| `status` | enum(reserved, redeemed, released) | N | `reserved` | §7.3 | |
-| `reserved_until` | timestamptz | Y | | | |
-| `redeemed_at` / `released_at` | timestamptz | Y | | | |
-| `release_reason` | enum(checkout_expired, discount_removed, order_cancelled, order_expired, payment_failed, manual, draft_deleted) | Y | | | |
-| `is_draft_order` | boolean | N | false | | Redemption came from a draft order (counted only if F18 `channel_order_settings.include_draft_order_in_voucher_usage`) |
-| `created_at` | timestamptz | N | now() | | |
+| Column                        | Type                                                                                                            | Null | Default    | Constraints / FK                          | Description                                                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------- | ---- | ---------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `id`                          | uuid                                                                                                            | N    |            | PK                                        |                                                                                                                        |
+| `environment_id`              | uuid                                                                                                            | N    |            |                                           |                                                                                                                        |
+| `voucher_id`                  | uuid                                                                                                            | N    |            | FK → `voucher.id`                         |                                                                                                                        |
+| `voucher_code_id`             | uuid                                                                                                            | N    |            | FK → `voucher_code.id`                    |                                                                                                                        |
+| `code`                        | text                                                                                                            | N    |            | snapshot                                  |                                                                                                                        |
+| `channel_id`                  | uuid                                                                                                            | N    |            | FK → `channel.id`                         |                                                                                                                        |
+| `currency`                    | char(3)                                                                                                         | N    |            |                                           |                                                                                                                        |
+| `checkout_id`                 | uuid                                                                                                            | Y    |            | FK → `checkout.id` ON DELETE SET NULL     |                                                                                                                        |
+| `order_id`                    | uuid                                                                                                            | Y    |            | FK → `sales_order.id` (registry fixed FK) |                                                                                                                        |
+| `customer_id`                 | uuid                                                                                                            | Y    |            | FK → `customer.id` ON DELETE SET NULL     |                                                                                                                        |
+| `customer_email`              | citext                                                                                                          | Y    |            | normalized                                |                                                                                                                        |
+| `discount_amount`             | numeric(19,4)                                                                                                   | N    | 0          | ≥ 0                                       | Total discount attributable to the code (incl. shipping, gift value)                                                   |
+| `status`                      | enum(reserved, redeemed, released)                                                                              | N    | `reserved` | §7.3                                      |                                                                                                                        |
+| `reserved_until`              | timestamptz                                                                                                     | Y    |            |                                           |                                                                                                                        |
+| `redeemed_at` / `released_at` | timestamptz                                                                                                     | Y    |            |                                           |                                                                                                                        |
+| `release_reason`              | enum(checkout_expired, discount_removed, order_cancelled, order_expired, payment_failed, manual, draft_deleted) | Y    |            |                                           |                                                                                                                        |
+| `is_draft_order`              | boolean                                                                                                         | N    | false      |                                           | Redemption came from a draft order (counted only if F18 `channel_order_settings.include_draft_order_in_voucher_usage`) |
+| `created_at`                  | timestamptz                                                                                                     | N    | now()      |                                           |                                                                                                                        |
 
 Indexes: `(environment_id, voucher_id, status)`; `(environment_id, voucher_code_id, status)`; `(environment_id, voucher_id, customer_id) WHERE status <> 'released'`; `(environment_id, voucher_id, customer_email) WHERE status <> 'released'`; `(environment_id, order_id)`; unique `(environment_id, voucher_code_id, checkout_id) WHERE status = 'reserved'`.
 
 ### 5.13 `discount_code_batch` — **NEW — not in registry** (prefix `dcb`)
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| ＋ standard columns | | | | | |
-| `target` | enum(voucher_code, gift_card) | N | | | |
-| `kind` | enum(generate, import) | N | | | |
-| `voucher_id` | uuid | Y | | FK → `voucher.id` ON DELETE CASCADE; required iff target = voucher_code | |
-| `status` | enum(pending, running, completed, failed, cancelled) | N | `pending` | | |
-| `params` | jsonb | N | | schema §8.9 (`generate`) / gift card params §8.11 | Pattern, quantity, gift card balance/currency/expiry/tags |
-| `source_asset_id` | uuid | Y | | FK → `asset.id` (F09) | Uploaded CSV for imports |
-| `requested_count` | integer | N | | 1–1 000 000 | |
-| `created_count` | integer | N | 0 | | |
-| `skipped_count` | integer | N | 0 | | Duplicates / invalid rows |
-| `error_report_asset_id` | uuid | Y | | FK → `asset.id` | CSV of rejected rows |
-| `started_at` / `completed_at` | timestamptz | Y | | | |
-| `error` | text | Y | | | |
+| Column                        | Type                                                 | Null | Default   | Constraints / FK                                                        | Description                                               |
+| ----------------------------- | ---------------------------------------------------- | ---- | --------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| ＋ standard columns           |                                                      |      |           |                                                                         |                                                           |
+| `target`                      | enum(voucher_code, gift_card)                        | N    |           |                                                                         |                                                           |
+| `kind`                        | enum(generate, import)                               | N    |           |                                                                         |                                                           |
+| `voucher_id`                  | uuid                                                 | Y    |           | FK → `voucher.id` ON DELETE CASCADE; required iff target = voucher_code |                                                           |
+| `status`                      | enum(pending, running, completed, failed, cancelled) | N    | `pending` |                                                                         |                                                           |
+| `params`                      | jsonb                                                | N    |           | schema §8.9 (`generate`) / gift card params §8.11                       | Pattern, quantity, gift card balance/currency/expiry/tags |
+| `source_asset_id`             | uuid                                                 | Y    |           | FK → `asset.id` (F09)                                                   | Uploaded CSV for imports                                  |
+| `requested_count`             | integer                                              | N    |           | 1–1 000 000                                                             |                                                           |
+| `created_count`               | integer                                              | N    | 0         |                                                                         |                                                           |
+| `skipped_count`               | integer                                              | N    | 0         |                                                                         | Duplicates / invalid rows                                 |
+| `error_report_asset_id`       | uuid                                                 | Y    |           | FK → `asset.id`                                                         | CSV of rejected rows                                      |
+| `started_at` / `completed_at` | timestamptz                                          | Y    |           |                                                                         |                                                           |
+| `error`                       | text                                                 | Y    |           |                                                                         |                                                           |
 
 Index `(environment_id, voucher_id, created_at DESC)`; `(environment_id, target, status)`.
 
 ### 5.14 `gift_card`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| ＋ standard columns | | | | | |
-| `code_hash` | bytea | N | | UNIQUE `(environment_id, code_hash)` | HMAC-SHA256(env pepper, normalized code) — lookup key |
-| `code_ciphertext` | bytea | N | | KMS envelope-encrypted | Allows reveal/resend; never returned without `gift_cards:reveal_code` |
-| `code_last4` | char(4) | N | | | Displayed as `•••• •••• •••• K7QX` |
-| `code_prefix` | text | Y | | ≤ 10 | Non-secret prefix, displayed |
-| `pin_hash` | text | Y | | argon2id | Optional PIN (physical cards) |
-| `currency` | char(3) | N | | | |
-| `initial_balance_amount` | numeric(19,4) | N | | > 0, ≤ 100 000 (configurable cap) | |
-| `current_balance_amount` | numeric(19,4) | N | | 0 ≤ x; cache of ledger | |
-| `status` | enum(pending, active, deactivated, expired) | N | `active` | §7.4 | `pending` = bought, awaiting activation (payment/fulfillment/scheduled activation) |
-| `is_promotional` | boolean | N | false | | Free/marketing card (not purchased); separate liability line & expiry rules |
-| `expires_at` | timestamptz | Y | | | NULL = never |
-| `source` | enum(purchase, manual, bulk, automation, refund, return_resolution, loyalty, import, api, replacement) | N | | | |
-| `source_order_id` | uuid | Y | | FK → `sales_order.id` | |
-| `source_order_line_id` | uuid | Y | | FK → `order_line.id` (registry fixed FK) | |
-| `source_variant_id` | uuid | Y | | FK → `product_variant.id` ON DELETE SET NULL | Gift-card product variant bought |
-| `bought_in_channel_id` | uuid | Y | | FK → `channel.id` | |
-| `usable_channel_ids` | uuid[] | N | `'{}'` | | Empty = every channel whose currency equals `currency` |
-| `issued_to_customer_id` | uuid | Y | | FK → `customer.id` ON DELETE SET NULL (registry fixed FK) | Owner/assignee (appears in customer's wallet) |
-| `issued_to_email` | citext | Y | | | |
-| `recipient_name` | text | Y | | ≤ 120 | |
-| `recipient_email` | citext | Y | | valid email | Delivery target (may differ from buyer) |
-| `sender_name` | text | Y | | ≤ 120 | |
-| `personal_message` | text | Y | | ≤ 500, plaintext, sanitized | |
-| `send_at` | timestamptz | Y | | ≤ now + 365 d | Scheduled delivery |
-| `delivery_status` | enum(not_required, pending, scheduled, sent, failed, bounced) | N | `not_required` | §7.5 | |
-| `last_sent_at` | timestamptz | Y | | | |
-| `send_count` | integer | N | 0 | | |
-| `batch_id` | uuid | Y | | FK → `discount_code_batch.id` ON DELETE SET NULL | |
-| `activated_at` / `deactivated_at` | timestamptz | Y | | | |
-| `deactivation_reason` | text | Y | | ≤ 500 | |
-| `last_used_at` | timestamptz | Y | | | |
-| `failed_attempts` | integer | N | 0 | | Failed PIN attempts (lock at 5) |
-| `locked_until` | timestamptz | Y | | | PIN brute-force lock |
-| `external_reference` | text | Y | | unique per env | |
+| Column                            | Type                                                                                                   | Null | Default        | Constraints / FK                                          | Description                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------ | ---- | -------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| ＋ standard columns               |                                                                                                        |      |                |                                                           |                                                                                    |
+| `code_hash`                       | bytea                                                                                                  | N    |                | UNIQUE `(environment_id, code_hash)`                      | HMAC-SHA256(env pepper, normalized code) — lookup key                              |
+| `code_ciphertext`                 | bytea                                                                                                  | N    |                | KMS envelope-encrypted                                    | Allows reveal/resend; never returned without `gift_cards:reveal_code`              |
+| `code_last4`                      | char(4)                                                                                                | N    |                |                                                           | Displayed as `•••• •••• •••• K7QX`                                                 |
+| `code_prefix`                     | text                                                                                                   | Y    |                | ≤ 10                                                      | Non-secret prefix, displayed                                                       |
+| `pin_hash`                        | text                                                                                                   | Y    |                | argon2id                                                  | Optional PIN (physical cards)                                                      |
+| `currency`                        | char(3)                                                                                                | N    |                |                                                           |                                                                                    |
+| `initial_balance_amount`          | numeric(19,4)                                                                                          | N    |                | > 0, ≤ 100 000 (configurable cap)                         |                                                                                    |
+| `current_balance_amount`          | numeric(19,4)                                                                                          | N    |                | 0 ≤ x; cache of ledger                                    |                                                                                    |
+| `status`                          | enum(pending, active, deactivated, expired)                                                            | N    | `active`       | §7.4                                                      | `pending` = bought, awaiting activation (payment/fulfillment/scheduled activation) |
+| `is_promotional`                  | boolean                                                                                                | N    | false          |                                                           | Free/marketing card (not purchased); separate liability line & expiry rules        |
+| `expires_at`                      | timestamptz                                                                                            | Y    |                |                                                           | NULL = never                                                                       |
+| `source`                          | enum(purchase, manual, bulk, automation, refund, return_resolution, loyalty, import, api, replacement) | N    |                |                                                           |                                                                                    |
+| `source_order_id`                 | uuid                                                                                                   | Y    |                | FK → `sales_order.id`                                     |                                                                                    |
+| `source_order_line_id`            | uuid                                                                                                   | Y    |                | FK → `order_line.id` (registry fixed FK)                  |                                                                                    |
+| `source_variant_id`               | uuid                                                                                                   | Y    |                | FK → `product_variant.id` ON DELETE SET NULL              | Gift-card product variant bought                                                   |
+| `bought_in_channel_id`            | uuid                                                                                                   | Y    |                | FK → `channel.id`                                         |                                                                                    |
+| `usable_channel_ids`              | uuid[]                                                                                                 | N    | `'{}'`         |                                                           | Empty = every channel whose currency equals `currency`                             |
+| `issued_to_customer_id`           | uuid                                                                                                   | Y    |                | FK → `customer.id` ON DELETE SET NULL (registry fixed FK) | Owner/assignee (appears in customer's wallet)                                      |
+| `issued_to_email`                 | citext                                                                                                 | Y    |                |                                                           |                                                                                    |
+| `recipient_name`                  | text                                                                                                   | Y    |                | ≤ 120                                                     |                                                                                    |
+| `recipient_email`                 | citext                                                                                                 | Y    |                | valid email                                               | Delivery target (may differ from buyer)                                            |
+| `sender_name`                     | text                                                                                                   | Y    |                | ≤ 120                                                     |                                                                                    |
+| `personal_message`                | text                                                                                                   | Y    |                | ≤ 500, plaintext, sanitized                               |                                                                                    |
+| `send_at`                         | timestamptz                                                                                            | Y    |                | ≤ now + 365 d                                             | Scheduled delivery                                                                 |
+| `delivery_status`                 | enum(not_required, pending, scheduled, sent, failed, bounced)                                          | N    | `not_required` | §7.5                                                      |                                                                                    |
+| `last_sent_at`                    | timestamptz                                                                                            | Y    |                |                                                           |                                                                                    |
+| `send_count`                      | integer                                                                                                | N    | 0              |                                                           |                                                                                    |
+| `batch_id`                        | uuid                                                                                                   | Y    |                | FK → `discount_code_batch.id` ON DELETE SET NULL          |                                                                                    |
+| `activated_at` / `deactivated_at` | timestamptz                                                                                            | Y    |                |                                                           |                                                                                    |
+| `deactivation_reason`             | text                                                                                                   | Y    |                | ≤ 500                                                     |                                                                                    |
+| `last_used_at`                    | timestamptz                                                                                            | Y    |                |                                                           |                                                                                    |
+| `failed_attempts`                 | integer                                                                                                | N    | 0              |                                                           | Failed PIN attempts (lock at 5)                                                    |
+| `locked_until`                    | timestamptz                                                                                            | Y    |                |                                                           | PIN brute-force lock                                                               |
+| `external_reference`              | text                                                                                                   | Y    |                | unique per env                                            |                                                                                    |
 
 Indexes: `UNIQUE (environment_id, code_hash)`; `(environment_id, code_last4)`; `(environment_id, status, expires_at)`; `(environment_id, issued_to_customer_id)`; `(environment_id, issued_to_email)`; `(environment_id, recipient_email)`; `(environment_id, source_order_id)`; `(environment_id, delivery_status, send_at) WHERE delivery_status = 'scheduled'`; `(environment_id, currency, status)` (liability).
 
@@ -633,145 +646,145 @@ No soft delete. `gift_card.delete` allowed only if no `used_in_order` events and
 
 ### 5.15 `gift_card_event` (timeline + ledger, immutable)
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `id` | uuid | N | | PK | |
-| `environment_id` | uuid | N | | | |
-| `gift_card_id` | uuid | N | | FK → `gift_card.id` ON DELETE CASCADE | |
-| `type` | enum(issued, bought, activated, deactivated, balance_adjusted, used_in_order, refunded_in_order, reversed, expiry_updated, expired, tags_updated, sent_to_customer, resent, delivery_failed, note_added, assigned_to_customer, unassigned_from_customer, code_revealed, updated) | N | | | |
-| `balance_delta_amount` | numeric(19,4) | Y | | signed; non-null for balance-affecting types | |
-| `balance_after_amount` | numeric(19,4) | Y | | ≥ 0 | |
-| `currency` | char(3) | N | | | |
-| `order_id` | uuid | Y | | FK → `sales_order.id` | |
-| `checkout_id` | uuid | Y | | FK → `checkout.id` ON DELETE SET NULL | |
-| `order_refund_id` | uuid | Y | | FK → `order_refund.id` | |
-| `actor_type` / `actor_id` | actor_ref | Y | | | |
-| `reason` | text | Y | | ≤ 500 | Mandatory for `balance_adjusted`, `deactivated` |
-| `note` | text | Y | | ≤ 2 000 | `note_added` |
-| `data` | jsonb | N | `'{}'` | | e.g. `{ "old_expires_at": …, "new_expires_at": … }`, `{ "email": … }` |
-| `idempotency_key` | text | Y | | UNIQUE `(environment_id, gift_card_id, idempotency_key)` | e.g. `order:<id>:debit` |
-| `occurred_at` | timestamptz | N | now() | | |
+| Column                    | Type                                                                                                                                                                                                                                                                             | Null | Default | Constraints / FK                                         | Description                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------- | -------------------------------------------------------- | --------------------------------------------------------------------- |
+| `id`                      | uuid                                                                                                                                                                                                                                                                             | N    |         | PK                                                       |                                                                       |
+| `environment_id`          | uuid                                                                                                                                                                                                                                                                             | N    |         |                                                          |                                                                       |
+| `gift_card_id`            | uuid                                                                                                                                                                                                                                                                             | N    |         | FK → `gift_card.id` ON DELETE CASCADE                    |                                                                       |
+| `type`                    | enum(issued, bought, activated, deactivated, balance_adjusted, used_in_order, refunded_in_order, reversed, expiry_updated, expired, tags_updated, sent_to_customer, resent, delivery_failed, note_added, assigned_to_customer, unassigned_from_customer, code_revealed, updated) | N    |         |                                                          |                                                                       |
+| `balance_delta_amount`    | numeric(19,4)                                                                                                                                                                                                                                                                    | Y    |         | signed; non-null for balance-affecting types             |                                                                       |
+| `balance_after_amount`    | numeric(19,4)                                                                                                                                                                                                                                                                    | Y    |         | ≥ 0                                                      |                                                                       |
+| `currency`                | char(3)                                                                                                                                                                                                                                                                          | N    |         |                                                          |                                                                       |
+| `order_id`                | uuid                                                                                                                                                                                                                                                                             | Y    |         | FK → `sales_order.id`                                    |                                                                       |
+| `checkout_id`             | uuid                                                                                                                                                                                                                                                                             | Y    |         | FK → `checkout.id` ON DELETE SET NULL                    |                                                                       |
+| `order_refund_id`         | uuid                                                                                                                                                                                                                                                                             | Y    |         | FK → `order_refund.id`                                   |                                                                       |
+| `actor_type` / `actor_id` | actor_ref                                                                                                                                                                                                                                                                        | Y    |         |                                                          |                                                                       |
+| `reason`                  | text                                                                                                                                                                                                                                                                             | Y    |         | ≤ 500                                                    | Mandatory for `balance_adjusted`, `deactivated`                       |
+| `note`                    | text                                                                                                                                                                                                                                                                             | Y    |         | ≤ 2 000                                                  | `note_added`                                                          |
+| `data`                    | jsonb                                                                                                                                                                                                                                                                            | N    | `'{}'`  |                                                          | e.g. `{ "old_expires_at": …, "new_expires_at": … }`, `{ "email": … }` |
+| `idempotency_key`         | text                                                                                                                                                                                                                                                                             | Y    |         | UNIQUE `(environment_id, gift_card_id, idempotency_key)` | e.g. `order:<id>:debit`                                               |
+| `occurred_at`             | timestamptz                                                                                                                                                                                                                                                                      | N    | now()   |                                                          |                                                                       |
 
 Index `(environment_id, gift_card_id, occurred_at)`; `(environment_id, order_id)`.
 Balance-affecting types: `issued`/`bought` (delta = +initial), `balance_adjusted` (±), `used_in_order` (−), `refunded_in_order` (+), `reversed` (±), `expired` (− remaining). Invariant BR-F13-40.
 
 ### 5.16 `gift_card_tag`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `environment_id` | uuid | N | | | |
-| `gift_card_id` | uuid | N | | PK part, FK → `gift_card.id` ON DELETE CASCADE | |
-| `name` | citext | N | | PK part, 1–50 chars | |
-| `created_at` | timestamptz | N | now() | | |
+| Column           | Type        | Null | Default | Constraints / FK                               | Description |
+| ---------------- | ----------- | ---- | ------- | ---------------------------------------------- | ----------- |
+| `environment_id` | uuid        | N    |         |                                                |             |
+| `gift_card_id`   | uuid        | N    |         | PK part, FK → `gift_card.id` ON DELETE CASCADE |             |
+| `name`           | citext      | N    |         | PK part, 1–50 chars                            |             |
+| `created_at`     | timestamptz | N    | now()   |                                                |             |
 
 Index `(environment_id, name)`. Max 20 tags per card.
 
 ### 5.17 `store_credit_account`
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| ＋ standard columns | | | | | |
-| `customer_id` | uuid | N | | FK → `customer.id` | |
-| `currency` | char(3) | N | | | |
-| `balance_amount` | numeric(19,4) | N | 0 | ≥ 0; cache of ledger | |
-| `status` | enum(active, frozen, closed) | N | `active` | §7.6 | `frozen`: cannot spend (fraud review); `closed`: customer erased/closed |
-| `lifetime_credited_amount` | numeric(19,4) | N | 0 | | |
-| `lifetime_debited_amount` | numeric(19,4) | N | 0 | | |
-| `next_expiry_at` | timestamptz | Y | | | Earliest expiring open lot (for reminders) |
-| `last_activity_at` | timestamptz | Y | | | |
+| Column                     | Type                         | Null | Default  | Constraints / FK     | Description                                                             |
+| -------------------------- | ---------------------------- | ---- | -------- | -------------------- | ----------------------------------------------------------------------- |
+| ＋ standard columns        |                              |      |          |                      |                                                                         |
+| `customer_id`              | uuid                         | N    |          | FK → `customer.id`   |                                                                         |
+| `currency`                 | char(3)                      | N    |          |                      |                                                                         |
+| `balance_amount`           | numeric(19,4)                | N    | 0        | ≥ 0; cache of ledger |                                                                         |
+| `status`                   | enum(active, frozen, closed) | N    | `active` | §7.6                 | `frozen`: cannot spend (fraud review); `closed`: customer erased/closed |
+| `lifetime_credited_amount` | numeric(19,4)                | N    | 0        |                      |                                                                         |
+| `lifetime_debited_amount`  | numeric(19,4)                | N    | 0        |                      |                                                                         |
+| `next_expiry_at`           | timestamptz                  | Y    |          |                      | Earliest expiring open lot (for reminders)                              |
+| `last_activity_at`         | timestamptz                  | Y    |          |                      |                                                                         |
 
 Unique `(environment_id, customer_id, currency)`; index `(environment_id, status)`; `(environment_id, next_expiry_at) WHERE balance_amount > 0`.
 
 ### 5.18 `store_credit_transaction` (immutable ledger)
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `id` | uuid | N | | PK | |
-| `environment_id` | uuid | N | | | |
-| `account_id` | uuid | N | | FK → `store_credit_account.id` | |
-| `customer_id` | uuid | N | | FK → `customer.id` | Denormalized |
-| `type` | enum(credit, debit, expiry, reversal, adjustment) | N | | | |
-| `source` | enum(refund, return_resolution, goodwill, loyalty_conversion, gift_card_conversion, promotion, order_payment, order_cancellation, refund_of_spend, expiry, manual_adjustment, migration) | N | | | |
-| `amount` | numeric(19,4) | N | | signed: credits/positive adjustments > 0; debits/expiry/negative adjustments < 0; ≠ 0 | |
-| `currency` | char(3) | N | | = account currency | |
-| `balance_after_amount` | numeric(19,4) | N | | ≥ 0 | |
-| `lot_expires_at` | timestamptz | Y | | credits only | Lot expiry |
-| `lot_remaining_amount` | numeric(19,4) | Y | | credits only; 0 ≤ x ≤ amount | Mutable **only** by consumption (the single exception to immutability; updated in same tx as the consuming row) |
-| `lot_allocations` | jsonb | Y | | debits/expiry: `[{ "credit_transaction_id": "…", "amount": "10.00" }]` | FIFO-by-expiry consumption record |
-| `reverses_transaction_id` | uuid | Y | | FK → `store_credit_transaction.id` | For `reversal` |
-| `order_id` | uuid | Y | | FK → `sales_order.id` | |
-| `checkout_id` | uuid | Y | | FK → `checkout.id` ON DELETE SET NULL | |
-| `order_refund_id` | uuid | Y | | FK → `order_refund.id` | |
-| `order_return_id` | uuid | Y | | FK → `order_return.id` | |
-| `loyalty_redemption_id` | uuid | Y | | FK → `loyalty_redemption.id` | |
-| `gift_card_id` | uuid | Y | | FK → `gift_card.id` | gift card → store credit conversion |
-| `reason_code` | text | Y | | ≤ 64, from `discount_settings.store_credit_reason_codes` | Required for `goodwill`, `manual_adjustment` |
-| `note` | text | Y | | ≤ 1 000 | Internal; `customer_visible_note` separate |
-| `customer_visible_note` | text | Y | | ≤ 200 [plaintext] | Shown in customer account history |
-| `actor_type` / `actor_id` | actor_ref | Y | | | |
-| `idempotency_key` | text | Y | | UNIQUE `(environment_id, account_id, idempotency_key)` | |
-| `occurred_at` | timestamptz | N | now() | | |
+| Column                    | Type                                                                                                                                                                                     | Null | Default | Constraints / FK                                                                      | Description                                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `id`                      | uuid                                                                                                                                                                                     | N    |         | PK                                                                                    |                                                                                                                 |
+| `environment_id`          | uuid                                                                                                                                                                                     | N    |         |                                                                                       |                                                                                                                 |
+| `account_id`              | uuid                                                                                                                                                                                     | N    |         | FK → `store_credit_account.id`                                                        |                                                                                                                 |
+| `customer_id`             | uuid                                                                                                                                                                                     | N    |         | FK → `customer.id`                                                                    | Denormalized                                                                                                    |
+| `type`                    | enum(credit, debit, expiry, reversal, adjustment)                                                                                                                                        | N    |         |                                                                                       |                                                                                                                 |
+| `source`                  | enum(refund, return_resolution, goodwill, loyalty_conversion, gift_card_conversion, promotion, order_payment, order_cancellation, refund_of_spend, expiry, manual_adjustment, migration) | N    |         |                                                                                       |                                                                                                                 |
+| `amount`                  | numeric(19,4)                                                                                                                                                                            | N    |         | signed: credits/positive adjustments > 0; debits/expiry/negative adjustments < 0; ≠ 0 |                                                                                                                 |
+| `currency`                | char(3)                                                                                                                                                                                  | N    |         | = account currency                                                                    |                                                                                                                 |
+| `balance_after_amount`    | numeric(19,4)                                                                                                                                                                            | N    |         | ≥ 0                                                                                   |                                                                                                                 |
+| `lot_expires_at`          | timestamptz                                                                                                                                                                              | Y    |         | credits only                                                                          | Lot expiry                                                                                                      |
+| `lot_remaining_amount`    | numeric(19,4)                                                                                                                                                                            | Y    |         | credits only; 0 ≤ x ≤ amount                                                          | Mutable **only** by consumption (the single exception to immutability; updated in same tx as the consuming row) |
+| `lot_allocations`         | jsonb                                                                                                                                                                                    | Y    |         | debits/expiry: `[{ "credit_transaction_id": "…", "amount": "10.00" }]`                | FIFO-by-expiry consumption record                                                                               |
+| `reverses_transaction_id` | uuid                                                                                                                                                                                     | Y    |         | FK → `store_credit_transaction.id`                                                    | For `reversal`                                                                                                  |
+| `order_id`                | uuid                                                                                                                                                                                     | Y    |         | FK → `sales_order.id`                                                                 |                                                                                                                 |
+| `checkout_id`             | uuid                                                                                                                                                                                     | Y    |         | FK → `checkout.id` ON DELETE SET NULL                                                 |                                                                                                                 |
+| `order_refund_id`         | uuid                                                                                                                                                                                     | Y    |         | FK → `order_refund.id`                                                                |                                                                                                                 |
+| `order_return_id`         | uuid                                                                                                                                                                                     | Y    |         | FK → `order_return.id`                                                                |                                                                                                                 |
+| `loyalty_redemption_id`   | uuid                                                                                                                                                                                     | Y    |         | FK → `loyalty_redemption.id`                                                          |                                                                                                                 |
+| `gift_card_id`            | uuid                                                                                                                                                                                     | Y    |         | FK → `gift_card.id`                                                                   | gift card → store credit conversion                                                                             |
+| `reason_code`             | text                                                                                                                                                                                     | Y    |         | ≤ 64, from `discount_settings.store_credit_reason_codes`                              | Required for `goodwill`, `manual_adjustment`                                                                    |
+| `note`                    | text                                                                                                                                                                                     | Y    |         | ≤ 1 000                                                                               | Internal; `customer_visible_note` separate                                                                      |
+| `customer_visible_note`   | text                                                                                                                                                                                     | Y    |         | ≤ 200 [plaintext]                                                                     | Shown in customer account history                                                                               |
+| `actor_type` / `actor_id` | actor_ref                                                                                                                                                                                | Y    |         |                                                                                       |                                                                                                                 |
+| `idempotency_key`         | text                                                                                                                                                                                     | Y    |         | UNIQUE `(environment_id, account_id, idempotency_key)`                                |                                                                                                                 |
+| `occurred_at`             | timestamptz                                                                                                                                                                              | N    | now()   |                                                                                       |                                                                                                                 |
 
 Indexes: `(environment_id, account_id, occurred_at)`; `(environment_id, account_id, lot_expires_at) WHERE type = 'credit' AND lot_remaining_amount > 0`; `(environment_id, order_id)`.
 
 ### 5.19 `discount_settings` — **NEW — not in registry** (1:1 environment)
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `environment_id` | uuid | N | | PK | |
-| `max_codes_per_checkout` | smallint | N | 1 | 1–5 | Multiple codes per checkout |
-| `voucher_reservation_ttl_minutes` | smallint | N | 30 | 5–1440 | Reserve window for codes/limited promotions during checkout payment |
-| `release_redemption_on_order_cancel` | boolean | N | true | | Cancelled orders give back usage & budget |
-| `keep_inactive_codes_attached` | boolean | N | true | | Cart-dependent failures keep code attached with reason (§8.8.3) |
-| `near_miss_max_gap_percent` | smallint | N | 50 | 1–100 | Hint only when missing ≤ X % of threshold |
-| `near_miss_max_hints` | smallint | N | 3 | 0–10 | |
-| `exclusive_scenario_limit` | smallint | N | 5 | 1–10 | Max exclusive candidates evaluated (§8.7) |
-| `catalogue_price_cache_enabled` | boolean | N | true | | Write discounted prices to F07 caches |
-| `gift_cards_discountable` | boolean | N | false | | When false, gift-card products are excluded from all promotions/vouchers |
-| `gift_card_code_length` | smallint | N | 16 | 12–32 | Random characters (excl. prefix, separators) |
-| `gift_card_code_prefix` | text | Y | | ≤ 6, `[A-Z0-9]` | |
-| `gift_card_code_group_size` | smallint | N | 4 | 0 (no grouping), 4, 5 | Display grouping with `-` |
-| `gift_card_require_pin` | boolean | N | false | | |
-| `gift_card_expiry_type` | enum(never, period, fixed_date) | N | `never` | | Default for new cards |
-| `gift_card_expiry_period_value` | smallint | Y | | 1–3650; required when `gift_card_expiry_type = period` | "Expires N … after issue" |
-| `gift_card_expiry_period_unit` | enum(day\|week\|month\|year) | Y | `month` | total ≤ 10 years | Dashboard: number + unit select (days / weeks / months / years after issue); note "Some countries prohibit gift-card expiry or require a minimum term" (guarded by `gift_card_min_expiry_months`) |
-| `gift_card_expiry_fixed_date` | date | Y | | | |
-| `gift_card_min_expiry_months` | smallint | Y | | 0–120 | Legal guard: refuses shorter expiry for purchased cards (§8.11.4) |
-| `promotional_gift_card_expiry_months` | smallint | Y | | 1–120 | Default for `is_promotional` cards |
-| `gift_card_issue_on` | enum(payment, fulfillment) | N | `payment` | | When purchased cards are activated |
-| `gift_card_open_amount_limits` | jsonb | N | `'{}'` | `{ "PLN": { "min": "20.00", "max": "2000.00" } }` | Custom-amount gift card purchase bounds |
-| `gift_card_max_balance` | jsonb | N | `'{}'` | `{ "PLN": "10000.00" }` | Max initial/adjusted balance per currency |
-| `gift_card_expiry_reminder_days` | smallint[] | N | `'{30,7}'` | | Emit `gift_card.expiring` |
-| `balance_check_rate_limit_per_ip_per_hour` | smallint | N | 20 | 5–200 | |
-| `store_credit_enabled` | boolean | N | true | | |
-| `store_credit_default_expiry_months` | smallint | Y | | 1–120 | Default lot expiry for goodwill/promotion credits |
-| `store_credit_refund_expiry_months` | smallint | Y | | | Expiry for refund-sourced credit (NULL recommended: never) |
-| `store_credit_reason_codes` | jsonb | N | default list | `[{ "code": "late_delivery", "label": "Late delivery" }]`, ≤ 50 | |
-| `store_credit_adjust_approval_threshold` | jsonb | N | `'{}'` | `{ "PLN": "500.00" }` | Adjustments above need `store_credit:approve` |
-| `updated_at` / `updated_by` / `version` | | | | | |
+| Column                                     | Type                            | Null | Default      | Constraints / FK                                                | Description                                                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------- | ---- | ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `environment_id`                           | uuid                            | N    |              | PK                                                              |                                                                                                                                                                                                   |
+| `max_codes_per_checkout`                   | smallint                        | N    | 1            | 1–5                                                             | Multiple codes per checkout                                                                                                                                                                       |
+| `voucher_reservation_ttl_minutes`          | smallint                        | N    | 30           | 5–1440                                                          | Reserve window for codes/limited promotions during checkout payment                                                                                                                               |
+| `release_redemption_on_order_cancel`       | boolean                         | N    | true         |                                                                 | Cancelled orders give back usage & budget                                                                                                                                                         |
+| `keep_inactive_codes_attached`             | boolean                         | N    | true         |                                                                 | Cart-dependent failures keep code attached with reason (§8.8.3)                                                                                                                                   |
+| `near_miss_max_gap_percent`                | smallint                        | N    | 50           | 1–100                                                           | Hint only when missing ≤ X % of threshold                                                                                                                                                         |
+| `near_miss_max_hints`                      | smallint                        | N    | 3            | 0–10                                                            |                                                                                                                                                                                                   |
+| `exclusive_scenario_limit`                 | smallint                        | N    | 5            | 1–10                                                            | Max exclusive candidates evaluated (§8.7)                                                                                                                                                         |
+| `catalogue_price_cache_enabled`            | boolean                         | N    | true         |                                                                 | Write discounted prices to F07 caches                                                                                                                                                             |
+| `gift_cards_discountable`                  | boolean                         | N    | false        |                                                                 | When false, gift-card products are excluded from all promotions/vouchers                                                                                                                          |
+| `gift_card_code_length`                    | smallint                        | N    | 16           | 12–32                                                           | Random characters (excl. prefix, separators)                                                                                                                                                      |
+| `gift_card_code_prefix`                    | text                            | Y    |              | ≤ 6, `[A-Z0-9]`                                                 |                                                                                                                                                                                                   |
+| `gift_card_code_group_size`                | smallint                        | N    | 4            | 0 (no grouping), 4, 5                                           | Display grouping with `-`                                                                                                                                                                         |
+| `gift_card_require_pin`                    | boolean                         | N    | false        |                                                                 |                                                                                                                                                                                                   |
+| `gift_card_expiry_type`                    | enum(never, period, fixed_date) | N    | `never`      |                                                                 | Default for new cards                                                                                                                                                                             |
+| `gift_card_expiry_period_value`            | smallint                        | Y    |              | 1–3650; required when `gift_card_expiry_type = period`          | "Expires N … after issue"                                                                                                                                                                         |
+| `gift_card_expiry_period_unit`             | enum(day\|week\|month\|year)    | Y    | `month`      | total ≤ 10 years                                                | Dashboard: number + unit select (days / weeks / months / years after issue); note "Some countries prohibit gift-card expiry or require a minimum term" (guarded by `gift_card_min_expiry_months`) |
+| `gift_card_expiry_fixed_date`              | date                            | Y    |              |                                                                 |                                                                                                                                                                                                   |
+| `gift_card_min_expiry_months`              | smallint                        | Y    |              | 0–120                                                           | Legal guard: refuses shorter expiry for purchased cards (§8.11.4)                                                                                                                                 |
+| `promotional_gift_card_expiry_months`      | smallint                        | Y    |              | 1–120                                                           | Default for `is_promotional` cards                                                                                                                                                                |
+| `gift_card_issue_on`                       | enum(payment, fulfillment)      | N    | `payment`    |                                                                 | When purchased cards are activated                                                                                                                                                                |
+| `gift_card_open_amount_limits`             | jsonb                           | N    | `'{}'`       | `{ "PLN": { "min": "20.00", "max": "2000.00" } }`               | Custom-amount gift card purchase bounds                                                                                                                                                           |
+| `gift_card_max_balance`                    | jsonb                           | N    | `'{}'`       | `{ "PLN": "10000.00" }`                                         | Max initial/adjusted balance per currency                                                                                                                                                         |
+| `gift_card_expiry_reminder_days`           | smallint[]                      | N    | `'{30,7}'`   |                                                                 | Emit `gift_card.expiring`                                                                                                                                                                         |
+| `balance_check_rate_limit_per_ip_per_hour` | smallint                        | N    | 20           | 5–200                                                           |                                                                                                                                                                                                   |
+| `store_credit_enabled`                     | boolean                         | N    | true         |                                                                 |                                                                                                                                                                                                   |
+| `store_credit_default_expiry_months`       | smallint                        | Y    |              | 1–120                                                           | Default lot expiry for goodwill/promotion credits                                                                                                                                                 |
+| `store_credit_refund_expiry_months`        | smallint                        | Y    |              |                                                                 | Expiry for refund-sourced credit (NULL recommended: never)                                                                                                                                        |
+| `store_credit_reason_codes`                | jsonb                           | N    | default list | `[{ "code": "late_delivery", "label": "Late delivery" }]`, ≤ 50 |                                                                                                                                                                                                   |
+| `store_credit_adjust_approval_threshold`   | jsonb                           | N    | `'{}'`       | `{ "PLN": "500.00" }`                                           | Adjustments above need `store_credit:approve`                                                                                                                                                     |
+| `updated_at` / `updated_by` / `version`    |                                 |      |              |                                                                 |                                                                                                                                                                                                   |
 
 Default `store_credit_reason_codes`: `late_delivery, damaged_item, service_recovery, price_match, return_resolution, loyalty_conversion, migration, other`.
 
 ### 5.20 `discount_daily_stat` — **NEW — not in registry**
 
-| Column | Type | Null | Default | Constraints / FK | Description |
-|---|---|---|---|---|---|
-| `environment_id` | uuid | N | | PK part | |
-| `stat_date` | date | N | | PK part, store timezone | |
-| `channel_id` | uuid | N | | PK part | |
-| `source_type` | enum(promotion, voucher) | N | | PK part | |
-| `source_id` | uuid | N | | PK part | promotion or voucher id |
-| `currency` | char(3) | N | | | |
-| `orders_count` | integer | N | 0 | | Orders with ≥ 1 application |
-| `redemptions_count` | integer | N | 0 | | |
-| `cancelled_count` | integer | N | 0 | | |
-| `units_discounted` | integer | N | 0 | | |
-| `discount_amount` | numeric(19,4) | N | 0 | | |
-| `gross_revenue_amount` | numeric(19,4) | N | 0 | | Σ order total (gross) of those orders |
-| `net_revenue_amount` | numeric(19,4) | N | 0 | | Σ order total net of tax and refunds |
-| `new_customers_count` | integer | N | 0 | | First-ever orders |
-| `refunded_amount` | numeric(19,4) | N | 0 | | |
-| `updated_at` | timestamptz | N | now() | | |
+| Column                 | Type                     | Null | Default | Constraints / FK        | Description                           |
+| ---------------------- | ------------------------ | ---- | ------- | ----------------------- | ------------------------------------- |
+| `environment_id`       | uuid                     | N    |         | PK part                 |                                       |
+| `stat_date`            | date                     | N    |         | PK part, store timezone |                                       |
+| `channel_id`           | uuid                     | N    |         | PK part                 |                                       |
+| `source_type`          | enum(promotion, voucher) | N    |         | PK part                 |                                       |
+| `source_id`            | uuid                     | N    |         | PK part                 | promotion or voucher id               |
+| `currency`             | char(3)                  | N    |         |                         |                                       |
+| `orders_count`         | integer                  | N    | 0       |                         | Orders with ≥ 1 application           |
+| `redemptions_count`    | integer                  | N    | 0       |                         |                                       |
+| `cancelled_count`      | integer                  | N    | 0       |                         |                                       |
+| `units_discounted`     | integer                  | N    | 0       |                         |                                       |
+| `discount_amount`      | numeric(19,4)            | N    | 0       |                         |                                       |
+| `gross_revenue_amount` | numeric(19,4)            | N    | 0       |                         | Σ order total (gross) of those orders |
+| `net_revenue_amount`   | numeric(19,4)            | N    | 0       |                         | Σ order total net of tax and refunds  |
+| `new_customers_count`  | integer                  | N    | 0       |                         | First-ever orders                     |
+| `refunded_amount`      | numeric(19,4)            | N    | 0       |                         |                                       |
+| `updated_at`           | timestamptz              | N    | now()   |                         |                                       |
 
 PK `(environment_id, stat_date, channel_id, source_type, source_id)`. Built from `order.created`, `order.cancelled`, `order.refunded`. Retention 25 months.
 
@@ -917,11 +930,12 @@ erDiagram
 ```
 
 ---
+
 ## 6. Business rules & invariants
 
 ### 6.1 Definitions & validity
 
-- **BR-F13-01** A promotion/voucher is *live* at instant `t` iff `status = active` AND (`starts_at` IS NULL OR `starts_at ≤ t`) AND (`ends_at` IS NULL OR `t < ends_at`). The scheduler (§8.12) keeps `status` aligned within 60 s; the engine always re-checks the window at evaluation time (status alone is never trusted at boundaries).
+- **BR-F13-01** A promotion/voucher is _live_ at instant `t` iff `status = active` AND (`starts_at` IS NULL OR `starts_at ≤ t`) AND (`ends_at` IS NULL OR `t < ends_at`). The scheduler (§8.12) keeps `status` aligned within 60 s; the engine always re-checks the window at evaluation time (status alone is never trusted at boundaries).
 - **BR-F13-02** A rule participates in channel C iff a `promotion_rule_channel` row exists for C. A voucher is usable in C iff a `voucher_channel_listing` row exists for C.
 - **BR-F13-03** Fixed and fixed_price rewards are always channel-currency values (`promotion_rule_channel.reward_value`, `voucher_channel_listing.reward_value`). Activation fails with `INVALID` (`field: rules[i].channels[j].reward_value`) if missing.
 - **BR-F13-04** Money literals inside predicates use `by_currency` maps (§8.2.4). A leaf whose map lacks the evaluation currency evaluates to `false` and validation emits warning `PREDICATE_CURRENCY_MISSING` for every rule channel whose currency is missing.
@@ -938,7 +952,7 @@ erDiagram
 
 - **BR-F13-13** Every unit can be consumed by **at most one line offer** (bundle, BXGY or quantity tier), either as qualifier or reward.
 - **BR-F13-14** Discounts can never make a line total negative nor make order discounts exceed the discountable subtotal; shipping discount ≤ shipping price.
-- **BR-F13-15** Combinability is pairwise and symmetric: discount A and B may coexist on a checkout only if A permits B's class *and* B permits A's class (§8.7). An `is_exclusive` promotion permits nothing.
+- **BR-F13-15** Combinability is pairwise and symmetric: discount A and B may coexist on a checkout only if A permits B's class _and_ B permits A's class (§8.7). An `is_exclusive` promotion permits nothing.
 - **BR-F13-16** Only one shipping discount applies per delivery: the one with the greatest discount (ties: priority, then oldest).
 - **BR-F13-17** Max voucher codes per checkout = `discount_settings.max_codes_per_checkout`. With > 1 code, every pair must have `combines_with_other_vouchers = true`.
 - **BR-F13-18** Limits count **live reservations + redemptions**: `count = Σ status='redeemed' + Σ status='reserved' AND reserved_until > now()`.
@@ -1006,17 +1020,17 @@ stateDiagram-v2
     draft --> [*] : delete [no redemptions]
 ```
 
-| From | Op | To | Guard | Events |
-|---|---|---|---|---|
-| draft | `activate` | scheduled / active | BR-F13-07 | `promotion.activated`; + `promotion.started` if active |
-| scheduled | scheduler | active | `starts_at ≤ now` | `promotion.started` |
-| scheduled | `unschedule` | draft | — | `promotion.updated` |
-| active | `pause` | paused | — | `promotion.paused` (caches invalidated) |
-| paused | `resume` | active | window open | `promotion.resumed` |
-| active/paused | scheduler / `end` / budget | ended | — | `promotion.ended` (+ `promotion.budget_exhausted`) |
-| ended | `resume` | active | `ends_at` null or future; limits not reached | `promotion.resumed`, `promotion.started` |
-| ended/draft/paused | `archive` | archived | — | `promotion.archived` |
-| archived | `unarchive` | draft | — | `promotion.updated` |
+| From               | Op                         | To                 | Guard                                        | Events                                                 |
+| ------------------ | -------------------------- | ------------------ | -------------------------------------------- | ------------------------------------------------------ |
+| draft              | `activate`                 | scheduled / active | BR-F13-07                                    | `promotion.activated`; + `promotion.started` if active |
+| scheduled          | scheduler                  | active             | `starts_at ≤ now`                            | `promotion.started`                                    |
+| scheduled          | `unschedule`               | draft              | —                                            | `promotion.updated`                                    |
+| active             | `pause`                    | paused             | —                                            | `promotion.paused` (caches invalidated)                |
+| paused             | `resume`                   | active             | window open                                  | `promotion.resumed`                                    |
+| active/paused      | scheduler / `end` / budget | ended              | —                                            | `promotion.ended` (+ `promotion.budget_exhausted`)     |
+| ended              | `resume`                   | active             | `ends_at` null or future; limits not reached | `promotion.resumed`, `promotion.started`               |
+| ended/draft/paused | `archive`                  | archived           | —                                            | `promotion.archived`                                   |
+| archived           | `unarchive`                | draft              | —                                            | `promotion.updated`                                    |
 
 Illegal transitions return `STATE_TRANSITION`. Voucher events use the `voucher.` prefix with identical semantics.
 
@@ -1077,6 +1091,7 @@ stateDiagram-v2
 `active ⇄ frozen` (`store_credit.freeze` / `unfreeze`, reason required); `active|frozen → closed` (customer erased or explicit close with zero balance). `closed` is terminal.
 
 ---
+
 ## 8. Algorithms & computations
 
 ### 8.1 Engine contract
@@ -1100,29 +1115,71 @@ t  = F13.apply_tenders(ctx, total)             # step 8: gift cards, store credi
 {
   "environment_id": "env_…",
   "now": "2026-11-28T09:12:00Z",
-  "surface": "storefront",                       // storefront | admin_checkout | draft_order | order_edit | simulator | price_cache
+  "surface": "storefront", // storefront | admin_checkout | draft_order | order_edit | simulator | price_cache
   "actor": { "type": "customer", "id": "cus_…", "is_staff": false },
-  "channel": { "id": "chn_PL", "currency": "PLN", "decimals": 2, "prices_entered_with_tax": true, "timezone": "Europe/Warsaw" },
+  "channel": {
+    "id": "chn_PL",
+    "currency": "PLN",
+    "decimals": 2,
+    "prices_entered_with_tax": true,
+    "timezone": "Europe/Warsaw"
+  },
   "customer": {
-    "id": "cus_…", "email": "Jan.Kowalski+promo@gmail.com", "identity_key": "email:jankowalski@gmail.com",
-    "is_authenticated": true, "group_ids": ["cgr_VIP"], "loyalty_tier_id": "ltr_GOLD",
-    "prior_orders_count": 3                    // non-cancelled, non-draft, by id OR normalized email
+    "id": "cus_…",
+    "email": "Jan.Kowalski+promo@gmail.com",
+    "identity_key": "email:jankowalski@gmail.com",
+    "is_authenticated": true,
+    "group_ids": ["cgr_VIP"],
+    "loyalty_tier_id": "ltr_GOLD",
+    "prior_orders_count": 3 // non-cancelled, non-draft, by id OR normalized email
   },
   "lines": [
-    { "line_id": "chl_1", "variant_id": "var_SUIT_50", "product_id": "prd_SUIT", "quantity": 1,
-      "base_unit_price": "1299.00", "price_source": "listing", "compare_at_unit_price": null,
-      "is_gift": false, "bundle_parent_line_id": null, "sort_index": 0 },
-    { "line_id": "chl_2", "variant_id": "var_TIE_NAVY", "product_id": "prd_TIE", "quantity": 2,
-      "base_unit_price": "149.00", "price_source": "listing", "compare_at_unit_price": "199.00",
-      "is_gift": false, "bundle_parent_line_id": null, "sort_index": 1 }
+    {
+      "line_id": "chl_1",
+      "variant_id": "var_SUIT_50",
+      "product_id": "prd_SUIT",
+      "quantity": 1,
+      "base_unit_price": "1299.00",
+      "price_source": "listing",
+      "compare_at_unit_price": null,
+      "is_gift": false,
+      "bundle_parent_line_id": null,
+      "sort_index": 0
+    },
+    {
+      "line_id": "chl_2",
+      "variant_id": "var_TIE_NAVY",
+      "product_id": "prd_TIE",
+      "quantity": 2,
+      "base_unit_price": "149.00",
+      "price_source": "listing",
+      "compare_at_unit_price": "199.00",
+      "is_gift": false,
+      "bundle_parent_line_id": null,
+      "sort_index": 1
+    }
   ],
-  "shipping": { "country": "PL", "country_area": null, "postal_code": "00-001", "method_id": "shm_INPOST", "method_kind": "pickup_point" },
-  "voucher_codes": ["WELCOME10"],               // ordered as attached
-  "loyalty_discounts": [ { "loyalty_redemption_id": "lrd_…", "value_type": "fixed", "value": "25.00", "name": "500 points reward" } ],
-  "manual_discounts": [],                        // F18 only: { scope, line_id?, value_type, value, reason }
+  "shipping": {
+    "country": "PL",
+    "country_area": null,
+    "postal_code": "00-001",
+    "method_id": "shm_INPOST",
+    "method_kind": "pickup_point"
+  },
+  "voucher_codes": ["WELCOME10"], // ordered as attached
+  "loyalty_discounts": [
+    {
+      "loyalty_redemption_id": "lrd_…",
+      "value_type": "fixed",
+      "value": "25.00",
+      "name": "500 points reward"
+    }
+  ],
+  "manual_discounts": [], // F18 only: { scope, line_id?, value_type, value, reason }
   "declined_gift_rule_ids": [],
   "selected_gift_variants": { "prr_GIFT": "var_SOCKS_BLACK" },
-  "checkout_id": "chk_…", "order_id": null,
+  "checkout_id": "chk_…",
+  "order_id": null,
   "options": { "trace": false, "hints": true, "ignore_reservations": false, "only_public": false }
 }
 ```
@@ -1133,24 +1190,49 @@ Catalogue facts per variant (category ancestor ids, collection ids, brand, tags,
 
 ```json
 {
-  "config_version": "dcv_9f2c…",               // hash of live discount configuration for env+channel (rules cache version)
+  "config_version": "dcv_9f2c…", // hash of live discount configuration for env+channel (rules cache version)
   "input_hash": "sha256:…",
   "lines": [
-    { "line_id": "chl_1", "base_unit_price": "1299.00", "catalogue_unit_price": "1039.20",
-      "catalogue_discount_id": "ad_1", "line_offer_amount": "51.96", "order_discount_amount": "0.00",
-      "subtotal_before_order": "987.24", "total": "987.24", "units_consumed_by": [ { "discount_id": "ad_2", "units": 1, "role": "both" } ] }
+    {
+      "line_id": "chl_1",
+      "base_unit_price": "1299.00",
+      "catalogue_unit_price": "1039.20",
+      "catalogue_discount_id": "ad_1",
+      "line_offer_amount": "51.96",
+      "order_discount_amount": "0.00",
+      "subtotal_before_order": "987.24",
+      "total": "987.24",
+      "units_consumed_by": [{ "discount_id": "ad_2", "units": 1, "role": "both" }]
+    }
   ],
-  "applied_discounts": [ /* AppliedDiscount, §8.1.3 */ ],
-  "gift_lines": [ { "discount_id": "ad_5", "source": "promotion", "source_id": "prm_…", "promotion_rule_id": "prr_GIFT", "variant_id": "var_SOCKS_BLACK", "quantity": 1 } ],
+  "applied_discounts": [/* AppliedDiscount, §8.1.3 */],
+  "gift_lines": [
+    {
+      "discount_id": "ad_5",
+      "source": "promotion",
+      "source_id": "prm_…",
+      "promotion_rule_id": "prr_GIFT",
+      "variant_id": "var_SOCKS_BLACK",
+      "quantity": 1
+    }
+  ],
   "discounted_subtotal": "1285.24",
-  "shipping_discount": null,                     // filled by evaluate_shipping
+  "shipping_discount": null, // filled by evaluate_shipping
   "voucher_code_states": [
-    { "code": "WELCOME10", "status": "inactive", "error_code": "VOUCHER_MIN_SPEND_NOT_REACHED",
-      "message": "Minimum spend 1500,00 zł not reached", "hint_id": "hint_3a1" }
+    {
+      "code": "WELCOME10",
+      "status": "inactive",
+      "error_code": "VOUCHER_MIN_SPEND_NOT_REACHED",
+      "message": "Minimum spend 1500,00 zł not reached",
+      "hint_id": "hint_3a1"
+    }
   ],
-  "hints": [ /* NearMissHint, §8.13 */ ],
-  "reservations_required": [ { "kind": "promotion", "id": "prm_…", "amount": "51.96" }, { "kind": "voucher_code", "id": "vcc_…", "amount": "0.00" } ],
-  "trace": null                                  // §8.14 when options.trace
+  "hints": [/* NearMissHint, §8.13 */],
+  "reservations_required": [
+    { "kind": "promotion", "id": "prm_…", "amount": "51.96" },
+    { "kind": "voucher_code", "id": "vcc_…", "amount": "0.00" }
+  ],
+  "trace": null // §8.14 when options.trace
 }
 ```
 
@@ -1158,29 +1240,29 @@ Catalogue facts per variant (category ancestor ids, collection ids, brand, tags,
 
 01 §6.3 fields **plus** optional fields marked ⊕ (additive, backward compatible):
 
-| Field | Type | Notes |
-|---|---|---|
-| `id` | string | `ad_<n>` stable within a result (deterministic numbering in application order) |
-| `scope` | enum(line, order, shipping) | |
-| `line_id` | id? | For `scope = line` |
-| `source` | enum(promotion, voucher, bundle_offer, loyalty, manual, price_list) | `bundle_offer` for `promotion.type ∈ {bundle}`; BXGY/tiers use `promotion` |
-| `source_id` | id | `prm_…`, `vch_…`, `lrd_…`, `prl_…`, null for manual |
-| `promotion_rule_id` | id? | |
-| `voucher_code` | string? | |
-| `name` | string | Localized promotion/voucher name at evaluation locale |
-| `reason` | string | Human explanation, e.g. "Buy together: Suit + Tie (5 %)" |
-| `value_type` | enum(fixed, percentage, fixed_price) | |
-| `value` | decimal string | Configured value (percentage or channel amount) |
-| `amount` | decimal string | Total discount granted by this record |
-| `currency` | char(3) | |
-| `allocations` | [{line_id, amount}] | Required for `scope = order` (01 §6.1); for line scope = single entry |
-| ⊕ `discount_class` | enum(catalogue, line, order, shipping) | |
-| ⊕ `promotion_type` | promotion.type? | |
-| ⊕ `voucher_code_id` | id? | |
-| ⊕ `quantity_affected` | int? | Units discounted (line scope) |
-| ⊕ `application_count` | int? | Bundle/BXGY instances, tier index (1-based) |
-| ⊕ `is_gift_reward` | bool | Record discounting a gift line to zero |
-| ⊕ `unit_amounts` | [{line_id, units, unit_discount}] | Per-unit breakdown for returns (which units got what) |
+| Field                 | Type                                                                | Notes                                                                          |
+| --------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `id`                  | string                                                              | `ad_<n>` stable within a result (deterministic numbering in application order) |
+| `scope`               | enum(line, order, shipping)                                         |                                                                                |
+| `line_id`             | id?                                                                 | For `scope = line`                                                             |
+| `source`              | enum(promotion, voucher, bundle_offer, loyalty, manual, price_list) | `bundle_offer` for `promotion.type ∈ {bundle}`; BXGY/tiers use `promotion`     |
+| `source_id`           | id                                                                  | `prm_…`, `vch_…`, `lrd_…`, `prl_…`, null for manual                            |
+| `promotion_rule_id`   | id?                                                                 |                                                                                |
+| `voucher_code`        | string?                                                             |                                                                                |
+| `name`                | string                                                              | Localized promotion/voucher name at evaluation locale                          |
+| `reason`              | string                                                              | Human explanation, e.g. "Buy together: Suit + Tie (5 %)"                       |
+| `value_type`          | enum(fixed, percentage, fixed_price)                                |                                                                                |
+| `value`               | decimal string                                                      | Configured value (percentage or channel amount)                                |
+| `amount`              | decimal string                                                      | Total discount granted by this record                                          |
+| `currency`            | char(3)                                                             |                                                                                |
+| `allocations`         | [{line_id, amount}]                                                 | Required for `scope = order` (01 §6.1); for line scope = single entry          |
+| ⊕ `discount_class`    | enum(catalogue, line, order, shipping)                              |                                                                                |
+| ⊕ `promotion_type`    | promotion.type?                                                     |                                                                                |
+| ⊕ `voucher_code_id`   | id?                                                                 |                                                                                |
+| ⊕ `quantity_affected` | int?                                                                | Units discounted (line scope)                                                  |
+| ⊕ `application_count` | int?                                                                | Bundle/BXGY instances, tier index (1-based)                                    |
+| ⊕ `is_gift_reward`    | bool                                                                | Record discounting a gift line to zero                                         |
+| ⊕ `unit_amounts`      | [{line_id, units, unit_discount}]                                   | Per-unit breakdown for returns (which units got what)                          |
 
 Persistence rules for consumers: F15/F18 store one row per AppliedDiscount (allocations jsonb); catalogue discounts are stored per line (`scope=line`, `discount_class=catalogue`) so order snapshots and refunds can show "was 1 299,00, sale 1 039,20".
 
@@ -1188,7 +1270,7 @@ Persistence rules for consumers: F15/F18 store one row per AppliedDiscount (allo
 
 - `input_hash = sha256(canonical_json(ctx minus options) + config_version)`; F15 stores it in `checkout.price_hash` to skip recalculation.
 - `config_version` = hash of (env, channel, max(`updated_at`, `version`) of all live/scheduled-in-window promotions & vouchers relevant to channel, `discount_settings.version`, minute-floor(now) when any boundary falls within the next minute). Changing any promotion bumps it.
-- **Rule cache**: per (env, channel) an in-memory/redis snapshot of live and *upcoming within 24 h* promotions with compiled predicates, invalidated by `promotion.*`/`voucher.*` events (≤ 5 s staleness, but boundaries are evaluated against `now`).
+- **Rule cache**: per (env, channel) an in-memory/redis snapshot of live and _upcoming within 24 h_ promotions with compiled predicates, invalidated by `promotion.*`/`voucher.*` events (≤ 5 s staleness, but boundaries are evaluated against `now`).
 - Every ordering in the engine uses total orders with explicit tie-breaks: `(priority DESC, starts_at ASC NULLS FIRST, created_at ASC, id ASC)` for promotions; `(line sort_index ASC, line_id ASC)` for lines.
 
 ### 8.2 Predicate grammar
@@ -1210,52 +1292,53 @@ Ids in API payloads are prefixed (`cat_…`); stored as raw uuids.
 
 #### 8.2.2 Catalogue predicate fields (evaluated per variant in a channel)
 
-| Field | Operators | Value | Semantics |
-|---|---|---|---|
-| `product` | in, not_in | product ids | |
-| `variant` | in, not_in | variant ids | |
-| `category` | in, not_in, in_tree, not_in_tree | category ids | `in`: primary or secondary category equals; `in_tree`: any of product's categories is the id or a descendant (uses `category.path`) |
-| `primary_category` | in, in_tree | category ids | Only `product.primary_category_id` |
-| `collection` | in, not_in | collection ids | Membership via `collection_product` (manual or smart materialized) |
-| `brand` | in, not_in | brand ids | |
-| `tag` | any_of, all_of, none_of | tag ids | |
-| `product_type` | in, not_in | product type ids | |
-| `product_kind` | in, not_in | `standard, gift_card, bundle, digital, service` | |
-| `attribute` | in, not_in, any_of, all_of, eq, gt, gte, lt, lte, between, exists | depends on attribute input type | Requires `"attribute": "<atr_id or slug>"`; option `"level": "product" | "variant" | "any"` (default any). Dropdown/multiselect/swatch: value ids/slugs; numeric: numbers; boolean: `eq true/false`; date: ISO dates |
-| `price` | gt, gte, lt, lte, between | `{ "by_currency": { "PLN": "100.00" } }` or `{ "by_currency": { "PLN": ["100.00","500.00"] } }` | Base unit price (before catalogue discounts) in evaluation channel; **runtime-checked**, not materialized |
-| `on_sale` | eq | true/false | `compare_at_amount > price_amount` in channel |
-| `sku` | in, starts_with | strings (≤ 100) | |
-| `is_published` | eq | true | Product published in evaluation channel (default implicit) |
+| Field              | Operators                                                         | Value                                                                                           | Semantics                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `product`          | in, not_in                                                        | product ids                                                                                     |                                                                                                                                     |
+| `variant`          | in, not_in                                                        | variant ids                                                                                     |                                                                                                                                     |
+| `category`         | in, not_in, in_tree, not_in_tree                                  | category ids                                                                                    | `in`: primary or secondary category equals; `in_tree`: any of product's categories is the id or a descendant (uses `category.path`) |
+| `primary_category` | in, in_tree                                                       | category ids                                                                                    | Only `product.primary_category_id`                                                                                                  |
+| `collection`       | in, not_in                                                        | collection ids                                                                                  | Membership via `collection_product` (manual or smart materialized)                                                                  |
+| `brand`            | in, not_in                                                        | brand ids                                                                                       |                                                                                                                                     |
+| `tag`              | any_of, all_of, none_of                                           | tag ids                                                                                         |                                                                                                                                     |
+| `product_type`     | in, not_in                                                        | product type ids                                                                                |                                                                                                                                     |
+| `product_kind`     | in, not_in                                                        | `standard, gift_card, bundle, digital, service`                                                 |                                                                                                                                     |
+| `attribute`        | in, not_in, any_of, all_of, eq, gt, gte, lt, lte, between, exists | depends on attribute input type                                                                 | Requires `"attribute": "<atr_id or slug>"`; option `"level": "product"                                                              | "variant" | "any"`(default any). Dropdown/multiselect/swatch: value ids/slugs; numeric: numbers; boolean:`eq true/false`; date: ISO dates |
+| `price`            | gt, gte, lt, lte, between                                         | `{ "by_currency": { "PLN": "100.00" } }` or `{ "by_currency": { "PLN": ["100.00","500.00"] } }` | Base unit price (before catalogue discounts) in evaluation channel; **runtime-checked**, not materialized                           |
+| `on_sale`          | eq                                                                | true/false                                                                                      | `compare_at_amount > price_amount` in channel                                                                                       |
+| `sku`              | in, starts_with                                                   | strings (≤ 100)                                                                                 |                                                                                                                                     |
+| `is_published`     | eq                                                                | true                                                                                            | Product published in evaluation channel (default implicit)                                                                          |
 
 #### 8.2.3 Order predicate fields (evaluated per checkout/order)
 
-| Field | Operators | Value | Semantics |
-|---|---|---|---|
-| `subtotal` | gt, gte, lt, lte, between | `by_currency` money | **Eligible subtotal** = Σ line totals after steps 2–3 of lines eligible for the rule (rule `catalogue_predicate` if present, else all), excluding gift lines, gift-card products (BR-F13-10) and promotion exclusions |
-| `total_quantity` | gt, gte, lt, lte, between, eq | integer | Σ quantities of eligible lines |
-| `distinct_products` | gte, lte, eq | integer | Count of distinct products among eligible lines |
-| `lines` | any, all, none, count_gte | `{ "where": CataloguePredicate, "min_quantity": int, "min_subtotal": by_currency? }` | `any`: Σ qty of lines matching `where` ≥ min_quantity (default 1); `all`: every non-gift line matches; `none`: no line matches; `count_gte`: number of matching distinct lines ≥ value |
-| `customer_group` | in, not_in | customer group ids | |
-| `segment` | in, not_in | segment ids | F19 live membership |
-| `loyalty_tier` | in, not_in | tier ids | |
-| `first_order` | eq | true/false | BR-F13-22 |
-| `customer_orders_count` | eq, gte, lte, between | integer | Prior orders |
-| `customer_authenticated` | eq | true/false | |
-| `customer_email_domain` | in, not_in | domains (`company.com`) | For employee/partner offers |
-| `shipping_country` | in, not_in | ISO alpha-2 | Unknown until address set (§8.2.5) |
-| `shipping_country_area` | in, not_in | ISO 3166-2 | |
-| `shipping_method` | in, not_in | shipping method ids | |
-| `channel` | in, not_in | channel ids | Redundant with rule channels; allowed for readability |
-| `day_of_week` | in | `mon…sun` | In store timezone |
-| `local_time` | between | `["17:00","20:00"]` | Happy hour (store timezone; wraps midnight if start > end) |
-| `checkout_metadata` | eq, in, exists | `{ "key": "utm_campaign", "value": "spring" }` | Public metadata on checkout set by storefront/app |
-| `sales_surface` | in | `storefront, draft_order, order_edit, admin_checkout` | e.g. exclude staff orders |
+| Field                    | Operators                     | Value                                                                                | Semantics                                                                                                                                                                                                             |
+| ------------------------ | ----------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subtotal`               | gt, gte, lt, lte, between     | `by_currency` money                                                                  | **Eligible subtotal** = Σ line totals after steps 2–3 of lines eligible for the rule (rule `catalogue_predicate` if present, else all), excluding gift lines, gift-card products (BR-F13-10) and promotion exclusions |
+| `total_quantity`         | gt, gte, lt, lte, between, eq | integer                                                                              | Σ quantities of eligible lines                                                                                                                                                                                        |
+| `distinct_products`      | gte, lte, eq                  | integer                                                                              | Count of distinct products among eligible lines                                                                                                                                                                       |
+| `lines`                  | any, all, none, count_gte     | `{ "where": CataloguePredicate, "min_quantity": int, "min_subtotal": by_currency? }` | `any`: Σ qty of lines matching `where` ≥ min_quantity (default 1); `all`: every non-gift line matches; `none`: no line matches; `count_gte`: number of matching distinct lines ≥ value                                |
+| `customer_group`         | in, not_in                    | customer group ids                                                                   |                                                                                                                                                                                                                       |
+| `segment`                | in, not_in                    | segment ids                                                                          | F19 live membership                                                                                                                                                                                                   |
+| `loyalty_tier`           | in, not_in                    | tier ids                                                                             |                                                                                                                                                                                                                       |
+| `first_order`            | eq                            | true/false                                                                           | BR-F13-22                                                                                                                                                                                                             |
+| `customer_orders_count`  | eq, gte, lte, between         | integer                                                                              | Prior orders                                                                                                                                                                                                          |
+| `customer_authenticated` | eq                            | true/false                                                                           |                                                                                                                                                                                                                       |
+| `customer_email_domain`  | in, not_in                    | domains (`company.com`)                                                              | For employee/partner offers                                                                                                                                                                                           |
+| `shipping_country`       | in, not_in                    | ISO alpha-2                                                                          | Unknown until address set (§8.2.5)                                                                                                                                                                                    |
+| `shipping_country_area`  | in, not_in                    | ISO 3166-2                                                                           |                                                                                                                                                                                                                       |
+| `shipping_method`        | in, not_in                    | shipping method ids                                                                  |                                                                                                                                                                                                                       |
+| `channel`                | in, not_in                    | channel ids                                                                          | Redundant with rule channels; allowed for readability                                                                                                                                                                 |
+| `day_of_week`            | in                            | `mon…sun`                                                                            | In store timezone                                                                                                                                                                                                     |
+| `local_time`             | between                       | `["17:00","20:00"]`                                                                  | Happy hour (store timezone; wraps midnight if start > end)                                                                                                                                                            |
+| `checkout_metadata`      | eq, in, exists                | `{ "key": "utm_campaign", "value": "spring" }`                                       | Public metadata on checkout set by storefront/app                                                                                                                                                                     |
+| `sales_surface`          | in                            | `storefront, draft_order, order_edit, admin_checkout`                                | e.g. exclude staff orders                                                                                                                                                                                             |
 
 #### 8.2.4 Money literal
 
 ```json
 { "by_currency": { "PLN": "200.00", "EUR": "50.00", "USD": "55.00" } }
 ```
+
 Ranges: `{ "by_currency": { "PLN": ["200.00", "399.99"] } }`. Decimal strings with ≤ currency decimals.
 
 #### 8.2.5 Three-valued logic
@@ -1270,9 +1353,38 @@ Leaves evaluate to `true`, `false` or `unknown` (required fact absent: e.g. `shi
   "$defs": {
     "node": {
       "oneOf": [
-        { "type": "object", "required": ["and"], "properties": { "and": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/node" } } }, "additionalProperties": false },
-        { "type": "object", "required": ["or"],  "properties": { "or":  { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/node" } } }, "additionalProperties": false },
-        { "type": "object", "required": ["not"], "properties": { "not": { "$ref": "#/$defs/node" } }, "additionalProperties": false },
+        {
+          "type": "object",
+          "required": ["and"],
+          "properties": {
+            "and": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": { "$ref": "#/$defs/node" }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["or"],
+          "properties": {
+            "or": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": { "$ref": "#/$defs/node" }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["not"],
+          "properties": { "not": { "$ref": "#/$defs/node" } },
+          "additionalProperties": false
+        },
         { "$ref": "#/$defs/leaf" }
       ]
     },
@@ -1281,10 +1393,33 @@ Leaves evaluate to `true`, `false` or `unknown` (required fact absent: e.g. `shi
       "required": ["field", "op"],
       "properties": {
         "field": { "type": "string" },
-        "op": { "enum": ["eq","neq","in","not_in","in_tree","not_in_tree","any_of","all_of","none_of","gt","gte","lt","lte","between","starts_with","exists","any","all","none","count_gte"] },
+        "op": {
+          "enum": [
+            "eq",
+            "neq",
+            "in",
+            "not_in",
+            "in_tree",
+            "not_in_tree",
+            "any_of",
+            "all_of",
+            "none_of",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "between",
+            "starts_with",
+            "exists",
+            "any",
+            "all",
+            "none",
+            "count_gte"
+          ]
+        },
         "value": {},
         "attribute": { "type": "string" },
-        "level": { "enum": ["product","variant","any"] },
+        "level": { "enum": ["product", "variant", "any"] },
         "where": { "$ref": "#/$defs/node" },
         "min_quantity": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "min_subtotal": { "$ref": "#/$defs/money" }
@@ -1292,43 +1427,86 @@ Leaves evaluate to `true`, `false` or `unknown` (required fact absent: e.g. `shi
       "additionalProperties": false
     },
     "money": {
-      "type": "object", "required": ["by_currency"],
-      "properties": { "by_currency": { "type": "object", "propertyNames": { "pattern": "^[A-Z]{3}$" },
-        "additionalProperties": { "oneOf": [ { "type": "string" }, { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 } ] } } }
+      "type": "object",
+      "required": ["by_currency"],
+      "properties": {
+        "by_currency": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Z]{3}$" },
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+            ]
+          }
+        }
+      }
     }
   },
   "$ref": "#/$defs/node"
 }
 ```
+
 Per-field validation (operator allowed for field, value types, ids exist in env) is done by the service after schema validation; unknown ids → `INVALID` `details.missing_ids`.
 
 #### 8.2.7 Examples
 
 Suits incl. all subcategories, except brand "Outlet":
+
 ```json
-{ "and": [
-  { "field": "category", "op": "in_tree", "value": ["cat_SUITS"] },
-  { "not": { "field": "brand", "op": "in", "value": ["brd_OUTLET"] } }
-] }
+{
+  "and": [
+    { "field": "category", "op": "in_tree", "value": ["cat_SUITS"] },
+    { "not": { "field": "brand", "op": "in", "value": ["brd_OUTLET"] } }
+  ]
+}
 ```
+
 Navy or black ties made of silk, priced ≥ 100 PLN / 25 EUR:
+
 ```json
-{ "and": [
-  { "field": "category", "op": "in_tree", "value": ["cat_TIES"] },
-  { "field": "attribute", "attribute": "color", "op": "in", "value": ["navy", "black"] },
-  { "field": "attribute", "attribute": "material", "level": "product", "op": "in", "value": ["silk"] },
-  { "field": "price", "op": "gte", "value": { "by_currency": { "PLN": "100.00", "EUR": "25.00" } } }
-] }
+{
+  "and": [
+    { "field": "category", "op": "in_tree", "value": ["cat_TIES"] },
+    { "field": "attribute", "attribute": "color", "op": "in", "value": ["navy", "black"] },
+    {
+      "field": "attribute",
+      "attribute": "material",
+      "level": "product",
+      "op": "in",
+      "value": ["silk"]
+    },
+    {
+      "field": "price",
+      "op": "gte",
+      "value": { "by_currency": { "PLN": "100.00", "EUR": "25.00" } }
+    }
+  ]
+}
 ```
+
 Order predicate — VIP or Gold tier, subtotal ≥ 300 PLN, cart contains ≥ 2 shirts, shipped to PL:
+
 ```json
-{ "and": [
-  { "or": [ { "field": "customer_group", "op": "in", "value": ["cgr_VIP"] },
-            { "field": "loyalty_tier", "op": "in", "value": ["ltr_GOLD"] } ] },
-  { "field": "subtotal", "op": "gte", "value": { "by_currency": { "PLN": "300.00" } } },
-  { "field": "lines", "op": "any", "value": true, "where": { "field": "category", "op": "in_tree", "value": ["cat_SHIRTS"] }, "min_quantity": 2 },
-  { "field": "shipping_country", "op": "in", "value": ["PL"] }
-] }
+{
+  "and": [
+    {
+      "or": [
+        { "field": "customer_group", "op": "in", "value": ["cgr_VIP"] },
+        { "field": "loyalty_tier", "op": "in", "value": ["ltr_GOLD"] }
+      ]
+    },
+    { "field": "subtotal", "op": "gte", "value": { "by_currency": { "PLN": "300.00" } } },
+    {
+      "field": "lines",
+      "op": "any",
+      "value": true,
+      "where": { "field": "category", "op": "in_tree", "value": ["cat_SHIRTS"] },
+      "min_quantity": 2
+    },
+    { "field": "shipping_country", "op": "in", "value": ["PL"] }
+  ]
+}
 ```
 
 #### 8.2.8 Evaluation & SQL compilation
@@ -1489,6 +1667,7 @@ build_instances(assignment, n):
    for each g: U_g = assigned units of g sorted by price DESC, then sort_index
    instance i (0..n-1) = ⋃_g U_g[i*q_g : (i+1)*q_g]
 ```
+
 Instances only matter for `fixed_off_instance` and `fixed_instance_price`; deterministic by construction.
 
 #### 8.5.4 Reward computation
@@ -1582,13 +1761,13 @@ Multiple order promotions stack **sequentially** (each on the remaining total), 
 
 After order promotions, vouchers in order `(voucher.priority DESC, attach order ASC)`; each validated by §8.8, then:
 
-| Voucher type | Computation |
-|---|---|
-| `entire_order` | as `subtotal_discount` on eligible lines (applicability rows/predicate; empty = all) |
+| Voucher type     | Computation                                                                                                                                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entire_order`   | as `subtotal_discount` on eligible lines (applicability rows/predicate; empty = all)                                                                                                                                                                                      |
 | `specific_items` | `each_unit`: per eligible unit d = pct×price or min(value, price), up to `max_discounted_units` (most expensive first); `eligible_subtotal`: like entire_order restricted to eligible lines; `cheapest_unit`: single cheapest eligible unit gets pct or min(value, price) |
-| `shipping` | deferred to step 5 (recorded as pending shipping candidate) |
-| `free_gift` | adds gift line like §8.6.2 gift (qualification = voucher conditions) |
-| `promotion` | the code-gated promotion is evaluated in its normal stage (catalogue/line/order/shipping) — this stage only validates the code |
+| `shipping`       | deferred to step 5 (recorded as pending shipping candidate)                                                                                                                                                                                                               |
+| `free_gift`      | adds gift line like §8.6.2 gift (qualification = voucher conditions)                                                                                                                                                                                                      |
+| `promotion`      | the code-gated promotion is evaluated in its normal stage (catalogue/line/order/shipping) — this stage only validates the code                                                                                                                                            |
 
 `min_spent_amount` is compared with `threshold_basis(voucher)` (eligible subtotal after steps 2–3, before order discounts). `min_quantity` with Σ eligible units.
 
@@ -1620,11 +1799,12 @@ budget_cap(D, amount):
    if amount ≤ rem: return amount
    return D.budget_overflow == cap ? rem : 0      # skip ⇒ trace(BUDGET_INSUFFICIENT)
 ```
+
 Per-customer & total redemption limits are checked in `eligible_customer`/`limits_ok` using BR-F13-18 counts; the evaluation is **soft** (no locks). Hard re-check at commit (§8.16).
 
 ### 8.7 Combinability & exclusive scenarios
 
-Classes of each candidate: promotion `catalogue` → `catalogue`; `buy_x_get_y`/`bundle`/`tiered(quantity)` → `line`; `order`/`tiered(subtotal, non-shipping)` → `order`; `shipping`/`tiered(subtotal, shipping)` → `shipping`; voucher → `voucher` (its *effect* class is recorded separately for UI); loyalty → `voucher`.
+Classes of each candidate: promotion `catalogue` → `catalogue`; `buy_x_get_y`/`bundle`/`tiered(quantity)` → `line`; `order`/`tiered(subtotal, non-shipping)` → `order`; `shipping`/`tiered(subtotal, shipping)` → `shipping`; voucher → `voucher` (its _effect_ class is recorded separately for UI); loyalty → `voucher`.
 
 ```
 permits(X, cls):
@@ -1640,7 +1820,7 @@ compatible(A, B) = permits(A, class(B)) and permits(B, class(A))
 
 Resolution rules:
 
-1. **Unit-scoped classes (catalogue, line)**: incompatibility with an earlier catalogue/line discount makes the *affected units* ineligible for the later discount (§8.3) rather than blocking it entirely.
+1. **Unit-scoped classes (catalogue, line)**: incompatibility with an earlier catalogue/line discount makes the _affected units_ ineligible for the later discount (§8.3) rather than blocking it entirely.
 2. **Cart-scoped classes (order, voucher, shipping)**: a later candidate incompatible with any already-applied cart-scoped discount is skipped (`NOT_COMBINABLE`, `with = <id>`). Order is: order promotions (priority), vouchers, loyalty, shipping.
 3. **Voucher vs automatic order promotion ("best for customer")**: if a voucher V is incompatible with already-applied order promotions `O*`, compute scenario S' = pipeline with `O*` removed and V applied. If total discount(S') > total discount(current) → use S' (trace `REPLACED_BY_VOUCHER` on `O*`); else V is attached **inactive** with `VOUCHER_NOT_COMBINABLE` and message "A better offer is already applied to your cart".
 4. **Exclusive promotions**: let `X = {E | E.is_exclusive and E live, eligible, predicate TRUE}` ordered by priority, truncated to `exclusive_scenario_limit`.
@@ -1686,37 +1866,37 @@ validate_code(raw, ctx):
 
 #### 8.8.2 Voucher error codes (complete)
 
-| Code | Kind | Storefront message (default, [T] via platform message catalog) | Attach behaviour |
-|---|---|---|---|
-| `VOUCHER_NOT_FOUND` | static | "This code is not valid." | reject |
-| `VOUCHER_INACTIVE` | static | "This code is currently not active." | reject |
-| `VOUCHER_NOT_STARTED` | static | "This code is valid from {{starts_at}}." | reject |
-| `VOUCHER_EXPIRED` | static | "This code has expired." | reject |
-| `VOUCHER_NOT_AVAILABLE_IN_CHANNEL` | static | "This code can't be used in this store." | reject |
-| `VOUCHER_ALREADY_APPLIED` | static | "This code is already applied." | no-op |
-| `VOUCHER_MAX_CODES_REACHED` | static | "Only {{max}} code(s) can be used per order." | reject |
-| `VOUCHER_USAGE_LIMIT_REACHED` | static | "This code has reached its usage limit." | reject |
-| `VOUCHER_CODE_ALREADY_USED` | static | "This code has already been used." | reject |
-| `VOUCHER_CUSTOMER_LIMIT_REACHED` | static | "You've already used this code." | reject |
-| `VOUCHER_NEW_CUSTOMERS_ONLY` | static | "This code is for first orders only." | reject |
-| `VOUCHER_STAFF_ONLY` | static (admin) | "Staff-only voucher." | reject |
-| `VOUCHER_REQUIRES_LOGIN` | static | "Sign in to use this code." | reject |
-| `VOUCHER_REQUIRES_EMAIL` | static | "Enter your email to use this code." | reject (F15 may retry after email capture) |
-| `VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER` | static | "This code is not valid for your account." | reject |
-| `VOUCHER_CUSTOMER_NOT_ELIGIBLE` | static | "Your account isn't eligible for this code." | reject |
-| `VOUCHER_BUDGET_EXHAUSTED` | static | "This offer is no longer available." | reject |
-| `VOUCHER_NOT_COMBINABLE_WITH_CODE` | static | "This code can't be combined with {{other_code}}." | reject |
-| `VOUCHER_RATE_LIMITED` | static | "Too many attempts. Try again later." | reject (HTTP 429 semantics) |
-| `VOUCHER_MIN_SPEND_NOT_REACHED` | cart | "Spend {{min}} on eligible items to use this code (add {{missing}})." | attach inactive + hint |
-| `VOUCHER_MIN_QUANTITY_NOT_REACHED` | cart | "Add {{missing_quantity}} more eligible item(s) to use this code." | attach inactive + hint |
-| `VOUCHER_NO_ELIGIBLE_ITEMS` | cart | "Your cart has no items eligible for this code." | attach inactive |
-| `VOUCHER_SHIPPING_NOT_ELIGIBLE` | cart | "This code doesn't apply to the selected delivery." | attach inactive |
-| `VOUCHER_SHIPPING_PENDING` | cart (info) | "Free delivery will apply once you choose a delivery method." | attach inactive (pending) |
-| `VOUCHER_NOT_COMBINABLE` | cart | "A better offer is already applied to your cart." | attach inactive |
-| `VOUCHER_GIFT_UNAVAILABLE` | cart | "The free gift is currently unavailable." | attach inactive |
-| `VOUCHER_PROMOTION_NOT_APPLICABLE` | cart | "Your cart doesn't meet this offer's conditions." | attach inactive (+ hint from promotion) |
-| `VOUCHER_CURRENCY_MISMATCH` | static | "This code can't be used with this currency." | reject |
-| `VOUCHER_NO_LONGER_AVAILABLE` | commit | "An offer in your cart is no longer available; prices were updated." | removed at commit (§8.16) |
+| Code                                 | Kind           | Storefront message (default, [T] via platform message catalog)        | Attach behaviour                           |
+| ------------------------------------ | -------------- | --------------------------------------------------------------------- | ------------------------------------------ |
+| `VOUCHER_NOT_FOUND`                  | static         | "This code is not valid."                                             | reject                                     |
+| `VOUCHER_INACTIVE`                   | static         | "This code is currently not active."                                  | reject                                     |
+| `VOUCHER_NOT_STARTED`                | static         | "This code is valid from {{starts_at}}."                              | reject                                     |
+| `VOUCHER_EXPIRED`                    | static         | "This code has expired."                                              | reject                                     |
+| `VOUCHER_NOT_AVAILABLE_IN_CHANNEL`   | static         | "This code can't be used in this store."                              | reject                                     |
+| `VOUCHER_ALREADY_APPLIED`            | static         | "This code is already applied."                                       | no-op                                      |
+| `VOUCHER_MAX_CODES_REACHED`          | static         | "Only {{max}} code(s) can be used per order."                         | reject                                     |
+| `VOUCHER_USAGE_LIMIT_REACHED`        | static         | "This code has reached its usage limit."                              | reject                                     |
+| `VOUCHER_CODE_ALREADY_USED`          | static         | "This code has already been used."                                    | reject                                     |
+| `VOUCHER_CUSTOMER_LIMIT_REACHED`     | static         | "You've already used this code."                                      | reject                                     |
+| `VOUCHER_NEW_CUSTOMERS_ONLY`         | static         | "This code is for first orders only."                                 | reject                                     |
+| `VOUCHER_STAFF_ONLY`                 | static (admin) | "Staff-only voucher."                                                 | reject                                     |
+| `VOUCHER_REQUIRES_LOGIN`             | static         | "Sign in to use this code."                                           | reject                                     |
+| `VOUCHER_REQUIRES_EMAIL`             | static         | "Enter your email to use this code."                                  | reject (F15 may retry after email capture) |
+| `VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER` | static         | "This code is not valid for your account."                            | reject                                     |
+| `VOUCHER_CUSTOMER_NOT_ELIGIBLE`      | static         | "Your account isn't eligible for this code."                          | reject                                     |
+| `VOUCHER_BUDGET_EXHAUSTED`           | static         | "This offer is no longer available."                                  | reject                                     |
+| `VOUCHER_NOT_COMBINABLE_WITH_CODE`   | static         | "This code can't be combined with {{other_code}}."                    | reject                                     |
+| `VOUCHER_RATE_LIMITED`               | static         | "Too many attempts. Try again later."                                 | reject (HTTP 429 semantics)                |
+| `VOUCHER_MIN_SPEND_NOT_REACHED`      | cart           | "Spend {{min}} on eligible items to use this code (add {{missing}})." | attach inactive + hint                     |
+| `VOUCHER_MIN_QUANTITY_NOT_REACHED`   | cart           | "Add {{missing_quantity}} more eligible item(s) to use this code."    | attach inactive + hint                     |
+| `VOUCHER_NO_ELIGIBLE_ITEMS`          | cart           | "Your cart has no items eligible for this code."                      | attach inactive                            |
+| `VOUCHER_SHIPPING_NOT_ELIGIBLE`      | cart           | "This code doesn't apply to the selected delivery."                   | attach inactive                            |
+| `VOUCHER_SHIPPING_PENDING`           | cart (info)    | "Free delivery will apply once you choose a delivery method."         | attach inactive (pending)                  |
+| `VOUCHER_NOT_COMBINABLE`             | cart           | "A better offer is already applied to your cart."                     | attach inactive                            |
+| `VOUCHER_GIFT_UNAVAILABLE`           | cart           | "The free gift is currently unavailable."                             | attach inactive                            |
+| `VOUCHER_PROMOTION_NOT_APPLICABLE`   | cart           | "Your cart doesn't meet this offer's conditions."                     | attach inactive (+ hint from promotion)    |
+| `VOUCHER_CURRENCY_MISMATCH`          | static         | "This code can't be used with this currency."                         | reject                                     |
+| `VOUCHER_NO_LONGER_AVAILABLE`        | commit         | "An offer in your cart is no longer available; prices were updated."  | removed at commit (§8.16)                  |
 
 #### 8.8.3 Inactive attached codes
 
@@ -1728,13 +1908,16 @@ Generation params (`discount_code_batch.params` for `voucher_code`):
 
 ```json
 {
-  "quantity": 10000,                    // 1–1,000,000 (> 100,000 requires plan entitlement discounts.bulk_codes_xl)
-  "pattern": "BF-####-####",            // '#' = random char from charset; literal chars [A-Z0-9-_]; alternative to prefix/length
-  "prefix": null, "suffix": null, "length": null,   // used when pattern is null: prefix + random(length) + suffix
-  "charset": "crockford32",             // crockford32 (0-9A-Z minus I L O U) | alnum_upper (A-Z0-9 minus 0 O 1 I) | digits
+  "quantity": 10000, // 1–1,000,000 (> 100,000 requires plan entitlement discounts.bulk_codes_xl)
+  "pattern": "BF-####-####", // '#' = random char from charset; literal chars [A-Z0-9-_]; alternative to prefix/length
+  "prefix": null,
+  "suffix": null,
+  "length": null, // used when pattern is null: prefix + random(length) + suffix
+  "charset": "crockford32", // crockford32 (0-9A-Z minus I L O U) | alnum_upper (A-Z0-9 minus 0 O 1 I) | digits
   "max_uses": 1,
-  "starts_at": null, "expires_at": null,
-  "assign_to_customer_ids": null        // optional list ≤ 10,000: one code per customer (personal codes)
+  "starts_at": null,
+  "expires_at": null,
+  "assign_to_customer_ids": null // optional list ≤ 10,000: one code per customer (personal codes)
 }
 ```
 
@@ -1757,6 +1940,7 @@ Import (CSV UTF-8, header row, ≤ 1,000,000 rows, ≤ 50 MB): columns `code` (r
 Export: async F23 export (`export_job` entity `voucher_code`) with columns code, state, uses, max_uses, assigned email/customer, first/last used, created_at, batch. Requires `discounts:export_codes`.
 
 Personal code issuance (`voucher.issue_personal_code`, used by F19/F20/apps):
+
 ```
 issue_personal_code(voucher, customer_id | email, issue_reference?, overrides?):
    require voucher.status in (active, scheduled)
@@ -1782,6 +1966,7 @@ normalize_email(e):
    if domain in (gmail.com, googlemail.com): local = local.replace('.', ''); domain = 'gmail.com'
    return local + '@' + domain
 ```
+
 Counts for a logged-in customer = redemptions with `customer_id = id` ∪ redemptions with `customer_email = normalize(customer.email)`.
 
 ### 8.11 Gift cards
@@ -1801,13 +1986,13 @@ code_hash = HMAC_SHA256(env_pepper_secret, normalized)      # env_pepper in KMS;
 
 #### 8.11.2 Brute-force protection
 
-| Layer | Limit (defaults) | Action |
-|---|---|---|
-| Per IP (storefront balance check + checkout gift card add) | `balance_check_rate_limit_per_ip_per_hour` = 20 failed / h | `GIFT_CARD_RATE_LIMITED` until window passes |
-| Per checkout | 5 failed gift-card attempts / 1 h | Gift-card entry disabled on that checkout for 1 h |
-| Per customer | 10 failed / 24 h | Same; staff alert |
-| Per publishable key (global) | 500 failed / h | Alert `security.gift_card_bruteforce_suspected` (F04 staff notification), auto-raise per-IP strictness ×4 for 1 h |
-| PIN | 5 failed per card | `locked_until = now + 1 h`, `gift_card.locked` audit |
+| Layer                                                      | Limit (defaults)                                           | Action                                                                                                            |
+| ---------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Per IP (storefront balance check + checkout gift card add) | `balance_check_rate_limit_per_ip_per_hour` = 20 failed / h | `GIFT_CARD_RATE_LIMITED` until window passes                                                                      |
+| Per checkout                                               | 5 failed gift-card attempts / 1 h                          | Gift-card entry disabled on that checkout for 1 h                                                                 |
+| Per customer                                               | 10 failed / 24 h                                           | Same; staff alert                                                                                                 |
+| Per publishable key (global)                               | 500 failed / h                                             | Alert `security.gift_card_bruteforce_suspected` (F04 staff notification), auto-raise per-IP strictness ×4 for 1 h |
+| PIN                                                        | 5 failed per card                                          | `locked_until = now + 1 h`, `gift_card.locked` audit                                                              |
 
 All failures return the same `GIFT_CARD_INVALID` (no distinction between unknown, inactive, expired, wrong PIN) on the Storefront API; Admin API returns precise codes. Responses for success/failure take constant time (≥ 150 ms floor) to prevent timing oracles.
 
@@ -1828,6 +2013,7 @@ apply_tenders(ctx, total):
           tenders.append({ type: store_credit, id: acct.id, amount: amt }); due −= amt
    return { tenders, amount_due: due }
 ```
+
 No holds are placed at checkout; balances are debited at order creation (BR-F13-37).
 
 #### 8.11.4 Expiry policy & legal guard
@@ -1843,12 +2029,12 @@ validate_expiry(card, expires_at):
 
 Legal reference (informational; merchant is responsible, dashboard shows this when editing expiry settings):
 
-| Jurisdiction | Constraint (summary, not legal advice) | Suggested setting |
-|---|---|---|
-| US federal (CARD Act, Reg E) | Purchased gift cards: expiry ≥ 5 years from issuance / last load; dormancy fees restricted; expiry must be disclosed | `gift_card_min_expiry_months = 60` |
-| US states (e.g. CA, others) | Many prohibit expiry entirely for purchased cards; unclaimed-property (escheat) reporting may apply | `never` + liability report for escheatment |
-| EU member states | No single EU rule; national laws vary (several require minimum validity, e.g. multi-year; some apply general limitation periods) | Configure per legal advice; default `never` |
-| Promotional / free cards | Usually may expire sooner if clearly disclosed | `is_promotional = true` + `promotional_gift_card_expiry_months` |
+| Jurisdiction                 | Constraint (summary, not legal advice)                                                                                           | Suggested setting                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| US federal (CARD Act, Reg E) | Purchased gift cards: expiry ≥ 5 years from issuance / last load; dormancy fees restricted; expiry must be disclosed             | `gift_card_min_expiry_months = 60`                              |
+| US states (e.g. CA, others)  | Many prohibit expiry entirely for purchased cards; unclaimed-property (escheat) reporting may apply                              | `never` + liability report for escheatment                      |
+| EU member states             | No single EU rule; national laws vary (several require minimum validity, e.g. multi-year; some apply general limitation periods) | Configure per legal advice; default `never`                     |
+| Promotional / free cards     | Usually may expire sooner if clearly disclosed                                                                                   | `is_promotional = true` + `promotional_gift_card_expiry_months` |
 
 #### 8.11.5 Purchase issuance
 
@@ -1870,10 +2056,20 @@ on order.paid (issue_on = payment) or order.fulfillment.created for gift-card li
 Event payloads that carry plaintext codes are delivered **only** to F19 internal consumers and webhook subscriptions of apps holding `gift_cards:reveal_code`; for all others `code` is omitted.
 
 Checkout line metadata schema for gift-card purchase (validated by `F13.validate_gift_card_line` hook called by F15 on line add/update):
+
 ```json
-{ "gift_card": { "amount": "150.00", "recipient_name": "Anna", "recipient_email": "anna@example.com",
-                 "sender_name": "Jan", "message": "Happy birthday!", "send_at": "2026-12-24T08:00:00+01:00" } }
+{
+  "gift_card": {
+    "amount": "150.00",
+    "recipient_name": "Anna",
+    "recipient_email": "anna@example.com",
+    "sender_name": "Jan",
+    "message": "Happy birthday!",
+    "send_at": "2026-12-24T08:00:00+01:00"
+  }
+}
 ```
+
 Rules: `amount` only for open-amount variants (variant metadata `gift_card.open_amount = true` until F07 adds a flag), within `gift_card_open_amount_limits[currency]`; `send_at` ≤ 365 days ahead; message ≤ 500 chars, stripped of HTML.
 
 #### 8.11.6 Debit / credit
@@ -1904,6 +2100,7 @@ liability(as_of, currency?, group_by = [currency, is_promotional, source, issue_
                 expired_amount (breakage realized), outstanding_amount (balance_as_of where state ∈ {active, pending, deactivated}),
                 estimated_breakage = outstanding of cards with no activity in 24 months
 ```
+
 Store credit liability analogously from `store_credit_transaction` (outstanding = Σ amount ≤ as_of per account). Export CSV/XLSX via F23.
 
 ### 8.12 Scheduler & storefront price precomputation
@@ -1963,14 +2160,14 @@ price_cache_refresh(variant_ids, channel_ids = all listed):
 
 Invalidation triggers → `price_cache_refresh` scope:
 
-| Trigger | Scope |
-|---|---|
-| `promotion.started/ended/paused/resumed/archived` (catalogue) | all variants in `promotion_rule_variant` of the promotion |
-| rule update / channel values change | rule's variants (old ∪ new) |
-| `variant.price_changed` | that variant/channel |
-| `product.updated` (category, brand, tags, attributes, type) / collection membership change | product's variants (after incremental materialization) |
-| `product.published`, listing created | product variants in that channel |
-| `discount_settings` change of `catalogue_price_cache_enabled` | full rebuild (bulk job, F23 `bulk_operation`) |
+| Trigger                                                                                    | Scope                                                     |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `promotion.started/ended/paused/resumed/archived` (catalogue)                              | all variants in `promotion_rule_variant` of the promotion |
+| rule update / channel values change                                                        | rule's variants (old ∪ new)                               |
+| `variant.price_changed`                                                                    | that variant/channel                                      |
+| `product.updated` (category, brand, tags, attributes, type) / collection membership change | product's variants (after incremental materialization)    |
+| `product.published`, listing created                                                       | product variants in that channel                          |
+| `discount_settings` change of `catalogue_price_cache_enabled`                              | full rebuild (bulk job, F23 `bulk_operation`)             |
 
 Bulk refresh runs in chunks of 1,000 variants; a promotion matching 200 k variants refreshes in ≤ 5 min (target throughput 1,000 variants/s per worker).
 
@@ -1998,40 +2195,79 @@ hints(ctx, result):
 ```
 
 NearMissHint schema:
+
 ```json
 {
   "id": "hint_5b1e",
-  "kind": "subtotal_threshold",                    // subtotal_threshold | quantity_threshold | bundle_incomplete | free_shipping_threshold
+  "kind": "subtotal_threshold", // subtotal_threshold | quantity_threshold | bundle_incomplete | free_shipping_threshold
   "source": { "type": "promotion", "id": "prm_SPEND", "rule_id": "prr_…", "voucher_code": null },
   "threshold": { "amount": "200.00", "currency": "PLN" },
-  "current":   { "amount": "170.00", "currency": "PLN" },
+  "current": { "amount": "170.00", "currency": "PLN" },
   "missing_amount": { "amount": "30.00", "currency": "PLN" },
   "missing_quantity": null,
   "progress": 0.85,
-  "reward_preview": { "value_type": "fixed", "value": "20.00", "label": "-20 zł",
-                      "estimated_discount": { "amount": "20.00", "currency": "PLN" } },
-  "missing_groups": [],                            // bundle_incomplete: [{ "group_id": "bgr_…", "label": "Tie", "quantity": 1, "selector_ref": "prr_…/bgr_…" }]
+  "reward_preview": {
+    "value_type": "fixed",
+    "value": "20.00",
+    "label": "-20 zł",
+    "estimated_discount": { "amount": "20.00", "currency": "PLN" }
+  },
+  "missing_groups": [], // bundle_incomplete: [{ "group_id": "bgr_…", "label": "Tie", "quantity": 1, "selector_ref": "prr_…/bgr_…" }]
   "message": "Add 30,00 zł more to get 20 zł off",
   "terms_url": null
 }
 ```
+
 Message rendering: `promotion.near_miss_template` (translated) or default per kind and locale; money formatted per locale. F11 resolves `missing_groups[].selector_ref` to product suggestions ("Complete the bundle").
 
 ### 8.14 Explanation trace (Admin/simulator only)
 
 ```json
 {
-  "evaluated_at": "2026-11-28T09:12:00Z", "config_version": "dcv_…", "scenario": "S0",
-  "scenarios": [ { "id": "S0", "benefit": "123.40" }, { "id": "S_prm_CLEAR", "benefit": "90.00" } ],
+  "evaluated_at": "2026-11-28T09:12:00Z",
+  "config_version": "dcv_…",
+  "scenario": "S0",
+  "scenarios": [
+    { "id": "S0", "benefit": "123.40" },
+    { "id": "S_prm_CLEAR", "benefit": "90.00" }
+  ],
   "candidates": [
-    { "source": { "type": "promotion", "id": "prm_BF", "name": "Black Friday Suits", "type": "catalogue" },
-      "status": "applied", "amount": "259.80",
-      "lines": [ { "line_id": "chl_1", "result": "applied", "unit_price_before": "1299.00", "unit_price_after": "1039.20" } ] },
-    { "source": { "type": "promotion", "id": "prm_SPEND400" },
+    {
+      "source": {
+        "type": "promotion",
+        "id": "prm_BF",
+        "name": "Black Friday Suits",
+        "type": "catalogue"
+      },
+      "status": "applied",
+      "amount": "259.80",
+      "lines": [
+        {
+          "line_id": "chl_1",
+          "result": "applied",
+          "unit_price_before": "1299.00",
+          "unit_price_after": "1039.20"
+        }
+      ]
+    },
+    {
+      "source": { "type": "promotion", "id": "prm_SPEND400" },
       "status": "not_applied",
-      "reasons": [ { "code": "PREDICATE_FALSE", "path": "and[0]", "detail": "subtotal 285.00 < 400.00 PLN" } ] },
-    { "source": { "type": "voucher", "id": "vch_WELCOME", "code": "WELCOME10" },
-      "status": "not_applied", "reasons": [ { "code": "NOT_COMBINABLE", "with": "prm_FIRST", "detail": "voucher.combines_with_order_promotions = false; automatic offer was better (50.00 > 28.50)" } ] }
+      "reasons": [
+        { "code": "PREDICATE_FALSE", "path": "and[0]", "detail": "subtotal 285.00 < 400.00 PLN" }
+      ]
+    },
+    {
+      "source": { "type": "voucher", "id": "vch_WELCOME", "code": "WELCOME10" },
+      "status": "not_applied",
+      "reasons": [
+        {
+          "code": "NOT_COMBINABLE",
+          "with": "prm_FIRST",
+          "detail": "voucher.combines_with_order_promotions = false; automatic offer was better (50.00 > 28.50)"
+        }
+      ]
+    }
   ]
 }
 ```
@@ -2113,34 +2349,36 @@ stats(source, period, channel?) =
 ```
 
 ---
+
 ## 9. API
 
 Conventions per 01 §11: prefixed ids, cursor pagination (`first ≤ 100`, `after`), `expected_version`, `Idempotency-Key`, error shape `{code, field, message, details}`. MCP tool name = op name with `_` (`promotion_create`). Read ops are `readOnlyHint`; `*.delete`, `gift_card.deactivate`, `*.end`, `store_credit.adjust` (negative) are `destructiveHint`.
 
 ### 9.1 Admin API — promotions
 
-| Operation | Input | Output | Permission | Events | Errors |
-|---|---|---|---|---|---|
-| `promotion.list` | filter `{ status[], type[], channel_id, search, starts_after, ends_before, has_budget, customer_group_id, segment_id, template_key, is_code_gated }`, sort `name|priority|starts_at|ends_at|created_at|redemption_count`, `first`, `after`, `include_stats: bool` | page of Promotion (+ `stats_30d` when requested) | `discounts:read` | — | — |
-| `promotion.get` | `id`, `locale?` | Promotion with rules, channels, groups, translations, `live_status`, `match_counts` | `discounts:read` | — | `NOT_FOUND` |
-| `promotion.create` | Promotion fields + `rules[]` (with `channels[]`, `groups[]`) + `translations[]`; `activate: bool` | Promotion | `discounts:write` (+ `discounts:publish` if `activate`) | `promotion.created` (+ `promotion.activated`) | `INVALID`, `REQUIRED`, `UNIQUE`(external_reference), `PLAN_LIMIT_EXCEEDED` (max live promotions) |
-| `promotion.update` | `id`, `expected_version`, patch (rules replace-by-id: `rules[].id` present = update, absent = create, omitted existing = delete when `rules_mode = replace`) | Promotion | `discounts:write` | `promotion.updated` (+ `promotion.rule.created/updated/deleted`) | `CONFLICT`, `INVALID`, `STATE_TRANSITION` (type change after activation) |
-| `promotion.delete` | `id` | `{ deleted: true }` | `discounts:delete` | `promotion.deleted` | `DEPENDENCY` (has redemptions/order_discounts) |
-| `promotion.activate` | `id`, `expected_version` | Promotion | `discounts:publish` | `promotion.activated`, `promotion.started` | `STATE_TRANSITION`, `INVALID` (BR-F13-07 with list of issues in `details.issues[]`) |
-| `promotion.unschedule` | `id` | Promotion | `discounts:publish` | `promotion.updated` | `STATE_TRANSITION` |
-| `promotion.pause` / `promotion.resume` | `id`, `reason?` | Promotion | `discounts:publish` | `promotion.paused` / `promotion.resumed` | `STATE_TRANSITION` |
-| `promotion.end` | `id`, `reason?` | Promotion | `discounts:publish` | `promotion.ended` | `STATE_TRANSITION` |
-| `promotion.archive` / `promotion.unarchive` | `id` | Promotion | `discounts:write` | `promotion.archived` / `promotion.updated` | `STATE_TRANSITION` |
-| `promotion.duplicate` | `id`, `name?` | new draft Promotion (rules, channels, groups, translations copied; counters reset) | `discounts:write` | `promotion.created` | `NOT_FOUND` |
-| `promotion.bulk_pause` / `bulk_end` / `bulk_archive` / `bulk_delete` | `ids[] ≤ 100` | per-item results | as single | per item | per item |
-| `promotion.preview_matches` | `predicate` (catalogue), `channel_id?`, `exclude_predicate?`, `sample_size ≤ 50` | `{ product_count, variant_count, sample: [{product_id, name, thumbnail, variant_count, price_range}], warnings: [] }` | `discounts:read` | — | `INVALID` |
-| `promotion.validate_predicate` | `predicate`, `kind: catalogue|order`, `channel_ids[]` | `{ valid, errors[], warnings[] (e.g. PREDICATE_CURRENCY_MISSING) }` | `discounts:read` | — | — |
-| `promotion.matched_variants` | `id`, `rule_id?`, `group_id?`, pagination | variants matched (+ excluded flag) | `discounts:read` | — | — |
-| `promotion.redemptions` | `id`, filter `{status, channel_id, customer_id, from, to}` | page of PromotionRedemption | `discounts:read` + `orders:read` for order details | — | — |
-| `promotion.stats` | `id`, `from`, `to`, `channel_id?`, `granularity: day|week|month` | `{ totals, series[], aov_baseline, budget: {per_channel: {limit, used, remaining}} }` | `discounts:read` (+ `analytics:read`) | — | — |
-| `promotion.translation.upsert` | `id`, `locale`, fields | Translation | `translations:write` or `discounts:write` | `promotion.updated` | `INVALID` |
+| Operation                                                            | Input                                                                                                                                                            | Output                                                                                                                | Permission                                                          | Events                                                                                | Errors                                                                                           |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `promotion.list`                                                     | filter `{ status[], type[], channel_id, search, starts_after, ends_before, has_budget, customer_group_id, segment_id, template_key, is_code_gated }`, sort `name | priority                                                                                                              | starts_at                                                           | ends_at                                                                               | created_at                                                                                       | redemption_count`, `first`, `after`, `include_stats: bool` | page of Promotion (+ `stats_30d` when requested) | `discounts:read` | —   | —   |
+| `promotion.get`                                                      | `id`, `locale?`                                                                                                                                                  | Promotion with rules, channels, groups, translations, `live_status`, `match_counts`                                   | `discounts:read`                                                    | —                                                                                     | `NOT_FOUND`                                                                                      |
+| `promotion.create`                                                   | Promotion fields + `rules[]` (with `channels[]`, `groups[]`) + `translations[]`; `activate: bool`                                                                | Promotion                                                                                                             | `discounts:write` (+ `discounts:publish` if `activate`)             | `promotion.created` (+ `promotion.activated`)                                         | `INVALID`, `REQUIRED`, `UNIQUE`(external_reference), `PLAN_LIMIT_EXCEEDED` (max live promotions) |
+| `promotion.update`                                                   | `id`, `expected_version`, patch (rules replace-by-id: `rules[].id` present = update, absent = create, omitted existing = delete when `rules_mode = replace`)     | Promotion                                                                                                             | `discounts:write`                                                   | `promotion.updated` (+ `promotion.rule.created/updated/deleted`)                      | `CONFLICT`, `INVALID`, `STATE_TRANSITION` (type change after activation)                         |
+| `promotion.delete`                                                   | `id`                                                                                                                                                             | `{ deleted: true }`                                                                                                   | `discounts:delete`                                                  | `promotion.deleted`                                                                   | `DEPENDENCY` (has redemptions/order_discounts)                                                   |
+| `promotion.activate`                                                 | `id`, `expected_version`                                                                                                                                         | Promotion                                                                                                             | `discounts:publish`                                                 | `promotion.activated`, `promotion.started`                                            | `STATE_TRANSITION`, `INVALID` (BR-F13-07 with list of issues in `details.issues[]`)              |
+| `promotion.unschedule`                                               | `id`                                                                                                                                                             | Promotion                                                                                                             | `discounts:publish`                                                 | `promotion.updated`                                                                   | `STATE_TRANSITION`                                                                               |
+| `promotion.pause` / `promotion.resume`                               | `id`, `reason?`                                                                                                                                                  | Promotion                                                                                                             | `discounts:publish`                                                 | `promotion.paused` / `promotion.resumed`                                              | `STATE_TRANSITION`                                                                               |
+| `promotion.end`                                                      | `id`, `reason?`                                                                                                                                                  | Promotion                                                                                                             | `discounts:publish`                                                 | `promotion.ended`                                                                     | `STATE_TRANSITION`                                                                               |
+| `promotion.archive` / `promotion.unarchive`                          | `id`                                                                                                                                                             | Promotion                                                                                                             | `discounts:write`                                                   | `promotion.archived` / `promotion.updated`                                            | `STATE_TRANSITION`                                                                               |
+| `promotion.duplicate`                                                | `id`, `name?`                                                                                                                                                    | new draft Promotion (rules, channels, groups, translations copied; counters reset)                                    | `discounts:write`                                                   | `promotion.created`                                                                   | `NOT_FOUND`                                                                                      |
+| `promotion.bulk_pause` / `bulk_end` / `bulk_archive` / `bulk_delete` | `ids[] ≤ 100`                                                                                                                                                    | per-item results                                                                                                      | as single                                                           | per item                                                                              | per item                                                                                         |
+| `promotion.preview_matches`                                          | `predicate` (catalogue), `channel_id?`, `exclude_predicate?`, `sample_size ≤ 50`                                                                                 | `{ product_count, variant_count, sample: [{product_id, name, thumbnail, variant_count, price_range}], warnings: [] }` | `discounts:read`                                                    | —                                                                                     | `INVALID`                                                                                        |
+| `promotion.validate_predicate`                                       | `predicate`, `kind: catalogue                                                                                                                                    | order`, `channel_ids[]`                                                                                               | `{ valid, errors[], warnings[] (e.g. PREDICATE_CURRENCY_MISSING) }` | `discounts:read`                                                                      | —                                                                                                | —                                                          |
+| `promotion.matched_variants`                                         | `id`, `rule_id?`, `group_id?`, pagination                                                                                                                        | variants matched (+ excluded flag)                                                                                    | `discounts:read`                                                    | —                                                                                     | —                                                                                                |
+| `promotion.redemptions`                                              | `id`, filter `{status, channel_id, customer_id, from, to}`                                                                                                       | page of PromotionRedemption                                                                                           | `discounts:read` + `orders:read` for order details                  | —                                                                                     | —                                                                                                |
+| `promotion.stats`                                                    | `id`, `from`, `to`, `channel_id?`, `granularity: day                                                                                                             | week                                                                                                                  | month`                                                              | `{ totals, series[], aov_baseline, budget: {per_channel: {limit, used, remaining}} }` | `discounts:read` (+ `analytics:read`)                                                            | —                                                          | —                                                |
+| `promotion.translation.upsert`                                       | `id`, `locale`, fields                                                                                                                                           | Translation                                                                                                           | `translations:write` or `discounts:write`                           | `promotion.updated`                                                                   | `INVALID`                                                                                        |
 
 **Promotion input example** — "Suit + Tie ⇒ 5 % off both" in PL & DE:
+
 ```json
 {
   "name": "Complete the look: Suit + Tie −5 %",
@@ -2149,144 +2387,215 @@ Conventions per 01 §11: prefixed ids, cursor pagination (`first ≤ 100`, `afte
   "storefront_label": "Buy together & save 5 %",
   "priority": 100,
   "starts_at": "2026-12-01T00:00:00+01:00",
-  "combines_with_catalogue": true, "combines_with_order": true, "combines_with_voucher": true,
+  "combines_with_catalogue": true,
+  "combines_with_order": true,
+  "combines_with_voucher": true,
   "max_applications_per_order": null,
-  "rules": [{
-    "reward_type": "item_discount", "reward_value_type": "percentage", "reward_value": "5",
-    "bundle_reward_mode": "per_item", "repeat": true,
-    "groups": [
-      { "label": "Suit", "role": "both", "quantity": 1, "selector": { "field": "category", "op": "in_tree", "value": ["cat_SUITS"] } },
-      { "label": "Tie",  "role": "both", "quantity": 1, "selector": { "field": "category", "op": "in_tree", "value": ["cat_TIES"] } }
-    ],
-    "channels": [ { "channel_id": "chn_PL" }, { "channel_id": "chn_DE" } ]
-  }],
-  "translations": [ { "locale": "pl", "name": "Garnitur + krawat −5 %", "storefront_label": "Kup razem, oszczędź 5 %", "group_labels": { "$0": "Garnitur", "$1": "Krawat" } } ]
+  "rules": [
+    {
+      "reward_type": "item_discount",
+      "reward_value_type": "percentage",
+      "reward_value": "5",
+      "bundle_reward_mode": "per_item",
+      "repeat": true,
+      "groups": [
+        {
+          "label": "Suit",
+          "role": "both",
+          "quantity": 1,
+          "selector": { "field": "category", "op": "in_tree", "value": ["cat_SUITS"] }
+        },
+        {
+          "label": "Tie",
+          "role": "both",
+          "quantity": 1,
+          "selector": { "field": "category", "op": "in_tree", "value": ["cat_TIES"] }
+        }
+      ],
+      "channels": [{ "channel_id": "chn_PL" }, { "channel_id": "chn_DE" }]
+    }
+  ],
+  "translations": [
+    {
+      "locale": "pl",
+      "name": "Garnitur + krawat −5 %",
+      "storefront_label": "Kup razem, oszczędź 5 %",
+      "group_labels": { "$0": "Garnitur", "$1": "Krawat" }
+    }
+  ]
 }
 ```
+
 (`$n` references groups by index on create; ids are returned.)
 
 **Spend tiers example**:
+
 ```json
-{ "name": "Spend more save more", "type": "tiered",
-  "rules": [{ "reward_type": "subtotal_discount", "reward_value_type": "fixed", "tier_basis": "subtotal",
-     "channels": [
-       { "channel_id": "chn_PL", "tiers": [ { "threshold": "200.00", "value": "20.00" }, { "threshold": "400.00", "value": "50.00" } ] },
-       { "channel_id": "chn_DE", "tiers": [ { "threshold": "50.00",  "value": "5.00"  }, { "threshold": "100.00", "value": "12.00" } ] } ] }] }
+{
+  "name": "Spend more save more",
+  "type": "tiered",
+  "rules": [
+    {
+      "reward_type": "subtotal_discount",
+      "reward_value_type": "fixed",
+      "tier_basis": "subtotal",
+      "channels": [
+        {
+          "channel_id": "chn_PL",
+          "tiers": [
+            { "threshold": "200.00", "value": "20.00" },
+            { "threshold": "400.00", "value": "50.00" }
+          ]
+        },
+        {
+          "channel_id": "chn_DE",
+          "tiers": [
+            { "threshold": "50.00", "value": "5.00" },
+            { "threshold": "100.00", "value": "12.00" }
+          ]
+        }
+      ]
+    }
+  ]
+}
 ```
 
 **BXGY example** — buy a suit, get a shirt 50 % off (max 2 per order):
+
 ```json
-{ "name": "Suit + shirt half price", "type": "buy_x_get_y", "max_applications_per_order": 2,
-  "rules": [{ "reward_type": "item_discount", "reward_value_type": "percentage", "reward_value": "50",
-     "bundle_reward_mode": "per_item",
-     "groups": [ { "label": "Suit",  "role": "qualifier", "quantity": 1, "selector": { "field": "category", "op": "in_tree", "value": ["cat_SUITS"] } },
-                 { "label": "Shirt", "role": "reward",    "quantity": 1, "selector": { "field": "category", "op": "in_tree", "value": ["cat_SHIRTS"] } } ],
-     "channels": [ { "channel_id": "chn_PL" } ] }] }
+{
+  "name": "Suit + shirt half price",
+  "type": "buy_x_get_y",
+  "max_applications_per_order": 2,
+  "rules": [
+    {
+      "reward_type": "item_discount",
+      "reward_value_type": "percentage",
+      "reward_value": "50",
+      "bundle_reward_mode": "per_item",
+      "groups": [
+        {
+          "label": "Suit",
+          "role": "qualifier",
+          "quantity": 1,
+          "selector": { "field": "category", "op": "in_tree", "value": ["cat_SUITS"] }
+        },
+        {
+          "label": "Shirt",
+          "role": "reward",
+          "quantity": 1,
+          "selector": { "field": "category", "op": "in_tree", "value": ["cat_SHIRTS"] }
+        }
+      ],
+      "channels": [{ "channel_id": "chn_PL" }]
+    }
+  ]
+}
 ```
 
 ### 9.2 Admin API — simulator & engine
 
-| Operation | Input | Output | Permission | Events | Errors |
-|---|---|---|---|---|---|
-| `discount.simulate` | `channel_id`, `customer_id? | customer_email? | customer_group_ids[]? (hypothetical)`, `lines[] {variant_id, quantity, base_unit_price_override?}`, `shipping {country, method_id, price_override?}`, `voucher_codes[]`, `at: timestamptz?` (evaluate in the future/past; uses then-live config incl. scheduled/draft when `include_drafts`), `include_drafts: bool`, `promotion_ids_only?: []`, `ignore_limits: bool` | `DiscountResult` with `trace` and `hints`; plus `totals` (subtotal, discounts, shipping, discounted total — before tax) | `discounts:read` | — | `INVALID` |
-| `discount.simulate_checkout` | `checkout_id`, `at?`, `include_drafts?` | same as above for a real checkout (read-only) | `discounts:read` + `checkouts:read` | — | `NOT_FOUND` |
-| `discount.simulate_order` | `order_id` | trace of the original evaluation (re-run on order snapshot with config at `order.created_at`) | `discounts:read` + `orders:read` | — | |
-| `discount.evaluate` *(internal service op, also exposed to apps with `checkouts:write`)* | `DiscountContext` | `DiscountResult` | internal | — | |
+| Operation                                                                                | Input                                   | Output                                                                                        | Permission                                                                                                                                                                                                                                                                                                                                                           | Events                                                                                                                  | Errors           |
+| ---------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `discount.simulate`                                                                      | `channel_id`, `customer_id?             | customer_email?                                                                               | customer_group_ids[]? (hypothetical)`, `lines[] {variant_id, quantity, base_unit_price_override?}`, `shipping {country, method_id, price_override?}`, `voucher_codes[]`, `at: timestamptz?`(evaluate in the future/past; uses then-live config incl. scheduled/draft when`include_drafts`), `include_drafts: bool`, `promotion_ids_only?: []`, `ignore_limits: bool` | `DiscountResult` with `trace` and `hints`; plus `totals` (subtotal, discounts, shipping, discounted total — before tax) | `discounts:read` | —   | `INVALID` |
+| `discount.simulate_checkout`                                                             | `checkout_id`, `at?`, `include_drafts?` | same as above for a real checkout (read-only)                                                 | `discounts:read` + `checkouts:read`                                                                                                                                                                                                                                                                                                                                  | —                                                                                                                       | `NOT_FOUND`      |
+| `discount.simulate_order`                                                                | `order_id`                              | trace of the original evaluation (re-run on order snapshot with config at `order.created_at`) | `discounts:read` + `orders:read`                                                                                                                                                                                                                                                                                                                                     | —                                                                                                                       |                  |
+| `discount.evaluate` _(internal service op, also exposed to apps with `checkouts:write`)_ | `DiscountContext`                       | `DiscountResult`                                                                              | internal                                                                                                                                                                                                                                                                                                                                                             | —                                                                                                                       |                  |
 
 ### 9.3 Admin API — vouchers & codes
 
-| Operation | Input | Output | Permission | Events | Errors |
-|---|---|---|---|---|---|
-| `voucher.list` | filter `{status[], type[], channel_id, search (name or code), code_mode, source, has_assigned_codes, expires_before}`, sort `name|created_at|ends_at|usage_count` | page of Voucher (with `codes_count`, `used_codes_count`) | `discounts:read` | — | — |
-| `voucher.get` | `id` | Voucher + listings + applicability + stats summary | `discounts:read` | — | `NOT_FOUND` |
-| `voucher.create` | Voucher fields + `channel_listings[]` + `applicability[]` + `codes[]?` (≤ 100 inline) or `code` (single shared code) + `activate?` | Voucher | `discounts:write` (+ `discounts:publish`) | `voucher.created`, `voucher.codes_created` | `INVALID`, `UNIQUE` (code exists: `details.code`) |
-| `voucher.update` | `id`, `expected_version`, patch | Voucher | `discounts:write` | `voucher.updated` | `CONFLICT`, `STATE_TRANSITION` (type change after redemption) |
-| `voucher.delete` | `id` | | `discounts:delete` | `voucher.deleted` | `DEPENDENCY` |
-| `voucher.activate` / `pause` / `resume` / `end` / `archive` / `unarchive` / `unschedule` | `id` | Voucher | `discounts:publish` (archive: `discounts:write`) | `voucher.*` | `STATE_TRANSITION` |
-| `voucher.duplicate` | `id`, `copy_codes: false` | Voucher | `discounts:write` | `voucher.created` | |
-| `voucher.code.list` | `voucher_id`, filter `{state[], search, assigned_customer_id, assigned_email, batch_id, issued_source}` | page of VoucherCode (+ derived `state`) | `discounts:read` | — | |
-| `voucher.code.add` | `voucher_id`, `codes[] ≤ 100 {code, max_uses?, starts_at?, expires_at?, assigned_customer_id?, assigned_email?}` | codes | `discounts:write` | `voucher.codes_created` | `UNIQUE` per code, `INVALID` |
-| `voucher.code.generate` | `voucher_id`, params §8.9 | `DiscountCodeBatch` (sync when quantity ≤ 1 000, else async) | `discounts:write` | `voucher.codes_created` (on completion) | `CODE_SPACE_TOO_SMALL`, `PLAN_LIMIT_EXCEEDED` |
-| `voucher.code.import` | `voucher_id`, `asset_id` (uploaded CSV, F09 `upload_session`), `mode` | `DiscountCodeBatch` (async) | `discounts:write` + `imports:run` | `voucher.codes_created` | `INVALID` (header) |
-| `voucher.code.export` | `voucher_id`, filter, `format: csv|xlsx` | F23 `export_job` | `discounts:export_codes` | — | |
-| `voucher.code.update` | `id`, `{ is_active, max_uses, expires_at, assigned_* }` | code | `discounts:write` | `voucher.updated` | |
-| `voucher.code.bulk_deactivate` / `bulk_delete` | `ids[] ≤ 100` or `batch_id` (async) | results | `discounts:write` / `discounts:delete` | `voucher.codes_deleted` | `DEPENDENCY` (used codes cannot be deleted) |
-| `voucher.issue_personal_code` | `voucher_id`, `customer_id | email`, `issue_reference?`, overrides `{validity_days, max_uses, prefix}` | `{ code, voucher_code_id, expires_at, reused: bool }` | `discounts:issue_codes` (granted to F19/F20 system actors and apps) | `voucher.code_issued` | `VOUCHER_PERSONAL_CODE_LIMIT`, `STATE_TRANSITION` (voucher not active/scheduled) |
-| `voucher.redemptions` | `voucher_id`, `code_id?`, filters | page of VoucherRedemption | `discounts:read` | — | |
-| `voucher.redemption.release` | `id`, `reason` | redemption | `discounts:write` | `voucher.code_released` | `STATE_TRANSITION` (already released) |
-| `voucher.stats` | as promotion.stats | | `discounts:read` | — | |
-| `discount_code_batch.get` / `list` / `cancel` | `id` | batch with progress | `discounts:read` / `discounts:write` | — | |
+| Operation                                                                                | Input                                                                                                                              | Output                                                                    | Permission                                            | Events                                                              | Errors                                                        |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `voucher.list`                                                                           | filter `{status[], type[], channel_id, search (name or code), code_mode, source, has_assigned_codes, expires_before}`, sort `name  | created_at                                                                | ends_at                                               | usage_count`                                                        | page of Voucher (with `codes_count`, `used_codes_count`)      | `discounts:read`                                                                 | —   | —   |
+| `voucher.get`                                                                            | `id`                                                                                                                               | Voucher + listings + applicability + stats summary                        | `discounts:read`                                      | —                                                                   | `NOT_FOUND`                                                   |
+| `voucher.create`                                                                         | Voucher fields + `channel_listings[]` + `applicability[]` + `codes[]?` (≤ 100 inline) or `code` (single shared code) + `activate?` | Voucher                                                                   | `discounts:write` (+ `discounts:publish`)             | `voucher.created`, `voucher.codes_created`                          | `INVALID`, `UNIQUE` (code exists: `details.code`)             |
+| `voucher.update`                                                                         | `id`, `expected_version`, patch                                                                                                    | Voucher                                                                   | `discounts:write`                                     | `voucher.updated`                                                   | `CONFLICT`, `STATE_TRANSITION` (type change after redemption) |
+| `voucher.delete`                                                                         | `id`                                                                                                                               |                                                                           | `discounts:delete`                                    | `voucher.deleted`                                                   | `DEPENDENCY`                                                  |
+| `voucher.activate` / `pause` / `resume` / `end` / `archive` / `unarchive` / `unschedule` | `id`                                                                                                                               | Voucher                                                                   | `discounts:publish` (archive: `discounts:write`)      | `voucher.*`                                                         | `STATE_TRANSITION`                                            |
+| `voucher.duplicate`                                                                      | `id`, `copy_codes: false`                                                                                                          | Voucher                                                                   | `discounts:write`                                     | `voucher.created`                                                   |                                                               |
+| `voucher.code.list`                                                                      | `voucher_id`, filter `{state[], search, assigned_customer_id, assigned_email, batch_id, issued_source}`                            | page of VoucherCode (+ derived `state`)                                   | `discounts:read`                                      | —                                                                   |                                                               |
+| `voucher.code.add`                                                                       | `voucher_id`, `codes[] ≤ 100 {code, max_uses?, starts_at?, expires_at?, assigned_customer_id?, assigned_email?}`                   | codes                                                                     | `discounts:write`                                     | `voucher.codes_created`                                             | `UNIQUE` per code, `INVALID`                                  |
+| `voucher.code.generate`                                                                  | `voucher_id`, params §8.9                                                                                                          | `DiscountCodeBatch` (sync when quantity ≤ 1 000, else async)              | `discounts:write`                                     | `voucher.codes_created` (on completion)                             | `CODE_SPACE_TOO_SMALL`, `PLAN_LIMIT_EXCEEDED`                 |
+| `voucher.code.import`                                                                    | `voucher_id`, `asset_id` (uploaded CSV, F09 `upload_session`), `mode`                                                              | `DiscountCodeBatch` (async)                                               | `discounts:write` + `imports:run`                     | `voucher.codes_created`                                             | `INVALID` (header)                                            |
+| `voucher.code.export`                                                                    | `voucher_id`, filter, `format: csv                                                                                                 | xlsx`                                                                     | F23 `export_job`                                      | `discounts:export_codes`                                            | —                                                             |                                                                                  |
+| `voucher.code.update`                                                                    | `id`, `{ is_active, max_uses, expires_at, assigned_* }`                                                                            | code                                                                      | `discounts:write`                                     | `voucher.updated`                                                   |                                                               |
+| `voucher.code.bulk_deactivate` / `bulk_delete`                                           | `ids[] ≤ 100` or `batch_id` (async)                                                                                                | results                                                                   | `discounts:write` / `discounts:delete`                | `voucher.codes_deleted`                                             | `DEPENDENCY` (used codes cannot be deleted)                   |
+| `voucher.issue_personal_code`                                                            | `voucher_id`, `customer_id                                                                                                         | email`, `issue_reference?`, overrides `{validity_days, max_uses, prefix}` | `{ code, voucher_code_id, expires_at, reused: bool }` | `discounts:issue_codes` (granted to F19/F20 system actors and apps) | `voucher.code_issued`                                         | `VOUCHER_PERSONAL_CODE_LIMIT`, `STATE_TRANSITION` (voucher not active/scheduled) |
+| `voucher.redemptions`                                                                    | `voucher_id`, `code_id?`, filters                                                                                                  | page of VoucherRedemption                                                 | `discounts:read`                                      | —                                                                   |                                                               |
+| `voucher.redemption.release`                                                             | `id`, `reason`                                                                                                                     | redemption                                                                | `discounts:write`                                     | `voucher.code_released`                                             | `STATE_TRANSITION` (already released)                         |
+| `voucher.stats`                                                                          | as promotion.stats                                                                                                                 |                                                                           | `discounts:read`                                      | —                                                                   |                                                               |
+| `discount_code_batch.get` / `list` / `cancel`                                            | `id`                                                                                                                               | batch with progress                                                       | `discounts:read` / `discounts:write`                  | —                                                                   |                                                               |
 
 ### 9.4 Admin API — gift cards
 
-| Operation | Input | Output | Permission | Events | Errors |
-|---|---|---|---|---|---|
-| `gift_card.list` | filter `{status[], currency, tags[], source[], is_promotional, balance_min/max, has_balance, issued_to_customer_id, email (issued_to/recipient), last4, expires_before, created_from/to, batch_id, used: bool}`, sort `created_at|current_balance|expires_at|last_used_at` | page of GiftCard (masked code) | `gift_cards:read` | — | |
-| `gift_card.get` | `id` | GiftCard + recent events | `gift_cards:read` | — | `NOT_FOUND` |
-| `gift_card.find_by_code` | `code` | GiftCard | `gift_cards:read` | — | `NOT_FOUND` (rate-limited per staff user 60/min) |
-| `gift_card.create` | `{ currency, initial_balance, code? (custom), expires_at?, is_promotional, issued_to_customer_id?, issued_to_email?, recipient_* , sender_name, personal_message, send_at?, send_now: bool, usable_channel_ids[], tags[], note, require_pin?, external_reference }` | GiftCard **with plaintext `code` (once)** and `pin` if generated | `gift_cards:write` | `gift_card.issued` (+ `gift_card.send_requested`) | `UNIQUE` (custom code), `INVALID` (balance cap, expiry), `GIFT_CARD_EXPIRY_TOO_SHORT` |
-| `gift_card.bulk_create` | `{ count ≤ 10 000, currency, balance, expires_at?, is_promotional, tags[], usable_channel_ids[], status: active|deactivated }` | `DiscountCodeBatch` (async > 100) → results downloadable CSV of codes (one-time link, 24 h) | `gift_cards:write` + `gift_cards:export` | `gift_card.issued` per card (batched webhook) | `PLAN_LIMIT_EXCEEDED` |
-| `gift_card.update` | `id`, `{ expires_at, tags, issued_to_*, recipient_*, usable_channel_ids, metadata }` | GiftCard | `gift_cards:write` | `gift_card.updated` (+ expiry_updated event) | `GIFT_CARD_EXPIRY_TOO_SHORT` |
-| `gift_card.activate` / `deactivate` | `id`, `reason` (required for deactivate) | GiftCard | `gift_cards:write` | `gift_card.activated` / `gift_card.deactivated` | `STATE_TRANSITION` |
-| `gift_card.bulk_activate` / `bulk_deactivate` | `ids[] ≤ 100`, reason | results | `gift_cards:write` | per card | |
-| `gift_card.adjust_balance` | `id`, `delta` (signed) or `new_balance`, `reason` (required), `expected_version` | GiftCard | `gift_cards:adjust_balance` | `gift_card.balance_changed` | `INVALID` (negative result, above cap) |
-| `gift_card.resend` | `id`, `email?` (override recipient), `channel_id` (for template/locale) | `{ queued: true }` | `gift_cards:write` | `gift_card.send_requested` | `STATE_TRANSITION` (not active) |
-| `gift_card.reveal_code` | `id`, `reason` | `{ code }` | `gift_cards:reveal_code` | audit + `code_revealed` ledger event | |
-| `gift_card.reset_pin` | `id` | `{ pin }` (once) | `gift_cards:write` | `gift_card.updated` | |
-| `gift_card.add_note` | `id`, `note` | event | `gift_cards:write` | — | |
-| `gift_card.events` | `id`, pagination | ledger/timeline | `gift_cards:read` | — | |
-| `gift_card.delete` / `bulk_delete` | `id(s)` | | `gift_cards:delete` | `gift_card.deleted` | `DEPENDENCY` (used) |
-| `gift_card.tags.list` | `search` | `[ {name, count} ]` | `gift_cards:read` | — | |
-| `gift_card.currencies.list` | — | currencies used | `gift_cards:read` | — | |
-| `gift_card.export` | filter, `include_codes: false` (true requires `gift_cards:reveal_code`) | F23 `export_job` | `gift_cards:export` | — | |
-| `gift_card.liability_report` | `as_of`, `currency?`, `group_by[]`, `format: json|csv|xlsx` | rows §8.11.7 (json) or export job | `gift_cards:read` + `analytics:read` | — | |
-| `gift_card.refundable_amount` *(internal, F18)* | `id` | `{ amount }` | internal | — | |
-| `gift_card.debit` / `gift_card.credit` *(internal, F15/F18)* | §8.11.6 | event | internal | `gift_card.used` / `gift_card.balance_changed` | `GIFT_CARD_INSUFFICIENT_BALANCE`, `GIFT_CARD_NOT_USABLE` |
-| `gift_card.issue_for_refund` *(F18 refund-to-gift-card)* | `order_id`, `order_refund_id`, `amount`, `currency`, `customer_id/email`, `send_to_customer` | GiftCard | `orders:refund` (via F18) | `gift_card.issued` | |
+| Operation                                                    | Input                                                                                                                                                                                                                                                               | Output                                                           | Permission                                                                                  | Events                                            | Errors                                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `gift_card.list`                                             | filter `{status[], currency, tags[], source[], is_promotional, balance_min/max, has_balance, issued_to_customer_id, email (issued_to/recipient), last4, expires_before, created_from/to, batch_id, used: bool}`, sort `created_at                                   | current_balance                                                  | expires_at                                                                                  | last_used_at`                                     | page of GiftCard (masked code)                                                        | `gift_cards:read`     | —   |     |
+| `gift_card.get`                                              | `id`                                                                                                                                                                                                                                                                | GiftCard + recent events                                         | `gift_cards:read`                                                                           | —                                                 | `NOT_FOUND`                                                                           |
+| `gift_card.find_by_code`                                     | `code`                                                                                                                                                                                                                                                              | GiftCard                                                         | `gift_cards:read`                                                                           | —                                                 | `NOT_FOUND` (rate-limited per staff user 60/min)                                      |
+| `gift_card.create`                                           | `{ currency, initial_balance, code? (custom), expires_at?, is_promotional, issued_to_customer_id?, issued_to_email?, recipient_* , sender_name, personal_message, send_at?, send_now: bool, usable_channel_ids[], tags[], note, require_pin?, external_reference }` | GiftCard **with plaintext `code` (once)** and `pin` if generated | `gift_cards:write`                                                                          | `gift_card.issued` (+ `gift_card.send_requested`) | `UNIQUE` (custom code), `INVALID` (balance cap, expiry), `GIFT_CARD_EXPIRY_TOO_SHORT` |
+| `gift_card.bulk_create`                                      | `{ count ≤ 10 000, currency, balance, expires_at?, is_promotional, tags[], usable_channel_ids[], status: active                                                                                                                                                     | deactivated }`                                                   | `DiscountCodeBatch` (async > 100) → results downloadable CSV of codes (one-time link, 24 h) | `gift_cards:write` + `gift_cards:export`          | `gift_card.issued` per card (batched webhook)                                         | `PLAN_LIMIT_EXCEEDED` |
+| `gift_card.update`                                           | `id`, `{ expires_at, tags, issued_to_*, recipient_*, usable_channel_ids, metadata }`                                                                                                                                                                                | GiftCard                                                         | `gift_cards:write`                                                                          | `gift_card.updated` (+ expiry_updated event)      | `GIFT_CARD_EXPIRY_TOO_SHORT`                                                          |
+| `gift_card.activate` / `deactivate`                          | `id`, `reason` (required for deactivate)                                                                                                                                                                                                                            | GiftCard                                                         | `gift_cards:write`                                                                          | `gift_card.activated` / `gift_card.deactivated`   | `STATE_TRANSITION`                                                                    |
+| `gift_card.bulk_activate` / `bulk_deactivate`                | `ids[] ≤ 100`, reason                                                                                                                                                                                                                                               | results                                                          | `gift_cards:write`                                                                          | per card                                          |                                                                                       |
+| `gift_card.adjust_balance`                                   | `id`, `delta` (signed) or `new_balance`, `reason` (required), `expected_version`                                                                                                                                                                                    | GiftCard                                                         | `gift_cards:adjust_balance`                                                                 | `gift_card.balance_changed`                       | `INVALID` (negative result, above cap)                                                |
+| `gift_card.resend`                                           | `id`, `email?` (override recipient), `channel_id` (for template/locale)                                                                                                                                                                                             | `{ queued: true }`                                               | `gift_cards:write`                                                                          | `gift_card.send_requested`                        | `STATE_TRANSITION` (not active)                                                       |
+| `gift_card.reveal_code`                                      | `id`, `reason`                                                                                                                                                                                                                                                      | `{ code }`                                                       | `gift_cards:reveal_code`                                                                    | audit + `code_revealed` ledger event              |                                                                                       |
+| `gift_card.reset_pin`                                        | `id`                                                                                                                                                                                                                                                                | `{ pin }` (once)                                                 | `gift_cards:write`                                                                          | `gift_card.updated`                               |                                                                                       |
+| `gift_card.add_note`                                         | `id`, `note`                                                                                                                                                                                                                                                        | event                                                            | `gift_cards:write`                                                                          | —                                                 |                                                                                       |
+| `gift_card.events`                                           | `id`, pagination                                                                                                                                                                                                                                                    | ledger/timeline                                                  | `gift_cards:read`                                                                           | —                                                 |                                                                                       |
+| `gift_card.delete` / `bulk_delete`                           | `id(s)`                                                                                                                                                                                                                                                             |                                                                  | `gift_cards:delete`                                                                         | `gift_card.deleted`                               | `DEPENDENCY` (used)                                                                   |
+| `gift_card.tags.list`                                        | `search`                                                                                                                                                                                                                                                            | `[ {name, count} ]`                                              | `gift_cards:read`                                                                           | —                                                 |                                                                                       |
+| `gift_card.currencies.list`                                  | —                                                                                                                                                                                                                                                                   | currencies used                                                  | `gift_cards:read`                                                                           | —                                                 |                                                                                       |
+| `gift_card.export`                                           | filter, `include_codes: false` (true requires `gift_cards:reveal_code`)                                                                                                                                                                                             | F23 `export_job`                                                 | `gift_cards:export`                                                                         | —                                                 |                                                                                       |
+| `gift_card.liability_report`                                 | `as_of`, `currency?`, `group_by[]`, `format: json                                                                                                                                                                                                                   | csv                                                              | xlsx`                                                                                       | rows §8.11.7 (json) or export job                 | `gift_cards:read` + `analytics:read`                                                  | —                     |     |
+| `gift_card.refundable_amount` _(internal, F18)_              | `id`                                                                                                                                                                                                                                                                | `{ amount }`                                                     | internal                                                                                    | —                                                 |                                                                                       |
+| `gift_card.debit` / `gift_card.credit` _(internal, F15/F18)_ | §8.11.6                                                                                                                                                                                                                                                             | event                                                            | internal                                                                                    | `gift_card.used` / `gift_card.balance_changed`    | `GIFT_CARD_INSUFFICIENT_BALANCE`, `GIFT_CARD_NOT_USABLE`                              |
+| `gift_card.issue_for_refund` _(F18 refund-to-gift-card)_     | `order_id`, `order_refund_id`, `amount`, `currency`, `customer_id/email`, `send_to_customer`                                                                                                                                                                        | GiftCard                                                         | `orders:refund` (via F18)                                                                   | `gift_card.issued`                                |                                                                                       |
 
 ### 9.5 Admin API — store credit
 
-| Operation | Input | Output | Permission | Events | Errors |
-|---|---|---|---|---|---|
-| `store_credit.account.list` | filter `{customer_id, currency, status, balance_min, has_expiring_before}` | page of StoreCreditAccount | `store_credit:read` | — | |
-| `store_credit.account.get` | `id` or `{customer_id, currency}` | account + open lots | `store_credit:read` | — | `NOT_FOUND` |
-| `store_credit.transactions.list` | `account_id` or `customer_id`, filters `{type[], source[], from, to}` | page | `store_credit:read` | — | |
-| `store_credit.credit` | `customer_id`, `currency`, `amount > 0`, `source ∈ {goodwill, promotion, migration, loyalty_conversion, gift_card_conversion}`, `reason_code`, `note?`, `customer_visible_note?`, `expires_at?`, `notify_customer: bool`, idempotency | transaction | `store_credit:write` (+ `store_credit:approve` above threshold) | `store_credit.credited` | `INVALID` (currency not in any channel), `PERMISSION_DENIED` |
-| `store_credit.adjust` | `account_id`, `amount` (signed, ≠ 0), `reason_code`, `note` | transaction | `store_credit:write` (+ approve) | `store_credit.adjusted` | `STORE_CREDIT_NEGATIVE_BALANCE` |
-| `store_credit.freeze` / `unfreeze` / `close` | `account_id`, `reason` | account | `store_credit:write` | `store_credit.account_updated` | `STATE_TRANSITION`, `STORE_CREDIT_NONZERO_BALANCE` (close) |
-| `store_credit.convert_gift_card` | `gift_card_id`, `customer_id` | `{ transaction, gift_card }` (card balance → 0, event `balance_adjusted`) | `store_credit:write` + `gift_cards:adjust_balance` | both | `CURRENCY_MISMATCH` |
-| `store_credit.credit_for_refund` *(F18)* | `order_id`, `order_refund_id | order_return_id`, `amount`, `source ∈ {refund, return_resolution}` | transaction | via `orders:refund` | `store_credit.credited` | |
-| `store_credit.debit` / `reverse_debit` *(internal F15/F18)* | §8.15 | transaction | internal | `store_credit.debited` / `store_credit.credited` | `STORE_CREDIT_INSUFFICIENT`, `STORE_CREDIT_ACCOUNT_FROZEN` |
-| `store_credit.liability_report` | `as_of`, `currency?` | rows | `store_credit:read` + `analytics:read` | — | |
+| Operation                                                   | Input                                                                                                                                                                                                                                 | Output                                                                    | Permission                                                      | Events                                           | Errors                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------ |
+| `store_credit.account.list`                                 | filter `{customer_id, currency, status, balance_min, has_expiring_before}`                                                                                                                                                            | page of StoreCreditAccount                                                | `store_credit:read`                                             | —                                                |                                                              |
+| `store_credit.account.get`                                  | `id` or `{customer_id, currency}`                                                                                                                                                                                                     | account + open lots                                                       | `store_credit:read`                                             | —                                                | `NOT_FOUND`                                                  |
+| `store_credit.transactions.list`                            | `account_id` or `customer_id`, filters `{type[], source[], from, to}`                                                                                                                                                                 | page                                                                      | `store_credit:read`                                             | —                                                |                                                              |
+| `store_credit.credit`                                       | `customer_id`, `currency`, `amount > 0`, `source ∈ {goodwill, promotion, migration, loyalty_conversion, gift_card_conversion}`, `reason_code`, `note?`, `customer_visible_note?`, `expires_at?`, `notify_customer: bool`, idempotency | transaction                                                               | `store_credit:write` (+ `store_credit:approve` above threshold) | `store_credit.credited`                          | `INVALID` (currency not in any channel), `PERMISSION_DENIED` |
+| `store_credit.adjust`                                       | `account_id`, `amount` (signed, ≠ 0), `reason_code`, `note`                                                                                                                                                                           | transaction                                                               | `store_credit:write` (+ approve)                                | `store_credit.adjusted`                          | `STORE_CREDIT_NEGATIVE_BALANCE`                              |
+| `store_credit.freeze` / `unfreeze` / `close`                | `account_id`, `reason`                                                                                                                                                                                                                | account                                                                   | `store_credit:write`                                            | `store_credit.account_updated`                   | `STATE_TRANSITION`, `STORE_CREDIT_NONZERO_BALANCE` (close)   |
+| `store_credit.convert_gift_card`                            | `gift_card_id`, `customer_id`                                                                                                                                                                                                         | `{ transaction, gift_card }` (card balance → 0, event `balance_adjusted`) | `store_credit:write` + `gift_cards:adjust_balance`              | both                                             | `CURRENCY_MISMATCH`                                          |
+| `store_credit.credit_for_refund` _(F18)_                    | `order_id`, `order_refund_id                                                                                                                                                                                                          | order_return_id`, `amount`, `source ∈ {refund, return_resolution}`        | transaction                                                     | via `orders:refund`                              | `store_credit.credited`                                      |     |
+| `store_credit.debit` / `reverse_debit` _(internal F15/F18)_ | §8.15                                                                                                                                                                                                                                 | transaction                                                               | internal                                                        | `store_credit.debited` / `store_credit.credited` | `STORE_CREDIT_INSUFFICIENT`, `STORE_CREDIT_ACCOUNT_FROZEN`   |
+| `store_credit.liability_report`                             | `as_of`, `currency?`                                                                                                                                                                                                                  | rows                                                                      | `store_credit:read` + `analytics:read`                          | —                                                |                                                              |
 
 ### 9.6 Admin API — settings
 
-| Operation | Input | Output | Permission |
-|---|---|---|---|
-| `discount_settings.get` | — | DiscountSettings | `discounts:read` |
+| Operation                  | Input                     | Output           | Permission                                                                                                             |
+| -------------------------- | ------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `discount_settings.get`    | —                         | DiscountSettings | `discounts:read`                                                                                                       |
 | `discount_settings.update` | patch, `expected_version` | DiscountSettings | `settings:write` + `discounts:write` (gift card fields: `gift_cards:write`; store credit fields: `store_credit:write`) |
 
 ### 9.7 Storefront API
 
 All storefront ops require a publishable key; customer-bound ops require a customer access token. Never expose: budgets, limits, redemption counts, private metadata, other customers' data, internal names when `storefront_label` set.
 
-| Operation | Input | Output | Notes / errors |
-|---|---|---|---|
-| `promotion.list_active` | `channel`, `locale`, `types[]?`, `product_id?`, `category_id?` | `[ { id, name, description, storefront_label, type, starts_at, ends_at, badge, terms } ]` — only `show_on_storefront`, live, not code-gated, no customer restrictions **unless** the authenticated customer is eligible | cached 60 s per channel/locale |
-| `promotion.offers_for_product` | `product_id`, `variant_id?`, `channel`, `locale` | `[ { promotion_id, type, storefront_label, reward_summary {value_type, value}, role_of_product: qualifier|reward|both, groups: [ { group_id, label, quantity, is_this_product, product_preview: [{product_id, name, price, discounted_price, thumbnail}] (≤ 6, F11-ranked) } ], example: { items_total, discount, total } , ends_at } ]` | Powers "Buy together and save" (F11). Uses `promotion_rule_variant`; only bundle / BXGY / quantity-tier offers |
-| `promotion.preview_bundle` | `promotion_id`, `selections: [{group_id, variant_id, quantity}]`, `channel` | `{ items: [{variant_id, unit_price, discounted_unit_price}], items_total, discount, total, applicable: bool, reason? }` | Price preview before adding to cart; runs §8.5 on a virtual cart of these items only (plus customer context) |
-| `pricing.variant_prices` *(field-level on F07 product reads)* | `variant_ids[]`, `channel` | `{ price, discounted_price, discount: {promotion_id, label, ends_at} | null, prior_price (Omnibus) }` | From F07 caches; personalized when customer token present |
-| `checkout.promo_code_add` *(F15 op, F13 semantics)* | `checkout_id`, `code` | Checkout with `promo_codes[] {code, status, message, hint}` | Errors §8.8.2 returned as checkout problems |
-| `checkout.promo_code_remove` *(F15)* | `checkout_id`, `code` | Checkout | releases reservation |
-| `checkout.discount_hints` *(F15 field)* | — | NearMissHint[] | |
-| `checkout.available_offers` *(F15 field, F13 semantics; 03 C-25)* | `include_ineligible? (true)` | `[ { kind: promotion\|voucher, code? (public codes and the customer's wallet codes only), storefront_label, reward_summary, applicable: bool, estimated_savings?, reason_code? (§8.8.2), hint? (NearMissHint), ends_at? } ]`: active promotions and vouchers with `show_on_storefront = true` (public codes) plus `customer.vouchers` codes, each evaluated against the current checkout | Never lists private (non-listed) codes; reasons use the same codes as `checkout.promo_code_add` |
-| `checkout.gift_select` / `checkout.gift_decline` *(F15)* | `rule_id`, `variant_id` | Checkout | gift choice |
-| `checkout.gift_card_add` / `gift_card_remove` *(F15, F13 validation)* | `code`, `pin?` | Checkout with tenders | `GIFT_CARD_INVALID`, `GIFT_CARD_RATE_LIMITED`, `GIFT_CARD_CURRENCY_MISMATCH`, `GIFT_CARD_NOT_USABLE_IN_CHANNEL`, `GIFT_CARD_PIN_REQUIRED` |
-| `checkout.store_credit_set` *(F15)* | `amount? (null = max)` | Checkout | `STORE_CREDIT_UNAVAILABLE` |
-| `gift_card.check_balance` | `code`, `pin?` | `{ balance: {amount, currency}, expires_at, status: active|inactive }` (inactive covers deactivated/expired without detail) | `GIFT_CARD_INVALID`, `GIFT_CARD_RATE_LIMITED`; constant-time; optional bot-protection token header passthrough (F04) |
-| `customer.gift_cards` | pagination | cards assigned to/bought by me (masked + last4, balance, expiry) | customer token |
-| `customer.store_credit` | — | `[ {currency, balance, next_expiry {amount, at}} ]` + `transactions` (customer_visible_note only) | |
-| `customer.vouchers` | `status: available|used|expired` | personal codes with `show_in_customer_wallet`: `{ code, name, description, value_summary, expires_at, min_spend }` | |
+| Operation                                                             | Input                                                                       | Output                                                                                                                                                                                                                                                                                                                                                                                   | Notes / errors                                                                                                                            |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `promotion.list_active`                                               | `channel`, `locale`, `types[]?`, `product_id?`, `category_id?`              | `[ { id, name, description, storefront_label, type, starts_at, ends_at, badge, terms } ]` — only `show_on_storefront`, live, not code-gated, no customer restrictions **unless** the authenticated customer is eligible                                                                                                                                                                  | cached 60 s per channel/locale                                                                                                            |
+| `promotion.offers_for_product`                                        | `product_id`, `variant_id?`, `channel`, `locale`                            | `[ { promotion_id, type, storefront_label, reward_summary {value_type, value}, role_of_product: qualifier                                                                                                                                                                                                                                                                                | reward                                                                                                                                    | both, groups: [ { group_id, label, quantity, is_this_product, product_preview: [{product_id, name, price, discounted_price, thumbnail}] (≤ 6, F11-ranked) } ], example: { items_total, discount, total } , ends_at } ]` | Powers "Buy together and save" (F11). Uses `promotion_rule_variant`; only bundle / BXGY / quantity-tier offers |
+| `promotion.preview_bundle`                                            | `promotion_id`, `selections: [{group_id, variant_id, quantity}]`, `channel` | `{ items: [{variant_id, unit_price, discounted_unit_price}], items_total, discount, total, applicable: bool, reason? }`                                                                                                                                                                                                                                                                  | Price preview before adding to cart; runs §8.5 on a virtual cart of these items only (plus customer context)                              |
+| `pricing.variant_prices` _(field-level on F07 product reads)_         | `variant_ids[]`, `channel`                                                  | `{ price, discounted_price, discount: {promotion_id, label, ends_at}                                                                                                                                                                                                                                                                                                                     | null, prior_price (Omnibus) }`                                                                                                            | From F07 caches; personalized when customer token present                                                                                                                                                               |
+| `checkout.promo_code_add` _(F15 op, F13 semantics)_                   | `checkout_id`, `code`                                                       | Checkout with `promo_codes[] {code, status, message, hint}`                                                                                                                                                                                                                                                                                                                              | Errors §8.8.2 returned as checkout problems                                                                                               |
+| `checkout.promo_code_remove` _(F15)_                                  | `checkout_id`, `code`                                                       | Checkout                                                                                                                                                                                                                                                                                                                                                                                 | releases reservation                                                                                                                      |
+| `checkout.discount_hints` _(F15 field)_                               | —                                                                           | NearMissHint[]                                                                                                                                                                                                                                                                                                                                                                           |                                                                                                                                           |
+| `checkout.available_offers` _(F15 field, F13 semantics; 03 C-25)_     | `include_ineligible? (true)`                                                | `[ { kind: promotion\|voucher, code? (public codes and the customer's wallet codes only), storefront_label, reward_summary, applicable: bool, estimated_savings?, reason_code? (§8.8.2), hint? (NearMissHint), ends_at? } ]`: active promotions and vouchers with `show_on_storefront = true` (public codes) plus `customer.vouchers` codes, each evaluated against the current checkout | Never lists private (non-listed) codes; reasons use the same codes as `checkout.promo_code_add`                                           |
+| `checkout.gift_select` / `checkout.gift_decline` _(F15)_              | `rule_id`, `variant_id`                                                     | Checkout                                                                                                                                                                                                                                                                                                                                                                                 | gift choice                                                                                                                               |
+| `checkout.gift_card_add` / `gift_card_remove` _(F15, F13 validation)_ | `code`, `pin?`                                                              | Checkout with tenders                                                                                                                                                                                                                                                                                                                                                                    | `GIFT_CARD_INVALID`, `GIFT_CARD_RATE_LIMITED`, `GIFT_CARD_CURRENCY_MISMATCH`, `GIFT_CARD_NOT_USABLE_IN_CHANNEL`, `GIFT_CARD_PIN_REQUIRED` |
+| `checkout.store_credit_set` _(F15)_                                   | `amount? (null = max)`                                                      | Checkout                                                                                                                                                                                                                                                                                                                                                                                 | `STORE_CREDIT_UNAVAILABLE`                                                                                                                |
+| `gift_card.check_balance`                                             | `code`, `pin?`                                                              | `{ balance: {amount, currency}, expires_at, status: active                                                                                                                                                                                                                                                                                                                               | inactive }` (inactive covers deactivated/expired without detail)                                                                          | `GIFT_CARD_INVALID`, `GIFT_CARD_RATE_LIMITED`; constant-time; optional bot-protection token header passthrough (F04)                                                                                                    |
+| `customer.gift_cards`                                                 | pagination                                                                  | cards assigned to/bought by me (masked + last4, balance, expiry)                                                                                                                                                                                                                                                                                                                         | customer token                                                                                                                            |
+| `customer.store_credit`                                               | —                                                                           | `[ {currency, balance, next_expiry {amount, at}} ]` + `transactions` (customer_visible_note only)                                                                                                                                                                                                                                                                                        |                                                                                                                                           |
+| `customer.vouchers`                                                   | `status: available                                                          | used                                                                                                                                                                                                                                                                                                                                                                                     | expired`                                                                                                                                  | personal codes with `show_in_customer_wallet`: `{ code, name, description, value_summary, expires_at, min_spend }`                                                                                                      |                                                                                                                |
 
 ### 9.8 MCP specifics
 
@@ -2298,11 +2607,11 @@ All storefront ops require a publishable key; customer-bound ops require a custo
 
 ### 9.9 Sync extension points (registered in F04)
 
-| Name | When | Request | Response | Timeout / fallback |
-|---|---|---|---|---|
+| Name                         | When                                                                                                | Request                                                  | Response                                                                                                                | Timeout / fallback                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `discount.evaluate_external` | After step 4, before step 5, if an app subscribes (e.g. external promotion engine, Talon.One-style) | `DiscountContext` (sanitized) + current `DiscountResult` | `{ add: AppliedDiscount[] (source=promotion with external ids in metadata), remove_ids[] }` validated against BR-F13-14 | 3 s; **fail-open** (ignore app result, trace `EXTERNAL_ENGINE_UNAVAILABLE`) |
-| `voucher.validate_external` | Code not found locally and an app subscribes (external coupon systems) | `{ code, checkout snapshot }` | `{ valid, voucher_template_id, value… }` → materialized as voucher_code `issued_source = api` | 3 s; fail-closed (`VOUCHER_NOT_FOUND`) |
-| `gift_card.external_balance` | Gift card code matches an app-registered prefix (third-party gift card providers) | `{ code, pin? }` | `{ balance, currency, reference }`; debit/credit via subsequent `gift_card.external_debit` call | 5 s; fail-closed (`GIFT_CARD_PROVIDER_UNAVAILABLE`) |
+| `voucher.validate_external`  | Code not found locally and an app subscribes (external coupon systems)                              | `{ code, checkout snapshot }`                            | `{ valid, voucher_template_id, value… }` → materialized as voucher_code `issued_source = api`                           | 3 s; fail-closed (`VOUCHER_NOT_FOUND`)                                      |
+| `gift_card.external_balance` | Gift card code matches an app-registered prefix (third-party gift card providers)                   | `{ code, pin? }`                                         | `{ balance, currency, reference }`; debit/credit via subsequent `gift_card.external_debit` call                         | 5 s; fail-closed (`GIFT_CARD_PROVIDER_UNAVAILABLE`)                         |
 
 ---
 
@@ -2310,95 +2619,96 @@ All storefront ops require a publishable key; customer-bound ops require a custo
 
 ### 10.1 Emitted
 
-| Event | Trigger | Payload (`data`) notes | Core? |
-|---|---|---|---|
-| `promotion.created` / `updated` / `deleted` | CRUD | full Promotion; `changes` for updated | |
-| `promotion.activated` | draft → scheduled/active | promotion | |
-| `promotion.started` | becomes live (activation or schedule) | `{ promotion, channel_ids[], type }` — drives F07 cache refresh, F22 search reindex, F19 journeys ("sale started") | ✔ |
-| `promotion.ended` | ended (any reason) | `{ promotion, end_reason }` | ✔ |
-| `promotion.paused` / `resumed` / `archived` | | promotion | |
-| `promotion.rule.created` / `updated` / `deleted` | rule CRUD | `{ promotion_id, rule }` | |
-| `promotion.budget_exhausted` | budget or redemption cap reached | `{ promotion_id, channel_id?, limit_kind: amount|redemptions, used }` — staff notification | |
-| `promotion.matches_changed` | materialization changed membership | `{ promotion_id, rule_id, added_count, removed_count }` (internal; F11, F22) | |
-| `voucher.created` / `updated` / `deleted` / `activated` / `started` / `ended` / `paused` / `resumed` / `archived` | as promotion | Voucher | |
-| `voucher.codes_created` | add/generate/import completed | `{ voucher_id, batch_id?, count }` | |
-| `voucher.codes_deleted` | | `{ voucher_id, count, code_ids[] (≤ 100) }` | |
-| `voucher.code_issued` | personal code issued | `{ voucher_id, voucher_code_id, code, customer_id, email, expires_at, issue_reference, issued_by }` | |
-| `voucher.code_redeemed` | redemption → redeemed | `{ voucher_id, voucher_code_id, code, order_id, customer_id, email, channel_id, discount_amount, currency }` | ✔ |
-| `voucher.code_released` | redeemed/reserved → released | `{ …, release_reason }` | |
-| `gift_card.issued` | any creation | GiftCard (masked) + `code` only for privileged consumers (§8.11.5), `source`, `recipient_*`, `send_at` | ✔ |
-| `gift_card.send_requested` | send now / scheduled time reached / resend | `{ gift_card_id, recipient_email, locale, channel_id, code (privileged), personal_message, sender_name }` → F19 transactional template `gift_card_delivery` | |
-| `gift_card.used` | debit in order | `{ gift_card_id, order_id, amount, balance_after }` | ✔ |
-| `gift_card.balance_changed` | any balance delta | `{ gift_card_id, delta, balance_after, event_type }` | ✔ |
-| `gift_card.expiring` | reminder days | `{ gift_card_id, expires_at, balance, days_left }` | ✔ |
-| `gift_card.expired` | expiry | `{ gift_card_id, forfeited_balance }` | |
-| `gift_card.activated` / `deactivated` / `updated` / `deleted` | | | |
-| `store_credit.credited` / `debited` / `adjusted` | ledger writes | `{ account_id, customer_id, currency, amount, balance_after, source, reason_code, customer_visible_note }` | |
-| `store_credit.expiring` | daily, lots expiring in 30/7 days | `{ account_id, customer_id, amount, expires_at }` | |
-| `store_credit.expired` | lot expiry | | |
-| `store_credit.account_updated` | freeze/unfreeze/close | | |
+| Event                                                                                                             | Trigger                                    | Payload (`data`) notes                                                                                                                                      | Core?                                     |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `promotion.created` / `updated` / `deleted`                                                                       | CRUD                                       | full Promotion; `changes` for updated                                                                                                                       |                                           |
+| `promotion.activated`                                                                                             | draft → scheduled/active                   | promotion                                                                                                                                                   |                                           |
+| `promotion.started`                                                                                               | becomes live (activation or schedule)      | `{ promotion, channel_ids[], type }` — drives F07 cache refresh, F22 search reindex, F19 journeys ("sale started")                                          | ✔                                         |
+| `promotion.ended`                                                                                                 | ended (any reason)                         | `{ promotion, end_reason }`                                                                                                                                 | ✔                                         |
+| `promotion.paused` / `resumed` / `archived`                                                                       |                                            | promotion                                                                                                                                                   |                                           |
+| `promotion.rule.created` / `updated` / `deleted`                                                                  | rule CRUD                                  | `{ promotion_id, rule }`                                                                                                                                    |                                           |
+| `promotion.budget_exhausted`                                                                                      | budget or redemption cap reached           | `{ promotion_id, channel_id?, limit_kind: amount                                                                                                            | redemptions, used }` — staff notification |     |
+| `promotion.matches_changed`                                                                                       | materialization changed membership         | `{ promotion_id, rule_id, added_count, removed_count }` (internal; F11, F22)                                                                                |                                           |
+| `voucher.created` / `updated` / `deleted` / `activated` / `started` / `ended` / `paused` / `resumed` / `archived` | as promotion                               | Voucher                                                                                                                                                     |                                           |
+| `voucher.codes_created`                                                                                           | add/generate/import completed              | `{ voucher_id, batch_id?, count }`                                                                                                                          |                                           |
+| `voucher.codes_deleted`                                                                                           |                                            | `{ voucher_id, count, code_ids[] (≤ 100) }`                                                                                                                 |                                           |
+| `voucher.code_issued`                                                                                             | personal code issued                       | `{ voucher_id, voucher_code_id, code, customer_id, email, expires_at, issue_reference, issued_by }`                                                         |                                           |
+| `voucher.code_redeemed`                                                                                           | redemption → redeemed                      | `{ voucher_id, voucher_code_id, code, order_id, customer_id, email, channel_id, discount_amount, currency }`                                                | ✔                                         |
+| `voucher.code_released`                                                                                           | redeemed/reserved → released               | `{ …, release_reason }`                                                                                                                                     |                                           |
+| `gift_card.issued`                                                                                                | any creation                               | GiftCard (masked) + `code` only for privileged consumers (§8.11.5), `source`, `recipient_*`, `send_at`                                                      | ✔                                         |
+| `gift_card.send_requested`                                                                                        | send now / scheduled time reached / resend | `{ gift_card_id, recipient_email, locale, channel_id, code (privileged), personal_message, sender_name }` → F19 transactional template `gift_card_delivery` |                                           |
+| `gift_card.used`                                                                                                  | debit in order                             | `{ gift_card_id, order_id, amount, balance_after }`                                                                                                         | ✔                                         |
+| `gift_card.balance_changed`                                                                                       | any balance delta                          | `{ gift_card_id, delta, balance_after, event_type }`                                                                                                        | ✔                                         |
+| `gift_card.expiring`                                                                                              | reminder days                              | `{ gift_card_id, expires_at, balance, days_left }`                                                                                                          | ✔                                         |
+| `gift_card.expired`                                                                                               | expiry                                     | `{ gift_card_id, forfeited_balance }`                                                                                                                       |                                           |
+| `gift_card.activated` / `deactivated` / `updated` / `deleted`                                                     |                                            |                                                                                                                                                             |                                           |
+| `store_credit.credited` / `debited` / `adjusted`                                                                  | ledger writes                              | `{ account_id, customer_id, currency, amount, balance_after, source, reason_code, customer_visible_note }`                                                  |                                           |
+| `store_credit.expiring`                                                                                           | daily, lots expiring in 30/7 days          | `{ account_id, customer_id, amount, expires_at }`                                                                                                           |                                           |
+| `store_credit.expired`                                                                                            | lot expiry                                 |                                                                                                                                                             |                                           |
+| `store_credit.account_updated`                                                                                    | freeze/unfreeze/close                      |                                                                                                                                                             |                                           |
 
 ### 10.2 Consumed
 
-| Event | Action |
-|---|---|
-| `product.updated`, `product.created`, `product.deleted`, `variant.created/updated/deleted` (F07) | incremental materialization (§8.12.2) + price cache refresh |
-| `variant.price_changed` (F07) | price cache refresh |
-| `product.published/unpublished` (F07) | cache refresh for channel |
-| `collection.updated`, collection membership changes (F08), `category.updated` (tree move) | re-materialize rules referencing them (reverse index: rule references by entity id) |
-| `customer_group`/`segment`/`loyalty_tier` deleted (F14/F19/F20) | remove id from eligibility arrays; if array becomes empty on an active promotion → **pause** promotion + staff notification (avoid accidental "everyone eligible") |
-| `order.created` (F18) | stats (redemption rows are written in-tx by `commit_discounts`) |
-| `order.paid` / `order.fulfillment.created` (F18) | gift card purchase issuance/activation (§8.11.5) |
-| `order.cancelled` / order expired (F18) | release redemptions, credit back gift cards & store credit |
-| `order.refunded` (F18) | stats; gift-card product refunds → deactivate/limit (BR-F13-39) |
-| `message.delivered` / `message.bounced` / failed (F19) for gift-card deliveries | update `delivery_status` |
-| `customer.deleted` / GDPR erase (F14) | anonymize `issued_to_email`, `recipient_*`, `personal_message`, redemption emails (hash); close store credit (BR-F13-47) |
+| Event                                                                                            | Action                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `product.updated`, `product.created`, `product.deleted`, `variant.created/updated/deleted` (F07) | incremental materialization (§8.12.2) + price cache refresh                                                                                                        |
+| `variant.price_changed` (F07)                                                                    | price cache refresh                                                                                                                                                |
+| `product.published/unpublished` (F07)                                                            | cache refresh for channel                                                                                                                                          |
+| `collection.updated`, collection membership changes (F08), `category.updated` (tree move)        | re-materialize rules referencing them (reverse index: rule references by entity id)                                                                                |
+| `customer_group`/`segment`/`loyalty_tier` deleted (F14/F19/F20)                                  | remove id from eligibility arrays; if array becomes empty on an active promotion → **pause** promotion + staff notification (avoid accidental "everyone eligible") |
+| `order.created` (F18)                                                                            | stats (redemption rows are written in-tx by `commit_discounts`)                                                                                                    |
+| `order.paid` / `order.fulfillment.created` (F18)                                                 | gift card purchase issuance/activation (§8.11.5)                                                                                                                   |
+| `order.cancelled` / order expired (F18)                                                          | release redemptions, credit back gift cards & store credit                                                                                                         |
+| `order.refunded` (F18)                                                                           | stats; gift-card product refunds → deactivate/limit (BR-F13-39)                                                                                                    |
+| `message.delivered` / `message.bounced` / failed (F19) for gift-card deliveries                  | update `delivery_status`                                                                                                                                           |
+| `customer.deleted` / GDPR erase (F14)                                                            | anonymize `issued_to_email`, `recipient_*`, `personal_message`, redemption emails (hash); close store credit (BR-F13-47)                                           |
 
 ---
 
 ## 11. Permissions
 
-| Code | Description | Default roles |
-|---|---|---|
-| `discounts:read` | View promotions, vouchers, codes, redemptions, stats, simulator | Store admin, Marketing manager, Customer support, Read-only, Order manager |
-| `discounts:write` | Create/edit drafts, rules, codes, duplicate, archive | Store admin, Marketing manager |
-| `discounts:publish` | Activate, schedule, pause, resume, end promotions/vouchers | Store admin, Marketing manager |
-| `discounts:delete` | Delete promotions/vouchers/codes | Store admin |
-| `discounts:export_codes` | Export voucher codes | Store admin, Marketing manager |
-| `discounts:issue_codes` | Issue personal codes via API (system actors F19/F20, apps) | Store admin, Marketing manager; automation & loyalty system actors |
-| `gift_cards:read` | View gift cards (masked), ledger, liability | Store admin, Customer support, Order manager, Read-only |
-| `gift_cards:write` | Issue, edit, activate/deactivate, resend, notes, tags | Store admin, Customer support |
-| `gift_cards:adjust_balance` | Change balances manually | Store admin |
-| `gift_cards:reveal_code` | Reveal full code | Store admin (explicit grant recommended) |
-| `gift_cards:delete` | Delete unused cards | Store admin |
-| `gift_cards:export` | Export cards / bulk-issue code files | Store admin |
-| `store_credit:read` | View accounts & ledger | Store admin, Customer support, Order manager, Read-only |
-| `store_credit:write` | Credit (goodwill), adjust, freeze | Store admin, Customer support |
-| `store_credit:approve` | Adjustments above approval threshold | Store admin |
+| Code                        | Description                                                     | Default roles                                                              |
+| --------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `discounts:read`            | View promotions, vouchers, codes, redemptions, stats, simulator | Store admin, Marketing manager, Customer support, Read-only, Order manager |
+| `discounts:write`           | Create/edit drafts, rules, codes, duplicate, archive            | Store admin, Marketing manager                                             |
+| `discounts:publish`         | Activate, schedule, pause, resume, end promotions/vouchers      | Store admin, Marketing manager                                             |
+| `discounts:delete`          | Delete promotions/vouchers/codes                                | Store admin                                                                |
+| `discounts:export_codes`    | Export voucher codes                                            | Store admin, Marketing manager                                             |
+| `discounts:issue_codes`     | Issue personal codes via API (system actors F19/F20, apps)      | Store admin, Marketing manager; automation & loyalty system actors         |
+| `gift_cards:read`           | View gift cards (masked), ledger, liability                     | Store admin, Customer support, Order manager, Read-only                    |
+| `gift_cards:write`          | Issue, edit, activate/deactivate, resend, notes, tags           | Store admin, Customer support                                              |
+| `gift_cards:adjust_balance` | Change balances manually                                        | Store admin                                                                |
+| `gift_cards:reveal_code`    | Reveal full code                                                | Store admin (explicit grant recommended)                                   |
+| `gift_cards:delete`         | Delete unused cards                                             | Store admin                                                                |
+| `gift_cards:export`         | Export cards / bulk-issue code files                            | Store admin                                                                |
+| `store_credit:read`         | View accounts & ledger                                          | Store admin, Customer support, Order manager, Read-only                    |
+| `store_credit:write`        | Credit (goodwill), adjust, freeze                               | Store admin, Customer support                                              |
+| `store_credit:approve`      | Adjustments above approval threshold                            | Store admin                                                                |
 
 Channel-restricted staff (01 §10) see promotions/vouchers whose rules/listings include at least one of their channels, and can edit only channel rows within their channels; promotion-level fields require access to **all** channels of the promotion.
 
 ---
+
 ## 12. Dashboard UI
 
-Navigation (F25 store sidebar): **Discounts** → *Promotions*, *Vouchers*, *Simulator*, *Performance*; **Gift cards** → *All gift cards*, *Issue*, *Liability report*, *Settings*; **Customers → customer detail** → *Store credit* card; **Settings → Discounts & gift cards**. All lists support F25 saved views (`saved_view`), column chooser, density, CSV export of the current view (where permitted), keyboard shortcuts (`/` search, `n` new, `j/k` row navigation, `e` edit), and the AI command bar ("Create a 20 % sale on ties next weekend" → opens a pre-filled builder via `promotion_create_from_brief`).
+Navigation (F25 store sidebar): **Discounts** → _Promotions_, _Vouchers_, _Simulator_, _Performance_; **Gift cards** → _All gift cards_, _Issue_, _Liability report_, _Settings_; **Customers → customer detail** → _Store credit_ card; **Settings → Discounts & gift cards**. All lists support F25 saved views (`saved_view`), column chooser, density, CSV export of the current view (where permitted), keyboard shortcuts (`/` search, `n` new, `j/k` row navigation, `e` edit), and the AI command bar ("Create a 20 % sale on ties next weekend" → opens a pre-filled builder via `promotion_create_from_brief`).
 
 ### 12.1 Promotions list
 
-| Column | Content | Sortable |
-|---|---|---|
-| Name | name + storefront label chip + template icon | ✔ |
-| Type | Catalogue / Order / Shipping / Buy X get Y / Tiered / Bundle | |
-| Status | badge: Draft (grey), Scheduled (blue, "starts in 2 d"), Active (green, pulsing dot when live now), Paused (amber), Ended (grey, reason tooltip), Archived | ✔ |
-| Schedule | `28 Nov 00:00 → 1 Dec 23:59` (store tz) | ✔ (starts_at) |
-| Channels | channel chips (max 3 + "+2") | |
-| Eligibility | icons: group, segment, tier, first order, code-gated | |
-| Priority | number | ✔ |
-| Redemptions | count / max (progress bar when limited) | ✔ |
-| Budget | used / budget per channel (progress) | |
-| Discount (30 d) | sum per currency | |
-| Revenue (30 d) | | |
-| Updated | relative time + avatar | ✔ |
+| Column          | Content                                                                                                                                                   | Sortable      |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Name            | name + storefront label chip + template icon                                                                                                              | ✔             |
+| Type            | Catalogue / Order / Shipping / Buy X get Y / Tiered / Bundle                                                                                              |               |
+| Status          | badge: Draft (grey), Scheduled (blue, "starts in 2 d"), Active (green, pulsing dot when live now), Paused (amber), Ended (grey, reason tooltip), Archived | ✔             |
+| Schedule        | `28 Nov 00:00 → 1 Dec 23:59` (store tz)                                                                                                                   | ✔ (starts_at) |
+| Channels        | channel chips (max 3 + "+2")                                                                                                                              |               |
+| Eligibility     | icons: group, segment, tier, first order, code-gated                                                                                                      |               |
+| Priority        | number                                                                                                                                                    | ✔             |
+| Redemptions     | count / max (progress bar when limited)                                                                                                                   | ✔             |
+| Budget          | used / budget per channel (progress)                                                                                                                      |               |
+| Discount (30 d) | sum per currency                                                                                                                                          |               |
+| Revenue (30 d)  |                                                                                                                                                           |               |
+| Updated         | relative time + avatar                                                                                                                                    | ✔             |
 
 Filters: status (multi), type (multi), channel, eligibility kind, has budget, code-gated, template, date range overlapping, created by. Search: name, external reference, rule names.
 Bulk actions: Pause, Resume, End, Archive, Duplicate (single), Delete (drafts only), Export (CSV of definitions).
@@ -2410,38 +2720,39 @@ Calendar toggle: Gantt-style timeline view of promotions per channel (week/month
 
 Layout: two-column. Left = form sections (accordion, with validation state per section); right = sticky **Summary & preview** panel (natural-language summary, live status, "Matches 312 products / 1 204 variants", per-channel reward table, warnings list, **Test** button opening the simulator pre-loaded with this promotion including draft state).
 
-**Step 0 — Type picker modal** (on "New promotion"): grid of templates (§3.2) grouped *Product discounts*, *Order discounts*, *Shipping*, *Gifts*, *Multi-buy & bundles*; each card with an example sentence and mini-illustration; "Start from scratch" option; search box.
+**Step 0 — Type picker modal** (on "New promotion"): grid of templates (§3.2) grouped _Product discounts_, _Order discounts_, _Shipping_, _Gifts_, _Multi-buy & bundles_; each card with an example sentence and mini-illustration; "Start from scratch" option; search box.
 
 **Section A — Basics**
-| Field | Editor | Validation |
-|---|---|---|
-| Name | text input + translate icon (opens translations drawer) | required, ≤ 250 |
-| Storefront label | text (placeholder auto-generated, e.g. "−20 %") | ≤ 60 |
-| Description / terms | rich-text editor (F25 component) | ≤ 20 KB |
-| Type | read-only chip (changeable while never activated: "Change type" link with compatibility warning) | |
-| Priority | number stepper 0–1000 + help "higher applies first" | |
-| External reference | text | unique |
+
+| Field               | Editor                                                                                           | Validation      |
+| ------------------- | ------------------------------------------------------------------------------------------------ | --------------- |
+| Name                | text input + translate icon (opens translations drawer)                                          | required, ≤ 250 |
+| Storefront label    | text (placeholder auto-generated, e.g. "−20 %")                                                  | ≤ 60            |
+| Description / terms | rich-text editor (F25 component)                                                                 | ≤ 20 KB         |
+| Type                | read-only chip (changeable while never activated: "Change type" link with compatibility warning) |                 |
+| Priority            | number stepper 0–1000 + help "higher applies first"                                              |                 |
+| External reference  | text                                                                                             | unique          |
 
 **Section B — What's discounted / conditions** (content depends on type)
 
-- *Catalogue*: one card per rule; each rule card has **Condition builder** + **Reward**. Condition builder UI:
+- _Catalogue_: one card per rule; each rule card has **Condition builder** + **Reward**. Condition builder UI:
   - Rows of `[Field ▾] [Operator ▾] [Value picker]`, grouped by `All of these (AND)` / `Any of these (OR)` toggle at each group; "Add condition", "Add group" (max depth 6), "Exclude…" (wraps in NOT).
   - Value pickers per field: product/variant → searchable multi-select with thumbnails (async, 25 per page) and "paste SKUs" option; category → tree picker with "include subcategories" checkbox (sets `in_tree`); collection/brand/tag/product type → multi-select; attribute → attribute select then value multi-select (swatches rendered), numeric range for numeric attributes; price → per-currency inputs table; on sale → toggle.
   - **Live match counter** under the builder: "Matches **312 products** (1 204 variants) in PL, DE" refreshed 500 ms after edits via `promotion.preview_matches`; "View" opens drawer with sample products (thumbnail, name, price, sale price preview).
   - "Advanced: edit as JSON" toggle (code editor with schema validation & autocompletion).
-- *Order / Tiered (subtotal) / Shipping*: **Eligible items** (optional catalogue builder; default "All products") + **Cart conditions** builder (order predicate fields: subtotal per currency table, total quantity, contains products…, customer conditions, shipping country/method, day/time).
-- *Buy X get Y*: two panels side by side: **Customer buys** (selector builder + quantity) and **Customer gets** (selector builder or "Same items" checkbox + quantity); reward percentage / "Free" toggle / fixed; "Repeat" toggle with "max per order"; unit selection advanced options ("Discount the cheapest items (recommended)").
-- *Bundle*: **Groups editor** — list of group cards (label, selector builder, quantity, role select: *Required & discounted* (both) / *Required only* (qualifier) / *Discounted item* (reward)); "Add group" (max 10); reorder via drag; mini visual "Suit ＋ Tie ＝ −5 %". Reward mode radio: *% off each item*, *Amount off the bundle*, *Fixed bundle price*; per-group % override (advanced). Live **bundle preview**: pick a sample product per group (defaults to bestseller matches) → shows items total, discount, bundle price per channel. Button "Create from product relations" (opens F11 wizard).
-- *Tiered (quantity)*: selector + tier table (threshold qty, value) + mode radio (all units / incremental).
+- _Order / Tiered (subtotal) / Shipping_: **Eligible items** (optional catalogue builder; default "All products") + **Cart conditions** builder (order predicate fields: subtotal per currency table, total quantity, contains products…, customer conditions, shipping country/method, day/time).
+- _Buy X get Y_: two panels side by side: **Customer buys** (selector builder + quantity) and **Customer gets** (selector builder or "Same items" checkbox + quantity); reward percentage / "Free" toggle / fixed; "Repeat" toggle with "max per order"; unit selection advanced options ("Discount the cheapest items (recommended)").
+- _Bundle_: **Groups editor** — list of group cards (label, selector builder, quantity, role select: _Required & discounted_ (both) / _Required only_ (qualifier) / _Discounted item_ (reward)); "Add group" (max 10); reorder via drag; mini visual "Suit ＋ Tie ＝ −5 %". Reward mode radio: _% off each item_, _Amount off the bundle_, _Fixed bundle price_; per-group % override (advanced). Live **bundle preview**: pick a sample product per group (defaults to bestseller matches) → shows items total, discount, bundle price per channel. Button "Create from product relations" (opens F11 wizard).
+- _Tiered (quantity)_: selector + tier table (threshold qty, value) + mode radio (all units / incremental).
 
 **Section C — Reward (per channel)**: table rows = channels selected (multi-select channel chips above); columns depend on reward type: value (percentage shared toggle "Same % in all channels"), fixed amount (currency suffix), max discount cap, tiers editor (inline table per channel with "Copy from PL converted at rate…" helper using F05 exchange rates; result editable), gift variants picker (variant search with stock badge per channel), gift quantity, customer choice toggle, shipping method/country restrictions (shipping type).
 Validation messages: "Enter an amount for DE (EUR)", "Tier thresholds must increase", "Gift 'Socks Black' is not published in DE", "Percentage must be between 0 and 100".
 
-**Section D — Customer eligibility**: radio *Everyone* / *Specific customers*; when specific: customer groups multi-select (include), excluded groups, segments (F19, shows member count), loyalty tiers (F20), checkboxes *First order only*, *Signed-in customers only*. Code-gating toggle "Require a code" with link to create a `promotion`-type voucher.
+**Section D — Customer eligibility**: radio _Everyone_ / _Specific customers_; when specific: customer groups multi-select (include), excluded groups, segments (F19, shows member count), loyalty tiers (F20), checkboxes _First order only_, _Signed-in customers only_. Code-gating toggle "Require a code" with link to create a `promotion`-type voucher.
 
 **Section E — Schedule**: start (date-time picker in store timezone, "Start immediately on activation" checkbox), end (optional; "No end date"), timezone hint; recurrence not supported (open question) — "Duplicate for next period" action instead.
 
-**Section F — Limits & budget**: max total redemptions, max per customer, max applications per order (line offers), budget per channel (amount inputs), overflow behaviour radio (*Cap the last discount* / *Skip the promotion*); live usage meters on edit.
+**Section F — Limits & budget**: max total redemptions, max per customer, max applications per order (line offers), budget per channel (amount inputs), overflow behaviour radio (_Cap the last discount_ / _Skip the promotion_); live usage meters on edit.
 
 **Section G — Combinations**: matrix of toggles: "Can combine with: ☐ Product sales (catalogue) ☐ Multi-buy & bundles ☐ Other order discounts ☐ Discount codes ☐ Shipping discounts"; "Exclusive (never combine)" switch disabling all; **conflict hints**: list of currently active/scheduled promotions overlapping in channels/time that cannot combine with this one, with links. Exclusions: ☐ Exclude items already on sale, ☐ Exclude price-list (B2B) prices, "Exclude products…" (catalogue builder for `exclude_predicate`).
 
@@ -2456,11 +2767,11 @@ Edit of active promotion: banner "Changes apply immediately to live prices and c
 Columns: Name, Type, Code(s) (single code shown; "1 204 codes" for multi), Value (per channel summary "10 % · min 200 zł"), Status, Usage (`used / limit`), Validity, Channels, Source (manual/loyalty/automation…), Updated.
 Filters: status, type, channel, source, code mode, expiring within, has assigned codes. Search by name or **exact code** (jumps to voucher and highlights code).
 Bulk: Pause, Resume, End, Archive, Delete (unused), Export codes (multi-select vouchers ⇒ one export job).
-Empty state: "Create a discount code" + quick presets: *10 % welcome code*, *Free shipping code*, *Influencer unique codes*.
+Empty state: "Create a discount code" + quick presets: _10 % welcome code_, _Free shipping code_, _Influencer unique codes_.
 
 ### 12.4 Voucher detail / editor
 
-Sections: **Basics** (name [T], description [T], type select (locked after first redemption), code mode radio *One shared code* / *Many unique codes*), **Code** (shared: code input with "Generate" button and availability check on blur; unique: "Manage codes" card), **Value** (value type, per-channel table: value / max discount / min spend, `item_application` radio for specific items with explanatory diagrams, max discounted units), **Applies to** (include list with entity tabs Products/Variants/Categories/Collections/Brands/Product types/Tags + exclude list + advanced predicate builder; live match counter), **Free gift** (type free_gift), **Promotion to unlock** (type promotion: searchable select of code-gated promotions), **Shipping** (countries multi-select, methods multi-select), **Requirements** (min quantity), **Customer eligibility** (as promotion + *New customers only*, *Staff only*), **Usage limits** (total, per customer (with "Once per customer" shortcut), default uses per code), **Validity** (start/end), **Combinations** (toggles incl. *other codes*), **Personal codes** (settings §5.8.1 form), **Budget**.
+Sections: **Basics** (name [T], description [T], type select (locked after first redemption), code mode radio _One shared code_ / _Many unique codes_), **Code** (shared: code input with "Generate" button and availability check on blur; unique: "Manage codes" card), **Value** (value type, per-channel table: value / max discount / min spend, `item_application` radio for specific items with explanatory diagrams, max discounted units), **Applies to** (include list with entity tabs Products/Variants/Categories/Collections/Brands/Product types/Tags + exclude list + advanced predicate builder; live match counter), **Free gift** (type free_gift), **Promotion to unlock** (type promotion: searchable select of code-gated promotions), **Shipping** (countries multi-select, methods multi-select), **Requirements** (min quantity), **Customer eligibility** (as promotion + _New customers only_, _Staff only_), **Usage limits** (total, per customer (with "Once per customer" shortcut), default uses per code), **Validity** (start/end), **Combinations** (toggles incl. _other codes_), **Personal codes** (settings §5.8.1 form), **Budget**.
 Right panel: usage summary (used/reserved/limit, discount given, revenue), recent redemptions (5), "Test this code" (opens simulator with code).
 
 ### 12.5 Code manager (voucher → Codes tab)
@@ -2474,13 +2785,15 @@ Right panel: usage summary (used/reserved/limit, discount given, revenue), recen
 ### 12.6 Test-cart simulator
 
 Page **Discounts → Simulator** (also as a drawer from builders/checkouts/orders).
+
 - Left: **Cart builder** — channel select; customer (search existing / "Guest with email" / "Hypothetical": choose groups, segments, tier, first order toggle); lines (variant search, qty, optional price override); shipping (country, method, price override); codes (chips input); "Evaluate at" date-time (defaults now; future enables "include scheduled & drafts" toggle); "Load from checkout #/order #" import.
 - Right: **Result** — line table (base, catalogue price, line offers, order allocation, final), discounts list grouped by class with amounts and sources (links), gift lines, shipping discount, code states with messages, **Hints** exactly as storefront would show, and **Why not?** tab: every candidate with status and reason codes in plain language ("Spend tiers: subtotal 285,00 zł is below the 400,00 zł threshold — 115,00 zł missing"), scenario comparison when exclusive promotions are involved.
 - Actions: Copy as JSON (DiscountContext), Save scenario (stored in user preferences, F25 `user_preference`), Share link.
 
 ### 12.7 Performance
 
-Page **Discounts → Performance** and a *Performance* tab on each promotion/voucher.
+Page **Discounts → Performance** and a _Performance_ tab on each promotion/voucher.
+
 - KPI tiles (period selector, channel filter, currency switch): Redemptions, Orders, Revenue (gross/net), Discount cost, Discount rate, AOV with promo vs baseline (uplift %), New customers %, Budget used.
 - Charts: daily redemptions & discount cost (bar+line), revenue vs discount (area), top products discounted (table), code leaderboard (for vouchers with many codes, by source/batch/prefix — e.g. per influencer prefix).
 - Comparison table across promotions (sortable): name, type, redemptions, revenue, discount cost, ROI proxy, AOV uplift.
@@ -2498,11 +2811,11 @@ Empty state: "Sell or issue gift cards" with steps: create a gift-card product (
 
 - Header: masked code + Reveal (permission; modal requires reason; code shown 30 s with copy), status badge, balance big number, actions: Resend, Adjust balance, Extend expiry, Deactivate/Activate, Reset PIN, Delete, ⋯ Convert to store credit.
 - Cards: **Details** (currency, initial, current, promotional flag, usable channels, expiry with legal hint, source with links (order/line/refund), batch), **Recipient & delivery** (recipient name/email, sender, message, scheduled send date, delivery status + timeline, edit before sent), **Customer** (assigned customer link / email; assign/unassign), **Tags** (chips editor), **Ledger/Timeline** (all `gift_card_event` rows: date, type, delta (+/−, colored), balance after, order link, actor, reason/note), **Notes** (add note), **Metadata** (public/private editors).
-- Adjust balance modal: radio *Add / Subtract / Set to*, amount, reason (required, ≤ 500), preview new balance; validation "Balance cannot be negative", "Exceeds max balance 10 000,00 zł".
+- Adjust balance modal: radio _Add / Subtract / Set to_, amount, reason (required, ≤ 500), preview new balance; validation "Balance cannot be negative", "Exceeds max balance 10 000,00 zł".
 
 ### 12.10 Issue gift card (form) & bulk issue
 
-Issue: currency select (channels' currencies), amount (quick chips 50/100/200), code: *Generate* (default) / *Custom* (input with strength meter), PIN toggle, promotional toggle (explains expiry difference), expiry (default per settings; date picker; legal min enforced), customer (search) or email, recipient section (name, email, sender, message with 500-char counter, send now / schedule date-time), usable channels, tags, note. On success: modal showing full code once with copy + "Send now" status.
+Issue: currency select (channels' currencies), amount (quick chips 50/100/200), code: _Generate_ (default) / _Custom_ (input with strength meter), PIN toggle, promotional toggle (explains expiry difference), expiry (default per settings; date picker; legal min enforced), customer (search) or email, recipient section (name, email, sender, message with 500-char counter, send now / schedule date-time), usable channels, tags, note. On success: modal showing full code once with copy + "Send now" status.
 Bulk issue: count (≤ 10 000), currency, amount, expiry, promotional, tags, channels, initial status → progress → download CSV of codes (one-time link valid 24 h; warning "Codes are shown only once").
 
 ### 12.11 Liability report
@@ -2519,7 +2832,7 @@ Filters: as-of date, currency, source, promotional. Table grouped by currency �
 
 ### 12.13 Settings → Discounts & gift cards
 
-Form sections mirroring `discount_settings`: *Codes* (max codes per checkout, reservation TTL, keep inactive codes attached, release on cancel), *Storefront hints* (gap %, max hints), *Exclusive promotions* (scenario limit), *Price display* (precompute sale prices), *Gift cards* (discountable, code length/prefix/grouping with sample, PIN, expiry defaults + legal guidance panel §8.11.4, promotional expiry, issue on payment/fulfillment, open amount limits per currency table, max balance per currency, reminder days chips, balance check rate limit), *Store credit* (enabled, default expiries, reason codes editable list, approval thresholds per currency).
+Form sections mirroring `discount_settings`: _Codes_ (max codes per checkout, reservation TTL, keep inactive codes attached, release on cancel), _Storefront hints_ (gap %, max hints), _Exclusive promotions_ (scenario limit), _Price display_ (precompute sale prices), _Gift cards_ (discountable, code length/prefix/grouping with sample, PIN, expiry defaults + legal guidance panel §8.11.4, promotional expiry, issue on payment/fulfillment, open amount limits per currency table, max balance per currency, reminder days chips, balance check rate limit), _Store credit_ (enabled, default expiries, reason codes editable list, approval thresholds per currency).
 
 ### 12.14 Embedded surfaces in other modules
 
@@ -2532,62 +2845,62 @@ Form sections mirroring `discount_settings`: *Codes* (max codes per checkout, re
 
 ## 13. Edge cases & failure modes
 
-| # | Case | Behaviour |
-|---|---|---|
-| E1 | Promotion starts while a customer is in checkout | `config_version` changes ⇒ next mutation re-prices; on `complete`, if totals differ from what the client confirmed (`expected_total` provided), F15 returns `CHECKOUT_PRICE_CHANGED` |
-| E2 | Promotion ends between payment authorization and order creation | Commit (§8.16) does not re-check the time window for discounts reserved before `ends_at` if reservation is live (grace = reservation TTL); otherwise `DISCOUNT_NO_LONGER_AVAILABLE` |
-| E3 | Two checkouts race for the last single-use code | Row lock on `voucher_code` at commit; loser gets `VOUCHER_CODE_ALREADY_USED` via `DISCOUNT_NO_LONGER_AVAILABLE`, its payment is voided by F16 (or kept with re-priced total if the customer confirms) |
-| E4 | Budget would be exceeded by concurrent orders | Promotion row lock serializes commits; `cap` mode grants remaining amount; next orders get no discount (re-price) |
-| E5 | Cart quantity changes so a bundle instance breaks | Re-evaluation removes the bundle discount; a hint `bundle_incomplete` appears |
-| E6 | Gift variant goes out of stock | Gift not added (`GIFT_UNAVAILABLE`), next gift variant tried; existing gift line removed by F15 when no longer granted |
-| E7 | Customer removes gift line | F15 records `declined_gift_rule_ids`; gift not re-added for that checkout |
-| E8 | Catalogue fixed amount larger than price | Price floors at 0; `fixed_price` above base ignored |
-| E9 | Rounding: 3 units × 33.33 % | Unit price rounded per unit (01 §6.1); line total = 3 × rounded unit price |
-| E10 | Percentage order discount on lines with mixed tax classes | Allocation proportional; F12 computes tax per line on discounted totals |
-| E11 | Order discount larger than eligible subtotal | Capped (BR-F13-14) |
-| E12 | Voucher for currency not present in channel listing | Not in channel ⇒ `VOUCHER_NOT_AVAILABLE_IN_CHANNEL` |
-| E13 | Code typed with lowercase/spaces | Normalized; `welcome 10` → `WELCOME10` |
-| E14 | Customer logs in after entering a once-per-customer code as guest | Re-validated on identity change; may become `VOUCHER_CUSTOMER_LIMIT_REACHED` (code removed with checkout problem) |
-| E15 | Segment membership changes mid-checkout | Evaluated at each repricing; at commit, membership re-checked (soft: if lost within reservation TTL, honoured) |
-| E16 | Product moved out of a promoted category during an active sale | Incremental materialization removes it; cache refresh; carts re-price on next mutation |
-| E17 | Deleted customer group referenced by an active promotion | Promotion paused + staff notification (§10.2) |
-| E18 | Order partially refunded/returned (F18) | Refund amounts use persisted allocations & `unit_amounts`; returning one item of a bundle instance: F18 refunds that unit's paid amount (price − its discount share). Clawback of the other item's bundle discount is **not** applied in v1 (open question) |
-| E19 | Order cancelled after gift card debit | Credit back to the same card (even if expired: card balance restored but remains expired; staff may extend). If card deleted (impossible when used) |
-| E20 | Gift card bought & used before its purchasing order is refunded | Only remaining balance refundable (BR-F13-39) |
-| E21 | Gift card currency ≠ checkout currency | `GIFT_CARD_CURRENCY_MISMATCH`; no FX conversion in v1 |
-| E22 | Gift card covers the whole total | Amount due 0 ⇒ F15 completes without payment (if channel allows zero-payment completion) |
-| E23 | Gift card code collision on custom code | `UNIQUE` |
-| E24 | Pepper rotation | Lookup tries new pepper then old; background re-hash job; no downtime |
-| E25 | Store credit account frozen while in checkout | Tender becomes inactive with `STORE_CREDIT_ACCOUNT_FROZEN`; amount due recalculated |
-| E26 | Store credit lot expires while in checkout | Debit at commit uses current balance; insufficient ⇒ `STORE_CREDIT_INSUFFICIENT` → re-price tenders |
-| E27 | Exclusive promotion + attached code | Scenario selection; code inactive with clear message if exclusive wins |
-| E28 | 500-line B2B cart with 20 line offers | Bounded evaluation (§8.5.2 limits); p95 ≤ 150 ms engine time |
-| E29 | Promotion with 200 k matched variants activated | Async cache refresh (≤ 5 min); storefront read-path guard ensures correct prices immediately via live computation for requested variants |
-| E30 | Environment clone (F02) | Promotions/vouchers copied as `draft` (counters reset, codes optional, gift cards & store credit **never** cloned) |
-| E31 | Sandbox/staging environments | Gift card emails only to allow-listed recipients (F19 T-3); everything else identical |
-| E32 | Personal code issuance retried by automation | `issue_reference` idempotency returns same code |
-| E33 | Voucher deleted while codes attached to open checkouts | Delete blocked if reservations exist; archive ⇒ codes become `VOUCHER_EXPIRED` on next repricing |
-| E34 | External discount app timeout | Fail-open; trace `EXTERNAL_ENGINE_UNAVAILABLE`; staff alert after 5 consecutive failures |
+| #   | Case                                                              | Behaviour                                                                                                                                                                                                                                                   |
+| --- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | Promotion starts while a customer is in checkout                  | `config_version` changes ⇒ next mutation re-prices; on `complete`, if totals differ from what the client confirmed (`expected_total` provided), F15 returns `CHECKOUT_PRICE_CHANGED`                                                                        |
+| E2  | Promotion ends between payment authorization and order creation   | Commit (§8.16) does not re-check the time window for discounts reserved before `ends_at` if reservation is live (grace = reservation TTL); otherwise `DISCOUNT_NO_LONGER_AVAILABLE`                                                                         |
+| E3  | Two checkouts race for the last single-use code                   | Row lock on `voucher_code` at commit; loser gets `VOUCHER_CODE_ALREADY_USED` via `DISCOUNT_NO_LONGER_AVAILABLE`, its payment is voided by F16 (or kept with re-priced total if the customer confirms)                                                       |
+| E4  | Budget would be exceeded by concurrent orders                     | Promotion row lock serializes commits; `cap` mode grants remaining amount; next orders get no discount (re-price)                                                                                                                                           |
+| E5  | Cart quantity changes so a bundle instance breaks                 | Re-evaluation removes the bundle discount; a hint `bundle_incomplete` appears                                                                                                                                                                               |
+| E6  | Gift variant goes out of stock                                    | Gift not added (`GIFT_UNAVAILABLE`), next gift variant tried; existing gift line removed by F15 when no longer granted                                                                                                                                      |
+| E7  | Customer removes gift line                                        | F15 records `declined_gift_rule_ids`; gift not re-added for that checkout                                                                                                                                                                                   |
+| E8  | Catalogue fixed amount larger than price                          | Price floors at 0; `fixed_price` above base ignored                                                                                                                                                                                                         |
+| E9  | Rounding: 3 units × 33.33 %                                       | Unit price rounded per unit (01 §6.1); line total = 3 × rounded unit price                                                                                                                                                                                  |
+| E10 | Percentage order discount on lines with mixed tax classes         | Allocation proportional; F12 computes tax per line on discounted totals                                                                                                                                                                                     |
+| E11 | Order discount larger than eligible subtotal                      | Capped (BR-F13-14)                                                                                                                                                                                                                                          |
+| E12 | Voucher for currency not present in channel listing               | Not in channel ⇒ `VOUCHER_NOT_AVAILABLE_IN_CHANNEL`                                                                                                                                                                                                         |
+| E13 | Code typed with lowercase/spaces                                  | Normalized; `welcome 10` → `WELCOME10`                                                                                                                                                                                                                      |
+| E14 | Customer logs in after entering a once-per-customer code as guest | Re-validated on identity change; may become `VOUCHER_CUSTOMER_LIMIT_REACHED` (code removed with checkout problem)                                                                                                                                           |
+| E15 | Segment membership changes mid-checkout                           | Evaluated at each repricing; at commit, membership re-checked (soft: if lost within reservation TTL, honoured)                                                                                                                                              |
+| E16 | Product moved out of a promoted category during an active sale    | Incremental materialization removes it; cache refresh; carts re-price on next mutation                                                                                                                                                                      |
+| E17 | Deleted customer group referenced by an active promotion          | Promotion paused + staff notification (§10.2)                                                                                                                                                                                                               |
+| E18 | Order partially refunded/returned (F18)                           | Refund amounts use persisted allocations & `unit_amounts`; returning one item of a bundle instance: F18 refunds that unit's paid amount (price − its discount share). Clawback of the other item's bundle discount is **not** applied in v1 (open question) |
+| E19 | Order cancelled after gift card debit                             | Credit back to the same card (even if expired: card balance restored but remains expired; staff may extend). If card deleted (impossible when used)                                                                                                         |
+| E20 | Gift card bought & used before its purchasing order is refunded   | Only remaining balance refundable (BR-F13-39)                                                                                                                                                                                                               |
+| E21 | Gift card currency ≠ checkout currency                            | `GIFT_CARD_CURRENCY_MISMATCH`; no FX conversion in v1                                                                                                                                                                                                       |
+| E22 | Gift card covers the whole total                                  | Amount due 0 ⇒ F15 completes without payment (if channel allows zero-payment completion)                                                                                                                                                                    |
+| E23 | Gift card code collision on custom code                           | `UNIQUE`                                                                                                                                                                                                                                                    |
+| E24 | Pepper rotation                                                   | Lookup tries new pepper then old; background re-hash job; no downtime                                                                                                                                                                                       |
+| E25 | Store credit account frozen while in checkout                     | Tender becomes inactive with `STORE_CREDIT_ACCOUNT_FROZEN`; amount due recalculated                                                                                                                                                                         |
+| E26 | Store credit lot expires while in checkout                        | Debit at commit uses current balance; insufficient ⇒ `STORE_CREDIT_INSUFFICIENT` → re-price tenders                                                                                                                                                         |
+| E27 | Exclusive promotion + attached code                               | Scenario selection; code inactive with clear message if exclusive wins                                                                                                                                                                                      |
+| E28 | 500-line B2B cart with 20 line offers                             | Bounded evaluation (§8.5.2 limits); p95 ≤ 150 ms engine time                                                                                                                                                                                                |
+| E29 | Promotion with 200 k matched variants activated                   | Async cache refresh (≤ 5 min); storefront read-path guard ensures correct prices immediately via live computation for requested variants                                                                                                                    |
+| E30 | Environment clone (F02)                                           | Promotions/vouchers copied as `draft` (counters reset, codes optional, gift cards & store credit **never** cloned)                                                                                                                                          |
+| E31 | Sandbox/staging environments                                      | Gift card emails only to allow-listed recipients (F19 T-3); everything else identical                                                                                                                                                                       |
+| E32 | Personal code issuance retried by automation                      | `issue_reference` idempotency returns same code                                                                                                                                                                                                             |
+| E33 | Voucher deleted while codes attached to open checkouts            | Delete blocked if reservations exist; archive ⇒ codes become `VOUCHER_EXPIRED` on next repricing                                                                                                                                                            |
+| E34 | External discount app timeout                                     | Fail-open; trace `EXTERNAL_ENGINE_UNAVAILABLE`; staff alert after 5 consecutive failures                                                                                                                                                                    |
 
 ---
 
 ## 14. Non-functional requirements
 
-| Area | Requirement |
-|---|---|
-| Engine latency | p95 ≤ 40 ms for ≤ 50 lines and ≤ 100 live promotions (excluding I/O for facts); p95 ≤ 150 ms for 500 lines; contributes to F15 ≤ 500 ms budget |
-| Storefront price reads | From F07 caches; personalized live computation ≤ 5 ms per variant |
+| Area                                  | Requirement                                                                                                                                                                                                                                   |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine latency                        | p95 ≤ 40 ms for ≤ 50 lines and ≤ 100 live promotions (excluding I/O for facts); p95 ≤ 150 ms for 500 lines; contributes to F15 ≤ 500 ms budget                                                                                                |
+| Storefront price reads                | From F07 caches; personalized live computation ≤ 5 ms per variant                                                                                                                                                                             |
 | Limits (defaults, plan-dependent F03) | Live promotions per env 500 (Scale: 2 000); rules per catalogue promotion 50; groups per rule 10; predicate nodes 100; vouchers 10 000; codes per voucher 1 000 000 (10 M per env); gift cards unlimited; store credit transactions unlimited |
-| Throughput | Code generation ≥ 20 000 codes/s per worker; import ≥ 10 000 rows/s; cache refresh ≥ 1 000 variants/s per worker |
-| Consistency | Redemption/budget/gift card/store credit writes are strongly consistent (row locks within order tx). Caches eventually consistent ≤ 60 s, boundary-exact via read guard |
-| Security | Gift card codes: HMAC-hashed + KMS-encrypted; PIN argon2id; reveal audited; brute-force limits §8.11.2; constant-time responses; codes never logged (log redaction rule `gc_code`), never in URLs |
-| Privacy | Redemption emails stored normalized; erased on GDPR erasure (replaced by hash for limit continuity) |
-| Retention | Redemptions: life of environment; `discount_daily_stat` 25 months; gift card events & store credit transactions: life of card/account + 10 years (financial records) |
-| Audit | All admin mutations to F02 audit log; reveal/adjust/credit actions flagged `sensitive = true` |
-| Idempotency | All ledger writes keyed (`idempotency_key`); Admin mutations honour `Idempotency-Key` |
-| Observability | Metrics: engine latency histogram, evaluations/s, cache staleness, reservation conflicts, `DISCOUNT_NO_LONGER_AVAILABLE` rate, gift card failed attempts; traces sampled 1 % (100 % for simulator) |
-| Availability | Engine is in-process (no network hop); rule cache rebuild on cold start ≤ 2 s per environment |
-| i18n | All storefront-visible strings [T]; money formatting by locale; messages from platform message catalog keyed by error code |
+| Throughput                            | Code generation ≥ 20 000 codes/s per worker; import ≥ 10 000 rows/s; cache refresh ≥ 1 000 variants/s per worker                                                                                                                              |
+| Consistency                           | Redemption/budget/gift card/store credit writes are strongly consistent (row locks within order tx). Caches eventually consistent ≤ 60 s, boundary-exact via read guard                                                                       |
+| Security                              | Gift card codes: HMAC-hashed + KMS-encrypted; PIN argon2id; reveal audited; brute-force limits §8.11.2; constant-time responses; codes never logged (log redaction rule `gc_code`), never in URLs                                             |
+| Privacy                               | Redemption emails stored normalized; erased on GDPR erasure (replaced by hash for limit continuity)                                                                                                                                           |
+| Retention                             | Redemptions: life of environment; `discount_daily_stat` 25 months; gift card events & store credit transactions: life of card/account + 10 years (financial records)                                                                          |
+| Audit                                 | All admin mutations to F02 audit log; reveal/adjust/credit actions flagged `sensitive = true`                                                                                                                                                 |
+| Idempotency                           | All ledger writes keyed (`idempotency_key`); Admin mutations honour `Idempotency-Key`                                                                                                                                                         |
+| Observability                         | Metrics: engine latency histogram, evaluations/s, cache staleness, reservation conflicts, `DISCOUNT_NO_LONGER_AVAILABLE` rate, gift card failed attempts; traces sampled 1 % (100 % for simulator)                                            |
+| Availability                          | Engine is in-process (no network hop); rule cache rebuild on cold start ≤ 2 s per environment                                                                                                                                                 |
+| i18n                                  | All storefront-visible strings [T]; money formatting by locale; messages from platform message catalog keyed by error code                                                                                                                    |
 
 ---
 
@@ -2640,28 +2953,28 @@ Form sections mirroring `discount_settings`: *Codes* (max codes per checkout, re
 
 ## 16. Build slices
 
-| Slice | Scope | Depends on | Deliverables / done when |
-|---|---|---|---|
-| **F13.1** Data model & settings | All F13 tables (§5) migrations, `discount_settings` defaults per env, prefixes, repositories | F05, F07, F08, F14 tables | Migrations + seed; CRUD repo tests |
-| **F13.2** Predicate library | Parser, JSON-schema + semantic validation, three-valued evaluator, SQL compiler, `promotion.validate_predicate`, `promotion.preview_matches` | F13.1, F06/F07/F08 | Unit tests covering every field/operator; preview counts on fixtures |
-| **F13.3** Promotion CRUD & lifecycle | Admin ops §9.1 (without stats), state machine §7.1, scheduler §8.12.1 (promotions/vouchers), events, permissions | F13.1, F04 events/scheduler | ACs on transitions; events emitted |
-| **F13.4** Materialization & price caches | `promotion_rule_variant` full/incremental, consumers of product/collection events, `price_cache_refresh` via F07 `set_discounted_prices`, read-path guard, `promotion.offers_for_product` | F13.2, F13.3, F07 cache columns | AC-F13-01, 03, 41 |
-| **F13.5** Engine core: catalogue + order + allocation | `evaluate_items_and_order` steps 2 & 4 (order promotions, tiers by subtotal), allocation, AppliedDiscount, determinism/hash, rule cache | F13.2, F13.3 | AC-F13-02, 08, 10, 42 |
-| **F13.6** Line offers | Unit pool, BXGY, bundles (disjoint/identical/flow/greedy), quantity tiers, instance rewards | F13.5 | AC-F13-04–07 |
-| **F13.7** Shipping & gifts | `evaluate_shipping`, shipping promotions/vouchers, gift rewards (variants, availability F10, declined/selected gifts) | F13.5, F17 (method data), F10 | AC-F13-22, 23 |
-| **F13.8** Eligibility, limits, budgets, combinability | Customer eligibility (groups, segments, tiers, first order), redemption counting, budgets/cap, combinability matrix, exclusive scenarios, voucher-vs-promotion best-of | F13.5–F13.7, F19 segment read, F20 tier read | AC-F13-11, 12, 17, 18, 20, 21, 24 |
-| **F13.9** Vouchers & codes | Voucher CRUD/lifecycle, codes add/generate/import/export, batches, personal code issuance | F13.3, F23 (import/export), F09 uploads | AC-F13-25–28 |
-| **F13.10** Voucher validation & redemption accounting | `validate_code`, error catalog, inactive-attached codes, reservations, `commit_discounts`, release flows, sweeper | F13.8, F13.9, F15 hooks, F18 events | AC-F13-13–16, 19 |
-| **F13.11** Hints, trace & simulator API | Near-miss hints, trace, `discount.simulate*`, MCP `discount_explain_checkout` | F13.8 | AC-F13-09, 37 |
-| **F13.12** Gift cards core | Code gen/hash/encrypt, CRUD, activate/deactivate, adjust, ledger, reveal, rate limits, balance check, tender application, debit/credit | F13.1, F04 KMS/rate limiter, F15 hooks | AC-F13-30–32 |
-| **F13.13** Gift card purchase, delivery, expiry, bulk, liability | Issuance on paid/fulfilled, open amount validation hook, delivery scheduling + F19 events, expiry job & reminders, bulk issue, export, liability report; expiry period as value + unit (day/week/month/year) with `gift_card_min_expiry_months` guard | F13.12, F18, F19 | AC-F13-29, 33, 40 |
-| **F13.14** Store credit | Accounts, lots, credit/debit/reverse/expire, approval threshold, storefront reads, F18 refund integration ops | F13.1, F14, F18 | AC-F13-34–36 |
-| **F13.15** Stats | `discount_daily_stat` consumers, `promotion.stats`, `voucher.stats` | F13.10, F22 baseline | stats match fixtures |
-| **F13.16** UI: promotions | List, calendar, type picker, builder (all types), condition builder, live match counter, combinations, translations drawer | F13.3, F13.4, F13.2; F25 components | UI e2e: create each template |
-| **F13.17** UI: vouchers & code manager | Voucher list/detail, code manager, batches, redemptions, export | F13.9, F13.10 | UI e2e |
-| **F13.18** UI: simulator & performance | Simulator page/drawer, Why-not tab, performance pages | F13.11, F13.15 | UI e2e |
-| **F13.19** UI: gift cards & store credit | Gift card list/detail/issue/bulk/liability/settings; customer store credit card & drawer; settings expiry editor (number + unit select, legal-term note) | F13.12–F13.14 | UI e2e |
-| **F13.20** Sync extension points & MCP composites | `discount.evaluate_external`, `voucher.validate_external`, `gift_card.external_balance`; `promotion_create_from_brief`, `voucher_generate_campaign_codes` | F13.8, F13.10, F04 | contract tests |
+| Slice                                                            | Scope                                                                                                                                                                                                                                                 | Depends on                                   | Deliverables / done when                                             |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
+| **F13.1** Data model & settings                                  | All F13 tables (§5) migrations, `discount_settings` defaults per env, prefixes, repositories                                                                                                                                                          | F05, F07, F08, F14 tables                    | Migrations + seed; CRUD repo tests                                   |
+| **F13.2** Predicate library                                      | Parser, JSON-schema + semantic validation, three-valued evaluator, SQL compiler, `promotion.validate_predicate`, `promotion.preview_matches`                                                                                                          | F13.1, F06/F07/F08                           | Unit tests covering every field/operator; preview counts on fixtures |
+| **F13.3** Promotion CRUD & lifecycle                             | Admin ops §9.1 (without stats), state machine §7.1, scheduler §8.12.1 (promotions/vouchers), events, permissions                                                                                                                                      | F13.1, F04 events/scheduler                  | ACs on transitions; events emitted                                   |
+| **F13.4** Materialization & price caches                         | `promotion_rule_variant` full/incremental, consumers of product/collection events, `price_cache_refresh` via F07 `set_discounted_prices`, read-path guard, `promotion.offers_for_product`                                                             | F13.2, F13.3, F07 cache columns              | AC-F13-01, 03, 41                                                    |
+| **F13.5** Engine core: catalogue + order + allocation            | `evaluate_items_and_order` steps 2 & 4 (order promotions, tiers by subtotal), allocation, AppliedDiscount, determinism/hash, rule cache                                                                                                               | F13.2, F13.3                                 | AC-F13-02, 08, 10, 42                                                |
+| **F13.6** Line offers                                            | Unit pool, BXGY, bundles (disjoint/identical/flow/greedy), quantity tiers, instance rewards                                                                                                                                                           | F13.5                                        | AC-F13-04–07                                                         |
+| **F13.7** Shipping & gifts                                       | `evaluate_shipping`, shipping promotions/vouchers, gift rewards (variants, availability F10, declined/selected gifts)                                                                                                                                 | F13.5, F17 (method data), F10                | AC-F13-22, 23                                                        |
+| **F13.8** Eligibility, limits, budgets, combinability            | Customer eligibility (groups, segments, tiers, first order), redemption counting, budgets/cap, combinability matrix, exclusive scenarios, voucher-vs-promotion best-of                                                                                | F13.5–F13.7, F19 segment read, F20 tier read | AC-F13-11, 12, 17, 18, 20, 21, 24                                    |
+| **F13.9** Vouchers & codes                                       | Voucher CRUD/lifecycle, codes add/generate/import/export, batches, personal code issuance                                                                                                                                                             | F13.3, F23 (import/export), F09 uploads      | AC-F13-25–28                                                         |
+| **F13.10** Voucher validation & redemption accounting            | `validate_code`, error catalog, inactive-attached codes, reservations, `commit_discounts`, release flows, sweeper                                                                                                                                     | F13.8, F13.9, F15 hooks, F18 events          | AC-F13-13–16, 19                                                     |
+| **F13.11** Hints, trace & simulator API                          | Near-miss hints, trace, `discount.simulate*`, MCP `discount_explain_checkout`                                                                                                                                                                         | F13.8                                        | AC-F13-09, 37                                                        |
+| **F13.12** Gift cards core                                       | Code gen/hash/encrypt, CRUD, activate/deactivate, adjust, ledger, reveal, rate limits, balance check, tender application, debit/credit                                                                                                                | F13.1, F04 KMS/rate limiter, F15 hooks       | AC-F13-30–32                                                         |
+| **F13.13** Gift card purchase, delivery, expiry, bulk, liability | Issuance on paid/fulfilled, open amount validation hook, delivery scheduling + F19 events, expiry job & reminders, bulk issue, export, liability report; expiry period as value + unit (day/week/month/year) with `gift_card_min_expiry_months` guard | F13.12, F18, F19                             | AC-F13-29, 33, 40                                                    |
+| **F13.14** Store credit                                          | Accounts, lots, credit/debit/reverse/expire, approval threshold, storefront reads, F18 refund integration ops                                                                                                                                         | F13.1, F14, F18                              | AC-F13-34–36                                                         |
+| **F13.15** Stats                                                 | `discount_daily_stat` consumers, `promotion.stats`, `voucher.stats`                                                                                                                                                                                   | F13.10, F22 baseline                         | stats match fixtures                                                 |
+| **F13.16** UI: promotions                                        | List, calendar, type picker, builder (all types), condition builder, live match counter, combinations, translations drawer                                                                                                                            | F13.3, F13.4, F13.2; F25 components          | UI e2e: create each template                                         |
+| **F13.17** UI: vouchers & code manager                           | Voucher list/detail, code manager, batches, redemptions, export                                                                                                                                                                                       | F13.9, F13.10                                | UI e2e                                                               |
+| **F13.18** UI: simulator & performance                           | Simulator page/drawer, Why-not tab, performance pages                                                                                                                                                                                                 | F13.11, F13.15                               | UI e2e                                                               |
+| **F13.19** UI: gift cards & store credit                         | Gift card list/detail/issue/bulk/liability/settings; customer store credit card & drawer; settings expiry editor (number + unit select, legal-term note)                                                                                              | F13.12–F13.14                                | UI e2e                                                               |
+| **F13.20** Sync extension points & MCP composites                | `discount.evaluate_external`, `voucher.validate_external`, `gift_card.external_balance`; `promotion_create_from_brief`, `voucher_generate_campaign_codes`                                                                                             | F13.8, F13.10, F04                           | contract tests                                                       |
 
 Parallelization: after F13.1–F13.3, the tracks {F13.4}, {F13.5→F13.6→F13.7→F13.8}, {F13.9}, {F13.12→F13.13}, {F13.14} can proceed in parallel; UI slices follow their backend slices.
 
@@ -2693,3 +3006,37 @@ Recorded when the first three slices were built; they refine, never contradict, 
 - **Scheduler:** job `discounts.tick` (every minute, worker) runs `runCrossEnv('discount_schedule')` and then per environment `runInScope`; it starts due scheduled promotions and ends active or paused promotions whose `ends_at` has passed (`end_reason = schedule`).
 - **Ports for unbuilt modules (91 rule 3):** customer groups, segments, loyalty tiers and shipping methods are decoded as public ids but not checked for existence until F14/F19/F20/F17 exist; `DiscountReferences.hasOrderDiscounts` is `false` until F15/F18 exist (the delete blocker then also covers `order_discount`); `PLAN_LIMIT_EXCEEDED` waits for the entitlement service.
 - **Deferred to later slices:** F13.2 SQL compiler and `promotion.preview_matches`, `promotion.matched_variants`; F13.4 materialization and price caches; F13.5 – F13.8 engine; F13.9 – F13.10 vouchers and codes; F13.11 hints and simulator; F13.12 – F13.13 gift cards; F13.14 store credit; F13.15 reports and statistics; Storefront operations. The corresponding dashboard screens come with their slices.
+
+## 19. Implementation notes (F13.4 – F13.7)
+
+Recorded when the materialization, price cache and engine slices were built; they refine, never contradict, the sections above.
+
+### F13.4 Materialization and price caches
+
+- **One evaluator:** materialization does not compile predicates to SQL; it evaluates them with the three-valued evaluator of F13.2 over the catalogue facts of each variant (`facts.ts`: type, kind, brand, tags, categories with their ancestors, collections, attributes, per-channel listing). The engine reads the same facts, so materialization and pricing cannot disagree. A variant matches when the result is not `false`: channel-dependent leaves (`price`, `on_sale`, `is_published`) are unknown without a channel, so such variants are kept as candidates and the price cache and the engine check the predicate again per channel. The SQL compiler and `promotion.preview_matches` stay with their own slice.
+- **What is materialized:** the catalogue predicate of every rule that has one (catalogue rules always; `null` means every variant) and the selector of every bundle group (`bundle_group_id` set), for promotions in `scheduled`, `active` or `paused`. Draft, ended and archived promotions have no rows. `is_excluded` is set when the promotion's `exclude_predicate` is `true`.
+- **Refresh queue (`discount_refresh_queue`, migration `0065_discount_price_cache`):** rows of kind `promotion`, `product` or `variant`. Every promotion write (create, update, rules, lifecycle, scheduler transitions) queues the promotion; deleting a promotion queues its matched variants; switching `catalogue_price_cache_enabled` queues every cached or matched variant. The worker consumer `discount_catalog` (F04 §9.9.3) queues products for `product.*`, `variant.created/updated/deleted` and `collection.products_changed`, variants for `variant.price_changed`, `variant.channel_listing.updated` and `catalog.pricing_dirty`, and every candidate promotion for `category.moved/deleted`. The job `discounts.refresh` (every 5 s, worker schedules, API runs; `runCrossEnv('discount_refresh_claim')` then `runInScope`) drains promotions, then products (incremental re-match), then variant price refreshes, in chunks of 1 000.
+- **Boundary index (`discount_price_state`):** one row per variant × channel the cache computed, with `refreshed_at` and `next_boundary_at` (the next `starts_at`/`ends_at` of a public scheduled or active catalogue promotion matching the variant in the channel; paused promotions set no boundary). The refresh job also re-queues every variant whose boundary passed.
+- **Price cache:** best price per §8.4 over live, public (no code, no customer restriction), not budget-exhausted catalogue promotions; a price not below the base is no promotion price. Written only via F07 `setDiscountedPrices` (≤ 1 000 rows per call); `product.discounted_prices_recalculated` is emitted per channel with the variants whose price changed. With `catalogue_price_cache_enabled = false` the cache is written empty.
+- **Live check:** a promotion counts as live at `t` when it is `active`, or `scheduled` with `starts_at ≤ t`, and `t < ends_at`, so the read guard and the engine switch exactly at the boundary before the scheduler has moved the status.
+- **Read path guard:** F07 gets an optional port `PromotionPriceGuard` (`products/ports.ts`), wired in `app.module.ts`. On a storefront product read, variants whose `next_boundary_at` has passed get their promotion price computed live and a refresh is queued. Product lists and the product-level price range use the cache (eventually consistent ≤ 60 s).
+- **`promotion.matched_variants`:** `GET /promotion/{id}/matched-variants`, filters `rule_id` (`prr_…`) and `group_id` (`bgr_…`), ordered by id (keyset).
+- **`promotion.offers_for_product`:** storefront `GET /promotion-offers/{product_id}`; live public `bundle`, `buy_x_get_y` and quantity-`tiered` promotions with `show_on_storefront` whose rule has values in the channel. `role_of_product` combines the roles of the groups the product belongs to (a rule without groups: `both`). Previews are up to 6 products visible in the channel, this product first in its own group, then in match order (F11 ranking replaces the order when it exists); `thumbnail` is `null` until media previews are added. The example prices one unit per group quantity at the cached (promotion) price and applies the bundle price, percentage or fixed value; it is `null` for other types. Group labels and the storefront label are not translated yet.
+- **Events:** `promotion.matches_changed` (internal, not webhook-subscribable) per rule whose membership changed; `product.discounted_prices_recalculated` (03 C-06).
+
+### F13.5 Engine core
+
+- **Pure engine:** `apps/api/src/discounts/engine/engine.ts` computes from a `DiscountContext` and a loaded configuration only (no I/O, no clock); `engine/config.ts` loads the configuration (rule cache, catalogue facts of the cart's variants, attached codes, gift candidates). Amounts are 4-decimal integers (`bigint`); every money step rounds half up to the currency's minor unit and allocations follow 01 §6.1 (proportional, remainder to the largest line, ties to the first line in `sort_index, line_id` order, Σ allocations = amount exactly).
+- **Rule cache:** read per evaluation from the discount tables for the channel (promotions in `scheduled`, `active`, `paused`, so the trace can explain why one does not apply). The Redis snapshot of §8.1.4 is an optimization left for later; `config_version` (`dcv_…`) hashes id, version, `updated_at` and status of those promotions, the attached codes' vouchers and the settings the engine reads.
+- **`input_hash`** = `sha256(canonical_json(ctx without options) + config_version)`; canonical JSON sorts keys at every level. The determinism test runs the same scenario in a second Node process and compares the bytes (AC-F13-42).
+- **`reason`** of an AppliedDiscount is a code (`catalogue_promotion`, `order_promotion`, `spend_tier`, `voucher`, `loyalty_reward`, `gift_reward`, `shipping_promotion`, `shipping_voucher`), not text (01 §17: no user-facing strings on the server); UIs render it with the name. `voucher_code_states` carry `error_code` and `params` only; the message and `hint_id` come with F13.11.
+- **`discount.evaluate`:** admin `POST /discount/evaluate`, permission `checkouts:write`, input §8.1.1 with public ids (`channel` id or slug, `lines[].base_unit_price` defaulting to the variant's listing price, optional `now`, `trace`), output §8.1.2 with money strings in the currency's decimals. With `shipping.price` the result includes step 5 (F13.7). Customer group, segment, loyalty tier and shipping method ids are passed through until F14/F19/F20/F17 exist.
+- **Vouchers in the engine:** a code resolves to its voucher when the voucher is live, the code is active and in its window and the voucher has a listing in the channel (`VOUCHER_NOT_FOUND`, `VOUCHER_NOT_ACTIVE`, `VOUCHER_NOT_IN_CHANNEL` otherwise); applicability rows fold into one catalogue predicate. Usage limits, assignment and reservations are F13.10.
+- **Not yet:** line offers (step 3, F13.6; `line_offer_amount` is 0 and `units_consumed_by` empty), limits, exclusive scenarios and best-of voucher (F13.8), hints (F13.11).
+
+### F13.7 Shipping and gifts
+
+- **Gift rewards (BR-F13-11, AC-F13-22):** a `gift` rule (order or subtotal tier) or a `free_gift` voucher whose conditions hold yields one `gift_lines` entry (`variant_id`, `quantity` = `gift_quantity`) and an AppliedDiscount with `is_gift_reward = true`, 100 % of the gift line. When the context already has an `is_gift` line of that variant, the discount binds to it (`line_id`, allocation and unit amounts on that line), so its total is 0. Gift lines never count toward predicates or subtotals, and they are not in `discounted_subtotal`. Without a gift line in the context, the discount has `line_id = null`, and F15 adds the line from `gift_lines`.
+- **Gift variant choice:** `first_available` takes the first listed variant that is purchasable in the channel with enough stock. `customer_choice` takes the variant in `selected_gift_variants[rule_id]` when it is one of the rule's variants and available, and otherwise falls back to the first available one. A rule in `declined_gift_rule_ids` gives no gift (`GIFT_DECLINED`); no available variant gives `GIFT_UNAVAILABLE`.
+- **Gift catalogue port (`GiftCatalog`, `engine/config.ts`):** the price and purchasable flag come from the F07 channel listing (read-only), and the available units come from the F10 stock port (`EngineStockAvailability`). `available = null` means stock is not tracked.
+- **Shipping (step 5, BR-F13-16, AC-F13-23):** `evaluateShipping(ctx, config, r1, shipping_price)` runs after F17 prices the method on `r1.discounted_subtotal`. It considers shipping promotions, subtotal tiers with a shipping reward and attached `shipping` vouchers that are compatible with what step 4 applied, and keeps the single best one, capped at the shipping price (BR-F13-14). Method and country restrictions are checked against `ctx.shipping` (`SHIPPING_METHOD_MISMATCH`, `SHIPPING_COUNTRY_MISMATCH`; a missing method or country counts as a mismatch), and losers are traced as `LOST_TO_BETTER_SHIPPING`. Subtotal thresholds use the eligible subtotal after steps 2–3 and before order discounts (§8.6.1). Shipping method ids are passed through unchecked until F17 exists.

@@ -598,6 +598,7 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `promotion_rule_variant`, `promotion_redemption` | F13 | E | — | Materialized rule targets; redemption accounting |
 | `discount_code_batch` | F13 | E | `dcb` | Bulk code generation batches |
 | `discount_settings`, `discount_daily_stat` | F13 | E | — | |
+| `discount_refresh_queue`, `discount_price_state` | F13 | E | — | Materialization / price cache work queue and the boundary index of the read guard (F13.4) |
 | `voucher_translation` | F13 | E | — | (03 R-21) |
 | `customer_account_settings`, `review_settings` | F14 | E | — | |
 | `review_report` | F14 | E | `rrp` | Abuse reports on reviews |

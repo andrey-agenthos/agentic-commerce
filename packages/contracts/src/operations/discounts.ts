@@ -875,3 +875,312 @@ export const discountSettingsUpdated = eventRegistry.define({
   },
   requiredPermission: 'discounts:read',
 });
+
+// ---------------------------------------------------------------------------------------------
+// Materialization and price caches (§8.12.2, §8.12.3, slice F13.4)
+
+export const PromotionMatchedVariantSchema = z.object({
+  variant_id: z.string(),
+  product_id: z.string(),
+  rule_id: z.string(),
+  /** Null for the rule's catalogue predicate; the bundle group otherwise. */
+  group_id: z.string().nullable(),
+  is_excluded: z.boolean(),
+  matched_at: z.iso.datetime(),
+});
+export type PromotionMatchedVariant = z.infer<typeof PromotionMatchedVariantSchema>;
+
+export const promotionMatchedVariants = registry.define({
+  name: 'promotion.matched_variants',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List the variants a promotion matches',
+  summary:
+    'The variants materialized for the catalogue predicates and bundle group selectors of a promotion (`promotion_rule_variant`), with the excluded flag. Narrow to one `rule_id` or `group_id`. Membership follows catalogue changes within seconds; predicates on price, on_sale or is_published are checked per channel at runtime, so their variants are candidates here.',
+  input: listInput({
+    id: Reference,
+    rule_id: z.string().min(1).max(300).optional(),
+    group_id: z.string().min(1).max(300).optional(),
+  }),
+  output: listOutput(PromotionMatchedVariantSchema),
+  permissions: ['discounts:read'],
+  http: { method: 'GET', path: '/promotion/{id}/matched-variants' },
+});
+
+const OfferMoney = z.object({ amount: z.string(), currency: z.string() });
+
+export const PromotionOfferSchema = z.object({
+  promotion_id: z.string(),
+  type: z.enum(PROMOTION_TYPES),
+  storefront_label: z.string().nullable(),
+  reward_summary: z.object({
+    value_type: z.enum(REWARD_VALUE_TYPES).nullable(),
+    value: z.string().nullable(),
+  }),
+  role_of_product: z.enum(['qualifier', 'reward', 'both']),
+  groups: z.array(
+    z.object({
+      group_id: z.string().nullable(),
+      label: z.string(),
+      quantity: z.number().int(),
+      is_this_product: z.boolean(),
+      product_preview: z.array(
+        z.object({
+          product_id: z.string(),
+          name: z.string(),
+          price: OfferMoney.nullable(),
+          discounted_price: OfferMoney.nullable(),
+          thumbnail: z.string().nullable(),
+        }),
+      ),
+    }),
+  ),
+  example: z
+    .object({ items_total: OfferMoney, discount: OfferMoney, total: OfferMoney })
+    .nullable(),
+  ends_at: z.iso.datetime().nullable(),
+});
+export type PromotionOffer = z.infer<typeof PromotionOfferSchema>;
+
+export const promotionOffersForProduct = registry.define({
+  name: 'promotion.offers_for_product',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Offers for a product',
+  summary:
+    'The live public bundle, buy-x-get-y and quantity-tier offers a product takes part in, for "Buy together and save": the role of the product, each group with up to 6 product previews and an example price calculation. Code-gated promotions and promotions limited to customers are not shown.',
+  input: z.object({
+    product_id: z.string().min(1).max(300),
+    variant_id: z.string().min(1).max(300).optional(),
+    channel: z.string().min(1).max(100).optional(),
+    locale: Locale.optional(),
+  }),
+  output: z.object({ items: z.array(PromotionOfferSchema) }),
+  http: { method: 'GET', path: '/promotion-offers/{product_id}' },
+  channelScoped: true,
+  permissions: [],
+  mcp: { exclude: true },
+});
+
+export const promotionMatchesChanged = eventRegistry.define({
+  type: 'promotion.matches_changed',
+  emitterModule: 'F13',
+  subjectType: 'promotion',
+  description:
+    'Materialization changed the variants a rule or bundle group matches (internal: F11 offers, F22 reindex).',
+  data: z.object({
+    promotion_id: z.string(),
+    rule_id: z.string(),
+    added_count: z.number().int(),
+    removed_count: z.number().int(),
+  }),
+  sample: {
+    promotion_id: 'prm_2KqX7mQ2nWc9RtYb1KzLpE',
+    rule_id: 'prr_2KqX7mQ2nWc9RtYb1KzLpF',
+    added_count: 120,
+    removed_count: 3,
+  },
+  requiredPermission: 'discounts:read',
+  webhookSubscribable: false,
+});
+
+export const productDiscountedPricesRecalculated = eventRegistry.define({
+  type: 'product.discounted_prices_recalculated',
+  emitterModule: 'F13',
+  subjectType: 'channel',
+  description:
+    'The promotion price cache of variants in a channel was recalculated (03 C-06; F22 reindex). Batched per refresh run and channel.',
+  data: z.object({ variant_ids: z.array(z.string()), channel_id: z.string() }),
+  sample: {
+    variant_ids: ['var_2KqX7mQ2nWc9RtYb1KzLpG'],
+    channel_id: 'chn_2KqX7mQ2nWc9RtYb1KzLpH',
+  },
+  requiredPermission: 'products:read',
+});
+
+// ---------------------------------------------------------------------------------------------
+// The engine (§8.1, slices F13.5 and F13.7)
+
+const EngineMoney = z.string().regex(/^-?\d{1,15}(\.\d{1,4})?$/);
+
+export const DISCOUNT_SURFACES = [
+  'storefront',
+  'admin_checkout',
+  'draft_order',
+  'order_edit',
+  'simulator',
+] as const;
+
+/** §8.1.1 `DiscountContext` with public ids. */
+export const DiscountContextSchema = z.object({
+  channel: z.string().min(1).max(100),
+  now: z.iso.datetime().optional(),
+  surface: z.enum(DISCOUNT_SURFACES).default('storefront'),
+  locale: Locale.optional(),
+  customer: z
+    .object({
+      id: z.string().max(300).nullable().optional(),
+      email: z.string().max(320).nullable().optional(),
+      is_authenticated: z.boolean().default(false),
+      group_ids: Ids(50).default([]),
+      segment_ids: Ids(50).default([]),
+      loyalty_tier_id: z.string().max(300).nullable().optional(),
+      prior_orders_count: z.number().int().min(0).nullable().optional(),
+    })
+    .optional(),
+  lines: z
+    .array(
+      z.object({
+        line_id: z.string().min(1).max(100),
+        variant_id: z.string().min(1).max(300),
+        quantity: z.number().int().min(1).max(10_000),
+        /** Defaults to the variant's price in the channel (F07 listing). */
+        base_unit_price: Money.optional(),
+        price_source: z.string().max(40).default('listing'),
+        compare_at_unit_price: Money.nullable().optional(),
+        is_gift: z.boolean().default(false),
+        bundle_parent_line_id: z.string().max(100).nullable().optional(),
+      }),
+    )
+    .max(500),
+  shipping: z
+    .object({
+      country: z.string().length(2).nullable().optional(),
+      country_area: z.string().max(100).nullable().optional(),
+      method_id: z.string().max(300).nullable().optional(),
+      /** The price of the chosen method; with it the result includes step 5 (shipping). */
+      price: Money.optional(),
+    })
+    .optional(),
+  voucher_codes: z.array(z.string().min(1).max(100)).max(5).default([]),
+  loyalty_discounts: z
+    .array(
+      z.object({
+        loyalty_redemption_id: z.string().min(1).max(300),
+        value_type: z.enum(['fixed', 'percentage']),
+        value: Money,
+        name: z.string().min(1).max(250),
+        combines_with_vouchers: z.boolean().default(true),
+      }),
+    )
+    .max(5)
+    .default([]),
+  declined_gift_rule_ids: Ids(20).default([]),
+  /** Rule id (`prr_…`) → chosen variant id (`var_…`). */
+  selected_gift_variants: z.record(z.string(), z.string()).default({}),
+  checkout_metadata: Json.default({}),
+  trace: z.boolean().default(false),
+});
+export type DiscountContextInput = z.input<typeof DiscountContextSchema>;
+
+const AllocationSchema = z.object({ line_id: z.string(), amount: EngineMoney });
+
+export const AppliedDiscountSchema = z.object({
+  id: z.string(),
+  scope: z.enum(['line', 'order', 'shipping']),
+  line_id: z.string().nullable(),
+  source: z.enum(['promotion', 'voucher', 'bundle_offer', 'loyalty', 'manual', 'price_list']),
+  source_id: z.string().nullable(),
+  promotion_rule_id: z.string().nullable(),
+  voucher_code: z.string().nullable(),
+  voucher_code_id: z.string().nullable(),
+  name: z.string(),
+  /** A reason code (`catalogue_promotion`, `order_promotion`, `spend_tier`, …); UIs render the text. */
+  reason: z.string(),
+  value_type: z.enum(REWARD_VALUE_TYPES),
+  value: z.string(),
+  amount: EngineMoney,
+  currency: z.string(),
+  allocations: z.array(AllocationSchema),
+  discount_class: z.enum(['catalogue', 'line', 'order', 'shipping']),
+  promotion_type: z.enum(PROMOTION_TYPES).nullable(),
+  quantity_affected: z.number().int().nullable(),
+  application_count: z.number().int().nullable(),
+  is_gift_reward: z.boolean(),
+  unit_amounts: z.array(
+    z.object({ line_id: z.string(), units: z.number().int(), unit_discount: EngineMoney }),
+  ),
+});
+export type AppliedDiscount = z.infer<typeof AppliedDiscountSchema>;
+
+/** §8.1.2 `DiscountResult`. */
+export const DiscountResultSchema = z.object({
+  config_version: z.string(),
+  input_hash: z.string(),
+  currency: z.string(),
+  lines: z.array(
+    z.object({
+      line_id: z.string(),
+      base_unit_price: EngineMoney,
+      catalogue_unit_price: EngineMoney,
+      catalogue_discount_id: z.string().nullable(),
+      line_offer_amount: EngineMoney,
+      order_discount_amount: EngineMoney,
+      subtotal_before_order: EngineMoney,
+      total: EngineMoney,
+      units_consumed_by: z.array(
+        z.object({ discount_id: z.string(), units: z.number().int(), role: z.string() }),
+      ),
+    }),
+  ),
+  applied_discounts: z.array(AppliedDiscountSchema),
+  gift_lines: z.array(
+    z.object({
+      discount_id: z.string(),
+      source: z.enum(['promotion', 'voucher']),
+      source_id: z.string(),
+      promotion_rule_id: z.string().nullable(),
+      variant_id: z.string(),
+      quantity: z.number().int(),
+    }),
+  ),
+  discounted_subtotal: EngineMoney,
+  shipping_discount: AppliedDiscountSchema.nullable(),
+  voucher_code_states: z.array(
+    z.object({
+      code: z.string(),
+      status: z.enum(['applied', 'inactive', 'invalid']),
+      error_code: z.string().nullable(),
+      params: z.record(z.string(), z.string()),
+    }),
+  ),
+  reservations_required: z.array(
+    z.object({ kind: z.enum(['promotion', 'voucher_code']), id: z.string(), amount: EngineMoney }),
+  ),
+  trace: z
+    .array(
+      z.object({
+        source: z.object({
+          type: z.enum(['promotion', 'voucher', 'loyalty']),
+          id: z.string(),
+          name: z.string(),
+          type_of: z.string(),
+        }),
+        status: z.enum(['applied', 'not_applied']),
+        amount: EngineMoney.nullable(),
+        reasons: z.array(
+          z.object({
+            code: z.string(),
+            detail: z.string().optional(),
+            with: z.string().optional(),
+            line_id: z.string().optional(),
+          }),
+        ),
+      }),
+    )
+    .nullable(),
+});
+export type DiscountResult = z.infer<typeof DiscountResultSchema>;
+
+export const discountEvaluate = registry.define({
+  name: 'discount.evaluate',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Evaluate discounts',
+  summary:
+    'Runs the discount engine (§8.1) on a cart: catalogue promotions, order promotions and spend tiers, vouchers and loyalty discounts with their allocation, gift rewards and, with `shipping.price`, shipping discounts. Writes nothing. The same input gives a byte-identical result and the same `input_hash` while `config_version` is unchanged. Line offers, limits and hints join with their slices.',
+  input: DiscountContextSchema,
+  output: DiscountResultSchema,
+  permissions: ['checkouts:write'],
+  http: { method: 'POST', path: '/discount/evaluate' },
+});

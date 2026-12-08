@@ -361,6 +361,21 @@ export function storefrontHandlers(deps: ProductDependencies) {
       )
       .orderBy(schema.productVariant.sort_order, schema.productVariant.id);
     const variantIds = variantRows.map((entry) => entry.row.id);
+    // F13 §8.12.3: past a promotion boundary the price is computed live until the cache catches up.
+    const live = deps.promotionPrices
+      ? await deps.promotionPrices.live(environment.id, variantIds, channel.id)
+      : undefined;
+    if (live && live.size > 0) {
+      for (const entry of variantRows) {
+        const price = live.get(entry.row.id);
+        if (!price) continue;
+        entry.listing = {
+          ...entry.listing,
+          discounted_price_amount: price.discounted_price,
+          discount_promotion_id: price.promotion_id,
+        };
+      }
+    }
     const media = await mediaOf([product.id]);
     const mediaIds = media.map((row) => row.id);
     const mediaTexts =

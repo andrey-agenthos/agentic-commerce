@@ -1305,3 +1305,56 @@ export const discountDailyStat = pgTable(
     check('discount_daily_stat_source', sql`${t.source_type} IN ('promotion','voucher')`),
   ],
 );
+
+export const DISCOUNT_REFRESH_KINDS = ['promotion', 'product', 'variant'] as const;
+export type DiscountRefreshKind = (typeof DISCOUNT_REFRESH_KINDS)[number];
+
+/**
+ * F13 §8.12.2–8.12.3 (slice F13.4): work for the `discounts.refresh` job. `promotion` re-materializes
+ * the promotion's `promotion_rule_variant` rows and refreshes the prices of its variants; `product`
+ * re-matches one product against every rule (incremental run); `variant` recomputes the discounted
+ * price cache of the variant in each of its channels. Rows are written in the business transaction
+ * (or by the worker's catalog consumer); the job deletes what it handled.
+ */
+export const discountRefreshQueue = pgTable(
+  'discount_refresh_queue',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<DiscountRefreshKind>().notNull(),
+    subject_id: uuid('subject_id').notNull(),
+    requested_at: timestamptz('requested_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.kind, t.subject_id] }),
+    check('discount_refresh_queue_kind', inList('kind', DISCOUNT_REFRESH_KINDS)),
+    index('ix_discount_refresh_queue_due').on(t.environment_id, t.requested_at),
+  ],
+);
+
+/**
+ * F13 §8.12.3 (slice F13.4): the boundary index of the read path guard. One row per variant ×
+ * channel the price cache computed: when, and the next promotion start or end that can change the
+ * price. A storefront read after `next_boundary_at` computes the price live.
+ */
+export const discountPriceState = pgTable(
+  'discount_price_state',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    refreshed_at: timestamptz('refreshed_at').notNull(),
+    next_boundary_at: timestamptz('next_boundary_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.variant_id, t.channel_id] }),
+    index('ix_discount_price_state_boundary')
+      .on(t.environment_id, t.next_boundary_at)
+      .where(sql`${t.next_boundary_at} IS NOT NULL`),
+  ],
+);

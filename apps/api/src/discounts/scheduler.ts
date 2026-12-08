@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { omit } from './util.js';
 import { db, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
+import { enqueueRefresh } from './refresh-queue.js';
 import { presentPromotions } from './promotion.handlers.js';
 
 /**
@@ -57,6 +58,7 @@ export function promotionScheduler(now: () => Date = () => new Date()) {
                 channel_ids: snapshot.channel_ids,
                 type: row.type,
               });
+              await enqueueRefresh('promotion', [row.id]);
               count += 1;
             }
             const ending = await db
@@ -81,6 +83,7 @@ export function promotionScheduler(now: () => Date = () => new Date()) {
                 end_reason: 'schedule',
                 channel_ids: snapshot.channel_ids,
               });
+              await enqueueRefresh('promotion', [row.id]);
               count += 1;
             }
             return count;
