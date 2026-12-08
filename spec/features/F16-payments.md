@@ -394,7 +394,7 @@ Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PI
 | `related_event_id` | uuid | Y | | FK → `payment_transaction_event.id` | Request this result answers (when known) |
 | `occurred_at` | timestamptz | N | | | PSP timestamp (or now) |
 | `created_at` | timestamptz | N | now() | | Received/recorded at |
-| `source` | text | N | | enum(storefront_session\|psp_webhook\|app_report\|staff\|system\|poll\|import) | |
+| `source` | text | N | | enum(storefront_session\|psp_webhook\|app_report\|staff\|system\|poll\|import\|psp_response) | `psp_response` (F16.4): the PSP's own answer to a connector call (initialize, process, capture, refund, void) |
 | `created_by_type` / `created_by_id` | actor_ref | N | | | user / app / customer / system |
 | `message` | text | Y | | ≤ 1 000 | |
 | `failure_code` | text | Y | | enum §5.6.2 | For *_failure |
@@ -409,7 +409,7 @@ Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PI
 | `integration_log_id` | uuid | Y | | FK → `integration_log.id` (F24) | Redacted raw request/response |
 | `is_amount_anomaly` | boolean | N | false | | Recompute clamped values (§8.2) |
 
-Indexes: `ix_txv_txn (environment_id, transaction_id, created_at)`; `ux_txv_psp_event UNIQUE (environment_id, transaction_id, psp_event_id) WHERE psp_event_id IS NOT NULL`; `ux_txv_report_dedupe UNIQUE (environment_id, transaction_id, type, psp_reference, amount) WHERE psp_reference IS NOT NULL AND source IN ('app_report','psp_webhook','poll') AND type NOT IN ('info')`; `ix_txv_refund (environment_id, granted_refund_id)`.
+Indexes: `ix_txv_txn (environment_id, transaction_id, created_at)`; `ux_txv_psp_event UNIQUE (environment_id, transaction_id, psp_event_id) WHERE psp_event_id IS NOT NULL`; `ux_txv_report_dedupe UNIQUE (environment_id, transaction_id, type, psp_reference, amount) WHERE psp_reference IS NOT NULL AND source IN ('app_report','psp_webhook','poll','psp_response') AND type NOT IN ('info')` (a connector's answer and the PSP's callback for the same operation dedupe here: Monri reports payments under the order number, F24 §9.9.1); `ix_txv_refund (environment_id, granted_refund_id)`.
 
 #### 5.6.1 Event types (complete)
 
@@ -529,7 +529,7 @@ Purpose: idempotent inbox for inbound PSP webhooks (connector gateways). Retenti
 | `attempts` | smallint | N | 0 | | Processing attempts |
 | `next_attempt_at` | timestamptz | Y | | | For deferred/failed |
 | `error` | text | Y | | | |
-| `payload_enc` | bytea | Y | | encrypted, ≤ 512 KB; purged after 30 d | Raw body for reprocessing |
+| `payload_enc` | text | Y | | sealed with the platform secret vault (`enc:v1:`), `{raw_body_base64, event}`; ≤ 512 KB; purged after 30 d | Raw body and the normalized event, for reprocessing |
 | `related_transaction_id` | uuid | Y | | FK → `payment_transaction.id` | |
 | `processed_at` | timestamptz | Y | | | |
 
@@ -1025,6 +1025,12 @@ Polling (connectors with status_polling):
   after 24 h unresolved: t.attention_required = true ; staff notification
 App gateways: unresolved after 24 h → attention_required; staff can "Request status" (calls app via 'payment.transaction_process_session' with data {status_check: true}) or record result manually (payments:write + reason).
 ```
+
+**As built in F16.4 (Monri first):**
+- The endpoint is an infrastructure route registered on Fastify with its own raw-body parser (signatures are computed over the exact bytes), like the media host (04 §8 rule 1). Unknown gateway or token → 404; `verify_webhook` false → 401 and `payment.webhook.verification_failed` (at most one per gateway and minute, per API instance); verified events are stored as receipts (`ON CONFLICT DO NOTHING`) and processed right away, before the 200 answer; the job `payments.webhook_inbox` (every minute) retries `deferred` and `failed` receipts on the schedules above.
+- A connector call that fails without a result (F24 error other than `TIMEOUT`) records `*_failure` with the F16 failure code of the error (`provider_unavailable`, `processing_error`, …) and answers `GATEWAY_ERROR`; `TIMEOUT` leaves the request pending. Connector results are events with `source = psp_response`, `created_by_type = system`.
+- The job `payments.status_poll` (every minute) polls unresolved requests of connector gateways with `get_transaction` (F24 §9.6.2) on the §8.11 schedule; an answer without a result is `info(status_poll_no_change)` linked to the request. After 24 h any unresolved request (connector or app) records `info(request_unresolved)`, sets `attention_required` and notifies staff (`PaymentStaffNotifier`, F25).
+- `attention_required` set this way clears on the next recompute of the transaction (the next ledger event).
 
 ### 8.12 Disputes
 

@@ -1,5 +1,6 @@
 import { defineMessage, type MessageDescriptor } from '@commerce/messages';
 import { ApiError } from './errors.js';
+import { INTEGRATION_ERRORS } from './integrations.js';
 
 // F16 §9 domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status of each code.
 
@@ -164,6 +165,29 @@ export const PAYMENT_ERRORS = {
       source: 'The amount is higher than what can still be refunded.',
       description:
         'Message of the payments error code AMOUNT_GREATER_THAN_AVAILABLE, shown to developers, shoppers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  CREDENTIALS_MODE_MISMATCH: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CREDENTIALS_MODE_MISMATCH',
+      source:
+        'The connection’s credentials belong to the other mode. Use test credentials in test mode and live credentials in live mode.',
+      description:
+        'Message of the payments error code CREDENTIALS_MODE_MISMATCH, shown to developers, shoppers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  // The same code and message as F24's (one message per key, 01 §17).
+  CREDENTIALS_INVALID: INTEGRATION_ERRORS.CREDENTIALS_INVALID,
+  REQUEST_NOT_PENDING: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.REQUEST_NOT_PENDING',
+      source: 'This payment request already has a result.',
+      description:
+        'Message of the payments error code REQUEST_NOT_PENDING, shown to developers, shoppers and in the dashboard when a request fails.',
       ui_element: 'message',
     }),
   },

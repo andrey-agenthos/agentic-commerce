@@ -185,12 +185,15 @@ describe('manual gateways', () => {
     expect(referenceTemplateProblem('ORDER-{nope}')).toBe('unknown_placeholder');
   });
 
-  it('refuses connector gateways until F16.4 and duplicate names', async () => {
+  it('needs a connection for connector gateways and refuses duplicate names', async () => {
     const connector = await post('/payment-gateway', {
       name: nextName('Monri'),
       kind: 'connector',
     });
-    expect(errorOf(connector)).toMatchObject({ code: 'INVALID', field: 'kind' });
+    expect(errorOf(connector)).toMatchObject({
+      code: 'REQUIRED',
+      field: 'integration_connection_id',
+    });
     const name = nextName('Cash');
     await manualGateway('cash_on_delivery', { name });
     const twice = await post('/payment-gateway', {

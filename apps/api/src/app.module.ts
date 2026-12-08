@@ -14,8 +14,8 @@ import { CustomersModule } from './customers/customers.module.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
-import { PaymentsModule } from './payments/payments.module.js';
-import { resolvePaymentsDependencies, type PaymentsModuleOptions } from './payments/ports.js';
+import { PaymentsModule, type PaymentsModuleConfig } from './payments/payments.module.js';
+import { resolvePaymentsDependencies } from './payments/ports.js';
 import { ChannelPaymentSettingsProvider } from './payments/settings.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 import type { WebhooksModuleOptions } from './webhooks/ports.js';
@@ -118,7 +118,7 @@ export class AppModule implements OnApplicationShutdown {
       warehouses?: WarehousesModuleOptions;
       shipping?: ShippingModuleOptions;
       /** Ports of payments (F16): checkouts and orders (F15/F18), fraud connections; tests inject fakes. */
-      payments?: PaymentsModuleOptions;
+      payments?: PaymentsModuleConfig;
       webhooks?: WebhooksModuleOptions;
       apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
@@ -231,7 +231,7 @@ export class AppModule implements OnApplicationShutdown {
               CustomersModule.forRoot(customers),
               WarehousesModule.forRoot(warehouses),
               ShippingModule.forRoot(shipping),
-              PaymentsModule.forRoot(payments),
+              PaymentsModule.forRoot({ platformDomain: config.platformDomain, ...payments }),
               WebhooksModule.forRoot(webhooks),
               InventoryModule.forRoot(inventory),
               CollectionsModule.forRoot(collections),

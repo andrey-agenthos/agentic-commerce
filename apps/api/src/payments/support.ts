@@ -12,7 +12,7 @@ export const chnId = (id: string) => encodePublicId('chn', id);
 export const txnId = (id: string) => encodePublicId('txn', id);
 export const txvId = (id: string) => encodePublicId('txv', id);
 export const appId = (id: string) => encodePublicId('app', id);
-export const icnId = (id: string) => encodePublicId('icn', id);
+export const conId = (id: string) => encodePublicId('con', id);
 export const astId = (id: string) => encodePublicId('ast', id);
 export const cgrId = (id: string) => encodePublicId('cgr', id);
 export const chkId = (id: string) => encodePublicId('chk', id);

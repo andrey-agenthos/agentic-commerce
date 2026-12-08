@@ -15,9 +15,28 @@ import {
   type OperationHandler,
 } from '../gateway/handlers.js';
 import { channelCandidates, filterMethods, type Candidate } from './availability.js';
-import { currencyDecimals, exponentOf, parseAmount, toMinor, toNumeric } from './money.js';
+import {
+  callConnector,
+  ConnectorFailure,
+  connectorFailed,
+  failureCodeOfError,
+  sessionResponseOf,
+} from './connectors.js';
+import {
+  currencyDecimals,
+  exponentOf,
+  formatAmount,
+  parseAmount,
+  toMinor,
+  toNumeric,
+} from './money.js';
 import { assertNoPan } from './pan-guard.js';
-import { ExtensionTimeout, type PaymentsDependencies, type PaymentTarget } from './ports.js';
+import {
+  ExtensionTimeout,
+  type PaymentsDependencies,
+  type PaymentTarget,
+  type SessionResponse,
+} from './ports.js';
 import {
   actionBlock,
   appGatewayRef,
@@ -35,7 +54,7 @@ import {
   type SessionOutcome,
 } from './session.js';
 import { loadChannelSettings } from './settings.js';
-import { findChannel, pgCode, pgcId, txnId, uuidOf } from './support.js';
+import { findChannel, pgCode, pgcId, txnId, uuidOf, type GatewayRow } from './support.js';
 import { amountsOf, type PaymentLedger, type TransactionRow } from './transactions.js';
 
 // F16 §8.7 / §9.2 the storefront payment session (slice F16.3): gateway initialize, transaction
@@ -49,6 +68,51 @@ const INITIALIZE_POINT = 'payment.transaction_initialize_session';
 const PROCESS_POINT = 'payment.transaction_process_session';
 
 export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedger) {
+  /**
+   * A connector call of the session (F16.4): the result as a §9.6 session response. A connector
+   * error records the failure and answers GATEWAY_ERROR; a timeout leaves the request pending.
+   */
+  async function connectorSession(
+    context: OperationContext,
+    gateway: GatewayRow,
+    transaction: TransactionRow,
+    request: { id: string } & Parameters<typeof recordExtensionFailure>[3],
+    method: 'initialize_transaction' | 'process_transaction',
+    input: Record<string, unknown>,
+    idempotencyKey: string,
+  ): Promise<SessionResponse> {
+    try {
+      const output = await callConnector(deps, gateway, method, input, { idempotencyKey });
+      const response = sessionResponseOf(output);
+      if (!response)
+        throw new ConnectorFailure({
+          code: 'PROVIDER_ERROR',
+          message: 'The connector answered with an unusable result.',
+          retryable: false,
+        });
+      return response;
+    } catch (error) {
+      if (!(error instanceof ConnectorFailure)) throw error;
+      await recordExtensionFailure(
+        ledger,
+        context,
+        transaction,
+        request,
+        failureCodeOfError(error.error) as Parameters<typeof recordExtensionFailure>[4],
+      );
+      throw new CommittedFailure(connectorFailed(error.error, txnId(transaction.id)));
+    }
+  }
+
+  /** §9.6.2 amounts of a connector request: decimals and minor units of the gateway. */
+  async function connectorAmount(amount: bigint, currency: string, gateway: GatewayRow) {
+    const decimals = await currencyDecimals(currency);
+    return {
+      amount: { amount: formatAmount(amount, decimals), currency },
+      amount_minor: Number(toMinor(amount, exponentOf(currency, decimals, gateway.capabilities))),
+    };
+  }
+
   /** The checkout or order of the call; finding it is the storefront access check (BR-F16-47). */
   async function targetOf(input: TargetInput): Promise<PaymentTarget> {
     if ((input.checkout_id === undefined) === (input.order_id === undefined)) {
@@ -231,7 +295,7 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
       for (const requested of input.gateways) {
         const id = uuidOf('pgc', requested.id);
         const gateway = available.find((c) => c.gateway.id === id)?.gateway;
-        if (!gateway || gateway.kind === 'connector') {
+        if (!gateway) {
           items.push({
             gateway_id: requested.id,
             data: null,
@@ -241,6 +305,28 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
         }
         if (gateway.kind === 'manual') {
           items.push({ gateway_id: pgcId(gateway.id), data: null, errors: [] });
+          continue;
+        }
+        if (gateway.kind === 'connector') {
+          try {
+            const output = (await callConnector(deps, gateway, 'initialize_gateway_session', {
+              currency: target.currency,
+              amount: (await connectorAmount(amount, target.currency, gateway)).amount,
+              locale: target.locale ?? null,
+            })) as { client_config?: Record<string, unknown> };
+            items.push({
+              gateway_id: pgcId(gateway.id),
+              data: output.client_config ?? null,
+              errors: [],
+            });
+          } catch (error) {
+            if (error instanceof ApiError) throw error;
+            items.push({
+              gateway_id: pgcId(gateway.id),
+              data: null,
+              errors: [{ code: 'GATEWAY_ERROR' }],
+            });
+          }
           continue;
         }
         try {
@@ -301,11 +387,10 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
           input.payment_method_id === undefined ? 'gateway_id' : 'payment_method_id',
         );
       }
-      if (gateway.kind !== 'app') {
-        // Offline flows arrive with F16.6, connectors (Monri) with F16.4.
+      if (gateway.kind === 'manual') {
+        // Offline flows arrive with F16.6.
         throw paymentError('PAYMENT_METHOD_NOT_AVAILABLE', undefined, {
-          reason:
-            gateway.kind === 'manual' ? 'offline_flow_not_available' : 'connector_not_available',
+          reason: 'offline_flow_not_available',
         });
       }
       const remaining = await remainingDue(target);
@@ -385,6 +470,48 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
       const transaction = appended.transaction;
 
       // TN-10 deviation (F16 notes): the call runs inside the operation's database transaction.
+      if (gateway.kind === 'connector') {
+        const money = await connectorAmount(amount, target.currency, gateway);
+        let answer: SessionResponse;
+        try {
+          answer = await connectorSession(
+            context,
+            gateway,
+            transaction,
+            request,
+            'initialize_transaction',
+            {
+              transaction_id: txnId(transaction.id),
+              merchant_reference: transaction.merchant_reference,
+              action: flow === 'authorization' ? 'authorize' : 'charge',
+              ...money,
+              payment_method_key: candidate.method.method_type,
+              payment_data: input.data ?? null,
+              customer: { id: target.customerId, email: target.email ?? null },
+              order_ref: {
+                checkout_id: target.kind === 'checkout' ? target.id : null,
+                order_id: target.kind === 'order' ? target.id : null,
+              },
+              return_urls: { success: transaction.return_url, cancel: transaction.return_url },
+              locale: target.locale ?? null,
+              idempotency_key: requestKey(request),
+            },
+            requestKey(request),
+          );
+        } catch (error) {
+          if (error instanceof ExtensionTimeout) return outcomeOf(transaction);
+          throw error;
+        }
+        return applySessionResponse(
+          ledger,
+          context,
+          transaction,
+          request,
+          gateway,
+          'initialize_transaction',
+          answer,
+        );
+      }
       let response;
       try {
         response = await withTimeout(
@@ -432,7 +559,7 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
         true,
       );
       const request = await unresolvedRequest(transaction);
-      if (!request || transaction.kind !== 'app') {
+      if (!request || transaction.kind === 'manual') {
         throw paymentError('TRANSACTION_NOT_PROCESSABLE', 'transaction_id');
       }
       const gateway = await ledger.gatewayOf(transaction);
@@ -445,6 +572,41 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
         action: 'update',
         resource: { type: 'payment_transaction', id: transaction.id, display: transaction.name },
       });
+      if (gateway.kind === 'connector') {
+        const amount = parseAmount(request.amount ?? transaction.requested_amount);
+        let answer: SessionResponse;
+        try {
+          answer = await connectorSession(
+            context,
+            gateway,
+            transaction,
+            request,
+            'process_transaction',
+            {
+              transaction_id: txnId(transaction.id),
+              merchant_reference: transaction.merchant_reference,
+              psp_reference: transaction.psp_reference,
+              action: transaction.flow === 'authorization' ? 'authorize' : 'charge',
+              ...(await connectorAmount(amount, transaction.currency, gateway)),
+              payment_data: input.data ?? null,
+              idempotency_key: `${requestKey(request)}:process:${String(attempt)}`,
+            },
+            `${requestKey(request)}:process:${String(attempt)}`,
+          );
+        } catch (error) {
+          if (error instanceof ExtensionTimeout) return outcomeOf(transaction);
+          throw error;
+        }
+        return applySessionResponse(
+          ledger,
+          context,
+          transaction,
+          request,
+          gateway,
+          'process_transaction',
+          answer,
+        );
+      }
       let response;
       try {
         response = await withTimeout(

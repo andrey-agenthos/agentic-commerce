@@ -160,6 +160,30 @@ export class IntegrationService {
     return row;
   }
 
+  /** What a host module needs to bind a connection (F16 connector gateways); null when absent. */
+  async findConnectionInfo(connectionIdRaw: string): Promise<{
+    definitionKey: string;
+    category: string;
+    mode: 'test' | 'live';
+    status: string;
+    supportedCurrencies: string[];
+  } | null> {
+    const [row] = await db
+      .select()
+      .from(schema.integrationConnection)
+      .where(eq(schema.integrationConnection.id, connectionIdRaw))
+      .limit(1);
+    if (!row || row.deleted_at !== null) return null;
+    const definition = await this.loadDefinition(row.integration_definition_id);
+    return {
+      definitionKey: definition.key,
+      category: definition.category,
+      mode: row.mode,
+      status: row.status,
+      supportedCurrencies: definition.supported_currencies ?? [],
+    };
+  }
+
   /** `IntegrationService.capabilities` (§9.2): the enabled capabilities of a connection. */
   async capabilities(connectionIdRaw: string): Promise<string[]> {
     const row = await this.loadConnection(connectionIdRaw);

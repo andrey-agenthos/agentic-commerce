@@ -13,7 +13,7 @@ import type { ChannelSettingsProvider, SettingsValues } from '../channels/provid
 import type { ChannelRow } from '../channels/present.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import type { FraudConnections, PaymentsDependencies } from './ports.js';
-import { actorColumns, chnId, emitPayment, findChannel, icnId, iso, uuidOf } from './support.js';
+import { actorColumns, chnId, emitPayment, findChannel, conId, iso, uuidOf } from './support.js';
 
 // F16 §5.4 channel payment settings (slice F16.1): the 1:1 row F05 creates with every channel
 // (`ChannelSettingsProvider`, module F16), and its get/update operations.
@@ -69,7 +69,7 @@ export function presentSettings(row: Row): ChannelPaymentSettings {
     require_proof_for_mark_as_paid: row.require_proof_for_mark_as_paid,
     max_payment_attempts_per_checkout: row.max_payment_attempts_per_checkout,
     fraud_check: row.fraud_check,
-    fraud_connection_id: row.fraud_connection_id ? icnId(row.fraud_connection_id) : null,
+    fraud_connection_id: row.fraud_connection_id ? conId(row.fraud_connection_id) : null,
     risk_hold_threshold: row.risk_hold_threshold,
     risk_block_threshold: row.risk_block_threshold,
     dispute_alert_days: row.dispute_alert_days,
@@ -160,7 +160,7 @@ function settingsColumns(input: Partial<UpdateInput>): Partial<Insert> {
     if (field === 'fraud_connection_id') {
       if (value === null) out.fraud_connection_id = null;
       else {
-        const id = uuidOf('icn', value as string);
+        const id = uuidOf('con', value as string);
         if (id === undefined) throw invalid('fraud_connection_id', 'invalid_id');
         out.fraud_connection_id = id;
       }

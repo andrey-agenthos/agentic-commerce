@@ -13,11 +13,14 @@ import {
   type paymentGatewayList,
   type paymentGatewayUpdate,
 } from '@commerce/contracts';
+import { randomBytes } from 'node:crypto';
 import { db, eq, newId, schema, sql } from '@commerce/db';
+import { MONRI_CAPABILITIES, MONRI_METHOD_TYPES } from '../integrations/connectors/monri.js';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { webhookUrl } from './connectors.js';
 import { cleanManualSettings, MANUAL_CAPABILITIES } from './manual-settings.js';
 import type { PaymentsDependencies } from './ports.js';
 import {
@@ -28,7 +31,7 @@ import {
   chnId,
   emitPayment,
   findGateway,
-  icnId,
+  conId,
   idList,
   iso,
   pgCode,
@@ -90,20 +93,32 @@ const FILTER_COLUMNS: FilterColumns = {
 const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 
 /** The admin shape of gateways (§9.3: secrets masked). */
-export async function presentGateways(rows: readonly GatewayRow[]): Promise<PaymentGateway[]> {
+export async function presentGateways(
+  rows: readonly GatewayRow[],
+  deps?: Pick<PaymentsDependencies, 'platformDomain'>,
+): Promise<PaymentGateway[]> {
   if (rows.length === 0) return [];
   const counts = await db.execute<{ gateway_config_id: string; n: string }>(
     sql`select gateway_config_id, count(*)::text as n from channel_payment_method
       where gateway_config_id in (${idList(rows.map((row) => row.id))}) group by gateway_config_id`,
   );
   const countOf = new Map(counts.rows.map((row) => [row.gateway_config_id, Number(row.n)]));
+  const urls = new Map<string, string | null>();
+  for (const row of rows) {
+    urls.set(
+      row.id,
+      row.kind === 'connector' && deps
+        ? await webhookUrl(deps, row.environment_id, pgcId(row.id), row.webhook_endpoint_token)
+        : null,
+    );
+  }
   return rows.map((row) => ({
     id: pgcId(row.id),
     name: row.name,
     kind: row.kind,
     provider_key: row.provider_key,
     integration_connection_id: row.integration_connection_id
-      ? icnId(row.integration_connection_id)
+      ? conId(row.integration_connection_id)
       : null,
     app_id: row.app_id ? appId(row.app_id) : null,
     app_gateway_id: row.app_gateway_id,
@@ -117,7 +132,7 @@ export async function presentGateways(rows: readonly GatewayRow[]): Promise<Paym
     capture_trigger_override: row.capture_trigger_override,
     authorization_validity_hours: row.authorization_validity_hours,
     config: row.config,
-    webhook_url: null,
+    webhook_url: urls.get(row.id) ?? null,
     has_webhook_signing_secret: row.webhook_signing_secret_ref !== null,
     manual_settings: row.manual_settings,
     health_status: row.health_status,
@@ -132,8 +147,11 @@ export async function presentGateways(rows: readonly GatewayRow[]): Promise<Paym
   }));
 }
 
-export async function presentGateway(row: GatewayRow): Promise<PaymentGateway> {
-  const [presented] = await presentGateways([row]);
+export async function presentGateway(
+  row: GatewayRow,
+  deps?: Pick<PaymentsDependencies, 'platformDomain'>,
+): Promise<PaymentGateway> {
+  const [presented] = await presentGateways([row], deps);
   if (!presented) throw new ApiError({ code: 'INTERNAL' });
   return presented;
 }
@@ -232,6 +250,107 @@ function appDeclared(input: CreateInput) {
   };
 }
 
+/** F16 §5.1.2 profiles of the built-in connectors: method types and capabilities (F24 §9.9). */
+const CONNECTOR_PROFILES: Partial<
+  Record<
+    string,
+    {
+      methodTypes: readonly string[];
+      defaultTypes: string[];
+      capabilities: Record<string, unknown>;
+    }
+  >
+> = {
+  monri: {
+    methodTypes: MONRI_METHOD_TYPES,
+    defaultTypes: ['card'],
+    capabilities: MONRI_CAPABILITIES,
+  },
+};
+
+/** 32 base62 characters: the secret path segment of the webhook URL (§5.1). */
+export function newWebhookToken(): string {
+  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  let token = '';
+  while (token.length < 32) {
+    for (const byte of randomBytes(48)) {
+      if (byte < 248 && token.length < 32) token += alphabet[byte % 62] ?? '';
+    }
+  }
+  return token;
+}
+
+const TRANSIENT = new Set(['TIMEOUT', 'UNAVAILABLE', 'RATE_LIMITED']);
+
+/**
+ * A connector gateway (F16.4): an F24 connection of category `payment` whose mode matches the
+ * gateway's, checked with `test_connection` (§8.14: CREDENTIALS_MODE_MISMATCH | CREDENTIALS_INVALID).
+ */
+async function connectorDeclared(
+  deps: PaymentsDependencies,
+  input: CreateInput,
+  mode: 'test' | 'live',
+) {
+  if (!input.integration_connection_id) {
+    throw new ApiError({ code: 'REQUIRED', field: 'integration_connection_id' });
+  }
+  if (input.manual_settings) throw invalid('manual_settings', 'manual_gateways_only');
+  if (input.app_id || input.app_gateway_id) throw invalid('app_id', 'app_gateways_only');
+  const connection = uuidOf('con', input.integration_connection_id);
+  const info = connection === undefined ? null : await deps.connectors.describe(connection);
+  if (connection === undefined || !info || info.category !== 'payment') {
+    throw new ApiError({ code: 'INVALID_REFERENCE', field: 'integration_connection_id' });
+  }
+  if (info.mode !== mode) {
+    throw paymentError('CREDENTIALS_MODE_MISMATCH', 'integration_connection_id', {
+      connection_mode: info.mode,
+      mode,
+    });
+  }
+  const tested = await deps.connectors.invoke(connection, 'test_connection', {});
+  if (!tested.ok) {
+    if (tested.error.code === 'MODE_MISMATCH') {
+      throw paymentError('CREDENTIALS_MODE_MISMATCH', 'integration_connection_id');
+    }
+    if (!TRANSIENT.has(tested.error.code)) {
+      throw paymentError('CREDENTIALS_INVALID', 'integration_connection_id', {
+        provider_error: tested.error.code,
+      });
+    }
+  } else {
+    const account = (tested.output as { account?: { environment?: string } }).account;
+    const environment = account?.environment;
+    if (
+      (environment === 'production' && mode === 'test') ||
+      (environment === 'sandbox' && mode === 'live')
+    ) {
+      throw paymentError('CREDENTIALS_MODE_MISMATCH', 'integration_connection_id');
+    }
+  }
+  const profile = CONNECTOR_PROFILES[info.definitionKey];
+  const types = [...new Set(input.supported_method_types ?? profile?.defaultTypes ?? [])];
+  if (types.length === 0) throw new ApiError({ code: 'REQUIRED', field: 'supported_method_types' });
+  if (profile && types.some((type) => !profile.methodTypes.includes(type))) {
+    throw invalid('supported_method_types', 'not_offered_by_provider', {
+      allowed: profile.methodTypes,
+    });
+  }
+  return {
+    declared: {
+      kind: 'connector' as const,
+      provider_key: info.definitionKey,
+      integration_connection_id: connection,
+      supported_method_types: types,
+      capabilities: profile ? { ...profile.capabilities } : (input.capabilities ?? {}),
+      manual_settings: null,
+      webhook_endpoint_token: newWebhookToken(),
+      health_status: tested.ok ? ('healthy' as const) : ('unknown' as const),
+      last_health_check_at: tested.ok ? new Date() : null,
+    },
+    currencies: info.supportedCurrencies,
+  };
+}
+
 function checkConfig(config: Record<string, unknown> | undefined): void {
   if (config !== undefined && JSON.stringify(config).length > 32_768) {
     throw invalid('config', 'too_large', { max_bytes: 32_768 });
@@ -262,14 +381,16 @@ export function gatewayHandlers(
     const environment = environmentOf(context);
     const name = cleanName(input.name);
     checkConfig(input.config);
-    if (input.kind === 'connector') {
-      // Connector gateways (F24 `PaymentConnector`, Monri first) arrive with F16.4.
-      throw invalid('kind', 'connector_gateways_not_available');
-    }
-    const declared = input.kind === 'app' ? appDeclared(input) : manualDeclared(input);
     // §8.14: without a mode, gateways follow the environment (test outside production).
     const mode = input.mode ?? (environment.kind === 'production' ? 'live' : 'test');
     assertModeAllowed(context, mode);
+    let defaultCurrencies: readonly string[] = [];
+    let declared;
+    if (input.kind === 'connector') {
+      const connector = await connectorDeclared(deps, input, mode);
+      defaultCurrencies = connector.currencies;
+      declared = connector.declared;
+    } else declared = input.kind === 'app' ? appDeclared(input) : manualDeclared(input);
     if (await nameTaken(environment.id, name)) {
       throw new ApiError({ code: 'UNIQUE', field: 'name' });
     }
@@ -280,7 +401,7 @@ export function gatewayHandlers(
       if (taken.rows.length > 0) throw new ApiError({ code: 'UNIQUE', field: 'app_gateway_id' });
     }
     const currencies = await checkCurrencies(
-      input.supported_currencies ?? [],
+      input.supported_currencies ?? defaultCurrencies,
       'supported_currencies',
     );
     let row: GatewayRow | undefined;
@@ -327,7 +448,7 @@ export function gatewayHandlers(
       context,
       'payment.gateway.created',
       row.id,
-      gatewayEventData(await presentGateway(row)),
+      gatewayEventData(await presentGateway(row, deps)),
     );
     return row;
   }
@@ -351,6 +472,10 @@ export function gatewayHandlers(
     }
     if (input.mode !== undefined) {
       assertModeAllowed(context, input.mode);
+      if (current.kind === 'connector' && input.mode !== current.mode) {
+        // A connector's mode follows its connection's credentials (§8.14).
+        throw paymentError('CREDENTIALS_MODE_MISMATCH', 'mode');
+      }
       changes.mode = input.mode;
     }
     if (input.manual_settings !== undefined) {
@@ -369,8 +494,19 @@ export function gatewayHandlers(
       changes.supported_method_types = [input.manual_settings.method_type];
     }
     if (input.supported_method_types !== undefined || input.capabilities !== undefined) {
-      if (current.kind !== 'app') throw invalid('capabilities', 'declared_by_provider');
-      if (input.supported_method_types !== undefined) {
+      if (current.kind === 'connector' && input.capabilities === undefined) {
+        const profile = CONNECTOR_PROFILES[current.provider_key];
+        const types = [...new Set(input.supported_method_types ?? [])];
+        if (
+          types.length === 0 ||
+          (profile && types.some((t) => !profile.methodTypes.includes(t)))
+        ) {
+          throw invalid('supported_method_types', 'not_offered_by_provider');
+        }
+        changes.supported_method_types = types;
+      } else if (current.kind !== 'app') {
+        throw invalid('capabilities', 'declared_by_provider');
+      } else if (input.supported_method_types !== undefined) {
         const types = [...new Set(input.supported_method_types)];
         if (types.some((type) => OFFLINE_TYPES.has(type))) {
           throw invalid('supported_method_types', 'offline_types_manual_only');
@@ -433,7 +569,7 @@ export function gatewayHandlers(
         context,
         'payment.gateway.updated',
         updated.id,
-        gatewayEventData(await presentGateway(updated)),
+        gatewayEventData(await presentGateway(updated, deps)),
         diff,
       );
     }
@@ -460,18 +596,18 @@ export function gatewayHandlers(
 
   return {
     create: (async (input, context) =>
-      presentGateway(await createOne(input, context))) satisfies OperationHandler<
+      presentGateway(await createOne(input, context), deps)) satisfies OperationHandler<
       typeof paymentGatewayCreate
     >,
 
     update: (async (input, context) =>
-      presentGateway(await updateOne(input, context))) satisfies OperationHandler<
+      presentGateway(await updateOne(input, context), deps)) satisfies OperationHandler<
       typeof paymentGatewayUpdate
     >,
 
     get: (async (input, context) => {
       const environment = environmentOf(context);
-      return presentGateway(await findGateway(environment.id, input.id, { field: 'id' }));
+      return presentGateway(await findGateway(environment.id, input.id, { field: 'id' }), deps);
     }) satisfies OperationHandler<typeof paymentGatewayGet>,
 
     list: (async (input, context) => {
@@ -525,7 +661,7 @@ export function gatewayHandlers(
         .map((id) => byId.get(id))
         .filter((row): row is GatewayRow => row !== undefined);
       return {
-        items: await presentGateways(ordered),
+        items: await presentGateways(ordered, deps),
         page_info: page.page_info,
         ...(total === undefined ? {} : { total_count: total }),
       };
@@ -534,11 +670,13 @@ export function gatewayHandlers(
     disable: (async (input, context) =>
       presentGateway(
         await setStatus(input.id, 'disabled', input.reason, context, 'payment_gateway.disable'),
+        deps,
       )) satisfies OperationHandler<typeof paymentGatewayDisable>,
 
     enable: (async (input, context) =>
       presentGateway(
         await setStatus(input.id, 'active', input.reason, context, 'payment_gateway.enable'),
+        deps,
       )) satisfies OperationHandler<typeof paymentGatewayEnable>,
 
     delete: (async (input, context) => {

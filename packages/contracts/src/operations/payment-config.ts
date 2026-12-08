@@ -177,7 +177,7 @@ export const paymentGatewayCreate = registry.define({
   kind: 'create',
   title: 'Create a payment gateway',
   summary:
-    'Adds a payment provider. `kind = manual` is an offline method (bank transfer, cash on delivery, invoice…) configured by `manual_settings`; `kind = app` is a gateway an app exposes through the payment extension points (`app_id`, `app_gateway_id`). Connector gateways (F24, e.g. Monri) arrive with F16.4. In a non-production environment `mode` must be test (LIVE_MODE_NOT_ALLOWED).',
+    'Adds a payment provider. `kind = manual` is an offline method (bank transfer, cash on delivery, invoice…) configured by `manual_settings`; `kind = app` is a gateway an app exposes through the payment extension points (`app_id`, `app_gateway_id`). `kind = connector` binds an F24 integration connection of category payment (`integration_connection_id`, e.g. Monri); its mode must match the connection’s credentials (CREDENTIALS_MODE_MISMATCH, CREDENTIALS_INVALID) and the answer carries the PSP `webhook_url`. In a non-production environment `mode` must be test (LIVE_MODE_NOT_ALLOWED).',
   input: z.object({
     name: z.string().min(1).max(100),
     kind: z.enum(['connector', 'app', 'manual']),
@@ -659,6 +659,15 @@ export const paymentGatewayDeleted = eventRegistry.define({
     kind: 'manual',
     provider_key: 'manual',
   },
+});
+export const paymentWebhookVerificationFailed = eventRegistry.define({
+  type: 'payment.webhook.verification_failed',
+  ...EVENT,
+  subjectType: 'payment_gateway_config',
+  description:
+    'A PSP webhook for a gateway failed its signature check (at most one event per gateway and minute).',
+  data: z.object({ gateway_id: z.string(), ip: z.string().nullable(), count: z.number().int() }),
+  sample: { gateway_id: 'pgc_2KqX7mQ2nWc9RtYb1KzLpE', ip: '203.0.113.7', count: 1 },
 });
 export const channelPaymentMethodUpdated = eventRegistry.define({
   type: 'channel_payment_method.updated',
