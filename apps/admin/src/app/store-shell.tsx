@@ -7,6 +7,7 @@ import { AccessProvider } from '../shared/access';
 import { ChannelFilterControl, ChannelFilterProvider } from '../shared/channel-filter';
 import { useNavPreferences } from '../shared/preferences';
 import { SidebarProvider } from '../shared/ui';
+import { UploadQueuePanel, UploadQueueProvider } from '../shared/uploads';
 import { useDocumentTitle } from '../shared/hooks/use-document-title';
 import { LanguageSync, useT } from '../shared/i18n';
 import { useCommandShortcut } from './components/command-palette';
@@ -85,56 +86,59 @@ export function StoreShell() {
           />
         ) : null}
         <AccessProvider permissions={context.permissions}>
-          <ChannelFilterProvider
-            key={environmentId}
-            environmentId={environmentId}
-            channels={context.channels}
-            scope={context.channel_scope}
-            storage={channelStorage}
-          >
-            <div className="flex min-h-0 flex-1">
-              <SidebarFrame
-                top={
-                  <>
-                    {organization ? (
-                      <StoreSwitcher
-                        targets={targets}
-                        organization={organization}
-                        location={location}
-                        currentStoreId={storeId}
-                        storeName={context.store_settings.store_name}
-                        current={context.environment}
-                        channels={context.channels}
-                      />
-                    ) : null}
-                    <ChannelFilterControl />
-                  </>
-                }
-                tools={
-                  <SidebarTools
-                    onSearch={() => {
-                      setPaletteOpen(true);
-                    }}
-                  />
-                }
-                bottom={<SidebarUser name={context.user.name} />}
-              >
-                <PinnedNav items={navPreferences.pinned} />
-                <NavSidebar navigation={navigation} location={location} />
-              </SidebarFrame>
-              <main id="main" className="min-w-0 flex-1 overflow-y-auto">
-                <Outlet />
-              </main>
-            </div>
-            <StorePalette
-              open={paletteOpen}
-              onOpenChange={setPaletteOpen}
-              navigation={navigation}
-              location={location}
-              recent={navPreferences.recent}
-              onVisit={navPreferences.recordVisit}
-            />
-          </ChannelFilterProvider>
+          <UploadQueueProvider key={environmentId} api={{ ...api, environmentId }}>
+            <ChannelFilterProvider
+              key={environmentId}
+              environmentId={environmentId}
+              channels={context.channels}
+              scope={context.channel_scope}
+              storage={channelStorage}
+            >
+              <div className="flex min-h-0 flex-1">
+                <SidebarFrame
+                  top={
+                    <>
+                      {organization ? (
+                        <StoreSwitcher
+                          targets={targets}
+                          organization={organization}
+                          location={location}
+                          currentStoreId={storeId}
+                          storeName={context.store_settings.store_name}
+                          current={context.environment}
+                          channels={context.channels}
+                        />
+                      ) : null}
+                      <ChannelFilterControl />
+                    </>
+                  }
+                  tools={
+                    <SidebarTools
+                      onSearch={() => {
+                        setPaletteOpen(true);
+                      }}
+                    />
+                  }
+                  bottom={<SidebarUser name={context.user.name} />}
+                >
+                  <PinnedNav items={navPreferences.pinned} />
+                  <NavSidebar navigation={navigation} location={location} />
+                </SidebarFrame>
+                <main id="main" className="min-w-0 flex-1 overflow-y-auto">
+                  <Outlet />
+                </main>
+              </div>
+              <StorePalette
+                open={paletteOpen}
+                onOpenChange={setPaletteOpen}
+                navigation={navigation}
+                location={location}
+                recent={navPreferences.recent}
+                onVisit={navPreferences.recordVisit}
+              />
+              <UploadQueuePanel />
+            </ChannelFilterProvider>
+          </UploadQueueProvider>
         </AccessProvider>
       </div>
     </SidebarProvider>

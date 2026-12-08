@@ -1263,6 +1263,8 @@ Conventions per 01 §11: prefixed IDs, cursor pagination (`first ≤ 100`, `afte
 
 Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url, dash_url, mp4_fallback_url, poster_url, sprite_vtt_url, loop_clip_urls: {mp4, webm}, ladder: [{label, width, height, bitrate_kbps, status}], captions: [{locale, kind, label, url, is_default}] }`. Model adds `model: { glb_url, glb_optimized_url, usdz_url, poster_url, ar: {...}, validation: {errors, warnings} }`. Spin adds `spin: { rows, frames_per_row, frame_urls(transform) }`. External video adds `external: { provider, id, embed_url, status, oembed }`. Document adds `document: { page_count, preview_urls[] }`.
 
+> **Implementation note (F09.13).** The `Asset` resource as built (F09.1) carries no `urls` block. The dashboard asks for its thumbnails in one batch with `asset.preview_urls` (§9.2), which returns a URL only for public, ready, untrashed images (private ones stay `null`, so a grid page does not mint and audit 60 signed URLs). `urls` stays in this shape as the target for a later slice.
+
 ### 9.2 Admin operations — assets
 
 | Operation | Input | Output | Permission | Events | Errors |
@@ -1288,6 +1290,7 @@ Video adds `duration_ms`, `frame_rate`, `has_audio_track`, `streaming: { hls_url
 | `asset.upload_inline` | `filename`, `content_base64 (≤ 10 MiB)`, defaults | `Asset` (processing) | `assets:write` | `asset.created` | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` |
 | `asset.signed_url` | `id`, `type: original\|transform\|rendition`, `transform?`, `rendition_path?`, `ttl_s?` (≤ 604 800), `download?: bool`, `filename?` | `{ url, expires_at }` | public asset: `assets:read`; private: `assets:read_private` | — (audit logged) | `ASSET_NOT_DELIVERABLE` |
 | `asset.transform_url` | `id`, `transform` (object or string) or `preset`, `sign?: bool` | `{ url, width, height, format_hint }` | `assets:read` | — | `TRANSFORM_PARAM_INVALID` |
+| `asset.preview_urls` | `ids[≤100]`, `preset?` (default `admin_grid`) | `{ items: [{ id, url\|null, width\|null, height\|null }] }` in the order asked | `assets:read` | — | — (F09.13: dashboard grid and picker thumbnails; `url` only for public ready images) |
 | `asset.srcset` | `id`, `preset?`, `params?`, `widths?`, `sizes?`, `max_width?`, `locale?` | srcset object (§8.7) | `assets:read` | — | |
 | `asset.caption.upload` | `id` (video), `locale`, `kind`, `label?`, `is_default?`, `upload` (inline ≤ 2 MiB or session) | `Rendition` | `assets:write` | `asset.rendition.ready` | `CAPTION_INVALID` |
 | `asset.caption.delete` | `id`, `locale`, `kind` | `{ ok }` | `assets:write` | `asset.updated` | |
@@ -1674,6 +1677,8 @@ Header: breadcrumb (folder path), name (inline editable), kind/status badges, ac
 **Create 360° spin modal:** select ≥ 8 images (upload or from library), natural-sort ordering preview with drag reorder, rows input, name, then creates a `spin_360` asset (images from library are copied as frames; originals untouched).
 
 **Replace file modal:** file drop/URL; warns if kind differs ("You can only replace an image with another image"); shows dimensions diff ("New image is 3000×2000 — previously 4032×3024; focal point is preserved"); change note; "Previous version kept for {N} days".
+
+**Implementation note (F09.13).** The upload queue is a plain external store (`apps/admin/src/shared/uploads`, read with `useSyncExternalStore`) mounted once in the store shell, so the library and the asset picker (F09.14) share one queue; it is not a Zustand store. Built in F09.13: library (tree with drag-to-folder, grid/list, quick filters Missing alt/Unused/Processing/Failed, kind, sort, search, bulk move/tags/visibility/delete, trash with restore and empty), the drawer and full detail page (preview with focal point and crop previews, metadata form with optimistic locking, translations, usage, versions with revert, rights), upload modal with pre-checks and dedupe choices, the queue panel (pause/resume/cancel/retry, close warning), replace-file modal, single and bulk delete flows. Deferred to follow-ups: URL/ZIP/360° spin modals (with F09.8), saved views and the full filter panel, grid density, the storage usage meter, renditions and activity tabs, per-kind preview editors beyond images, copy-URL, multipart resume after reload, and the AI alt text modal (§12.4).
 
 ### 12.4 Alt text review modal (AI)
 

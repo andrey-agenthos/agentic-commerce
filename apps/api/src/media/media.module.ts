@@ -23,6 +23,7 @@ import {
   assetMove,
   assetSrcset,
   assetTransformUrl,
+  assetPreviewUrls,
   assetTagDelete,
   assetTagList,
   assetTagRename,
@@ -184,6 +185,7 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     h.implement(imageTransformPresetPreview, delivery.preview);
     h.implement(assetTransformUrl, delivery.transformUrl);
     h.implement(assetSrcset, delivery.srcset);
+    h.implement(assetPreviewUrls, delivery.previewUrls);
     h.implement(mediaSrcset, delivery.storefrontSrcset);
     h.implement(mediaAsset, delivery.storefrontAsset);
     h.implement(mediaAssets, delivery.storefrontAssets);
