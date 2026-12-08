@@ -418,6 +418,8 @@ Purpose: one-time tokens/codes.
 
 **Indexes**: `ux_customer_group_slug UNIQUE (environment_id, slug)`; `ux_customer_group_name UNIQUE (environment_id, lower(name))`. Limit: 200 groups per env (plan-dependent).
 
+*(F14.7)* Two more columns carry the §7.6 retry backoff: `recompute_attempts` (smallint, default 0) and `recompute_due_at` (timestamptz, not before). After the third failed attempt (1, 5, 30 min) the group stays `failed` until staff recompute it or change its rules.
+
 ### 5.8 `customer_group_member`
 
 | Column | Type | Null | Default | Constraints / FK | Description |
@@ -1217,6 +1219,8 @@ full recompute(g):   # rules changed / nightly (time-relative conditions) / manu
   g.member_count = count; last_recomputed_at = now(); status = idle
 ```
 Time-relative rules (`within_last_days`) are refreshed nightly; incremental evaluation covers event-driven changes. Group membership used during checkout is the materialized table (no on-the-fly evaluation) for determinism with F12/F13 caches (`price_hash` includes group ids).
+
+*(F14.7)* Implementation: rules are validated and compiled once into one SQL predicate over `customer` (apps/api `customers/group-rules.ts`); the preview, the full recompute and the incremental evaluation of one customer all run it, so they cannot disagree. Incremental evaluation runs after `customer.create`/`update`/`bulk_update`, default address changes, guest profile creation, registration and a stats change (the hook for F18's order events). The full recompute and the expiry of `valid_until` memberships run in the `customers.groups` job (worker, every minute): queued groups, failed groups whose backoff elapsed, and every rule-based group not recomputed for 24 h. Not yet: `loyalty_tier` and `email_marketing_consent` are refused with `INVALID_RULE` (`reason: not_available`) until F20/F19 expose their contracts; `country` falls back to the billing address but not yet to the sign-up channel's country; the `spent` currency is checked for its shape, not against enabled channel currencies; `add_members` by `filter` (F23 bulk) is not built. Membership changes also write `group_joined`/`group_left` timeline entries. The Customer representation carries `groups` (id, name, slug); events of `customer.*` leave it out (`customer.group_membership_changed` announces changes).
 
 ### 8.6 Password login
 

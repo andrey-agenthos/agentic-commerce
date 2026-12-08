@@ -351,7 +351,7 @@ Indexes: `uq_ple (environment_id, price_list_id, coalesce(variant_id, product_id
 | `environment_id` | uuid | N | | | |
 | `price_list_id` | uuid | N | | FK → `price_list.id` ON DELETE CASCADE | |
 | `assignee_type` | enum(customer_group\|customer\|channel_audience) | N | | | |
-| `customer_group_id` | uuid | Y | NULL | FK → `customer_group.id` ON DELETE RESTRICT (F14 BR-F14-38 `DEPENDENCY`). The FK is added by F14.7, which creates `customer_group`; until then the column is a plain uuid and group assignees are accepted unchecked (stub `CustomerGroupDirectory`) | iff customer_group |
+| `customer_group_id` | uuid | Y | NULL | FK → `customer_group.id` ON DELETE RESTRICT (F14 BR-F14-38 `DEPENDENCY`). The FK is added by F14.7 together with `customer_group`; the assignee check (`CustomerGroupDirectory`) and the pricing context (`CustomerPricingContext`) read F14's groups by default, and F12 answers F14's reference lookup (`PriceListGroupReferences`: count, and removal with `price_list.assignment_changed` on a forced group delete) | iff customer_group |
 | `customer_id` | uuid | Y | NULL | FK → `customer.id` ON DELETE CASCADE | iff customer |
 | `audience_scope` | enum(everyone\|logged_in) | Y | NULL | required iff channel_audience | Everyone incl. guests, or only authenticated customers |
 | `created_at` | timestamptz | N | now() | | |

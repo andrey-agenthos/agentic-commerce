@@ -4,6 +4,7 @@ import { emit, environmentOf, notFound, writeAudit } from '../attributes/support
 import type { OperationContext } from '../gateway/handlers.js';
 import { loadAccountSettings } from './account-settings.js';
 import { cleanAddress, insertAddress, type AddressInput } from './address-core.js';
+import { refreshMemberships } from './groups.js';
 import { recordTimeline } from './lookup.js';
 import type { CustomerDependencies } from './ports.js';
 import { customerSnapshot } from './present.js';
@@ -103,6 +104,7 @@ export async function resolveForOrder(
     after: created,
   });
   await emit(context, 'customer.created', id, await customerSnapshot(created));
+  await refreshMemberships(context, [id], deps.now());
   return id;
 }
 

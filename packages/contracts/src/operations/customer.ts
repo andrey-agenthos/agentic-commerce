@@ -114,6 +114,8 @@ export const CustomerSchema = z.object({
   vat_id_status: z.enum(['unvalidated', 'valid', 'invalid', 'unavailable']),
   note: z.string().nullable(),
   tags: z.array(z.string()),
+  /** F14.7: the groups the customer is in now (`customer.group_membership_changed` announces changes). */
+  groups: z.array(z.object({ id: z.string(), name: z.string(), slug: z.string() })).optional(),
   external_reference: z.string().nullable(),
   last_login_at: z.iso.datetime().nullable(),
   stats: CustomerStatsSchema,
@@ -562,7 +564,11 @@ export const customerNoteDelete = registry.define({
 // ---------------------------------------------------------------------------------------------
 // Events (§10.1). `customer.*` snapshots exclude stats and private metadata.
 
-export const CustomerEventSchema = CustomerSchema.omit({ private_metadata: true, stats: true });
+export const CustomerEventSchema = CustomerSchema.omit({
+  private_metadata: true,
+  stats: true,
+  groups: true,
+});
 
 const SAMPLE_ADDRESS = null;
 const SAMPLE_CUSTOMER = {

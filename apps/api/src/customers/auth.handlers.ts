@@ -24,6 +24,7 @@ import {
   type OperationHandler,
 } from '../gateway/handlers.js';
 import { loadAccountSettings, type AccountSettings } from './account-settings.js';
+import { assignSignupGroups, refreshMemberships } from './groups.js';
 import { recordTimeline, uniqueViolation } from './lookup.js';
 import { consumeToken, issueToken, linkFor } from './one-time-tokens.js';
 import type { ChannelLinks, CustomerDependencies } from './ports.js';
@@ -242,6 +243,9 @@ export function authHandlers(deps: CustomerDependencies) {
         await emit(actor, 'customer.created', id, await customerSnapshot(customer));
       }
       const actor = asCustomer(context, customer.id);
+      // §5.7: static groups that take every new account; rules see the registered profile.
+      await assignSignupGroups(actor, customer.id);
+      await refreshMemberships(actor, [customer.id], deps.now());
       const login = await createLogin(deps, customer, false);
       await setPassword(deps, login.id, input.password, deps.now());
 

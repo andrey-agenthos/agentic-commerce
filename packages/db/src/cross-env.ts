@@ -63,6 +63,8 @@ export const CROSS_ENV_REASONS = {
     "F10.5: the recompute job lists the environments that have queued variant × channel availability recomputations, then drains each queue inside that environment's scope.",
   customer_rfm_scan:
     'F14.6 §8.4: the nightly RFM job lists the environments that have customers with orders, then scores each in its own scope.',
+  customer_group_scan:
+    'F14.7 §7.6: the group job lists rule-based groups due for a recompute and environments with expired static memberships, then works on each inside its own scope.',
   reconciliation_scan:
     "F10.11: the nightly reconciliation job lists the environments whose stock rows changed in the last 48 hours, then checks and corrects the cached quantities inside each environment's scope.",
   reservation_sweep_claim:

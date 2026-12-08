@@ -2,6 +2,7 @@ import { newRequestId, type customerStatsRecompute } from '@commerce/contracts';
 import { db, eq, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import { emit, environmentOf, writeAudit, type EventContext } from '../attributes/support.js';
 import type { OperationHandler } from '../gateway/handlers.js';
+import { refreshMemberships } from './groups.js';
 import { findCustomer } from './lookup.js';
 import type { CustomerDependencies, CustomerOrderSummary } from './ports.js';
 import { cus, presentCustomers } from './present.js';
@@ -168,7 +169,11 @@ export async function recomputeStats(
     .where(eq(schema.customer.id, customerId))
     .returning();
   if (!row) throw new Error('customer stats: update');
-  if (changed) await emitStats(context, row);
+  if (changed) {
+    await emitStats(context, row);
+    // §8.5.2 incremental: stats feed rule-based groups (AC-F14-10).
+    await refreshMemberships(context, [customerId], now);
+  }
   return { changed, row, missingRates };
 }
 

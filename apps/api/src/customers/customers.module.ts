@@ -21,6 +21,18 @@ import {
   customerTokenVerify,
   customerUnlock,
   customerStatsRecompute,
+  customerGroupAddMembers,
+  customerGroupArchive,
+  customerGroupCreate,
+  customerGroupDelete,
+  customerGroupGet,
+  customerGroupList,
+  customerGroupMembers,
+  customerGroupPreviewRules,
+  customerGroupRecompute,
+  customerGroupRemoveMembers,
+  customerGroupUnarchive,
+  customerGroupUpdate,
   customerAddressCreate,
   customerAddressDelete,
   customerAddressList,
@@ -61,6 +73,8 @@ import { accountSettingsHandlers } from './account-settings.js';
 import { addressHandlers } from './address.handlers.js';
 import { authHandlers } from './auth.handlers.js';
 import { customerHandlers } from './customer.handlers.js';
+import { groupHandlers } from './group.handlers.js';
+import { GROUPS_JOB, groupsTick } from './groups.js';
 import { noteHandlers } from './note.handlers.js';
 import {
   resolveCustomerDependencies,
@@ -75,7 +89,8 @@ const CUSTOMER_OPTIONS = Symbol('CUSTOMER_OPTIONS');
 
 /**
  * Binds the `customer.*` operations of F14.1 (customers, addresses, notes) and F14.3 (storefront
- * authentication, account settings, staff sign-in actions), and the `X-Customer-Token` validator.
+ * authentication, account settings, staff sign-in actions), F14.6 (stats), F14.7 (groups), and the
+ * `X-Customer-Token` validator.
  */
 @Module({})
 export class CustomersModule
@@ -83,6 +98,7 @@ export class CustomersModule
 {
   readonly #log = new Logger('CustomersModule');
   #rfm: RunningJobs | undefined;
+  #groups: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -155,21 +171,38 @@ export class CustomersModule
     this.handlers.implement(customerUnlock, staff.unlock);
     this.handlers.useCustomerTokens(customerTokenValidator(this.deps));
     this.handlers.implement(customerStatsRecompute, statsHandlers(this.deps).recompute);
+    const g = groupHandlers(this.deps);
+    this.handlers.implement(customerGroupList, g.list);
+    this.handlers.implement(customerGroupGet, g.get);
+    this.handlers.implement(customerGroupCreate, g.create);
+    this.handlers.implement(customerGroupUpdate, g.update);
+    this.handlers.implement(customerGroupArchive, g.archive);
+    this.handlers.implement(customerGroupUnarchive, g.unarchive);
+    this.handlers.implement(customerGroupDelete, g.delete);
+    this.handlers.implement(customerGroupAddMembers, g.addMembers);
+    this.handlers.implement(customerGroupRemoveMembers, g.removeMembers);
+    this.handlers.implement(customerGroupMembers, g.members);
+    this.handlers.implement(customerGroupPreviewRules, g.previewRules);
+    this.handlers.implement(customerGroupRecompute, g.recompute);
   }
 
   onApplicationBootstrap(): void {
     const connection = this.options.jobsConnection;
     if (!connection) return;
     // F14.6 §8.4: the nightly RFM scoring the worker schedules.
-    this.#rfm = startJobProcessor(RFM_JOB, () => rfmTick(this.deps.now), {
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? error.stack : String(error));
+    };
+    this.#rfm = startJobProcessor(RFM_JOB, () => rfmTick(this.deps.now), { connection, onError });
+    // F14.7 §7.6: group recomputes and membership expiry.
+    this.#groups = startJobProcessor(GROUPS_JOB, () => groupsTick(this.deps.now), {
       connection,
-      onError: (error) => {
-        this.#log.error(error instanceof Error ? error.stack : String(error));
-      },
+      onError,
     });
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#rfm?.stop();
+    await this.#groups?.stop();
   }
 }

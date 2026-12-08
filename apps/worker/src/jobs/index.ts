@@ -34,4 +34,6 @@ export const jobs: ScheduledJob[] = [
   { name: 'inventory.reconcile', everyMs: 24 * HOUR_MS },
   // F14.6 §8.4: nightly RFM scoring of every environment's customers; processed by the API (`CustomersModule`).
   { name: 'customers.rfm', everyMs: 24 * HOUR_MS },
+  // F14.7 §7.6, §8.5.2: queued and nightly recomputes of rule-based customer groups and expired static memberships; processed by the API (`CustomersModule`).
+  { name: 'customers.groups', everyMs: MINUTE_MS },
 ];

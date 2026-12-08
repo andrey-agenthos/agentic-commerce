@@ -463,6 +463,13 @@
       "when": 1796687829358,
       "tag": "0065_customer_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796697296583,
+      "tag": "0066_customer_groups",
+      "breakpoints": true
     }
   ]
 }

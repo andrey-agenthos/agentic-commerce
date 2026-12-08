@@ -22,13 +22,14 @@ import {
 import { newId } from '../id.js';
 import { channel } from './channels.js';
 import { customer } from './customers.js';
+import { customerGroup } from './customer-groups.js';
 import { product, productVariant } from './products.js';
 import { currency } from './reference-data.js';
 import { environment } from './tenancy.js';
 
 // F12 §5.7–5.9, slice F12.7: `price_list`, `price_list_entry`, `price_list_assignment`.
-// `price_list_assignment.customer_group_id` is a plain uuid until F14.7 creates `customer_group`
-// (the FK, ON DELETE RESTRICT, arrives with that slice; 91 rule 3).
+// `price_list_assignment.customer_group_id` references F14.7 `customer_group` (ON DELETE RESTRICT,
+// F12 §5.9): a referenced group is deleted only after its assignments are removed.
 
 export const PRICE_LIST_TYPES = ['override', 'percent_adjust'] as const;
 export const PRICE_LIST_ADJUST_BASES = ['price', 'compare_at', 'cost'] as const;
@@ -230,7 +231,9 @@ export const priceListAssignment = pgTable(
       .notNull()
       .references(() => priceList.id, { onDelete: 'cascade' }),
     assignee_type: text('assignee_type', { enum: PRICE_LIST_ASSIGNEE_TYPES }).notNull(),
-    customer_group_id: uuid('customer_group_id'),
+    customer_group_id: uuid('customer_group_id').references(() => customerGroup.id, {
+      onDelete: 'restrict',
+    }),
     customer_id: uuid('customer_id').references(() => customer.id, { onDelete: 'cascade' }),
     audience_scope: text('audience_scope', { enum: PRICE_LIST_AUDIENCE_SCOPES }),
     created_at: timestamptz('created_at').notNull().defaultNow(),

@@ -234,6 +234,27 @@ export const CUSTOMER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  GROUP_IS_RULE_BASED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GROUP_IS_RULE_BASED',
+      source:
+        'Members of a rule-based group come from its rules and cannot be added or removed by hand.',
+      description:
+        'Message of the customers error code GROUP_IS_RULE_BASED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NOT_RULE_BASED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.NOT_RULE_BASED',
+      source: 'Only a rule-based group can be recomputed.',
+      description:
+        'Message of the customers error code NOT_RULE_BASED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;

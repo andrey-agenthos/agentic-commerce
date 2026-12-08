@@ -32,6 +32,7 @@ import {
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { insertAddress, cleanAddress } from './address-core.js';
+import { refreshMemberships } from './groups.js';
 import {
   actorColumns,
   assertEditable,
@@ -339,6 +340,7 @@ export function customerHandlers(deps: CustomerDependencies) {
       after: created,
     });
     await emit(context, 'customer.created', created.id, await customerSnapshot(created));
+    await refreshMemberships(context, [created.id], deps.now());
     return created;
   }
 
@@ -403,6 +405,7 @@ export function customerHandlers(deps: CustomerDependencies) {
     }
     if (Object.keys(diff).length > 0) {
       await emit(context, 'customer.updated', current.id, await customerSnapshot(updated), diff);
+      await refreshMemberships(context, [current.id], deps.now());
     }
     return updated;
   }

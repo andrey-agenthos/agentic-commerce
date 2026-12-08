@@ -10,8 +10,10 @@ import {
 import { decodePublicId } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { Redis } from 'ioredis';
+import type { EventContext } from '../attributes/support.js';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { PriceListGroupReferences } from '../price-lists/group-references.js';
 
 // Ports of the customers module (F14). F05 owns channels, countries and locales: the customer
 // handlers ask through this port and never join those tables themselves.
@@ -164,6 +166,16 @@ export class NoOrderHistory implements CustomerOrderHistory {
   }
 }
 
+/**
+ * F12/F13 reference lookups of a customer group (BR-F14-38): how many price lists use it, and
+ * removing those uses on a forced delete. F13 promotions and F16 payment methods hold group ids in
+ * arrays without a foreign key; their lookups join when those modules expose one.
+ */
+export interface CustomerGroupReferences {
+  countOf(groupId: string): Promise<number>;
+  detach(context: EventContext, groupId: string): Promise<number>;
+}
+
 export type CustomerDependencies = {
   audit: AuditWriter;
   references: CustomerReferences;
@@ -174,11 +186,12 @@ export type CustomerDependencies = {
   /** The breached-password corpus (BR-F14-17); unknown answers fail open. */
   breach: BreachChecker;
   orders: CustomerOrderHistory;
+  groupReferences: CustomerGroupReferences;
   now: () => Date;
 };
 
 export type CustomersModuleOptions = Partial<CustomerDependencies> & {
-  /** BullMQ connection of the scheduled jobs this module processes (`customers.rfm`). */
+  /** BullMQ connection of the scheduled jobs this module processes (`customers.rfm`, `customers.groups`). */
   jobsConnection?: Redis;
 };
 
@@ -199,6 +212,7 @@ export function resolveCustomerDependencies(
     abuse: options.abuse ?? new MemoryAbuseStore(),
     breach: options.breach ?? new UnavailableBreachChecker(),
     orders: options.orders ?? new NoOrderHistory(),
+    groupReferences: options.groupReferences ?? new PriceListGroupReferences(),
     now: options.now ?? (() => new Date()),
   };
 }

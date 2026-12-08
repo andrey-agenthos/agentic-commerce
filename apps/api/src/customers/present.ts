@@ -5,7 +5,7 @@ import {
   type CustomerAddress,
   type StorefrontCustomer,
 } from '@commerce/contracts';
-import { db, inArray, schema } from '@commerce/db';
+import { db, inArray, schema, sql } from '@commerce/db';
 
 // F14 §9.1 representations of customers, addresses, notes and timeline entries.
 
@@ -53,6 +53,34 @@ function spendByCurrency(stats: Record<string, unknown>): Record<string, unknown
   }));
 }
 
+type GroupRef = { id: string; name: string; slug: string };
+
+/** The current groups of customers (F14.7 `groups`): memberships that have not expired. */
+async function groupsOfCustomers(customerIds: readonly string[]): Promise<Map<string, GroupRef[]>> {
+  const out = new Map<string, GroupRef[]>();
+  if (customerIds.length === 0) return out;
+  const found = await db.execute<{
+    customer_id: string;
+    id: string;
+    name: string;
+    slug: string;
+  }>(sql`
+    select m.customer_id, g.id, g.name, g.slug
+      from customer_group_member m join customer_group g on g.id = m.customer_group_id
+     where m.customer_id in (${sql.join(
+       customerIds.map((id) => sql`${id}::uuid`),
+       sql`, `,
+     )})
+       and (m.valid_until is null or m.valid_until > now())
+     order by g.name`);
+  for (const row of found.rows) {
+    const list = out.get(row.customer_id) ?? [];
+    list.push({ id: encodePublicId('cgr', row.id), name: row.name, slug: row.slug });
+    out.set(row.customer_id, list);
+  }
+  return out;
+}
+
 export async function presentCustomers(rows: readonly schema.CustomerRow[]): Promise<Customer[]> {
   if (rows.length === 0) return [];
   const addressIds = [
@@ -72,6 +100,7 @@ export async function presentCustomers(rows: readonly schema.CustomerRow[]): Pro
           .from(schema.customerAddress)
           .where(inArray(schema.customerAddress.id, addressIds));
   const byId = new Map(addresses.map((address) => [address.id, address]));
+  const groups = await groupsOfCustomers(rows.map((row) => row.id));
   return rows.map((row) => {
     const defaults = {
       billing: row.default_billing_address_id,
@@ -109,6 +138,7 @@ export async function presentCustomers(rows: readonly schema.CustomerRow[]): Pro
       vat_id_status: row.vat_id_status as Customer['vat_id_status'],
       note: row.note,
       tags: row.tags,
+      groups: groups.get(row.id) ?? [],
       external_reference: row.external_reference,
       last_login_at: iso(row.last_login_at),
       stats: {
@@ -144,8 +174,8 @@ export async function presentCustomers(rows: readonly schema.CustomerRow[]): Pro
 export async function customerSnapshot(row: schema.CustomerRow) {
   const [presented] = await presentCustomers([row]);
   if (!presented) throw new Error('customer snapshot');
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- stats and private metadata stay out of events
-  const { private_metadata: _private, stats: _stats, ...rest } = presented;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- stats, groups and private metadata stay out of events
+  const { private_metadata: _private, stats: _stats, groups: _groups, ...rest } = presented;
   return rest;
 }
 
