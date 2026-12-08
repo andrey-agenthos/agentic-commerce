@@ -875,3 +875,125 @@ export const discountSettingsUpdated = eventRegistry.define({
   },
   requiredPermission: 'discounts:read',
 });
+
+// ---------------------------------------------------------------------------------------------
+// Materialization and price caches (§8.12.2, §8.12.3, slice F13.4)
+
+export const PromotionMatchedVariantSchema = z.object({
+  variant_id: z.string(),
+  product_id: z.string(),
+  rule_id: z.string(),
+  /** Null for the rule's catalogue predicate; the bundle group otherwise. */
+  group_id: z.string().nullable(),
+  is_excluded: z.boolean(),
+  matched_at: z.iso.datetime(),
+});
+export type PromotionMatchedVariant = z.infer<typeof PromotionMatchedVariantSchema>;
+
+export const promotionMatchedVariants = registry.define({
+  name: 'promotion.matched_variants',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List the variants a promotion matches',
+  summary:
+    'The variants materialized for the catalogue predicates and bundle group selectors of a promotion (`promotion_rule_variant`), with the excluded flag. Narrow to one `rule_id` or `group_id`. Membership follows catalogue changes within seconds; predicates on price, on_sale or is_published are checked per channel at runtime, so their variants are candidates here.',
+  input: listInput({
+    id: Reference,
+    rule_id: z.string().min(1).max(300).optional(),
+    group_id: z.string().min(1).max(300).optional(),
+  }),
+  output: listOutput(PromotionMatchedVariantSchema),
+  permissions: ['discounts:read'],
+  http: { method: 'GET', path: '/promotion/{id}/matched-variants' },
+});
+
+const OfferMoney = z.object({ amount: z.string(), currency: z.string() });
+
+export const PromotionOfferSchema = z.object({
+  promotion_id: z.string(),
+  type: z.enum(PROMOTION_TYPES),
+  storefront_label: z.string().nullable(),
+  reward_summary: z.object({
+    value_type: z.enum(REWARD_VALUE_TYPES).nullable(),
+    value: z.string().nullable(),
+  }),
+  role_of_product: z.enum(['qualifier', 'reward', 'both']),
+  groups: z.array(
+    z.object({
+      group_id: z.string().nullable(),
+      label: z.string(),
+      quantity: z.number().int(),
+      is_this_product: z.boolean(),
+      product_preview: z.array(
+        z.object({
+          product_id: z.string(),
+          name: z.string(),
+          price: OfferMoney.nullable(),
+          discounted_price: OfferMoney.nullable(),
+          thumbnail: z.string().nullable(),
+        }),
+      ),
+    }),
+  ),
+  example: z
+    .object({ items_total: OfferMoney, discount: OfferMoney, total: OfferMoney })
+    .nullable(),
+  ends_at: z.iso.datetime().nullable(),
+});
+export type PromotionOffer = z.infer<typeof PromotionOfferSchema>;
+
+export const promotionOffersForProduct = registry.define({
+  name: 'promotion.offers_for_product',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Offers for a product',
+  summary:
+    'The live public bundle, buy-x-get-y and quantity-tier offers a product takes part in, for "Buy together and save": the role of the product, each group with up to 6 product previews and an example price calculation. Code-gated promotions and promotions limited to customers are not shown.',
+  input: z.object({
+    product_id: z.string().min(1).max(300),
+    variant_id: z.string().min(1).max(300).optional(),
+    channel: z.string().min(1).max(100).optional(),
+    locale: Locale.optional(),
+  }),
+  output: z.object({ items: z.array(PromotionOfferSchema) }),
+  http: { method: 'GET', path: '/promotion-offers/{product_id}' },
+  channelScoped: true,
+  permissions: [],
+  mcp: { exclude: true },
+});
+
+export const promotionMatchesChanged = eventRegistry.define({
+  type: 'promotion.matches_changed',
+  emitterModule: 'F13',
+  subjectType: 'promotion',
+  description:
+    'Materialization changed the variants a rule or bundle group matches (internal: F11 offers, F22 reindex).',
+  data: z.object({
+    promotion_id: z.string(),
+    rule_id: z.string(),
+    added_count: z.number().int(),
+    removed_count: z.number().int(),
+  }),
+  sample: {
+    promotion_id: 'prm_2KqX7mQ2nWc9RtYb1KzLpE',
+    rule_id: 'prr_2KqX7mQ2nWc9RtYb1KzLpF',
+    added_count: 120,
+    removed_count: 3,
+  },
+  requiredPermission: 'discounts:read',
+  webhookSubscribable: false,
+});
+
+export const productDiscountedPricesRecalculated = eventRegistry.define({
+  type: 'product.discounted_prices_recalculated',
+  emitterModule: 'F13',
+  subjectType: 'channel',
+  description:
+    'The promotion price cache of variants in a channel was recalculated (03 C-06; F22 reindex). Batched per refresh run and channel.',
+  data: z.object({ variant_ids: z.array(z.string()), channel_id: z.string() }),
+  sample: {
+    variant_ids: ['var_2KqX7mQ2nWc9RtYb1KzLpG'],
+    channel_id: 'chn_2KqX7mQ2nWc9RtYb1KzLpH',
+  },
+  requiredPermission: 'products:read',
+});

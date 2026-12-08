@@ -456,6 +456,13 @@
       "when": 1796686840089,
       "tag": "0064_storefront_layouts",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796687850708,
+      "tag": "0065_discount_price_cache",
+      "breakpoints": true
     }
   ]
 }

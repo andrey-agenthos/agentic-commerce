@@ -12,6 +12,7 @@ import { db, eq, schema, sql } from '@commerce/db';
 import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import type { DiscountDependencies } from './ports.js';
+import { enqueueAllPrices } from './refresh-queue.js';
 
 // F13 §5.19, §9.6 `discount_settings`: one row per environment, created with its defaults on first use.
 
@@ -227,6 +228,8 @@ export function settingsHandlers(deps: DiscountDependencies) {
         after: updated,
       });
       const diff = diffFields(current, updated, SETTINGS_FIELDS);
+      // §8.12.3: switching the price cache on or off rebuilds it (F13.4).
+      if ('catalogue_price_cache_enabled' in diff) await enqueueAllPrices();
       if (Object.keys(diff).length > 0) {
         await emit(
           context,

@@ -681,6 +681,19 @@ export class NoStockAvailability implements StockAvailability {
   }
 }
 
+/**
+ * F13 §8.12.3 read path guard: the live promotion price of variants whose cached promotion price
+ * has passed a promotion start or end (`discounted_price` null: no promotion). Variants it does
+ * not return keep their cached price. Absent until F13.4 is wired.
+ */
+export interface PromotionPriceGuard {
+  live(
+    environmentId: string,
+    variantIds: readonly string[],
+    channelId: string,
+  ): Promise<Map<string, { discounted_price: string | null; promotion_id: string | null }>>;
+}
+
 export type ProductDependencies = {
   /** F23: more than 100 variants or products go here. */
   bulk: BulkOperationQueue;
@@ -697,6 +710,8 @@ export type ProductDependencies = {
   availability: StockAvailability;
   attributeFilters: AttributeFilters;
   checks: PublishChecks;
+  /** F13.4: promotion prices at boundaries; optional. */
+  promotionPrices?: PromotionPriceGuard;
   audit: AuditWriter;
   /** The clock, replaceable in tests. */
   now: () => Date;
