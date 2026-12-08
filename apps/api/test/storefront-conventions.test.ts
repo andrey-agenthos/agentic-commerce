@@ -286,8 +286,11 @@ describe('caching (8.16)', () => {
     const again = await store(`/product/${product.id}`, { 'if-none-match': etag });
     expect(again.status).toBe(304);
 
+    // F14.3 validates `X-Customer-Token` before the handler runs: an unknown token is refused and
+    // never tagged for the shared cache. (A valid shopper read is private: `hasCustomerToken` in
+    // storefrontCacheHeaders.)
     const customer = await store(`/product/${product.id}`, { 'x-customer-token': 'ct_x' });
-    expect(customer.headers['cache-control']).toBe('private, no-store');
+    expect(customer.status).toBe(401);
     expect(customer.headers['surrogate-key']).toBeUndefined();
 
     await adminCall('PATCH', '/developer-settings', { storefront_cache_enabled: false });
