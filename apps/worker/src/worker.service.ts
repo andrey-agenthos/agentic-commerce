@@ -16,6 +16,8 @@ import {
   DEVELOPMENT_WEBHOOK_SECRET_KEY,
   dispatchDue,
   expirePausedDeliveries,
+  purgeRequestLogs,
+  runConsumerReplays,
   runPendingReplayJobs,
   ensureEventPartitions,
   seedEventTypes,
@@ -118,6 +120,8 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
         this.#dispatching = true;
         void (async () => {
           await runPendingReplayJobs();
+          // F04.23: consumers being replayed get their next batch of events.
+          if (this.#bus) await runConsumerReplays({ bus: this.#bus, consumers });
           await dispatchDue({
             vault,
             onError,
@@ -152,6 +156,8 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
     const expiredSessions = await expireMcpSessions();
     // F27.4 BR-F27-22: layout revisions past retention.
     await purgeLayoutRevisions();
+    // F04.23: request logs past their retention.
+    await purgeRequestLogs();
     await this.runAuditJobs();
     return { partitions, purged, expiredSessions };
   }

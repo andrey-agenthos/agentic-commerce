@@ -134,3 +134,5 @@ import './extension-point.js';
 export * from './extension-point.js';
 import './developer-settings.js';
 export * from './developer-settings.js';
+import './developer-logs.js';
+export * from './developer-logs.js';

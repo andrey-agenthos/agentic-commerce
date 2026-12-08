@@ -38,3 +38,4 @@ export * from './discounts.js';
 export * from './price-lists.js';
 export * from './payments.js';
 export * from './developer-settings.js';
+export * from './request-log.js';

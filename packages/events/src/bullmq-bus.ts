@@ -36,9 +36,13 @@ export class BullMqBus implements EventBus {
     return queue;
   }
 
-  async publish(consumer: ConsumerKey, envelope: EventEnvelope): Promise<void> {
+  async publish(
+    consumer: ConsumerKey,
+    envelope: EventEnvelope,
+    options: { jobId?: string } = {},
+  ): Promise<void> {
     await this.#queue(consumer).add(envelope.type, envelope, {
-      jobId: envelope.id,
+      jobId: options.jobId ?? envelope.id,
       attempts: this.#attempts,
       backoff: { type: 'custom' },
       removeOnComplete: { age: KEEP_COMPLETED_SECONDS },

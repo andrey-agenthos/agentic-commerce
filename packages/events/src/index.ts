@@ -41,3 +41,9 @@ export {
   RecordingCachePurger,
   type CachePurger,
 } from './cache-purge.js';
+export {
+  purgeRequestLogs,
+  REPLAY_BATCH_SIZE,
+  REQUEST_LOG_RETENTION_DAYS,
+  runConsumerReplays,
+} from './replay.js';

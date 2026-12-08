@@ -23,6 +23,7 @@ import { SyncExtensionClient, type SyncExtensionOptions } from './extensions/cli
 import { ExtensionsModule } from './extensions/extensions.module.js';
 import { AppPaymentExtensions } from './extensions/payments.js';
 import { DeveloperSettingsModule } from './developer-settings/developer-settings.module.js';
+import { DeveloperLogsModule } from './developer-logs/developer-logs.module.js';
 import type { CachePurger } from '@commerce/events';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
@@ -251,6 +252,7 @@ export class AppModule implements OnApplicationShutdown {
               ShippingModule.forRoot(shipping),
               ExtensionsModule.forRoot(extensionClient),
               DeveloperSettingsModule.forRoot(cachePurger ? { purger: cachePurger } : {}),
+              DeveloperLogsModule.forRoot(),
               // F16 app gateways call their apps through the sync extension points (F04.11).
               PaymentsModule.forRoot({
                 extensions: new AppPaymentExtensions(extensionClient),

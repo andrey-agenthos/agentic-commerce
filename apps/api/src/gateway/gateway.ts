@@ -21,6 +21,7 @@ import {
 import { db, runInScope, sql, type Scope } from '@commerce/db';
 import { Inject, Injectable, Optional, type OnApplicationBootstrap } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { RequestLogger } from '../developer-logs/request-log.js';
 import type { DeveloperSettingsReader } from '../developer-settings/settings.js';
 import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
 import {
@@ -29,7 +30,7 @@ import {
   storefrontCacheHeaders,
   storefrontPreflightHeaders,
 } from '../storefront/cache.js';
-import { sendError, type ErrorLocalizer } from './errors.js';
+import { classify, sendError, type ErrorLocalizer } from './errors.js';
 import { CommittedFailure, OperationHandlers, type OperationContext } from './handlers.js';
 import {
   beginIdempotent,
@@ -106,6 +107,15 @@ class DryRunRollback extends Error {
   }
 }
 
+/** What `handle` learned about a request, for the request log (F04.23). */
+type RequestTrace = {
+  principal: Principal | null;
+  environment: ResolvedEnvironment | null;
+  apiVersion: string | null;
+  body: unknown;
+  queryCost: number | null;
+};
+
 type HostKind = 'environment' | 'organization';
 type Route = { surface: Surface; prefix: string; hostKind: HostKind };
 
@@ -154,6 +164,8 @@ const MUST_CHANGE_PASSWORD_ALLOWED: ReadonlySet<string> = new Set([
 export class Gateway implements OnApplicationBootstrap {
   readonly #cursors: CursorCodec;
   readonly #limiter: RateLimiter;
+  /** Writes `api_request_log` (F04.23). */
+  readonly requestLog: RequestLogger;
 
   constructor(
     @Inject(GATEWAY_CONFIG) private readonly config: GatewayConfig,
@@ -167,6 +179,7 @@ export class Gateway implements OnApplicationBootstrap {
     @Optional() @Inject(ERROR_LOCALIZER) private readonly localizer?: ErrorLocalizer,
   ) {
     this.#cursors = createCursorCodec(config.cursorSigningKey);
+    this.requestLog = new RequestLogger(developerSettings);
     this.#limiter = new RateLimiter(store, entitlements, (error) => {
       // Rate limits are not worth an outage: a failing store lets requests through.
       console.error('rate limit store unavailable, request not limited', error);
@@ -249,12 +262,50 @@ export class Gateway implements OnApplicationBootstrap {
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<FastifyReply> {
+    const startedAt = new Date();
+    const started = performance.now();
+    const trace: RequestTrace = {
+      principal: null,
+      environment: null,
+      apiVersion: null,
+      body: undefined,
+      queryCost: null,
+    };
+    let errorCode: string | null = null;
+    let responseBody: unknown;
     try {
-      return await this.handle(operation, route, request, reply);
+      return await this.handle(operation, route, request, reply, trace);
     } catch (error) {
+      const { error: apiError } = classify(error);
+      errorCode = apiError.items[0]?.code ?? null;
+      responseBody = toErrorBody(apiError, request.id, this.config.documentationBaseUrl);
       await sendError(request, reply, error, this.config.documentationBaseUrl, this.localizer);
-      return reply;
+    } finally {
+      this.requestLog.record({
+        requestId: request.id,
+        surface: operation.surface,
+        operation: operation.name,
+        read: ['get', 'list', 'read_action'].includes(operation.kind),
+        method: request.method,
+        url: request.url,
+        apiVersion: trace.apiVersion,
+        statusCode: reply.statusCode,
+        errorCode,
+        durationMs: performance.now() - started,
+        queryCost: trace.queryCost,
+        principal: trace.principal,
+        environment: trace.environment,
+        clientRequestId: request.clientRequestId,
+        idempotencyKey: headerValue(request, 'idempotency-key') ?? null,
+        ip: request.ip,
+        userAgent: headerValue(request, 'User-Agent') ?? null,
+        origin: headerValue(request, 'Origin') ?? null,
+        requestBody: request.method === 'GET' ? request.query : request.body,
+        responseBody: errorCode === null ? trace.body : responseBody,
+        startedAt,
+      });
     }
+    return reply;
   }
 
   private async handle(
@@ -262,6 +313,7 @@ export class Gateway implements OnApplicationBootstrap {
     route: Route,
     request: FastifyRequest,
     reply: FastifyReply,
+    trace: RequestTrace,
   ): Promise<FastifyReply> {
     const hostname = this.guardHost(route, request);
 
@@ -271,6 +323,7 @@ export class Gateway implements OnApplicationBootstrap {
       hostEnvironment = await this.environments.byHost(hostname);
       if (!hostEnvironment) throw new ApiError({ code: 'NOT_FOUND' });
     }
+    trace.environment = hostEnvironment;
 
     // 2. The credential. Nothing below runs without a principal; public operations (F01 §9.2,
     //    `access: 'public'`) take the anonymous one.
@@ -286,6 +339,8 @@ export class Gateway implements OnApplicationBootstrap {
             environment: hostEnvironment,
             ip: request.ip,
           });
+
+    trace.principal = principal;
 
     // §8.17: the credential accepted the origin (BR-F04-11), so the browser may read the answer.
     const origin = headerValue(request, 'Origin');
@@ -321,6 +376,7 @@ export class Gateway implements OnApplicationBootstrap {
       principal,
       hostEnvironment,
     );
+    trace.environment = environment;
     if (environment && environment.status !== 'active') {
       throw new ApiError({
         code: 'ENVIRONMENT_UNAVAILABLE',
@@ -345,6 +401,8 @@ export class Gateway implements OnApplicationBootstrap {
       allowUnstable: environment !== null && environment.kind !== 'production',
       documentationBaseUrl: this.config.documentationBaseUrl,
     });
+
+    trace.apiVersion = version.version;
 
     // 5. Permissions (S-02). Channel restrictions and step-up arrive with F02.
     const missing = operation.permissions.filter((code) => !principal.permissions.has(code));
@@ -482,7 +540,9 @@ export class Gateway implements OnApplicationBootstrap {
       const actual = Math.min(actualQueryCost(operation, input, body), estimatedCost);
       await this.#limiter.refund(admission, estimatedCost - actual);
       void reply.headers({ ...rateLimitHeaders(admission), 'X-Query-Cost': String(actual) });
+      trace.queryCost = actual;
     }
+    trace.body = body;
     if (operation.surface !== 'storefront') {
       void reply.header('Cache-Control', 'no-store');
       // A resource carrying `version` is lockable: hand back the validator for If-Match.
