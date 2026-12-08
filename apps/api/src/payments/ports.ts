@@ -267,6 +267,39 @@ export class NoPaymentStaffNotifier implements PaymentStaffNotifier {
   }
 }
 
+/** An F18 granted refund (`order_refund`) as payments executes it (§8.8). */
+export type GrantedRefund = {
+  /** Raw uuid. */
+  id: string;
+  orderId: string;
+  currency: string;
+  /** 4-decimal units still to execute. */
+  amountToExecute: bigint;
+  reason: string | null;
+};
+
+/**
+ * F18 granted refunds (§8.8): the refund to execute and the execution summary F18 records
+ * (`order.refund_execution_updated`). F18 implements it.
+ */
+export interface OrderRefunds {
+  get(orderRefundId: string): Promise<GrantedRefund | null>;
+  executionUpdated(
+    orderRefundId: string,
+    summary: { succeeded: bigint; pending: bigint; failed: bigint },
+  ): Promise<void>;
+}
+
+/** F18 is not built yet: no granted refund can be found. */
+export class NoOrderRefunds implements OrderRefunds {
+  get(): Promise<GrantedRefund | null> {
+    return Promise.resolve(null);
+  }
+  executionUpdated(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 export type PaymentsDependencies = {
   audit: AuditWriter;
   targets: PaymentTargets;
@@ -278,6 +311,7 @@ export type PaymentsDependencies = {
   /** F24 connector runtime for `kind = connector` gateways (F16.4). */
   connectors: PaymentConnectors;
   notifier: PaymentStaffNotifier;
+  orderRefunds: OrderRefunds;
   /** Seals stored webhook payloads (§5.9 `payload_enc`). */
   vault: SecretVault;
   now: () => Date;
@@ -299,6 +333,7 @@ export function resolvePaymentsDependencies(
     retryDelaysMs: options.retryDelaysMs ?? [1000, 5000],
     connectors: options.connectors ?? new LateBoundConnectors(),
     notifier: options.notifier ?? new NoPaymentStaffNotifier(),
+    orderRefunds: options.orderRefunds ?? new NoOrderRefunds(),
     vault:
       options.vault ??
       createSecretVault(

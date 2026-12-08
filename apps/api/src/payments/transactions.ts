@@ -576,6 +576,27 @@ export class PaymentLedger {
     return updated;
   }
 
+  /** Emits a `payment.transaction.*` event with the transaction's event shape and no ledger event. */
+  async emitTransactionEvent(
+    context: EventContext,
+    row: TransactionRow,
+    type: string,
+  ): Promise<void> {
+    const presented = await presentTransaction(row, false);
+    /* eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out of events */
+    const { events: _e, private_metadata: _p, ...rest } = presented;
+    await emitPayment(
+      context,
+      type,
+      row.id,
+      { ...rest, event: null },
+      {
+        channelId: row.channel_id,
+        isTest: row.is_test,
+      },
+    );
+  }
+
   /** Emits `payment.transaction.created` for a new transaction. */
   async created(context: EventContext, row: TransactionRow): Promise<void> {
     const presented = await presentTransaction(row, false);

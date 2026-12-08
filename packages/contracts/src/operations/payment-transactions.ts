@@ -404,6 +404,8 @@ const TRANSACTION_EVENTS = {
   refund_requested: 'A refund was requested.',
   cancel_requested: 'A cancel (void) was requested.',
   attention_required: 'A transaction needs attention (amount anomaly, stuck request).',
+  authorization_expiring:
+    'An authorization with an amount left to capture reaches the warning window before it expires.',
 } as const;
 
 export const paymentTransactionEvents = Object.fromEntries(

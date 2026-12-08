@@ -398,6 +398,52 @@ export class PaymentWebhooks {
     return polled;
   }
 
+  /**
+   * F16.5 authorization expiry warnings: an authorization with an amount left to capture that
+   * enters the channel's `authorization_expiry_warning_hours` window gets
+   * `info(authorization_expiring)` and `payment.transaction.authorization_expiring`, once.
+   */
+  async expiryTick(limit = 500): Promise<number> {
+    const now = this.deps.now();
+    const due = await runCrossEnv('payment_status_poll', async () => {
+      const rows = await db.execute<{
+        id: string;
+        environment_id: string;
+        organization_id: string;
+      }>(
+        sql`select t.id, t.environment_id, e.organization_id
+          from payment_transaction t join environment e on e.id = t.environment_id
+          left join channel_payment_settings s on s.channel_id = t.channel_id
+          where t.authorized_amount > 0 and t.authorization_expires_at is not null
+            and t.authorization_expires_at > ${now}
+            and t.authorization_expires_at <= ${now}::timestamptz
+              + make_interval(hours => coalesce(s.authorization_expiry_warning_hours, 24))
+            and not exists (select 1 from payment_transaction_event i
+              where i.transaction_id = t.id and i.info_code = 'authorization_expiring')
+          limit ${limit}`,
+      );
+      return rows.rows;
+    });
+    for (const row of due) {
+      const scope = { environmentId: row.environment_id, organizationId: row.organization_id };
+      await runInScope({ kind: 'environment', ...scope }, async () => {
+        const transaction = await this.ledger.load(row.id, true);
+        if (!transaction) return;
+        const context = systemContext();
+        await this.ledger.flagAttention(context, transaction, 'authorization_expiring', {
+          message: transaction.authorization_expires_at?.toISOString() ?? null,
+          flag: false,
+        });
+        await this.ledger.emitTransactionEvent(
+          context,
+          transaction,
+          'payment.transaction.authorization_expiring',
+        );
+      });
+    }
+    return due.length;
+  }
+
   private async pollOne(transactionId: string, now: Date): Promise<number> {
     let transaction = await this.ledger.load(transactionId, true);
     if (!transaction) return 0;

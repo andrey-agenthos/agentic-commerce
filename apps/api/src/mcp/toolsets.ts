@@ -45,6 +45,7 @@ export const BUILTIN_TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'invoice_*',
     'checkout_*',
     'payment_transaction_*',
+    'payment_refund_*',
   ],
   customers: ['customer_*', 'customer_group_*', 'review_*', 'wishlist_*', 'gdpr_request_*'],
   marketing: [

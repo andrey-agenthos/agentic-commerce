@@ -18,6 +18,12 @@ import {
   paymentGatewayUpdate,
   paymentGatewayInitialize,
   paymentMethodsList,
+  paymentRefundForGrantedRefund,
+  paymentTransactionCancel,
+  paymentTransactionCharge,
+  paymentTransactionRefund,
+  paymentTransactionResolveManually,
+  paymentTransactionRetryRequest,
   paymentTransactionGetStorefront,
   paymentTransactionInitialize,
   paymentTransactionProcess,
@@ -44,6 +50,7 @@ import type { Redis } from 'ioredis';
 import { IntegrationService } from '../integrations/service.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { actionHandlers, CapturePolicies } from './action.handlers.js';
 import { gatewayHandlers } from './gateway.handlers.js';
 import { methodHandlers } from './method.handlers.js';
 import {
@@ -87,15 +94,17 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
   static forRoot(options: PaymentsModuleConfig = {}): DynamicModule {
     const deps = resolvePaymentsDependencies(options);
     const webhooks = new PaymentWebhooks(deps, new PaymentLedger(deps));
+    const capture = new CapturePolicies(deps, new PaymentLedger(deps));
     return {
       module: PaymentsModule,
       providers: [
         { provide: PAYMENTS_DEPENDENCIES, useValue: deps },
         { provide: PAYMENTS_CONFIG, useValue: options },
         { provide: PaymentWebhooks, useValue: webhooks },
+        { provide: CapturePolicies, useValue: capture },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
-      exports: [PaymentWebhooks],
+      exports: [PaymentWebhooks, CapturePolicies],
     };
   }
 
@@ -134,6 +143,7 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
         PAYMENTS_STATUS_POLL_JOB,
         async () => {
           await this.webhooks.pollTick();
+          await this.webhooks.expiryTick();
         },
         { connection, onError },
       ),
@@ -175,6 +185,13 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(transactionUpdate, t.update);
     this.handlers.implement(transactionEventReport, t.eventReport);
     this.handlers.implement(transactionEventsList, t.eventsList);
+    const a = actionHandlers(this.deps, ledger);
+    this.handlers.implement(paymentTransactionCharge, a.charge);
+    this.handlers.implement(paymentTransactionCancel, a.cancel);
+    this.handlers.implement(paymentTransactionRefund, a.refund);
+    this.handlers.implement(paymentRefundForGrantedRefund, a.refundForGrantedRefund);
+    this.handlers.implement(paymentTransactionRetryRequest, a.retryRequest);
+    this.handlers.implement(paymentTransactionResolveManually, a.resolveManually);
     const p = sessionHandlers(this.deps, ledger);
     this.handlers.implement(paymentGatewayInitialize, p.gatewayInitialize);
     this.handlers.implement(paymentTransactionInitialize, p.initialize);
