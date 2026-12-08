@@ -6,3 +6,5 @@ dist/
 coverage/
 .turbo/
 apps/admin/src/route-tree.gen.ts
+.next/
+next-env.d.ts

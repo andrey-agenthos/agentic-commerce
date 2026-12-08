@@ -741,6 +741,28 @@ Implementation notes (F27.5):
 - **Status and publish.** `status: published` marks a published layout as having unpublished changes; the next publish snapshots the published locales into the revision (`{locale: {node_id: {path: value}}}`), outdated values included. `restore_revision` writes the revision's snapshot back as published translations, hashed against the restored document.
 - **Open:** registering `storefront_layout_translation` with the F05 translation registry (S-08) is not done: F05's registry (`apps/api/src/translations/registry.ts`) is column-based and has no dynamic-field source yet. F05 needs that extension (03 C-24 d); until then translations are managed through `storefront_layout.translate` and `storefront_layout.get` with `locale`.
 
+Implementation notes (F27.7):
+- **Package.** `packages/sdk-storefront` (`@commerce/sdk-storefront`, 04 §2). It lives in this monorepo, not in a separate SDK repository; it can be published from here later. Entry points:
+  - `.`: `defineBlock`/`defineSection`/`defineTemplate`/`defineLayouts`, the `FieldValues`/`FieldsOf` types, `createLayoutClient` and `zoneDefaults`.
+  - `./react`: `<LayoutZone>`, `createLayoutRegistry`, `SectionProps<typeof def>`/`BlockProps<typeof def>`, and the `gridStyle`/`slotStyle` helpers.
+  - `./next`: `createDraftModeRoute` and `previewTokenOf`.
+  - `./cli`: `checkDefinitions` and `pushDefinitions`, plus the `layouts` binary.
+- **Definitions.** `define*` return their argument with literal types. They do not validate: `layouts check` runs the `@commerce/layouts` validator (BR-F27-01) locally. With `COMMERCE_API_URL` and `COMMERCE_LAYOUTS_API_KEY` set, it also runs a `layout_definition.push` dry run, and it fails on a breaking report unless `--allow-breaking` is passed. `layouts push` applies the set. Both send `sdk_name`/`sdk_version`.
+- **Layout client.** `getLayout` calls `storefront_layout.resolve` with the publishable key. It returns null on any failure (network, non-2xx) after calling `onError`, so a page always renders: from the layout, or from the code defaults (BR-F27-41). A preview read is `cache: 'no-store'`.
+- **`<LayoutZone>` (BR-F27-40–42).** It is server-component safe and uses no hooks.
+  - Each section and block renders inside a `NodeBoundary` client error boundary, so a throwing node disappears alone.
+  - An unknown section or block type is skipped, with a `console.warn` outside production.
+  - With `layout: null`, the zone renders the template's zone `default` sections, resolved into the response shape (ids `default-<n>`) with field defaults filled in.
+  - In preview mode each node is wrapped in a `display: contents` element that carries `data-lay-node`/`-type`/`-zone`. The SDK does not clone the component's root, so components need no ref or prop plumbing.
+- **Draft mode.** `createDraftModeRoute({ draftMode })` handles `/api/draft?path=&token=`.
+  - It enables Next.js draft mode, stores the token in the `commerce_layout_preview` http-only cookie and redirects to `path`. Only same-site absolute paths are accepted, so the route cannot be used as an open redirect.
+  - `?disable` clears the cookie and draft mode.
+  - The token is verified by the API on every read, not by the route.
+- **Reference storefront.** `apps/storefront`, Next.js 16 App Router. Home, category, product and the cart drawer (`custom` key `cart_drawer`, rendered in the root layout) render only through `<LayoutZone>`. The definitions are in `src/layouts/definitions.ts`; `pnpm --filter @commerce/storefront layouts:check|push` runs the CLI on them.
+  - Pages are `force-dynamic`, so the build never reads the API. Without `COMMERCE_API_URL`, every page renders its code defaults.
+  - Visible text comes only from layout fields or catalog data. There are no JSX literals (01 §17).
+  - Catalog grids, product details and the cart itself are not part of F27. They come with the storefront slices of F07/F12.
+
 ---
 
 ## 17. Open questions
