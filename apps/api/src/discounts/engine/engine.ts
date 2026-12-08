@@ -1216,11 +1216,9 @@ export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig
   };
   catalogueStage(run);
   for (const state of lines) {
-    // Gift lines are priced at zero by their gift discount and take no part in bases (BR-F13-11).
-    state.remaining = state.active ? state.catalogueUnit * BigInt(state.line.quantity) : 0n;
-    if (!state.active) state.remaining = state.catalogueUnit * BigInt(state.line.quantity);
-    // Step 3 (line offers, F13.6) would reduce `remaining` here.
-    state.beforeOrder = state.remaining - state.lineOffer;
+    // Step 3 (line offers, F13.6) reduces `remaining` by `lineOffer`. Gift lines keep their price
+    // here; their gift discount prices them at zero and they take no part in bases (BR-F13-11).
+    state.beforeOrder = state.catalogueUnit * BigInt(state.line.quantity) - state.lineOffer;
     state.remaining = state.beforeOrder;
   }
   orderStage(run);

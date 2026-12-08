@@ -1,4 +1,5 @@
 import {
+  discountEvaluate,
   discountSettingsGet,
   discountSettingsUpdate,
   promotionActivate,
@@ -37,6 +38,7 @@ import type { Redis } from 'ioredis';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { catalogueCache, DISCOUNTS_REFRESH_JOB } from './catalogue-cache.js';
 import { catalogueHandlers } from './catalogue.handlers.js';
+import { evaluateHandlers } from './evaluate.handlers.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
   resolveDiscountDependencies,
@@ -145,5 +147,6 @@ export class DiscountsModule
     const c = catalogueHandlers(this.deps);
     this.handlers.implement(promotionMatchedVariants, c.matchedVariants);
     this.handlers.implement(promotionOffersForProduct, c.offersForProduct);
+    this.handlers.implement(discountEvaluate, evaluateHandlers(this.deps).evaluate);
   }
 }

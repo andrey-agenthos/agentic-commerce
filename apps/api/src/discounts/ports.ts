@@ -5,6 +5,9 @@ import { DbCategoryLocales, type CategoryLocales } from '../categories/ports.js'
 import type { EventContext } from '../attributes/support.js';
 import type { DiscountedPriceResult, DiscountedPriceRow } from '../products/price-ledger.js';
 import { productPricing } from '../products/pricing.js';
+import { resolveInventoryDependencies } from '../inventory/ports.js';
+import { EngineStockAvailability } from '../inventory/storefront-availability.js';
+import { DbGiftCatalog, type GiftCatalog } from './engine/config.js';
 import { DbCatalogueFacts, type CatalogueFactsSource } from './facts.js';
 
 // Ports of the discounts module (F13). Modules that do not exist yet plug in through them.
@@ -121,6 +124,8 @@ export type DiscountDependencies = {
   facts: CatalogueFactsSource;
   pricing: DiscountedPriceWriter;
   offerProducts: OfferProducts;
+  /** Gift reward candidates: listing and F10 availability (F13.7). */
+  gifts: GiftCatalog;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
@@ -137,6 +142,9 @@ export function resolveDiscountDependencies(
     facts: options.facts ?? new DbCatalogueFacts(),
     pricing: options.pricing ?? productPricing(),
     offerProducts: options.offerProducts ?? new DbOfferProducts(),
+    gifts:
+      options.gifts ??
+      new DbGiftCatalog(new EngineStockAvailability(resolveInventoryDependencies())),
     now: options.now ?? (() => new Date()),
   };
 }
