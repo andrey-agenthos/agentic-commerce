@@ -21,6 +21,7 @@ import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js'
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { entryPrice, fitsCurrency, formatDecimal, parseDecimal, type EntryRow } from './engine.js';
+import { omnibusHook } from './omnibus.js';
 import type { CatalogListing, CatalogVariant, PriceListDependencies } from './ports.js';
 import type { PriceResolver } from './resolver.js';
 import { toListRow } from './resolver.js';
@@ -134,6 +135,7 @@ export function tierProblem(
 
 /** The entry service, shared by the operations and the CSV import (F12.8). */
 export function entryService(deps: PriceListDependencies) {
+  const omnibus = omnibusHook(deps);
   async function decimalsOf(currency: string): Promise<number> {
     const [row] = await db
       .select({ decimals: schema.currency.decimals })
@@ -480,6 +482,8 @@ export function entryService(deps: PriceListDependencies) {
     operation: string,
   ): Promise<void> {
     if (change.upserted + change.deleted === 0) return;
+    // §8.11: a live consumer-facing list records the new prices of the variants it touched.
+    await omnibus.entriesChanged(list, change, deps.now());
     await emit(context, 'price_list.entries_changed', list.id, {
       price_list_id: listPublicId(list.id),
       upserted: change.upserted,

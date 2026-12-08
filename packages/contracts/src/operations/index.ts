@@ -134,6 +134,8 @@ import './attribute-storefront.js';
 export * from './attribute-storefront.js';
 import './price-lists.js';
 export * from './price-lists.js';
+import './price-storefront.js';
+export * from './price-storefront.js';
 import './payment-config.js';
 export * from './payment-config.js';
 import './payment-transactions.js';

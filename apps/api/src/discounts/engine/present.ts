@@ -17,6 +17,7 @@ const sourcePrefix: Record<string, string> = {
   promotion: 'prm',
   bundle_offer: 'prm',
   voucher: 'vch',
+  price_list: 'prl',
 };
 
 /** The engine result with public ids and amounts in the currency's decimals. */
@@ -63,6 +64,7 @@ export function presentResult(result: EngineResult): DiscountResult {
     currency: result.currency,
     lines: result.lines.map((line) => ({
       line_id: line.line_id,
+      price_source: line.price_source,
       base_unit_price: amount(line.base_unit_price),
       catalogue_unit_price: amount(line.catalogue_unit_price),
       catalogue_discount_id: line.catalogue_discount_id,

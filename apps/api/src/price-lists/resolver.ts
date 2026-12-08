@@ -12,6 +12,7 @@ import { findRateRow, type RateRow } from '../taxes/engine/engine.js';
 import { formatDecimal, netToGross, parseDecimal } from '../taxes/engine/money.js';
 import {
   effectiveState,
+  entryPrice,
   matchAssignment,
   needsScopeFacts,
   resolvePrice,
@@ -55,6 +56,8 @@ export function toListRow(row: typeof schema.priceList.$inferSelect): ListRow {
     id: row.id,
     name: row.name,
     code: row.code,
+    storefront_label: row.storefront_label,
+    is_consumer_facing: row.is_consumer_facing,
     channel_id: row.channel_id,
     currency: row.currency,
     type: row.type,
@@ -450,7 +453,68 @@ export function priceResolver(deps: PriceListDependencies) {
     return { outcome, considered };
   }
 
-  return { channel, decimalsOf, resolve, explain, entriesFor, loadVariants, candidateLists };
+  /**
+   * §8.6.1 the tier table of one variant (`storefront_price.tiers`, F12.9): the tiers of the
+   * winning list at quantity 1 and of every matching list of the same priority, merged by taking
+   * the lowest unit price per threshold; capped like resolution. `base` is the listing price.
+   */
+  async function tiers(
+    request: ResolveRequest,
+  ): Promise<{ base: bigint | null; tiers: { min_quantity: number; amount: bigint }[] }> {
+    const variantId = request.variantIds[0] as string;
+    const shopper = shopperOf(request.customerId, await groupsOf(request.customerId));
+    const matching = (await candidateLists(request.environmentId, request.channel))
+      .filter(({ list }) => effectiveState(list, request.at) === 'live')
+      .flatMap(({ list, assignments }) => {
+        const matched_by = matchAssignment(assignments, shopper);
+        return matched_by ? [{ list, matched_by }] : [];
+      })
+      .slice(0, 50);
+    const loaded = await loadVariants(
+      { ...request, quantity: 1 },
+      matching.map((item) => item.list),
+    );
+    const variant = loaded.variants.get(variantId);
+    const listing = loaded.listings.get(variantId);
+    if (!variant || !listing?.price || variant.is_gift_card) return { base: null, tiers: [] };
+    const base = parseDecimal(listing.price);
+    const entries = await entriesFor(
+      matching.map((item) => item.list.id),
+      [variant],
+    );
+    const outcome = outcomeFor({ ...request, quantity: 1 }, variant, loaded, matching, entries);
+    const withEntries = matching.filter(({ list }) => {
+      const own = entries.get(list.id)?.get(variantId);
+      return own !== undefined && own.variant.length + own.product.length > 0;
+    });
+    const top = outcome.winner?.list.priority ?? withEntries[0]?.list.priority;
+    if (top === undefined) return { base, tiers: [] };
+    const merged = new Map<number, bigint>();
+    const keep = (quantity: number, amount: bigint) => {
+      const held = merged.get(quantity);
+      if (held === undefined || amount < held) merged.set(quantity, amount);
+    };
+    for (const { list } of withEntries) {
+      if (list.priority !== top) continue;
+      const own = entries.get(list.id)?.get(variantId) ?? { variant: [], product: [] };
+      for (const entry of own.variant.length > 0 ? own.variant : own.product) {
+        let amount = entryPrice(list, entry, listing, request.channel.decimals);
+        if (amount === null) continue;
+        if (list.cap_at_base_price && amount > base) amount = base;
+        keep(entry.min_quantity, amount);
+      }
+    }
+    if (outcome.winner && outcome.winner.list.priority === top && !merged.has(1))
+      keep(1, outcome.winner.price.amount);
+    return {
+      base,
+      tiers: [...merged.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([min_quantity, amount]) => ({ min_quantity, amount })),
+    };
+  }
+
+  return { channel, decimalsOf, resolve, explain, entriesFor, loadVariants, candidateLists, tiers };
 }
 
 export type PriceResolver = ReturnType<typeof priceResolver>;

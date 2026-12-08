@@ -911,8 +911,16 @@ compare_at_for(l, p, listing) = switch l.compare_at_mode: none → null; base_pr
 
 Line offers / order promotions / vouchers (steps 3–4): units with `source = price_list` are eligible iff `allow_order_discounts = true` **and** the F13 promotion/voucher has `exclude_price_list_items = false` (F13 BR-F13-24). Loyalty redemptions (F20) follow order-level rules.
 
+**Contract with the F13 engine (F12.9).** F12 hands each list-priced line to F13 as `price_list` provenance (`discountProvenance(resolution)` in the price-lists module; the same object on the line of `discount.evaluate`): `{price_list_id, name (storefront_label ?? name), promotion_policy, allow_order_discounts, report_as_discount, list_unit_price, listing_unit_price}`, with `price_source = price_list` and `base_unit_price` = the resolved list price. The F13 engine applies the table above itself, so F15 (and the storefront, §9.7) only pass the provenance:
+- `exclusive`: catalogue rules are skipped for the line (exclusion `PRICE_LIST_EXCLUSIVE`).
+- `stack`: catalogue rules apply to the list price under BR-F13-24 (`exclude_price_list_items`).
+- `best_of`: the engine prices the line as if it had no list (on `listing_unit_price`, `price_source = listing`, so `exclude_price_list_items` does not apply); if the promoted price is strictly lower than the list price, the line continues as a listing-priced line (`price_source = listing`, `base_unit_price` = listing price) and the price-list flags no longer apply; otherwise the list stays and the promotions are reported as not applied with reason `LOST_TO_PRICE_LIST`. A tie keeps the list.
+- `allow_order_discounts = false`: non-catalogue, non-shipping rules skip the line (exclusion `PRICE_LIST_NO_ORDER_DISCOUNTS`).
+- Every result line carries `price_source` (`price_list`, `listing`, …), the provenance that won.
+
 #### 8.6.4 `report_as_discount`
 When true: `base_unit_price = listing price`; F15 inserts an AppliedDiscount `{scope: line, source: price_list, source_id: list id, name: list.storefront_label ?? list.name, value_type: fixed_price, value: list price, amount: (base − list price) × qty}` **before** step 2, so step 2 operates on the list price; the undiscounted price shown is the listing price ("List 100.00 · Your price 80.00"). Markups (list > base, only possible when `cap_at_base_price=false`) are never reported as discounts (base = list price).
+In the F13 engine (F12.9) the line keeps `base_unit_price` = list price for rule evaluation; the reported AppliedDiscount has `source = price_list`, `reason = price_list`, `discount_class = catalogue`, and catalogue promotions under `stack` are measured from the listing price, so the line shows listing → list → promoted price.
 
 ### 8.7 Channel price derivation
 
@@ -1049,6 +1057,8 @@ Tax apps are never called for display prices (latency); flat rates (if configure
 | Catalogue promotion start/end | F13 (discounted price cache) | F07/F13 per their specs |
 | **Consumer-facing price list** (`is_consumer_facing = true`, assignment `channel_audience/everyone` or group) | none (list prices are not listings) | F12 calls `F07.variant_price_history.record_effective(variant, channel, amount, source = price_list, source_ref = list id, audience = list id)` on list activation/expiry and entry change, so F07 can compute "lowest price in the previous 30 days" **per audience**. Storefront prior price for list-priced units = F07 prior price for that audience; for B2B lists (`is_consumer_facing = false`) no Omnibus prior price is shown |
 
+**F12.9 status.** The hook is built (`omnibus.ts`: list activation and expiry from the scheduler and status changes, entry changes) and records through the `AudiencePriceHistory` port (`recordEffective`, `priorPrices(audience, channel, variants)`). F07's `variant_price_history` has no audience dimension yet (§17 Q3), so the default implementation is a stub that records nothing and returns no prior price; list-priced units then show no Omnibus prior price until F07 supports the audience. Channel-priced units use F07's prior price as before.
+
 ### 8.12 Tax report data contract (consumed by F22)
 
 F12 defines report semantics; F22 builds them from F18 snapshots (ledger rows carry `tax_country`, `tax_subdivision`, `tax_rate`, `tax_scheme`, `tax_class_id`, net, tax).
@@ -1168,8 +1178,10 @@ F12.8 runs import and export synchronously with the CSV inline (`content`) becau
 
 | Op | Input | Output | Auth | Notes |
 |---|---|---|---|---|
-| `price.for_variants` | `channel`, `variant_ids[≤100]`, `quantity?` (default 1) | per variant `{price {gross, net, display, currency}, base_price, compare_at, prior_price (Omnibus via F07), source: list\|channel, label (storefront_label), tiers_available: bool, tax_rate, is_estimate}` | publishable key (+ customer token for list prices) | Used by PDP/listing re-pricing for B2B (F22 BR-F22-019) |
-| `price.tiers` | `channel`, `variant_id` | `[{min_quantity, unit_price {gross, net, display}, savings_percent}]` | publishable + customer token | Empty for guests unless `channel_audience/everyone` list |
+| `price.for_variants` | `channel`, `variant_ids[≤100]`, `quantity?` (default 1), `country?` | per variant `{variant_id, price {gross, net, display, currency}, base_price, compare_at, prior_price (Omnibus via F07), source: list\|channel, label (storefront_label), promotion_name, tiers_available: bool, next_tier {min_quantity, unit_price}?, tax_rate, is_estimate}` | publishable key (+ customer token for list prices) | Used by PDP/listing re-pricing for B2B (F22 BR-F22-019) |
+| `price.tiers` | `channel`, `variant_id`, `country?` | `[{min_quantity, unit_price {gross, net, display}, savings_percent}]` | publishable + customer token | Empty for guests unless `channel_audience/everyone` list |
+
+Registry names and routes (F12.9): `storefront_price.for_variants` (`POST /storefront/api/price/for-variants`) and `storefront_price.tiers` (`GET /storefront/api/price/tiers/{variant_id}`); operation names are unique across surfaces, so the storefront ops take their own prefix. Both are private (not shared-cacheable) responses. `price` is the price after step 2 (F12 `price.resolve` and then F13 catalogue promotions, §8.6.3), so `promotion_name` names the winning catalogue promotion. Variants the channel does not show (product inactive or deleted, not visible, unpublished, no listing price) are left out of `for_variants`; `tiers` answers `NOT_FOUND` for them. `compare_at` is at least `base_price` when the unit price is below it and is shown only when higher than the unit price. `savings_percent` is against `base_price`, two decimals, rounded half up.
 | `tax.display_settings` | `channel`, `country?` | `{display_gross_prices, prices_entered_with_tax, country_rate_hint}` | publishable | For storefront labels "incl. VAT" / "excl. tax" |
 | `vat.validate` | `vat_id` | `{status, registered_name?}` (no address) | publishable; rate-limited 10/min/IP, 100/h/customer | Used during checkout VAT entry; F15 also validates on `checkout.update` |
 | `tax_exemption.submit` | `certificate_asset_id` (via storefront upload), `reason`, `certificate_number`, `issuing_country`, `issuing_subdivision`, `countries[]`, `subdivisions[]` | TaxExemption (pending_review) | customer token | Only if env setting allows (`tax_configuration.exemption_requires_review` true) |
@@ -1427,7 +1439,7 @@ Customer detail (F14) embeds "Pricing" card (F12 component): price lists that ap
 
 1. **NEW tables**: `vat_number_validation`, `channel_price_lock`, `channel_price_rule_run` (prefix `cpx` proposed) need registry entries.
 2. **F18/F15 columns**: TaxBreakdown fields (§5.13) — `tax_class_name`, `tax_country`, `tax_subdivision`, `tax_scheme`, `tax_breakdown jsonb` on `order_line`/`checkout_line` and shipping equivalents, plus `sales_order.tax_summary`, `tax_calculation_source`, `tax_exempt` flag. F18/F15 must add them (F22 A-8 already expects `tax_rate`, `tax_amount`, `tax_country`).
-3. **F07 Omnibus per audience**: consumer-facing price lists require `variant_price_history` to support an `audience` (price list id) dimension — F07 to confirm or we restrict Omnibus to channel prices only.
+3. **F07 Omnibus per audience**: consumer-facing price lists require `variant_price_history` to support an `audience` (price list id) dimension — F07 to confirm or we restrict Omnibus to channel prices only. *(F12.9: F12 records through the `AudiencePriceHistory` port; the default is a no-op stub until F07 answers, see §8.11.)*
 4. **Price list storefront label translation**: `storefront_label` is customer-facing; add `price_list_translation` (F05 registry) or keep untranslated in v1?
 5. **F13 coupling**: F13 has `exclude_price_list_items` (default true) on promotions/vouchers; combined with F12's `allow_catalogue_promotions`/`allow_order_discounts` the stricter wins. Confirm the double gate is desired (merchant UX may prefer a single setting).
 6. **Northern Ireland / special territories**: correct EU goods treatment for `GB-NIR` (XI) and VAT-excluded territories relies on F05 country data flags; tax app recommended. Confirm acceptable for v1.

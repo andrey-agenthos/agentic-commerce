@@ -5,6 +5,7 @@ import type {
   CatalogVariant,
   PriceListCatalog,
   ScopeFacts,
+  StorefrontFacts,
 } from '../price-lists/ports.js';
 
 // F07's internal read model for F12 price lists (F12 §2: variants, products, channel listings) and
@@ -187,6 +188,29 @@ export class DbPriceListCatalog implements PriceListCatalog {
       });
     }
     return out;
+  }
+
+  async storefrontFacts(
+    channelId: string,
+    variantIds: readonly string[],
+    now: Date,
+  ): Promise<Map<string, StorefrontFacts>> {
+    if (variantIds.length === 0) return new Map();
+    // The visibility of the storefront product read (§8.8) and its Omnibus prior price (§8.6).
+    const rows = await db.execute<{ variant_id: string; prior_price: string | null }>(sql`
+      select v.id as variant_id,
+        case when coalesce((select s.catalog_settings->>'omnibus_mode' from store_settings s limit 1), 'eu') <> 'off'
+               and t.kind <> 'gift_card' and l.reduction_started_at is not null
+             then coalesce(l.prior_price_override_amount, l.prior_price_amount)::text end as prior_price
+      from product_variant v
+      join product p on p.id = v.product_id
+      join product_type t on t.id = p.product_type_id
+      join product_channel_listing c on c.product_id = p.id and c.channel_id = ${channelId}::uuid
+      join variant_channel_listing l on l.variant_id = v.id and l.channel_id = ${channelId}::uuid
+      where v.id in (${uuids(variantIds)}) and v.deleted_at is null
+        and p.deleted_at is null and p.status = 'active' and c.is_visible_cached
+        and (c.unpublish_at is null or c.unpublish_at > ${now}) and l.price_amount is not null`);
+    return new Map(rows.rows.map((row) => [row.variant_id, { prior_price: row.prior_price }]));
   }
 
   async search(

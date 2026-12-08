@@ -25,6 +25,7 @@ import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js'
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { effectiveState } from './engine.js';
+import { omnibusHook } from './omnibus.js';
 import type { PriceListDependencies } from './ports.js';
 import {
   assigneeEventRef,
@@ -200,6 +201,7 @@ const DIFFED = [
 ] as const;
 
 export function priceListHandlers(deps: PriceListDependencies) {
+  const omnibus = omnibusHook(deps);
   async function channelOf(ref: string, field: string) {
     const id = decodePublicId('chn', ref);
     const [row] = await db
@@ -362,6 +364,8 @@ export function priceListHandlers(deps: PriceListDependencies) {
         effective_state: 'live',
       });
     }
+    // §8.11: consumer-facing lists record their prices per audience when they start or stop.
+    await omnibus.boundary(before, row, at);
     return row;
   }
 

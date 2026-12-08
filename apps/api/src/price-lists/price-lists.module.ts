@@ -18,6 +18,8 @@ import {
   priceListUnarchive,
   priceListUpdate,
   priceResolve,
+  storefrontPriceForVariants,
+  storefrontPriceTiers,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -40,7 +42,9 @@ import {
 } from './ports.js';
 import { priceHandlers } from './price.handlers.js';
 import { priceResolver } from './resolver.js';
+import { omnibusHook } from './omnibus.js';
 import { priceListScheduler } from './scheduler.js';
+import { storefrontPriceHandlers } from './storefront.handlers.js';
 import { transferHandlers } from './transfer.handlers.js';
 
 const PRICE_LIST_DEPENDENCIES = Symbol('PRICE_LIST_DEPENDENCIES');
@@ -82,7 +86,7 @@ export class PriceListsModule
   onApplicationBootstrap(): void {
     const connection = this.config.jobsConnection;
     if (!connection) return;
-    const scheduler = priceListScheduler(this.deps.now);
+    const scheduler = priceListScheduler(this.deps.now, omnibusHook(this.deps));
     this.#running = startJobProcessor(
       PRICE_LISTS_TICK_JOB,
       async () => {
@@ -127,5 +131,9 @@ export class PriceListsModule
     this.handlers.implement(priceListImportEntries, x.importEntries);
     this.handlers.implement(priceListExportEntries, x.exportEntries);
     this.handlers.implement(priceListBulkAdjust, x.bulkAdjust);
+    // F12.9: the shopper's price on the Storefront API.
+    const s = storefrontPriceHandlers(this.deps, resolver);
+    this.handlers.implement(storefrontPriceForVariants, s.forVariants);
+    this.handlers.implement(storefrontPriceTiers, s.tiers);
   }
 }

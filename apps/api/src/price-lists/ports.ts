@@ -1,6 +1,7 @@
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { CustomerGroupDirectoryOfF14, CustomerGroupPricingContext } from '../customers/groups.js';
+import { EngineCataloguePrices } from '../discounts/catalogue-prices.js';
 import { AllowAllEntitlements, type Entitlements } from '../entitlements/ports.js';
 import { KeyChannelAccess, type ChannelAccess } from '../products/ports.js';
 import { DbPriceListCatalog } from '../products/price-list-catalog.js';
@@ -63,8 +64,128 @@ export interface PriceListCatalog {
   /** The variants among `variantIds` that are listed with a price in a channel of `currency`. */
   listedInCurrency(currency: string, variantIds: readonly string[]): Promise<Set<string>>;
   scopeFacts(variantIds: readonly string[]): Promise<Map<string, ScopeFacts>>;
+  /**
+   * The variants shown in a channel's storefront at `now` (F07 §8.8: product active, listing
+   * published, priced), with their EU Omnibus prior price; hidden variants are absent (F12.9).
+   */
+  storefrontFacts(
+    channelId: string,
+    variantIds: readonly string[],
+    now: Date,
+  ): Promise<Map<string, StorefrontFacts>>;
   /** Variants whose SKU, or whose product's name, contains `text` (at most `limit`). */
   search(text: string, limit: number): Promise<{ variant_ids: string[]; product_ids: string[] }>;
+}
+
+/** What the storefront shows next to a channel price (F07 §8.6, §8.8). */
+export type StorefrontFacts = {
+  /** The Omnibus prior price while the listing is in a price reduction (`omnibus_mode = eu`). */
+  prior_price: string | null;
+};
+
+/** F12 §8.6.3: the price list behind a list-priced line, as the F13 engine takes it. */
+export type PriceListProvenance = {
+  price_list_id: string;
+  name: string;
+  promotion_policy: 'exclusive' | 'stack' | 'best_of';
+  allow_order_discounts: boolean;
+  report_as_discount: boolean;
+  list_unit_price: string;
+  listing_unit_price: string;
+};
+
+export type PromotionInputLine = {
+  variant_id: string;
+  quantity: number;
+  /** Step 1 (`price.resolve`): the base unit price and where it came from. */
+  base_unit_price: string;
+  price_source: 'listing' | 'price_list';
+  price_list: PriceListProvenance | null;
+};
+
+export type PromotedPrice = {
+  /** The unit price after step 2. */
+  unit_price: string;
+  /** The base after step 2: the listing price when `best_of` let a promotion win. */
+  base_unit_price: string;
+  price_source: 'listing' | 'price_list';
+  /** The catalogue promotion that set `unit_price`, if any. */
+  promotion_name: string | null;
+};
+
+/**
+ * Pipeline step 2 for the storefront price of single units (F12 §8.6.3, §9.7): the F13 catalogue
+ * promotions with the price list's `promotion_policy`. The implementation belongs to F13
+ * (`discounts/catalogue-prices.ts`, the engine F15 runs at checkout).
+ */
+export interface CataloguePromotionPrices {
+  apply(input: {
+    environmentId: string;
+    channel: { id: string; currency: string; decimals: number };
+    shopper: { customer_id: string | null; group_ids: readonly string[] };
+    lines: readonly PromotionInputLine[];
+    locale: string | null;
+    now: Date;
+  }): Promise<Map<string, PromotedPrice>>;
+}
+
+/** No catalogue promotions (tests of step 1 alone). */
+export class NoCataloguePromotions implements CataloguePromotionPrices {
+  apply(input: { lines: readonly PromotionInputLine[] }): Promise<Map<string, PromotedPrice>> {
+    return Promise.resolve(
+      new Map(
+        input.lines.map((line) => [
+          line.variant_id,
+          {
+            unit_price:
+              line.price_list?.report_as_discount === true
+                ? line.price_list.list_unit_price
+                : line.base_unit_price,
+            base_unit_price: line.base_unit_price,
+            price_source: line.price_source,
+            promotion_name: null,
+          },
+        ]),
+      ),
+    );
+  }
+}
+
+/** One effective list price of an audience (a consumer-facing list) in a channel (F12 §8.11). */
+export type AudiencePrice = {
+  variant_id: string;
+  channel_id: string;
+  currency: string;
+  /** Null: the list no longer prices the variant (ended, deactivated, entry removed). */
+  amount: string | null;
+  source: 'price_list';
+  source_ref: string;
+  /** The audience is the price list (F12 §8.11, §17 Q3). */
+  audience: string;
+};
+
+/**
+ * F07 `variant_price_history.record_effective` per audience (F12 §8.11): consumer-facing price
+ * lists record their effective prices so the storefront can show the lowest price of the previous
+ * 30 days per audience. F07's history has no audience dimension yet (F12 §17 Q3), so the default
+ * records nothing and knows no prior price (91 rule 3).
+ */
+export interface AudiencePriceHistory {
+  recordEffective(rows: readonly AudiencePrice[]): Promise<void>;
+  /** The Omnibus prior price per variant for an audience while a reduction is in force. */
+  priorPrices(
+    audience: string,
+    channelId: string,
+    variantIds: readonly string[],
+  ): Promise<Map<string, string>>;
+}
+export class NoAudiencePriceHistory implements AudiencePriceHistory {
+  recordEffective(): Promise<void> {
+    return Promise.resolve();
+  }
+  priorPrices(): Promise<Map<string, string>> {
+    return Promise.resolve(new Map<string, string>());
+  }
 }
 
 /** F14 `customer.resolve_pricing_context` (F14 §9, BR-F14-39): the customer's active groups. */
@@ -111,6 +232,10 @@ export type PriceListDependencies = {
   channels: ChannelAccess;
   /** The tax class of variants, for converting cost into a gross channel's entered basis. */
   taxClasses: TaxClassResolver;
+  /** Step 2 for storefront prices (F12.9). */
+  promotions: CataloguePromotionPrices;
+  /** Omnibus per audience for consumer-facing lists (F12.9). */
+  audienceHistory: AudiencePriceHistory;
   now: () => Date;
 };
 
@@ -128,6 +253,8 @@ export function resolvePriceListDependencies(
     entitlements: options.entitlements ?? new AllowAllEntitlements(),
     channels: options.channels ?? new KeyChannelAccess(),
     taxClasses: options.taxClasses ?? new NoTaxClassResolver(),
+    promotions: options.promotions ?? new EngineCataloguePrices(),
+    audienceHistory: options.audienceHistory ?? new NoAudiencePriceHistory(),
     now: options.now ?? (() => new Date()),
   };
 }

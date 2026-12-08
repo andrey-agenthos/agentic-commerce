@@ -12,6 +12,7 @@ import type {
   EngineResult,
   GiftLine,
   LineResult,
+  PriceListProvenance,
   PromotionConfig,
   ReasonCode,
   RewardValueType,
@@ -123,6 +124,15 @@ type LineState = {
   active: boolean;
   isGiftCard: boolean;
   base: bigint;
+  /**
+   * Step 1 provenance (F12 §8.6.3): `price_list` or `listing`. `best_of` turns a list-priced line
+   * into a listing-priced one when a promotion of the listing price wins.
+   */
+  priceSource: string;
+  /** The price list of a list-priced line, null once it no longer restricts later steps. */
+  priceList: PriceListProvenance | null;
+  /** The unit price step 2 starts from: the list price of a reported list reduction, else `base`. */
+  preCatalogue: bigint;
   catalogueUnit: bigint;
   catalogue: Combinable | null;
   catalogueDiscountId: string | null;
@@ -265,8 +275,17 @@ function lineExclusion(
   const { line } = state;
   if (!state.active) return 'GIFT_OR_CHILD_LINE';
   if (state.isGiftCard && !run.config.settings.gift_cards_discountable) return 'GIFT_CARD_PRODUCT';
-  if (rules.exclude_price_list_items && line.price_source === 'price_list')
+  if (rules.exclude_price_list_items && state.priceSource === 'price_list')
     return 'PRICE_LIST_ITEM';
+  // F12 §8.6.3: the price list's own gates. `exclusive` keeps catalogue promotions off its units
+  // (`best_of` compares them in `catalogueStage`); `allow_order_discounts = false` keeps line
+  // offers, order promotions, vouchers and loyalty discounts off them.
+  if (state.priceList && me) {
+    if (me.cls === 'catalogue' && state.priceList.promotion_policy === 'exclusive')
+      return 'PRICE_LIST_EXCLUSIVE';
+    if (me.cls !== 'catalogue' && me.cls !== 'shipping' && !state.priceList.allow_order_discounts)
+      return 'PRICE_LIST_NO_ORDER_DISCOUNTS';
+  }
   const compareAt = units(line.compare_at_unit_price);
   if (
     rules.exclude_discounted_items &&
@@ -503,6 +522,14 @@ function catalogueStage(run: Run) {
   const promotions = config.promotions.filter((p) => p.type === 'catalogue').sort(byPromotionOrder);
   for (const state of run.lines) {
     if (!state.active) continue;
+    // F12 §8.6.3 `best_of`: the promotions are weighed on the listing price, as for a customer
+    // without the list; the cheaper of the list price and that promoted price wins (a tie keeps
+    // the list).
+    const bestOf = state.priceList?.promotion_policy === 'best_of' ? state.priceList : null;
+    const basis = bestOf ? parseDecimal(bestOf.listing_unit_price) : state.preCatalogue;
+    const subject: LineState = bestOf
+      ? { ...state, priceSource: 'listing', priceList: null, base: basis, preCatalogue: basis }
+      : state;
     type Candidate = { price: bigint; p: PromotionConfig; rule: RuleConfig };
     const candidates: Candidate[] = [];
     for (const p of promotions) {
@@ -523,14 +550,14 @@ function catalogueStage(run: Run) {
       let best: Candidate | null = null;
       for (const rule of [...p.rules].sort((a, b) => a.sort_order - b.sort_order)) {
         if (!rule.channels[ctx.channel.id]) continue;
-        if (!matches(run, state, rule.catalogue_predicate)) continue;
-        const excluded = lineExclusion(run, state, p, me);
+        if (!matches(run, subject, rule.catalogue_predicate)) continue;
+        const excluded = lineExclusion(run, subject, p, me);
         if (excluded) {
           reason(run, p, 'EXCLUDED_ITEM', { detail: excluded, line_id: state.line.line_id });
           continue;
         }
-        const price = catalogueUnitPrice(rule, ctx.channel.id, state.base, run.decimals);
-        if (price === null || price >= state.base) {
+        const price = catalogueUnitPrice(rule, ctx.channel.id, basis, run.decimals);
+        if (price === null || price >= basis) {
           reason(run, p, 'NO_PRICE_IMPROVEMENT', { line_id: state.line.line_id });
           continue;
         }
@@ -544,10 +571,29 @@ function catalogueStage(run: Run) {
     }
     // Ties keep the promotion order (priority, start, creation, id): sort is stable.
     candidates.sort((a, b) => (a.price < b.price ? -1 : a.price > b.price ? 1 : 0));
-    const winner = candidates[0];
+    let winner = candidates[0];
+    if (bestOf && winner && winner.price >= state.preCatalogue) {
+      for (const lost of candidates) {
+        reason(run, lost.p, 'LOST_TO_PRICE_LIST', {
+          with: bestOf.price_list_id,
+          line_id: state.line.line_id,
+        });
+      }
+      winner = undefined;
+    }
+    if (bestOf && winner) {
+      // The promoted listing price wins: the line is priced from the listing, so the list's flags
+      // no longer restrict later steps (§8.6.3) and no list reduction is reported.
+      state.priceSource = 'listing';
+      state.priceList = null;
+      state.base = basis;
+      state.preCatalogue = basis;
+      state.catalogueUnit = basis;
+    }
+    reportPriceList(run, state);
     if (!winner) continue;
     const id = nextId(run);
-    const unitDiscount = state.base - winner.price;
+    const unitDiscount = state.preCatalogue - winner.price;
     const amount = unitDiscount * BigInt(state.line.quantity);
     const rc = winner.rule.channels[ctx.channel.id];
     state.catalogueUnit = winner.price;
@@ -586,6 +632,43 @@ function catalogueStage(run: Run) {
       });
     }
   }
+}
+
+/**
+ * F12 §8.6.4 `report_as_discount`: the line's base stays the listing price and the list reduction
+ * is a `source = price_list` discount recorded before step 2, which then starts from the list
+ * price. Markups are never reported (the resolution then gives the list price as base).
+ */
+function reportPriceList(run: Run, state: LineState) {
+  const list = state.priceList;
+  if (!list?.report_as_discount || state.preCatalogue >= state.base) return;
+  const unitDiscount = state.base - state.preCatalogue;
+  const amount = unitDiscount * BigInt(state.line.quantity);
+  run.applied.push({
+    id: nextId(run),
+    scope: 'line',
+    line_id: state.line.line_id,
+    source: 'price_list',
+    source_id: list.price_list_id,
+    promotion_rule_id: null,
+    voucher_code: null,
+    voucher_code_id: null,
+    name: list.name,
+    reason: 'price_list',
+    value_type: 'fixed_price',
+    value: list.list_unit_price,
+    amount,
+    currency: run.ctx.channel.currency,
+    allocations: [{ line_id: state.line.line_id, amount }],
+    discount_class: 'catalogue',
+    promotion_type: null,
+    quantity_affected: state.line.quantity,
+    application_count: null,
+    is_gift_reward: false,
+    unit_amounts: [
+      { line_id: state.line.line_id, units: state.line.quantity, unit_discount: unitDiscount },
+    ],
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1219,12 +1302,21 @@ export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig
   const lines = [...ctx.lines].sort(byLineOrder).map((line): LineState => {
     const base = parseDecimal(line.base_unit_price);
     const facts = config.facts[line.variant_id];
+    const priceList = line.price_source === 'price_list' ? (line.price_list ?? null) : null;
+    // §8.6.4: with a reported list reduction, step 2 starts from the list price.
+    const preCatalogue =
+      priceList?.report_as_discount === true
+        ? min(base, parseDecimal(priceList.list_unit_price))
+        : base;
     return {
       line,
       active: !line.is_gift && line.bundle_parent_line_id === null,
       isGiftCard: facts?.product_kind === 'gift_card',
       base,
-      catalogueUnit: base,
+      priceSource: line.price_source,
+      priceList,
+      preCatalogue,
+      catalogueUnit: preCatalogue,
       catalogue: null,
       catalogueDiscountId: null,
       lineOffer: 0n,
@@ -1257,6 +1349,7 @@ export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig
   loyaltyStage(run);
   const lineResults: LineResult[] = lines.map((state) => ({
     line_id: state.line.line_id,
+    price_source: state.priceSource,
     base_unit_price: state.base,
     catalogue_unit_price: state.catalogueUnit,
     catalogue_discount_id: state.catalogueDiscountId,
@@ -1407,7 +1500,13 @@ export function evaluateShipping(
       line,
       active: !line.is_gift && line.bundle_parent_line_id === null,
       isGiftCard: facts?.product_kind === 'gift_card',
-      base: parseDecimal(line.base_unit_price),
+      base: result?.base_unit_price ?? parseDecimal(line.base_unit_price),
+      priceSource: result?.price_source ?? line.price_source,
+      priceList:
+        (result?.price_source ?? line.price_source) === 'price_list'
+          ? (line.price_list ?? null)
+          : null,
+      preCatalogue: result?.base_unit_price ?? parseDecimal(line.base_unit_price),
       catalogueUnit: result?.catalogue_unit_price ?? parseDecimal(line.base_unit_price),
       catalogue: catalogueApplied.find((entry) => entry.id === catalogueId) ?? null,
       catalogueDiscountId: result?.catalogue_discount_id ?? null,

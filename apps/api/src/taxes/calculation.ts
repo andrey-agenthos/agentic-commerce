@@ -2,6 +2,7 @@
 // environment scope and binds `tax.calculate`, `tax.simulate` and `tax.estimate_display_price`.
 import {
   decodePublicId,
+  encodePublicId,
   type taxCalculate,
   type taxEstimateDisplayPrice,
   type taxSimulate,
@@ -213,6 +214,30 @@ const money = (value: string, field: string): bigint => {
     throw invalid(field, `Not an amount: ${value}`);
   }
 };
+
+export type DisplayPrice = ReturnType<typeof estimateDisplayPrice>;
+
+/**
+ * §8.10 for the storefront price of F12.9: the display amounts of several amounts (4-decimal
+ * units) in one channel, each with its tax class (raw uuid; null = the default class). Flat rates
+ * only, flagged `is_estimate`; `country` defaults to the channel's country.
+ */
+export async function estimateDisplayPrices(
+  channelId: string,
+  country: string | undefined,
+  items: readonly { amount: bigint; tax_class_id: string | null; gift_card: boolean }[],
+): Promise<DisplayPrice[]> {
+  if (items.length === 0) return [];
+  const prepared = await prepare(encodePublicId('chn', channelId), { country }, undefined, {
+    lineRefs: items.map((item) => ({
+      tax_class_id: item.tax_class_id === null ? null : encodePublicId('txc', item.tax_class_id),
+      kind: item.gift_card ? ('gift_card' as const) : ('standard' as const),
+    })),
+  });
+  return items.map((item, index) =>
+    estimateDisplayPrice(prepared.engine, prepared.classOf(index), item.amount),
+  );
+}
 
 export function calculationHandlers(deps: TaxesDependencies) {
   type Calculation = Parameters<OperationHandler<typeof taxCalculate>>[0];
