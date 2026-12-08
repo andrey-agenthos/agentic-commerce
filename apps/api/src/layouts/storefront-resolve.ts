@@ -44,8 +44,6 @@ import type { LayoutStorefrontReads, StorefrontReadScope } from './storefront-re
 
 /** Seconds a shared cache keeps a response; purges by tag keep it fresh before that. */
 const SHARED_TTL_SECONDS = 60;
-/** F04 §8.16: at most 1 000 tags per response. */
-const MAX_TAGS = 1000;
 
 type Candidate = { type: TargetType; id: string | null; key: string | null };
 type Channel = { id: string; publicId: string; locale: string };
@@ -410,7 +408,10 @@ export function storefrontLayoutResolveHandler(
 
 const EMPTY: Definitions = { format: 1, blocks: {}, sections: {}, templates: {} };
 
-/** BR-F27-33 (preview never cached), BR-F27-34 (tags), F04 §8.16 (shared cache headers). */
+/**
+ * BR-F27-33 (preview never cached), BR-F27-34 (tags): the gateway's shared Storefront cache layer
+ * (F04.15) turns these hints into `Cache-Control`, `Surrogate-Key`, `ETag` and `Vary`.
+ */
 function cacheHeaders(
   context: OperationContext,
   tags: ReadonlySet<string>,
@@ -418,16 +419,10 @@ function cacheHeaders(
   channel: Channel,
 ): void {
   if (preview) {
-    context.response.append('Cache-Control', 'private, no-store');
+    context.cache?.private();
     return;
   }
-  context.response.append(
-    'Cache-Control',
-    `public, max-age=0, s-maxage=${String(SHARED_TTL_SECONDS)}`,
-  );
-  context.response.append('Vary', 'Authorization, X-Publishable-Key, Accept-Language');
-  const all = [`chn:${channel.publicId}`, ...tags].filter((tag) => tag.length <= 64);
-  context.response.append('Surrogate-Key', all.slice(0, MAX_TAGS).join(' '));
+  context.cache?.tag(`chn:${channel.publicId}`, ...tags).maxAge(SHARED_TTL_SECONDS);
 }
 
 /** The response form of field values, with the references looked up once per request. */

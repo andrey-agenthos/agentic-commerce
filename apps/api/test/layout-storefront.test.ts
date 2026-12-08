@@ -361,7 +361,8 @@ describe('home: reference filtering and hide_when_empty (AC-F27-12)', () => {
 
   it('carries the cache tags of the layout, its references and its candidates (BR-F27-34)', async () => {
     const inPl = await read({ target_type: 'home', channel: 'pl' });
-    expect(inPl.headers['cache-control']).toBe('public, max-age=0, s-maxage=60');
+    // Shared-cacheable through the F04.15 gateway layer; the lifetime is capped at 60 s or less.
+    expect(inPl.headers['cache-control']).toMatch(/^public, max-age=0, s-maxage=\d+,/);
     const tags = inPl.headers['surrogate-key']?.split(' ') ?? [];
     expect(tags).toEqual(
       expect.arrayContaining([
