@@ -29,6 +29,7 @@ const MESSAGES = {
   VERSION_NOT_REVERTIBLE:
     'This version cannot be made current: it is already current, still processing or no longer stored.',
   DETACH_INCOMPLETE: 'Some usages of the asset cannot be removed automatically.',
+  ALT_TEXT_PROVIDER_MISSING: 'No installed app provides alt text suggestions.',
 } as const;
 export type MediaErrorCode = keyof typeof MESSAGES;
 

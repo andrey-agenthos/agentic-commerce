@@ -190,6 +190,7 @@ export * from './operations/media-delivery.js';
 export * from './operations/media-usage.js';
 export * from './operations/media-versions.js';
 export * from './operations/media-private.js';
+export * from './operations/media-composites.js';
 export * from './operations/rich-text.js';
 export * from './number-format.js';
 export * from './navigation/index.js';

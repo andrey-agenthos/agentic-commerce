@@ -25,6 +25,9 @@ import {
   assetTransformUrl,
   assetPreviewUrls,
   assetImportFromUrl,
+  mediaAttachFromUrls,
+  mediaFindIssues,
+  mediaGenerateAltTexts,
   assetTagDelete,
   assetTagList,
   assetTagRename,
@@ -74,6 +77,7 @@ import { privateHandlers } from './private.handlers.js';
 import { versionHandlers } from './versions.handlers.js';
 import { purgeExpiredVersions } from './versions.js';
 import { uploadHandlers } from './uploads.handlers.js';
+import { compositeHandlers } from './composites.handlers.js';
 import { MediaDeliveryController } from './delivery.controller.js';
 import { MEDIA_DEPENDENCIES, MEDIA_OPTIONS } from './media.tokens.js';
 import { MediaPipelineRunner } from './pipeline.js';
@@ -140,6 +144,7 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     const trash = trashHandlers(deps, audit);
     const versions = versionHandlers(deps, audit);
     const priv = privateHandlers(deps, audit);
+    const composites = compositeHandlers(deps, audit, assets);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
     h.implement(assetList, assets.list);
@@ -180,6 +185,9 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     h.implement(uploadSessionRetry, uploads.retry);
     h.implement(assetUploadInline, uploads.uploadInline);
     h.implement(assetImportFromUrl, (input, context) => importFromUrl(input, context, deps, audit));
+    h.implement(mediaFindIssues, composites.findIssues);
+    h.implement(mediaAttachFromUrls, composites.attachFromUrls);
+    h.implement(mediaGenerateAltTexts, composites.generateAltTexts);
     h.implement(imageTransformPresetList, presets.list);
     h.implement(imageTransformPresetGet, presets.get);
     h.implement(imageTransformPresetCreate, presets.create);

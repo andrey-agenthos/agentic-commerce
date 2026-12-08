@@ -918,6 +918,8 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | Configuration (`settings`) | Settings hub | `/settings` | F05 | `settings:read` | — |
 | | Store settings (General, Legal, Branding, Numbering, URLs, Data retention) | `/settings/general` … | F05 | `settings:read` | — |
 | | Discounts & gift cards (default gift card expiry, code rules, store credit expiry) | `/settings/discounts` | F13 | `discounts:read` | — |
+| | Media (upload limits, privacy, delivery, retention) | `/settings/media` | F09 | `assets:read` | — |
+| | Image presets | `/settings/media/presets` | F09 | `assets:read` | — |
 | | Snapshots & data (backups, restore, reset) | `/settings/snapshots` | F02 §12.21 | `org.environments:read` | running operation |
 | | Staff members (people with access to this store) | `/settings/staff` | F02 §12.21 | `org.members:read` | — |
 | | Roles & permissions (Saleor: permission groups) | `/settings/roles` | F02 §12.21 | `org.roles:read` | — |

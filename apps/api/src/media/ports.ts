@@ -149,7 +149,21 @@ export class NoCdn implements MediaCdn {
 }
 export const MEDIA_CDN = Symbol('MEDIA_CDN');
 
+/**
+ * F09.12: the app that answers `asset.suggest_alt_text` (§9.6). Until that slice installs one per
+ * environment, the default is none and `media.generate_alt_texts` answers ALT_TEXT_PROVIDER_MISSING.
+ */
+export interface AltTextProvider {
+  suggest(request: {
+    asset_id: string;
+    name: string;
+    mime_type: string | null;
+    locale: string;
+  }): Promise<string | null>;
+}
+
 export type MediaDependencies = {
+  altText: AltTextProvider | null;
   /** F09.8: the SSRF-safe fetcher of URL imports, oEmbed and external video posters. */
   fetcher: UrlFetcher;
   delivery: MediaDelivery;
@@ -173,6 +187,7 @@ export function defaultMediaDependencies(): MediaDependencies {
     delivery: new DerivedMediaDelivery(),
     cdn: new NoCdn(),
     fetcher: new SafeUrlFetcher(),
+    altText: null,
     now: () => new Date(),
   };
 }
