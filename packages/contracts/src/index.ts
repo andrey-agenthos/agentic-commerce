@@ -220,6 +220,7 @@ export * from './operations/brand.js';
 export * from './operations/collection.js';
 export * from './operations/storefront-collection.js';
 export * from './operations/customer.js';
+export * from './operations/customer-auth.js';
 export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './customer-errors.js';
 export * from './operations/warehouse.js';
 export * from './operations/shipping-zone.js';

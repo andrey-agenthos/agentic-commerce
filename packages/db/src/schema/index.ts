@@ -28,6 +28,7 @@ export * from './audit-export.js';
 export * from './categories.js';
 export * from './collections.js';
 export * from './customers.js';
+export * from './customer-auth.js';
 export * from './warehouses.js';
 export * from './inventory.js';
 export * from './webhooks.js';

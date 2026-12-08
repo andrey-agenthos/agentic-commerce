@@ -65,6 +65,15 @@ describe('webhook helpers', () => {
     expect(subscriptionMatches('order.fulfillment.*', 'order.paid')).toBe(false);
   });
 
+  it('delivers a sensitive event only to an exact subscription (F14 §10.1)', () => {
+    const sensitive = { sensitive: true };
+    const type = 'customer.password_reset_requested';
+    expect(subscriptionMatches('customer.*', type, sensitive)).toBe(false);
+    expect(subscriptionMatches('*', type, sensitive)).toBe(false);
+    expect(subscriptionMatches(type, type, sensitive)).toBe(true);
+    expect(subscriptionMatches('customer.*', type)).toBe(true);
+  });
+
   it('does not follow redirects', async () => {
     const server = createServer((_req, res) => {
       res.statusCode = 302;

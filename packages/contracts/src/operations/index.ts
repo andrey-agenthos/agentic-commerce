@@ -90,6 +90,8 @@ import './storefront-collection.js';
 export * from './storefront-collection.js';
 import './customer.js';
 export * from './customer.js';
+import './customer-auth.js';
+export * from './customer-auth.js';
 import './warehouse.js';
 export * from './warehouse.js';
 import './inventory.js';

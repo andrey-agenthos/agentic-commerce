@@ -267,7 +267,7 @@ Purpose: address book entries. Address VO per 01 §5.1. Hard-deleted (orders hol
 
 **Notes**: max 100 addresses per customer (`ADDRESS_LIMIT_REACHED`). Deleting a default address clears the default pointer.
 
-> **Amended 2026-12-04 (06 §6.2).** §5.3–5.6 are Better Auth's tables under our names. Each has Better Auth's columns for its model, the F14 columns below that still apply, and `environment_id` behind RLS. They reference `customer_login`; slice F14.3 fixes the exact column lists (including whether `customer_id` is also kept on them) and writes them back here.
+> **Amended 2026-12-04 (06 §6.2).** §5.3–5.6 are Better Auth's tables under our names. Each has Better Auth's columns for its model, the F14 columns below that still apply, and `environment_id` behind RLS. They reference `customer_login`. *(F14.3)* The exact column lists are written back below: `customer_identity` references `customer_login` only; `customer_session` keeps `customer_id` next to `customer_login_id` (the validator and the session list read it without a join); `customer_token` keeps `customer_id` (a token may exist before a login, e.g. `set_password` for a guest profile).
 >
 > | Table | Now holds |
 > |---|---|
@@ -279,7 +279,11 @@ Purpose: address book entries. Address VO per 01 §5.1. Hard-deleted (orders hol
 
 ### 5.3 `customer_credential`
 
-Purpose: password hash and passkeys. Never returned via any API except passkey metadata (name, created, last used).
+Purpose: passkeys. Never returned via any API except passkey metadata (name, created, last used).
+
+*(F14.3, 06 §6.2)* Passwords do not live here: the hash and `password_algo`, `password_changed_at`, `must_change_password` are columns of the `credential` row of `customer_identity` (§5.4), which is Better Auth's account model. The `kind = password` columns below are superseded; the table arrives with F14.4 for passkeys only.
+
+`customer_login` (06 §6.2, built by F14.3): `id`, `environment_id`, `customer_id` (FK → `customer.id` ON DELETE CASCADE, unique per environment), `email` (citext, unique per environment, always equal to `customer.email`, 06 AU-26), `is_email_confirmed`, `name` (Better Auth's required user field, kept empty), standard columns. One row per registered account; a guest profile has none until it registers.
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -314,10 +318,14 @@ Purpose: social / OIDC logins linked to a customer.
 |---|---|---|---|---|---|
 | `id` | uuid | N | uuidv7 | PK | |
 | `environment_id` | uuid | N | | | |
-| `customer_id` | uuid | N | | FK → `customer.id` ON DELETE CASCADE | |
-| `provider` | text | N | | enum(google\|apple\|facebook\|oidc) | |
-| `provider_key` | text | N | | ≤ 64; = provider for built-ins; slug of configured OIDC provider for `oidc` | |
-| `provider_subject` | text | N | | ≤ 255 | `sub` claim / Facebook user id |
+| `customer_login_id` | uuid | N | | FK → `customer_login.id` ON DELETE CASCADE | *(F14.3, 06 §6.2: was `customer_id`)* |
+| `provider` | text | N | | enum(credential\|google\|apple\|facebook\|oidc) | `credential`: the password row (one per login) |
+| `provider_key` | text | Y | | ≤ 64; = provider for built-ins; slug of configured OIDC provider for `oidc`; null on `credential` | |
+| `provider_subject` | text | N | | ≤ 255 | `sub` claim / Facebook user id; the login id on `credential` |
+| `password_hash` | text | Y | | only on `credential` | PHC string, argon2id m=19456,t=2,p=1 (BR-F14-16) |
+| `password_algo` | text | Y | | enum(argon2id\|bcrypt\|pbkdf2_sha256\|pbkdf2_sha512\|scrypt\|sha512_crypt) | Imported legacy algorithms; rehashed to argon2id on a successful sign-in |
+| `password_changed_at` | timestamptz | Y | | | |
+| `must_change_password` | boolean | N | false | | The next password sign-in answers `PASSWORD_CHANGE_REQUIRED` with a set-password token |
 | `email` | citext | Y | | | Email reported by provider |
 | `email_verified` | boolean | N | false | | As asserted by the provider |
 | `profile` | jsonb | N | '{}' | ≤ 8 KB; allow-listed claims only (name, given_name, family_name, picture, locale) | |
@@ -326,7 +334,7 @@ Purpose: social / OIDC logins linked to a customer.
 | `created_at` | timestamptz | N | now() | | |
 | `updated_at` | timestamptz | N | now() | | |
 
-**Indexes**: `ux_identity_subject UNIQUE (environment_id, provider_key, provider_subject)`; `ux_identity_customer_provider UNIQUE (environment_id, customer_id, provider_key)` (one identity per provider per customer).
+**Indexes**: `ux_customer_identity_subject UNIQUE (environment_id, provider_key, provider_subject) WHERE provider_key IS NOT NULL`; `ux_customer_identity_login_provider UNIQUE (environment_id, customer_login_id, provider_key)` (one identity per provider per login); `ux_customer_identity_credential UNIQUE (environment_id, customer_login_id) WHERE provider = 'credential'`.
 
 ### 5.5 `customer_session`
 
@@ -336,6 +344,7 @@ Purpose: sessions (one per device sign-in) and impersonation sessions.
 |---|---|---|---|---|---|
 | `id` | uuid | N | uuidv7 | PK | Session id shown in the shopper's session list |
 | `environment_id` | uuid | N | | | |
+| `customer_login_id` | uuid | N | | FK → `customer_login.id` ON DELETE CASCADE | Better Auth's `userId` (F14.3) |
 | `customer_id` | uuid | N | | FK → `customer.id` ON DELETE CASCADE | |
 | `kind` | text | N | 'standard' | enum(standard\|impersonation) | |
 | `auth_method` | text | N | | enum(password\|magic_link\|email_otp\|sms_otp\|social\|passkey\|impersonation\|token_exchange) | Method of initial authentication. `token_exchange`: internal `customer.token_exchange` for the F30 hosted checkout handoff (refresh TTL ≤ 2 h, not exchangeable again; 03 C-26 d) |
@@ -343,18 +352,20 @@ Purpose: sessions (one per device sign-in) and impersonation sessions.
 | `token` | text | N | | UNIQUE | Opaque session token (random). How it is stored is open item 06 AT-02 |
 | `remember_me` | boolean | N | true | | Controls sliding TTL |
 | `channel_id` | uuid | Y | | FK → `channel.id` | Channel of sign-in (for audit / analytics) |
-| `ip_address` | inet | Y | | | At creation |
-| `last_ip_address` | inet | Y | | | |
+| `ip_address` | text | Y | | | At creation (text: Better Auth writes it) |
+| `last_ip_address` | text | Y | | | |
 | `user_agent` | text | Y | | ≤ 512 | |
 | `device_label` | text | Y | | ≤ 128 | Derived ("Chrome on macOS") |
 | `last_used_at` | timestamptz | N | now() | | Last time the sliding expiry was extended (§8.7) |
 | `expires_at` | timestamptz | N | | | Sliding expiry |
 | `absolute_expires_at` | timestamptz | N | | | Hard cap |
 | `revoked_at` | timestamptz | Y | | | |
-| `revoked_reason` | text | Y | | enum(logout\|logout_all\|password_changed\|email_changed\|disabled\|deleted\|staff_revoked\|merged\|expired\|impersonation_ended) | |
-| `impersonator_user_id` | uuid | Y | | FK → `user_account.id`; required iff kind = impersonation | |
+| `revoked_reason` | text | Y | | enum(logout\|logout_all\|password_changed\|password_reset\|email_changed\|disabled\|deleted\|staff_revoked\|merged\|expired\|evicted\|impersonation_ended) | `evicted`: the 51st session pushed it out. A token whose session was revoked with `disabled` answers `ACCOUNT_DISABLED` while the customer stays disabled (AC-F14-05), else `CUSTOMER_TOKEN_INVALID` |
+| `impersonator_user_id` | uuid | Y | | `user_account.id` (a G table, so no FK); required iff kind = impersonation | |
 | `impersonation_reason` | text | Y | | 10–500 chars; required iff kind = impersonation | |
 | `created_at` | timestamptz | N | now() | | |
+
+Public id of a session: `cses_…` (02). The table also has the standard columns (`updated_at`, `version`, metadata) Better Auth expects of its session model.
 
 **Indexes**: `ix_session_customer (environment_id, customer_id, revoked_at)`; `ux_session_token UNIQUE (token)`; `ix_session_expiry (expires_at)` for cleanup. Max 50 active standard sessions per customer (oldest revoked on overflow).
 
@@ -644,7 +655,9 @@ PK `(environment_id, product_id)`; index `(environment_id, bayesian_average DESC
 
 ### 5.19 `customer_account_settings` — NEW — not in registry
 
-Purpose: environment-level storefront account, authentication, wishlist and privacy settings (1:1 environment; row created with environment). Not placed in F05 `store_settings` to keep F14 self-contained (§17).
+Purpose: environment-level storefront account, authentication, wishlist and privacy settings (1:1 environment). Not placed in F05 `store_settings` to keep F14 self-contained (§17).
+
+*(F14.3)* The row is written on the first `customer_account_settings.update`; until then every default applies. F14.3 creates the authentication subset (`password_*`, `require_email_confirmation`, `allow_login_without_confirmation`, `create_guest_profiles`, `guest_claim_mode`, `session_*`, `lockout_*`, `allowed_redirect_urls`, `account_deletion_*`); each later slice adds its own columns. `allow_login_without_confirmation = false` requires `require_email_confirmation = true`.
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -1940,6 +1953,8 @@ All events use the 01 §9 envelope; `data` = resource snapshot (Admin shape with
 | `product.rating_summary_updated` | summary change (throttled) | `{ product_id, review_count, rating_average, bayesian_average, histogram }` | S W (F07 cache is updated synchronously via `product.set_rating_cache`) |
 
 🔑 = **sensitive event**: payload contains a one-time secret. Rules: (1) always delivered to the internal F19 consumer; (2) delivered to webhook endpoints only if the subscribing app has `customers:write` and the endpoint explicitly subscribes to the event (never via wildcard); (3) secret fields are stripped when the event is shown in developer logs, the audit trail, or MCP; (4) retained in `domain_event` with secret fields replaced by `"[redacted]"` after delivery (≤ 24 h).
+
+*(F14.3)* Rule (2) is implemented by the `sensitive` flag of `eventRegistry.define` (`packages/contracts`): webhook fan-out and replay match a sensitive event only to an exact subscription, never to `*` or a `prefix.*` pattern (`subscriptionMatches` in `packages/events`). The event's `requiredPermission` (`customers:write`) is what an app needs to subscribe. Rules (3) and (4), stripping secret fields from developer logs, audit and MCP and redacting them in `domain_event` after delivery, are not built yet; they belong with the event log viewer (F04) and the F19 consumer.
 
 ### 10.2 Consumed
 

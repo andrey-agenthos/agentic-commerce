@@ -34,6 +34,31 @@ export class CommittedFailure extends Error {
   }
 }
 
+/**
+ * The shopper behind an `X-Customer-Token` on a Storefront request (F04 §8.2, F14 §8.7): F14
+ * validates the session before the handler runs. Ids are raw UUIDs.
+ */
+export type CustomerSessionPrincipal = {
+  customerId: string;
+  loginId: string;
+  sessionId: string;
+  kind: 'standard' | 'impersonation';
+  impersonatorUserId: string | null;
+  expiresAt: Date;
+  /** When the session was created: the time of the sign-in that started it. */
+  authenticatedAt: Date;
+};
+
+/**
+ * Validates a customer token inside the environment scope (F14 owns it). Returns the failure
+ * instead of throwing it, so the writes it made (an expired session marked, a disabled customer's
+ * sessions revoked) commit before the request fails.
+ */
+export type CustomerTokenValidator = (
+  token: string,
+  request: { ip: string; userAgent: string | null },
+) => Promise<{ ok: true; session: CustomerSessionPrincipal } | { ok: false; error: ApiError }>;
+
 /** What a handler knows about the request. The scope is already open around it (06 TN-08). */
 export type OperationContext = {
   /** `req_…`; also the `correlation_id` of every event the handler emits (BR-F04-40). */
@@ -52,6 +77,8 @@ export type OperationContext = {
   cursors: CursorCodec;
   /** Who the caller acts through, e.g. `{ mcp_session_id }`; handlers pass it as `actorVia` to `emitEvent` (BR-F04-92). */
   via?: Record<string, unknown>;
+  /** Storefront only: the signed-in shopper of a valid `X-Customer-Token` (F14 §8.7). */
+  customer?: CustomerSessionPrincipal;
 };
 
 export type OperationHandler<O extends Operation> = (
@@ -66,6 +93,17 @@ export type OperationHandler<O extends Operation> = (
 @Injectable()
 export class OperationHandlers {
   readonly #byName = new Map<string, OperationHandler<Operation>>();
+  #customerTokens: CustomerTokenValidator | undefined;
+
+  /** F14 binds the validator of `X-Customer-Token` (F04 §8.2) from its `onModuleInit`. */
+  useCustomerTokens(validator: CustomerTokenValidator): void {
+    if (this.#customerTokens) throw new Error('A customer token validator is already bound.');
+    this.#customerTokens = validator;
+  }
+
+  get customerTokens(): CustomerTokenValidator | undefined {
+    return this.#customerTokens;
+  }
 
   implement<O extends Operation>(operation: O, handler: OperationHandler<O>): void {
     if (this.#byName.has(operation.name)) {

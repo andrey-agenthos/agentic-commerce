@@ -3,6 +3,7 @@ import {
   encodePublicId,
   type Customer,
   type CustomerAddress,
+  type StorefrontCustomer,
 } from '@commerce/contracts';
 import { db, inArray, schema } from '@commerce/db';
 
@@ -146,6 +147,36 @@ export async function customerSnapshot(row: schema.CustomerRow) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- stats and private metadata stay out of events
   const { private_metadata: _private, stats: _stats, ...rest } = presented;
   return rest;
+}
+
+/** F14 §9.1 storefront representation: no staff notes, tags, stats or private metadata. */
+export async function presentStorefrontCustomer(
+  row: schema.CustomerRow,
+): Promise<StorefrontCustomer> {
+  const [full] = await presentCustomers([row]);
+  if (!full) throw new Error('storefront customer');
+  return {
+    id: full.id,
+    email: full.email,
+    is_email_confirmed: full.is_email_confirmed,
+    first_name: full.first_name,
+    last_name: full.last_name,
+    phone: full.phone,
+    is_phone_confirmed: full.is_phone_confirmed,
+    locale: full.locale,
+    birth_date: full.birth_date,
+    gender: full.gender,
+    is_guest_profile: full.is_guest_profile,
+    company_name: full.company_name,
+    vat_id: full.vat_id,
+    default_billing_address: full.default_billing_address,
+    default_shipping_address: full.default_shipping_address,
+    orders_count: row.orders_count,
+    last_login_at: full.last_login_at,
+    metadata: full.metadata,
+    created_at: full.created_at,
+    updated_at: full.updated_at,
+  };
 }
 
 export function presentNote(row: schema.CustomerNoteRow) {

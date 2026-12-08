@@ -17,6 +17,7 @@ import type { InventoryModuleOptions } from '../../src/inventory/ports.js';
 import type { ShippingModuleOptions } from '../../src/shipping/ports.js';
 import type { PaymentsModuleOptions } from '../../src/payments/ports.js';
 import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
+import type { CustomersModuleOptions } from '../../src/customers/ports.js';
 
 export type Json = Record<string, unknown>;
 export type ApiResult = { status: number; body: Json };
@@ -37,6 +38,8 @@ export async function startCatalogApp(options: {
   payments?: PaymentsModuleOptions;
   webhooks?: WebhooksModuleOptions;
   media?: MediaModuleOptions;
+  /** F14: ports of the customer module (abuse counters, breach check, clock). */
+  customers?: CustomersModuleOptions;
   /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
   integrations?: IntegrationsModuleConfig;
   /** The environment kind; default `production`. */
@@ -110,6 +113,7 @@ export async function startCatalogApp(options: {
       ...(options.payments ? { payments: options.payments } : {}),
       ...(options.webhooks ? { webhooks: options.webhooks } : {}),
       ...(options.media ? { media: options.media } : {}),
+      ...(options.customers ? { customers: options.customers } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },

@@ -1252,7 +1252,7 @@ Implementation may instead use logical replication / CDC on `domain_event`; the 
 ```
 consumer "webhooks" on event e:
     if e.is_test: endpoints = [test target]; goto create
-    subs = subscription_index(env).match(e.type)   # exact + wildcard (prefix trie)
+    subs = subscription_index(env).match(e.type)   # exact + wildcard (prefix trie); a sensitive event (F14 🔑, `sensitive` in the event registry) matches exact subscriptions only
     for sub in subs:
         ep = sub.endpoint
         if ep.kind != async or ep.status == disabled: continue

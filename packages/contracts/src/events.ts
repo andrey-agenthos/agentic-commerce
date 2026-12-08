@@ -61,6 +61,11 @@ export type EventDefinitionInput<D extends z.ZodType = z.ZodType> = {
   containsPii?: boolean;
   /** Internal events (`cache.purge_requested`) are not offered to webhooks. */
   webhookSubscribable?: boolean;
+  /**
+   * The payload carries a one-time secret (F14 §10.1 🔑, e.g. a password-reset token). A webhook
+   * endpoint receives it only when it subscribes to the exact type, never through a wildcard.
+   */
+  sensitive?: boolean;
   /** `channel_id` is always set. */
   channelScoped?: boolean;
   introducedInApiVersion?: string;
@@ -99,6 +104,7 @@ export function defineEvent<D extends z.ZodType>(def: EventDefinitionInput<D>): 
     requiredPermission: def.requiredPermission,
     containsPii: def.containsPii ?? false,
     webhookSubscribable: def.webhookSubscribable ?? true,
+    sensitive: def.sensitive ?? false,
     channelScoped: def.channelScoped ?? false,
     introducedInApiVersion: def.introducedInApiVersion ?? API_VERSIONS.latest,
   };

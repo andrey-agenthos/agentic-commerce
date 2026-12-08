@@ -40,6 +40,7 @@ import {
   uniqueViolation,
 } from './lookup.js';
 import type { CustomerDependencies } from './ports.js';
+import { revokeAllWithEvent } from './shopper-sessions.js';
 import { cus, customerSnapshot, presentCustomers } from './present.js';
 import {
   checkBirthDate,
@@ -369,6 +370,12 @@ export function customerHandlers(deps: CustomerDependencies) {
     });
     const diff = diffFields(current, updated, CUSTOMER_CHANGE_FIELDS);
     if (diff['email']) {
+      // 06 AU-26: the login follows the customer email; sessions end (BR-F14-23).
+      await db
+        .update(schema.customerLogin)
+        .set({ email: updated.email })
+        .where(eq(schema.customerLogin.customer_id, current.id));
+      await revokeAllWithEvent(context, current.id, 'email_changed');
       await recordTimeline(environment.id, current.id, 'email_assigned', context, {
         data: { previous_email: current.email, new_email: updated.email },
       });
@@ -451,6 +458,8 @@ export function customerHandlers(deps: CustomerDependencies) {
       context,
       to === 'disabled' ? { data: { reason: updated.disabled_reason } } : {},
     );
+    // BR-F14-05: a disabled customer is signed out everywhere at once.
+    if (to === 'disabled') await revokeAllWithEvent(context, current.id, 'disabled');
     await emit(context, to === 'disabled' ? 'customer.disabled' : 'customer.enabled', current.id, {
       id: cus(current.id),
       reason: updated.disabled_reason,
@@ -481,6 +490,7 @@ export function customerHandlers(deps: CustomerDependencies) {
       .where(eq(schema.customer.id, current.id))
       .returning();
     if (!updated) throw notFound();
+    await revokeAllWithEvent(context, current.id, 'deleted');
     await recordTimeline(environment.id, current.id, 'account_deleted', context, {
       data: { erasure_scheduled_for: scheduled.toISOString() },
     });

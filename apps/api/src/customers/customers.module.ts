@@ -1,4 +1,25 @@
 import {
+  customerAccountSettingsGet,
+  customerAccountSettingsUpdate,
+  customerConfirmAccount,
+  customerConfirmEmailManually,
+  customerEmailChangeConfirm,
+  customerEmailChangeRequest,
+  customerPasswordChange,
+  customerPasswordResetConfirm,
+  customerPasswordResetRequest,
+  customerPasswordSet,
+  customerRegister,
+  customerResendConfirmation,
+  customerSendConfirmation,
+  customerSendPasswordReset,
+  customerSendSetPassword,
+  customerSessionsList,
+  customerSessionsRevoke,
+  customerTokenCreate,
+  customerTokenRevoke,
+  customerTokenVerify,
+  customerUnlock,
   customerAddressCreate,
   customerAddressDelete,
   customerAddressList,
@@ -25,7 +46,10 @@ import {
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { accountAdminHandlers } from './account-admin.handlers.js';
+import { accountSettingsHandlers } from './account-settings.js';
 import { addressHandlers } from './address.handlers.js';
+import { authHandlers } from './auth.handlers.js';
 import { customerHandlers } from './customer.handlers.js';
 import { noteHandlers } from './note.handlers.js';
 import {
@@ -33,10 +57,14 @@ import {
   type CustomerDependencies,
   type CustomersModuleOptions,
 } from './ports.js';
+import { customerTokenValidator } from './shopper-sessions.js';
 
 const CUSTOMER_DEPENDENCIES = Symbol('CUSTOMER_DEPENDENCIES');
 
-/** Binds the `customer.*` operations of F14.1: customers, addresses and notes. */
+/**
+ * Binds the `customer.*` operations of F14.1 (customers, addresses, notes) and F14.3 (storefront
+ * authentication, account settings, staff sign-in actions), and the `X-Customer-Token` validator.
+ */
 @Module({})
 export class CustomersModule implements OnModuleInit {
   constructor(
@@ -81,5 +109,31 @@ export class CustomersModule implements OnModuleInit {
     this.handlers.implement(customerNoteCreate, n.create);
     this.handlers.implement(customerNoteUpdate, n.update);
     this.handlers.implement(customerNoteDelete, n.delete);
+
+    const auth = authHandlers(this.deps);
+    this.handlers.implement(customerRegister, auth.register);
+    this.handlers.implement(customerConfirmAccount, auth.confirmAccount);
+    this.handlers.implement(customerResendConfirmation, auth.resendConfirmation);
+    this.handlers.implement(customerTokenCreate, auth.tokenCreate);
+    this.handlers.implement(customerTokenVerify, auth.tokenVerify);
+    this.handlers.implement(customerTokenRevoke, auth.tokenRevoke);
+    this.handlers.implement(customerPasswordResetRequest, auth.passwordResetRequest);
+    this.handlers.implement(customerPasswordResetConfirm, auth.passwordResetConfirm);
+    this.handlers.implement(customerPasswordSet, auth.passwordSet);
+    this.handlers.implement(customerPasswordChange, auth.passwordChange);
+    this.handlers.implement(customerEmailChangeRequest, auth.emailChangeRequest);
+    this.handlers.implement(customerEmailChangeConfirm, auth.emailChangeConfirm);
+    const settings = accountSettingsHandlers(this.deps);
+    this.handlers.implement(customerAccountSettingsGet, settings.get);
+    this.handlers.implement(customerAccountSettingsUpdate, settings.update);
+    const staff = accountAdminHandlers(this.deps);
+    this.handlers.implement(customerSendPasswordReset, staff.sendPasswordReset);
+    this.handlers.implement(customerSendSetPassword, staff.sendSetPassword);
+    this.handlers.implement(customerSendConfirmation, staff.sendConfirmation);
+    this.handlers.implement(customerConfirmEmailManually, staff.confirmEmailManually);
+    this.handlers.implement(customerSessionsList, staff.sessionsList);
+    this.handlers.implement(customerSessionsRevoke, staff.sessionsRevoke);
+    this.handlers.implement(customerUnlock, staff.unlock);
+    this.handlers.useCustomerTokens(customerTokenValidator(this.deps));
   }
 }
