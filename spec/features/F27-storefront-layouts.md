@@ -567,7 +567,7 @@ Preview token = `base64url(layout_id | exp | channel | locale | HMAC_SHA256(env_
 
 | Operation | Input | Output |
 |---|---|---|
-| `storefront_layout.get` | `client` (key), `target {type, id? \| slug?, key?}`, `locale?`, `preview_token?`, `expand?` | `null` or `{ layout_id, revision, resolved_from {target, channel}, template, zones: {zone_key: [section…]} }` per §8.7. Each node has `id, type, layout?, areas?, variant?, fields, slots`; references return `{type, id, slug, available, href?}` plus summaries when expanded |
+| `storefront_layout.resolve` (named so because operation names are unique across surfaces and the Admin read is `storefront_layout.get`) | `client` (key), target sent flat as `target_type`, `target_id` \| `target_slug`, `target_key` (so the read is a cacheable GET), `channel?`, `locale?`, `preview_token?`, `expand?` (comma list) | `{ layout: null \| { layout_id, revision (number \| "draft"), resolved_from {target, channel_id}, template, locale, zones: {zone_key: [section…]} } }` per §8.7 (a bare JSON `null` body is avoided). Each section has `id, type, layout, areas, variant, fields, slots`, each block `id, type, fields, available`; references return `{type, id, slug, available, href}` plus the owner summary (`product`, `category`, `collection`, `brand`) when expanded |
 
 Publishable key + `channel` as for every Storefront op (F04). Cacheable as an F04 Storefront read when there is no preview token. `target.slug` lets a catch-all route skip a separate lookup.
 
@@ -725,11 +725,43 @@ Implementation notes (F27.4):
 - **Preview keys.** `env_preview_key = HMAC_SHA256(PREVIEW_SIGNING_KEY, "preview:" ‖ environment_id)`; `PREVIEW_SIGNING_KEY` is API configuration (required in production, a development key otherwise) and F21 reuses it. The token is `base64url("lay_…|exp_unix|chn_…|locale|" ‖ base64url(HMAC))`; `verifyPreviewToken` (`apps/api/src/layouts/preview.ts`) is what F27.6 calls. The channel must be served by the client and match a channel-scoped layout. `preview_url` is filled for `home` (`/`) only until F21.4 URL patterns give target paths. Issuing a token is audited (`execute`), rotating the secret too.
 - **Retention** (BR-F27-22) runs in the worker's hourly maintenance (`layout_revision_retention`): revisions older than 365 days that are not among the last 20 of their layout and not the current one are deleted.
 
+Implementation notes (F27.6):
+- **Operation.** `storefront_layout.resolve`, `GET /storefront/api/layout` (§9.2). Handler `apps/api/src/layouts/storefront-resolve.ts`; the channel and locale are resolved as in F07 storefront reads (explicit `channel`, or the key's only channel; locale matched against the channel's locales, else its default). Moves onto the shared F04.15 layer when that lands.
+- **Owner reads (C-24 b).** Visibility, slugs and summaries come from the owners' own Storefront operations (`storefront_product.list` by ids/slugs, `storefront_category.get`, `storefront_collection.get`, `storefront_brand.get`, `storefront_collection.products`, `storefront_category.products`, `media.assets`) through the `LayoutStorefrontReads` port (`storefront-reads.ts`), so no F07/F08/F09 table is read. Page targets resolve by `pag_` id and the type default; page references are never available until F21.
+- **Targets.** A product, category, collection or brand target that is not visible in the channel is `NOT_FOUND` (field `target_id`/`target_slug`). `custom` needs `target_key` (`REQUIRED`).
+- **Preview.** The token's layout is returned (latest draft and draft translations of the token locale, else the request locale) when it belongs to the client, is a candidate of the requested target and the token channel equals the request channel; otherwise `INVALID_PREVIEW_TOKEN` with `reason` `layout`, `target`, `channel`, `signature`, `expired` or `malformed`. Preview responses are `private, no-store` without surrogate keys.
+- **Unavailable references.** A block whose direct reference (`product`, `category`, `collection`, `brand`, `page`, entity `link`) is not visible follows `on_unavailable`; references inside `list` items and section fields are returned with `available: false`. `product_list` keeps only visible products (in stock with `exclude_out_of_stock`); a `sort` the owner operation does not know falls back to the source's default order. `hide_when_empty` removes a section with no remaining blocks.
+- **Values.** `asset` → `{asset_id, alt, asset?}` (`asset` with `expand=assets`); `link` → `{href, label, open_in_new_tab, target}` (`href` is the category `url_path` for category links, null for other entity links until F21.4); field values of node types or fields the definitions do not know are returned as stored (BR-F27-32). Field specs come from the document's own definition version; fixed zones and `areas` from the active one.
+- **Cache tags (BR-F27-34).** `lay_<id>`, `chn:<chn_id>`, the public id of every referenced entity and asset (visible or not), `col_<id>`/`cat_<id>` + `list:product:<chn_id>` for list sources, and `layoutTargetTag(client_key, target, channel_id)` (`lay:t:<16 hex>`, `@commerce/layouts`) for every resolution candidate checked up to the match. F04's purge consumer purges `lay_<id>` and the layout's own target tag on `storefront_layout.published` / `.deleted`, so a newly published, more specific layout also refreshes pages that fell back past it (F04 §8.16). `s-maxage=60`.
+- The per-client in-memory index of §8.7 is not built: resolution is one indexed query over the candidates.
+
 Implementation notes (F27.5):
 - **Values.** `values` stores `{node_id: {path: {value, source_hash, translated_by}}}`; `source_hash` is sha256 of the canonical JSON of the default-locale value at translation time. A text value must be a string within the field's `max` (a link label within `label_max`, default 64); other translatable types take the default value's JSON shape. Paths that are not translatable, or whose node left the draft, are `INVALID` (`not_translatable`) at `values.<node_id>.<path>`. Values of nodes that left the draft are dropped on the next write and ignored when reading and snapshotting (BR-F27-13).
 - **Locales.** The locale must be active in the environment and not its default (`INVALID` at `locale`, `default_locale` / `not_enabled`). Until F05 exposes a locale read, F27 reads `environment_locale` read-only (03 C-24 d).
 - **Status and publish.** `status: published` marks a published layout as having unpublished changes; the next publish snapshots the published locales into the revision (`{locale: {node_id: {path: value}}}`), outdated values included. `restore_revision` writes the revision's snapshot back as published translations, hashed against the restored document.
 - **Open:** registering `storefront_layout_translation` with the F05 translation registry (S-08) is not done: F05's registry (`apps/api/src/translations/registry.ts`) is column-based and has no dynamic-field source yet. F05 needs that extension (03 C-24 d); until then translations are managed through `storefront_layout.translate` and `storefront_layout.get` with `locale`.
+
+Implementation notes (F27.7):
+- **Package.** `packages/sdk-storefront` (`@commerce/sdk-storefront`, 04 §2). It lives in this monorepo, not in a separate SDK repository; it can be published from here later. Entry points:
+  - `.`: `defineBlock`/`defineSection`/`defineTemplate`/`defineLayouts`, the `FieldValues`/`FieldsOf` types, `createLayoutClient` and `zoneDefaults`.
+  - `./react`: `<LayoutZone>`, `createLayoutRegistry`, `SectionProps<typeof def>`/`BlockProps<typeof def>`, and the `gridStyle`/`slotStyle` helpers.
+  - `./next`: `createDraftModeRoute` and `previewTokenOf`.
+  - `./cli`: `checkDefinitions` and `pushDefinitions`, plus the `layouts` binary.
+- **Definitions.** `define*` return their argument with literal types. They do not validate: `layouts check` runs the `@commerce/layouts` validator (BR-F27-01) locally. With `COMMERCE_API_URL` and `COMMERCE_LAYOUTS_API_KEY` set, it also runs a `layout_definition.push` dry run, and it fails on a breaking report unless `--allow-breaking` is passed. `layouts push` applies the set. Both send `sdk_name`/`sdk_version`.
+- **Layout client.** `getLayout` calls `storefront_layout.resolve` with the publishable key. It returns null on any failure (network, non-2xx) after calling `onError`, so a page always renders: from the layout, or from the code defaults (BR-F27-41). A preview read is `cache: 'no-store'`.
+- **`<LayoutZone>` (BR-F27-40–42).** It is server-component safe and uses no hooks.
+  - Each section and block renders inside a `NodeBoundary` client error boundary, so a throwing node disappears alone.
+  - An unknown section or block type is skipped, with a `console.warn` outside production.
+  - With `layout: null`, the zone renders the template's zone `default` sections, resolved into the response shape (ids `default-<n>`) with field defaults filled in.
+  - In preview mode each node is wrapped in a `display: contents` element that carries `data-lay-node`/`-type`/`-zone`. The SDK does not clone the component's root, so components need no ref or prop plumbing.
+- **Draft mode.** `createDraftModeRoute({ draftMode })` handles `/api/draft?path=&token=`.
+  - It enables Next.js draft mode, stores the token in the `commerce_layout_preview` http-only cookie and redirects to `path`. Only same-site absolute paths are accepted, so the route cannot be used as an open redirect.
+  - `?disable` clears the cookie and draft mode.
+  - The token is verified by the API on every read, not by the route.
+- **Reference storefront.** `apps/storefront`, Next.js 16 App Router. Home, category, product and the cart drawer (`custom` key `cart_drawer`, rendered in the root layout) render only through `<LayoutZone>`. The definitions are in `src/layouts/definitions.ts`; `pnpm --filter @commerce/storefront layouts:check|push` runs the CLI on them.
+  - Pages are `force-dynamic`, so the build never reads the API. Without `COMMERCE_API_URL`, every page renders its code defaults.
+  - Visible text comes only from layout fields or catalog data. There are no JSX literals (01 §17).
+  - Catalog grids, product details and the cart itself are not part of F27. They come with the storefront slices of F07/F12.
 
 ---
 

@@ -1433,7 +1433,7 @@ Purge consumer (`cache_purge`) mapping (soft purge = mark stale; serves stale-wh
 | `category.*`, `collection.*`, `brand.*` | `<prefix>_<id>`, `list:<entity>` |
 | `promotion.started/ended`, `promotion.*` | `list:product:<channel>` for affected channels (catalogue promotions change displayed prices) |
 | F21 `page.*`, `menu.*`, `url_redirect.*` | entity tag |
-| F27 `storefront_layout.published`, `storefront_layout.deleted` | `lay_<id>` (03 C-24) |
+| F27 `storefront_layout.published`, `storefront_layout.deleted` | `lay_<id>` and the target tag `layoutTargetTag(client_key, target, channel_id)` from `@commerce/layouts` built from the payload (03 C-24, F27.6 notes) |
 | F05 `channel.*`, `store_settings.updated` | `chn:<id>` / `settings` |
 | Manual `storefront_cache.purge` | given tags or `env:<env>` (purge all) |
 
