@@ -146,25 +146,24 @@ function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[
 export async function presentMethods(rows: readonly MethodRow[]): Promise<ShippingMethod[]> {
   if (rows.length === 0) return [];
   const ids = idList(rows.map((row) => row.id));
-  const [listings, tiers, rules, excluded, translations] = await Promise.all([
-    db.execute<ListingRow>(
-      sql`select * from shipping_method_channel_listing where shipping_method_id in (${ids}) order by created_at, id`,
-    ),
-    db.execute<TierRow>(
-      sql`select * from shipping_method_rate_tier where shipping_method_id in (${ids})
-        order by channel_id, basis, sort, min_value, id`,
-    ),
-    db.execute<schema.ShippingMethodPostalRuleRow>(
-      sql`select * from shipping_method_postal_rule where shipping_method_id in (${ids}) order by created_at, id`,
-    ),
-    db.execute<{ shipping_method_id: string; n: string }>(
-      sql`select shipping_method_id, count(*)::text as n from shipping_method_excluded_product
-        where shipping_method_id in (${ids}) group by shipping_method_id`,
-    ),
-    db.execute<schema.ShippingMethodTranslationRow>(
-      sql`select * from shipping_method_translation where shipping_method_id in (${ids}) order by locale`,
-    ),
-  ]);
+  // Sequential: one transaction client runs one query at a time.
+  const listings = await db.execute<ListingRow>(
+    sql`select * from shipping_method_channel_listing where shipping_method_id in (${ids}) order by created_at, id`,
+  );
+  const tiers = await db.execute<TierRow>(
+    sql`select * from shipping_method_rate_tier where shipping_method_id in (${ids})
+      order by channel_id, basis, sort, min_value, id`,
+  );
+  const rules = await db.execute<schema.ShippingMethodPostalRuleRow>(
+    sql`select * from shipping_method_postal_rule where shipping_method_id in (${ids}) order by created_at, id`,
+  );
+  const excluded = await db.execute<{ shipping_method_id: string; n: string }>(
+    sql`select shipping_method_id, count(*)::text as n from shipping_method_excluded_product
+      where shipping_method_id in (${ids}) group by shipping_method_id`,
+  );
+  const translations = await db.execute<schema.ShippingMethodTranslationRow>(
+    sql`select * from shipping_method_translation where shipping_method_id in (${ids}) order by locale`,
+  );
   const decimals = new Map<string, number>();
   for (const code of new Set([...listings.rows, ...tiers.rows].map((row) => row.currency.trim()))) {
     decimals.set(code, await currencyDecimals(code));
@@ -290,20 +289,18 @@ export async function loadMethodConfigs(
 ): Promise<MethodCfg[]> {
   if (rows.length === 0) return [];
   const ids = idList(rows.map((row) => row.id));
-  const [listings, tiers, rules, excluded] = await Promise.all([
-    db.execute<ListingRow>(
-      sql`select * from shipping_method_channel_listing where shipping_method_id in (${ids}) and channel_id = ${channelId}`,
-    ),
-    db.execute<TierRow>(
-      sql`select * from shipping_method_rate_tier where shipping_method_id in (${ids}) and channel_id = ${channelId}`,
-    ),
-    db.execute<schema.ShippingMethodPostalRuleRow>(
-      sql`select * from shipping_method_postal_rule where shipping_method_id in (${ids})`,
-    ),
-    db.execute<{ shipping_method_id: string; product_id: string }>(
-      sql`select shipping_method_id, product_id from shipping_method_excluded_product where shipping_method_id in (${ids})`,
-    ),
-  ]);
+  const listings = await db.execute<ListingRow>(
+    sql`select * from shipping_method_channel_listing where shipping_method_id in (${ids}) and channel_id = ${channelId}`,
+  );
+  const tiers = await db.execute<TierRow>(
+    sql`select * from shipping_method_rate_tier where shipping_method_id in (${ids}) and channel_id = ${channelId}`,
+  );
+  const rules = await db.execute<schema.ShippingMethodPostalRuleRow>(
+    sql`select * from shipping_method_postal_rule where shipping_method_id in (${ids})`,
+  );
+  const excluded = await db.execute<{ shipping_method_id: string; product_id: string }>(
+    sql`select shipping_method_id, product_id from shipping_method_excluded_product where shipping_method_id in (${ids})`,
+  );
   const listingOf = new Map(listings.rows.map((row) => [row.shipping_method_id, row]));
   const tiersOf = groupBy(tiers.rows, (row) => row.shipping_method_id);
   const rulesOf = groupBy(rules.rows, (row) => row.shipping_method_id);

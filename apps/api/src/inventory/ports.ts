@@ -3,6 +3,7 @@ import { db, schema, sql } from '@commerce/db';
 import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { ShippingZoneCoverage } from '../shipping/coverage.js';
 import { DbStockCommitments } from './commitments.js';
 
 // Ports of the inventory module (F10.2, F10.3). Modules that do not exist yet plug in through them.
@@ -34,7 +35,7 @@ export class DbInventoryReferences implements InventoryReferences {
 export type ZoneMatch = { zoneIds: string[]; warehouseIds: ReadonlySet<string> };
 
 export interface ZoneCoverage {
-  /** `stub` until F17.2 lands. */
+  /** `stub`: no zone data (AllChannelWarehouses); `f17`: shipping zones (ShippingZoneCoverage). */
   readonly source: 'stub' | 'f17';
   /**
    * `null`: there is no zone data, every channel warehouse counts. An empty `zoneIds`: no zone
@@ -43,7 +44,7 @@ export interface ZoneCoverage {
   zonesCovering(channelId: string, destination: AvailabilityDestination): Promise<ZoneMatch | null>;
 }
 
-/** F17 is not built: every channel warehouse counts for every destination. */
+/** Without zone data every channel warehouse counts for every destination (engine tests). */
 export class AllChannelWarehouses implements ZoneCoverage {
   readonly source = 'stub' as const;
   zonesCovering(): Promise<ZoneMatch | null> {
@@ -138,7 +139,8 @@ export function resolveInventoryDependencies(
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     references: options.references ?? new DbInventoryReferences(),
-    zones: options.zones ?? new AllChannelWarehouses(),
+    // F17 zones decide the fulfillable warehouses (wired with F10.13 in place of the stub).
+    zones: options.zones ?? new ShippingZoneCoverage(),
     bundles: options.bundles ?? new NoBundles(),
     commitments: options.commitments ?? new DbStockCommitments(),
   };

@@ -112,6 +112,8 @@ import './inventory-allocations.js';
 export * from './inventory-allocations.js';
 import './inventory-events.js';
 export * from './inventory-events.js';
+import './inventory-pickup.js';
+export * from './inventory-pickup.js';
 import './attribute-assignment.js';
 export * from './attribute-assignment.js';
 import './impact.js';
