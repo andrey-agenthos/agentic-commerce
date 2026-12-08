@@ -333,7 +333,7 @@ export class PaymentLedger {
         .where(
           sql`${table.transaction_id} = ${transaction.id} and ${table.type} = ${event.type}
             and ${table.psp_reference} = ${event.psp_reference} and ${table.amount} = ${toNumeric(event.amount)}
-            and ${table.source} in ('app_report','psp_webhook','poll')`,
+            and ${table.source} in ('app_report','psp_webhook','poll','psp_response')`,
         )
         .limit(1);
       if (row) return row;
@@ -438,7 +438,7 @@ export class PaymentLedger {
         available_actions: actions,
         authorization_expires_at: expiresAt,
         last_event_at: result.lastEventAt,
-        attention_required: anomaly,
+        attention_required: anomaly || changes.attention_required === true,
         version: sql`${schema.paymentTransaction.version} + 1`,
         updated_at: new Date(),
         updated_by_type: context.principal.actor.type as TransactionRow['updated_by_type'],
@@ -523,6 +523,78 @@ export class PaymentLedger {
     }
     await this.notify(updated);
     return updated;
+  }
+
+  /**
+   * §8.11 / §8.17: records an `info` event (`info_code`) and flags the transaction for staff
+   * (`attention_required`, the event and a staff notification the first time).
+   */
+  async flagAttention(
+    context: EventContext,
+    row: TransactionRow,
+    infoCode: string,
+    options: { message?: string | null; relatedEventId?: string | null; flag?: boolean } = {},
+  ): Promise<TransactionRow> {
+    await db.insert(schema.paymentTransactionEvent).values({
+      environment_id: row.environment_id,
+      transaction_id: row.id,
+      type: 'info',
+      amount: null,
+      currency: row.currency,
+      occurred_at: new Date(),
+      source: 'system',
+      created_by_type: 'system',
+      info_code: infoCode,
+      message: options.message ?? null,
+      related_event_id: options.relatedEventId ?? null,
+    });
+    if (options.flag === false || row.attention_required) return row;
+    const [updated] = await db
+      .update(schema.paymentTransaction)
+      .set({
+        attention_required: true,
+        version: sql`${schema.paymentTransaction.version} + 1`,
+        updated_at: new Date(),
+      })
+      .where(eq(schema.paymentTransaction.id, row.id))
+      .returning();
+    if (!updated) throw new ApiError({ code: 'NOT_FOUND' });
+    const presented = await presentTransaction(updated, false);
+    /* eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out of events */
+    const { events: _e, private_metadata: _p, ...rest } = presented;
+    await emitPayment(
+      context,
+      'payment.transaction.attention_required',
+      updated.id,
+      { ...rest, event: null },
+      { channelId: updated.channel_id, isTest: updated.is_test },
+    );
+    await this.deps.notifier.attentionRequired(
+      { id: txnId(updated.id), name: updated.name },
+      infoCode,
+    );
+    return updated;
+  }
+
+  /** Emits a `payment.transaction.*` event with the transaction's event shape and no ledger event. */
+  async emitTransactionEvent(
+    context: EventContext,
+    row: TransactionRow,
+    type: string,
+  ): Promise<void> {
+    const presented = await presentTransaction(row, false);
+    /* eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out of events */
+    const { events: _e, private_metadata: _p, ...rest } = presented;
+    await emitPayment(
+      context,
+      type,
+      row.id,
+      { ...rest, event: null },
+      {
+        channelId: row.channel_id,
+        isTest: row.is_test,
+      },
+    );
   }
 
   /** Emits `payment.transaction.created` for a new transaction. */

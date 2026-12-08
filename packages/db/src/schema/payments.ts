@@ -402,6 +402,8 @@ export const TRANSACTION_EVENT_SOURCES = [
   'system',
   'poll',
   'import',
+  // F16.4: the PSP's own answer to a connector call (initialize, process, capture, refund, void).
+  'psp_response',
 ] as const;
 export type TransactionEventSource = (typeof TRANSACTION_EVENT_SOURCES)[number];
 export const PAYMENT_FAILURE_CODES = [
@@ -616,9 +618,61 @@ export const paymentTransactionEvent = pgTable(
     uniqueIndex('ux_txv_report_dedupe')
       .on(t.environment_id, t.transaction_id, t.type, t.psp_reference, t.amount)
       .where(
-        sql`${t.psp_reference} IS NOT NULL AND ${t.source} IN ('app_report','psp_webhook','poll') AND ${t.type} <> 'info'`,
+        sql`${t.psp_reference} IS NOT NULL AND ${t.source} IN ('app_report','psp_webhook','poll','psp_response') AND ${t.type} <> 'info'`,
       ),
     index('ix_txv_refund').on(t.environment_id, t.granted_refund_id),
   ],
 );
 export type PaymentTransactionEventRow = typeof paymentTransactionEvent.$inferSelect;
+
+// ---------------------------------------------------------------------------------------------
+// Slice F16.4: the inbox of connector webhooks (§5.9). The raw body and the normalized event are
+// stored sealed (`payload_enc`, the secret vault) so a receipt can be processed again.
+
+export const WEBHOOK_RECEIPT_STATUSES = [
+  'received',
+  'processed',
+  'ignored',
+  'deferred',
+  'failed',
+] as const;
+export type WebhookReceiptStatus = (typeof WEBHOOK_RECEIPT_STATUSES)[number];
+
+/** F16 §5.9 `payment_webhook_receipt`: idempotent inbox of PSP webhooks (connector gateways). */
+export const paymentWebhookReceipt = pgTable(
+  'payment_webhook_receipt',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    gateway_config_id: uuid('gateway_config_id')
+      .notNull()
+      .references(() => paymentGatewayConfig.id),
+    psp_event_id: text('psp_event_id').notNull(),
+    psp_event_type: text('psp_event_type'),
+    received_at: timestamptz('received_at').notNull().defaultNow(),
+    signature_valid: boolean('signature_valid').notNull(),
+    status: text('status').$type<WebhookReceiptStatus>().notNull().default('received'),
+    attempts: smallint('attempts').notNull().default(0),
+    next_attempt_at: timestamptz('next_attempt_at'),
+    error: text('error'),
+    /** Sealed `{ raw_body_base64, event }`; purged after 30 days. */
+    payload_enc: text('payload_enc'),
+    related_transaction_id: uuid('related_transaction_id').references(() => paymentTransaction.id, {
+      onDelete: 'set null',
+    }),
+    processed_at: timestamptz('processed_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('pwr_psp_event_id_length', sql`char_length(${t.psp_event_id}) BETWEEN 1 AND 255`),
+    check('pwr_psp_event_type_length', sql`char_length(${t.psp_event_type}) <= 128`),
+    check('pwr_error_length', sql`char_length(${t.error}) <= 1000`),
+    oneOf('pwr_status_enum', t.status, WEBHOOK_RECEIPT_STATUSES),
+    uniqueIndex('ux_webhook_receipt').on(t.environment_id, t.gateway_config_id, t.psp_event_id),
+    index('ix_webhook_receipt_pending')
+      .on(t.status, t.next_attempt_at)
+      .where(sql`${t.status} IN ('received','deferred','failed')`),
+    index('ix_webhook_receipt_gateway').on(t.environment_id, t.gateway_config_id, t.received_at),
+  ],
+);
+export type PaymentWebhookReceiptRow = typeof paymentWebhookReceipt.$inferSelect;

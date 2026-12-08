@@ -1,7 +1,14 @@
-import { ApiError, paymentError } from '@commerce/contracts';
+import { ApiError, PAYMENT_FAILURE_CODE_VALUES, paymentError } from '@commerce/contracts';
 import type { EventContext } from '../attributes/support.js';
 import type { LedgerAction } from './ledger.js';
-import { parseAmount } from './money.js';
+import {
+  actionResponseOf,
+  callConnector,
+  ConnectorFailure,
+  CONNECTOR_ACTION_METHOD,
+  reporterOf,
+} from './connectors.js';
+import { currencyDecimals, exponentOf, formatAmount, parseAmount, toMinor } from './money.js';
 import { ExtensionTimeout, type ActionResponse, type PaymentsDependencies } from './ports.js';
 import {
   actionBlock,
@@ -10,7 +17,7 @@ import {
   requestKey,
   withTimeout,
 } from './session.js';
-import { txnId } from './support.js';
+import { txnId, type GatewayRow } from './support.js';
 import type {
   NewEvent,
   PaymentLedger,
@@ -35,7 +42,18 @@ const RESULT_TYPE: Record<LedgerAction, Partial<Record<string, NewEvent['type']>
   cancel: { CANCEL_SUCCESS: 'cancel_success', CANCEL_FAILURE: 'cancel_failure' },
 };
 
+const ACTION_OF: Partial<Record<string, LedgerAction>> = {
+  charge_request: 'charge',
+  refund_request: 'refund',
+  cancel_request: 'cancel',
+};
+
 const DECIMAL = /^\d{1,15}(\.\d{1,4})?$/;
+const FAILURE_CODES = new Set<string>(PAYMENT_FAILURE_CODE_VALUES);
+const failureOf = (code: string | null | undefined): NewEvent['failure_code'] =>
+  typeof code === 'string' && FAILURE_CODES.has(code)
+    ? (code as NewEvent['failure_code'])
+    : 'other';
 /** BR-F16-17: at most 115 % of the authorization with `capture_exceeding_authorization`. */
 const EXCEEDING_CAPTURE_PERCENT = 115n;
 
@@ -52,6 +70,7 @@ export type ActionOutcome = {
   request: TransactionEventRow;
   /** No result yet: deferred by the app, timed out, or failed after the retries (§8.17). */
   pending: boolean;
+  result: 'success' | 'failure' | null;
 };
 
 const sleep = (ms: number) =>
@@ -119,12 +138,11 @@ export class PaymentActions {
     const row = await this.ledger.load(transactionId, true);
     if (!row) throw new ApiError({ code: 'NOT_FOUND', field: 'id' });
     const gateway = await this.ledger.gatewayOf(row);
-    if (gateway.kind !== 'app') {
-      throw paymentError('ACTION_NOT_AVAILABLE', undefined, { reason: 'app_gateways_only' });
+    if (gateway.kind === 'manual') {
+      throw paymentError('ACTION_NOT_AVAILABLE', undefined, { reason: 'manual_gateway' });
     }
     const amount = this.checkAmount(row, gateway.capabilities, request);
     if (amount <= 0n) throw paymentError('AMOUNT_GREATER_THAN_AVAILABLE', 'amount');
-    const action = await actionBlock(request.action, amount, row.currency, gateway);
     const actor = context.principal.actor;
     const appended = await this.ledger.append(context, row, [
       {
@@ -138,6 +156,40 @@ export class PaymentActions {
     ]);
     const requestEvent = appended.results[0]?.event;
     if (!requestEvent) throw new ApiError({ code: 'INTERNAL' });
+    return this.send(context, appended.transaction, gateway, requestEvent, request);
+  }
+
+  /**
+   * F16.5 `retry_request`: sends a request that has no result yet again, with the same
+   * idempotency key (BR-F16-20). The caller checked that the request is unresolved.
+   */
+  async resend(
+    context: EventContext,
+    row: TransactionRow,
+    requestEvent: TransactionEventRow,
+  ): Promise<ActionOutcome> {
+    const gateway = await this.ledger.gatewayOf(row);
+    const action = ACTION_OF[requestEvent.type];
+    if (!action || gateway.kind === 'manual') {
+      throw paymentError('ACTION_NOT_AVAILABLE', undefined, { reason: 'not_retryable' });
+    }
+    return this.send(context, row, gateway, requestEvent, {
+      action,
+      amount: requestEvent.amount === null ? null : parseAmount(requestEvent.amount),
+      grantedRefundId: requestEvent.granted_refund_id,
+    });
+  }
+
+  private async send(
+    context: EventContext,
+    row: TransactionRow,
+    gateway: GatewayRow,
+    requestEvent: TransactionEventRow,
+    request: ActionRequest,
+  ): Promise<ActionOutcome> {
+    const amount =
+      requestEvent.amount === null ? (request.amount ?? 0n) : parseAmount(requestEvent.amount);
+    const action = await actionBlock(request.action, amount, row.currency, gateway);
     const payload = {
       action,
       transaction: {
@@ -150,45 +202,75 @@ export class PaymentActions {
         : {}),
     };
 
+    const decimals = await currencyDecimals(row.currency);
+    const connectorInput = {
+      transaction_id: txnId(row.id),
+      merchant_reference: row.merchant_reference,
+      psp_reference: row.psp_reference,
+      amount: { amount: formatAmount(amount, decimals), currency: row.currency },
+      amount_minor: Number(
+        toMinor(amount, exponentOf(row.currency, decimals, gateway.capabilities)),
+      ),
+      final_capture: true,
+      reason: request.reason ?? null,
+      idempotency_key: requestKey(requestEvent),
+    };
     let response: ActionResponse | undefined;
     const delays = this.deps.retryDelaysMs;
     for (let attempt = 0; attempt <= delays.length; attempt += 1) {
       try {
-        response = await withTimeout(
-          this.deps.extensions.transactionActionRequested(
-            appGatewayRef(gateway),
-            request.action,
-            payload,
-          ),
-          ACTION_TIMEOUT_MS,
-        );
+        if (gateway.kind === 'connector') {
+          // §8.17: network errors / 5xx are retried with the same idempotency key.
+          response = actionResponseOf(
+            await callConnector(
+              this.deps,
+              gateway,
+              CONNECTOR_ACTION_METHOD[request.action],
+              connectorInput,
+              { idempotencyKey: requestKey(requestEvent) },
+            ),
+          );
+        } else {
+          response = await withTimeout(
+            this.deps.extensions.transactionActionRequested(
+              appGatewayRef(gateway),
+              request.action,
+              payload,
+            ),
+            ACTION_TIMEOUT_MS,
+          );
+        }
         break;
       } catch (error) {
         if (error instanceof ExtensionTimeout || attempt === delays.length) break;
+        if (error instanceof ConnectorFailure && !error.error.retryable) break;
         await sleep(delays[attempt] ?? 0);
       }
     }
-    const pending = { transaction: appended.transaction, request: requestEvent, pending: true };
+    const pending = { transaction: row, request: requestEvent, pending: true, result: null };
     const result = response?.result ?? null;
     if (response === undefined || response === null || result === null) return pending;
     const type = RESULT_TYPE[request.action][result];
     const amountText = response.amount ?? null;
     if (type === undefined || (amountText !== null && !DECIMAL.test(amountText))) return pending;
     const message = typeof response.message === 'string' ? response.message.slice(0, 1000) : null;
-    const { transaction } = await this.ledger.append(context, appended.transaction, [
+    const { transaction } = await this.ledger.append(context, row, [
       {
         type,
         amount: amountText === null ? amount : parseAmount(amountText),
         psp_reference:
           typeof response.psp_reference === 'string' ? response.psp_reference.slice(0, 512) : null,
         related_event_id: requestEvent.id,
-        source: 'app_report',
-        created_by_type: 'app',
-        created_by_id: gateway.app_id,
+        ...reporterOf(gateway),
         message,
-        failure_code: type.endsWith('_failure') ? 'other' : null,
+        failure_code: type.endsWith('_failure') ? failureOf(response.failure_code) : null,
       },
     ]);
-    return { transaction, request: requestEvent, pending: false };
+    return {
+      transaction,
+      request: requestEvent,
+      pending: false,
+      result: type.endsWith('_success') ? 'success' : 'failure',
+    };
   }
 }

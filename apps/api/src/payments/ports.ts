@@ -1,3 +1,9 @@
+import type { AdapterError } from '@commerce/contracts';
+import {
+  createSecretVault,
+  DEVELOPMENT_WEBHOOK_SECRET_KEY,
+  type SecretVault,
+} from '@commerce/events';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import type { PaymentStatuses } from './ledger.js';
@@ -144,6 +150,7 @@ export type ActionResponse = {
   amount?: string | null;
   psp_reference?: string | null;
   message?: string | null;
+  failure_code?: string | null;
 } | null;
 
 /** The extension point did not answer in time (§8.17): the request stays pending. */
@@ -197,6 +204,102 @@ export class NoPaymentAppExtensions implements PaymentAppExtensions {
   }
 }
 
+/** The answer of a connector call (F24 `AdapterResult`). */
+export type ConnectorResult = { ok: true; output: unknown } | { ok: false; error: AdapterError };
+
+/**
+ * F24 `IntegrationService.invoke` as payments uses it (F16 §2.3, slice F16.4): a method of the
+ * `payment` contract on the gateway's integration connection. Bound to the F24 runtime at startup.
+ */
+export type ConnectionInfo = {
+  definitionKey: string;
+  category: string;
+  mode: 'test' | 'live';
+  status: string;
+  supportedCurrencies: readonly string[];
+};
+
+export interface PaymentConnectors {
+  /** The connection behind a gateway; null when it does not exist or was deleted. */
+  describe(connectionId: string): Promise<ConnectionInfo | null>;
+  invoke(
+    connectionId: string,
+    method: string,
+    input: unknown,
+    options?: { idempotencyKey?: string; background?: boolean; requestId?: string },
+  ): Promise<ConnectorResult>;
+}
+
+/** Bound to F24's `IntegrationService` when the integrations module is loaded. */
+export class LateBoundConnectors implements PaymentConnectors {
+  #target: PaymentConnectors | undefined;
+  bind(target: PaymentConnectors): void {
+    this.#target ??= target;
+  }
+  get bound(): boolean {
+    return this.#target !== undefined;
+  }
+  describe(connectionId: string): Promise<ConnectionInfo | null> {
+    return this.#target ? this.#target.describe(connectionId) : Promise.resolve(null);
+  }
+  invoke(...args: Parameters<PaymentConnectors['invoke']>): Promise<ConnectorResult> {
+    if (!this.#target) {
+      return Promise.resolve({
+        ok: false,
+        error: {
+          code: 'UNSUPPORTED',
+          message: 'The integrations runtime is not loaded.',
+          retryable: false,
+        },
+      });
+    }
+    return this.#target.invoke(...args);
+  }
+}
+
+/** F25 staff notifications for payments needing attention (§8.11, §8.17). */
+export interface PaymentStaffNotifier {
+  attentionRequired(transaction: { id: string; name: string }, reason: string): Promise<void>;
+}
+export class NoPaymentStaffNotifier implements PaymentStaffNotifier {
+  attentionRequired(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+/** An F18 granted refund (`order_refund`) as payments executes it (§8.8). */
+export type GrantedRefund = {
+  /** Raw uuid. */
+  id: string;
+  orderId: string;
+  currency: string;
+  /** 4-decimal units still to execute. */
+  amountToExecute: bigint;
+  reason: string | null;
+};
+
+/**
+ * F18 granted refunds (§8.8): the refund to execute and the execution summary F18 records
+ * (`order.refund_execution_updated`). F18 implements it.
+ */
+export interface OrderRefunds {
+  get(orderRefundId: string): Promise<GrantedRefund | null>;
+  executionUpdated(
+    orderRefundId: string,
+    summary: { succeeded: bigint; pending: bigint; failed: bigint },
+  ): Promise<void>;
+}
+
+/** F18 is not built yet: no granted refund can be found. */
+export class NoOrderRefunds implements OrderRefunds {
+  get(): Promise<GrantedRefund | null> {
+    return Promise.resolve(null);
+  }
+  executionUpdated(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 export type PaymentsDependencies = {
   audit: AuditWriter;
   targets: PaymentTargets;
@@ -205,6 +308,15 @@ export type PaymentsDependencies = {
   extensions: PaymentAppExtensions;
   /** Waits between retries of staff/system actions (§8.17: 1 s, 5 s); tests pass zeros. */
   retryDelaysMs: readonly number[];
+  /** F24 connector runtime for `kind = connector` gateways (F16.4). */
+  connectors: PaymentConnectors;
+  notifier: PaymentStaffNotifier;
+  orderRefunds: OrderRefunds;
+  /** Seals stored webhook payloads (§5.9 `payload_enc`). */
+  vault: SecretVault;
+  now: () => Date;
+  /** `https://{store}-{env}.{region}.{platform}` style hosts of webhook URLs (§9.3 `webhook_url`). */
+  platformDomain: string;
 };
 
 export type PaymentsModuleOptions = Partial<PaymentsDependencies>;
@@ -219,5 +331,18 @@ export function resolvePaymentsDependencies(
     statuses: options.statuses ?? new NoPaymentStatusListener(),
     extensions: options.extensions ?? new NoPaymentAppExtensions(),
     retryDelaysMs: options.retryDelaysMs ?? [1000, 5000],
+    connectors: options.connectors ?? new LateBoundConnectors(),
+    notifier: options.notifier ?? new NoPaymentStaffNotifier(),
+    orderRefunds: options.orderRefunds ?? new NoOrderRefunds(),
+    vault:
+      options.vault ??
+      createSecretVault(
+        process.env['PAYMENT_SECRET_KEY'] ??
+          process.env['WEBHOOK_SECRET_KEY'] ??
+          DEVELOPMENT_WEBHOOK_SECRET_KEY,
+      ),
+    now: options.now ?? (() => new Date()),
+    platformDomain:
+      options.platformDomain ?? process.env['PLATFORM_DOMAIN'] ?? 'commerce.localhost',
   };
 }

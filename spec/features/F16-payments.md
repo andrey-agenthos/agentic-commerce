@@ -394,7 +394,7 @@ Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PI
 | `related_event_id` | uuid | Y | | FK → `payment_transaction_event.id` | Request this result answers (when known) |
 | `occurred_at` | timestamptz | N | | | PSP timestamp (or now) |
 | `created_at` | timestamptz | N | now() | | Received/recorded at |
-| `source` | text | N | | enum(storefront_session\|psp_webhook\|app_report\|staff\|system\|poll\|import) | |
+| `source` | text | N | | enum(storefront_session\|psp_webhook\|app_report\|staff\|system\|poll\|import\|psp_response) | `psp_response` (F16.4): the PSP's own answer to a connector call (initialize, process, capture, refund, void) |
 | `created_by_type` / `created_by_id` | actor_ref | N | | | user / app / customer / system |
 | `message` | text | Y | | ≤ 1 000 | |
 | `failure_code` | text | Y | | enum §5.6.2 | For *_failure |
@@ -409,7 +409,7 @@ Immutable (insert-only; no updates/deletes except GDPR redaction of `message` PI
 | `integration_log_id` | uuid | Y | | FK → `integration_log.id` (F24) | Redacted raw request/response |
 | `is_amount_anomaly` | boolean | N | false | | Recompute clamped values (§8.2) |
 
-Indexes: `ix_txv_txn (environment_id, transaction_id, created_at)`; `ux_txv_psp_event UNIQUE (environment_id, transaction_id, psp_event_id) WHERE psp_event_id IS NOT NULL`; `ux_txv_report_dedupe UNIQUE (environment_id, transaction_id, type, psp_reference, amount) WHERE psp_reference IS NOT NULL AND source IN ('app_report','psp_webhook','poll') AND type NOT IN ('info')`; `ix_txv_refund (environment_id, granted_refund_id)`.
+Indexes: `ix_txv_txn (environment_id, transaction_id, created_at)`; `ux_txv_psp_event UNIQUE (environment_id, transaction_id, psp_event_id) WHERE psp_event_id IS NOT NULL`; `ux_txv_report_dedupe UNIQUE (environment_id, transaction_id, type, psp_reference, amount) WHERE psp_reference IS NOT NULL AND source IN ('app_report','psp_webhook','poll','psp_response') AND type NOT IN ('info')` (a connector's answer and the PSP's callback for the same operation dedupe here: Monri reports payments under the order number, F24 §9.9.1); `ix_txv_refund (environment_id, granted_refund_id)`.
 
 #### 5.6.1 Event types (complete)
 
@@ -529,7 +529,7 @@ Purpose: idempotent inbox for inbound PSP webhooks (connector gateways). Retenti
 | `attempts` | smallint | N | 0 | | Processing attempts |
 | `next_attempt_at` | timestamptz | Y | | | For deferred/failed |
 | `error` | text | Y | | | |
-| `payload_enc` | bytea | Y | | encrypted, ≤ 512 KB; purged after 30 d | Raw body for reprocessing |
+| `payload_enc` | text | Y | | sealed with the platform secret vault (`enc:v1:`), `{raw_body_base64, event}`; ≤ 512 KB; purged after 30 d | Raw body and the normalized event, for reprocessing |
 | `related_transaction_id` | uuid | Y | | FK → `payment_transaction.id` | |
 | `processed_at` | timestamptz | Y | | | |
 
@@ -1026,6 +1026,12 @@ Polling (connectors with status_polling):
 App gateways: unresolved after 24 h → attention_required; staff can "Request status" (calls app via 'payment.transaction_process_session' with data {status_check: true}) or record result manually (payments:write + reason).
 ```
 
+**As built in F16.4 (Monri first):**
+- The endpoint is an infrastructure route registered on Fastify with its own raw-body parser (signatures are computed over the exact bytes), like the media host (04 §8 rule 1). Unknown gateway or token → 404; `verify_webhook` false → 401 and `payment.webhook.verification_failed` (at most one per gateway and minute, per API instance); verified events are stored as receipts (`ON CONFLICT DO NOTHING`) and processed right away, before the 200 answer; the job `payments.webhook_inbox` (every minute) retries `deferred` and `failed` receipts on the schedules above.
+- A connector call that fails without a result (F24 error other than `TIMEOUT`) records `*_failure` with the F16 failure code of the error (`provider_unavailable`, `processing_error`, …) and answers `GATEWAY_ERROR`; `TIMEOUT` leaves the request pending. Connector results are events with `source = psp_response`, `created_by_type = system`.
+- The job `payments.status_poll` (every minute) polls unresolved requests of connector gateways with `get_transaction` (F24 §9.6.2) on the §8.11 schedule; an answer without a result is `info(status_poll_no_change)` linked to the request. After 24 h any unresolved request (connector or app) records `info(request_unresolved)`, sets `attention_required` and notifies staff (`PaymentStaffNotifier`, F25).
+- `attention_required` set this way clears on the next recompute of the transaction (the next ledger event).
+
 ### 8.12 Disputes
 
 ```
@@ -1214,12 +1220,12 @@ Notes (F16.1):
 |---|---|---|---|---|---|
 | `payment_transaction.list` | filter: `order_id`, `checkout_id`, `customer_id`, `gateway_ids`, `method_types`, `state[]`, `currency`, `is_test`, `created_at`, `amount` range, `attention_required`, `authorization_expires_before`, `has_dispute`, `risk_level[]`; sort created_at/amount; search psp_reference/payment_reference/order number | page | `payments:read` | — | — |
 | `payment_transaction.get` | id | Transaction with events | `payments:read` | — | NOT_FOUND |
-| `payment_transaction.charge` | id, amount (default authorized), idempotency key | Transaction | `payments:capture` | `payment.transaction.charge_requested` → `charged`/`failed` | ACTION_NOT_AVAILABLE, AMOUNT_EXCEEDS_AUTHORIZED, PARTIAL_CAPTURE_NOT_SUPPORTED |
+| `payment_transaction.charge` | id, amount (default authorized) | Transaction | `payments:capture` | `payment.transaction.charge_requested` → `charged`/`failed` | ACTION_NOT_AVAILABLE, AMOUNT_EXCEEDS_AUTHORIZED, PARTIAL_CAPTURE_NOT_SUPPORTED |
 | `payment_transaction.cancel` | id, amount? (partial void if supported) | Transaction | `payments:capture` | `payment.transaction.cancel_requested` → `canceled` | ACTION_NOT_AVAILABLE |
 | `payment_transaction.refund` | id, amount, reason, `granted_refund_id?` (strongly recommended; refunds without a granted refund create one in F18 automatically with reason "Manual refund") | Transaction | `payments:refund` (+ `orders:refund` for F18 grant) | `payment.transaction.refund_requested` → `refunded`/`refund_failed` | AMOUNT_GREATER_THAN_AVAILABLE, REFUND_WINDOW_EXPIRED, ACTION_NOT_AVAILABLE |
 | `payment.refund_for_granted_refund` | order_refund_id, transaction_id?, amount? | `{ executions: [{transaction_id, amount, status}] }` | `payments:refund` | as above | AMOUNT_GREATER_THAN_AVAILABLE |
 | `payment_transaction.record_refund` | id, amount, reference, proof_asset_id?, granted_refund_id? (manual refund outside PSP) | Transaction | `payments:refund` | `payment.transaction.refunded` | — |
-| `payment_transaction.retry_request` | id, event_id (unresolved request) | Transaction | same as original action | — | NOT_PENDING |
+| `payment_transaction.retry_request` | id, event_id (unresolved request) | Transaction | same as original action | — | REQUEST_NOT_PENDING |
 | `payment_transaction.request_status` | id | Transaction (+ poll result) | `payments:read` | — | NOT_SUPPORTED |
 | `payment_transaction.resolve_manually` | id, event_id, result (success/failure), amount, reason (≥ 10 chars), reference | Transaction | `payments:write` | per result | STATE_TRANSITION |
 | `payment_transaction.mark_as_paid` | order_id or transaction_id (offline), amount (default outstanding), reference, proof_asset_id, paid_at | Transaction | `payments:mark_as_paid` | `payment.transaction.charged` | MARK_AS_PAID_DISABLED, PROOF_REQUIRED, ALREADY_PAID |
@@ -1237,6 +1243,16 @@ Notes (F16.1):
 | `payment_dispute.accept` | id | Dispute | `payments:disputes` | `payment.dispute.closed` | NOT_SUPPORTED |
 | `payment_dispute.link_transaction` | id, transaction_id | Dispute | `payments:disputes` | `payment.dispute.updated` | CURRENCY_MISMATCH, UNIQUE |
 | `payment_webhook_receipt.list` / `.reprocess` / `.ignore` | filter status/gateway | receipts | `payments:write` (reprocess/ignore), `developer_logs:read` (list) | — | — |
+
+Notes (F16.5, as built):
+- Built: `payment_transaction.charge`, `.cancel`, `.refund`, `payment.refund_for_granted_refund`, `payment_transaction.retry_request` and `.resolve_manually`. All are `action` operations (`POST /payment-transaction/{id}/charge` …, `POST /payment/refund-for-granted-refund`), and all are MCP tools: `payment_refund_*` is in the orders toolset. They run through `PaymentActions` (app and connector gateways). The request event id is the idempotency key toward the provider (BR-F16-20), so none of these operations takes an idempotency key of its own. The gateway's request idempotency covers repeats.
+- `retry_request` needs `payments:read` in the registry. The handler then checks the permission of the original action (`payments:capture` for charge/cancel, `payments:refund` for refund) and answers PERMISSION_DENIED without it. A request that already has a success or failure, or an event that is not a request, is REQUEST_NOT_PENDING. The retry sends the same request event again; no new request event is created.
+- `resolve_manually` appends the success or failure event with `source = staff`. The event is linked to the request (`related_event_id`) and carries the reason as its message. A failure uses `failure_code = other`. The amount defaults to the request's amount.
+- `refund_for_granted_refund` plans over the order's refundable transactions in the granted refund's currency, largest available first (ties: newest first), or only over `transaction_id`. It reports the execution to F18 through the `OrderRefunds` port (`get`, `executionUpdated` with succeeded/pending/failed sums). F18 is not built yet: `NoOrderRefunds` finds no granted refund (NOT_FOUND). `payment_transaction.refund` with `granted_refund_id` links the event but does not create the F18 grant itself ("Manual refund" waits for F18).
+- Capture policies (§8.6) are the in-process `CapturePolicies` service: `onOrderCreated(orderId)` and `onFulfillment({orderId, value, shipping, first, orderFulfilled})`. F18 calls it until its events are consumed. Partial capture needs `partial_capture` on every gateway involved; otherwise the whole authorization is captured on the first fulfillment (`on_fulfillment`) or on the last one (`on_full_fulfillment`). Amounts are allocated over authorized transactions, oldest first.
+- Requests without a result (§8.11, §8.17): the status poll job also flags app-gateway transactions whose oldest open request is ≥ 24 h old. It sets `attention_required`, adds an `info` event `request_unresolved`, emits `payment.transaction.attention_required`, and calls the staff notifier port (`PaymentStaffNotifier`, F25 inbox pending). `attention_required` clears on the next recompute without an anomaly.
+- Authorization expiry warnings: the same job emits `payment.transaction.authorization_expiring` once per transaction when `authorization_expires_at` falls inside the channel's `authorization_expiry_warning_hours` (default 24). It also adds the `info` event `authorization_expiring`, which is how "once" is tracked. It does not set `attention_required`.
+- Not built yet: `record_refund`, `request_status`, `mark_as_paid`, `create_manual` (F16.6), `charge_off_session` (F16.8), report/anomalies (F16.13), customer payment methods, disputes (F16.9) and the webhook receipt operations.
 
 ### 9.5 App-facing operations (app tokens; app must own the gateway/transaction)
 

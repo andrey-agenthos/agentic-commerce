@@ -19,6 +19,10 @@ export const jobs: ScheduledJob[] = [
   { name: 'price_lists.tick', everyMs: MINUTE_MS },
   // F24.4 §8.8: provider health checks that are due; processed by the API (`IntegrationsModule`).
   { name: 'integrations.health_scan', everyMs: MINUTE_MS },
+  // F16.4 §8.11: the PSP webhook inbox (deferred/failed receipts) and the status poll of unresolved
+  // payment requests, every minute; processed by the API (`PaymentsModule`).
+  { name: 'payments.webhook_inbox', everyMs: MINUTE_MS },
+  { name: 'payments.status_poll', everyMs: MINUTE_MS },
   // F09.5 §8.10: purge of trashed assets past their retention, hourly; §8.9.2 usage reconciliation, nightly. Processed by the API (`MediaModule`).
   { name: 'media.purge', everyMs: HOUR_MS },
   { name: 'media.usage_reconcile', everyMs: 24 * HOUR_MS },

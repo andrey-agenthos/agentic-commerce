@@ -9,6 +9,7 @@ import { db, schema, sql } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
 import { CommittedFailure } from '../gateway/handlers.js';
 import { currencyDecimals, exponentOf, formatAmount, parseAmount, toMinor } from './money.js';
+import { reporterOf } from './connectors.js';
 import { ExtensionTimeout, type AppGatewayRef, type SessionResponse } from './ports.js';
 import { appId, txnId, txvId, type GatewayRow } from './support.js';
 import {
@@ -267,9 +268,7 @@ export async function applySessionResponse(
             amount,
             psp_reference: pspReference,
             related_event_id: request.id,
-            source: 'app_report',
-            created_by_type: 'app',
-            created_by_id: gateway.app_id,
+            ...reporterOf(gateway),
             message,
             failure_code: failureCode,
             action,
@@ -301,6 +300,7 @@ export async function recordExtensionFailure(
   context: EventContext,
   transaction: TransactionRow,
   request: TransactionEventRow,
+  failureCode: NewEvent['failure_code'] = 'extension_failed',
 ): Promise<TransactionRow> {
   const type =
     request.type === 'authorization_request' ? 'authorization_failure' : 'charge_failure';
@@ -312,7 +312,7 @@ export async function recordExtensionFailure(
       source: 'system',
       created_by_type: 'system',
       created_by_id: null,
-      failure_code: 'extension_failed',
+      failure_code: failureCode,
     },
   ]);
   return updated;

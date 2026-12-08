@@ -48,6 +48,8 @@ import type { InventoryModuleOptions } from './inventory/ports.js';
 import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
 import type { PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
+import type { PaymentsModuleConfig } from './payments/payments.module.js';
+import { PaymentWebhooks, registerPaymentWebhookRoute } from './payments/webhooks.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
@@ -112,6 +114,8 @@ export async function createApp(
     priceLists?: PriceListsModuleConfig;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
+    /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */
+    payments?: PaymentsModuleConfig;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
     /** F27: the ports of the layout module (references, assets, preview keys); tests inject fakes. */
@@ -211,6 +215,8 @@ export async function createApp(
     priceLists?: PriceListsModuleConfig;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
+    /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */
+    payments?: PaymentsModuleConfig;
     auditLog?: AuditLogModuleOptions;
     layouts?: Partial<LayoutsDependencies>;
   } = {
@@ -254,6 +260,7 @@ export async function createApp(
       discounts: { jobsConnection: jobsRedis, ...options.discounts },
       priceLists: { jobsConnection: jobsRedis, ...options.priceLists },
       integrations: { jobsConnection: jobsRedis, ...options.integrations },
+      payments: { jobsConnection: jobsRedis, ...options.payments },
       media: { jobsConnection: jobsRedis, ...options.media },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
     }),
@@ -285,6 +292,8 @@ export async function createApp(
   app.useGlobalFilters(new ApiExceptionFilter(documentationBaseUrl, errorLocalizer(app)));
   app.get(Gateway).register(adapter.getInstance());
   if (platform) app.get(McpEndpoint).register(adapter.getInstance());
+  const paymentWebhooks = optional(app, PaymentWebhooks);
+  if (paymentWebhooks) registerPaymentWebhookRoute(adapter.getInstance(), paymentWebhooks);
   if (redis)
     app
       .getHttpAdapter()
@@ -297,6 +306,17 @@ export async function createApp(
       .addHook('onClose', () => void jobsRedis.quit());
   app.enableShutdownHooks();
   return app;
+}
+
+function optional<T>(
+  app: NestFastifyApplication,
+  token: new (...args: never[]) => T,
+): T | undefined {
+  try {
+    return app.get(token, { strict: false });
+  } catch {
+    return undefined;
+  }
 }
 
 /** The localizer exists only where the platform registry (and with it the i18n module) is served. */

@@ -245,3 +245,4 @@ export { PRICE_LIST_ERRORS, priceListError, type PriceListErrorCode } from './pr
 export * from './operations/payment-config.js';
 export * from './operations/payment-transactions.js';
 export * from './operations/payment-session.js';
+export * from './operations/payment-actions.js';

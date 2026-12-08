@@ -18,6 +18,12 @@ import {
   paymentGatewayUpdate,
   paymentGatewayInitialize,
   paymentMethodsList,
+  paymentRefundForGrantedRefund,
+  paymentTransactionCancel,
+  paymentTransactionCharge,
+  paymentTransactionRefund,
+  paymentTransactionResolveManually,
+  paymentTransactionRetryRequest,
   paymentTransactionGetStorefront,
   paymentTransactionInitialize,
   paymentTransactionProcess,
@@ -29,12 +35,26 @@ import {
   transactionEventsList,
   transactionUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import type { Redis } from 'ioredis';
+import { IntegrationService } from '../integrations/service.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { actionHandlers, CapturePolicies } from './action.handlers.js';
 import { gatewayHandlers } from './gateway.handlers.js';
 import { methodHandlers } from './method.handlers.js';
 import {
+  LateBoundConnectors,
   resolvePaymentsDependencies,
   type PaymentsDependencies,
   type PaymentsModuleOptions,
@@ -43,29 +63,99 @@ import { sessionHandlers } from './session.handlers.js';
 import { settingsHandlers } from './settings.js';
 import { transactionHandlers } from './transaction.handlers.js';
 import { PaymentLedger } from './transactions.js';
+import {
+  PaymentWebhooks,
+  PAYMENTS_STATUS_POLL_JOB,
+  PAYMENTS_WEBHOOK_INBOX_JOB,
+} from './webhooks.js';
 
 const PAYMENTS_DEPENDENCIES = Symbol('PAYMENTS_DEPENDENCIES');
+const PAYMENTS_CONFIG = Symbol('PAYMENTS_CONFIG');
+
+export type PaymentsModuleConfig = PaymentsModuleOptions & {
+  /** The Redis connection of the scheduled jobs (webhook inbox, status poll). */
+  jobsConnection?: Redis;
+};
 
 /** Binds the payments operations (F16): configuration (F16.1), the transaction ledger (F16.2) and the storefront session (F16.3). */
 @Module({})
-export class PaymentsModule implements OnModuleInit {
+export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger(PaymentsModule.name);
+  readonly #running: RunningJobs[] = [];
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(PAYMENTS_DEPENDENCIES) private readonly deps: PaymentsDependencies,
+    @Inject(PAYMENTS_CONFIG) private readonly config: PaymentsModuleConfig,
+    @Inject(PaymentWebhooks) private readonly webhooks: PaymentWebhooks,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
   ) {}
 
-  static forRoot(options: PaymentsModuleOptions = {}): DynamicModule {
+  static forRoot(options: PaymentsModuleConfig = {}): DynamicModule {
     const deps = resolvePaymentsDependencies(options);
+    const webhooks = new PaymentWebhooks(deps, new PaymentLedger(deps));
+    const capture = new CapturePolicies(deps, new PaymentLedger(deps));
     return {
       module: PaymentsModule,
       providers: [
         { provide: PAYMENTS_DEPENDENCIES, useValue: deps },
+        { provide: PAYMENTS_CONFIG, useValue: options },
+        { provide: PaymentWebhooks, useValue: webhooks },
+        { provide: CapturePolicies, useValue: capture },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
+      exports: [PaymentWebhooks, CapturePolicies],
     };
   }
 
+  /** Binds connector gateways to the F24 runtime when the integrations module is loaded. */
+  private bindConnectors(): void {
+    const connectors = this.deps.connectors;
+    if (!(connectors instanceof LateBoundConnectors) || connectors.bound) return;
+    let service: IntegrationService;
+    try {
+      service = this.moduleRef.get(IntegrationService, { strict: false });
+    } catch {
+      return;
+    }
+    connectors.bind({
+      invoke: (connectionId, method, input, options) =>
+        service.invoke(connectionId, method, input, options),
+      describe: (connectionId) => service.findConnectionInfo(connectionId),
+    });
+  }
+
+  onApplicationBootstrap(): void {
+    const connection = this.config.jobsConnection;
+    if (!connection) return;
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? error.stack : String(error));
+    };
+    this.#running.push(
+      startJobProcessor(
+        PAYMENTS_WEBHOOK_INBOX_JOB,
+        async () => {
+          await this.webhooks.inboxTick();
+        },
+        { connection, onError },
+      ),
+      startJobProcessor(
+        PAYMENTS_STATUS_POLL_JOB,
+        async () => {
+          await this.webhooks.pollTick();
+          await this.webhooks.expiryTick();
+        },
+        { connection, onError },
+      ),
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await Promise.all(this.#running.map((job) => job.stop()));
+  }
+
   onModuleInit(): void {
+    this.bindConnectors();
     const ledger = new PaymentLedger(this.deps);
     const g = gatewayHandlers(this.deps, (id) => ledger.gatewayBlockers(id));
     this.handlers.implement(paymentGatewayCreate, g.create);
@@ -95,6 +185,13 @@ export class PaymentsModule implements OnModuleInit {
     this.handlers.implement(transactionUpdate, t.update);
     this.handlers.implement(transactionEventReport, t.eventReport);
     this.handlers.implement(transactionEventsList, t.eventsList);
+    const a = actionHandlers(this.deps, ledger);
+    this.handlers.implement(paymentTransactionCharge, a.charge);
+    this.handlers.implement(paymentTransactionCancel, a.cancel);
+    this.handlers.implement(paymentTransactionRefund, a.refund);
+    this.handlers.implement(paymentRefundForGrantedRefund, a.refundForGrantedRefund);
+    this.handlers.implement(paymentTransactionRetryRequest, a.retryRequest);
+    this.handlers.implement(paymentTransactionResolveManually, a.resolveManually);
     const p = sessionHandlers(this.deps, ledger);
     this.handlers.implement(paymentGatewayInitialize, p.gatewayInitialize);
     this.handlers.implement(paymentTransactionInitialize, p.initialize);
