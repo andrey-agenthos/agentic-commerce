@@ -1,0 +1,129 @@
+import { defineMessage, type MessageDescriptor } from '@commerce/messages';
+import { ApiError } from './errors.js';
+
+// F15 §9.2 checkout domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status of
+// each code. `INVALID_EMAIL` and `ACCOUNT_DISABLED` are F14's (`customerError`).
+
+export const CHECKOUT_ERRORS = {
+  VARIANT_NOT_AVAILABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VARIANT_NOT_AVAILABLE',
+      source: 'This product cannot be bought in this channel right now.',
+      description:
+        'Message of the checkout error code VARIANT_NOT_AVAILABLE, shown to shoppers and developers when a line cannot be added.',
+      ui_element: 'message',
+    }),
+  },
+  QUANTITY_INVALID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.QUANTITY_INVALID',
+      source: 'This quantity is not allowed for this product.',
+      description:
+        'Message of the checkout error code QUANTITY_INVALID, shown to shoppers and developers when a line quantity is below the minimum, above the maximum or not a multiple of the step.',
+      ui_element: 'message',
+    }),
+  },
+  MAX_LINES_REACHED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.MAX_LINES_REACHED',
+      source: 'The cart cannot have more lines.',
+      description:
+        'Message of the checkout error code MAX_LINES_REACHED, shown to shoppers and developers when a cart is full.',
+      ui_element: 'message',
+    }),
+  },
+  LINE_NOT_FOUND: {
+    status: 404,
+    message: defineMessage({
+      key: 'errors.LINE_NOT_FOUND',
+      source: 'The cart has no such line.',
+      description:
+        'Message of the checkout error code LINE_NOT_FOUND, shown to developers when a request names a line that is not in the checkout.',
+      ui_element: 'message',
+    }),
+  },
+  LINE_NOT_EDITABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.LINE_NOT_EDITABLE',
+      source: 'This line is managed by the store and cannot be changed.',
+      description:
+        'Message of the checkout error code LINE_NOT_EDITABLE, shown to shoppers and developers when a gift or bundle component line is edited directly.',
+      ui_element: 'message',
+    }),
+  },
+  CHECKOUT_NOT_ACTIVE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_NOT_ACTIVE',
+      source: 'This checkout is completed or expired and cannot be changed.',
+      description:
+        'Message of the checkout error code CHECKOUT_NOT_ACTIVE, shown to shoppers and developers when a completed or expired checkout is changed.',
+      ui_element: 'message',
+    }),
+  },
+  CHECKOUT_OWNED_BY_CUSTOMER: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_OWNED_BY_CUSTOMER',
+      source: "The email of a signed-in customer's checkout is the account email.",
+      description:
+        'Message of the checkout error code CHECKOUT_OWNED_BY_CUSTOMER, shown to shoppers and developers when the email of a customer checkout is changed.',
+      ui_element: 'message',
+    }),
+  },
+  CHECKOUT_OWNED_BY_OTHER_CUSTOMER: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_OWNED_BY_OTHER_CUSTOMER',
+      source: 'This checkout belongs to another customer.',
+      description:
+        'Message of the checkout error code CHECKOUT_OWNED_BY_OTHER_CUSTOMER, shown to developers and support when a checkout is attached to a second customer.',
+      ui_element: 'message',
+    }),
+  },
+  METADATA_LIMIT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.METADATA_LIMIT',
+      source: 'Storefront metadata allows at most 20 keys, none starting with _ or app.',
+      description:
+        'Message of the checkout error code METADATA_LIMIT, shown to developers when storefront metadata breaks the limits.',
+      ui_element: 'message',
+    }),
+  },
+  ADDRESS_INVALID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.ADDRESS_INVALID',
+      source: 'The address is not valid for its country.',
+      description:
+        'Message of the checkout error code ADDRESS_INVALID, shown to shoppers and developers next to the address field that failed validation.',
+      ui_element: 'message',
+    }),
+  },
+} as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
+
+export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;
+
+/** A domain error of F15 §9.2: its own status and message key. */
+export function checkoutError(
+  code: CheckoutErrorCode,
+  field?: string,
+  details?: Record<string, unknown>,
+): ApiError {
+  const entry = CHECKOUT_ERRORS[code];
+  return new ApiError(
+    {
+      code,
+      message: entry.message.source,
+      messageKey: entry.message.key,
+      ...(field === undefined ? {} : { field }),
+      ...(details === undefined ? {} : { details }),
+    },
+    { status: entry.status },
+  );
+}

@@ -33,6 +33,9 @@ import { DiscountPriceGuard } from './discounts/catalogue-cache.js';
 import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
 import { resolveDiscountDependencies } from './discounts/ports.js';
 import { PriceListsModule, type PriceListsModuleConfig } from './price-lists/price-lists.module.js';
+import { CheckoutModule } from './checkout/checkout.module.js';
+import type { CheckoutModuleOptions } from './checkout/ports.js';
+import { ChannelCheckoutSettingsProvider } from './checkout/settings.js';
 import {
   IntegrationsModule,
   type IntegrationsModuleConfig,
@@ -137,6 +140,8 @@ export class AppModule implements OnApplicationShutdown {
       collections?: CollectionsModuleConfig;
       discounts?: DiscountsModuleConfig;
       priceLists?: PriceListsModuleConfig;
+      /** F15: ports of the checkout module (catalog, pricing steps, clock); tests inject fakes. */
+      checkout?: CheckoutModuleOptions;
       integrations?: IntegrationsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** F27: the ports of the layout module (preview keys and others). */
@@ -174,6 +179,7 @@ export class AppModule implements OnApplicationShutdown {
       collections,
       discounts,
       priceLists,
+      checkout,
       integrations,
       auditLog,
       ...gatewayOptions
@@ -221,7 +227,8 @@ export class AppModule implements OnApplicationShutdown {
                   .register(
                     new ChannelPaymentSettingsProvider(resolvePaymentsDependencies(payments)),
                   )
-                  .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() })),
+                  .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() }))
+                  .register(new ChannelCheckoutSettingsProvider()),
                 assignments: channelWarehouseAssignments,
               }),
               LayoutsModule.forRoot({
@@ -268,6 +275,7 @@ export class AppModule implements OnApplicationShutdown {
               CollectionsModule.forRoot(collections),
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),
+              CheckoutModule.forRoot(checkout),
               IntegrationsModule.forRoot(integrations),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),

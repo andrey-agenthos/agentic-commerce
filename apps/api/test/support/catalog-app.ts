@@ -6,6 +6,7 @@ import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { generateToken, hashToken, type EnvironmentKeyKind } from '../../src/api-keys/token.js';
 import { createApp } from '../../src/app.js';
+import type { CheckoutModuleOptions } from '../../src/checkout/ports.js';
 import { DEVELOPMENT_API_KEY_PEPPER } from '../../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../../src/gateway/ports.js';
 import type { CategoriesModuleOptions } from '../../src/categories/categories.module.js';
@@ -48,6 +49,8 @@ export async function startCatalogApp(options: {
   customers?: CustomersModuleOptions;
   /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
   integrations?: IntegrationsModuleConfig;
+  /** F15: ports of the checkout module (catalog, pricing steps, clock). */
+  checkout?: CheckoutModuleOptions;
   /** The environment kind; default `production`. */
   kind?: ResolvedEnvironment['kind'];
   attributes?: Parameters<typeof createApp>[1] extends infer O
@@ -122,6 +125,7 @@ export async function startCatalogApp(options: {
       ...(options.cachePurger ? { cachePurger: options.cachePurger } : {}),
       ...(options.media ? { media: options.media } : {}),
       ...(options.customers ? { customers: options.customers } : {}),
+      ...(options.checkout ? { checkout: options.checkout } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },

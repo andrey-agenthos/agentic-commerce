@@ -59,6 +59,7 @@ import type { EnvironmentsModuleOptions } from './environments/environments.modu
 import type { AttributesModuleOptions } from './attributes/attributes.module.js';
 import type { SyncExtensionOptions } from './extensions/client.js';
 import type { CachePurger } from '@commerce/events';
+import type { CheckoutModuleOptions } from './checkout/ports.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -118,6 +119,8 @@ export async function createApp(
     discounts?: DiscountsModuleConfig;
     /** F12: the ports of the price list module and the Redis connection of its scheduler. */
     priceLists?: PriceListsModuleConfig;
+    /** F15: the ports of the checkout module (catalog, pricing steps, clock); tests inject fakes. */
+    checkout?: CheckoutModuleOptions;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
     /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */
@@ -224,6 +227,8 @@ export async function createApp(
     discounts?: DiscountsModuleConfig;
     /** F12: the ports of the price list module and the Redis connection of its scheduler. */
     priceLists?: PriceListsModuleConfig;
+    /** F15: the ports of the checkout module (catalog, pricing steps, clock); tests inject fakes. */
+    checkout?: CheckoutModuleOptions;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
     /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */

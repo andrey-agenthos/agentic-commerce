@@ -1,0 +1,669 @@
+// F15 §9 cart & checkout (slices F15.1–F15.4): the checkout representation (§9.1), the Storefront
+// operations on lines, email, addresses and customer (§9.2), the Admin read (§9.4) and the events
+// (§10.1). Handlers: apps/api/src/checkout.
+//
+// Naming: the Admin operations own the `checkout.*` names that both surfaces have (`create`,
+// `get`, `metadata_update`, `complete`; MCP tools `checkout_get`, …), so their Storefront twins
+// are `storefront_checkout.*` (the F07/F14 convention). Storefront-only operations keep the
+// §9.2 names (`checkout.lines_add`, …).
+import { z } from 'zod';
+import { eventRegistry } from '../events.js';
+import { ExpectedVersionSchema } from '../list.js';
+import { registry } from './registry.js';
+
+export const CHECKOUT_STATUS_VALUES = ['active', 'completing', 'completed', 'expired'] as const;
+export const CHECKOUT_ORIGIN_VALUES = [
+  'storefront',
+  'admin',
+  'api',
+  'app',
+  'express',
+  'reorder',
+  'recovery_copy',
+  'wishlist',
+  'merge',
+] as const;
+export const CHECKOUT_LINE_KIND_VALUES = [
+  'standard',
+  'gift',
+  'gift_wrap',
+  'bundle_parent',
+  'bundle_component',
+  'custom',
+] as const;
+export const CHECKOUT_PRICE_SOURCE_VALUES = [
+  'listing',
+  'price_list',
+  'override',
+  'app_override',
+] as const;
+export const CHECKOUT_TAX_STATUS_VALUES = [
+  'not_calculated',
+  'calculated',
+  'estimated',
+  'error',
+] as const;
+export const CHECKOUT_PROBLEM_SEVERITIES = ['blocking', 'warning', 'info'] as const;
+export const CHECKOUT_DISCOUNT_SCOPES = ['line', 'order', 'shipping'] as const;
+export const CHECKOUT_DISCOUNT_SOURCES = [
+  'promotion',
+  'voucher',
+  'bundle_offer',
+  'loyalty',
+  'manual',
+  'price_list',
+] as const;
+/** Where a shopper may say a line came from (§5.2 `added_from`; the rest are set by the platform). */
+export const STOREFRONT_LINE_SOURCES = [
+  'storefront',
+  'recommendation',
+  'wishlist',
+  'reorder',
+  'upsell',
+] as const;
+
+/** BR-F15-02, 01 §15: lines per checkout; §8.3: inputs per call. */
+export const MAX_CHECKOUT_LINE_COUNT = 500;
+export const MAX_LINES_PER_CALL = 100;
+/** Platform ceiling of a line quantity (§5.6 `max_quantity_per_line`). */
+export const MAX_LINE_QUANTITY = 100_000;
+/** BR-F15-09. */
+export const MAX_STOREFRONT_METADATA_KEYS = 20;
+
+const Json = z.record(z.string(), z.unknown());
+const Reference = z.string().min(1).max(300);
+const Amount = z.string();
+const Iso = z.iso.datetime();
+/** ≤ 4 KB of JSON (§5.1 `attribution`, §5.2 line `metadata`). */
+const SmallJson = Json.refine((value) => JSON.stringify(value).length <= 4096, {
+  error: 'At most 4 KB.',
+});
+
+const NetGross = z.object({ net: Amount, gross: Amount });
+
+// ---------------------------------------------------------------------------------------------
+// Address (01 §5.1 + `is_partial`, BR-F15-15)
+
+export const CheckoutAddressInputSchema = z.object({
+  first_name: z.string().max(256).nullish(),
+  last_name: z.string().max(256).nullish(),
+  company_name: z.string().max(256).nullish(),
+  street_address_1: z.string().max(256),
+  street_address_2: z.string().max(256).nullish(),
+  city: z.string().max(256),
+  city_area: z.string().max(128).nullish(),
+  postal_code: z.string().max(20).nullish(),
+  country: z.string().length(2),
+  country_area: z.string().max(128).nullish(),
+  phone: z.string().max(32).nullish(),
+  vat_id: z.string().max(32).nullish(),
+});
+export type CheckoutAddressInput = z.infer<typeof CheckoutAddressInputSchema>;
+
+export const CheckoutAddressSchema = z.object({
+  first_name: z.string().nullable(),
+  last_name: z.string().nullable(),
+  company_name: z.string().nullable(),
+  street_address_1: z.string().nullable(),
+  street_address_2: z.string().nullable(),
+  city: z.string().nullable(),
+  city_area: z.string().nullable(),
+  postal_code: z.string().nullable(),
+  country: z.string(),
+  country_area: z.string().nullable(),
+  phone: z.string().nullable(),
+  vat_id: z.string().nullable(),
+  validation_status: z.enum(['unvalidated', 'valid', 'invalid', 'overridden']),
+  is_partial: z.boolean(),
+});
+export type CheckoutAddress = z.infer<typeof CheckoutAddressSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Representation (§9.1)
+
+/** §8.6: `message` is the default text of `message_key`; storefronts render by `code`. */
+export const CheckoutProblemSchema = z.object({
+  code: z.string(),
+  severity: z.enum(CHECKOUT_PROBLEM_SEVERITIES),
+  scope: z.enum(['checkout', 'line']),
+  line_id: z.string().nullable(),
+  variant_id: z.string().nullable(),
+  details: Json,
+  message: z.string(),
+  message_key: z.string(),
+  since: Iso,
+});
+export type CheckoutProblem = z.infer<typeof CheckoutProblemSchema>;
+
+/** An AppliedDiscount as the checkout shows it (01 §6.3, §5.3). */
+export const CheckoutDiscountSchema = z.object({
+  id: z.string(),
+  scope: z.enum(CHECKOUT_DISCOUNT_SCOPES),
+  line_id: z.string().nullable(),
+  source: z.enum(CHECKOUT_DISCOUNT_SOURCES),
+  source_id: z.string().nullable(),
+  name: z.string(),
+  value_type: z.enum(['fixed', 'percentage', 'fixed_price']),
+  value: Amount,
+  amount: Amount,
+  voucher_code: z.string().nullable(),
+  allocations: z.array(z.object({ line_id: z.string(), amount: Amount })),
+});
+export type CheckoutDiscount = z.infer<typeof CheckoutDiscountSchema>;
+
+export const CheckoutLineSchema = z.object({
+  id: z.string(),
+  line_kind: z.enum(CHECKOUT_LINE_KIND_VALUES),
+  quantity: z.number().int(),
+  variant: z
+    .object({
+      id: z.string(),
+      sku: z.string().nullable(),
+      name: z.string().nullable(),
+      product: z.object({ id: z.string().nullable(), name: z.string().nullable() }),
+    })
+    .nullable(),
+  is_gift: z.boolean(),
+  bundle_parent_line_id: z.string().nullable(),
+  requires_shipping: z.boolean(),
+  unit_price: z.object({ net: Amount, gross: Amount, tax: Amount, currency: z.string() }),
+  undiscounted_unit_price: NetGross,
+  compare_at_unit_price: Amount.nullable(),
+  total: z.object({ net: Amount, gross: Amount, tax: Amount, tax_rate: Amount }),
+  undiscounted_total: NetGross,
+  line_discount: Amount,
+  order_discount_allocated: Amount,
+  discounts: z.array(z.object({ name: z.string(), amount: Amount, source: z.string() })),
+  prior_unit_price: Amount.nullable(),
+  metadata: Json,
+  problems: z.array(CheckoutProblemSchema),
+  added_at: Iso,
+});
+export type CheckoutLine = z.infer<typeof CheckoutLineSchema>;
+
+export const CheckoutTotalsSchema = z.object({
+  subtotal: NetGross,
+  subtotal_undiscounted: NetGross,
+  line_discount: Amount,
+  order_discount: Amount,
+  shipping: z.object({ net: Amount, gross: Amount, tax: Amount, tax_rate: Amount }),
+  shipping_undiscounted: NetGross,
+  shipping_discount: Amount,
+  discount_total: Amount,
+  tax_total: Amount,
+  total: NetGross,
+  total_undiscounted: NetGross,
+  gift_card_applied: Amount,
+  store_credit_applied: Amount,
+  amount_due: Amount,
+  display_gross_prices: z.boolean(),
+  tax_status: z.enum(CHECKOUT_TAX_STATUS_VALUES),
+});
+
+export const CheckoutSchema = z.object({
+  id: z.string(),
+  status: z.enum(CHECKOUT_STATUS_VALUES),
+  channel: z.object({ id: z.string(), slug: z.string() }),
+  currency: z.string(),
+  email: z.string().nullable(),
+  customer: z.object({ id: z.string() }).nullable(),
+  locale: z.string().nullable(),
+  lines: z.array(CheckoutLineSchema),
+  shipping_address: CheckoutAddressSchema.nullable(),
+  billing_address: CheckoutAddressSchema.nullable(),
+  billing_same_as_shipping: z.boolean(),
+  requires_shipping: z.boolean(),
+  discounts: z.array(CheckoutDiscountSchema),
+  totals: CheckoutTotalsSchema,
+  payment: z.object({
+    authorize_status: z.enum(['none', 'partial', 'full']),
+    charge_status: z.enum(['none', 'partial', 'full', 'overcharged']),
+    authorized: Amount,
+    charged: Amount,
+  }),
+  customer_note: z.string().nullable(),
+  problems: z.array(CheckoutProblemSchema),
+  can_complete: z.boolean(),
+  prices_stale: z.boolean(),
+  prices_expire_at: Iso.nullable(),
+  metadata: Json,
+  created_at: Iso,
+  updated_at: Iso,
+  last_activity_at: Iso,
+  version: z.number().int(),
+});
+export type Checkout = z.infer<typeof CheckoutSchema>;
+
+/** §9.1 "Admin representation adds". */
+export const AdminCheckoutSchema = CheckoutSchema.extend({
+  lines: z.array(
+    CheckoutLineSchema.extend({
+      price_source: z.enum(CHECKOUT_PRICE_SOURCE_VALUES),
+      price_list_id: z.string().nullable(),
+      price_override: Amount.nullable(),
+      base_unit_price: Amount,
+      catalogue_unit_price: Amount,
+    }),
+  ),
+  private_metadata: Json,
+  origin: z.enum(CHECKOUT_ORIGIN_VALUES),
+  price_hash: z.string().nullable(),
+  prices_calculated_at: Iso.nullable(),
+  pricing_version: z.number().int(),
+  tax_error: Json.nullable(),
+  abandoned_at: Iso.nullable(),
+  merged_into_checkout_id: z.string().nullable(),
+  attribution: Json,
+  order_id: z.string().nullable(),
+  expires_at: Iso,
+});
+export type AdminCheckout = z.infer<typeof AdminCheckoutSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Inputs
+
+const Metadata = Json.refine((value) => JSON.stringify(value).length <= 4096, {
+  error: 'At most 4 KB.',
+});
+
+export const CheckoutLineAddSchema = z.object({
+  variant_id: Reference,
+  quantity: z.number().int().min(1).max(MAX_LINE_QUANTITY),
+  metadata: Metadata.optional(),
+  force_new_line: z.boolean().optional(),
+  added_from: z.enum(STOREFRONT_LINE_SOURCES).optional(),
+  recommendation_placement_id: Reference.optional(),
+});
+
+const Id = { id: Reference };
+const Version = { expected_version: ExpectedVersionSchema.optional() };
+
+const STOREFRONT = {
+  surface: 'storefront' as const,
+  permissions: [] as string[],
+  mcp: { exclude: true },
+};
+
+// ---------------------------------------------------------------------------------------------
+// Storefront operations (§9.2)
+
+export const storefrontCheckoutCreate = registry.define({
+  ...STOREFRONT,
+  name: 'storefront_checkout.create',
+  kind: 'create',
+  http: { method: 'POST', path: '/checkout' },
+  title: 'Create a checkout',
+  summary:
+    'Starts a cart in a channel, optionally with lines, email and metadata. Errors: CHANNEL_INACTIVE, VARIANT_NOT_AVAILABLE, QUANTITY_INVALID, MAX_LINES_REACHED, INVALID_EMAIL.',
+  input: z.object({
+    channel: Reference.optional(),
+    lines: z.array(CheckoutLineAddSchema).max(MAX_LINES_PER_CALL).optional(),
+    email: z.string().max(254).optional(),
+    locale: z.string().max(35).optional(),
+    customer_note: z.string().max(2000).optional(),
+    metadata: Json.optional(),
+    attribution: SmallJson.optional(),
+    visitor_id: z.uuid().optional(),
+  }),
+  output: CheckoutSchema,
+});
+
+export const storefrontCheckoutGet = registry.define({
+  ...STOREFRONT,
+  name: 'storefront_checkout.get',
+  kind: 'get',
+  http: { method: 'GET', path: '/checkout/{id}' },
+  title: 'Get a checkout',
+  summary:
+    'The checkout with lines, totals and problems. Prices older than the channel TTL are recalculated first. A checkout of a customer needs that customer’s token, else NOT_FOUND.',
+  input: z.object({ ...Id, locale: z.string().max(35).optional() }),
+  output: CheckoutSchema,
+});
+
+export const checkoutTouch = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.touch',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/touch' },
+  title: 'Keep a checkout alive',
+  summary:
+    'Records shopper activity (cart or checkout page view, at most once a minute) so the cart does not expire or count as abandoned.',
+  input: z.object(Id),
+  output: z.object({ last_activity_at: Iso, reservation_expires_at: Iso.nullable() }),
+});
+
+export const checkoutLinesAdd = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.lines_add',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/lines' },
+  title: 'Add lines to a checkout',
+  summary:
+    'Adds up to 100 lines; a line equal to an existing one (same variant and metadata) adds to its quantity unless `force_new_line`. All or nothing. Errors: VARIANT_NOT_AVAILABLE, QUANTITY_INVALID (details.max_quantity), MAX_LINES_REACHED.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    lines: z.array(CheckoutLineAddSchema).min(1).max(MAX_LINES_PER_CALL),
+  }),
+  output: CheckoutSchema.extend({
+    line_results: z.array(
+      z.object({ input_index: z.number().int(), line_id: z.string(), quantity_added: z.number() }),
+    ),
+  }),
+  supportsExpectedVersion: true,
+});
+
+export const checkoutLinesUpdate = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.lines_update',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/lines/update' },
+  title: 'Change lines of a checkout',
+  summary:
+    'Sets the quantity (0 removes the line), the metadata or the variant (of the same product) of lines. Gift and bundle component lines are LINE_NOT_EDITABLE.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    lines: z
+      .array(
+        z.object({
+          line_id: Reference,
+          quantity: z.number().int().min(0).max(MAX_LINE_QUANTITY).optional(),
+          metadata: Metadata.optional(),
+          variant_id: Reference.optional(),
+        }),
+      )
+      .min(1)
+      .max(MAX_LINES_PER_CALL),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutLinesDelete = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.lines_delete',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/lines/delete' },
+  title: 'Remove lines from a checkout',
+  summary: 'Removes lines by id. Errors: LINE_NOT_FOUND, LINE_NOT_EDITABLE.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    line_ids: z.array(Reference).min(1).max(MAX_LINES_PER_CALL),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutEmailUpdate = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.email_update',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/email' },
+  title: 'Set the email of a checkout',
+  summary:
+    'Sets the contact email (normalized). The first email emits `checkout.email_captured`. Errors: INVALID_EMAIL, CHECKOUT_OWNED_BY_CUSTOMER.',
+  input: z.object({ ...Id, ...Version, email: z.string().max(254) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const storefrontCheckoutMetadataUpdate = registry.define({
+  ...STOREFRONT,
+  name: 'storefront_checkout.metadata_update',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/metadata' },
+  title: 'Change the public metadata of a checkout or line',
+  summary:
+    'Merges the patch into the public metadata of the checkout, or of one line with `line_id`; a null value removes the key. At most 20 keys, none starting with `_` or `app.` (METADATA_LIMIT).',
+  input: z.object({ ...Id, ...Version, metadata: Json, line_id: Reference.optional() }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Admin operations (§9.4; the rest arrive with F15.13)
+
+export const checkoutGet = registry.define({
+  name: 'checkout.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a checkout',
+  summary:
+    'A checkout with lines, totals, discounts, problems and the admin fields (origin, price hash, private metadata). Does not recalculate prices.',
+  input: z.object(Id),
+  output: AdminCheckoutSchema,
+  permissions: ['checkouts:read'],
+});
+
+// ---------------------------------------------------------------------------------------------
+// Events (§10.1)
+
+const EVENT = {
+  emitterModule: 'F15',
+  requiredPermission: 'checkouts:read',
+  containsPii: true,
+  channelScoped: true,
+};
+
+const sampleProblem: CheckoutProblem = {
+  code: 'EMAIL_REQUIRED',
+  severity: 'blocking',
+  scope: 'checkout',
+  line_id: null,
+  variant_id: null,
+  details: {},
+  message: 'Enter an email address to continue.',
+  message_key: 'checkout.problem.EMAIL_REQUIRED',
+  since: '2026-12-02T10:00:00.000Z',
+};
+
+const zero = { net: '0.00', gross: '0.00' };
+
+const sampleCheckout: AdminCheckout = {
+  id: 'chk_0F1x7nA2b3C4d5E6f7G8h9',
+  status: 'active',
+  channel: { id: 'chn_0F1x7nA2b3C4d5E6f7G8h9', slug: 'pl' },
+  currency: 'PLN',
+  email: null,
+  customer: null,
+  locale: 'pl-PL',
+  lines: [
+    {
+      id: 'chl_0F1x7nA2b3C4d5E6f7G8h9',
+      line_kind: 'standard',
+      quantity: 2,
+      variant: {
+        id: 'var_0F1x7nA2b3C4d5E6f7G8h9',
+        sku: 'TEE-NV-M',
+        name: 'Navy / M',
+        product: { id: 'prd_0F1x7nA2b3C4d5E6f7G8h9', name: 'Classic Tee' },
+      },
+      is_gift: false,
+      bundle_parent_line_id: null,
+      requires_shipping: true,
+      unit_price: { net: '80.49', gross: '99.00', tax: '18.51', currency: 'PLN' },
+      undiscounted_unit_price: { net: '80.49', gross: '99.00' },
+      compare_at_unit_price: null,
+      total: { net: '160.98', gross: '198.00', tax: '37.02', tax_rate: '23.0000' },
+      undiscounted_total: { net: '160.98', gross: '198.00' },
+      line_discount: '0.00',
+      order_discount_allocated: '0.00',
+      discounts: [],
+      prior_unit_price: '99.00',
+      metadata: {},
+      problems: [],
+      added_at: '2026-12-02T10:00:00.000Z',
+      price_source: 'listing',
+      price_list_id: null,
+      price_override: null,
+      base_unit_price: '99.00',
+      catalogue_unit_price: '99.00',
+    },
+  ],
+  shipping_address: null,
+  billing_address: null,
+  billing_same_as_shipping: false,
+  requires_shipping: true,
+  discounts: [],
+  totals: {
+    subtotal: { net: '160.98', gross: '198.00' },
+    subtotal_undiscounted: { net: '160.98', gross: '198.00' },
+    line_discount: '0.00',
+    order_discount: '0.00',
+    shipping: { net: '0.00', gross: '0.00', tax: '0.00', tax_rate: '0.0000' },
+    shipping_undiscounted: zero,
+    shipping_discount: '0.00',
+    discount_total: '0.00',
+    tax_total: '37.02',
+    total: { net: '160.98', gross: '198.00' },
+    total_undiscounted: { net: '160.98', gross: '198.00' },
+    gift_card_applied: '0.00',
+    store_credit_applied: '0.00',
+    amount_due: '198.00',
+    display_gross_prices: true,
+    tax_status: 'estimated',
+  },
+  payment: { authorize_status: 'none', charge_status: 'none', authorized: '0.00', charged: '0.00' },
+  customer_note: null,
+  problems: [sampleProblem],
+  can_complete: false,
+  prices_stale: false,
+  prices_expire_at: '2026-12-02T11:00:00.000Z',
+  metadata: {},
+  created_at: '2026-12-02T10:00:00.000Z',
+  updated_at: '2026-12-02T10:00:00.000Z',
+  last_activity_at: '2026-12-02T10:00:00.000Z',
+  version: 1,
+  private_metadata: {},
+  origin: 'storefront',
+  price_hash: null,
+  prices_calculated_at: '2026-12-02T10:00:00.000Z',
+  pricing_version: 1,
+  tax_error: null,
+  abandoned_at: null,
+  merged_into_checkout_id: null,
+  attribution: {},
+  order_id: null,
+  expires_at: '2027-01-01T10:00:00.000Z',
+};
+
+const CheckoutEventData = z.object({ checkout: AdminCheckoutSchema, channel_id: z.string() });
+
+export const checkoutCreatedEvent = eventRegistry.define({
+  type: 'checkout.created',
+  ...EVENT,
+  subjectType: 'checkout',
+  description: 'A checkout was created (any origin: storefront, admin, merge, recovery copy).',
+  data: CheckoutEventData,
+  sample: { checkout: sampleCheckout, channel_id: sampleCheckout.channel.id },
+});
+
+export const checkoutUpdatedEvent = eventRegistry.define({
+  type: 'checkout.updated',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'Lines, email, addresses or customer of a checkout changed, or a recalculation changed its prices. `changes` lists the top-level scalar fields; `lines_changed` the added, removed and re-quantified lines.',
+  data: CheckoutEventData.extend({
+    lines_changed: z.object({
+      added: z.array(z.string()),
+      removed: z.array(z.string()),
+      quantity_changed: z.array(z.string()),
+    }),
+  }),
+  sample: {
+    checkout: sampleCheckout,
+    channel_id: sampleCheckout.channel.id,
+    lines_changed: { added: [], removed: [], quantity_changed: [] },
+  },
+});
+
+export const checkoutEmailCapturedEvent = eventRegistry.define({
+  type: 'checkout.email_captured',
+  ...EVENT,
+  subjectType: 'checkout',
+  description: 'The first valid email was set on a checkout (once per checkout).',
+  data: z.object({
+    checkout_id: z.string(),
+    email: z.string(),
+    customer_id: z.string().nullable(),
+    channel_id: z.string(),
+    line_count: z.number().int(),
+    total_gross: Amount,
+    currency: z.string(),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    email: 'anna@example.com',
+    customer_id: null,
+    channel_id: sampleCheckout.channel.id,
+    line_count: 1,
+    total_gross: '198.00',
+    currency: 'PLN',
+  },
+});
+
+export const checkoutCustomerAttachedEvent = eventRegistry.define({
+  type: 'checkout.customer_attached',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'A customer was attached to a checkout (sign-in or explicit attach); `merged_checkout_id` is their previous cart when it was merged in.',
+  data: z.object({
+    checkout_id: z.string(),
+    customer_id: z.string(),
+    channel_id: z.string(),
+    merged_checkout_id: z.string().nullable(),
+    lines_merged: z.number().int(),
+    lines_skipped: z.number().int(),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    customer_id: 'cus_0F1x7nA2b3C4d5E6f7G8h9',
+    channel_id: sampleCheckout.channel.id,
+    merged_checkout_id: null,
+    lines_merged: 0,
+    lines_skipped: 0,
+  },
+});
+
+export const checkoutExpiredEvent = eventRegistry.define({
+  type: 'checkout.expired',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'A checkout expired: inactivity, merged into another checkout of the same customer, or by staff.',
+  data: z.object({
+    checkout_id: z.string(),
+    channel_id: z.string(),
+    reason: z.enum(['inactivity', 'merged', 'admin']),
+    merged_into: z.string().nullable(),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    channel_id: sampleCheckout.channel.id,
+    reason: 'merged',
+    merged_into: 'chk_0F1x7nA2b3C4d5E6f7G8h8',
+  },
+});
+
+export const checkoutMetadataUpdatedEvent = eventRegistry.define({
+  type: 'checkout.metadata_updated',
+  ...EVENT,
+  subjectType: 'checkout',
+  description: 'Only the metadata of a checkout or of one of its lines changed.',
+  data: z.object({
+    checkout_id: z.string(),
+    channel_id: z.string(),
+    line_id: z.string().nullable(),
+    metadata: Json,
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    channel_id: sampleCheckout.channel.id,
+    line_id: null,
+    metadata: { gift: 'yes' },
+  },
+});
