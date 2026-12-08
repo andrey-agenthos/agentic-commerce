@@ -478,4 +478,58 @@ describe('uploads (F09 §12.3)', () => {
     });
     expect(await within(panel).findByText('Ready')).toBeTruthy();
   });
+  it('imports from URLs and explains a refused address (F09.8)', async () => {
+    const user = userEvent.setup();
+    const view = render(`${BASE}/media`, {
+      handle: (method, path) => {
+        if (method === 'POST' && path === '/asset/import-from-url') {
+          return json(200, {
+            items: [
+              {
+                url: 'https://cdn.example.com/a.jpg',
+                session_id: id22('upl', 1),
+                asset_id: null,
+                error: null,
+              },
+              {
+                url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                session_id: null,
+                asset_id: id22('ast', 9),
+                error: null,
+              },
+              {
+                url: 'http://169.254.169.254/latest',
+                session_id: null,
+                asset_id: null,
+                error: { code: 'URL_NOT_ALLOWED', reason: 'private_address' },
+              },
+            ],
+          });
+        }
+        return undefined;
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'More upload options' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Import from URLs' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import from URLs' });
+    await user.type(
+      within(dialog).getByRole('textbox'),
+      'https://cdn.example.com/a.jpg{Enter}https://www.youtube.com/watch?v=dQw4w9WgXcQ{Enter}http://169.254.169.254/latest',
+    );
+    await user.click(within(dialog).getByRole('radio', { name: 'Import it again' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Import 3 URLs' }));
+    const results = await within(dialog).findByRole('region', { name: 'Results' });
+    expect(within(results).getByText('Importing')).toBeTruthy();
+    expect(within(results).getByText('External video')).toBeTruthy();
+    expect(within(results).getByText(/This address is not allowed/)).toBeTruthy();
+    const [call] = calls(view.sent, 'POST', '/asset/import-from-url');
+    expect(call?.body).toMatchObject({
+      on_duplicate: 'create',
+      items: [
+        { url: 'https://cdn.example.com/a.jpg', visibility: 'public' },
+        { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+        { url: 'http://169.254.169.254/latest' },
+      ],
+    });
+  });
 });

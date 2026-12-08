@@ -36,6 +36,7 @@ import { MoveDialog, TagsDialog, useBulkVisibility } from '../components/bulk-di
 import { DeleteDialog, refreshAssets } from '../components/delete-dialog';
 import { FolderTree } from '../components/folder-tree';
 import { UploadDialog } from '../components/upload-dialog';
+import { UrlImportDialog } from '../components/url-import-dialog';
 import { useMediaApi, useStoreBase } from '../hooks/use-media-api';
 import {
   LIBRARY_SORTS,
@@ -50,6 +51,7 @@ const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/media/');
 
 type DialogState =
   | { kind: 'upload'; files: readonly File[] }
+  | { kind: 'import_urls' }
   | { kind: 'move' }
   | { kind: 'tags'; mode: 'add' | 'remove' }
   | { kind: 'delete'; assets: readonly Asset[] }
@@ -248,6 +250,13 @@ function LibraryBody({ search }: { search: MediaSearch }) {
                     }}
                   >
                     {t(m.uploadFiles)}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setDialog({ kind: 'import_urls' });
+                    }}
+                  >
+                    {t(m.importUrls)}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -542,6 +551,15 @@ function LibraryBody({ search }: { search: MediaSearch }) {
           folderId={currentFolder}
           settings={settings.data}
           initialFiles={dialog.files}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.kind === 'import_urls' ? (
+        <UrlImportDialog
+          tree={tree}
+          folderId={currentFolder}
           onClose={() => {
             setDialog(null);
           }}

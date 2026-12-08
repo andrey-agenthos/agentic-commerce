@@ -192,7 +192,11 @@ export function uploadHandlers(deps: MediaDependencies, audit: AuditWriter) {
 
   const retry: OperationHandler<typeof uploadSessionRetry> = async (input) => {
     const session = await loadSession(input.id, { lock: true });
-    if (session.status !== 'failed' || !['url_import', 'zip_import'].includes(session.flow)) {
+    const zipParent = session.zip_options !== null && session.parent_session_id === null;
+    if (
+      session.status !== 'failed' ||
+      !(zipParent || ['url_import', 'zip_import'].includes(session.flow))
+    ) {
       throw new ApiError({
         code: 'STATE_TRANSITION',
         details: { status: session.status, flow: session.flow },
@@ -201,7 +205,8 @@ export function uploadHandlers(deps: MediaDependencies, audit: AuditWriter) {
     const [row] = await db
       .update(schema.uploadSession)
       .set({
-        status: 'created',
+        // A ZIP parent re-runs from its stored archive (the import runner claims `uploaded`).
+        status: zipParent ? 'uploaded' : 'created',
         error_code: null,
         error_message: null,
         version: sql`${schema.uploadSession.version} + 1`,

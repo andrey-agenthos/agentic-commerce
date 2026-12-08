@@ -79,6 +79,9 @@ export function presentSession(row: SessionRow): UploadSession {
             duplicate_of: assetId(row.dedupe_result.duplicate_of),
             action: row.dedupe_result.action as 'reused' | 'warned',
           },
+    source_url: row.source_url,
+    zip_options: row.zip_options,
+    zip_stats: row.zip_stats,
     error_code: row.error_code,
     error_message: row.error_message,
     expires_at: row.expires_at.toISOString(),
@@ -121,7 +124,7 @@ const sessionAudit = (row: SessionRow) => ({
   declared_bytes: row.declared_bytes,
 });
 
-async function emitSession(
+export async function emitSession(
   type: 'upload_session.completed' | 'upload_session.failed',
   row: SessionRow,
   context?: OperationContext,
@@ -136,7 +139,7 @@ async function emitSession(
   });
 }
 
-async function updateSession(
+export async function updateSession(
   id: string,
   patch: Partial<typeof schema.uploadSession.$inferInsert>,
   context?: OperationContext,
@@ -175,7 +178,7 @@ export async function findDuplicate(
 }
 
 /** Adds tags to an existing asset without touching anything else (reused duplicate, §8.1.4). */
-async function mergeTags(
+export async function mergeTags(
   assetUuid: string,
   tags: readonly string[] | undefined,
   context: OperationContext,
@@ -217,7 +220,15 @@ export type CreateSessionInput = {
   replace_asset_id?: string | undefined;
   part_size_bytes?: number | undefined;
   change_note?: string | undefined;
+  /** F09.8: a ZIP whose entries become assets; no asset is reserved for the archive itself. */
+  zip_options?: Record<string, unknown> | undefined;
 };
+
+/** §8.1.7 / BR-F09-36: the MIME types of a ZIP import and its size cap (10 GB, store limit 5 GiB). */
+export const ZIP_MIME_TYPES: ReadonlySet<string> = new Set([
+  'application/zip',
+  'application/x-zip-compressed',
+]);
 
 export type CreatedSession = {
   row: SessionRow;
@@ -245,6 +256,10 @@ export async function createSession(
   const settings = await settingsRow();
   const environmentId = context.environment?.id;
   if (!environmentId) throw new ApiError({ code: 'ENVIRONMENT_REQUIRED' });
+
+  if (input.zip_options !== undefined) {
+    return createZipSession(input, context, deps, audit, environmentId);
+  }
 
   // 1. Type: the declared MIME must be allowed (early reject, §8.1.3) and agree with the hint.
   const detected = kindOfMime(settings.allowed_mime_types, input.declared_mime_type);
@@ -446,6 +461,103 @@ export async function createSession(
   return { row, assetUuid, upload };
 }
 
+/** §8.1.7: the parent session of a ZIP import; the archive is uploaded like any file. */
+async function createZipSession(
+  input: CreateSessionInput,
+  context: OperationContext,
+  deps: MediaDependencies,
+  audit: AuditWriter,
+  environmentId: string,
+): Promise<CreatedSession> {
+  if (!ZIP_MIME_TYPES.has(input.declared_mime_type)) {
+    throw new ApiError({
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+      field: 'declared_mime_type',
+      details: { mime_type: input.declared_mime_type, expected: 'application/zip' },
+    });
+  }
+  if (input.replace_asset_id !== undefined) throw invalid('replace_asset_id', 'not_for_zip');
+  if (input.declared_bytes > MAX_UPLOAD_BYTES) {
+    throw mediaError('FILE_TOO_LARGE', 'declared_bytes', { max_bytes: MAX_UPLOAD_BYTES });
+  }
+  if (input.flow === 'direct' && input.declared_bytes > MAX_DIRECT_UPLOAD_BYTES) {
+    throw invalid('flow', 'use_multipart_above_100_mib');
+  }
+  const plan =
+    input.flow === 'multipart' ? multipartPlan(input.declared_bytes, input.part_size_bytes) : null;
+  if (input.flow === 'multipart' && !plan) {
+    throw invalid('part_size_bytes', 'part_count_out_of_range');
+  }
+  let folderUuid: string | null = null;
+  if (input.target_folder_id !== undefined) {
+    folderUuid = decodePublicId('fld', input.target_folder_id) ?? null;
+    if (folderUuid === null || !(await loadFolder(folderUuid))) {
+      throw invalid('target_folder_id', 'not_found', 'INVALID_REFERENCE');
+    }
+  }
+  const sessionUuid = newId();
+  const key = stagingKey(environmentId, sessionUuid, input.filename);
+  let upload: CreatedSession['upload'];
+  let storageUploadId: string | null = null;
+  if (plan) {
+    storageUploadId = await deps.storage.createMultipart(key, input.declared_mime_type);
+    upload = { mode: 'multipart', part_size: plan.partSize, part_count: plan.partCount };
+  } else {
+    const signed = await deps.storage.presignPut(key, {
+      bytes: input.declared_bytes,
+      contentType: input.declared_mime_type,
+      ttlSeconds: DIRECT_URL_TTL_S,
+    });
+    upload = {
+      mode: 'direct',
+      method: 'PUT',
+      url: signed.url,
+      headers: signed.headers,
+      expires_at: signed.expiresAt.toISOString(),
+    };
+  }
+  const actor = context.principal.actor;
+  const [row] = await db
+    .insert(schema.uploadSession)
+    .values({
+      id: sessionUuid,
+      flow: input.flow,
+      status: 'created',
+      filename: input.filename,
+      declared_mime_type: input.declared_mime_type,
+      declared_bytes: input.declared_bytes,
+      declared_checksum_sha256: input.declared_checksum_sha256 ?? null,
+      target_folder_id: folderUuid,
+      visibility: input.visibility ?? null,
+      asset_defaults: (input.asset_defaults ?? {}) as Record<string, unknown>,
+      zip_options: input.zip_options ?? {},
+      zip_stats: { entries_total: 0, entries_done: 0, entries_failed: 0, entries_skipped: 0 },
+      staging_key: key,
+      storage_upload_id: storageUploadId,
+      part_size_bytes: plan?.partSize ?? null,
+      part_count: plan?.partCount ?? null,
+      client: { origin: context.via ? 'mcp' : 'api', ip: context.request.ip },
+      expires_at: new Date(
+        deps.now().getTime() +
+          (plan ? MULTIPART_SESSION_TTL_DAYS * 86_400_000 : DIRECT_SESSION_TTL_H * 3_600_000),
+      ),
+      created_by_type: actor.type,
+      created_by_id: actor.id,
+      updated_by_type: actor.type,
+      updated_by_id: actor.id,
+    })
+    .returning();
+  if (!row) throw new ApiError({ code: 'INTERNAL' });
+  await auditWrite(audit, context, {
+    operation: 'upload_session.create',
+    action: 'create',
+    resource: { type: 'upload_session', id: row.id, display: row.filename ?? row.id },
+    before: null,
+    after: sessionAudit(row),
+  });
+  return { row, assetUuid: null, upload };
+}
+
 /** Focal point and license of `asset_defaults`, which `createAsset` does not take. */
 async function applyDefaults(assetUuid: string, defaults: Defaults): Promise<void> {
   const patch: Partial<typeof schema.asset.$inferInsert> = {};
@@ -501,7 +613,8 @@ export async function completeSession(
 ): Promise<SessionRow> {
   assertOpen(session, deps);
   const environmentId = context.environment?.id;
-  if (!environmentId || session.staging_key === null || session.asset_id === null) {
+  const isZip = session.zip_options !== null && session.parent_session_id === null;
+  if (!environmentId || session.staging_key === null || (session.asset_id === null && !isZip)) {
     throw new ApiError({ code: 'INTERNAL' });
   }
   const declared = session.declared_bytes ?? 0;
@@ -561,6 +674,26 @@ export async function completeSession(
     });
   }
 
+  // §8.1.7: the archive waits for the ZIP import runner (`imports.ts`), which creates the entries.
+  if (isZip || session.asset_id === null) {
+    const uploaded = await updateSession(
+      session.id,
+      { status: 'uploaded', received_bytes: stat.bytes },
+      context,
+    );
+    await auditWrite(audit, context, {
+      operation: 'upload_session.complete',
+      action: 'update',
+      resource: {
+        type: 'upload_session',
+        id: uploaded.id,
+        display: uploaded.filename ?? uploaded.id,
+      },
+      before: sessionAudit(session),
+      after: sessionAudit(uploaded),
+    });
+    return uploaded;
+  }
   const asset = await requireAsset(assetId(session.asset_id), { lock: true, includeTrashed: true });
   const settings = await settingsRow();
   const replacing = session.replace_asset_id !== null;

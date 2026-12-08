@@ -24,6 +24,7 @@ import {
   assetSrcset,
   assetTransformUrl,
   assetPreviewUrls,
+  assetImportFromUrl,
   assetTagDelete,
   assetTagList,
   assetTagRename,
@@ -78,6 +79,7 @@ import { MEDIA_DEPENDENCIES, MEDIA_OPTIONS } from './media.tokens.js';
 import { MediaPipelineRunner } from './pipeline.js';
 import { purgeDueAssets, reconcileAllUsages } from './trash.js';
 import { RenditionRunner } from './renditions.js';
+import { ImportRunner, importFromUrl } from './imports.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
 
 export type MediaModuleOptions = Partial<MediaDependencies> & {
@@ -177,6 +179,7 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     h.implement(uploadSessionCancel, uploads.cancel);
     h.implement(uploadSessionRetry, uploads.retry);
     h.implement(assetUploadInline, uploads.uploadInline);
+    h.implement(assetImportFromUrl, (input, context) => importFromUrl(input, context, deps, audit));
     h.implement(imageTransformPresetList, presets.list);
     h.implement(imageTransformPresetGet, presets.get);
     h.implement(imageTransformPresetCreate, presets.create);
@@ -193,12 +196,14 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     if (pipelineIntervalMs !== undefined) {
       const runner = new MediaPipelineRunner(deps, audit);
       const renditions = new RenditionRunner(deps);
+      const imports = new ImportRunner(deps, audit);
       const log = new Logger('media-pipeline');
       this.#timer = setInterval(() => {
         if (this.#running) return;
         this.#running = true;
         runner
           .tick()
+          .then(() => imports.tick())
           .then(() => renditions.tick())
           .catch((error: unknown) => {
             log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));

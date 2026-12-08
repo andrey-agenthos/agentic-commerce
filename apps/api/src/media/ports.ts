@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { EicarScanner } from './scanner.js';
 import { InMemoryMediaStorage } from './storage.memory.js';
 import { DatabaseUsages } from './usages.js';
+import { SafeUrlFetcher, type UrlFetcher } from './fetcher.js';
 /**
  * Ports to modules that are not built yet (91 rule 3). Each default accepts everything and is
  * replaced when the owning slice lands: F05.3 for locales.
@@ -149,6 +150,8 @@ export class NoCdn implements MediaCdn {
 export const MEDIA_CDN = Symbol('MEDIA_CDN');
 
 export type MediaDependencies = {
+  /** F09.8: the SSRF-safe fetcher of URL imports, oEmbed and external video posters. */
+  fetcher: UrlFetcher;
   delivery: MediaDelivery;
   cdn: MediaCdn;
   scanner: MalwareScanner;
@@ -169,6 +172,7 @@ export function defaultMediaDependencies(): MediaDependencies {
     pipeline: new NoPipeline(),
     delivery: new DerivedMediaDelivery(),
     cdn: new NoCdn(),
+    fetcher: new SafeUrlFetcher(),
     now: () => new Date(),
   };
 }

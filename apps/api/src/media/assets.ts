@@ -140,6 +140,13 @@ export type NewAsset = {
   title?: string | null;
   tags?: string[];
   metadata?: Record<string, unknown>;
+  /** F09.8: required together with `kind: 'external_video'` (the table checks it). */
+  external?: {
+    provider: NonNullable<Row['external_provider']>;
+    id: string;
+    embed_url: string;
+    status: NonNullable<Row['external_status']>;
+  };
 };
 
 /**
@@ -179,6 +186,14 @@ export async function createAsset(
       folder_id: folderId,
       search_tags: (tags as string[]).join(' '),
       metadata: input.metadata ?? {},
+      ...(input.external
+        ? {
+            external_provider: input.external.provider,
+            external_id: input.external.id,
+            external_embed_url: input.external.embed_url,
+            external_status: input.external.status,
+          }
+        : {}),
       created_by_type: actor.type,
       created_by_id: actor.id,
       updated_by_type: actor.type,

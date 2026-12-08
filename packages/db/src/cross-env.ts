@@ -29,6 +29,8 @@ export const CROSS_ENV_REASONS = {
     "F09.2: the expiry job claims upload sessions of all environments that are past expires_at, then closes each inside its environment's scope.",
   media_pipeline_claim:
     "F09.3: the media worker claims the next queued asset version of any environment (FOR UPDATE SKIP LOCKED) and then processes it inside that environment's scope.",
+  media_import_claim:
+    "F09.8: the import worker claims the next URL import or uploaded ZIP archive of any environment (FOR UPDATE SKIP LOCKED) and then fetches or extracts it inside that environment's scope.",
   product_visibility_schedule:
     "F07.3: the scheduler finds the environments whose product channel listings reached their publish or unpublish time, then flips each listing inside that environment's scope.",
   audit_export_claim:
