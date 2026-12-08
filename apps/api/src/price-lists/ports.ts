@@ -1,5 +1,6 @@
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { CustomerGroupDirectoryOfF14, CustomerGroupPricingContext } from '../customers/groups.js';
 import { AllowAllEntitlements, type Entitlements } from '../entitlements/ports.js';
 import { KeyChannelAccess, type ChannelAccess } from '../products/ports.js';
 import { DbPriceListCatalog } from '../products/price-list-catalog.js';
@@ -71,7 +72,7 @@ export interface CustomerPricingContext {
   groupsOf(customerId: string): Promise<string[]>;
 }
 
-/** Until F14.7 (customer groups) lands nobody belongs to a group. */
+/** Nobody belongs to a group (tests); F14.7 `CustomerGroupPricingContext` is the default. */
 export class NoCustomerGroups implements CustomerPricingContext {
   groupsOf(): Promise<string[]> {
     return Promise.resolve([]);
@@ -83,7 +84,7 @@ export interface CustomerGroupDirectory {
   missing(ids: readonly string[]): Promise<string[]>;
 }
 
-/** Until F14.7 there is no `customer_group` table to check against; every id is accepted. */
+/** Accepts every id (tests); F14.7 `CustomerGroupDirectoryOfF14` is the default. */
 export class UncheckedCustomerGroups implements CustomerGroupDirectory {
   missing(): Promise<string[]> {
     return Promise.resolve([]);
@@ -121,8 +122,8 @@ export function resolvePriceListDependencies(
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbPriceListCatalog(),
-    customers: options.customers ?? new NoCustomerGroups(),
-    groups: options.groups ?? new UncheckedCustomerGroups(),
+    customers: options.customers ?? new CustomerGroupPricingContext(),
+    groups: options.groups ?? new CustomerGroupDirectoryOfF14(),
     usage: options.usage ?? new NoPriceListUsage(),
     entitlements: options.entitlements ?? new AllowAllEntitlements(),
     channels: options.channels ?? new KeyChannelAccess(),

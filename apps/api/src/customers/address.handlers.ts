@@ -15,6 +15,7 @@ import { and, db, eq, schema, sql } from '@commerce/db';
 import { emit, environmentOf, notFound, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { cleanAddress, insertAddress } from './address-core.js';
+import { refreshMemberships } from './groups.js';
 import {
   actorColumns,
   assertEditable,
@@ -293,6 +294,7 @@ export function addressHandlers(deps: CustomerDependencies) {
         await emit(context, 'customer.updated', customer.id, await customerSnapshot(updated), {
           [column]: [customer[column] === null ? null : adr(customer[column]), adr(address.id)],
         });
+        await refreshMemberships(context, [customer.id], deps.now());
       }
       const [out] = await presentCustomers([result]);
       return out as Customer;

@@ -131,8 +131,17 @@ export function shape(
   return { payload: envelope, body, bytes: Buffer.byteLength(body) };
 }
 
-/** Does a subscription's event type (`order.paid`, `order.*`, `order.fulfillment.*`, `*`) match? */
-export function subscriptionMatches(pattern: string, type: string): boolean {
-  if (pattern === '*' || pattern === type) return true;
+/**
+ * Does a subscription's event type (`order.paid`, `order.*`, `order.fulfillment.*`, `*`) match? A
+ * sensitive event (F14 §10.1 🔑) matches only its exact type, never a wildcard.
+ */
+export function subscriptionMatches(
+  pattern: string,
+  type: string,
+  options: { sensitive?: boolean } = {},
+): boolean {
+  if (pattern === type) return true;
+  if (options.sensitive === true) return false;
+  if (pattern === '*') return true;
   return pattern.endsWith('.*') && type.startsWith(pattern.slice(0, -1));
 }

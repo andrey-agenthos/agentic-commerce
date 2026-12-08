@@ -54,6 +54,207 @@ export const CUSTOMER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  EMAIL_ALREADY_REGISTERED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EMAIL_ALREADY_REGISTERED',
+      source: 'An account with this email already exists. Sign in or reset the password.',
+      description:
+        'Message of the customers error code EMAIL_ALREADY_REGISTERED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PASSWORD_TOO_SHORT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PASSWORD_TOO_SHORT',
+      source: 'The password is too short.',
+      description:
+        'Message of the customers error code PASSWORD_TOO_SHORT, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PASSWORD_TOO_LONG: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PASSWORD_TOO_LONG',
+      source: 'The password is too long. Use at most 128 characters.',
+      description:
+        'Message of the customers error code PASSWORD_TOO_LONG, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PASSWORD_SIMILAR_TO_EMAIL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PASSWORD_SIMILAR_TO_EMAIL',
+      source: 'The password must not contain the email address.',
+      description:
+        'Message of the customers error code PASSWORD_SIMILAR_TO_EMAIL, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PASSWORD_BREACHED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PASSWORD_BREACHED',
+      source: 'This password appears in a known data breach. Choose another one.',
+      description:
+        'Message of the customers error code PASSWORD_BREACHED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_CREDENTIALS: {
+    status: 401,
+    message: defineMessage({
+      key: 'errors.INVALID_CREDENTIALS',
+      source: 'The email or password is not correct.',
+      description:
+        'Message of the customers error code INVALID_CREDENTIALS, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ACCOUNT_DISABLED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.ACCOUNT_DISABLED',
+      source: 'This account is disabled.',
+      description:
+        'Message of the customers error code ACCOUNT_DISABLED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EMAIL_NOT_CONFIRMED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.EMAIL_NOT_CONFIRMED',
+      source: 'Confirm your email address before signing in.',
+      description:
+        'Message of the customers error code EMAIL_NOT_CONFIRMED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PASSWORD_CHANGE_REQUIRED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.PASSWORD_CHANGE_REQUIRED',
+      source: 'Set a new password to continue.',
+      description:
+        'Message of the customers error code PASSWORD_CHANGE_REQUIRED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  METHOD_DISABLED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.METHOD_DISABLED',
+      source: 'This sign-in method is not enabled for the store.',
+      description:
+        'Message of the customers error code METHOD_DISABLED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_TOKEN: {
+    status: 400,
+    message: defineMessage({
+      key: 'errors.INVALID_TOKEN',
+      source: 'The link or code is not valid.',
+      description:
+        'Message of the customers error code INVALID_TOKEN, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TOKEN_EXPIRED: {
+    status: 410,
+    message: defineMessage({
+      key: 'errors.TOKEN_EXPIRED',
+      source: 'The link or code has expired.',
+      description:
+        'Message of the customers error code TOKEN_EXPIRED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  CUSTOMER_TOKEN_INVALID: {
+    status: 401,
+    message: defineMessage({
+      key: 'errors.CUSTOMER_TOKEN_INVALID',
+      source: 'The session has ended. Sign in again.',
+      description:
+        'Message of the customers error code CUSTOMER_TOKEN_INVALID, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_REDIRECT_URL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVALID_REDIRECT_URL',
+      source: 'The redirect URL is not on the list of allowed URLs.',
+      description:
+        'Message of the customers error code INVALID_REDIRECT_URL, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  REAUTH_REQUIRED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.REAUTH_REQUIRED',
+      source: 'Confirm your password again to continue.',
+      description:
+        'Message of the customers error code REAUTH_REQUIRED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ALREADY_CONFIRMED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ALREADY_CONFIRMED',
+      source: 'The email address is already confirmed.',
+      description:
+        'Message of the customers error code ALREADY_CONFIRMED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NO_PASSWORD_LOGIN: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.NO_PASSWORD_LOGIN',
+      source: 'This customer has no account to reset a password for.',
+      description:
+        'Message of the customers error code NO_PASSWORD_LOGIN, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  IMPERSONATION_FORBIDDEN: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.IMPERSONATION_FORBIDDEN',
+      source: 'This action is not allowed while staff is viewing the account.',
+      description:
+        'Message of the customers error code IMPERSONATION_FORBIDDEN, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GROUP_IS_RULE_BASED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GROUP_IS_RULE_BASED',
+      source:
+        'Members of a rule-based group come from its rules and cannot be added or removed by hand.',
+      description:
+        'Message of the customers error code GROUP_IS_RULE_BASED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NOT_RULE_BASED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.NOT_RULE_BASED',
+      source: 'Only a rule-based group can be recomputed.',
+      description:
+        'Message of the customers error code NOT_RULE_BASED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;

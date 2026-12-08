@@ -81,7 +81,7 @@ F14 owns the **shopper** side of identity and relationship data for one environm
 | Contract | Input | Output | Used by |
 |---|---|---|---|
 | `customer.resolve_pricing_context(customer_id)` | customer id | `{ customer_id, group_ids[], is_tax_exempt (via F12), vat_id, country }` | F12, F13, F15 |
-| `customer.resolve_for_order(email, customer_id?, channel_id, addresses)` | | `customer_id` (existing or newly created guest profile) | F15 completion, F18 draft orders |
+| `customer.resolve_for_order(email, customer_id?, channel_id, addresses)` | | `customer_id` (existing or newly created guest profile); null when `create_guest_profiles` is off and no customer has the email | F15 completion, F18 draft orders. *(F14.6: `resolveForOrder` in apps/api `customers/guest-profiles.ts`, run in the caller's environment transaction)* |
 | `customer.record_order_stats(order_id)` | | — (async, via events) | F18 events |
 | `gdpr.register_section(module, exporter, eraser)` | callback pair | — | every module holding personal data |
 | `review.verify_purchase(customer_id|email, product_id, order_line_id?)` | | `{ verified: bool, order_line_id? }` | F14 internal, F20 |
@@ -267,7 +267,7 @@ Purpose: address book entries. Address VO per 01 §5.1. Hard-deleted (orders hol
 
 **Notes**: max 100 addresses per customer (`ADDRESS_LIMIT_REACHED`). Deleting a default address clears the default pointer.
 
-> **Amended 2026-12-04 (06 §6.2).** §5.3–5.6 are Better Auth's tables under our names. Each has Better Auth's columns for its model, the F14 columns below that still apply, and `environment_id` behind RLS. They reference `customer_login`; slice F14.3 fixes the exact column lists (including whether `customer_id` is also kept on them) and writes them back here.
+> **Amended 2026-12-04 (06 §6.2).** §5.3–5.6 are Better Auth's tables under our names. Each has Better Auth's columns for its model, the F14 columns below that still apply, and `environment_id` behind RLS. They reference `customer_login`. *(F14.3)* The exact column lists are written back below: `customer_identity` references `customer_login` only; `customer_session` keeps `customer_id` next to `customer_login_id` (the validator and the session list read it without a join); `customer_token` keeps `customer_id` (a token may exist before a login, e.g. `set_password` for a guest profile).
 >
 > | Table | Now holds |
 > |---|---|
@@ -279,7 +279,11 @@ Purpose: address book entries. Address VO per 01 §5.1. Hard-deleted (orders hol
 
 ### 5.3 `customer_credential`
 
-Purpose: password hash and passkeys. Never returned via any API except passkey metadata (name, created, last used).
+Purpose: passkeys. Never returned via any API except passkey metadata (name, created, last used).
+
+*(F14.3, 06 §6.2)* Passwords do not live here: the hash and `password_algo`, `password_changed_at`, `must_change_password` are columns of the `credential` row of `customer_identity` (§5.4), which is Better Auth's account model. The `kind = password` columns below are superseded; the table arrives with F14.4 for passkeys only.
+
+`customer_login` (06 §6.2, built by F14.3): `id`, `environment_id`, `customer_id` (FK → `customer.id` ON DELETE CASCADE, unique per environment), `email` (citext, unique per environment, always equal to `customer.email`, 06 AU-26), `is_email_confirmed`, `name` (Better Auth's required user field, kept empty), standard columns. One row per registered account; a guest profile has none until it registers.
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -314,10 +318,14 @@ Purpose: social / OIDC logins linked to a customer.
 |---|---|---|---|---|---|
 | `id` | uuid | N | uuidv7 | PK | |
 | `environment_id` | uuid | N | | | |
-| `customer_id` | uuid | N | | FK → `customer.id` ON DELETE CASCADE | |
-| `provider` | text | N | | enum(google\|apple\|facebook\|oidc) | |
-| `provider_key` | text | N | | ≤ 64; = provider for built-ins; slug of configured OIDC provider for `oidc` | |
-| `provider_subject` | text | N | | ≤ 255 | `sub` claim / Facebook user id |
+| `customer_login_id` | uuid | N | | FK → `customer_login.id` ON DELETE CASCADE | *(F14.3, 06 §6.2: was `customer_id`)* |
+| `provider` | text | N | | enum(credential\|google\|apple\|facebook\|oidc) | `credential`: the password row (one per login) |
+| `provider_key` | text | Y | | ≤ 64; = provider for built-ins; slug of configured OIDC provider for `oidc`; null on `credential` | |
+| `provider_subject` | text | N | | ≤ 255 | `sub` claim / Facebook user id; the login id on `credential` |
+| `password_hash` | text | Y | | only on `credential` | PHC string, argon2id m=19456,t=2,p=1 (BR-F14-16) |
+| `password_algo` | text | Y | | enum(argon2id\|bcrypt\|pbkdf2_sha256\|pbkdf2_sha512\|scrypt\|sha512_crypt) | Imported legacy algorithms; rehashed to argon2id on a successful sign-in |
+| `password_changed_at` | timestamptz | Y | | | |
+| `must_change_password` | boolean | N | false | | The next password sign-in answers `PASSWORD_CHANGE_REQUIRED` with a set-password token |
 | `email` | citext | Y | | | Email reported by provider |
 | `email_verified` | boolean | N | false | | As asserted by the provider |
 | `profile` | jsonb | N | '{}' | ≤ 8 KB; allow-listed claims only (name, given_name, family_name, picture, locale) | |
@@ -326,7 +334,7 @@ Purpose: social / OIDC logins linked to a customer.
 | `created_at` | timestamptz | N | now() | | |
 | `updated_at` | timestamptz | N | now() | | |
 
-**Indexes**: `ux_identity_subject UNIQUE (environment_id, provider_key, provider_subject)`; `ux_identity_customer_provider UNIQUE (environment_id, customer_id, provider_key)` (one identity per provider per customer).
+**Indexes**: `ux_customer_identity_subject UNIQUE (environment_id, provider_key, provider_subject) WHERE provider_key IS NOT NULL`; `ux_customer_identity_login_provider UNIQUE (environment_id, customer_login_id, provider_key)` (one identity per provider per login); `ux_customer_identity_credential UNIQUE (environment_id, customer_login_id) WHERE provider = 'credential'`.
 
 ### 5.5 `customer_session`
 
@@ -336,6 +344,7 @@ Purpose: sessions (one per device sign-in) and impersonation sessions.
 |---|---|---|---|---|---|
 | `id` | uuid | N | uuidv7 | PK | Session id shown in the shopper's session list |
 | `environment_id` | uuid | N | | | |
+| `customer_login_id` | uuid | N | | FK → `customer_login.id` ON DELETE CASCADE | Better Auth's `userId` (F14.3) |
 | `customer_id` | uuid | N | | FK → `customer.id` ON DELETE CASCADE | |
 | `kind` | text | N | 'standard' | enum(standard\|impersonation) | |
 | `auth_method` | text | N | | enum(password\|magic_link\|email_otp\|sms_otp\|social\|passkey\|impersonation\|token_exchange) | Method of initial authentication. `token_exchange`: internal `customer.token_exchange` for the F30 hosted checkout handoff (refresh TTL ≤ 2 h, not exchangeable again; 03 C-26 d) |
@@ -343,18 +352,20 @@ Purpose: sessions (one per device sign-in) and impersonation sessions.
 | `token` | text | N | | UNIQUE | Opaque session token (random). How it is stored is open item 06 AT-02 |
 | `remember_me` | boolean | N | true | | Controls sliding TTL |
 | `channel_id` | uuid | Y | | FK → `channel.id` | Channel of sign-in (for audit / analytics) |
-| `ip_address` | inet | Y | | | At creation |
-| `last_ip_address` | inet | Y | | | |
+| `ip_address` | text | Y | | | At creation (text: Better Auth writes it) |
+| `last_ip_address` | text | Y | | | |
 | `user_agent` | text | Y | | ≤ 512 | |
 | `device_label` | text | Y | | ≤ 128 | Derived ("Chrome on macOS") |
 | `last_used_at` | timestamptz | N | now() | | Last time the sliding expiry was extended (§8.7) |
 | `expires_at` | timestamptz | N | | | Sliding expiry |
 | `absolute_expires_at` | timestamptz | N | | | Hard cap |
 | `revoked_at` | timestamptz | Y | | | |
-| `revoked_reason` | text | Y | | enum(logout\|logout_all\|password_changed\|email_changed\|disabled\|deleted\|staff_revoked\|merged\|expired\|impersonation_ended) | |
-| `impersonator_user_id` | uuid | Y | | FK → `user_account.id`; required iff kind = impersonation | |
+| `revoked_reason` | text | Y | | enum(logout\|logout_all\|password_changed\|password_reset\|email_changed\|disabled\|deleted\|staff_revoked\|merged\|expired\|evicted\|impersonation_ended) | `evicted`: the 51st session pushed it out. A token whose session was revoked with `disabled` answers `ACCOUNT_DISABLED` while the customer stays disabled (AC-F14-05), else `CUSTOMER_TOKEN_INVALID` |
+| `impersonator_user_id` | uuid | Y | | `user_account.id` (a G table, so no FK); required iff kind = impersonation | |
 | `impersonation_reason` | text | Y | | 10–500 chars; required iff kind = impersonation | |
 | `created_at` | timestamptz | N | now() | | |
+
+Public id of a session: `cses_…` (02). The table also has the standard columns (`updated_at`, `version`, metadata) Better Auth expects of its session model.
 
 **Indexes**: `ix_session_customer (environment_id, customer_id, revoked_at)`; `ux_session_token UNIQUE (token)`; `ix_session_expiry (expires_at)` for cleanup. Max 50 active standard sessions per customer (oldest revoked on overflow).
 
@@ -406,6 +417,8 @@ Purpose: one-time tokens/codes.
 | `rules_version` | integer | N | 1 | | Incremented on rules change (stale membership detection) |
 
 **Indexes**: `ux_customer_group_slug UNIQUE (environment_id, slug)`; `ux_customer_group_name UNIQUE (environment_id, lower(name))`. Limit: 200 groups per env (plan-dependent).
+
+*(F14.7)* Two more columns carry the §7.6 retry backoff: `recompute_attempts` (smallint, default 0) and `recompute_due_at` (timestamptz, not before). After the third failed attempt (1, 5, 30 min) the group stays `failed` until staff recompute it or change its rules.
 
 ### 5.8 `customer_group_member`
 
@@ -644,7 +657,9 @@ PK `(environment_id, product_id)`; index `(environment_id, bayesian_average DESC
 
 ### 5.19 `customer_account_settings` — NEW — not in registry
 
-Purpose: environment-level storefront account, authentication, wishlist and privacy settings (1:1 environment; row created with environment). Not placed in F05 `store_settings` to keep F14 self-contained (§17).
+Purpose: environment-level storefront account, authentication, wishlist and privacy settings (1:1 environment). Not placed in F05 `store_settings` to keep F14 self-contained (§17).
+
+*(F14.3)* The row is written on the first `customer_account_settings.update`; until then every default applies. F14.3 creates the authentication subset (`password_*`, `require_email_confirmation`, `allow_login_without_confirmation`, `create_guest_profiles`, `guest_claim_mode`, `session_*`, `lockout_*`, `allowed_redirect_urls`, `account_deletion_*`); each later slice adds its own columns. `allow_login_without_confirmation = false` requires `require_email_confirmation = true`.
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -1081,6 +1096,8 @@ Address validation (`validate_address(a, channel)`): required fields & postal re
 Triggered by consumed events `order.created`, `order.paid`, `order.cancelled`, `order.refunded`, `order.return.completed`, `customer.merged`; debounced per customer (30 s) and a nightly full pass.
 
 ```
+
+*(F14.6)* Orders are read through the F18 read contract `CustomerOrderHistory` (`summariesOf`, `completedReturnsOf`, `ordersOf`; apps/api `customers/ports.ts`). Until F18 exists the port answers "no orders" and the order-event consumers are not registered (F18 declares `order.*` first); `customer.stats_recompute` and the claim already use the port. The reporting currency is the default channel's currency until `stats_reporting_currency` (and F22's setting) exist; other currencies convert with the F05 rate in effect now, and a currency without a rate is left out of the lifetime value and named in the audit context. `customer.stats_updated` is emitted only when a stats value changed; the 5-minute throttle waits for the consumers.
 recompute_stats(customer_id):
   orders = F18.query(customer_id, status NOT IN (draft, cancelled, expired), origin != 'reissue')
   per_currency = {}
@@ -1105,6 +1122,8 @@ recompute_stats(customer_id):
 ### 8.4 RFM scoring (nightly, per environment, store timezone 02:00)
 
 ```
+
+*(F14.6)* Quintiles are `ceil(5 × cume_dist())` over the window, so equal values share a score. `F_raw` is the cached `orders_count` (all time) until F18 gives a 730-day count. The job is `customers.rfm`, scheduled by the worker every 24 h and processed by the API (`CustomersModule`); running it at 02:00 store time waits for per-store scheduling. Scoring writes the `rfm_*` columns only and emits no event.
 population = customers with status in (active, disabled) and last_order_at >= now() - 730 days
 if |population| < 50: set all rfm_* = NULL, rfm_segment = 'new' for customers with orders_count = 1, else NULL; return
 R_raw = days_since(last_order_at)      # lower is better
@@ -1200,6 +1219,8 @@ full recompute(g):   # rules changed / nightly (time-relative conditions) / manu
   g.member_count = count; last_recomputed_at = now(); status = idle
 ```
 Time-relative rules (`within_last_days`) are refreshed nightly; incremental evaluation covers event-driven changes. Group membership used during checkout is the materialized table (no on-the-fly evaluation) for determinism with F12/F13 caches (`price_hash` includes group ids).
+
+*(F14.7)* Implementation: rules are validated and compiled once into one SQL predicate over `customer` (apps/api `customers/group-rules.ts`); the preview, the full recompute and the incremental evaluation of one customer all run it, so they cannot disagree. Incremental evaluation runs after `customer.create`/`update`/`bulk_update`, default address changes, guest profile creation, registration and a stats change (the hook for F18's order events). The full recompute and the expiry of `valid_until` memberships run in the `customers.groups` job (worker, every minute): queued groups, failed groups whose backoff elapsed, and every rule-based group not recomputed for 24 h. Not yet: `loyalty_tier` and `email_marketing_consent` are refused with `INVALID_RULE` (`reason: not_available`) until F20/F19 expose their contracts; `country` falls back to the billing address but not yet to the sign-up channel's country; the `spent` currency is checked for its shape, not against enabled channel currencies; `add_members` by `filter` (F23 bulk) is not built. Membership changes also write `group_joined`/`group_left` timeline entries. The Customer representation carries `groups` (id, name, slug); events of `customer.*` leave it out (`customer.group_membership_changed` announces changes).
 
 ### 8.6 Password login
 
@@ -1810,6 +1831,8 @@ Storefront clients send the token with each request, alongside the publishable k
 | `customer.consents_get` / `customer.consents_update` 🔒 | channel/topic decisions | delegated to F19 preference ops | F19 events | — |
 | `customer.sessions_list` / `customer.session_revoke` 🔒 | session id | sessions (current flagged) | `customer.signed_out` | IMPERSONATION_FORBIDDEN |
 
+*(F14.5)* Built: `customer.me` (GET `/customer/me`; `groups` are the visible ones as `{slug, name}`, `sign_in_methods` has `password` only until F14.4, `impersonation` is `{expires_at}` until F14.8 adds the staff name; `loyalty` and `store_credit` wait for F20/F13), `customer.me_update`, the address book as `storefront_customer.address_list/_create/_update/_delete/_set_default` (the admin operations own the `customer.address_*` names), `customer.orders_list` (over the F18 read port; until F18 a summary is `{id, currency, total, refunded, placed_at}`), `storefront_customer.sessions_list` / `storefront_customer.session_revoke` (`customer.sessions_list` is the staff operation), and `customer.deletion_request` / `customer.deletion_confirm` (§9.5). Deletion confirmation sets `status = deleted`, `deleted_at` and `erasure_scheduled_for = now + account_deletion_grace_days`, revokes every session and emits `customer.deleted`; the `gdpr_request` row, `customer.erasure_requested` and the open-orders rule (E16) arrive with the GDPR slice. The deletion link is `redirect_url`, else the channel base URL + `account_deletion_path`, with `?token=`. Not yet: `order_get`, `returns_list` (F18), `checkouts_list` (F15), `reviews_list`/`reviewable_products` (F14.13), GDPR export and consents (F14.12, F19).
+
 ### 9.7 Storefront API — wishlists
 
 Anonymous access: `X-Wishlist-Token: <anonymous token>` header (returned once from `wishlist.create_anonymous`/first add).
@@ -1940,6 +1963,8 @@ All events use the 01 §9 envelope; `data` = resource snapshot (Admin shape with
 | `product.rating_summary_updated` | summary change (throttled) | `{ product_id, review_count, rating_average, bayesian_average, histogram }` | S W (F07 cache is updated synchronously via `product.set_rating_cache`) |
 
 🔑 = **sensitive event**: payload contains a one-time secret. Rules: (1) always delivered to the internal F19 consumer; (2) delivered to webhook endpoints only if the subscribing app has `customers:write` and the endpoint explicitly subscribes to the event (never via wildcard); (3) secret fields are stripped when the event is shown in developer logs, the audit trail, or MCP; (4) retained in `domain_event` with secret fields replaced by `"[redacted]"` after delivery (≤ 24 h).
+
+*(F14.3)* Rule (2) is implemented by the `sensitive` flag of `eventRegistry.define` (`packages/contracts`): webhook fan-out and replay match a sensitive event only to an exact subscription, never to `*` or a `prefix.*` pattern (`subscriptionMatches` in `packages/events`). The event's `requiredPermission` (`customers:write`) is what an app needs to subscribe. Rules (3) and (4), stripping secret fields from developer logs, audit and MCP and redacting them in `domain_event` after delivery, are not built yet; they belong with the event log viewer (F04) and the F19 consumer.
 
 ### 10.2 Consumed
 

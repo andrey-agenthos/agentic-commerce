@@ -19,6 +19,7 @@ import type { PaymentsModuleOptions } from '../../src/payments/ports.js';
 import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
 import type { SyncExtensionOptions } from '../../src/extensions/client.js';
 import type { CachePurger } from '@commerce/events';
+import type { CustomersModuleOptions } from '../../src/customers/ports.js';
 
 export type Json = Record<string, unknown>;
 export type ApiResult = { status: number; body: Json };
@@ -43,6 +44,8 @@ export async function startCatalogApp(options: {
   /** F04.15: records `storefront_cache.purge`. */
   cachePurger?: CachePurger;
   media?: MediaModuleOptions;
+  /** F14: ports of the customer module (abuse counters, breach check, clock). */
+  customers?: CustomersModuleOptions;
   /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
   integrations?: IntegrationsModuleConfig;
   /** The environment kind; default `production`. */
@@ -118,6 +121,7 @@ export async function startCatalogApp(options: {
       ...(options.extensions ? { extensions: options.extensions } : {}),
       ...(options.cachePurger ? { cachePurger: options.cachePurger } : {}),
       ...(options.media ? { media: options.media } : {}),
+      ...(options.customers ? { customers: options.customers } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },

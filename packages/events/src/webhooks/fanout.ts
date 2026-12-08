@@ -19,7 +19,9 @@ export async function fanOutEvent(
 ): Promise<{ created: number }> {
   // Test events go only to their target, created by `webhook_endpoint.send_test`.
   if (event.is_test) return { created: 0 };
-  if (registry.get(event.type)?.webhookSubscribable === false) return { created: 0 };
+  const definition = registry.get(event.type);
+  if (definition?.webhookSubscribable === false) return { created: 0 };
+  const sensitive = definition?.sensitive === true;
   const scope = {
     kind: 'environment' as const,
     organizationId: event.organization_id,
@@ -38,7 +40,7 @@ export async function fanOutEvent(
       );
     const matched = new Map<string, (typeof rows)[number]>();
     for (const row of rows) {
-      if (!subscriptionMatches(row.subscription.event_type, event.type)) continue;
+      if (!subscriptionMatches(row.subscription.event_type, event.type, { sensitive })) continue;
       if (matched.has(row.endpoint.id)) continue;
       matched.set(row.endpoint.id, row);
     }

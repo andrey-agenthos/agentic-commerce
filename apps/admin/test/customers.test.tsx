@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
 
@@ -65,12 +66,24 @@ const CUSTOMER = {
   updated_at: '2026-01-01T00:00:00.000Z',
 };
 
+const SCORED = {
+  ...CUSTOMER,
+  stats: {
+    ...CUSTOMER.stats,
+    orders_count: 3,
+    rfm: { recency: 5, frequency: 3, monetary: 4, segment: 'potential_loyalist' },
+    refreshed_at: '2026-12-01T00:00:00.000Z',
+  },
+};
+
 const BASE = '/demo/webshop/production';
 
-function render(path: string, permissions: string[]) {
+function render(path: string, permissions: string[], calls: string[] = []) {
   return renderDashboard(path, {
     permissions,
     handle: (url) => {
+      calls.push(url);
+      if (url.startsWith('/env/api/customer/cus_1/stats-recompute')) return json(200, SCORED);
       if (url.startsWith('/env/api/customer/cus_1/addresses'))
         return json(200, { items: [], ...PAGE });
       if (url.startsWith('/env/api/customer/cus_1/notes')) return json(200, { items: [], ...PAGE });
@@ -101,5 +114,21 @@ describe('customers', () => {
     render(`${BASE}/customers/cus_1`, ['customers:read']);
     expect(await screen.findByRole('heading', { name: 'Anna Kowalska' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+  });
+
+  it('shows the RFM segment and recomputes the stats (F14.6)', async () => {
+    const calls: string[] = [];
+    render(`${BASE}/customers/cus_1`, ['customers:read', 'customers:write'], calls);
+    expect(await screen.findByText('Segment')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Recompute' }));
+    expect(calls.some((url) => url.startsWith('/env/api/customer/cus_1/stats-recompute'))).toBe(
+      true,
+    );
+  });
+
+  it('hides the recompute action without write permission', async () => {
+    render(`${BASE}/customers/cus_1`, ['customers:read']);
+    expect(await screen.findByText('Segment')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Recompute' })).toBeNull();
   });
 });

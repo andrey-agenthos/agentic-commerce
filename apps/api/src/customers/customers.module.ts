@@ -1,4 +1,50 @@
 import {
+  customerAccountSettingsGet,
+  customerAccountSettingsUpdate,
+  customerConfirmAccount,
+  customerConfirmEmailManually,
+  customerEmailChangeConfirm,
+  customerEmailChangeRequest,
+  customerPasswordChange,
+  customerPasswordResetConfirm,
+  customerPasswordResetRequest,
+  customerPasswordSet,
+  customerRegister,
+  customerResendConfirmation,
+  customerSendConfirmation,
+  customerSendPasswordReset,
+  customerSendSetPassword,
+  customerSessionsList,
+  customerSessionsRevoke,
+  customerTokenCreate,
+  customerTokenRevoke,
+  customerTokenVerify,
+  customerUnlock,
+  customerStatsRecompute,
+  customerGroupAddMembers,
+  customerDeletionConfirm,
+  customerDeletionRequest,
+  customerMe,
+  customerMeUpdate,
+  customerOrdersList,
+  storefrontCustomerAddressCreate,
+  storefrontCustomerAddressDelete,
+  storefrontCustomerAddressList,
+  storefrontCustomerAddressSetDefault,
+  storefrontCustomerAddressUpdate,
+  storefrontCustomerSessionRevoke,
+  storefrontCustomerSessionsList,
+  customerGroupArchive,
+  customerGroupCreate,
+  customerGroupDelete,
+  customerGroupGet,
+  customerGroupList,
+  customerGroupMembers,
+  customerGroupPreviewRules,
+  customerGroupRecompute,
+  customerGroupRemoveMembers,
+  customerGroupUnarchive,
+  customerGroupUpdate,
   customerAddressCreate,
   customerAddressDelete,
   customerAddressList,
@@ -22,26 +68,55 @@ import {
   customerTimeline,
   customerUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { accountAdminHandlers } from './account-admin.handlers.js';
+import { accountHandlers } from './account.handlers.js';
+import { accountSettingsHandlers } from './account-settings.js';
 import { addressHandlers } from './address.handlers.js';
+import { authHandlers } from './auth.handlers.js';
 import { customerHandlers } from './customer.handlers.js';
+import { groupHandlers } from './group.handlers.js';
+import { GROUPS_JOB, groupsTick } from './groups.js';
 import { noteHandlers } from './note.handlers.js';
 import {
   resolveCustomerDependencies,
   type CustomerDependencies,
   type CustomersModuleOptions,
 } from './ports.js';
+import { customerTokenValidator } from './shopper-sessions.js';
+import { RFM_JOB, rfmTick, statsHandlers } from './stats.js';
 
 const CUSTOMER_DEPENDENCIES = Symbol('CUSTOMER_DEPENDENCIES');
+const CUSTOMER_OPTIONS = Symbol('CUSTOMER_OPTIONS');
 
-/** Binds the `customer.*` operations of F14.1: customers, addresses and notes. */
+/**
+ * Binds the `customer.*` operations of F14.1 (customers, addresses, notes) and F14.3 (storefront
+ * authentication, account settings, staff sign-in actions), F14.6 (stats), F14.7 (groups), and the
+ * `X-Customer-Token` validator.
+ */
 @Module({})
-export class CustomersModule implements OnModuleInit {
+export class CustomersModule
+  implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
+{
+  readonly #log = new Logger('CustomersModule');
+  #rfm: RunningJobs | undefined;
+  #groups: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CUSTOMER_DEPENDENCIES) private readonly deps: CustomerDependencies,
+    @Inject(CUSTOMER_OPTIONS) private readonly options: CustomersModuleOptions,
   ) {}
 
   static forRoot(options: CustomersModuleOptions = {}): DynamicModule {
@@ -50,6 +125,7 @@ export class CustomersModule implements OnModuleInit {
       module: CustomersModule,
       providers: [
         { provide: CUSTOMER_DEPENDENCIES, useValue: deps },
+        { provide: CUSTOMER_OPTIONS, useValue: options },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
     };
@@ -81,5 +157,78 @@ export class CustomersModule implements OnModuleInit {
     this.handlers.implement(customerNoteCreate, n.create);
     this.handlers.implement(customerNoteUpdate, n.update);
     this.handlers.implement(customerNoteDelete, n.delete);
+
+    const auth = authHandlers(this.deps);
+    this.handlers.implement(customerRegister, auth.register);
+    this.handlers.implement(customerConfirmAccount, auth.confirmAccount);
+    this.handlers.implement(customerResendConfirmation, auth.resendConfirmation);
+    this.handlers.implement(customerTokenCreate, auth.tokenCreate);
+    this.handlers.implement(customerTokenVerify, auth.tokenVerify);
+    this.handlers.implement(customerTokenRevoke, auth.tokenRevoke);
+    this.handlers.implement(customerPasswordResetRequest, auth.passwordResetRequest);
+    this.handlers.implement(customerPasswordResetConfirm, auth.passwordResetConfirm);
+    this.handlers.implement(customerPasswordSet, auth.passwordSet);
+    this.handlers.implement(customerPasswordChange, auth.passwordChange);
+    this.handlers.implement(customerEmailChangeRequest, auth.emailChangeRequest);
+    this.handlers.implement(customerEmailChangeConfirm, auth.emailChangeConfirm);
+    const settings = accountSettingsHandlers(this.deps);
+    this.handlers.implement(customerAccountSettingsGet, settings.get);
+    this.handlers.implement(customerAccountSettingsUpdate, settings.update);
+    const staff = accountAdminHandlers(this.deps);
+    this.handlers.implement(customerSendPasswordReset, staff.sendPasswordReset);
+    this.handlers.implement(customerSendSetPassword, staff.sendSetPassword);
+    this.handlers.implement(customerSendConfirmation, staff.sendConfirmation);
+    this.handlers.implement(customerConfirmEmailManually, staff.confirmEmailManually);
+    this.handlers.implement(customerSessionsList, staff.sessionsList);
+    this.handlers.implement(customerSessionsRevoke, staff.sessionsRevoke);
+    this.handlers.implement(customerUnlock, staff.unlock);
+    this.handlers.useCustomerTokens(customerTokenValidator(this.deps));
+    this.handlers.implement(customerStatsRecompute, statsHandlers(this.deps).recompute);
+    const me = accountHandlers(this.deps);
+    this.handlers.implement(customerMe, me.me);
+    this.handlers.implement(customerMeUpdate, me.meUpdate);
+    this.handlers.implement(storefrontCustomerAddressList, me.addressList);
+    this.handlers.implement(storefrontCustomerAddressCreate, me.addressCreate);
+    this.handlers.implement(storefrontCustomerAddressUpdate, me.addressUpdate);
+    this.handlers.implement(storefrontCustomerAddressDelete, me.addressDelete);
+    this.handlers.implement(storefrontCustomerAddressSetDefault, me.addressSetDefault);
+    this.handlers.implement(customerOrdersList, me.ordersList);
+    this.handlers.implement(storefrontCustomerSessionsList, me.sessionsList);
+    this.handlers.implement(storefrontCustomerSessionRevoke, me.sessionRevoke);
+    this.handlers.implement(customerDeletionRequest, me.deletionRequest);
+    this.handlers.implement(customerDeletionConfirm, me.deletionConfirm);
+    const g = groupHandlers(this.deps);
+    this.handlers.implement(customerGroupList, g.list);
+    this.handlers.implement(customerGroupGet, g.get);
+    this.handlers.implement(customerGroupCreate, g.create);
+    this.handlers.implement(customerGroupUpdate, g.update);
+    this.handlers.implement(customerGroupArchive, g.archive);
+    this.handlers.implement(customerGroupUnarchive, g.unarchive);
+    this.handlers.implement(customerGroupDelete, g.delete);
+    this.handlers.implement(customerGroupAddMembers, g.addMembers);
+    this.handlers.implement(customerGroupRemoveMembers, g.removeMembers);
+    this.handlers.implement(customerGroupMembers, g.members);
+    this.handlers.implement(customerGroupPreviewRules, g.previewRules);
+    this.handlers.implement(customerGroupRecompute, g.recompute);
+  }
+
+  onApplicationBootstrap(): void {
+    const connection = this.options.jobsConnection;
+    if (!connection) return;
+    // F14.6 §8.4: the nightly RFM scoring the worker schedules.
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? error.stack : String(error));
+    };
+    this.#rfm = startJobProcessor(RFM_JOB, () => rfmTick(this.deps.now), { connection, onError });
+    // F14.7 §7.6: group recomputes and membership expiry.
+    this.#groups = startJobProcessor(GROUPS_JOB, () => groupsTick(this.deps.now), {
+      connection,
+      onError,
+    });
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#rfm?.stop();
+    await this.#groups?.stop();
   }
 }

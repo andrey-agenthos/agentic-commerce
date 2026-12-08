@@ -31,7 +31,12 @@ import {
   storefrontPreflightHeaders,
 } from '../storefront/cache.js';
 import { classify, sendError, type ErrorLocalizer } from './errors.js';
-import { CommittedFailure, OperationHandlers, type OperationContext } from './handlers.js';
+import {
+  CommittedFailure,
+  OperationHandlers,
+  type CustomerSessionPrincipal,
+  type OperationContext,
+} from './handlers.js';
 import {
   beginIdempotent,
   completeIdempotent,
@@ -128,6 +133,8 @@ const ROUTES: readonly Route[] = [
 ];
 
 const ENVIRONMENT_HEADER = 'X-Environment';
+/** The shopper session token on the Storefront API (F04 §9.2.1, 06 AU-20). */
+const CUSTOMER_TOKEN_HEADER = 'X-Customer-Token';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -392,6 +399,10 @@ export class Gateway implements OnApplicationBootstrap {
     if (developerSettings && !developerSettings.storefront_traffic_enabled) {
       throw new ApiError({ code: 'STOREFRONT_TRAFFIC_DISABLED' });
     }
+    // 3b. The shopper of a Storefront request (F04 §8.2): F14 validates `X-Customer-Token` in the
+    //     environment scope, in its own transaction, so an expired or revoked session is recorded
+    //     even though the request fails.
+    const customer = await this.customerSession(operation, request, environment);
 
     // 4. API version (8.15).
     const version = resolveApiVersion({
@@ -477,6 +488,7 @@ export class Gateway implements OnApplicationBootstrap {
       },
       response: { append: (name, value) => void responseHeaders.push([name, value]) },
       cache,
+      ...(customer ? { customer } : {}),
     };
 
     // Idempotency (8.6): mutations sent with a key run once; reads ignore the header.
@@ -673,6 +685,36 @@ export class Gateway implements OnApplicationBootstrap {
       await this.#limiter.refund(admission, estimatedCost - actual);
     }
     return outcome.result;
+  }
+
+  private async customerSession(
+    operation: Operation,
+    request: FastifyRequest,
+    environment: ResolvedEnvironment | null,
+  ): Promise<CustomerSessionPrincipal | undefined> {
+    if (operation.surface !== 'storefront' || !environment) return undefined;
+    const token = headerValue(request, CUSTOMER_TOKEN_HEADER);
+    if (token === undefined || token === '') return undefined;
+    const validator = this.handlers.customerTokens;
+    const invalid = new ApiError(
+      { code: 'UNAUTHENTICATED', details: { reason: 'customer_token_invalid' } },
+      { status: 401 },
+    );
+    if (!validator || token.length > 200) throw invalid;
+    const outcome = await runInScope(
+      {
+        kind: 'environment',
+        organizationId: environment.organizationId,
+        environmentId: environment.id,
+      },
+      () =>
+        validator(token, {
+          ip: request.ip,
+          userAgent: headerValue(request, 'User-Agent') ?? null,
+        }),
+    );
+    if (!outcome.ok) throw outcome.error;
+    return outcome.session;
   }
 
   /** The API version a caller without a version header gets: the environment's default (8.15). */

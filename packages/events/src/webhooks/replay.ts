@@ -165,8 +165,9 @@ export async function runReplayJob(jobId: string, scope: Scope & { kind: 'enviro
         const event = toEnvelope(row);
         if (!typeMatches(event.type)) continue;
         if (eventRegistry.get(event.type)?.webhookSubscribable === false) continue;
+        const sensitive = eventRegistry.get(event.type)?.sensitive === true;
         const subscription = subscriptions.find((s) =>
-          subscriptionMatches(s.event_type, event.type),
+          subscriptionMatches(s.event_type, event.type, { sensitive }),
         );
         if (!subscription) continue;
         if (subscription.filter) {

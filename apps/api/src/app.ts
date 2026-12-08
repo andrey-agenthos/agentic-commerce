@@ -1,6 +1,7 @@
 import {
   createAuthRuntime,
   HibpBreachChecker,
+  createShopperAuth,
   ResilientAbuseStore,
   TurnstileCaptchaVerifier,
   type AuthRuntime,
@@ -51,6 +52,7 @@ import type { IntegrationsModuleConfig } from './integrations/integrations.modul
 import type { PaymentsModuleConfig } from './payments/payments.module.js';
 import { PaymentWebhooks, registerPaymentWebhookRoute } from './payments/webhooks.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
+import type { CustomersModuleOptions } from './customers/ports.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
@@ -102,6 +104,8 @@ export async function createApp(
     attributes?: AttributesModuleOptions;
     /** F07: the ports of the product module (settings, assignments); tests inject fakes. */
     products?: ProductsModuleOptions;
+    /** F14: the ports of the customer module (shopper auth, abuse counters, breach check); tests inject fakes. */
+    customers?: CustomersModuleOptions;
     /** F08: the ports of the category module (redirects, references, bulk operations); tests inject fakes. */
     categories?: CategoriesModuleOptions;
     /** F08: the ports of the brand and tag module; tests inject fakes. */
@@ -210,6 +214,7 @@ export async function createApp(
     provisioning?: Omit<EnvironmentsModuleOptions, 'platformDomain' | 'access'>;
     attributes?: AttributesModuleOptions;
     products?: ProductsModuleOptions;
+    customers?: CustomersModuleOptions;
     categories?: CategoriesModuleOptions;
     /** F08: the ports of the brand and tag module; tests inject fakes. */
     brands?: BrandsModuleOptions;
@@ -239,6 +244,22 @@ export async function createApp(
     }),
     access: accessResolver,
     ...(orgAccess && { orgAccess }),
+    // F14.3: one shopper Better Auth instance per process (06 AT-01); its counters share Redis
+    // with the staff limits and fall back to in-process limits when Redis is down.
+    customers: {
+      shopperAuth: createShopperAuth({
+        secret: config.auth?.secret ?? randomBytes(32).toString('hex'),
+        baseUrl: config.auth?.apiBaseUrl ?? `http://${config.platformDomain}`,
+      }),
+      ...(redis && {
+        abuse: new ResilientAbuseStore(new RedisAbuseStore(redis), (error) => {
+          console.error('abuse store unavailable, using in-process limits', error);
+        }),
+      }),
+      ...(config.hibpEnabled && { breach: new HibpBreachChecker() }),
+      ...(jobsRedis && { jobsConnection: jobsRedis }),
+      ...options.customers,
+    },
     ...(options.i18n === undefined && config.i18n !== undefined
       ? {
           i18n: {

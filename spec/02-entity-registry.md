@@ -271,7 +271,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `customer_login` | E | — | Login identity of a registered shopper, 1:1 → `customer`; email unique per env. Guest profiles have none (06 §6.3) |
 | `customer_credential` | E | — | Passkeys for storefront auth (passwords live in `customer_identity`, 06 §6.2) |
 | `customer_identity` | E | — | Sign-in methods → `customer_login`: social logins (google, apple, facebook, oidc) and one `credential` row holding the password hash |
-| `customer_session` | E | — | Storefront sessions, server-side, one opaque token each (06 §6) |
+| `customer_session` | E | `cses` | Storefront sessions, server-side, one opaque token each (06 §6); the prefix names a session in `customer.sessions_list` / `sessions_revoke` |
 | `customer_token` | E | — | One-time tokens (email confirm, reset, magic link, OTP) |
 | `customer_group` | E | `cgr` | Static or rule-based groups (VIP, Wholesale); used by price lists, promotions, tax exemptions |
 | `customer_group_member` | E | — | |

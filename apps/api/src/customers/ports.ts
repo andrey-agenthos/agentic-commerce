@@ -1,9 +1,31 @@
+import { randomBytes } from 'node:crypto';
+import {
+  MemoryAbuseStore,
+  UnavailableBreachChecker,
+  createShopperAuth,
+  type AbuseStore,
+  type BreachChecker,
+  type ShopperAuth,
+} from '@commerce/auth';
+import { decodePublicId } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
+import type { Redis } from 'ioredis';
+import type { EventContext } from '../attributes/support.js';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { PriceListGroupReferences } from '../price-lists/group-references.js';
 
 // Ports of the customers module (F14). F05 owns channels, countries and locales: the customer
 // handlers ask through this port and never join those tables themselves.
+
+/** What the emailed links of F14 need of a channel (F05 §5.2.1 URL templates). */
+export type ChannelLinks = {
+  id: string;
+  slug: string;
+  baseUrl: string | null;
+  /** The store defaults merged with the channel's own templates. */
+  templates: Readonly<Record<string, string>>;
+};
 
 export interface CustomerReferences {
   /** The locale is an active locale of the environment (default or translation). */
@@ -12,6 +34,12 @@ export interface CustomerReferences {
   channelExists(channelId: string): Promise<boolean>;
   /** The ISO 3166-1 alpha-2 code is a known country. */
   countryExists(code: string): Promise<boolean>;
+  /** A channel by `chn_…` or slug, with what its links are built from; null when unknown. */
+  channelLinks(ref: string): Promise<ChannelLinks | null>;
+  /** F14 §8.3: the currency of the default channel (else the first one), for lifetime value. */
+  reportingCurrency(): Promise<string | null>;
+  /** F05 §5.13: 1 `from` = rate `to`, the latest rate in effect at `at`; null when none. */
+  exchangeRate(from: string, to: string, at: Date): Promise<string | null>;
 }
 
 export class DbCustomerReferences implements CustomerReferences {
@@ -43,20 +71,148 @@ export class DbCustomerReferences implements CustomerReferences {
       .limit(1);
     return rows.length > 0;
   }
+
+  async channelLinks(ref: string): Promise<ChannelLinks | null> {
+    const id = decodePublicId('chn', ref);
+    const [row] = await db
+      .select({
+        id: schema.channel.id,
+        slug: schema.channel.slug,
+        baseUrl: schema.channel.storefront_base_url,
+        templates: schema.channel.url_templates,
+      })
+      .from(schema.channel)
+      .where(
+        id === undefined ? sql`${schema.channel.slug} = ${ref}` : sql`${schema.channel.id} = ${id}`,
+      )
+      .limit(1);
+    if (!row) return null;
+    const [store] = await db
+      .select({
+        storefrontUrl: schema.storeSettings.storefront_url,
+        templates: schema.storeSettings.default_url_templates,
+      })
+      .from(schema.storeSettings)
+      .limit(1);
+    const defaults = Object.fromEntries(
+      Object.entries(store?.templates ?? {}).filter(([, value]) => typeof value === 'string'),
+    ) as Record<string, string>;
+    return {
+      id: row.id,
+      slug: row.slug,
+      baseUrl: row.baseUrl ?? store?.storefrontUrl ?? null,
+      templates: { ...defaults, ...row.templates },
+    };
+  }
+
+  async reportingCurrency(): Promise<string | null> {
+    const [row] = await db
+      .select({ currency: schema.channel.currency_code })
+      .from(schema.channel)
+      .orderBy(
+        sql`${schema.channel.is_default} desc, ${schema.channel.sort_order}, ${schema.channel.created_at}`,
+      )
+      .limit(1);
+    return row?.currency ?? null;
+  }
+
+  async exchangeRate(from: string, to: string, at: Date): Promise<string | null> {
+    const [direct] = await db
+      .select({ rate: schema.exchangeRate.rate })
+      .from(schema.exchangeRate)
+      .where(
+        sql`${schema.exchangeRate.base_currency} = ${from} and ${schema.exchangeRate.quote_currency} = ${to} and ${schema.exchangeRate.effective_from} <= ${at}`,
+      )
+      .orderBy(sql`${schema.exchangeRate.effective_from} desc`)
+      .limit(1);
+    return direct?.rate ?? null;
+  }
+}
+
+/** One order as the F14 stats need it (F14 §8.3): F18 `sales_order` fields, amounts as decimals. */
+export type CustomerOrderSummary = {
+  id: string;
+  currency: string;
+  /** `total_gross_amount`. */
+  total: string;
+  /** `total_refunded_amount` (executed refunds). */
+  refunded: string;
+  placedAt: Date;
+};
+
+/**
+ * F18 read contract of F14 (F14 §8.3, §8.9): the counted orders of a customer (status not draft,
+ * cancelled or expired; origin not reissue) and its completed returns. F18 is not built; until it
+ * is, `NoOrderHistory` answers that nobody has orders.
+ */
+export interface CustomerOrderHistory {
+  /** How many orders a claimed guest profile already has (`customer.account_claimed`). */
+  ordersOf(customerId: string): Promise<number>;
+  summariesOf(customerId: string): Promise<CustomerOrderSummary[]>;
+  completedReturnsOf(customerId: string): Promise<number>;
+}
+
+export class NoOrderHistory implements CustomerOrderHistory {
+  ordersOf(): Promise<number> {
+    return Promise.resolve(0);
+  }
+
+  summariesOf(): Promise<CustomerOrderSummary[]> {
+    return Promise.resolve([]);
+  }
+
+  completedReturnsOf(): Promise<number> {
+    return Promise.resolve(0);
+  }
+}
+
+/**
+ * F12/F13 reference lookups of a customer group (BR-F14-38): how many price lists use it, and
+ * removing those uses on a forced delete. F13 promotions and F16 payment methods hold group ids in
+ * arrays without a foreign key; their lookups join when those modules expose one.
+ */
+export interface CustomerGroupReferences {
+  countOf(groupId: string): Promise<number>;
+  detach(context: EventContext, groupId: string): Promise<number>;
 }
 
 export type CustomerDependencies = {
   audit: AuditWriter;
   references: CustomerReferences;
+  /** The shopper Better Auth instance (06 AU-01): one per process, on the F14 auth tables. */
+  shopperAuth: ShopperAuth;
+  /** Counters behind the storefront auth rate limits (F14 §14). Redis in production. */
+  abuse: AbuseStore;
+  /** The breached-password corpus (BR-F14-17); unknown answers fail open. */
+  breach: BreachChecker;
+  orders: CustomerOrderHistory;
+  groupReferences: CustomerGroupReferences;
+  now: () => Date;
 };
 
-export type CustomersModuleOptions = Partial<CustomerDependencies>;
+export type CustomersModuleOptions = Partial<CustomerDependencies> & {
+  /** BullMQ connection of the scheduled jobs this module processes (`customers.rfm`, `customers.groups`). */
+  jobsConnection?: Redis;
+};
 
 export function resolveCustomerDependencies(
-  options: CustomersModuleOptions = {},
+  options: Partial<CustomerDependencies> = {},
 ): CustomerDependencies {
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     references: options.references ?? new DbCustomerReferences(),
+    // The instance signs nothing a shopper keeps (sessions are opaque bearer tokens), so a
+    // per-process secret is enough when none is configured.
+    shopperAuth:
+      options.shopperAuth ??
+      createShopperAuth({
+        secret: randomBytes(32).toString('hex'),
+        baseUrl: 'http://localhost',
+      }),
+    abuse: options.abuse ?? new MemoryAbuseStore(),
+    breach: options.breach ?? new UnavailableBreachChecker(),
+    orders: options.orders ?? new NoOrderHistory(),
+    groupReferences: options.groupReferences ?? new PriceListGroupReferences(),
+    now: options.now ?? (() => new Date()),
   };
 }

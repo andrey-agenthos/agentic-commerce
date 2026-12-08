@@ -38,4 +38,8 @@ export const jobs: ScheduledJob[] = [
   { name: 'inventory.reservation_sweep', everyMs: MINUTE_MS },
   // F10.11 §8.19: nightly check of the cached stock quantities against their sources; processed by the API (`InventoryModule`).
   { name: 'inventory.reconcile', everyMs: 24 * HOUR_MS },
+  // F14.6 §8.4: nightly RFM scoring of every environment's customers; processed by the API (`CustomersModule`).
+  { name: 'customers.rfm', everyMs: 24 * HOUR_MS },
+  // F14.7 §7.6, §8.5.2: queued and nightly recomputes of rule-based customer groups and expired static memberships; processed by the API (`CustomersModule`).
+  { name: 'customers.groups', everyMs: MINUTE_MS },
 ];
