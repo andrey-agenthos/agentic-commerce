@@ -682,6 +682,35 @@ function pickGift(
   return null;
 }
 
+/**
+ * BR-F13-11: the gift line F15 added for a reward (same variant, `is_gift`) takes the gift
+ * discount, 100 % of its own price, so its total is 0. Without one, the discount waits for it.
+ */
+function giftLineOf(run: Run, variantId: string): LineState | undefined {
+  return run.lines.find(
+    (state) => state.line.is_gift && state.line.variant_id === variantId && state.remaining > 0n,
+  );
+}
+
+function bindGift(run: Run, variantId: string, quantity: number, price: bigint) {
+  const held = giftLineOf(run, variantId);
+  if (!held) {
+    return { amount: price * BigInt(quantity), lineId: null, allocations: [], unitAmounts: [] };
+  }
+  const amount = held.remaining;
+  held.orderDiscount += amount;
+  held.remaining = 0n;
+  const lineId = held.line.line_id;
+  return {
+    amount,
+    lineId,
+    allocations: [{ line_id: lineId, amount }],
+    unitAmounts: [
+      { line_id: lineId, units: held.line.quantity, unit_discount: held.catalogueUnit },
+    ],
+  };
+}
+
 function orderStage(run: Run) {
   const { ctx } = run;
   const candidates = run.config.promotions
@@ -756,12 +785,13 @@ function orderStage(run: Run) {
         reason(run, p, 'GIFT_UNAVAILABLE');
         continue;
       }
-      const amount = gift.price * BigInt(rule.gift_quantity);
+      const bound = bindGift(run, gift.variant, rule.gift_quantity, gift.price);
+      const amount = bound.amount;
       const id = nextId(run);
       run.applied.push({
         id,
         scope: 'line',
-        line_id: null,
+        line_id: bound.lineId,
         source: 'promotion',
         source_id: p.id,
         promotion_rule_id: rule.id,
@@ -773,13 +803,13 @@ function orderStage(run: Run) {
         value: '100',
         amount,
         currency: ctx.channel.currency,
-        allocations: [],
+        allocations: bound.allocations,
         discount_class: 'order',
         promotion_type: p.type,
         quantity_affected: rule.gift_quantity,
         application_count: null,
         is_gift_reward: true,
-        unit_amounts: [],
+        unit_amounts: bound.unitAmounts,
       });
       run.gifts.push({
         discount_id: id,
@@ -933,12 +963,13 @@ function voucherStage(run: Run) {
         state.error_code = 'VOUCHER_GIFT_UNAVAILABLE';
         continue;
       }
-      const amount = gift.price * BigInt(v.gift_quantity);
+      const bound = bindGift(run, gift.variant, v.gift_quantity, gift.price);
+      const amount = bound.amount;
       const id = nextId(run);
       run.applied.push({
         id,
         scope: 'line',
-        line_id: null,
+        line_id: bound.lineId,
         source: 'voucher',
         source_id: v.id,
         promotion_rule_id: null,
@@ -950,13 +981,13 @@ function voucherStage(run: Run) {
         value: '100',
         amount,
         currency: ctx.channel.currency,
-        allocations: [],
+        allocations: bound.allocations,
         discount_class: 'order',
         promotion_type: null,
         quantity_affected: v.gift_quantity,
         application_count: null,
         is_gift_reward: true,
-        unit_amounts: [],
+        unit_amounts: bound.unitAmounts,
       });
       run.gifts.push({
         discount_id: id,
