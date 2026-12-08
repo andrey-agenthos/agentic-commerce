@@ -139,9 +139,7 @@ export function storefrontCategoryHandlers(handlers: OperationHandlers) {
   }
 
   function cache(context: OperationContext, ids: readonly string[]) {
-    context.response.append('Cache-Control', 'public, max-age=0, s-maxage=60');
-    context.response.append('Vary', 'Authorization, X-Publishable-Key, Accept-Language');
-    context.response.append('Surrogate-Key', ids.map((id) => `category:${cat(id)}`).join(' '));
+    context.cache?.tag('list:category', ...ids.map((id) => cat(id))).maxAge(60);
   }
 
   const get: OperationHandler<typeof storefrontCategoryGet> = async (input, context) => {

@@ -4,6 +4,8 @@ import {
   decodePublicId,
   encodePublicId,
   eventRegistry,
+  extensionPointRegistry,
+  MAX_EXTENSION_TIMEOUT_MS,
   evaluatePredicate,
   parsePredicate,
   resolveList,
@@ -250,7 +252,10 @@ export function webhookHandlers(deps: WebhookDependencies) {
     context: OperationContext,
     kind: 'async' | 'sync',
   ) {
-    if (kind === 'sync') throw invalid('kind', 'sync_endpoints_not_available');
+    if (kind === 'sync') {
+      checkSyncSubscriptions(subscriptions, context);
+      return;
+    }
     const seen = new Set<string>();
     subscriptions.forEach((subscription, index) => {
       const field = `subscriptions[${String(index)}]`;
@@ -289,6 +294,41 @@ export function webhookHandlers(deps: WebhookDependencies) {
         }
         if (containsRegex(parsed)) throw invalid(`${field}.filter`, 'matches_not_supported');
       }
+    });
+  }
+
+  /**
+   * A sync endpoint (F04.11) subscribes to extension point keys (§9.6), one by one: no wildcards
+   * and no filters. Its owner must hold the point's required permission.
+   */
+  function checkSyncSubscriptions(
+    subscriptions: Input<typeof webhookEndpointCreate>['subscriptions'],
+    context: OperationContext,
+  ) {
+    const seen = new Set<string>();
+    subscriptions.forEach((subscription, index) => {
+      const field = `subscriptions[${String(index)}]`;
+      const key = subscription.event_type;
+      if (seen.has(key)) throw invalid(`${field}.event_type`, 'duplicate');
+      seen.add(key);
+      const point = extensionPointRegistry.get(key);
+      if (!point) {
+        throw new ApiError({
+          code: 'INVALID_REFERENCE',
+          field: `${field}.event_type`,
+          details: { reason: 'unknown_extension_point' },
+        });
+      }
+      if (!context.principal.permissions.has(point.requiredPermission)) {
+        throw new ApiError({
+          code: 'PERMISSION_DENIED',
+          details: {
+            missing_permissions: [point.requiredPermission],
+            reason: 'extension_point_permission',
+          },
+        });
+      }
+      if (subscription.filter) throw invalid(`${field}.filter`, 'not_supported_for_sync');
     });
   }
 
@@ -407,6 +447,10 @@ export function webhookHandlers(deps: WebhookDependencies) {
       const environment = environmentOf(context);
       checkConfig(input);
       checkSubscriptions(input.subscriptions, context, input.kind);
+      // 01 §9.2: a sync call never waits more than 20 s.
+      if (input.kind === 'sync' && (input.timeout_ms ?? 0) > MAX_EXTENSION_TIMEOUT_MS) {
+        throw invalid('timeout_ms', 'above_sync_maximum', { max: MAX_EXTENSION_TIMEOUT_MS });
+      }
       const count = await db.execute<{ n: string }>(
         sql`select count(*)::text as n from webhook_endpoint
             where environment_id = ${environment.id} and kind = 'async' and deleted_at is null`,
@@ -442,7 +486,8 @@ export function webhookHandlers(deps: WebhookDependencies) {
             headers && Object.keys(headers).length > 0 ? Object.keys(headers) : null,
           strict_ordering: input.strict_ordering ?? false,
           max_concurrency: input.max_concurrency ?? 10,
-          timeout_ms: input.timeout_ms ?? 15000,
+          timeout_ms:
+            input.timeout_ms ?? (input.kind === 'sync' ? MAX_EXTENSION_TIMEOUT_MS : 15000),
           created_by_type: context.principal.actor.type as never,
           created_by_id: context.principal.actor.id,
         })
@@ -490,7 +535,12 @@ export function webhookHandlers(deps: WebhookDependencies) {
       }
       if (input.strict_ordering !== undefined) changes.strict_ordering = input.strict_ordering;
       if (input.max_concurrency !== undefined) changes.max_concurrency = input.max_concurrency;
-      if (input.timeout_ms !== undefined) changes.timeout_ms = input.timeout_ms;
+      if (input.timeout_ms !== undefined) {
+        if (current.kind === 'sync' && input.timeout_ms > MAX_EXTENSION_TIMEOUT_MS) {
+          throw invalid('timeout_ms', 'above_sync_maximum', { max: MAX_EXTENSION_TIMEOUT_MS });
+        }
+        changes.timeout_ms = input.timeout_ms;
+      }
       const updated = await setStatus(
         current,
         changes,

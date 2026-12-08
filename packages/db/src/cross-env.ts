@@ -5,6 +5,10 @@
  * that unit inside `runInScope`.
  */
 export const CROSS_ENV_REASONS = {
+  consumer_replay:
+    "F04.23: the replay job lists the event consumer cursors of all environments that are replaying, then hands each its next batch of events inside that environment's scope.",
+  request_log_retention:
+    'F04.23: the daily job deletes api_request_log rows of all organizations older than their retention.',
   outbox_relay:
     'F04.8: the relay claims unsent outbox rows of all environments (FOR UPDATE SKIP LOCKED) and publishes them.',
   event_type_seed:

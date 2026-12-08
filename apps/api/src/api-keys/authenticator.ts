@@ -148,6 +148,7 @@ export class ApiKeyAuthenticator implements Authenticator {
           : new Set<string>();
     return {
       actor: { type: 'api_key', id: key.id },
+      credentialType: key.kind,
       organizationId: key.organization_id,
       environmentId: key.environment_id,
       environmentAccess: [key.environment_id],
@@ -178,6 +179,7 @@ export class ApiKeyAuthenticator implements Authenticator {
     const environments = key.environment_ids ?? [];
     return {
       actor: { type: 'api_key', id: key.id },
+      credentialType: 'org_secret',
       organizationId: key.organization_id,
       environmentId: null,
       environmentAccess: environments,

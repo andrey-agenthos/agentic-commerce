@@ -30,3 +30,20 @@ export {
   type ScheduledJob,
 } from './scheduled-jobs.js';
 export * from './webhooks/index.js';
+export {
+  BatchingCachePurger,
+  cachePurgeEventTypes,
+  cachePurgeConsumer,
+  NoopCachePurger,
+  purgeTagsFor,
+  PURGE_BATCH_TAGS,
+  PURGE_WINDOW_MS,
+  RecordingCachePurger,
+  type CachePurger,
+} from './cache-purge.js';
+export {
+  purgeRequestLogs,
+  REPLAY_BATCH_SIZE,
+  REQUEST_LOG_RETENTION_DAYS,
+  runConsumerReplays,
+} from './replay.js';

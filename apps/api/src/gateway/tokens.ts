@@ -4,6 +4,8 @@ export const ENVIRONMENT_RESOLVER = Symbol('ENVIRONMENT_RESOLVER');
 export const AUTHENTICATOR = Symbol('AUTHENTICATOR');
 export const ENTITLEMENT_READER = Symbol('ENTITLEMENT_READER');
 export const RATE_LIMIT_STORE = Symbol('RATE_LIMIT_STORE');
+/** The per-process `DeveloperSettingsReader` (F04.15): Storefront traffic switch, cache, request logs. */
+export const DEVELOPER_SETTINGS_READER = Symbol('DEVELOPER_SETTINGS_READER');
 /** Renders envelope messages in the request language (F26.4); absent means English. */
 export const ERROR_LOCALIZER = Symbol('ERROR_LOCALIZER');
 

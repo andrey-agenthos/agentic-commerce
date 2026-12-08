@@ -31,6 +31,12 @@ import type {
 import { groupAttributes } from './ports.js';
 import { fromGrams } from './rules.js';
 import { environmentOf } from './support.js';
+import {
+  channelTag,
+  productListTag,
+  resolveStorefrontChannel,
+  type StorefrontChannel,
+} from '../storefront/channel.js';
 
 type ProductRow = schema.ProductRow;
 type VariantRow = schema.ProductVariantRow;
@@ -43,15 +49,6 @@ const iso = (value: Date | string) => new Date(value).toISOString();
 const decimal = (value: string | null): string | null =>
   value === null ? null : Number(value).toString();
 
-/** The channel a request is about, with what the texts and prices need of it. */
-type StorefrontChannel = {
-  id: string;
-  slug: string;
-  currency: string;
-  decimals: number;
-  locale: string;
-};
-
 /** Seconds a shared cache may keep a response; it never outlives the next scheduled change. */
 const MAX_TTL_SECONDS = 60;
 
@@ -59,59 +56,17 @@ export function storefrontHandlers(deps: ProductDependencies) {
   // -------------------------------------------------------------------------------------------
   // Channel and locale
 
+  /** BR-F04-46 and BR-F04-47 through the shared Storefront resolver (F04.15). */
   async function channelOf(
     context: OperationContext,
     ref: string | undefined,
     askedLocale: string | undefined,
   ): Promise<StorefrontChannel> {
-    const environment = environmentOf(context);
-    const allowed = await deps.channels.allowed(context);
-    let wanted = ref;
-    if (wanted === undefined) {
-      const only = allowed?.size === 1 ? [...allowed][0] : undefined;
-      if (only === undefined) throw new ApiError({ code: 'REQUIRED', field: 'channel' });
-      wanted = encodePublicId('chn', only);
-    }
-    const id = decodePublicId('chn', wanted);
-    const [row] = await db
-      .select()
-      .from(schema.channel)
-      .where(
-        and(
-          eq(schema.channel.environment_id, environment.id),
-          id === undefined ? eq(schema.channel.slug, wanted) : eq(schema.channel.id, id),
-        ),
-      )
-      .limit(1);
-    if (!row || row.status !== 'active' || (allowed && !allowed.has(row.id))) {
-      throw new ApiError({ code: 'NOT_FOUND', field: 'channel' });
-    }
-    const [currency] = await db
-      .select({ decimals: schema.currency.decimals })
-      .from(schema.currency)
-      .where(eq(schema.currency.code, row.currency_code))
-      .limit(1);
-    const locales = (
-      await db
-        .select({ locale: schema.channelLocale.locale })
-        .from(schema.channelLocale)
-        .where(eq(schema.channelLocale.channel_id, row.id))
-    ).map((entry) => entry.locale);
-    const asked = (askedLocale ?? '').toLowerCase();
-    const locale =
-      locales.find((candidate) => candidate.toLowerCase() === asked) ??
-      locales.find(
-        (candidate) =>
-          asked !== '' && candidate.toLowerCase().split('-')[0] === asked.split('-')[0],
-      ) ??
-      row.default_locale;
-    return {
-      id: row.id,
-      slug: row.slug,
-      currency: row.currency_code,
-      decimals: currency?.decimals ?? 2,
-      locale,
-    };
+    return resolveStorefrontChannel(context, {
+      channel: ref,
+      locale: askedLocale,
+      restriction: await deps.channels.allowed(context),
+    });
   }
 
   /** A product that shows in the channel: active, not deleted, published and not expired. */
@@ -556,12 +511,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
           ttl = Math.min(ttl, Math.ceil((at.getTime() - now.getTime()) / 1000));
       }
     }
-    context.response.append(
-      'Cache-Control',
-      `public, max-age=0, s-maxage=${String(Math.max(1, ttl))}`,
-    );
-    context.response.append('Vary', 'Authorization, X-Publishable-Key, Accept-Language');
-    context.response.append('Surrogate-Key', keys.join(' '));
+    context.cache?.tag(...keys).maxAge(ttl);
   }
 
   async function fullProduct(
@@ -695,10 +645,10 @@ export function storefrontHandlers(deps: ProductDependencies) {
 
   function surrogateKeys(loaded: Loaded, channel: StorefrontChannel): string[] {
     return [
-      `prd:${encodePublicId('prd', loaded.product.id)}`,
-      `chn:${encodePublicId('chn', channel.id)}`,
-      ...loaded.variants.map((entry) => `var:${encodePublicId('var', entry.row.id)}`),
-      ...loaded.media.map((row) => `ast:${encodePublicId('ast', row.asset_id)}`),
+      encodePublicId('prd', loaded.product.id),
+      channelTag(channel.id),
+      ...loaded.variants.map((entry) => encodePublicId('var', entry.row.id)),
+      ...loaded.media.map((row) => encodePublicId('ast', row.asset_id)),
     ];
   }
 
@@ -772,7 +722,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
     cacheHeaders(
       context,
       [...surrogateKeys(loaded, channel)].filter(
-        (key) => !key.startsWith('var:') || key === `var:${view.id}`,
+        (key) => !key.startsWith('var_') || key === view.id,
       ),
       [loaded.listing],
       now,
@@ -1004,14 +954,10 @@ export function storefrontHandlers(deps: ProductDependencies) {
       channel,
       now,
     );
-    context.response.append('Cache-Control', 'public, max-age=0, s-maxage=15');
-    context.response.append('Vary', 'Authorization, X-Publishable-Key, Accept-Language');
-    context.response.append(
-      'Surrogate-Key',
-      [`chn:${encodePublicId('chn', channel.id)}`, ...items.map((item) => `prd:${item.id}`)].join(
-        ' ',
-      ),
-    );
+    context.cache
+      ?.tag(channelTag(channel.id), productListTag(channel.id), 'list:product')
+      .tag(...items.map((item) => item.id))
+      .maxAge(15);
     return { items, page_info: page.page_info };
   };
 

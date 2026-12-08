@@ -9,6 +9,8 @@ export type SendRequest = {
   headers: Record<string, string>;
   body: string;
   timeoutMs: number;
+  /** How much of the response body is read; default 4 KB (async deliveries ignore the body). */
+  maxResponseBytes?: number;
 };
 
 export type SendResult = { status: number; headers: Record<string, string>; body: string };
@@ -30,10 +32,12 @@ const MAX_RESPONSE_BYTES = 4096;
 
 /**
  * Sends one POST. The socket connects to the pre-checked `address` (so a second DNS answer cannot
- * redirect it), redirects are not followed (BR-F04-73) and only the first 4 KB of the body is read.
+ * redirect it), redirects are not followed (BR-F04-73) and only the first 4 KB of the body is read
+ * (`maxResponseBytes` for sync extension calls, whose answer is the body).
  */
 export const httpSend: Sender = (req) =>
   new Promise<SendResult>((resolve, reject) => {
+    const limit = req.maxResponseBytes ?? MAX_RESPONSE_BYTES;
     const secure = req.url.protocol === 'https:';
     const host = req.url.hostname.replace(/^\[|\]$/g, '');
     const request = (secure ? httpsRequest : httpRequest)(
@@ -66,9 +70,9 @@ export const httpSend: Sender = (req) =>
         const chunks: Buffer[] = [];
         let size = 0;
         response.on('data', (chunk: Buffer) => {
-          if (size < MAX_RESPONSE_BYTES) chunks.push(chunk);
+          if (size < limit) chunks.push(chunk);
           size += chunk.length;
-          if (size > MAX_RESPONSE_BYTES * 4) response.destroy();
+          if (size > limit * 4) response.destroy();
         });
         const finish = () => {
           const headers: Record<string, string> = {};
@@ -78,7 +82,7 @@ export const httpSend: Sender = (req) =>
           resolve({
             status: response.statusCode ?? 0,
             headers,
-            body: Buffer.concat(chunks).subarray(0, MAX_RESPONSE_BYTES).toString('utf8'),
+            body: Buffer.concat(chunks).subarray(0, limit).toString('utf8'),
           });
         };
         response.on('end', finish);

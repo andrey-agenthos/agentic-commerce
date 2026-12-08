@@ -166,6 +166,25 @@ export * from './operations/org-api-key.js';
 export * from './operations/reference-data.js';
 export * from './operations/dashboard.js';
 export * from './event-declarations/index.js';
+export {
+  DEFAULT_EXTENSION_TIMEOUT_MS,
+  EXTENSION_FAILURE_MODES,
+  EXTENSION_MULTIPLICITIES,
+  EXTENSION_POINT_PATTERN,
+  ExtensionPointRegistry,
+  ExtensionPointViewSchema,
+  MAX_EXTENSION_TIMEOUT_MS,
+  createExtensionPointRegistry,
+  defineExtensionPoint,
+  extensionPointRegistry,
+  toExtensionPointView,
+  type ExtensionFailureMode,
+  type ExtensionMultiplicity,
+  type ExtensionPoint,
+  type ExtensionPointInput,
+  type ExtensionPointView,
+} from './extension-points.js';
+export * from './extension-point-declarations/index.js';
 export * from './operations/organization.js';
 export * from './operations/role.js';
 export * from './operations/member.js';
@@ -237,7 +256,7 @@ export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inv
 export * from './operations/webhook.js';
 export * from './operations/layouts.js';
 export * from './integrations.js';
-export { REDACTED, redactSecrets } from './redact.js';
+export { maskPersonalData, PII_MASK, REDACTED, redactSecrets } from './redact.js';
 export * from './operations/integrations.js';
 export * from './operations/discounts.js';
 export * from './operations/price-lists.js';
@@ -246,3 +265,6 @@ export * from './operations/payment-config.js';
 export * from './operations/payment-transactions.js';
 export * from './operations/payment-session.js';
 export * from './operations/payment-actions.js';
+export * from './operations/extension-point.js';
+export * from './operations/developer-settings.js';
+export * from './operations/developer-logs.js';

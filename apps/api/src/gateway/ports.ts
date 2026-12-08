@@ -39,6 +39,8 @@ export type Principal = {
   actor: { type: ActorType; id: string | null };
   /** Set when `actor` is an `agent` (an MCP session): the credential's own actor, recorded next to it (03 R-18). */
   actingAs?: { type: ActorType; id: string | null };
+  /** The kind of key behind an `api_key` actor, for the request log (F04 §5.18). */
+  credentialType?: 'secret' | 'publishable' | 'restricted' | 'org_secret';
   organizationId: string;
   /** The environment the credential implies (environment keys, app tokens); null for org-level ones. */
   environmentId: string | null;

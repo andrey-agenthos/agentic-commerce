@@ -28,3 +28,47 @@ export function redactSecrets(value: unknown, depth = 0): unknown {
   }
   return out;
 }
+
+const PII_KEYS =
+  /(email|phone|first_name|last_name|street_address_1|street_address_2|postal_code|vat_id|ip|birth)/i;
+export const PII_MASK = '[PII]';
+
+function maskEmail(value: string): string {
+  const at = value.indexOf('@');
+  if (at < 1) return PII_MASK;
+  const domain = value.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  const host = dot > 0 ? domain.slice(0, dot) : domain;
+  const tld = dot > 0 ? domain.slice(dot) : '';
+  return `${value.slice(0, 1)}***@${host.slice(0, 1)}***${tld}`;
+}
+
+function maskPhone(value: string): string {
+  const digits = value.replace(/[^\d+]/g, '');
+  if (digits.length < 6) return PII_MASK;
+  const head = digits.startsWith('+') ? digits.slice(0, 3) : digits.slice(0, 2);
+  return `${head}${'*'.repeat(digits.length - head.length - 2)}${digits.slice(-2)}`;
+}
+
+/**
+ * §8.19 read-time masking: values under personal-data keys are shown as `j***@e***.com`,
+ * `+48*******89` or `[PII]` to a viewer who may not see them. Stored logs keep them.
+ */
+export function maskPersonalData(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= MAX_DEPTH) return value;
+  if (Array.isArray(value)) return value.map((item) => maskPersonalData(item, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (!PII_KEYS.test(key) || item === null || typeof item === 'object') {
+      out[key] = maskPersonalData(item, depth + 1);
+    } else if (typeof item === 'string' && /email/i.test(key)) {
+      out[key] = maskEmail(item);
+    } else if (typeof item === 'string' && /phone/i.test(key)) {
+      out[key] = maskPhone(item);
+    } else {
+      out[key] = PII_MASK;
+    }
+  }
+  return out;
+}

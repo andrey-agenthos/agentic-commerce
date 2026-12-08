@@ -2,13 +2,12 @@ import {
   ApiError,
   StorefrontFacetsInputSchema,
   decodePublicId,
-  encodePublicId,
   type storefrontAttributeGet,
   type storefrontAttributeList,
   type storefrontAttributeValueList,
   type storefrontProductFacets,
 } from '@commerce/contracts';
-import { and, db, eq, schema, sql, type SQL } from '@commerce/db';
+import { db, schema, sql, type SQL } from '@commerce/db';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { DatabaseAssetDelivery, type ChannelAccess } from '../products/ports.js';
 import { uuidArray } from './assignment-store.js';
@@ -25,6 +24,7 @@ import {
   visibleAttributes,
   type FacetContext,
 } from './storefront-facets.js';
+import { productListTag, resolveStorefrontChannel } from '../storefront/channel.js';
 import { environmentOf } from './support.js';
 
 // F06 §9.3 Storefront operations. A channel and its locale come from the request or from the key
@@ -92,48 +92,18 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
   const filters = new DatabaseAttributeFilters();
   const now = () => new Date();
 
+  /** BR-F04-46 and BR-F04-47 through the shared Storefront resolver (F04.15). */
   async function channelOf(
     context: OperationContext,
     ref: string | undefined,
     askedLocale: string | undefined,
   ): Promise<Channel> {
-    const environment = environmentOf(context);
-    const allowed = await channels.allowed(context);
-    let wanted = ref;
-    if (wanted === undefined) {
-      const only = allowed?.size === 1 ? [...allowed][0] : undefined;
-      if (only === undefined) throw new ApiError({ code: 'REQUIRED', field: 'channel' });
-      wanted = encodePublicId('chn', only);
-    }
-    const id = decodePublicId('chn', wanted);
-    const [row] = await db
-      .select()
-      .from(schema.channel)
-      .where(
-        and(
-          eq(schema.channel.environment_id, environment.id),
-          id === undefined ? eq(schema.channel.slug, wanted) : eq(schema.channel.id, id),
-        ),
-      )
-      .limit(1);
-    if (!row || row.status !== 'active' || (allowed && !allowed.has(row.id))) {
-      throw new ApiError({ code: 'NOT_FOUND', field: 'channel' });
-    }
-    const locales = (
-      await db
-        .select({ locale: schema.channelLocale.locale })
-        .from(schema.channelLocale)
-        .where(eq(schema.channelLocale.channel_id, row.id))
-    ).map((entry) => entry.locale);
-    const asked = (askedLocale ?? '').toLowerCase();
-    const locale =
-      locales.find((candidate) => candidate.toLowerCase() === asked) ??
-      locales.find(
-        (candidate) =>
-          asked !== '' && candidate.toLowerCase().split('-')[0] === asked.split('-')[0],
-      ) ??
-      row.default_locale;
-    return { id: row.id, locale };
+    const channel = await resolveStorefrontChannel(context, {
+      channel: ref,
+      locale: askedLocale,
+      restriction: await channels.allowed(context),
+    });
+    return { id: channel.id, locale: channel.locale };
   }
 
   /** `select p.id …` of the products visible and listed in the channel (F07 definition). */
@@ -521,8 +491,7 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
       }
       if (facet) out.push(facet);
     }
-    context.response.append('Cache-Control', 'public, max-age=0, s-maxage=60');
-    context.response.append('Vary', 'Authorization, X-Publishable-Key, Accept-Language');
+    context.cache?.tag(productListTag(channel.id), 'list:product').maxAge(60);
     return {
       total_count: Math.round(matched * scale),
       approximate,
