@@ -628,7 +628,8 @@ describe('surfaces, hosts and environments (BR-F04-48, 06 TN-08)', () => {
     const response = await call({ url: '/storefront/api/shop/s1', token: 'storefront' });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ id: 's1', name: 'Shop item' });
-    expect(response.headers['cache-control']).toBeUndefined();
+    // F04 §8.16: an untagged Storefront response is not shared-cached.
+    expect(response.headers['cache-control']).toBe('private, no-store');
   });
 
   it('serves the org surface in the organization scope', async () => {

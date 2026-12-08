@@ -132,3 +132,5 @@ import './payment-session.js';
 export * from './payment-session.js';
 import './extension-point.js';
 export * from './extension-point.js';
+import './developer-settings.js';
+export * from './developer-settings.js';

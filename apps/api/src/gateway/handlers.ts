@@ -3,6 +3,7 @@ import type { Scope } from '@commerce/db';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import type { CursorCodec } from '../lists/cursor.js';
+import type { StorefrontCache } from '../storefront/cache.js';
 import type { Principal, ResolvedEnvironment } from './ports.js';
 
 /** What a handler may read of the HTTP request, for operations that start sessions (F01). */
@@ -15,6 +16,9 @@ export type RequestDetails = {
   acceptLanguage?: string | undefined;
   /** The `Step-Up-Approval` header: the reference of an approval a user gave in the dashboard (F01 BR-F01-52). */
   stepUpApproval?: string | undefined;
+  /** Storefront `X-Channel` and `X-Locale` (BR-F04-46, BR-F04-47). */
+  channelHeader?: string | undefined;
+  localeHeader?: string | undefined;
 };
 
 /** Headers a handler adds to a successful response, such as `Set-Cookie`. */
@@ -52,6 +56,8 @@ export type OperationContext = {
   cursors: CursorCodec;
   /** Who the caller acts through, e.g. `{ mcp_session_id }`; handlers pass it as `actorVia` to `emitEvent` (BR-F04-92). */
   via?: Record<string, unknown>;
+  /** Storefront operations tag what they render here (F04 §8.16); absent outside an HTTP request. */
+  cache?: StorefrontCache;
 };
 
 export type OperationHandler<O extends Operation> = (

@@ -54,6 +54,7 @@ import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
 import type { AttributesModuleOptions } from './attributes/attributes.module.js';
 import type { SyncExtensionOptions } from './extensions/client.js';
+import type { CachePurger } from '@commerce/events';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -119,6 +120,8 @@ export async function createApp(
     layouts?: Partial<LayoutsDependencies>;
     /** F04.11: the sync extension client's transport and clock; tests inject fakes. */
     extensions?: Partial<SyncExtensionOptions>;
+    /** F04.15: the CDN purge adapter of `storefront_cache.purge`; tests inject a recorder. */
+    cachePurger?: CachePurger;
   } = {},
 ): Promise<NestFastifyApplication> {
   const keys = {
@@ -217,6 +220,7 @@ export async function createApp(
     auditLog?: AuditLogModuleOptions;
     layouts?: Partial<LayoutsDependencies>;
     extensions?: Partial<SyncExtensionOptions>;
+    cachePurger?: CachePurger;
   } = {
     ...gatewayBase,
     ...((config.previewSigningKey !== undefined || options.layouts !== undefined) && {

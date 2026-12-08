@@ -21,7 +21,14 @@ import {
 import { db, runInScope, sql, type Scope } from '@commerce/db';
 import { Inject, Injectable, Optional, type OnApplicationBootstrap } from '@nestjs/common';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { DeveloperSettingsReader } from '../developer-settings/settings.js';
 import { createCursorCodec, type CursorCodec } from '../lists/cursor.js';
+import {
+  STOREFRONT_EXPOSE_HEADERS,
+  StorefrontCache,
+  storefrontCacheHeaders,
+  storefrontPreflightHeaders,
+} from '../storefront/cache.js';
 import { sendError, type ErrorLocalizer } from './errors.js';
 import { CommittedFailure, OperationHandlers, type OperationContext } from './handlers.js';
 import {
@@ -43,6 +50,7 @@ import {
 } from './ports.js';
 import {
   AUTHENTICATOR,
+  DEVELOPER_SETTINGS_READER,
   ENTITLEMENT_READER,
   ENVIRONMENT_RESOLVER,
   ERROR_LOCALIZER,
@@ -155,6 +163,7 @@ export class Gateway implements OnApplicationBootstrap {
     @Inject(ENTITLEMENT_READER) entitlements: EntitlementReader,
     @Inject(RATE_LIMIT_STORE) store: RateLimitStore,
     private readonly handlers: OperationHandlers,
+    @Inject(DEVELOPER_SETTINGS_READER) private readonly developerSettings: DeveloperSettingsReader,
     @Optional() @Inject(ERROR_LOCALIZER) private readonly localizer?: ErrorLocalizer,
   ) {
     this.#cursors = createCursorCodec(config.cursorSigningKey);
@@ -180,6 +189,14 @@ export class Gateway implements OnApplicationBootstrap {
       }
       done();
     });
+
+    // §8.17: Storefront preflights are answered without a key; the real request checks the origin.
+    fastify.options(`${SURFACE_BASE_PATH.storefront}/*`, (request, reply) =>
+      reply
+        .headers(storefrontPreflightHeaders(headerValue(request, 'Origin')))
+        .status(204)
+        .send(),
+    );
 
     for (const route of ROUTES) {
       for (const operation of this.registry.list(route.surface)) {
@@ -270,6 +287,16 @@ export class Gateway implements OnApplicationBootstrap {
             ip: request.ip,
           });
 
+    // §8.17: the credential accepted the origin (BR-F04-11), so the browser may read the answer.
+    const origin = headerValue(request, 'Origin');
+    if (operation.surface === 'storefront' && origin !== undefined) {
+      void reply.headers({
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Expose-Headers': STOREFRONT_EXPOSE_HEADERS,
+        Vary: 'Origin',
+      });
+    }
+
     // F01 §8.4: a session whose password must change can only change it, read itself, or sign out.
     if (
       principal.mustChangePassword === true &&
@@ -299,6 +326,15 @@ export class Gateway implements OnApplicationBootstrap {
         code: 'ENVIRONMENT_UNAVAILABLE',
         details: { status: environment.status },
       });
+    }
+
+    // F04.15 §5.17: the Storefront traffic switch, and the cache settings of the response.
+    const developerSettings =
+      operation.surface === 'storefront' && environment
+        ? await this.developerSettings.read(environment)
+        : null;
+    if (developerSettings && !developerSettings.storefront_traffic_enabled) {
+      throw new ApiError({ code: 'STOREFRONT_TRAFFIC_DISABLED' });
     }
 
     // 4. API version (8.15).
@@ -362,6 +398,7 @@ export class Gateway implements OnApplicationBootstrap {
             }
           : { kind: 'organization', organizationId: principal.organizationId };
     const responseHeaders: [string, string][] = [];
+    const cache = new StorefrontCache();
     const context: OperationContext = {
       requestId: request.id,
       operation: operation.name,
@@ -377,8 +414,11 @@ export class Gateway implements OnApplicationBootstrap {
         cookieHeader: headerValue(request, 'Cookie'),
         acceptLanguage: headerValue(request, 'Accept-Language'),
         stepUpApproval: headerValue(request, 'Step-Up-Approval'),
+        channelHeader: headerValue(request, 'X-Channel'),
+        localeHeader: headerValue(request, 'X-Locale'),
       },
       response: { append: (name, value) => void responseHeaders.push([name, value]) },
+      cache,
     };
 
     // Idempotency (8.6): mutations sent with a key run once; reads ignore the header.
@@ -449,6 +489,23 @@ export class Gateway implements OnApplicationBootstrap {
       const version = (body as { version?: unknown } | null)?.version;
       if (operation.kind !== 'list' && Number.isInteger(version)) {
         void reply.header('ETag', versionEtag(version as number));
+      }
+    } else if (developerSettings && environment) {
+      const query = request.query as Record<string, unknown> | undefined;
+      const headers = storefrontCacheHeaders({
+        method: request.method,
+        read: !mutates,
+        hasCustomerToken: headerValue(request, 'X-Customer-Token') !== undefined,
+        preview: query?.['preview'] === 'true' || query?.['preview'] === true,
+        environmentId: environment.id,
+        settings: developerSettings,
+        cache,
+        body,
+      });
+      void reply.headers(headers);
+      const etag = headers['ETag'];
+      if (etag !== undefined && headerValue(request, 'If-None-Match') === etag) {
+        return reply.status(304).send();
       }
     }
     return reply.status(operation.http.success).send(body);

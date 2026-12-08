@@ -22,6 +22,8 @@ import { resolveWebhookDependencies, type WebhooksModuleOptions } from './webhoo
 import { SyncExtensionClient, type SyncExtensionOptions } from './extensions/client.js';
 import { ExtensionsModule } from './extensions/extensions.module.js';
 import { AppPaymentExtensions } from './extensions/payments.js';
+import { DeveloperSettingsModule } from './developer-settings/developer-settings.module.js';
+import type { CachePurger } from '@commerce/events';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
@@ -125,6 +127,8 @@ export class AppModule implements OnApplicationShutdown {
       webhooks?: WebhooksModuleOptions;
       /** F04.11: the sync extension client; by default it signs with the webhook vault and uses the webhook transport. */
       extensions?: Partial<SyncExtensionOptions>;
+      /** F04.15: where `storefront_cache.purge` sends its tags; the CDN adapter. Defaults to none. */
+      cachePurger?: CachePurger;
       apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
@@ -161,6 +165,7 @@ export class AppModule implements OnApplicationShutdown {
       payments,
       webhooks,
       extensions,
+      cachePurger,
       apiKeys,
       inventory,
       collections,
@@ -245,6 +250,7 @@ export class AppModule implements OnApplicationShutdown {
               WarehousesModule.forRoot(warehouses),
               ShippingModule.forRoot(shipping),
               ExtensionsModule.forRoot(extensionClient),
+              DeveloperSettingsModule.forRoot(cachePurger ? { purger: cachePurger } : {}),
               // F16 app gateways call their apps through the sync extension points (F04.11).
               PaymentsModule.forRoot({
                 extensions: new AppPaymentExtensions(extensionClient),

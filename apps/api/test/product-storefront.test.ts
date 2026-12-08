@@ -673,10 +673,17 @@ describe('product page', () => {
     });
     expect(response.statusCode).toBe(200);
     const keys = String(response.headers['surrogate-key']).split(' ');
-    expect(keys).toContain(`prd:${tee.id}`);
+    // F04 §8.16 tags: the environment, public ids of what is shown, the channel.
+    expect(keys[0]).toMatch(/^env:env_/);
+    expect(keys).toContain(tee.id);
     expect(keys).toContain(`chn:${pl.id}`);
-    expect(keys).toContain(`var:${(tee.variants[0] as { id: string }).id}`);
-    expect(String(response.headers['cache-control'])).toMatch(/^public, max-age=0, s-maxage=\d+$/);
+    expect(keys).toContain((tee.variants[0] as { id: string }).id);
+    expect(String(response.headers['cache-control'])).toMatch(
+      /^public, max-age=0, s-maxage=\d+, stale-while-revalidate=60, stale-if-error=86400$/,
+    );
+    expect(response.headers['etag']).toMatch(/^W\/"/);
+    expect(response.headers['content-language']).toBe('en');
+    expect(response.headers['x-channel']).toBe(pl.id);
   });
 });
 
@@ -702,10 +709,12 @@ describe('localization', () => {
       locale: 'de',
     });
     expect(german.seo.title).toBe('Klassisches T-Shirt - Acme');
-    // The base slug still works, and a locale the channel does not have falls back to its default.
-    const base = (await getProduct('classic-tee', { channel: 'pl', locale: 'fr' }))
-      .body as unknown as Product;
+    // The base slug still works; a locale the channel does not have is refused (BR-F04-47).
+    const base = (await getProduct('classic-tee', { channel: 'pl' })).body as unknown as Product;
     expect(base).toMatchObject({ name: 'Classic Tee', locale: 'en' });
+    const unsupported = await getProduct('classic-tee', { channel: 'pl', locale: 'fr' });
+    expect(unsupported.status).toBe(400);
+    expect(code(unsupported)).toMatchObject({ code: 'LOCALE_NOT_SUPPORTED', field: 'locale' });
     // A draft translation is not used.
     await app.inEnvironment(() =>
       db
@@ -859,8 +868,9 @@ describe('product list', () => {
 describe('channel of the request', () => {
   it('needs a channel unless the key has exactly one', async () => {
     const missing = await store(`/product/${tee.id}`);
-    expect(missing.status).toBe(422);
-    expect(code(missing)).toMatchObject({ code: 'REQUIRED', field: 'channel' });
+    // AC-F04-06: several active channels and no default → CHANNEL_REQUIRED.
+    expect(missing.status).toBe(400);
+    expect(code(missing)).toMatchObject({ code: 'CHANNEL_REQUIRED', field: 'channel' });
     const implied = await store(`/product/${tee.id}`, pkPl);
     expect(implied.status, JSON.stringify(implied.body)).toBe(200);
     expect((await store('/product', pkPl)).status).toBe(200);
@@ -868,15 +878,16 @@ describe('channel of the request', () => {
 
   it('keeps a restricted key to its channels', async () => {
     const other = await store(`/product/${tee.id}?channel=de`, pkPl);
-    expect(other.status).toBe(404);
-    expect(code(other)).toMatchObject({ code: 'NOT_FOUND', field: 'channel' });
+    expect(other.status).toBe(403);
+    expect(code(other)).toMatchObject({ code: 'CHANNEL_NOT_ALLOWED', field: 'channel' });
     const wrong = await store(`/product/${tee.id}?channel=pl`, pkOther);
-    expect(wrong.status).toBe(404);
+    expect(wrong.status).toBe(403);
   });
 
   it('does not serve an inactive channel', async () => {
-    const unknown = await getProduct(tee.id, { channel: 'xx' });
-    expect(unknown.status).toBe(404);
+    const inactive = await getProduct(tee.id, { channel: 'xx' });
+    expect(inactive.status).toBe(400);
+    expect(code(inactive)).toMatchObject({ code: 'CHANNEL_INACTIVE', field: 'channel' });
     expect((await getProduct(tee.id, { channel: 'nope' })).status).toBe(404);
   });
 

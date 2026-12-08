@@ -265,3 +265,4 @@ export * from './operations/payment-config.js';
 export * from './operations/payment-transactions.js';
 export * from './operations/payment-session.js';
 export * from './operations/extension-point.js';
+export * from './operations/developer-settings.js';

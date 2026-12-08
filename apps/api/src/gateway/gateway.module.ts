@@ -1,5 +1,6 @@
 import { registry as platformRegistry, type OperationRegistry } from '@commerce/contracts';
 import { Module, type DynamicModule } from '@nestjs/common';
+import { DeveloperSettingsReader } from '../developer-settings/settings.js';
 import { DenyAllAuthenticator, NoEnvironmentResolver, StarterEntitlements } from './defaults.js';
 import { Gateway } from './gateway.js';
 import { OperationHandlers } from './handlers.js';
@@ -7,6 +8,7 @@ import type { Authenticator, EntitlementReader, EnvironmentResolver } from './po
 import { MemoryRateLimitStore, type RateLimitStore } from './rate-limit.js';
 import {
   AUTHENTICATOR,
+  DEVELOPER_SETTINGS_READER,
   ENTITLEMENT_READER,
   ENVIRONMENT_RESOLVER,
   GATEWAY_CONFIG,
@@ -26,6 +28,8 @@ export type GatewayOptions = {
   rateLimitStore?: RateLimitStore;
   /** Plan entitlements (F03). Defaults to the Starter plan for everyone. */
   entitlements?: EntitlementReader;
+  /** Developer settings as the request path reads them (F04.15). Defaults to the database, cached 30 s. */
+  developerSettings?: DeveloperSettingsReader;
 };
 
 @Module({})
@@ -50,6 +54,10 @@ export class GatewayModule {
           provide: RATE_LIMIT_STORE,
           useValue: options.rateLimitStore ?? new MemoryRateLimitStore(),
         },
+        {
+          provide: DEVELOPER_SETTINGS_READER,
+          useValue: options.developerSettings ?? new DeveloperSettingsReader(),
+        },
         OperationHandlers,
         Gateway,
       ],
@@ -63,6 +71,7 @@ export class GatewayModule {
         ENVIRONMENT_RESOLVER,
         ENTITLEMENT_READER,
         RATE_LIMIT_STORE,
+        DEVELOPER_SETTINGS_READER,
       ],
     };
   }

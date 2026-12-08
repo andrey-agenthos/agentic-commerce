@@ -1,4 +1,5 @@
 import type { ConsumerDefinition } from '@commerce/events';
+import { storefrontCachePurgeConsumer } from './cache-purge.js';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
@@ -22,4 +23,6 @@ export const consumers: ConsumerDefinition[] = [
   inventoryAvailabilityConsumer,
   // F27.3: purged target entities delete their layouts; purged assets flag layouts.
   storefrontLayoutCleanupConsumer,
+  // F04.15: Storefront cache purge by surrogate tag.
+  storefrontCachePurgeConsumer,
 ];
