@@ -457,3 +457,45 @@ describe('image_transform_preset.preview', () => {
     expect(errorOf(nested)?.code).toBe('TRANSFORM_PARAM_INVALID');
   });
 });
+
+describe('asset.preview_urls (F09.13, the dashboard grid)', () => {
+  it('returns a URL for public ready images and null for everything else, in the order asked', async () => {
+    const shown = await asset();
+    const hidden = [
+      await asset({ visibility: 'private' }),
+      await asset({ status: 'processing' }),
+      await asset({ deleted_at: new Date() }),
+      await asset({
+        kind: 'document',
+        mime_type: 'application/pdf',
+        extension: 'pdf',
+        width: null,
+        height: null,
+      }),
+    ].map((made) => made.id);
+    const ids = [shown.id, ...hidden];
+    const res = await call(reader, 'POST', '/asset/preview-urls', { ids });
+    expect(res.status).toBe(200);
+    const items = res.body['items'] as { id: string; url: string | null; width: number | null }[];
+    expect(items.map((item) => item.id)).toEqual(ids);
+    const [first, ...rest] = items;
+    expect(first?.url).toMatch(new RegExp(`/i/${shown.id}/r1/p_admin_grid/photo\\.jpg$`));
+    expect(first?.width).toBeGreaterThan(0);
+    expect(rest.map((item) => item.url)).toEqual([null, null, null, null]);
+    const pdp = await call(reader, 'POST', '/asset/preview-urls', {
+      ids: [shown.id],
+      preset: 'pdp_main',
+    });
+    expect((pdp.body['items'] as { url: string }[])[0]?.url).toContain('/p_pdp_main/');
+  });
+
+  it('needs assets:read and refuses more than 100 ids', async () => {
+    const tooMany = await post('/asset/preview-urls', {
+      ids: Array.from({ length: 101 }, () => encodePublicId('ast', newId())),
+    });
+    expect(tooMany.status).toBe(422);
+    const nobody = await app.seedKey(['products:read']);
+    const denied = await call(nobody, 'POST', '/asset/preview-urls', { ids: [] });
+    expect(denied.status).toBe(403);
+  });
+});

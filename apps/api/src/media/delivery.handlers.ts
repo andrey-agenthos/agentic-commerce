@@ -2,6 +2,7 @@ import {
   ApiError,
   decodePublicId,
   encodePublicId,
+  type assetPreviewUrls,
   type assetSrcset,
   type assetTransformUrl,
   type imageTransformPresetPreview,
@@ -213,6 +214,38 @@ export function deliveryHandlers(deps: MediaDependencies) {
         signed,
       };
     }) satisfies OperationHandler<typeof assetTransformUrl>,
+
+    previewUrls: (async (input) => {
+      const context = await deliveryContext(deps.delivery);
+      const preset = await presetFor(input.preset ?? 'admin_grid', 'preset');
+      const uuids = input.ids.map((id) => decodePublicId('ast', id));
+      const known = uuids.filter((uuid): uuid is string => uuid !== undefined);
+      const rows =
+        known.length === 0
+          ? []
+          : await db.select().from(schema.asset).where(inArray(schema.asset.id, known));
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return {
+        items: input.ids.map((id, index) => {
+          const uuid = uuids[index];
+          const row = uuid === undefined ? undefined : byId.get(uuid);
+          const previewable =
+            row !== undefined &&
+            row.kind === 'image' &&
+            row.status === 'ready' &&
+            row.deleted_at === null &&
+            row.visibility === 'public' &&
+            row.width !== null &&
+            row.height !== null;
+          if (!previewable) return { id, url: null, width: null, height: null };
+          const source = { width: row.width ?? 0, height: row.height ?? 0 };
+          const resolved = resolveTransform({}, preset);
+          const signed = requiresSignature(context.settings, resolved, source.width);
+          const size = outputSize(row, source, resolved.effective, context.settings);
+          return { id, url: deliveryUrl(context, row, resolved, { signed }), ...size };
+        }),
+      };
+    }) satisfies OperationHandler<typeof assetPreviewUrls>,
 
     srcset: (async (input) => {
       const asset = await findAsset(input.id);

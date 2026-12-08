@@ -5,6 +5,7 @@ export {
   type ApiClientOptions,
 } from './client.js';
 export { operationQueryOptions } from './query.js';
+export { putUploadBody, UploadTransferError } from './upload.js';
 export {
   accountApi,
   invalidateAccount,

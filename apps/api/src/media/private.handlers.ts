@@ -189,9 +189,24 @@ export function privateHandlers(deps: MediaDependencies, audit: AuditWriter) {
       const environment = environmentOf(context);
       const current = await settingsRow();
       assertExpectedVersion(current.version, input.expected_version);
+      if (input.virus_scan === 'off' && environment.kind === 'production') {
+        throw invalid('virus_scan', 'production_requires_scanning');
+      }
       const patch: Partial<typeof schema.mediaSettings.$inferInsert> = {};
-      if (input.signing_mode !== undefined) patch.signing_mode = input.signing_mode;
-      if (input.private_url_ttl_s !== undefined) patch.private_url_ttl_s = input.private_url_ttl_s;
+      for (const [key, value] of Object.entries(input)) {
+        if (value === undefined || key === 'expected_version') continue;
+        if (key === 'hotlink_allowed_referrers') continue;
+        const before = (current as Record<string, unknown>)[key];
+        const next =
+          key === 'allowed_mime_types' || key === 'max_bytes'
+            ? { ...(before as Record<string, unknown>), ...(value as Record<string, unknown>) }
+            : key === 'allowed_widths'
+              ? [...new Set(value as number[])].sort((a, b) => a - b)
+              : value;
+        if (JSON.stringify(next) !== JSON.stringify(before)) {
+          (patch as Record<string, unknown>)[key] = next;
+        }
+      }
       if (input.hotlink_allowed_referrers !== undefined) {
         patch.hotlink_allowed_referrers =
           input.hotlink_allowed_referrers === null

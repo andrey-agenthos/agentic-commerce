@@ -2476,7 +2476,8 @@ Parallelization: F06.1 → (F06.2, F06.4, F06.5 in parallel) → F06.3 & F06.6 �
 - **Unit conversion on blur** (AC-F06-52) uses the §5.13.7 factors in the browser, rounds half up to `decimal_places` and shows "= {value} {unit}". It sends the converted value in the attribute unit. Temperature is affine.
 - **Inline values** (AC-F06-55): "+ Create" appears only when `allow_inline_values`, the type is not swatch and the user has `attributes:write`. A created choice is sent as `{new: name}`.
 - **Filter output** values: `{value_ids}`, `{bool}`, `{from, to, unit}`, `{days}`, `{ids}`, `{text}`, and `{}` for `is_set`/`is_not_set`. Rich text and file attributes have no filter.
-- **Not built yet:** drag-reorder of multiselect chips, uploading a file from the renderer (it picks from the asset library), the translate side panel, the uniqueness check on blur, and the "Group by section" toggle.
+- **File uploads** go through the shared F09.14 `AssetPicker` (its Upload tab uses the dashboard's upload queue; the attribute's `allowed_mime_types` disable other files with a reason). There is no separate drop zone on the field.
+- **Not built yet:** drag-reorder of multiselect chips, the translate side panel, the uniqueness check on blur, and the "Group by section" toggle.
 
 **Built in F06.12 (dashboard: product types).** Decided while building:
 

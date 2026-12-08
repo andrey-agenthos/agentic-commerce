@@ -4,6 +4,17 @@ export { Combobox, type ComboboxOption } from './combobox';
 export { cn } from './cn';
 export { ConfirmDialog } from './confirm-dialog';
 export { Dialog } from './dialog';
+export {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from './dropdown-menu';
 export { Sheet } from './sheet';
 export { RadioGroup, RadioGroupItem } from './radio-group';
 export { Select, type SelectOption } from './select';

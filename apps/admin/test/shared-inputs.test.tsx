@@ -371,7 +371,7 @@ describe('asset picker rules', () => {
     await user.click(await screen.findByRole('button', { name: /small.png/ }));
     expect(screen.getByRole('status')).toHaveTextContent('at least 400 px');
     await user.click(screen.getByRole('button', { name: /big.png/ }));
-    await user.click(screen.getByRole('button', { name: 'Choose 1 asset' }));
+    await user.click(screen.getByRole('button', { name: 'Insert (1)' }));
     expect(onConfirm).toHaveBeenCalledWith(
       [expect.objectContaining({ id: `ast_${'1'.padEnd(22, '0')}` })],
       {},

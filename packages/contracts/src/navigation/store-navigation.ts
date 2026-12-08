@@ -117,6 +117,8 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
   section('settings', null, [
     node('settings_hub', '/settings', 'settings:read', { icon: 'settings' }),
     node('discount_settings', '/settings/discounts', 'discounts:read'),
+    node('media_settings', '/settings/media', 'assets:read'),
+    node('image_presets', '/settings/media/presets', 'assets:read'),
     node('snapshots', '/settings/snapshots', 'org.environments:read', {
       badgeSource: 'snapshot_operations_running',
     }),

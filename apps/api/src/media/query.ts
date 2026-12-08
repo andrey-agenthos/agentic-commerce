@@ -51,6 +51,7 @@ export const FILTER_COLUMNS: FilterColumns = {
 };
 
 export type AssetQuery = {
+  ids?: string[] | string | undefined;
   folder_id?: string | undefined;
   include_subfolders?: boolean | undefined;
   tags_all?: string[] | string | undefined;
@@ -81,6 +82,25 @@ function tagList(field: string, value: string[] | string | undefined): string[] 
   });
 }
 
+function idList(value: string[] | string | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  const items = (Array.isArray(value) ? value : value.split(',')).filter((item) => item !== '');
+  if (items.length > 100) {
+    throw new ApiError({ code: 'INVALID', field: 'ids', details: { reason: 'too_many' } });
+  }
+  return items.map((item, index) => {
+    const uuid = decodePublicId('ast', item.trim());
+    if (uuid === undefined) {
+      throw new ApiError({
+        code: 'INVALID',
+        field: `ids[${String(index)}]`,
+        details: { reason: 'invalid_id' },
+      });
+    }
+    return uuid;
+  });
+}
+
 const tagIn = (tags: string[]) =>
   sql`exists (select 1 from asset_tag t where t.asset_id = a.id and t.tag in (${sql.join(
     tags.map((tag) => sql`${tag}`),
@@ -93,6 +113,17 @@ export function assetWhere(query: AssetQuery): SQL {
   if (query.only_trashed === true) parts.push(sql`a.deleted_at is not null`);
   else if (query.include_trashed !== true) parts.push(sql`a.deleted_at is null`);
 
+  const ids = idList(query.ids);
+  if (ids !== undefined) {
+    parts.push(
+      ids.length === 0
+        ? sql`false`
+        : sql`a.id in (${sql.join(
+            ids.map((id) => sql`${id}`),
+            sql`, `,
+          )})`,
+    );
+  }
   if (query.folder_id !== undefined) {
     if (query.folder_id === 'root') {
       parts.push(query.include_subfolders === true ? sql`true` : sql`a.folder_id is null`);

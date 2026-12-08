@@ -176,6 +176,35 @@ export const assetTransformUrl = registry.define({
   http: { method: 'POST', path: '/asset/transform-url' },
 });
 
+/**
+ * F09.13: the dashboard's thumbnails, a page at a time. The admin resource carries no delivery
+ * URLs (signed URLs must not travel in events), so the library asks for them in one batch.
+ */
+export const assetPreviewUrls = registry.define({
+  name: 'asset.preview_urls',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Build preview URLs for assets',
+  summary:
+    'Returns the delivery URL of up to 100 assets through a preset (`admin_grid` by default), in the order asked. `url` is null for assets that have no image preview yet: not an image, not ready, trashed or private (private previews need `asset.signed_url`).',
+  input: z.object({
+    ids: z.array(AssetRef).min(1).max(100),
+    preset: z.string().min(1).max(100).optional(),
+  }),
+  output: z.object({
+    items: z.array(
+      z.object({
+        id: AssetRef,
+        url: z.string().nullable(),
+        width: z.number().int().nullable(),
+        height: z.number().int().nullable(),
+      }),
+    ),
+  }),
+  permissions: ['assets:read'],
+  http: { method: 'POST', path: '/asset/preview-urls' },
+});
+
 export const SrcsetSchema = z.object({
   src: z.string(),
   srcset: z.string(),

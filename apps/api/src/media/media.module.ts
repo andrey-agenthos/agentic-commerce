@@ -23,6 +23,11 @@ import {
   assetMove,
   assetSrcset,
   assetTransformUrl,
+  assetPreviewUrls,
+  assetImportFromUrl,
+  mediaAttachFromUrls,
+  mediaFindIssues,
+  mediaGenerateAltTexts,
   assetTagDelete,
   assetTagList,
   assetTagRename,
@@ -72,11 +77,13 @@ import { privateHandlers } from './private.handlers.js';
 import { versionHandlers } from './versions.handlers.js';
 import { purgeExpiredVersions } from './versions.js';
 import { uploadHandlers } from './uploads.handlers.js';
+import { compositeHandlers } from './composites.handlers.js';
 import { MediaDeliveryController } from './delivery.controller.js';
 import { MEDIA_DEPENDENCIES, MEDIA_OPTIONS } from './media.tokens.js';
 import { MediaPipelineRunner } from './pipeline.js';
 import { purgeDueAssets, reconcileAllUsages } from './trash.js';
 import { RenditionRunner } from './renditions.js';
+import { ImportRunner, importFromUrl } from './imports.js';
 import { defaultMediaDependencies, type MediaDependencies } from './ports.js';
 
 export type MediaModuleOptions = Partial<MediaDependencies> & {
@@ -137,6 +144,7 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     const trash = trashHandlers(deps, audit);
     const versions = versionHandlers(deps, audit);
     const priv = privateHandlers(deps, audit);
+    const composites = compositeHandlers(deps, audit, assets);
     const h = this.handlers;
     h.implement(assetGet, assets.get);
     h.implement(assetList, assets.list);
@@ -176,6 +184,10 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     h.implement(uploadSessionCancel, uploads.cancel);
     h.implement(uploadSessionRetry, uploads.retry);
     h.implement(assetUploadInline, uploads.uploadInline);
+    h.implement(assetImportFromUrl, (input, context) => importFromUrl(input, context, deps, audit));
+    h.implement(mediaFindIssues, composites.findIssues);
+    h.implement(mediaAttachFromUrls, composites.attachFromUrls);
+    h.implement(mediaGenerateAltTexts, composites.generateAltTexts);
     h.implement(imageTransformPresetList, presets.list);
     h.implement(imageTransformPresetGet, presets.get);
     h.implement(imageTransformPresetCreate, presets.create);
@@ -184,6 +196,7 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     h.implement(imageTransformPresetPreview, delivery.preview);
     h.implement(assetTransformUrl, delivery.transformUrl);
     h.implement(assetSrcset, delivery.srcset);
+    h.implement(assetPreviewUrls, delivery.previewUrls);
     h.implement(mediaSrcset, delivery.storefrontSrcset);
     h.implement(mediaAsset, delivery.storefrontAsset);
     h.implement(mediaAssets, delivery.storefrontAssets);
@@ -191,12 +204,14 @@ export class MediaModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     if (pipelineIntervalMs !== undefined) {
       const runner = new MediaPipelineRunner(deps, audit);
       const renditions = new RenditionRunner(deps);
+      const imports = new ImportRunner(deps, audit);
       const log = new Logger('media-pipeline');
       this.#timer = setInterval(() => {
         if (this.#running) return;
         this.#running = true;
         runner
           .tick()
+          .then(() => imports.tick())
           .then(() => renditions.tick())
           .catch((error: unknown) => {
             log.error(error instanceof Error ? (error.stack ?? error.message) : String(error));

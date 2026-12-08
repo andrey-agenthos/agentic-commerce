@@ -61,9 +61,59 @@ export const inputMessages = {
   assetGrid: defineMessage({ key: 'inputs.assets.grid', source: 'Assets' }),
   assetEmpty: defineMessage({ key: 'inputs.assets.empty', source: 'No assets match.' }),
   assetLoadMore: defineMessage({ key: 'inputs.assets.load_more', source: 'Load more' }),
-  assetChoose: defineMessage({
-    key: 'inputs.assets.choose',
-    source: 'Choose {count, plural, one {# asset} other {# assets}}',
+  assetChoose: defineMessage({ key: 'inputs.assets.choose', source: 'Insert ({count})' }),
+  assetCancel: defineMessage({ key: 'inputs.assets.cancel', source: 'Cancel' }),
+  assetTabLibrary: defineMessage({ key: 'inputs.assets.tab_library', source: 'Library' }),
+  assetTabUpload: defineMessage({ key: 'inputs.assets.tab_upload', source: 'Upload' }),
+  assetTabRecent: defineMessage({ key: 'inputs.assets.tab_recent', source: 'Recent' }),
+  assetTabs: defineMessage({ key: 'inputs.assets.tabs', source: 'Source' }),
+  assetUnused: defineMessage({ key: 'inputs.assets.unused', source: 'Unused only' }),
+  assetTray: defineMessage({ key: 'inputs.assets.tray', source: 'Selection' }),
+  assetTrayEmpty: defineMessage({
+    key: 'inputs.assets.tray_empty',
+    source: 'Nothing selected yet.',
+  }),
+  assetCount: defineMessage({ key: 'inputs.assets.count', source: '{count} / {max}' }),
+  assetMoveEarlier: defineMessage({
+    key: 'inputs.assets.move_earlier',
+    source: 'Move {name} earlier',
+  }),
+  assetMoveLater: defineMessage({ key: 'inputs.assets.move_later', source: 'Move {name} later' }),
+  assetRemove: defineMessage({ key: 'inputs.assets.remove', source: 'Remove {name}' }),
+  assetTooShort: defineMessage({
+    key: 'inputs.assets.too_short',
+    source: 'Image must be at least {height} px high.',
+  }),
+  assetPrivate: defineMessage({
+    key: 'inputs.assets.private',
+    source: 'Private assets cannot be used here.',
+  }),
+  assetPublic: defineMessage({
+    key: 'inputs.assets.public',
+    source: 'Only private assets can be used here.',
+  }),
+  assetFailed: defineMessage({
+    key: 'inputs.assets.failed',
+    source: 'This asset failed processing.',
+  }),
+  assetMin: defineMessage({
+    key: 'inputs.assets.min',
+    source: 'Choose at least {min, plural, one {# asset} other {# assets}}.',
+  }),
+  assetSelect: defineMessage({ key: 'inputs.assets.select', source: 'Select {name}' }),
+  assetUploadFiles: defineMessage({ key: 'inputs.assets.upload_files', source: 'Files' }),
+  assetUploadHint: defineMessage({
+    key: 'inputs.assets.upload_hint',
+    source: 'Uploaded files are selected and can be inserted while they are processing.',
+  }),
+  assetUploadStart: defineMessage({
+    key: 'inputs.assets.upload_start',
+    source: 'Upload {count, plural, one {# file} other {# files}}',
+  }),
+  assetUploading: defineMessage({ key: 'inputs.assets.uploading', source: 'Uploading…' }),
+  assetRecentEmpty: defineMessage({
+    key: 'inputs.assets.recent_empty',
+    source: 'Assets you pick or upload here show up in this tab.',
   }),
   assetTooSmall: defineMessage({
     key: 'inputs.assets.too_small',

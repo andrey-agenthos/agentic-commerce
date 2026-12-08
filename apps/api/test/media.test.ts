@@ -499,6 +499,20 @@ describe('bulk update and move', () => {
 });
 
 describe('asset.list / asset.facets', () => {
+  it('narrows to the given ids (F09.14 picker Recent tab)', async () => {
+    const one = await insertAsset({ name: 'Recent one' });
+    const two = await insertAsset({ name: 'Recent two' });
+    await insertAsset({ name: 'Not recent' });
+    const listed = await get(`/asset?ids=${aid(one.id)},${aid(two.id)}&first=10`);
+    expect(listed.status).toBe(200);
+    const names = (listed.body['items'] as { name: string }[]).map((item) => item.name).sort();
+    expect(names).toEqual(['Recent one', 'Recent two']);
+    const empty = await get('/asset?ids=&first=10');
+    expect(empty.body['items']).toEqual([]);
+    const bad = await get('/asset?ids=fld_0000000000000000000000');
+    expect(bad.status).toBe(422);
+  });
+
   it('filters, searches, sorts and pages', async () => {
     const folder = await makeFolder('List Folder');
     const folderUuid = decodePublicId('fld', folder['id']) ?? '';

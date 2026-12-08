@@ -62,6 +62,8 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   search_insights: message('shell.nav.search_insights', 'Search insights'),
   settings_hub: message('shell.nav.settings_hub', 'Settings'),
   discount_settings: message('shell.nav.discount_settings', 'Discounts & gift cards'),
+  media_settings: message('shell.nav.media_settings', 'Media'),
+  image_presets: message('shell.nav.image_presets', 'Image presets'),
   snapshots: message('shell.nav.snapshots', 'Snapshots & data'),
   staff: message('shell.nav.staff', 'Staff members'),
   roles: message('shell.nav.roles', 'Roles & permissions'),

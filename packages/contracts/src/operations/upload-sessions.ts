@@ -1,6 +1,6 @@
 // F09 media library, slice F09.2 (upload sessions): `upload_session.*` and `asset.upload_inline`.
-// Handlers: apps/api/src/media/uploads*.ts. URL import and ZIP import (F09.4) add flows later;
-// verification, scanning and processing of the stored file are the pipeline of F09.3.
+// Handlers: apps/api/src/media/uploads*.ts; URL import, external video and ZIP import (F09.8) in
+// apps/api/src/media/imports.ts. Verification, scanning and processing are the pipeline of F09.3.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
@@ -73,6 +73,11 @@ export const UploadSessionSchema = z.object({
   dedupe_result: z
     .object({ duplicate_of: AssetRef, action: z.enum(['reused', 'warned']) })
     .nullable(),
+  /** URL import (F09.8): the URL fetched. */
+  source_url: z.string().nullable(),
+  /** ZIP import parent (F09.8): the options and the entry counts (`warnings` lists manifest rows that matched nothing). */
+  zip_options: JsonObject.nullable(),
+  zip_stats: JsonObject.nullable(),
   error_code: z.string().nullable(),
   error_message: z.string().nullable(),
   expires_at: z.iso.datetime(),
@@ -100,6 +105,13 @@ export const AssetDefaultsSchema = z.object({
       expires_on: z.iso.date().nullable().optional(),
     })
     .optional(),
+});
+
+/** §5.8 `zip_options` (F09.8); `spin_360` is assembled by F09.10. */
+export const ZipOptionsSchema = z.object({
+  preserve_folders: z.boolean().default(true),
+  skip_hidden: z.boolean().default(true),
+  apply_manifest: z.boolean().default(true),
 });
 
 const UploadInstructionsSchema = z.discriminatedUnion('mode', [
@@ -139,6 +151,8 @@ export const uploadSessionCreate = registry.define({
     replace_asset_id: AssetRef.optional(),
     part_size_bytes: z.number().int().min(5_242_880).max(104_857_600).optional(),
     change_note: z.string().max(500).optional(),
+    /** F09.8: the upload is a ZIP whose entries become assets (§8.1.7); no asset is reserved for it. */
+    zip_options: ZipOptionsSchema.optional(),
   }),
   output: z.object({
     session: UploadSessionSchema,
@@ -297,6 +311,9 @@ const SAMPLE_SESSION: UploadSession = {
   asset_id: 'ast_0000000000000000000000',
   replace_asset_id: null,
   parent_session_id: null,
+  source_url: null,
+  zip_options: null,
+  zip_stats: null,
   intended_kind: null,
   filename: 'photo.jpg',
   declared_mime_type: 'image/jpeg',
@@ -339,4 +356,41 @@ export const uploadSessionFailed = eventRegistry.define({
   data: UploadSessionSchema,
   sample: { ...SAMPLE_SESSION, status: 'canceled', error_code: 'CANCELED', completed_at: null },
   requiredPermission: 'assets:read',
+});
+
+/** §9.2 `asset.import_from_url` (F09.8). */
+export const ImportFromUrlItemSchema = z.object({
+  url: z.string().min(1).max(2048),
+  name: z.string().min(1).max(255).optional(),
+  folder_id: FolderRef.optional(),
+  alt: z.string().max(512).optional(),
+  title: z.string().max(255).optional(),
+  tags: z.array(z.string().min(1).max(64)).max(50).optional(),
+  external_reference: z.string().min(1).max(128).optional(),
+  visibility: z.enum(ASSET_VISIBILITIES).optional(),
+});
+
+export const assetImportFromUrl = registry.define({
+  name: 'asset.import_from_url',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Import assets from URLs',
+  summary:
+    'Imports up to 100 URLs. YouTube, Vimeo and Wistia links become `external_video` assets at once (the same video again returns the same asset); other URLs start a `url_import` upload session that fetches the file in the background, so `asset_id` stays null until the session completes (read it with `upload_session.get`). Only public http(s) addresses on ports 80/443/8080/8443 are fetched; anything else fails that item with `URL_NOT_ALLOWED`. `on_duplicate` `reuse` returns an existing asset with the same checksum instead of creating one.',
+  input: z.object({
+    items: z.array(ImportFromUrlItemSchema).min(1).max(100),
+    on_duplicate: z.enum(['reuse', 'create']).default('reuse'),
+  }),
+  output: z.object({
+    items: z.array(
+      z.object({
+        url: z.string(),
+        session_id: UploadRef.nullable(),
+        asset_id: AssetRef.nullable(),
+        error: z.object({ code: z.string(), reason: z.string().nullable() }).nullable(),
+      }),
+    ),
+  }),
+  permissions: ['assets:write'],
+  http: { path: '/asset/import-from-url' },
 });
