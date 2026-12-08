@@ -13,6 +13,7 @@ import type { DiscountDependencies } from './ports.js';
 
 /** A public id decoded, or the value as given for modules whose ids are not checked yet. */
 const raw = (prefix: string, value: string): string => decodePublicId(prefix, value) ?? value;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function evaluateHandlers(deps: DiscountDependencies) {
   const evaluate = (async (input, context) => {
@@ -68,8 +69,30 @@ export function evaluateHandlers(deps: DiscountDependencies) {
       };
     });
     const customer = input.customer;
+    const customerId = customer?.id ? raw('cus', customer.id) : null;
+    const known = customerId !== null && UUID.test(customerId);
+    const groupIds =
+      customer?.group_ids?.map((id) => raw('cgr', id)) ??
+      (known ? await deps.customers.groupsOf(customerId) : []);
+    const segmentIds =
+      customer?.segment_ids?.map((id) => raw('seg', id)) ??
+      (known ? await deps.customers.segmentsOf(customerId) : []);
+    const tierId =
+      customer?.loyalty_tier_id !== undefined
+        ? customer.loyalty_tier_id && raw('ltr', customer.loyalty_tier_id)
+        : known
+          ? await deps.customers.loyaltyTierOf(customerId)
+          : null;
+    const priorOrders =
+      customer?.prior_orders_count !== undefined
+        ? customer.prior_orders_count
+        : customer && (known || customer.email)
+          ? await deps.customers.priorOrders(known ? customerId : null, customer.email ?? null)
+          : null;
+    const checkoutId = input.checkout_id ? raw('chk', input.checkout_id) : null;
     const ctx: EngineContext = {
       now: input.now ? new Date(input.now) : deps.now(),
+      checkout_id: checkoutId !== null && UUID.test(checkoutId) ? checkoutId : null,
       surface: input.surface,
       locale: input.locale ?? null,
       channel: {
@@ -80,13 +103,13 @@ export function evaluateHandlers(deps: DiscountDependencies) {
       },
       customer: customer
         ? {
-            id: customer.id ? raw('cus', customer.id) : null,
+            id: known ? customerId : null,
             email: customer.email ?? null,
             is_authenticated: customer.is_authenticated,
-            group_ids: customer.group_ids.map((id) => raw('cgr', id)).sort(),
-            segment_ids: customer.segment_ids.map((id) => raw('seg', id)).sort(),
-            loyalty_tier_id: customer.loyalty_tier_id ? raw('ltr', customer.loyalty_tier_id) : null,
-            prior_orders_count: customer.prior_orders_count ?? null,
+            group_ids: [...new Set(groupIds)].sort(),
+            segment_ids: [...new Set(segmentIds)].sort(),
+            loyalty_tier_id: tierId || null,
+            prior_orders_count: priorOrders,
           }
         : null,
       lines,

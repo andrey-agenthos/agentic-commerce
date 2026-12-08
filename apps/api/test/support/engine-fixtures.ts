@@ -160,6 +160,7 @@ export function line(n: number, price: string, quantity = 1): EngineLine {
 export function context(lines: EngineLine[], extra: Partial<EngineContext> = {}): EngineContext {
   return {
     now: NOW,
+    checkout_id: null,
     surface: 'storefront',
     locale: null,
     channel: { id: CHANNEL, currency: 'PLN', decimals: 2, timezone: 'Europe/Warsaw' },
@@ -188,7 +189,8 @@ export function config(
     currency: 'PLN',
     decimals: 2,
     version: 'dcv_test',
-    settings: { gift_cards_discountable: false },
+    settings: { gift_cards_discountable: false, exclusive_scenario_limit: 5 },
+    usage: {},
     promotions,
     vouchers: vouchers.map((v) => ({ code: v.code, voucher: v, error: null })),
     gifts: {},

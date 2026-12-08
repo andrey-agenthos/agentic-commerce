@@ -1015,6 +1015,8 @@ export const DISCOUNT_SURFACES = [
 export const DiscountContextSchema = z.object({
   channel: z.string().min(1).max(100),
   now: z.iso.datetime().optional(),
+  /** The checkout being priced (`chk_…`): its own reservations do not count against limits. */
+  checkout_id: z.string().max(100).nullable().optional(),
   surface: z.enum(DISCOUNT_SURFACES).default('storefront'),
   locale: Locale.optional(),
   customer: z
@@ -1022,8 +1024,9 @@ export const DiscountContextSchema = z.object({
       id: z.string().max(300).nullable().optional(),
       email: z.string().max(320).nullable().optional(),
       is_authenticated: z.boolean().default(false),
-      group_ids: Ids(50).default([]),
-      segment_ids: Ids(50).default([]),
+      /** Omitted: resolved from the customer (F14 groups, F19 segments, F20 tier, F18 orders). */
+      group_ids: Ids(50).optional(),
+      segment_ids: Ids(50).optional(),
       loyalty_tier_id: z.string().max(300).nullable().optional(),
       prior_orders_count: z.number().int().min(0).nullable().optional(),
     })
@@ -1147,6 +1150,17 @@ export const DiscountResultSchema = z.object({
   reservations_required: z.array(
     z.object({ kind: z.enum(['promotion', 'voucher_code']), id: z.string(), amount: EngineMoney }),
   ),
+  /** §8.7 rule 4: the scenarios compared when exclusive promotions were candidates, else null. */
+  scenarios: z
+    .array(
+      z.object({
+        /** The exclusive promotion of the scenario; null for `S0` (every exclusive left out). */
+        promotion_id: z.string().nullable(),
+        benefit: EngineMoney,
+        chosen: z.boolean(),
+      }),
+    )
+    .nullable(),
   trace: z
     .array(
       z.object({
@@ -1178,7 +1192,7 @@ export const discountEvaluate = registry.define({
   kind: 'read_action',
   title: 'Evaluate discounts',
   summary:
-    'Runs the discount engine (§8.1) on a cart: catalogue promotions, order promotions and spend tiers, vouchers and loyalty discounts with their allocation, gift rewards and, with `shipping.price`, shipping discounts. Writes nothing. The same input gives a byte-identical result and the same `input_hash` while `config_version` is unchanged. Line offers, limits and hints join with their slices.',
+    'Runs the discount engine (§8.1) on a cart: catalogue promotions, order promotions and spend tiers, vouchers and loyalty discounts with their allocation, gift rewards and, with `shipping.price`, shipping discounts; customer eligibility, redemption limits and budgets (soft: live reservations of other checkouts count), combinability, the voucher-versus-order best choice and exclusive scenarios. Writes nothing. The same input gives a byte-identical result and the same `input_hash` while `config_version` is unchanged. Line offers and hints join with their slices.',
   input: DiscountContextSchema,
   output: DiscountResultSchema,
   permissions: ['checkouts:write'],

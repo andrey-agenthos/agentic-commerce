@@ -2,7 +2,9 @@ import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { StockAvailability } from '../../products/ports.js';
 import type { CatalogueFactsSource } from '../facts.js';
 import type { PredicateNode } from '../predicate.js';
+import { identityOf } from '../identity.js';
 import { loadSettings } from '../settings.js';
+import { promotionUsage, voucherUsage } from '../usage.js';
 import { canonicalJson, sha256 } from './engine.js';
 import { CANDIDATE_STATUSES, loadPromotions } from './loader.js';
 import type {
@@ -208,6 +210,7 @@ export function configVersion(
   promotions: readonly PromotionConfig[],
   vouchers: readonly VoucherLookup[],
   settings: DiscountConfig['settings'],
+  usage: DiscountConfig['usage'] = {},
 ): string {
   const stamp = {
     promotions: promotions.map((p) => [p.id, p.version, p.updated_at.toISOString(), p.status]),
@@ -217,8 +220,39 @@ export function configVersion(
         : [lookup.code, lookup.error],
     ),
     settings,
+    usage,
   };
   return `dcv_${sha256(canonicalJson(stamp)).slice(0, 32)}`;
+}
+
+const limited = (p: PromotionConfig) =>
+  p.max_redemptions !== null ||
+  p.max_redemptions_per_customer !== null ||
+  Object.keys(p.budget_amounts).length > 0;
+
+/** Live usage of the limited promotions and the attached vouchers (BR-F13-18, §8.6.6). */
+async function loadUsage(
+  ctx: EngineContext,
+  promotions: readonly PromotionConfig[],
+  vouchers: readonly VoucherLookup[],
+): Promise<DiscountConfig['usage']> {
+  const identity = identityOf(ctx.customer);
+  const out: DiscountConfig['usage'] = {};
+  const promotionIds = promotions.filter(limited).map((p) => p.id);
+  for (const [id, usage] of await promotionUsage(promotionIds, ctx.now, ctx.checkout_id, identity))
+    out[`p:${id}`] = usage;
+  const voucherIds = [
+    ...new Set(
+      vouchers.flatMap((lookup) =>
+        lookup.voucher && Object.keys(lookup.voucher.budget_amounts).length > 0
+          ? [lookup.voucher.id]
+          : [],
+      ),
+    ),
+  ];
+  for (const [id, usage] of await voucherUsage(voucherIds, ctx.now, ctx.checkout_id, identity))
+    out[`v:${id}`] = usage;
+  return out;
 }
 
 export type ConfigSources = {
@@ -241,7 +275,11 @@ export async function loadDiscountConfig(
   );
   const vouchers = await lookupVouchers(ctx.voucher_codes, ctx.channel.id, ctx.now);
   const settingsRow = await loadSettings(environmentId);
-  const settings = { gift_cards_discountable: settingsRow.gift_cards_discountable };
+  const settings = {
+    gift_cards_discountable: settingsRow.gift_cards_discountable,
+    exclusive_scenario_limit: settingsRow.exclusive_scenario_limit,
+  };
+  const usage = await loadUsage(ctx, promotions, vouchers);
   const variantIds = [...new Set(ctx.lines.map((line) => line.variant_id))];
   const facts = await sources.facts.forVariants(variantIds);
   const giftIds = new Set<string>();
@@ -261,8 +299,9 @@ export async function loadDiscountConfig(
     channel_id: ctx.channel.id,
     currency: ctx.channel.currency,
     decimals: ctx.channel.decimals,
-    version: configVersion(promotions, vouchers, settings),
+    version: configVersion(promotions, vouchers, settings, usage),
     settings,
+    usage,
     promotions,
     vouchers,
     gifts,
