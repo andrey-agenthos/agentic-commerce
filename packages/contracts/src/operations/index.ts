@@ -92,6 +92,8 @@ import './customer.js';
 export * from './customer.js';
 import './customer-auth.js';
 export * from './customer-auth.js';
+import './customer-stats.js';
+export * from './customer-stats.js';
 import './warehouse.js';
 export * from './warehouse.js';
 import './inventory.js';

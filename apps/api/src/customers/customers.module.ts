@@ -20,6 +20,7 @@ import {
   customerTokenRevoke,
   customerTokenVerify,
   customerUnlock,
+  customerStatsRecompute,
   customerAddressCreate,
   customerAddressDelete,
   customerAddressList,
@@ -43,7 +44,16 @@ import {
   customerTimeline,
   customerUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { accountAdminHandlers } from './account-admin.handlers.js';
@@ -58,18 +68,26 @@ import {
   type CustomersModuleOptions,
 } from './ports.js';
 import { customerTokenValidator } from './shopper-sessions.js';
+import { RFM_JOB, rfmTick, statsHandlers } from './stats.js';
 
 const CUSTOMER_DEPENDENCIES = Symbol('CUSTOMER_DEPENDENCIES');
+const CUSTOMER_OPTIONS = Symbol('CUSTOMER_OPTIONS');
 
 /**
  * Binds the `customer.*` operations of F14.1 (customers, addresses, notes) and F14.3 (storefront
  * authentication, account settings, staff sign-in actions), and the `X-Customer-Token` validator.
  */
 @Module({})
-export class CustomersModule implements OnModuleInit {
+export class CustomersModule
+  implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
+{
+  readonly #log = new Logger('CustomersModule');
+  #rfm: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CUSTOMER_DEPENDENCIES) private readonly deps: CustomerDependencies,
+    @Inject(CUSTOMER_OPTIONS) private readonly options: CustomersModuleOptions,
   ) {}
 
   static forRoot(options: CustomersModuleOptions = {}): DynamicModule {
@@ -78,6 +96,7 @@ export class CustomersModule implements OnModuleInit {
       module: CustomersModule,
       providers: [
         { provide: CUSTOMER_DEPENDENCIES, useValue: deps },
+        { provide: CUSTOMER_OPTIONS, useValue: options },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
     };
@@ -135,5 +154,22 @@ export class CustomersModule implements OnModuleInit {
     this.handlers.implement(customerSessionsRevoke, staff.sessionsRevoke);
     this.handlers.implement(customerUnlock, staff.unlock);
     this.handlers.useCustomerTokens(customerTokenValidator(this.deps));
+    this.handlers.implement(customerStatsRecompute, statsHandlers(this.deps).recompute);
+  }
+
+  onApplicationBootstrap(): void {
+    const connection = this.options.jobsConnection;
+    if (!connection) return;
+    // F14.6 §8.4: the nightly RFM scoring the worker schedules.
+    this.#rfm = startJobProcessor(RFM_JOB, () => rfmTick(this.deps.now), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#rfm?.stop();
   }
 }

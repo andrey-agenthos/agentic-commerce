@@ -61,6 +61,8 @@ export const CROSS_ENV_REASONS = {
     "F04.3: the 5-minute sweeper lists the environment API keys of all environments that expire, finished a rotation overlap or are due an expiry warning, then works on each inside its environment's scope.",
   availability_recompute_claim:
     "F10.5: the recompute job lists the environments that have queued variant × channel availability recomputations, then drains each queue inside that environment's scope.",
+  customer_rfm_scan:
+    'F14.6 §8.4: the nightly RFM job lists the environments that have customers with orders, then scores each in its own scope.',
   reconciliation_scan:
     "F10.11: the nightly reconciliation job lists the environments whose stock rows changed in the last 48 hours, then checks and corrects the cached quantities inside each environment's scope.",
   reservation_sweep_claim:

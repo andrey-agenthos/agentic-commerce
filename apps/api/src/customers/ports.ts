@@ -9,6 +9,7 @@ import {
 } from '@commerce/auth';
 import { decodePublicId } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
+import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 
@@ -33,6 +34,10 @@ export interface CustomerReferences {
   countryExists(code: string): Promise<boolean>;
   /** A channel by `chn_…` or slug, with what its links are built from; null when unknown. */
   channelLinks(ref: string): Promise<ChannelLinks | null>;
+  /** F14 §8.3: the currency of the default channel (else the first one), for lifetime value. */
+  reportingCurrency(): Promise<string | null>;
+  /** F05 §5.13: 1 `from` = rate `to`, the latest rate in effect at `at`; null when none. */
+  exchangeRate(from: string, to: string, at: Date): Promise<string | null>;
 }
 
 export class DbCustomerReferences implements CustomerReferences {
@@ -97,18 +102,64 @@ export class DbCustomerReferences implements CustomerReferences {
       templates: { ...defaults, ...row.templates },
     };
   }
+
+  async reportingCurrency(): Promise<string | null> {
+    const [row] = await db
+      .select({ currency: schema.channel.currency_code })
+      .from(schema.channel)
+      .orderBy(
+        sql`${schema.channel.is_default} desc, ${schema.channel.sort_order}, ${schema.channel.created_at}`,
+      )
+      .limit(1);
+    return row?.currency ?? null;
+  }
+
+  async exchangeRate(from: string, to: string, at: Date): Promise<string | null> {
+    const [direct] = await db
+      .select({ rate: schema.exchangeRate.rate })
+      .from(schema.exchangeRate)
+      .where(
+        sql`${schema.exchangeRate.base_currency} = ${from} and ${schema.exchangeRate.quote_currency} = ${to} and ${schema.exchangeRate.effective_from} <= ${at}`,
+      )
+      .orderBy(sql`${schema.exchangeRate.effective_from} desc`)
+      .limit(1);
+    return direct?.rate ?? null;
+  }
 }
 
+/** One order as the F14 stats need it (F14 §8.3): F18 `sales_order` fields, amounts as decimals. */
+export type CustomerOrderSummary = {
+  id: string;
+  currency: string;
+  /** `total_gross_amount`. */
+  total: string;
+  /** `total_refunded_amount` (executed refunds). */
+  refunded: string;
+  placedAt: Date;
+};
+
 /**
- * F18 read contract for a guest-profile claim (F14 §8.9): how many orders the claimed profile
- * already has. F18 is not built; until F14.6 wires its stub, nothing is linked.
+ * F18 read contract of F14 (F14 §8.3, §8.9): the counted orders of a customer (status not draft,
+ * cancelled or expired; origin not reissue) and its completed returns. F18 is not built; until it
+ * is, `NoOrderHistory` answers that nobody has orders.
  */
 export interface CustomerOrderHistory {
+  /** How many orders a claimed guest profile already has (`customer.account_claimed`). */
   ordersOf(customerId: string): Promise<number>;
+  summariesOf(customerId: string): Promise<CustomerOrderSummary[]>;
+  completedReturnsOf(customerId: string): Promise<number>;
 }
 
 export class NoOrderHistory implements CustomerOrderHistory {
   ordersOf(): Promise<number> {
+    return Promise.resolve(0);
+  }
+
+  summariesOf(): Promise<CustomerOrderSummary[]> {
+    return Promise.resolve([]);
+  }
+
+  completedReturnsOf(): Promise<number> {
     return Promise.resolve(0);
   }
 }
@@ -126,10 +177,13 @@ export type CustomerDependencies = {
   now: () => Date;
 };
 
-export type CustomersModuleOptions = Partial<CustomerDependencies>;
+export type CustomersModuleOptions = Partial<CustomerDependencies> & {
+  /** BullMQ connection of the scheduled jobs this module processes (`customers.rfm`). */
+  jobsConnection?: Redis;
+};
 
 export function resolveCustomerDependencies(
-  options: CustomersModuleOptions = {},
+  options: Partial<CustomerDependencies> = {},
 ): CustomerDependencies {
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),

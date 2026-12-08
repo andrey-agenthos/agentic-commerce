@@ -4,6 +4,7 @@ import {
   customerDisable,
   customerEnable,
   customerRestore,
+  customerStatsRecompute,
   customerUpdate,
 } from '@commerce/contracts';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
@@ -120,6 +121,9 @@ export function CustomerPage() {
 
   const stats = customer.stats;
   const never = t(m.stats.never);
+  const segmentKey = stats.rfm.segment as keyof typeof m.stats.segments | null;
+  const segment =
+    segmentKey && segmentKey in m.stats.segments ? m.stats.segments[segmentKey] : null;
 
   return (
     <>
@@ -260,7 +264,25 @@ export function CustomerPage() {
               <dd className="text-right">
                 {stats.last_order_at ? format.date(stats.last_order_at) : never}
               </dd>
+              <dt className="text-muted-fg">{t(m.stats.segment)}</dt>
+              <dd className="text-right">{segment ? t(segment) : never}</dd>
+              <dt className="text-muted-fg">{t(m.stats.refreshed)}</dt>
+              <dd className="text-right">
+                {stats.refreshed_at ? format.date(stats.refreshed_at) : never}
+              </dd>
             </dl>
+            {canWrite ? (
+              <Button
+                className="mt-2 w-full"
+                onClick={() => {
+                  void run(() =>
+                    callOperation(client, customerStatsRecompute, { id: customer.id }),
+                  );
+                }}
+              >
+                {t(m.stats.recompute)}
+              </Button>
+            ) : null}
           </section>
           <section className="border-border rounded-lg border p-3 text-sm">
             <h2 className="mb-2 font-semibold">{t(m.contact.title)}</h2>

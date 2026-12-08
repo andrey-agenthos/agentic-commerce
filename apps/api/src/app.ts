@@ -243,6 +243,7 @@ export async function createApp(
         }),
       }),
       ...(config.hibpEnabled && { breach: new HibpBreachChecker() }),
+      ...(jobsRedis && { jobsConnection: jobsRedis }),
       ...options.customers,
     },
     ...(options.i18n === undefined && config.i18n !== undefined

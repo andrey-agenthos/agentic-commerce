@@ -81,7 +81,7 @@ F14 owns the **shopper** side of identity and relationship data for one environm
 | Contract | Input | Output | Used by |
 |---|---|---|---|
 | `customer.resolve_pricing_context(customer_id)` | customer id | `{ customer_id, group_ids[], is_tax_exempt (via F12), vat_id, country }` | F12, F13, F15 |
-| `customer.resolve_for_order(email, customer_id?, channel_id, addresses)` | | `customer_id` (existing or newly created guest profile) | F15 completion, F18 draft orders |
+| `customer.resolve_for_order(email, customer_id?, channel_id, addresses)` | | `customer_id` (existing or newly created guest profile); null when `create_guest_profiles` is off and no customer has the email | F15 completion, F18 draft orders. *(F14.6: `resolveForOrder` in apps/api `customers/guest-profiles.ts`, run in the caller's environment transaction)* |
 | `customer.record_order_stats(order_id)` | | — (async, via events) | F18 events |
 | `gdpr.register_section(module, exporter, eraser)` | callback pair | — | every module holding personal data |
 | `review.verify_purchase(customer_id|email, product_id, order_line_id?)` | | `{ verified: bool, order_line_id? }` | F14 internal, F20 |
@@ -1094,6 +1094,8 @@ Address validation (`validate_address(a, channel)`): required fields & postal re
 Triggered by consumed events `order.created`, `order.paid`, `order.cancelled`, `order.refunded`, `order.return.completed`, `customer.merged`; debounced per customer (30 s) and a nightly full pass.
 
 ```
+
+*(F14.6)* Orders are read through the F18 read contract `CustomerOrderHistory` (`summariesOf`, `completedReturnsOf`, `ordersOf`; apps/api `customers/ports.ts`). Until F18 exists the port answers "no orders" and the order-event consumers are not registered (F18 declares `order.*` first); `customer.stats_recompute` and the claim already use the port. The reporting currency is the default channel's currency until `stats_reporting_currency` (and F22's setting) exist; other currencies convert with the F05 rate in effect now, and a currency without a rate is left out of the lifetime value and named in the audit context. `customer.stats_updated` is emitted only when a stats value changed; the 5-minute throttle waits for the consumers.
 recompute_stats(customer_id):
   orders = F18.query(customer_id, status NOT IN (draft, cancelled, expired), origin != 'reissue')
   per_currency = {}
@@ -1118,6 +1120,8 @@ recompute_stats(customer_id):
 ### 8.4 RFM scoring (nightly, per environment, store timezone 02:00)
 
 ```
+
+*(F14.6)* Quintiles are `ceil(5 × cume_dist())` over the window, so equal values share a score. `F_raw` is the cached `orders_count` (all time) until F18 gives a 730-day count. The job is `customers.rfm`, scheduled by the worker every 24 h and processed by the API (`CustomersModule`); running it at 02:00 store time waits for per-store scheduling. Scoring writes the `rfm_*` columns only and emits no event.
 population = customers with status in (active, disabled) and last_order_at >= now() - 730 days
 if |population| < 50: set all rfm_* = NULL, rfm_segment = 'new' for customers with orders_count = 1, else NULL; return
 R_raw = days_since(last_order_at)      # lower is better
