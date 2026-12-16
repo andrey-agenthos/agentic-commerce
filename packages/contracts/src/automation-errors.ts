@@ -61,6 +61,46 @@ export const AUTOMATION_ERRORS = {
       ui_element: 'message',
     }),
   },
+  CHANNEL_NOT_CONFIGURED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CHANNEL_NOT_CONFIGURED',
+      source: 'No active delivery provider is set up for this channel.',
+      description:
+        'Message of the campaigns and messaging error code CHANNEL_NOT_CONFIGURED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  SENDER_NOT_VERIFIED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.SENDER_NOT_VERIFIED',
+      source: 'The sender identity is not verified yet.',
+      description:
+        'Message of the campaigns and messaging error code SENDER_NOT_VERIFIED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  DOMAIN_VERIFICATION_FAILED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.DOMAIN_VERIFICATION_FAILED',
+      source: 'The DNS records of the sender domain could not be verified.',
+      description:
+        'Message of the campaigns and messaging error code DOMAIN_VERIFICATION_FAILED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PROVIDER_ERROR: {
+    status: 502,
+    message: defineMessage({
+      key: 'errors.PROVIDER_ERROR',
+      source: 'The delivery provider answered with an error.',
+      description:
+        'Message of the campaigns and messaging error code PROVIDER_ERROR, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type AutomationErrorCode = keyof typeof AUTOMATION_ERRORS;

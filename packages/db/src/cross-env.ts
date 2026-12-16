@@ -95,6 +95,8 @@ export const CROSS_ENV_REASONS = {
     "F16.4: the status poll lists the environments with connector payment requests that have no result yet, then asks the provider and records the answer inside each environment's scope.",
   automation_profile_backfill:
     "F19.1: the profile backfill lists the active environments, then creates the missing customer_profile rows of each inside that environment's scope (§5.3).",
+  sender_identity_verification:
+    "F19.7: the sender verification job lists the email sender identities and tracking domains of all environments that are due for a DNS check (§7.6), then checks each inside its environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

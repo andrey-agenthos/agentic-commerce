@@ -3,6 +3,14 @@ import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { findCustomer } from '../customers/lookup.js';
+import {
+  LateBoundProviders,
+  NoSenderAlerts,
+  SystemDnsResolver,
+  type DnsResolver,
+  type MessagingProviders,
+  type SenderAlertSink,
+} from './messaging-ports.js';
 
 // Ports of the automation module (F19). F14 owns `customer`: F19 reads a customer through this
 // port (F14's lookup code) and never joins the table in its own queries.
@@ -90,12 +98,24 @@ export type AutomationsModuleOptions = {
   now?: () => Date;
   /** Redis connection of the scheduled jobs (`automations.profile_backfill`); none in most tests. */
   jobsConnection?: Redis;
+  /** F19.7: DNS lookups of sender domains and tracking domains. Tests pass a fake. */
+  dns?: DnsResolver;
+  /** F19.7: the F24 runtime; bound to `IntegrationService` at startup when omitted. */
+  providers?: MessagingProviders;
+  /** F19.7: `staff.integration_error` alerts of sender identities. */
+  senderAlerts?: SenderAlertSink;
+  /** F19.7 §8.12.4: the platform tracking host a tracking domain is a CNAME of. */
+  trackingHost?: string;
 };
 
 export type AutomationDependencies = {
   audit: AuditWriter;
   customers: CustomerDirectory;
   now: () => Date;
+  dns: DnsResolver;
+  providers: MessagingProviders;
+  senderAlerts: SenderAlertSink;
+  trackingHost: string;
 };
 
 export function resolveAutomationDependencies(
@@ -105,5 +125,9 @@ export function resolveAutomationDependencies(
     audit: options.audit ?? new DatabaseAuditWriter(),
     customers: options.customers ?? new F14CustomerDirectory(),
     now: options.now ?? (() => new Date()),
+    dns: options.dns ?? new SystemDnsResolver(),
+    providers: options.providers ?? new LateBoundProviders(),
+    senderAlerts: options.senderAlerts ?? new NoSenderAlerts(),
+    trackingHost: options.trackingHost ?? process.env['TRACKING_HOST'] ?? 't.commerce.example',
   };
 }

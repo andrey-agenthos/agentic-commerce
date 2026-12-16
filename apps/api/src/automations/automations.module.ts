@@ -13,9 +13,23 @@ import {
   eventDefinitionUnblock,
   eventDefinitionUpdate,
   eventDefinitionValidate,
+  messagingChannelConfigCreate,
+  messagingChannelConfigDelete,
+  messagingChannelConfigDisable,
+  messagingChannelConfigGet,
+  messagingChannelConfigList,
+  messagingChannelConfigTest,
+  messagingChannelConfigUpdate,
   personGet,
   personSetTestProfile,
   personUpdateAttributes,
+  senderIdentityCreate,
+  senderIdentityDelete,
+  senderIdentityGet,
+  senderIdentityList,
+  senderIdentityUpdate,
+  senderIdentityVerify,
+  trackingDomainVerify,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -27,9 +41,14 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { IntegrationService } from '../integrations/service.js';
 import { attributeHandlers } from './attribute.handlers.js';
 import { eventHandlers } from './event.handlers.js';
+import { VERIFICATION_JOB, verificationTick } from './messaging.js';
+import { messagingHandlers } from './messaging.handlers.js';
+import { LateBoundProviders } from './messaging-ports.js';
 import { personHandlers } from './person.handlers.js';
 import {
   resolveAutomationDependencies,
@@ -44,19 +63,21 @@ const AUTOMATION_OPTIONS = Symbol('AUTOMATION_OPTIONS');
 
 /**
  * F19 campaigns and automation. F19.1: automation settings, profile attribute definitions, the
- * event schema registry, person profiles and their backfill.
+ * event schema registry, person profiles and their backfill. F19.7: messaging providers, sender
+ * identities and their DNS verification job.
  */
 @Module({})
 export class AutomationsModule
   implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
 {
   readonly #log = new Logger('AutomationsModule');
-  #backfill: RunningJobs | undefined;
+  readonly #jobs: RunningJobs[] = [];
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(AUTOMATION_DEPENDENCIES) private readonly deps: AutomationDependencies,
     @Inject(AUTOMATION_OPTIONS) private readonly options: AutomationsModuleOptions,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
   ) {}
 
   static forRoot(options: AutomationsModuleOptions = {}): DynamicModule {
@@ -91,21 +112,72 @@ export class AutomationsModule
     this.handlers.implement(personGet, p.get);
     this.handlers.implement(personUpdateAttributes, p.updateAttributes);
     this.handlers.implement(personSetTestProfile, p.setTestProfile);
+    const m = messagingHandlers(this.deps);
+    this.handlers.implement(messagingChannelConfigList, m.configList);
+    this.handlers.implement(messagingChannelConfigGet, m.configGet);
+    this.handlers.implement(messagingChannelConfigCreate, m.configCreate);
+    this.handlers.implement(messagingChannelConfigUpdate, m.configUpdate);
+    this.handlers.implement(messagingChannelConfigDisable, m.configDisable);
+    this.handlers.implement(messagingChannelConfigDelete, m.configDelete);
+    this.handlers.implement(messagingChannelConfigTest, m.configTest);
+    this.handlers.implement(trackingDomainVerify, m.trackingDomainVerify);
+    this.handlers.implement(senderIdentityList, m.identityList);
+    this.handlers.implement(senderIdentityGet, m.identityGet);
+    this.handlers.implement(senderIdentityCreate, m.identityCreate);
+    this.handlers.implement(senderIdentityUpdate, m.identityUpdate);
+    this.handlers.implement(senderIdentityDelete, m.identityDelete);
+    this.handlers.implement(senderIdentityVerify, m.identityVerify);
+    this.bindProviders();
+  }
+
+  /** Binds the messaging provider port to F24's runtime when the integrations module is loaded. */
+  private bindProviders(): void {
+    const providers = this.deps.providers;
+    if (!(providers instanceof LateBoundProviders) || providers.bound) return;
+    let service: IntegrationService;
+    try {
+      service = this.moduleRef.get(IntegrationService, { strict: false });
+    } catch {
+      return;
+    }
+    providers.bind({
+      invoke: (connectionId, method, input) => service.invoke(connectionId, method, input),
+      describe: async (connectionId) => {
+        const info = await service.findConnectionInfo(connectionId);
+        if (!info) return null;
+        return {
+          definitionKey: info.definitionKey,
+          category: info.category,
+          status: info.status,
+          capabilities: await service.capabilities(connectionId),
+        };
+      },
+    });
   }
 
   onApplicationBootstrap(): void {
     const connection = this.options.jobsConnection;
     if (!connection) return;
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? error.stack : String(error));
+    };
     // F19 §5.3: profiles of customers that have none yet.
-    this.#backfill = startJobProcessor(BACKFILL_JOB, () => backfillTick(this.deps.customers), {
-      connection,
-      onError: (error) => {
-        this.#log.error(error instanceof Error ? error.stack : String(error));
-      },
-    });
+    this.#jobs.push(
+      startJobProcessor(BACKFILL_JOB, () => backfillTick(this.deps.customers), {
+        connection,
+        onError,
+      }),
+    );
+    // F19 §7.6: DNS checks of sender identities and tracking domains.
+    this.#jobs.push(
+      startJobProcessor(VERIFICATION_JOB, () => verificationTick(this.deps), {
+        connection,
+        onError,
+      }),
+    );
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.#backfill?.stop();
+    await Promise.all(this.#jobs.map((job) => job.stop()));
   }
 }
