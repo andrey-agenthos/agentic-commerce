@@ -11,6 +11,8 @@ import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js'
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { AutomationsModule } from './automations/automations.module.js';
+import type { AutomationsModuleOptions } from './automations/ports.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
@@ -123,6 +125,8 @@ export class AppModule implements OnApplicationShutdown {
       categories?: CategoriesModuleOptions;
       brands?: BrandsModuleOptions;
       customers?: CustomersModuleOptions;
+      /** F19: the ports of the automation module (customer directory) and its job connection. */
+      automations?: AutomationsModuleOptions;
       warehouses?: WarehousesModuleOptions;
       shipping?: ShippingModuleOptions;
       /** Ports of payments (F16): checkouts and orders (F15/F18), fraud connections; tests inject fakes. */
@@ -163,6 +167,7 @@ export class AppModule implements OnApplicationShutdown {
       categories,
       brands,
       customers,
+      automations,
       warehouses,
       shipping,
       payments,
@@ -252,6 +257,7 @@ export class AppModule implements OnApplicationShutdown {
               CategoriesModule.forRoot(categories),
               BrandsModule.forRoot(brands),
               CustomersModule.forRoot(customers),
+              AutomationsModule.forRoot(automations),
               WarehousesModule.forRoot(warehouses),
               ShippingModule.forRoot(shipping),
               ExtensionsModule.forRoot(extensionClient),

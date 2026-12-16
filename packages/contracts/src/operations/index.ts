@@ -148,3 +148,5 @@ import './developer-settings.js';
 export * from './developer-settings.js';
 import './developer-logs.js';
 export * from './developer-logs.js';
+import './automations.js';
+export * from './automations.js';

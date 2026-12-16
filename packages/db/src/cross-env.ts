@@ -89,6 +89,8 @@ export const CROSS_ENV_REASONS = {
     "F16.4: the inbox job lists the environments with webhook receipts due for (re)processing, then processes each receipt inside its environment's scope.",
   payment_status_poll:
     "F16.4: the status poll lists the environments with connector payment requests that have no result yet, then asks the provider and records the answer inside each environment's scope.",
+  automation_profile_backfill:
+    "F19.1: the profile backfill lists the active environments, then creates the missing customer_profile rows of each inside that environment's scope (§5.3).",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

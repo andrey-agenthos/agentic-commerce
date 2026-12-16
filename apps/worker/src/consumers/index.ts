@@ -1,5 +1,6 @@
 import type { ConsumerDefinition } from '@commerce/events';
 import { storefrontCachePurgeConsumer } from './cache-purge.js';
+import { automationProfileConsumer } from './automation.js';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
 import { discountCatalogConsumer } from './discounts.js';
@@ -28,4 +29,6 @@ export const consumers: ConsumerDefinition[] = [
   storefrontCachePurgeConsumer,
   // F13.4: catalogue changes queue promotion matching and promotion price refreshes.
   discountCatalogConsumer,
+  // F19.1: a new customer gets its F19 profile.
+  automationProfileConsumer,
 ];

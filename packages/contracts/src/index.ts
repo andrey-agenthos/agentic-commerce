@@ -273,3 +273,9 @@ export * from './operations/payment-actions.js';
 export * from './operations/extension-point.js';
 export * from './operations/developer-settings.js';
 export * from './operations/developer-logs.js';
+export * from './operations/automations.js';
+export {
+  AUTOMATION_ERRORS,
+  automationError,
+  type AutomationErrorCode,
+} from './automation-errors.js';

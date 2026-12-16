@@ -68,6 +68,7 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   staff: message('shell.nav.staff', 'Staff members'),
   roles: message('shell.nav.roles', 'Roles & permissions'),
   customer_attributes: message('shell.nav.customer_attributes', 'Customer attributes'),
+  customer_data: message('shell.nav.customer_data', 'Customer data & events'),
   channels: message('shell.nav.channels', 'Channels'),
   languages: message('shell.nav.languages', 'Languages & translations'),
   exchange_rates: message('shell.nav.exchange_rates', 'Currencies & exchange rates'),
