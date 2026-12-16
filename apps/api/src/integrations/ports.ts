@@ -8,6 +8,9 @@ import { AllowAllEntitlements, type Entitlements } from '../entitlements/ports.j
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { AdapterContracts, AdapterRegistry } from './adapters.js';
+import { createAmazonSesAdapter } from './connectors/messaging/amazon-ses.js';
+import { createSmtpAdapter } from './connectors/messaging/smtp.js';
+import { createTwilioSmsAdapter } from './connectors/messaging/twilio-sms.js';
 import { createMonriConnector } from './connectors/monri.js';
 import { defineMessagingContract } from './messaging-contract.js';
 import { definePaymentContract, paymentConnectorAdapter } from './payment-contract.js';
@@ -136,7 +139,11 @@ export function defaultContracts(): AdapterContracts {
   return defineMessagingContract(definePaymentContract(new AdapterContracts()));
 }
 
-/** The built-in connectors of this deployment (F24 §9.9): Monri (F24.11) so far. */
+/** The built-in connectors of this deployment (F24 §9.9): Monri (F24.11), SES, SMTP and Twilio SMS (F24.13). */
 export function defaultAdapters(): AdapterRegistry {
-  return new AdapterRegistry().register('monri', paymentConnectorAdapter(createMonriConnector()));
+  return new AdapterRegistry()
+    .register('monri', paymentConnectorAdapter(createMonriConnector()))
+    .register('amazon_ses', createAmazonSesAdapter())
+    .register('smtp', createSmtpAdapter())
+    .register('twilio_sms', createTwilioSmsAdapter());
 }

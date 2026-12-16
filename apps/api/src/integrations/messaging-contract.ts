@@ -83,6 +83,8 @@ export type SendSmsInput = z.infer<typeof SendSmsInputSchema>;
 export const MessagingEventSchema = z.object({
   type: z.string().min(1).max(64),
   provider_message_id: z.string().max(512).nullable(),
+  /** Our `msg_…` when the provider echoes it (SES message tag). */
+  message_id: z.string().max(64).nullable().optional(),
   provider_event_id: z.string().max(512).nullable().optional(),
   recipient: z.string().max(254).nullable(),
   occurred_at: z.string(),
@@ -96,6 +98,17 @@ export const MessagingEventSchema = z.object({
   keyword: z.enum(['STOP', 'START', 'HELP']).nullable().optional(),
 });
 export type MessagingEvent = z.infer<typeof MessagingEventSchema>;
+
+/** `parse_webhook` of a messaging connector; `subscribe_url` is an SNS subscription to confirm. */
+export const MessagingWebhookOutputSchema = z.object({
+  events: z.array(MessagingEventSchema).max(50),
+  subscribe_url: z.string().max(2000).nullable().optional(),
+});
+/** `verify_webhook` of a messaging connector. */
+export const MessagingVerifyOutputSchema = z.object({
+  valid: z.boolean(),
+  event_id: z.string().max(512).optional(),
+});
 
 export const EMAIL_METHOD_CONTRACTS: Record<string, MethodContract> = {
   send_email: {
