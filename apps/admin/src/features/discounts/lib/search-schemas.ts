@@ -16,3 +16,12 @@ export const promotionCalendarSearchSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
 });
+
+export const VOUCHER_TABS = ['details', 'codes', 'batches', 'redemptions'] as const;
+export const voucherSearchSchema = z.object({
+  tab: z.enum(VOUCHER_TABS).optional().catch(undefined),
+  batch: z.string().max(300).optional().catch(undefined),
+});
+export const voucherCreateSearchSchema = z.object({
+  preset: z.enum(['welcome', 'free_shipping', 'influencer', 'blank']).optional().catch(undefined),
+});

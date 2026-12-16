@@ -12,6 +12,7 @@ import { discountsMessages } from '../lib/messages';
 import { PredicateBuilder, type ChannelRef } from './predicate-builder';
 import { PromotionSummary } from './promotion-summary';
 import { RuleEditor } from './rule-editor';
+import { Labeled, Section } from './section';
 
 type Props = {
   initial: PromotionDraft;
@@ -27,40 +28,6 @@ type Props = {
   /** Shown above the form (live banner, conflict). */
   banner?: ReactNode;
 };
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section
-      aria-label={title}
-      className="border-border bg-bg flex flex-col gap-4 rounded-md border p-4"
-    >
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Labeled({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      {children}
-      {hint ? <p className="text-muted-fg text-xs">{hint}</p> : null}
-    </div>
-  );
-}
 
 const CHECKS = [
   ['combines_with_catalogue', 'catalogue'],
