@@ -1,0 +1,281 @@
+import { defineMessage } from '@commerce/messages';
+import { ApiError } from './errors.js';
+
+// F13 §8.8.2 and §8.9 domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status
+// of each code. Codes a shopper sees on a checkout come back in `voucher_code_states` with the same
+// key; these are the ones an operation rejects with.
+
+export const DISCOUNT_ERRORS = {
+  CODE_SPACE_TOO_SMALL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CODE_SPACE_TOO_SMALL',
+      source:
+        'The pattern has too few random characters for this many codes. Add random characters or request fewer codes.',
+      description:
+        'Message of the discount error code CODE_SPACE_TOO_SMALL, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TOO_MANY_COLLISIONS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.TOO_MANY_COLLISIONS',
+      source:
+        'Too many generated codes already existed. Use a longer pattern or a different prefix.',
+      description:
+        'Message of the discount error code TOO_MANY_COLLISIONS, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_PERSONAL_CODE_LIMIT: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.VOUCHER_PERSONAL_CODE_LIMIT',
+      source: 'This customer already has the maximum number of personal codes for this voucher.',
+      description:
+        'Message of the discount error code VOUCHER_PERSONAL_CODE_LIMIT, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NOT_FOUND: {
+    status: 404,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NOT_FOUND',
+      source: 'This code is not valid.',
+      description:
+        'Message of the discount error code VOUCHER_NOT_FOUND, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_INACTIVE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_INACTIVE',
+      source: 'This code is currently not active.',
+      description:
+        'Message of the discount error code VOUCHER_INACTIVE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NOT_STARTED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NOT_STARTED',
+      source: 'This code is not valid yet.',
+      description:
+        'Message of the discount error code VOUCHER_NOT_STARTED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_EXPIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_EXPIRED',
+      source: 'This code has expired.',
+      description:
+        'Message of the discount error code VOUCHER_EXPIRED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NOT_AVAILABLE_IN_CHANNEL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NOT_AVAILABLE_IN_CHANNEL',
+      source: "This code can't be used in this store.",
+      description:
+        'Message of the discount error code VOUCHER_NOT_AVAILABLE_IN_CHANNEL, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_ALREADY_APPLIED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.VOUCHER_ALREADY_APPLIED',
+      source: 'This code is already applied.',
+      description:
+        'Message of the discount error code VOUCHER_ALREADY_APPLIED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_MAX_CODES_REACHED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_MAX_CODES_REACHED',
+      source: 'No more codes can be used on this order.',
+      description:
+        'Message of the discount error code VOUCHER_MAX_CODES_REACHED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_USAGE_LIMIT_REACHED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_USAGE_LIMIT_REACHED',
+      source: 'This code has reached its usage limit.',
+      description:
+        'Message of the discount error code VOUCHER_USAGE_LIMIT_REACHED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_CODE_ALREADY_USED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_CODE_ALREADY_USED',
+      source: 'This code has already been used.',
+      description:
+        'Message of the discount error code VOUCHER_CODE_ALREADY_USED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_CUSTOMER_LIMIT_REACHED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_CUSTOMER_LIMIT_REACHED',
+      source: "You've already used this code.",
+      description:
+        'Message of the discount error code VOUCHER_CUSTOMER_LIMIT_REACHED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NEW_CUSTOMERS_ONLY: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NEW_CUSTOMERS_ONLY',
+      source: 'This code is for first orders only.',
+      description:
+        'Message of the discount error code VOUCHER_NEW_CUSTOMERS_ONLY, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_STAFF_ONLY: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_STAFF_ONLY',
+      source: 'Staff-only voucher.',
+      description:
+        'Message of the discount error code VOUCHER_STAFF_ONLY, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_REQUIRES_LOGIN: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_REQUIRES_LOGIN',
+      source: 'Sign in to use this code.',
+      description:
+        'Message of the discount error code VOUCHER_REQUIRES_LOGIN, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_REQUIRES_EMAIL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_REQUIRES_EMAIL',
+      source: 'Enter your email to use this code.',
+      description:
+        'Message of the discount error code VOUCHER_REQUIRES_EMAIL, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER',
+      source: 'This code is not valid for your account.',
+      description:
+        'Message of the discount error code VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_CUSTOMER_NOT_ELIGIBLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_CUSTOMER_NOT_ELIGIBLE',
+      source: "Your account isn't eligible for this code.",
+      description:
+        'Message of the discount error code VOUCHER_CUSTOMER_NOT_ELIGIBLE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_BUDGET_EXHAUSTED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_BUDGET_EXHAUSTED',
+      source: 'This offer is no longer available.',
+      description:
+        'Message of the discount error code VOUCHER_BUDGET_EXHAUSTED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NOT_COMBINABLE_WITH_CODE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NOT_COMBINABLE_WITH_CODE',
+      source: "This code can't be combined with another code on this order.",
+      description:
+        'Message of the discount error code VOUCHER_NOT_COMBINABLE_WITH_CODE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_RATE_LIMITED: {
+    status: 429,
+    message: defineMessage({
+      key: 'errors.VOUCHER_RATE_LIMITED',
+      source: 'Too many attempts. Try again later.',
+      description:
+        'Message of the discount error code VOUCHER_RATE_LIMITED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_CURRENCY_MISMATCH: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_CURRENCY_MISMATCH',
+      source: "This code can't be used with this currency.",
+      description:
+        'Message of the discount error code VOUCHER_CURRENCY_MISMATCH, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NO_LONGER_AVAILABLE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NO_LONGER_AVAILABLE',
+      source: 'An offer in your cart is no longer available; prices were updated.',
+      description:
+        'Message of the discount error code VOUCHER_NO_LONGER_AVAILABLE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  DISCOUNT_NO_LONGER_AVAILABLE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.DISCOUNT_NO_LONGER_AVAILABLE',
+      source: 'A discount on this order is no longer available. The order was priced again.',
+      description:
+        'Message of the discount error code DISCOUNT_NO_LONGER_AVAILABLE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+} as const;
+
+export type DiscountErrorCode = keyof typeof DISCOUNT_ERRORS;
+
+export function discountError(
+  code: DiscountErrorCode,
+  field?: string,
+  details?: Record<string, unknown>,
+): ApiError {
+  const entry = DISCOUNT_ERRORS[code];
+  return new ApiError(
+    {
+      code,
+      message: entry.message.source,
+      messageKey: entry.message.key,
+      ...(field === undefined ? {} : { field }),
+      ...(details === undefined ? {} : { details }),
+    },
+    { status: entry.status },
+  );
+}

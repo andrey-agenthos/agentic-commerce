@@ -151,6 +151,20 @@ export class DefaultDiscountCustomers implements DiscountCustomers {
   }
 }
 
+/**
+ * F13 §8.9 import source: the text of an uploaded asset (F09/F23). Not wired yet: the default
+ * returns null and an import by `asset_id` fails with `asset_unavailable`; inline `csv` works.
+ */
+export interface CodeImportFiles {
+  read(assetId: string): Promise<string | null>;
+}
+
+export class UnavailableCodeImportFiles implements CodeImportFiles {
+  read(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+}
+
 export type DiscountDependencies = {
   audit: AuditWriter;
   locales: CategoryLocales;
@@ -163,6 +177,8 @@ export type DiscountDependencies = {
   gifts: GiftCatalog;
   /** Customer facts for eligibility (F14, F19, F20, F18). */
   customers: DiscountCustomers;
+  /** Uploaded CSV files of code imports (F09/F23 stub). */
+  importFiles: CodeImportFiles;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
@@ -183,6 +199,7 @@ export function resolveDiscountDependencies(
       options.gifts ??
       new DbGiftCatalog(new EngineStockAvailability(resolveInventoryDependencies())),
     customers: options.customers ?? new DefaultDiscountCustomers(),
+    importFiles: options.importFiles ?? new UnavailableCodeImportFiles(),
     now: options.now ?? (() => new Date()),
   };
 }

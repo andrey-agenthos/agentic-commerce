@@ -17,6 +17,8 @@ export const jobs: ScheduledJob[] = [
   { name: 'discounts.tick', everyMs: MINUTE_MS },
   // F13.4 §8.12.2 – §8.12.3: drains the materialization and promotion price queue and refreshes prices past a boundary; processed by the API (`DiscountsModule`).
   { name: 'discounts.refresh', everyMs: 5 * 1000 },
+  // F13.9 §8.9: runs pending voucher code generation and import batches; processed by the API (`DiscountsModule`).
+  { name: 'discounts.codes', everyMs: 5 * 1000 },
   // F12.7 §7.2: price lists announce reaching valid_from / valid_until; processed by the API (`PriceListsModule`).
   { name: 'price_lists.tick', everyMs: MINUTE_MS },
   // F24.4 §8.8: provider health checks that are due; processed by the API (`IntegrationsModule`).

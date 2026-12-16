@@ -124,7 +124,9 @@ export async function lookupVouchers(
   codes: readonly string[],
   channelId: string,
   now: Date,
+  customer: { id: string | null; email: string | null } | null = null,
 ): Promise<VoucherLookup[]> {
+  const identity = identityOf(customer);
   const out: VoucherLookup[] = [];
   for (const code of codes) {
     const [found] = await db
@@ -147,6 +149,24 @@ export async function lookupVouchers(
     if (!live || !c.is_active || !started(c.starts_at) || !notEnded(c.expires_at)) {
       out.push({ code: c.code, voucher: null, error: 'VOUCHER_NOT_ACTIVE' });
       continue;
+    }
+    // AC-F13-28: a personal code is usable only by its customer (id or normalized email).
+    if (c.assigned_customer_id !== null || c.assigned_email !== null) {
+      const mine =
+        identity !== null &&
+        ((c.assigned_customer_id !== null && c.assigned_customer_id === identity.customerId) ||
+          (c.assigned_email !== null &&
+            identity.email !== null &&
+            c.assigned_email.toLowerCase() === identity.email));
+      if (!mine) {
+        out.push({
+          code: c.code,
+          voucher: null,
+          error:
+            identity === null ? 'VOUCHER_REQUIRES_LOGIN' : 'VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER',
+        });
+        continue;
+      }
     }
     const [listing] = await db
       .select()
@@ -273,7 +293,7 @@ export async function loadDiscountConfig(
     ),
     { channelId: ctx.channel.id },
   );
-  const vouchers = await lookupVouchers(ctx.voucher_codes, ctx.channel.id, ctx.now);
+  const vouchers = await lookupVouchers(ctx.voucher_codes, ctx.channel.id, ctx.now, ctx.customer);
   const settingsRow = await loadSettings(environmentId);
   const settings = {
     gift_cards_discountable: settingsRow.gift_cards_discountable,

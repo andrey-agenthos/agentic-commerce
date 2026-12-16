@@ -264,6 +264,8 @@ export * from './integrations.js';
 export { maskPersonalData, PII_MASK, REDACTED, redactSecrets } from './redact.js';
 export * from './operations/integrations.js';
 export * from './operations/discounts.js';
+export * from './operations/vouchers.js';
+export { DISCOUNT_ERRORS, discountError, type DiscountErrorCode } from './discount-errors.js';
 export * from './operations/price-lists.js';
 export { PRICE_LIST_ERRORS, priceListError, type PriceListErrorCode } from './price-list-errors.js';
 export * from './operations/payment-config.js';
