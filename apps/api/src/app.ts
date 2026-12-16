@@ -47,6 +47,7 @@ import type { CategoriesModuleOptions } from './categories/categories.module.js'
 import type { CollectionsModuleConfig } from './collections/collections.module.js';
 import type { InventoryModuleOptions } from './inventory/ports.js';
 import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
+import { DerivedGiftCardKeys } from './discounts/gift-card-codes.js';
 import type { PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
 import type { PaymentsModuleConfig } from './payments/payments.module.js';
@@ -77,6 +78,7 @@ export async function createApp(
         | 'cursorSigningKey'
         | 'previewSigningKey'
         | 'apiKeyPepper'
+        | 'giftCardSecretKey'
         | 'dashboardOrigins'
         | 'redisUrl'
         | 'auth'
@@ -292,12 +294,22 @@ export async function createApp(
       : {}),
     ...(authenticator && { authenticator }),
     ...(rateLimitStore && { rateLimitStore }),
+    // F13.12: the gift card code keys (the jobs block below repeats them next to its connection).
+    ...(config.giftCardSecretKey !== undefined && {
+      discounts: {
+        giftCardKeys: new DerivedGiftCardKeys(config.giftCardSecretKey),
+        ...options.discounts,
+      },
+    }),
     ...(jobsRedis && {
       apiKeys: { jobsConnection: jobsRedis, ...options.apiKeys },
       members: { jobsConnection: jobsRedis, ...options.members },
       collections: { jobsConnection: jobsRedis, ...options.collections },
       discounts: {
         jobsConnection: jobsRedis,
+        ...(config.giftCardSecretKey !== undefined && {
+          giftCardKeys: new DerivedGiftCardKeys(config.giftCardSecretKey),
+        }),
         // F13.10 code attempt limits share Redis with the other abuse counters.
         ...(redis && {
           abuse: new ResilientAbuseStore(new RedisAbuseStore(redis), (error) => {

@@ -142,6 +142,8 @@ import './discounts.js';
 export * from './discounts.js';
 import './vouchers.js';
 export * from './vouchers.js';
+import './gift-cards.js';
+export * from './gift-cards.js';
 import './attribute-storefront.js';
 export * from './attribute-storefront.js';
 import './price-lists.js';
