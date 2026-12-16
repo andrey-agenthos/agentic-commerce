@@ -11,6 +11,7 @@ import { resolveInventoryDependencies } from '../inventory/ports.js';
 import { EngineStockAvailability } from '../inventory/storefront-availability.js';
 import { DbGiftCatalog, type GiftCatalog } from './engine/config.js';
 import { DbCatalogueFacts, type CatalogueFactsSource } from './facts.js';
+import { DerivedGiftCardKeys, type GiftCardKeys } from './gift-card-codes.js';
 
 // Ports of the discounts module (F13). Modules that do not exist yet plug in through them.
 
@@ -182,6 +183,10 @@ export type DiscountDependencies = {
   importFiles: CodeImportFiles;
   /** Code attempt counters (§8.8.1 VOUCHER_RATE_LIMITED); Redis in the API, memory in tests. */
   abuse: AbuseStore;
+  /** Gift card code pepper and encryption key per environment (F13.12; F04 KMS stand-in). */
+  giftCardKeys: GiftCardKeys;
+  /** Shortest answer of the storefront balance check, against timing oracles (§8.11.2). */
+  balanceCheckFloorMs: number;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
@@ -204,6 +209,8 @@ export function resolveDiscountDependencies(
     customers: options.customers ?? new DefaultDiscountCustomers(),
     importFiles: options.importFiles ?? new UnavailableCodeImportFiles(),
     abuse: options.abuse ?? new MemoryAbuseStore(),
+    giftCardKeys: options.giftCardKeys ?? new DerivedGiftCardKeys(),
+    balanceCheckFloorMs: options.balanceCheckFloorMs ?? 150,
     now: options.now ?? (() => new Date()),
   };
 }

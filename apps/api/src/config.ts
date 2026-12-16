@@ -24,6 +24,9 @@ const ApiEnv = z.object({
   // Peppers the API key hashes (F04 §8.3). Required in production; development has a fixed value.
   API_KEY_PEPPER: z.string().min(32).optional(),
   API_KEY_PEPPER_ID: z.string().min(1).max(32).default('v1'),
+  // F13.12: derives each environment's gift card code pepper (HMAC lookup) and encryption key.
+  // Required in production; changing it makes existing gift card codes unreadable.
+  GIFT_CARD_SECRET_KEY: z.string().min(32).optional(),
   // Comma-separated origins of the dashboard, where secret keys may be used from a browser (BR-F04-11).
   DASHBOARD_ORIGINS: z.string().default(''),
   // Holds the rate-limit buckets (F04 §8.4). Unset: buckets live in memory, per process.
@@ -64,6 +67,8 @@ export type ApiConfig = {
   /** F27/F21 preview tokens; unset outside production: a development key. */
   previewSigningKey?: string;
   apiKeyPepper: { id: string; secret: string };
+  /** F13.12 gift card code keys; unset outside production: a development key. */
+  giftCardSecretKey?: string;
   dashboardOrigins: string[];
   redisUrl: string | undefined;
   turnstileSecretKey: string | undefined;
@@ -99,6 +104,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (parsed.NODE_ENV === 'production' && !parsed.API_KEY_PEPPER) {
     throw new Error('API_KEY_PEPPER is required in production (32+ characters).');
   }
+  if (parsed.NODE_ENV === 'production' && !parsed.GIFT_CARD_SECRET_KEY) {
+    throw new Error('GIFT_CARD_SECRET_KEY is required in production (32+ characters).');
+  }
   const platformDomain = parsed.PLATFORM_DOMAIN.toLowerCase();
   const local = platformDomain === 'localhost';
   const dashboardBaseUrl =
@@ -124,6 +132,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       id: parsed.API_KEY_PEPPER_ID,
       secret: parsed.API_KEY_PEPPER ?? DEVELOPMENT_API_KEY_PEPPER,
     },
+    ...(parsed.GIFT_CARD_SECRET_KEY !== undefined && {
+      giftCardSecretKey: parsed.GIFT_CARD_SECRET_KEY,
+    }),
     dashboardOrigins: parsed.DASHBOARD_ORIGINS.split(',')
       .map((origin) => origin.trim())
       .filter((origin) => origin !== ''),

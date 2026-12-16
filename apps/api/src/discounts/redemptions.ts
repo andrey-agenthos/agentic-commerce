@@ -4,6 +4,7 @@ import { and, db, eq, inArray, newId, runCrossEnv, runInScope, schema, sql } fro
 import { emit, type EventContext } from '../attributes/support.js';
 import { isLive } from './engine/engine.js';
 import type { EngineContext, EngineResult } from './engine/types.js';
+import { creditBackOrder, debitGiftCard } from './gift-cards.js';
 import { identityOf, type Identity } from './identity.js';
 import { numeric, units } from './money.js';
 import { presentPromotions } from './promotion.handlers.js';
@@ -16,6 +17,7 @@ import { voucherSnapshot } from './voucher.handlers.js';
 // F13 §7.3, §8.16 redemption accounting (slice F13.10). F15 calls `reserveDiscounts` when a
 // checkout enters payment, `commitDiscounts` inside the order-creation transaction and
 // `releaseCheckout` when a code is removed; F18 calls `releaseOrder` on cancellation or expiry.
+// Gift card tenders (F13.12) are debited by `commitDiscounts` and credited back by `releaseOrder`.
 // Everything runs in the caller's scoped transaction.
 //
 // Over-redemption is impossible because `commitDiscounts` locks the promotion, voucher and code
@@ -352,7 +354,12 @@ export async function reserveDiscounts(
 export type CommitResult = {
   promotion_redemption_ids: string[];
   voucher_redemption_ids: string[];
+  /** The `used_in_order` ledger entries of the gift card tenders (§8.11.6). */
+  gift_card_event_ids: string[];
 };
+
+/** A gift card tender of the order (`apply_tenders`, §8.11.3): raw card id and 4-decimal units. */
+export type GiftCardDebit = { giftCardId: string; amount: bigint };
 
 /**
  * Turns the checkout's discounts into redemptions of `orderId`, inside the order-creation
@@ -364,7 +371,12 @@ export type CommitResult = {
  * gone; F15 rolls back, prices again and answers CHECKOUT_PRICE_CHANGED.
  */
 export async function commitDiscounts(
-  target: RedemptionTarget & { orderId: string; isDraftOrder?: boolean },
+  target: RedemptionTarget & {
+    orderId: string;
+    isDraftOrder?: boolean;
+    /** Gift card tenders, debited after the discounts (BR-F13-37). */
+    giftCards?: readonly GiftCardDebit[];
+  },
   context: EventContext = systemContext(),
 ): Promise<CommitResult> {
   const identity = identityOf(target.customer);
@@ -389,7 +401,11 @@ export async function commitDiscounts(
     await checkCode(row, plan.codes.get(row.code.id) ?? 0n, target, identity);
   }
 
-  const out: CommitResult = { promotion_redemption_ids: [], voucher_redemption_ids: [] };
+  const out: CommitResult = {
+    promotion_redemption_ids: [],
+    voucher_redemption_ids: [],
+    gift_card_event_ids: [],
+  };
   for (const p of promotions) {
     const entry = plan.promotions.get(p.id) as PromotionPlan;
     const values = {
@@ -514,6 +530,27 @@ export async function commitDiscounts(
       target,
       context,
     );
+  }
+  // §8.16: gift card tenders are debited in the same transaction, cards locked in id order. A
+  // card that cannot pay any more throws GIFT_CARD_INSUFFICIENT_BALANCE / GIFT_CARD_NOT_USABLE and
+  // F15 prices again.
+  const debits = [...(target.giftCards ?? [])]
+    .filter((debit) => debit.amount > 0n)
+    .sort((a, b) => a.giftCardId.localeCompare(b.giftCardId));
+  for (const debit of debits) {
+    const event = await debitGiftCard(
+      {
+        giftCardId: debit.giftCardId,
+        amount: debit.amount,
+        orderId: target.orderId,
+        checkoutId: target.checkoutId,
+        currency: target.currency,
+        channelId: target.channelId,
+        now,
+      },
+      context,
+    );
+    out.gift_card_event_ids.push(event.id);
   }
   if (target.checkoutId !== null) {
     await releaseCheckout(target.checkoutId, 'discount_removed', {}, context);
@@ -730,16 +767,19 @@ async function uncountVoucher(row: schema.VoucherRedemptionRow): Promise<void> {
  * F18 calls this when an order is cancelled or expires (with
  * `release_redemption_on_order_cancel`) or a draft order is deleted: its redemptions become
  * `released` and the counters and totals give the use back. Ended promotions and vouchers stay
- * ended (BR-F13-20: only `promotion.resume` reopens them).
+ * ended (BR-F13-20: only `promotion.resume` reopens them). Gift card tenders are credited back
+ * to their cards first, whatever the setting (`refunded_in_order`, key `order:<id>:cancel`).
  */
 export async function releaseOrder(
   orderId: string,
   reason: 'order_cancelled' | 'order_expired' | 'draft_deleted' | 'manual',
   context: EventContext = systemContext(),
 ): Promise<number> {
+  // Gift card tenders go back to their cards whatever the redemption setting (§8.16, AC-F13-34).
+  const credited = await creditBackOrder(orderId, context);
   if (reason === 'order_cancelled' || reason === 'order_expired') {
     const settings = await loadSettings(await scopedEnvironmentId());
-    if (!settings.release_redemption_on_order_cancel) return 0;
+    if (!settings.release_redemption_on_order_cancel) return credited;
   }
   const now = new Date();
   const set = { status: 'released' as const, released_at: now, release_reason: reason };
@@ -770,7 +810,7 @@ export async function releaseOrder(
     await uncountVoucher(row);
   }
   await emitReleased(context, vouchers, 'redeemed');
-  return promotions.length + vouchers.length;
+  return credited + promotions.length + vouchers.length;
 }
 
 /** `voucher_redemption.release`: one row; null when it does not exist, false when already released. */

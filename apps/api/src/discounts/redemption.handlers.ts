@@ -18,6 +18,7 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { normalizeCode } from './codes.js';
 import { loadDiscountConfig } from './engine/config.js';
+import { findCardByCode, gcId, unusableReason } from './gift-cards.js';
 import { evaluateItemsAndOrder, evaluateShipping } from './engine/engine.js';
 import { engineContextOf } from './evaluate.handlers.js';
 import type { DiscountDependencies } from './ports.js';
@@ -47,6 +48,7 @@ const rejected = (
   params,
   voucher_id: null,
   voucher_code_id: null,
+  gift_card_id: null,
 });
 
 async function consumeAttempts(
@@ -132,9 +134,36 @@ export function redemptionHandlers(deps: DiscountDependencies) {
     });
     const ctx = await engineContextOf(deps, environment, { ...input, voucher_codes: attached });
     const settings = await loadSettings(environment.id);
-    // Gift card codes entered here (§8.11.3 legacy path) join with the gift card slice (F13.12).
     const found = await findCode(code, ctx.channel.id);
-    if (!found) return rejected(code, 'VOUCHER_NOT_FOUND');
+    if (!found) {
+      // §8.8.1 legacy path: a usable gift card of the checkout currency and channel is a tender
+      // (F15 attaches it); any other gift card answers like an unknown code (no existence leak).
+      const card = await findCardByCode(
+        deps.giftCardKeys,
+        environment.id,
+        input.code,
+        settings.gift_card_code_prefix,
+      );
+      if (
+        card &&
+        unusableReason(card, {
+          currency: ctx.channel.currency,
+          channelId: ctx.channel.id,
+          now: ctx.now,
+        }) === null
+      ) {
+        return {
+          code,
+          outcome: 'gift_card',
+          error_code: null,
+          params: card.pin_hash === null ? {} : { requires_pin: 'true' },
+          voucher_id: null,
+          voucher_code_id: null,
+          gift_card_id: gcId(card.id),
+        };
+      }
+      return rejected(code, 'VOUCHER_NOT_FOUND');
+    }
     const failure = await staticCheck(found, ctx, {
       attached,
       maxCodes: settings.max_codes_per_checkout,
@@ -176,7 +205,14 @@ export function redemptionHandlers(deps: DiscountDependencies) {
       return rejected(found.code.code, state?.error_code ?? 'VOUCHER_NOT_FOUND', state?.params);
     }
     if (state.status === 'applied') {
-      return { code: found.code.code, outcome: 'applied', error_code: null, params: {}, ...ids };
+      return {
+        code: found.code.code,
+        outcome: 'applied',
+        error_code: null,
+        params: {},
+        ...ids,
+        gift_card_id: null,
+      };
     }
     // §8.8.3: a cart-dependent failure attaches the code inactive (unless the setting is off).
     if (!settings.keep_inactive_codes_attached) {
@@ -188,6 +224,7 @@ export function redemptionHandlers(deps: DiscountDependencies) {
       error_code: state.error_code,
       params: state.params,
       ...ids,
+      gift_card_id: null,
     };
   }) satisfies OperationHandler<typeof discountValidateCode>;
 

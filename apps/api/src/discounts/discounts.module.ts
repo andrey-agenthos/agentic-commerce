@@ -4,6 +4,25 @@ import {
   discountCodeBatchList,
   discountEvaluate,
   discountValidateCode,
+  giftCardActivate,
+  giftCardAddNote,
+  giftCardAdjustBalance,
+  giftCardBulkActivate,
+  giftCardBulkDeactivate,
+  giftCardBulkDelete,
+  giftCardCreate,
+  giftCardCurrencies,
+  giftCardDeactivate,
+  giftCardDelete,
+  giftCardEvents,
+  giftCardFindByCode,
+  giftCardGet,
+  giftCardList,
+  giftCardResetPin,
+  giftCardRevealCode,
+  giftCardTagList,
+  giftCardUpdate,
+  storefrontGiftCardCheckBalance,
   discountSettingsGet,
   discountSettingsUpdate,
   promotionActivate,
@@ -67,6 +86,7 @@ import { AUDIT_WRITER } from '../audit/ports.js';
 import { catalogueCache, DISCOUNTS_REFRESH_JOB } from './catalogue-cache.js';
 import { catalogueHandlers } from './catalogue.handlers.js';
 import { evaluateHandlers } from './evaluate.handlers.js';
+import { giftCardHandlers } from './gift-card.handlers.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
   resolveDiscountDependencies,
@@ -95,7 +115,7 @@ export type DiscountsModuleConfig = DiscountsModuleOptions & {
 /**
  * Binds the discount operations of F13: settings (F13.1), promotions and predicates (F13.2, F13.3),
  * materialization, price caches and offers (F13.4), the engine (F13.5 – F13.8), vouchers and codes
- * (F13.9), code validation and redemptions (F13.10).
+ * (F13.9), code validation and redemptions (F13.10), gift cards (F13.12).
  */
 @Module({})
 export class DiscountsModule
@@ -230,5 +250,25 @@ export class DiscountsModule
     this.handlers.implement(discountValidateCode, r.validateCode);
     this.handlers.implement(voucherRedemptions, r.list);
     this.handlers.implement(voucherRedemptionRelease, r.release);
+    const g = giftCardHandlers(this.deps);
+    this.handlers.implement(giftCardList, g.list);
+    this.handlers.implement(giftCardGet, g.get);
+    this.handlers.implement(giftCardFindByCode, g.findByCode);
+    this.handlers.implement(giftCardCreate, g.create);
+    this.handlers.implement(giftCardUpdate, g.update);
+    this.handlers.implement(giftCardActivate, g.activate);
+    this.handlers.implement(giftCardDeactivate, g.deactivate);
+    this.handlers.implement(giftCardBulkActivate, g.bulkActivate);
+    this.handlers.implement(giftCardBulkDeactivate, g.bulkDeactivate);
+    this.handlers.implement(giftCardAdjustBalance, g.adjustBalance);
+    this.handlers.implement(giftCardRevealCode, g.revealCode);
+    this.handlers.implement(giftCardResetPin, g.resetPin);
+    this.handlers.implement(giftCardAddNote, g.addNote);
+    this.handlers.implement(giftCardEvents, g.events);
+    this.handlers.implement(giftCardDelete, g.delete);
+    this.handlers.implement(giftCardBulkDelete, g.bulkDelete);
+    this.handlers.implement(giftCardTagList, g.tags);
+    this.handlers.implement(giftCardCurrencies, g.currencies);
+    this.handlers.implement(storefrontGiftCardCheckBalance, g.checkBalance);
   }
 }

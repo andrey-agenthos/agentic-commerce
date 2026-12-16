@@ -1,7 +1,7 @@
 import { defineMessage } from '@commerce/messages';
 import { ApiError } from './errors.js';
 
-// F13 §8.8.2 and §8.9 domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status
+// F13 §8.8.2, §8.9 and §8.11 (gift cards) domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status
 // of each code. Codes a shopper sees on a checkout come back in `voucher_code_states` with the same
 // key; these are the ones an operation rejects with.
 
@@ -255,6 +255,66 @@ export const DISCOUNT_ERRORS = {
       source: 'A discount on this order is no longer available. The order was priced again.',
       description:
         'Message of the discount error code DISCOUNT_NO_LONGER_AVAILABLE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_CARD_INVALID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GIFT_CARD_INVALID',
+      source: 'This gift card code is not valid.',
+      description:
+        'Message of the gift card error code GIFT_CARD_INVALID, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_CARD_RATE_LIMITED: {
+    status: 429,
+    message: defineMessage({
+      key: 'errors.GIFT_CARD_RATE_LIMITED',
+      source: 'Too many attempts. Try again later.',
+      description:
+        'Message of the gift card error code GIFT_CARD_RATE_LIMITED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_CARD_NOT_USABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GIFT_CARD_NOT_USABLE',
+      source: "This gift card can't be used for this order.",
+      description:
+        'Message of the gift card error code GIFT_CARD_NOT_USABLE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_CARD_INSUFFICIENT_BALANCE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.GIFT_CARD_INSUFFICIENT_BALANCE',
+      source: 'The gift card balance is too low for this amount.',
+      description:
+        'Message of the gift card error code GIFT_CARD_INSUFFICIENT_BALANCE, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_CARD_EXPIRY_TOO_SHORT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GIFT_CARD_EXPIRY_TOO_SHORT',
+      source: 'The expiry date is earlier than the minimum term for purchased gift cards.',
+      description:
+        'Message of the gift card error code GIFT_CARD_EXPIRY_TOO_SHORT, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_CARD_CANNOT_PAY_FOR_GIFT_CARD: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GIFT_CARD_CANNOT_PAY_FOR_GIFT_CARD',
+      source: "Gift cards can't be used to buy gift cards.",
+      description:
+        'Message of the gift card error code GIFT_CARD_CANNOT_PAY_FOR_GIFT_CARD, shown to shoppers, developers and in the dashboard when a request fails.',
       ui_element: 'message',
     }),
   },

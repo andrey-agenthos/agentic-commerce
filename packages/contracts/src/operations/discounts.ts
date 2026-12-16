@@ -1227,14 +1227,18 @@ export const ValidateCodeResultSchema = z.object({
   code: z.string(),
   /**
    * `applied`: valid and the cart meets its conditions; `inactive`: valid, attached, waiting for a
-   * cart condition (`error_code` + `params` say which, §8.8.3); `rejected`: not attached.
+   * cart condition (`error_code` + `params` say which, §8.8.3); `rejected`: not attached;
+   * `gift_card`: no voucher has the code but a usable gift card does (§8.11.3 legacy path), F15
+   * attaches it as a tender (`params.requires_pin` = `true` when it has a PIN).
    */
-  outcome: z.enum(['applied', 'inactive', 'rejected']),
+  outcome: z.enum(['applied', 'inactive', 'rejected', 'gift_card']),
   /** A §8.8.2 code; null when applied. */
   error_code: z.string().nullable(),
   params: z.record(z.string(), z.string()),
   voucher_id: z.string().nullable(),
   voucher_code_id: z.string().nullable(),
+  /** Set with outcome `gift_card`. */
+  gift_card_id: z.string().nullable(),
 });
 export type ValidateCodeResult = z.infer<typeof ValidateCodeResultSchema>;
 
@@ -1244,7 +1248,7 @@ export const discountValidateCode = registry.define({
   kind: 'read_action',
   title: 'Validate a voucher code',
   summary:
-    'Checks a code entered on a checkout (§8.8.1): normalization, attempt limits (10 per checkout and 30 per IP in 10 minutes, VOUCHER_RATE_LIMITED), then the static checks in order (status, window, channel, already applied, codes per checkout, staff only, usage limit, single-use code, assignment, login, per-customer limit, new customers, customer eligibility, budget, combination with the other codes); a static failure is `rejected`. A valid code is priced with the cart and the codes in `voucher_codes` (the codes already attached): `applied`, or `inactive` with the cart condition it waits for (min spend, quantity, eligible items, delivery, combinability). Live reservations of other checkouts count; those of `checkout_id` do not. Writes nothing.',
+    'Checks a code entered on a checkout (§8.8.1): normalization, attempt limits (10 per checkout and 30 per IP in 10 minutes, VOUCHER_RATE_LIMITED), then the static checks in order (status, window, channel, already applied, codes per checkout, staff only, usage limit, single-use code, assignment, login, per-customer limit, new customers, customer eligibility, budget, combination with the other codes); a static failure is `rejected`. A code no voucher has but a usable gift card of the checkout currency and channel does is `gift_card` (with `gift_card_id`). A valid code is priced with the cart and the codes in `voucher_codes` (the codes already attached): `applied`, or `inactive` with the cart condition it waits for (min spend, quantity, eligible items, delivery, combinability). Live reservations of other checkouts count; those of `checkout_id` do not. Writes nothing.',
   input: DiscountContextSchema.extend({ code: z.string().min(1).max(100) }),
   output: ValidateCodeResultSchema,
   permissions: ['checkouts:write'],
