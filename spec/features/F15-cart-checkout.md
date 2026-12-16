@@ -235,6 +235,7 @@ Standard columns per 01 §4 ("＋ standard columns"). All tables environment-sco
 | — **Attribution & risk** — | | | | | |
 | `visitor_id` | uuid | Y | | FK → `visitor.id` (F19) ON DELETE SET NULL | Anonymous identity |
 | `attribution` | jsonb | N | '{}' | ≤ 4 KB: `utm_source, utm_medium, utm_campaign, utm_term, utm_content, referrer, landing_url, gclid, fbclid, affiliate_id` | Storefront-provided |
+| `tracking_consent` | jsonb | Y | | `{ analytics: bool, marketing: bool, captured_at }` | 03 C-02: shopper consent for server-side analytics/ads forwarding; snapshotted to `sales_order.tracking_consent` (F22) |
 | `ip_address` | inet | Y | | | Last storefront IP (purged after 90 days) |
 | `user_agent` | text | Y | | ≤ 512 | |
 | `captcha_verified_at` | timestamptz | Y | | | Last successful captcha |
@@ -1585,6 +1586,14 @@ Save bar with diff summary; changes audited.
 | **F15.15** F18 reuse | `pricing.calculate_document` for draft orders / order edits (no persistence, manual discounts) | F15.5, F15.6 | F18 draft pricing parity tests |
 
 Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in parallel after F15.8/9.
+
+**Build notes (implementation, F15.1–F15.4)**
+
+- **Operation names.** The operation registry names an operation once for both surfaces, so the Admin operations own the `checkout.*` names that exist on both (`checkout.get`, `checkout.create`, `checkout.metadata_update`, `checkout.complete`; MCP tools `checkout_get`, …). Their Storefront twins in §9.2 are `storefront_checkout.create`, `storefront_checkout.get` and `storefront_checkout.metadata_update` (the F07 `storefront_product.*` / F14 `storefront_customer.*` convention); Storefront-only operations keep the §9.2 names (`checkout.lines_add`, `checkout.touch`, …). Paths are unchanged (`POST /storefront/api/checkout`, `GET /storefront/api/checkout/{id}`). The Admin `checkout.get` arrives with F15.1 (read only, no recalculation); the rest of §9.4 stays with F15.13.
+- **Ports.** F15 reads F07 through `CheckoutCatalog` (`apps/api/src/checkout/ports.ts`, implemented by F07 in `products/checkout-catalog.ts`). The §8.1 steps are pluggable ports (`checkout/pricing/steps.ts`: `BasePrices`, `DiscountEngine`, `DeliveryQuotes`, `TaxCalculator`, `Tenders`) with identity adapters (listing price, no discount, no delivery, no tax, no tender) until F15.4–F15.6 bind F12/F13/F17.
+- **Audit.** Storefront checkout mutations are shopper actions, not admin mutations (F02 §3 "Audit log entry"), and are not audited; their trail is the `checkout.*` events. Admin mutations (F15.13) are audited.
+- **`checkout_discount`** has no public prefix (02): the representation's discount `id` is its `engine_ref` (`ad_<n>`), stable within one calculation. Rows are replaced when a recalculation changes outputs (totals, line prices, problems or the applied discounts); `pricing_version` increments only then. An unchanged `price_hash` before `prices_expire_at` skips the pipeline (mutations and reads alike), so `prices_calculated_at` stays.
+- **Not yet in F15.1:** `checkout.reactivated` on touch (F15.10), F10 reservations on line changes (F15.7), customer attach on create with a customer token (F15.3).
 
 ---
 

@@ -38,6 +38,9 @@ import { DiscountPriceGuard } from './discounts/catalogue-cache.js';
 import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
 import { resolveDiscountDependencies } from './discounts/ports.js';
 import { PriceListsModule, type PriceListsModuleConfig } from './price-lists/price-lists.module.js';
+import { CheckoutModule } from './checkout/checkout.module.js';
+import type { CheckoutModuleOptions } from './checkout/ports.js';
+import { ChannelCheckoutSettingsProvider } from './checkout/settings.js';
 import {
   IntegrationsModule,
   type IntegrationsModuleConfig,
@@ -144,6 +147,8 @@ export class AppModule implements OnApplicationShutdown {
       priceLists?: PriceListsModuleConfig;
       /** Ports of orders (F18): channel restriction, store numbering, clock; tests inject fakes. */
       orders?: OrdersModuleOptions;
+      /** F15: ports of the checkout module (catalog, pricing steps, clock); tests inject fakes. */
+      checkout?: CheckoutModuleOptions;
       integrations?: IntegrationsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** F27: the ports of the layout module (preview keys and others). */
@@ -182,6 +187,7 @@ export class AppModule implements OnApplicationShutdown {
       discounts,
       priceLists,
       orders,
+      checkout,
       integrations,
       auditLog,
       ...gatewayOptions
@@ -231,7 +237,8 @@ export class AppModule implements OnApplicationShutdown {
                     new ChannelPaymentSettingsProvider(resolvePaymentsDependencies(payments)),
                   )
                   .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() }))
-                  .register(new ChannelOrderSettingsProvider()),
+                  .register(new ChannelOrderSettingsProvider())
+                  .register(new ChannelCheckoutSettingsProvider()),
                 assignments: channelWarehouseAssignments,
               }),
               LayoutsModule.forRoot({
@@ -279,6 +286,7 @@ export class AppModule implements OnApplicationShutdown {
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),
               OrdersModule.forRoot(orders),
+              CheckoutModule.forRoot(checkout),
               IntegrationsModule.forRoot(integrations),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),

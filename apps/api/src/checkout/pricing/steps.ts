@@ -1,0 +1,272 @@
+import type { schema } from '@commerce/db';
+import type { CheckoutVariant } from '../ports.js';
+
+// F15 §8.1 the pluggable steps of the pricing pipeline (01 §6.3). Each step is a port onto the
+// module that owns it: step 1 F12 price lists (else the F07 listing), steps 2–5 F13 discounts,
+// step 5 F17 delivery quotes, step 6 F12 taxes, step 8 F13 tenders. Until a module's slice binds
+// its adapter, the identity adapter below answers (91 rule 3): listing price, no discount, no
+// delivery, no tax, no tender. Amounts are 4-decimal units (bigint); ids raw uuids.
+
+export type CheckoutAddressSnapshot = schema.CheckoutAddress;
+
+/** What every step may know about the checkout being priced. */
+export type PricingContext = {
+  environmentId: string;
+  checkoutId: string;
+  channelId: string;
+  currency: string;
+  decimals: number;
+  customerId: string | null;
+  email: string | null;
+  shippingAddress: CheckoutAddressSnapshot | null;
+  billingAddress: CheckoutAddressSnapshot | null;
+  now: Date;
+};
+
+export type BasePriceLine = {
+  lineId: string;
+  variantId: string;
+  /** Aggregated quantity of the variant in the checkout (quantity tiers, §8.1 step 1). */
+  quantity: number;
+  listing: CheckoutVariant;
+};
+
+export type BasePrice = {
+  /** Entered basis, unrounded; null when there is no price at all (`PRICE_UNAVAILABLE`). */
+  amount: bigint | null;
+  source: 'listing' | 'price_list';
+  priceListId: string | null;
+};
+
+/** Step 1 (F12 `price.resolve` ?? F07 listing). */
+export interface BasePrices {
+  resolve(ctx: PricingContext, lines: readonly BasePriceLine[]): Promise<Map<string, BasePrice>>;
+  /** Hash input: the price list version for the channel and customer (§8.2). */
+  version(ctx: PricingContext): Promise<string>;
+}
+
+export type DiscountLine = {
+  lineId: string;
+  variantId: string | null;
+  productId: string | null;
+  quantity: number;
+  /** Rounded base unit price (entered basis). */
+  baseUnit: bigint;
+  /** Price overrides take no catalogue promotion (BR-F15-08). */
+  hasOverride: boolean;
+};
+
+/** An AppliedDiscount (F13 §8.1.3, 01 §6.3) with raw line ids and unit amounts. */
+export type AppliedDiscountInput = {
+  scope: 'line' | 'order' | 'shipping';
+  lineId: string | null;
+  source: 'promotion' | 'voucher' | 'bundle_offer' | 'loyalty' | 'manual' | 'price_list';
+  sourceId: string | null;
+  promotionRuleId: string | null;
+  voucherCode: string | null;
+  voucherCodeId: string | null;
+  discountClass: 'catalogue' | 'line' | 'order' | 'shipping' | null;
+  promotionType: string | null;
+  name: string;
+  reason: string | null;
+  valueType: 'fixed' | 'percentage' | 'fixed_price';
+  value: bigint;
+  amount: bigint;
+  /** Σ = amount for order-scope discounts (01 §6.1). */
+  allocations: { lineId: string; amount: bigint }[];
+  quantityAffected: number | null;
+  applicationCount: number | null;
+  isGiftReward: boolean;
+};
+
+export type DiscountResult = {
+  /** Per line: unit price after the catalogue step (2) and line offers (3) as an amount. */
+  lines: Map<string, { catalogueUnit: bigint; lineOfferAmount: bigint }>;
+  /** Line-, order- and shipping-scope discounts in application order. */
+  applied: AppliedDiscountInput[];
+};
+
+/** Steps 2–4 and the shipping part of step 5 (F13 `evaluate_items_and_order`, `evaluate_shipping`). */
+export interface DiscountEngine {
+  evaluate(ctx: PricingContext, lines: readonly DiscountLine[]): Promise<DiscountResult>;
+  evaluateShipping(
+    ctx: PricingContext,
+    result: DiscountResult,
+    shippingPrice: bigint,
+  ): Promise<AppliedDiscountInput | null>;
+  /** Hash input: F13 `config_version` (§8.2). */
+  version(ctx: PricingContext): Promise<string>;
+}
+
+/** Step 5: the undiscounted price of the selected delivery method (F17). */
+export interface DeliveryQuotes {
+  quote(
+    ctx: PricingContext,
+    facts: { discountedSubtotal: bigint; weightGrams: number },
+  ): Promise<{ price: bigint; taxClassId: string | null } | null>;
+  version(ctx: PricingContext): Promise<string>;
+}
+
+export type TaxLineInput = {
+  lineId: string;
+  variantId: string | null;
+  sku: string | null;
+  taxClassId: string | null;
+  quantity: number;
+  /** Line total after steps 2–4, entered basis. */
+  amount: bigint;
+  undiscountedAmount: bigint;
+  isShippingRequired: boolean;
+};
+
+export type TaxedAmount = {
+  net: bigint;
+  gross: bigint;
+  tax: bigint;
+  /** Percent in 4-decimal units (23 % = 230000n). */
+  rate: bigint;
+  undiscountedNet: bigint;
+  undiscountedGross: bigint;
+};
+
+export type TaxResult = {
+  status: 'not_calculated' | 'calculated' | 'estimated' | 'error';
+  displayGrossPrices: boolean;
+  lines: Map<string, TaxedAmount>;
+  shipping: TaxedAmount;
+  error: { code: string; message: string; app_id?: string } | null;
+  taxExemptionId: string | null;
+};
+
+/** Step 6 (F12 `tax.calculate`, flat rates or the `checkout.calculate_taxes` app). */
+export interface TaxCalculator {
+  calculate(
+    ctx: PricingContext,
+    doc: {
+      lines: readonly TaxLineInput[];
+      shipping: { amount: bigint; undiscounted: bigint; taxClassId: string | null } | null;
+    },
+  ): Promise<TaxResult>;
+  /** Hash input: F12 tax config version of the channel (§8.2). */
+  version(ctx: PricingContext): Promise<string>;
+}
+
+/** Step 8 (F13 `apply_tenders`): gift cards, then store credit. */
+export interface Tenders {
+  apply(
+    ctx: PricingContext,
+    totalGross: bigint,
+  ): Promise<{ giftCardApplied: bigint; storeCreditApplied: bigint }>;
+}
+
+export type PricingSteps = {
+  basePrices: BasePrices;
+  discounts: DiscountEngine;
+  delivery: DeliveryQuotes;
+  taxes: TaxCalculator;
+  tenders: Tenders;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Identity adapters
+
+/** Step 1 without F12: the F07 channel listing price. */
+export class ListingBasePrices implements BasePrices {
+  resolve(_ctx: PricingContext, lines: readonly BasePriceLine[]): Promise<Map<string, BasePrice>> {
+    const out = new Map<string, BasePrice>();
+    for (const line of lines) {
+      out.set(line.lineId, {
+        amount: line.listing.price === null ? null : unitsOf(line.listing.price),
+        source: 'listing',
+        priceListId: null,
+      });
+    }
+    return Promise.resolve(out);
+  }
+  version(): Promise<string> {
+    return Promise.resolve('listing');
+  }
+}
+
+export class NoDiscounts implements DiscountEngine {
+  evaluate(_ctx: PricingContext, lines: readonly DiscountLine[]): Promise<DiscountResult> {
+    return Promise.resolve({
+      lines: new Map(
+        lines.map((line) => [line.lineId, { catalogueUnit: line.baseUnit, lineOfferAmount: 0n }]),
+      ),
+      applied: [],
+    });
+  }
+  evaluateShipping(): Promise<AppliedDiscountInput | null> {
+    return Promise.resolve(null);
+  }
+  version(): Promise<string> {
+    return Promise.resolve('none');
+  }
+}
+
+export class NoDelivery implements DeliveryQuotes {
+  quote(): Promise<null> {
+    return Promise.resolve(null);
+  }
+  version(): Promise<string> {
+    return Promise.resolve('none');
+  }
+}
+
+const untaxed = (amount: bigint, undiscounted: bigint): TaxedAmount => ({
+  net: amount,
+  gross: amount,
+  tax: 0n,
+  rate: 0n,
+  undiscountedNet: undiscounted,
+  undiscountedGross: undiscounted,
+});
+
+/** No tax engine: net = gross = the entered amount. */
+export class NoTaxes implements TaxCalculator {
+  calculate(
+    _ctx: PricingContext,
+    doc: Parameters<TaxCalculator['calculate']>[1],
+  ): Promise<TaxResult> {
+    return Promise.resolve({
+      status: 'not_calculated',
+      displayGrossPrices: true,
+      lines: new Map(
+        doc.lines.map((line) => [line.lineId, untaxed(line.amount, line.undiscountedAmount)]),
+      ),
+      shipping: untaxed(doc.shipping?.amount ?? 0n, doc.shipping?.undiscounted ?? 0n),
+      error: null,
+      taxExemptionId: null,
+    });
+  }
+  version(): Promise<string> {
+    return Promise.resolve('none');
+  }
+}
+
+export class NoTenders implements Tenders {
+  apply(): Promise<{ giftCardApplied: bigint; storeCreditApplied: bigint }> {
+    return Promise.resolve({ giftCardApplied: 0n, storeCreditApplied: 0n });
+  }
+}
+
+const SCALE = 10_000n;
+
+/** numeric(19,4) text → 4-decimal units. */
+export function unitsOf(value: string): bigint {
+  const negative = value.startsWith('-');
+  const [whole = '0', fraction = ''] = (negative ? value.slice(1) : value).split('.');
+  const units = BigInt(whole) * SCALE + BigInt((fraction + '0000').slice(0, 4));
+  return negative ? -units : units;
+}
+
+export function defaultPricingSteps(overrides: Partial<PricingSteps> = {}): PricingSteps {
+  return {
+    basePrices: overrides.basePrices ?? new ListingBasePrices(),
+    discounts: overrides.discounts ?? new NoDiscounts(),
+    delivery: overrides.delivery ?? new NoDelivery(),
+    taxes: overrides.taxes ?? new NoTaxes(),
+    tenders: overrides.tenders ?? new NoTenders(),
+  };
+}

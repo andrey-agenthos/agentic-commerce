@@ -154,3 +154,5 @@ import './developer-logs.js';
 export * from './developer-logs.js';
 import './orders.js';
 export * from './orders.js';
+import './checkout.js';
+export * from './checkout.js';

@@ -1,0 +1,653 @@
+import { createHash } from 'node:crypto';
+import { db, eq, schema, sql } from '@commerce/db';
+import { formatDecimal, roundCurrency } from '../../taxes/engine/money.js';
+import type { CheckoutCatalog, CheckoutVariant } from '../ports.js';
+import { carrySince, makeProblem, type StoredProblem } from '../problems.js';
+import { loadCheckoutSettings, type CheckoutSettings } from '../settings.js';
+import type { CheckoutRow, LineRow } from '../store.js';
+import {
+  unitsOf,
+  type AppliedDiscountInput,
+  type PricingContext,
+  type PricingSteps,
+  type TaxedAmount,
+} from './steps.js';
+
+// F15 §8.1 the pricing pipeline (01 §6.3) and §8.2 the price hash. One function from the stored
+// checkout to prices, discounts, taxes, totals, tenders and problems; deterministic for the same
+// inputs, so an unchanged hash within `prices_expire_at` skips the work (BR-F15-20).
+
+export type PipelineDeps = {
+  catalog: CheckoutCatalog;
+  steps: PricingSteps;
+  now: () => Date;
+  /**
+   * Extra checkout-level problems computed from the stored checkout (addresses, identity).
+   * Problems that depend only on hashed inputs belong here.
+   */
+  checkoutProblems?: (
+    row: CheckoutRow,
+    settings: CheckoutSettings,
+    facts: { requiresShipping: boolean },
+    now: Date,
+  ) => Promise<StoredProblem[]>;
+};
+
+export type RecalcOutcome = {
+  row: CheckoutRow;
+  lines: LineRow[];
+  /** The pipeline ran (false: the stored prices were still valid). */
+  recalculated: boolean;
+  /** The run changed outputs (`pricing_version` was incremented). */
+  changed: boolean;
+};
+
+/** §8.1 hash version: bump when the algorithm changes. */
+const PIPELINE_VERSION = 3;
+
+const ZERO = 0n;
+const sum = (values: Iterable<bigint>): bigint => {
+  let total = ZERO;
+  for (const value of values) total += value;
+  return total;
+};
+const max0 = (value: bigint) => (value < ZERO ? ZERO : value);
+const numeric = (units: bigint) => formatDecimal(units, 4);
+
+/** ROUND_HALF_UP of 4-decimal units to `decimals` places (01 §6.1). */
+export const roundMinor = (units: bigint, decimals: number): bigint =>
+  roundCurrency(units, 1n, decimals);
+
+/** `amount / quantity` rounded to the minor unit (unit prices are display values, §5.2). */
+const perUnit = (amount: bigint, quantity: number, decimals: number): bigint =>
+  quantity <= 0 ? ZERO : roundCurrency(amount, BigInt(quantity), decimals);
+
+export async function currencyDecimals(code: string): Promise<number> {
+  const [row] = await db
+    .select({ decimals: schema.currency.decimals })
+    .from(schema.currency)
+    .where(eq(schema.currency.code, code))
+    .limit(1);
+  return row?.decimals ?? 2;
+}
+
+export async function linesOf(checkoutId: string): Promise<LineRow[]> {
+  return db
+    .select()
+    .from(schema.checkoutLine)
+    .where(eq(schema.checkoutLine.checkout_id, checkoutId))
+    .orderBy(schema.checkoutLine.sort_index, schema.checkoutLine.id);
+}
+
+/** Canonical JSON: object keys sorted, so equal inputs hash equally. */
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null);
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+}
+
+const sha = (algorithm: 'sha1' | 'sha256', text: string) =>
+  createHash(algorithm).update(text).digest('hex');
+
+/** §8.2 `price_hash` over everything that can change a price, at an hourly time bucket. */
+export function priceHash(input: {
+  row: CheckoutRow;
+  settings: CheckoutSettings;
+  lines: readonly LineRow[];
+  variants: ReadonlyMap<string, CheckoutVariant>;
+  versions: readonly string[];
+  now: Date;
+}): string {
+  const { row, settings, lines, variants, versions, now } = input;
+  const bucket = new Date(now);
+  bucket.setUTCMinutes(0, 0, 0);
+  const listingUpdatedAt = lines
+    .map((line) => (line.variant_id ? variants.get(line.variant_id)?.listingUpdatedAt : null))
+    .filter((value): value is string => typeof value === 'string')
+    .sort()
+    .at(-1);
+  const ship = row.shipping_address;
+  const bill = row.billing_address;
+  return sha(
+    'sha256',
+    canonical({
+      v: PIPELINE_VERSION,
+      channel: [row.channel_id, settings.version],
+      now_bucket: bucket.toISOString(),
+      customer: [row.customer_id, row.email, row.tax_exemption_id],
+      lines: [...lines]
+        .sort((a, b) => a.sort_index - b.sort_index || (a.id < b.id ? -1 : 1))
+        .map((line) => [
+          line.id,
+          line.line_kind,
+          line.variant_id,
+          line.quantity,
+          sha('sha1', canonical(line.metadata)),
+          line.price_override_amount,
+          line.bundle_parent_line_id,
+          line.gift_promotion_rule_id,
+        ]),
+      addresses: [
+        ship?.country ?? null,
+        ship?.country_area ?? null,
+        ship?.postal_code ?? null,
+        ship?.city ?? null,
+        ship?.is_partial ?? null,
+        ship?.street_address_1 ?? null,
+        ship?.phone ?? null,
+        bill?.country ?? null,
+        bill?.vat_id ?? null,
+        bill?.street_address_1 ?? null,
+      ],
+      codes: [
+        row.promo_codes.map((code) => code.code),
+        [...row.declined_gift_rule_ids].sort(),
+        row.selected_gift_variants,
+      ],
+      store_credit: [row.store_credit_requested, row.store_credit_requested_amount],
+      versions: [...versions, listingUpdatedAt ?? null],
+    }),
+  );
+}
+
+type PricedLine = {
+  row: LineRow;
+  variant: CheckoutVariant | undefined;
+  base: bigint;
+  source: LineRow['price_source'];
+  priceListId: string | null;
+  catalogueUnit: bigint;
+  lineDiscount: bigint;
+  orderAllocated: bigint;
+  amount: bigint;
+  undiscounted: bigint;
+  taxed: TaxedAmount;
+  problems: StoredProblem[];
+};
+
+/** Treats numeric text from the database and from code alike ("99.0000" vs "99"). */
+const num = (value: string | null): string | null =>
+  value === null ? null : numeric(unitsOf(value));
+
+type DiscountKey = [string, string | null, string, string | null, string | null];
+
+const storedKey = (d: schema.CheckoutDiscountRow): DiscountKey => [
+  d.scope,
+  d.line_id,
+  d.source,
+  d.source_id,
+  num(d.amount),
+];
+const appliedKey = (d: AppliedDiscountInput): DiscountKey => [
+  d.scope,
+  d.lineId,
+  d.source,
+  d.sourceId,
+  numeric(d.amount),
+];
+
+/** §5.3: the AppliedDiscounts of the last calculation, in application order. */
+export async function discountsOf(checkoutId: string): Promise<schema.CheckoutDiscountRow[]> {
+  return db
+    .select()
+    .from(schema.checkoutDiscount)
+    .where(eq(schema.checkoutDiscount.checkout_id, checkoutId))
+    .orderBy(schema.checkoutDiscount.sort);
+}
+
+/** Outputs whose change counts as a change (`pricing_version`, `checkout.updated`). */
+function fingerprint(
+  row: CheckoutRow,
+  lines: readonly LineRow[],
+  discounts: readonly DiscountKey[],
+): string {
+  return canonical({
+    discounts,
+    totals: [
+      num(row.subtotal_net_amount),
+      num(row.subtotal_gross_amount),
+      num(row.shipping_gross_amount),
+      num(row.discount_total_amount),
+      num(row.tax_total_amount),
+      num(row.total_gross_amount),
+      num(row.amount_due_amount),
+      row.tax_status,
+    ],
+    lines: lines.map((line) => [
+      line.id,
+      line.quantity,
+      num(line.unit_price_gross_amount),
+      num(line.total_net_amount),
+      num(line.total_gross_amount),
+    ]),
+    problems: row.problems.map((p) => [p.code, p.line_id ?? null]),
+  });
+}
+
+/**
+ * §8.1 `recalculate`. The caller holds the checkout row lock (mutations) or accepts a read of the
+ * stored values. `force` bypasses the hash (completion, admin `checkout.recalculate`).
+ */
+export async function recalculate(
+  deps: PipelineDeps,
+  row: CheckoutRow,
+  options: { force?: boolean } = {},
+): Promise<RecalcOutcome> {
+  const now = deps.now();
+  const settings = await loadCheckoutSettings(row.channel_id);
+  const lines = await linesOf(row.id);
+  const decimals = await currencyDecimals(row.currency);
+  const variantIds = [
+    ...new Set(lines.flatMap((line) => (line.variant_id ? [line.variant_id] : []))),
+  ];
+  const variants = await deps.catalog.variants(row.channel_id, variantIds, now);
+  const ctx: PricingContext = {
+    environmentId: row.environment_id,
+    checkoutId: row.id,
+    channelId: row.channel_id,
+    currency: row.currency,
+    decimals,
+    customerId: row.customer_id,
+    email: row.email,
+    shippingAddress: row.shipping_address,
+    billingAddress: row.billing_address,
+    now,
+  };
+  const steps = deps.steps;
+  const versions = await Promise.all([
+    steps.basePrices.version(ctx),
+    steps.discounts.version(ctx),
+    steps.delivery.version(ctx),
+    steps.taxes.version(ctx),
+  ]);
+  const hash = priceHash({ row, settings, lines, variants, versions, now });
+  if (
+    options.force !== true &&
+    row.price_hash === hash &&
+    row.prices_expire_at !== null &&
+    row.prices_expire_at > now
+  ) {
+    return { row, lines, recalculated: false, changed: false };
+  }
+
+  // ---- Step 1: base unit prices ---------------------------------------------------------
+  const quantityOfVariant = new Map<string, number>();
+  for (const line of lines) {
+    if (line.variant_id) {
+      quantityOfVariant.set(
+        line.variant_id,
+        (quantityOfVariant.get(line.variant_id) ?? 0) + line.quantity,
+      );
+    }
+  }
+  const priceable = lines.flatMap((line) => {
+    const listing = line.variant_id ? variants.get(line.variant_id) : undefined;
+    return line.line_kind !== 'bundle_component' &&
+      line.price_override_amount === null &&
+      line.variant_id &&
+      listing
+      ? [
+          {
+            lineId: line.id,
+            variantId: line.variant_id,
+            quantity: quantityOfVariant.get(line.variant_id) ?? line.quantity,
+            listing,
+          },
+        ]
+      : [];
+  });
+  const bases = await steps.basePrices.resolve(ctx, priceable);
+  const maxPerLine = settings.max_quantity_per_line ?? 100_000;
+
+  const priced: PricedLine[] = lines.map((line) => {
+    const variant = line.variant_id ? variants.get(line.variant_id) : undefined;
+    const problems: StoredProblem[] = [];
+    const refs = { lineId: line.id, variantId: line.variant_id };
+    let base: bigint;
+    let source: LineRow['price_source'] = line.price_source;
+    let priceListId: string | null = line.price_list_id;
+    if (line.line_kind === 'bundle_component') {
+      base = ZERO;
+    } else if (line.price_override_amount !== null) {
+      base = unitsOf(line.price_override_amount);
+      source = 'override';
+      priceListId = null;
+    } else {
+      const resolved = bases.get(line.id);
+      if (resolved?.amount === null || resolved?.amount === undefined) {
+        base = unitsOf(line.base_unit_price_amount);
+        if (variant) problems.push(makeProblem('PRICE_UNAVAILABLE', now, refs));
+      } else {
+        base = resolved.amount;
+        source = resolved.source;
+        priceListId = resolved.priceListId;
+      }
+    }
+    if (!line.variant_id || !variant) {
+      problems.push(makeProblem('VARIANT_DELETED', now, refs));
+    } else if (!variant.purchasable && variant.reason !== 'no_price') {
+      problems.push(
+        makeProblem('VARIANT_NOT_AVAILABLE', now, { ...refs, details: { reason: variant.reason } }),
+      );
+    }
+    if (variant && !line.is_gift) {
+      const allowed = Math.min(maxPerLine, variant.maxQuantity ?? Number.MAX_SAFE_INTEGER);
+      if (line.quantity > allowed) {
+        problems.push(
+          makeProblem('QUANTITY_LIMIT_EXCEEDED', now, {
+            ...refs,
+            details: { max_quantity: allowed, reason: 'per_checkout' },
+          }),
+        );
+      }
+    }
+    base = roundMinor(base, decimals);
+    return {
+      row: line,
+      variant,
+      base,
+      source,
+      priceListId,
+      catalogueUnit: base,
+      lineDiscount: ZERO,
+      orderAllocated: ZERO,
+      amount: ZERO,
+      undiscounted: base * BigInt(line.quantity),
+      taxed: {
+        net: ZERO,
+        gross: ZERO,
+        tax: ZERO,
+        rate: ZERO,
+        undiscountedNet: ZERO,
+        undiscountedGross: ZERO,
+      },
+      problems,
+    };
+  });
+  const byId = new Map(priced.map((line) => [line.row.id, line]));
+
+  // ---- Steps 2–4: discounts (F13) ---------------------------------------------------------
+  const discountable = priced.filter((line) => line.row.line_kind !== 'bundle_component');
+  const r1 = await steps.discounts.evaluate(
+    ctx,
+    discountable.map((line) => ({
+      lineId: line.row.id,
+      variantId: line.row.variant_id,
+      productId: line.row.product_id,
+      quantity: line.row.quantity,
+      baseUnit: line.base,
+      hasOverride: line.row.price_override_amount !== null,
+    })),
+  );
+  for (const line of discountable) {
+    const result = r1.lines.get(line.row.id);
+    if (!result) continue;
+    line.catalogueUnit = roundMinor(result.catalogueUnit, decimals);
+    line.lineDiscount =
+      (line.base - line.catalogueUnit) * BigInt(line.row.quantity) +
+      roundMinor(result.lineOfferAmount, decimals);
+  }
+  const applied: AppliedDiscountInput[] = [...r1.applied];
+  for (const discount of applied) {
+    if (discount.scope !== 'order') continue;
+    const allocated = sum(discount.allocations.map((a) => a.amount));
+    if (allocated !== discount.amount) {
+      throw new Error(
+        `Order discount allocations (${numeric(allocated)}) differ from its amount (${numeric(discount.amount)}).`,
+      );
+    }
+    for (const allocation of discount.allocations) {
+      const line = byId.get(allocation.lineId);
+      if (line) line.orderAllocated += allocation.amount;
+    }
+  }
+  for (const line of priced) {
+    line.amount = max0(line.undiscounted - line.lineDiscount - line.orderAllocated);
+  }
+  const discountedSubtotal = sum(priced.map((line) => line.amount));
+
+  // ---- Step 5: delivery -----------------------------------------------------------------
+  const requiresShipping = lines.some((line) => line.is_shipping_required);
+  const weightGrams = priced.reduce(
+    (total, line) =>
+      total +
+      (line.variant?.weightGrams ? Number(line.variant.weightGrams) : 0) * line.row.quantity,
+    0,
+  );
+  const quote = requiresShipping
+    ? await steps.delivery.quote(ctx, { discountedSubtotal, weightGrams })
+    : null;
+  const shippingPrice = roundMinor(quote?.price ?? ZERO, decimals);
+  const shippingDiscount = quote
+    ? await steps.discounts.evaluateShipping(ctx, r1, shippingPrice)
+    : null;
+  if (shippingDiscount) applied.push(shippingDiscount);
+  const shippingDiscountAmount =
+    shippingDiscount === null
+      ? ZERO
+      : shippingDiscount.amount > shippingPrice
+        ? shippingPrice
+        : shippingDiscount.amount;
+  const shippingAfter = shippingPrice - shippingDiscountAmount;
+
+  // ---- Step 6: taxes (F12) ----------------------------------------------------------------
+  const taxable = priced.filter((line) => line.row.line_kind !== 'bundle_parent');
+  const tax = await steps.taxes.calculate(ctx, {
+    lines: taxable.map((line) => ({
+      lineId: line.row.id,
+      variantId: line.row.variant_id,
+      sku: line.row.sku,
+      taxClassId: line.variant?.taxClassId ?? line.row.tax_class_id,
+      quantity: line.row.quantity,
+      amount: line.amount,
+      undiscountedAmount: line.undiscounted,
+      isShippingRequired: line.row.is_shipping_required,
+    })),
+    shipping: quote
+      ? { amount: shippingAfter, undiscounted: shippingPrice, taxClassId: quote.taxClassId }
+      : null,
+  });
+  const checkoutProblems: StoredProblem[] = [];
+  const failed = tax.status === 'error';
+  if (failed) checkoutProblems.push(makeProblem('TAX_CALCULATION_FAILED', now));
+  if (tax.status === 'estimated') checkoutProblems.push(makeProblem('TAX_ESTIMATED', now));
+
+  // ---- Step 7: totals ---------------------------------------------------------------------
+  for (const line of priced) {
+    const result = failed ? undefined : tax.lines.get(line.row.id);
+    line.taxed = result ?? {
+      net: line.amount,
+      gross: line.amount,
+      tax: ZERO,
+      rate: ZERO,
+      undiscountedNet: line.undiscounted,
+      undiscountedGross: line.undiscounted,
+    };
+  }
+  const leaves = priced.filter((line) => line.row.line_kind !== 'bundle_parent');
+  const subtotalNet = sum(leaves.map((line) => line.taxed.net));
+  const subtotalGross = sum(leaves.map((line) => line.taxed.gross));
+  const subtotalUndiscountedNet = sum(leaves.map((line) => line.taxed.undiscountedNet));
+  const subtotalUndiscountedGross = sum(leaves.map((line) => line.taxed.undiscountedGross));
+  const shipping: TaxedAmount =
+    failed || !quote
+      ? {
+          net: shippingAfter,
+          gross: shippingAfter,
+          tax: ZERO,
+          rate: ZERO,
+          undiscountedNet: shippingPrice,
+          undiscountedGross: shippingPrice,
+        }
+      : tax.shipping;
+  const totalNet = subtotalNet + shipping.net;
+  const totalGross = subtotalGross + shipping.gross;
+  // BR-F15-22: tax_total = total_gross − total_net exactly; components are the truth.
+  const taxTotal = sum(leaves.map((line) => line.taxed.tax)) + shipping.tax;
+  if (taxTotal !== totalGross - totalNet) {
+    throw new Error(
+      `Tax components (${numeric(taxTotal)}) differ from gross − net (${numeric(totalGross - totalNet)}).`,
+    );
+  }
+  const lineDiscountTotal = sum(priced.map((line) => line.lineDiscount));
+  const orderDiscountTotal = sum(applied.filter((d) => d.scope === 'order').map((d) => d.amount));
+
+  // ---- Step 8: tenders --------------------------------------------------------------------
+  const tenders = await steps.tenders.apply(ctx, totalGross);
+  const tendered = tenders.giftCardApplied + tenders.storeCreditApplied;
+  const amountDue = max0(totalGross - tendered);
+
+  // ---- Problems ---------------------------------------------------------------------------
+  const nonGift = lines.filter((line) => !line.is_gift);
+  if (nonGift.length === 0) checkoutProblems.push(makeProblem('EMPTY_CHECKOUT', now));
+  if (row.email === null && row.customer_id === null) {
+    checkoutProblems.push(makeProblem('EMAIL_REQUIRED', now));
+  }
+  if (deps.checkoutProblems) {
+    checkoutProblems.push(
+      ...(await deps.checkoutProblems(row, settings, { requiresShipping }, now)),
+    );
+  }
+  const problems = carrySince(row.problems, [
+    ...priced.flatMap((line) => line.problems),
+    ...checkoutProblems,
+  ]);
+
+  // ---- Persist ----------------------------------------------------------------------------
+  const persistedLines: LineRow[] = [];
+  for (const line of priced) {
+    const q = line.row.quantity;
+    const values = {
+      price_source: line.source,
+      price_list_id: line.priceListId,
+      base_unit_price_amount: numeric(line.base),
+      catalogue_unit_price_amount: numeric(line.catalogueUnit),
+      prior_unit_price_amount: line.row.prior_unit_price_amount ?? numeric(line.catalogueUnit),
+      undiscounted_unit_price_net_amount: numeric(perUnit(line.taxed.undiscountedNet, q, decimals)),
+      undiscounted_unit_price_gross_amount: numeric(
+        perUnit(line.taxed.undiscountedGross, q, decimals),
+      ),
+      unit_price_net_amount: numeric(perUnit(line.taxed.net, q, decimals)),
+      unit_price_gross_amount: numeric(perUnit(line.taxed.gross, q, decimals)),
+      undiscounted_total_net_amount: numeric(line.taxed.undiscountedNet),
+      undiscounted_total_gross_amount: numeric(line.taxed.undiscountedGross),
+      line_discount_amount: numeric(line.lineDiscount),
+      order_discount_allocated_amount: numeric(line.orderAllocated),
+      total_net_amount: numeric(line.taxed.net),
+      total_gross_amount: numeric(line.taxed.gross),
+      tax_amount: numeric(line.taxed.tax),
+      tax_rate: numeric(line.taxed.rate),
+      ...(line.variant
+        ? {
+            product_name: line.variant.productName,
+            variant_name: line.variant.variantName,
+            sku: line.variant.sku,
+            thumbnail_asset_id: line.variant.thumbnailAssetId,
+            tax_class_id: line.variant.taxClassId,
+            compare_at_unit_price_amount: line.variant.compareAt,
+            unit_weight_grams: line.variant.weightGrams,
+          }
+        : {}),
+    };
+    const [updated] = await db
+      .update(schema.checkoutLine)
+      .set(values)
+      .where(eq(schema.checkoutLine.id, line.row.id))
+      .returning();
+    persistedLines.push(updated ?? { ...line.row, ...values });
+  }
+
+  const ttlMs = settings.price_ttl_minutes * 60_000;
+  const totals = {
+    subtotal_undiscounted_net_amount: numeric(subtotalUndiscountedNet),
+    subtotal_undiscounted_gross_amount: numeric(subtotalUndiscountedGross),
+    subtotal_net_amount: numeric(subtotalNet),
+    subtotal_gross_amount: numeric(subtotalGross),
+    line_discount_amount: numeric(lineDiscountTotal),
+    order_discount_amount: numeric(orderDiscountTotal),
+    shipping_undiscounted_net_amount: numeric(shipping.undiscountedNet),
+    shipping_undiscounted_gross_amount: numeric(shipping.undiscountedGross),
+    shipping_discount_amount: numeric(shippingDiscountAmount),
+    shipping_net_amount: numeric(shipping.net),
+    shipping_gross_amount: numeric(shipping.gross),
+    shipping_tax_amount: numeric(shipping.tax),
+    shipping_tax_rate: numeric(shipping.rate),
+    discount_total_amount: numeric(lineDiscountTotal + orderDiscountTotal + shippingDiscountAmount),
+    tax_total_amount: numeric(taxTotal),
+    total_net_amount: numeric(totalNet),
+    total_gross_amount: numeric(totalGross),
+    undiscounted_total_net_amount: numeric(subtotalUndiscountedNet + shipping.undiscountedNet),
+    undiscounted_total_gross_amount: numeric(
+      subtotalUndiscountedGross + shipping.undiscountedGross,
+    ),
+    gift_card_applied_amount: numeric(tenders.giftCardApplied),
+    store_credit_applied_amount: numeric(tenders.storeCreditApplied),
+    amount_due_amount: numeric(amountDue),
+    tax_status: tax.status,
+    tax_error: tax.error ? { ...tax.error, at: now.toISOString() } : null,
+    tax_exemption_id: tax.taxExemptionId,
+    problems,
+    has_blocking_problems: problems.some((p) => p.severity === 'blocking'),
+    requires_shipping: requiresShipping,
+    total_weight_grams: String(weightGrams),
+    line_count: lines.length,
+    quantity_total: lines.reduce((total, line) => total + line.quantity, 0),
+    is_gift_wrapped: lines.some((line) => line.line_kind === 'gift_wrap'),
+  };
+  const stored = await discountsOf(row.id);
+  const before = fingerprint(row, lines, stored.map(storedKey));
+  const after = fingerprint({ ...row, ...totals }, persistedLines, applied.map(appliedKey));
+  const changed = before !== after || row.prices_calculated_at === null;
+  if (changed) {
+    // §5.3: replaced atomically (same transaction) when outputs change.
+    await db.delete(schema.checkoutDiscount).where(eq(schema.checkoutDiscount.checkout_id, row.id));
+    if (applied.length > 0) {
+      await db.insert(schema.checkoutDiscount).values(
+        applied.map((d, index) => ({
+          checkout_id: row.id,
+          engine_ref: `ad_${String(index + 1)}`,
+          sort: index,
+          scope: d.scope,
+          line_id: d.scope === 'line' ? d.lineId : null,
+          source: d.source,
+          source_id: d.sourceId,
+          promotion_rule_id: d.promotionRuleId,
+          voucher_code: d.voucherCode,
+          voucher_code_id: d.voucherCodeId,
+          discount_class: d.discountClass,
+          promotion_type: d.promotionType,
+          name: d.name,
+          reason: d.reason,
+          value_type: d.valueType,
+          value: numeric(d.value),
+          amount: numeric(d.amount),
+          currency: row.currency,
+          allocations: d.allocations.map((a) => ({ line_id: a.lineId, amount: numeric(a.amount) })),
+          quantity_affected: d.quantityAffected,
+          application_count: d.applicationCount,
+          is_gift_reward: d.isGiftReward,
+        })),
+      );
+    }
+  }
+  const [saved] = await db
+    .update(schema.checkout)
+    .set({
+      ...totals,
+      price_hash: hash,
+      prices_calculated_at: now,
+      prices_expire_at: new Date(now.getTime() + ttlMs),
+      pricing_version: changed ? sql`${schema.checkout.pricing_version} + 1` : row.pricing_version,
+    })
+    .where(eq(schema.checkout.id, row.id))
+    .returning();
+  return {
+    row: saved ?? row,
+    lines: await linesOf(row.id),
+    recalculated: true,
+    changed,
+  };
+}
