@@ -1,6 +1,14 @@
 import {
   checkoutError,
+  customerError,
+  decodePublicId,
   encodePublicId,
+  type CheckoutAddressInput,
+  type checkoutAddressFromAccount,
+  type checkoutBillingAddressUpdate,
+  type checkoutCustomerAttach,
+  type checkoutCustomerDetach,
+  type checkoutShippingAddressUpdate,
   type checkoutEmailUpdate,
   type checkoutGet,
   type checkoutLinesAdd,
@@ -16,6 +24,13 @@ import { environmentOf } from '../attributes/support.js';
 import { normalizeEmail } from '../customers/rules.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
+import {
+  addressProblems,
+  inputOfAccountAddress,
+  validateAddress,
+  type CheckoutAddress,
+} from './addresses.js';
+import { attachCustomer, detachPatch, type MergeResult } from './customer.js';
 import {
   addLines,
   deleteLines,
@@ -37,12 +52,13 @@ import {
   expiresAt,
   loadAdminCheckout,
   loadStorefrontCheckout,
+  notFound,
   type CheckoutRow,
   type LineRow,
 } from './store.js';
 
-// F15 §9.2 Storefront operations of F15.1 (create, get, touch, lines, email, metadata) and the
-// Admin `checkout.get`. Every mutation locks the checkout row, checks it is mutable, applies its
+// F15 §9.2 Storefront operations of F15.1 (create, get, touch, lines, email, metadata), F15.3
+// (addresses, customer attach/detach with the §8.10 cart merge) and the Admin `checkout.get`. Every mutation locks the checkout row, checks it is mutable, applies its
 // change, touches activity (§8.12), bumps `version`, recalculates (§8.1) and emits
 // `checkout.updated` with the lines that changed.
 
@@ -70,7 +86,12 @@ type MutationResult = {
 };
 
 export function checkoutHandlers(deps: CheckoutDependencies) {
-  const pipeline: PipelineDeps = { catalog: deps.catalog, steps: deps.steps, now: deps.now };
+  const pipeline: PipelineDeps = {
+    catalog: deps.catalog,
+    steps: deps.steps,
+    now: deps.now,
+    checkoutProblems: addressProblems(deps.customers),
+  };
 
   const lineContext = (
     context: OperationContext,
@@ -170,6 +191,52 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
 
   // -------------------------------------------------------------------------------------------
 
+  /** §8.12: the expiry of a checkout from its stored facts (after lines or customer changed). */
+  async function refreshExpiry(row: CheckoutRow, settings: CheckoutSettings): Promise<CheckoutRow> {
+    const [{ count } = { count: 0 }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.checkoutLine)
+      .where(eq(schema.checkoutLine.checkout_id, row.id));
+    const [updated] = await db
+      .update(schema.checkout)
+      .set({
+        expires_at: expiresAt(
+          { lineCount: count, customerId: row.customer_id, email: row.email },
+          settings,
+          deps.now(),
+        ),
+      })
+      .where(eq(schema.checkout.id, row.id))
+      .returning();
+    return updated ?? row;
+  }
+
+  /** BR-F15-14: the billing snapshot mirrors shipping (phone and VAT id included). */
+  const mirror = (address: CheckoutAddress): CheckoutAddress => ({ ...address });
+
+  async function emitCustomerAttached(
+    context: OperationContext,
+    row: CheckoutRow,
+    merge: MergeResult,
+  ) {
+    await emitCheckoutEvent(context, 'checkout.customer_attached', row, {
+      checkout_id: encodePublicId('chk', row.id),
+      customer_id: encodePublicId('cus', row.customer_id as string),
+      channel_id: encodePublicId('chn', row.channel_id),
+      merged_checkout_id:
+        merge.mergedCheckoutId === null ? null : encodePublicId('chk', merge.mergedCheckoutId),
+      lines_merged: merge.linesMerged,
+      lines_skipped: merge.linesSkipped,
+    });
+  }
+
+  const presentMerge = (merge: MergeResult) => ({
+    merged_checkout_id:
+      merge.mergedCheckoutId === null ? null : encodePublicId('chk', merge.mergedCheckoutId),
+    lines_merged: merge.linesMerged,
+    lines_skipped: merge.linesSkipped,
+  });
+
   const create: OperationHandler<typeof storefrontCheckoutCreate> = async (input, context) => {
     environmentOf(context);
     const channel = await resolveStorefrontChannel(context, {
@@ -179,6 +246,16 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     if (input.metadata) assertStorefrontMetadata(input.metadata, 'metadata');
     const email = input.email === undefined ? null : normalizeEmail(input.email);
     const settings = await loadCheckoutSettings(channel.id);
+    const shipping = input.shipping_address
+      ? await validateAddress(input.shipping_address, settings, { field: 'shipping_address' })
+      : null;
+    const sameAsShipping = input.billing_same_as_shipping === true;
+    const billing =
+      sameAsShipping && shipping
+        ? mirror(shipping)
+        : input.billing_address
+          ? await validateAddress(input.billing_address, settings, { field: 'billing_address' })
+          : null;
     const now = deps.now();
     const [inserted] = await db
       .insert(schema.checkout)
@@ -190,6 +267,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         email_captured_at: email === null ? null : now,
         locale: channel.locale,
         customer_note: input.customer_note ?? null,
+        shipping_address: shipping,
+        billing_address: billing,
+        billing_same_as_shipping: sameAsShipping,
         metadata: input.metadata ?? {},
         attribution: input.attribution ?? {},
         visitor_id: input.visitor_id ?? null,
@@ -202,25 +282,36 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     let row = inserted as CheckoutRow;
     if (input.lines && input.lines.length > 0) {
       await addLines(lineContext(context, row, settings), [], input.lines, noLineChanges());
-      const [{ count } = { count: 0 }] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(schema.checkoutLine)
-        .where(eq(schema.checkoutLine.checkout_id, row.id));
+    }
+    // §9.2: with a customer token the checkout is attached at once (and the §8.10 merge runs).
+    let attached: { merge: MergeResult; emailCaptured: boolean } | null = null;
+    if (context.customer) {
+      const outcome = await attachCustomer(
+        context,
+        row,
+        context.customer.customerId,
+        settings,
+        { customers: deps.customers, catalog: deps.catalog, now },
+        noLineChanges(),
+      );
       const [updated] = await db
         .update(schema.checkout)
-        .set({
-          expires_at: expiresAt({ lineCount: count, customerId: null, email }, settings, now),
-        })
+        .set(outcome.patch)
         .where(eq(schema.checkout.id, row.id))
         .returning();
       row = updated ?? row;
+      attached = { merge: outcome.merge, emailCaptured: outcome.emailCaptured };
     }
+    row = await refreshExpiry(row, settings);
     const priced = await recalculate(pipeline, row, { force: true });
     await emitCheckoutEvent(context, 'checkout.created', priced.row, {
       checkout: await eventCheckout(priced.row, priced.lines),
       channel_id: encodePublicId('chn', priced.row.channel_id),
     });
-    if (email !== null) await emitEmailCaptured(context, priced.row);
+    if (email !== null || attached?.emailCaptured === true) {
+      await emitEmailCaptured(context, priced.row);
+    }
+    if (attached) await emitCustomerAttached(context, priced.row, attached.merge);
     context.cache?.private();
     return presentCheckout(priced.row, priced.lines);
   };
@@ -370,6 +461,156 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     return presentCheckout(priced.row, priced.lines);
   };
 
+  // ---- Addresses (§9.2, BR-F15-13/14) ------------------------------------------------------
+
+  const shippingAddressUpdate: OperationHandler<typeof checkoutShippingAddressUpdate> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ row, settings }) =>
+      shippingPatch(row, settings, input.address, {
+        requested: input.validation,
+        sameAsBilling: input.billing_same_as_shipping,
+        save: input.save_to_account,
+        field: 'address',
+      }),
+    );
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  async function shippingPatch(
+    row: CheckoutRow,
+    settings: CheckoutSettings,
+    input: CheckoutAddressInput,
+    options: {
+      requested?: 'strict' | 'lenient' | undefined;
+      sameAsBilling?: boolean | undefined;
+      save?: boolean | undefined;
+      field: string;
+    },
+  ): Promise<MutationResult> {
+    const address = await validateAddress(input, settings, {
+      requested: options.requested,
+      field: options.field,
+    });
+    const same = options.sameAsBilling ?? row.billing_same_as_shipping;
+    return {
+      patch: {
+        shipping_address: address,
+        billing_same_as_shipping: same,
+        ...(same ? { billing_address: mirror(address) } : {}),
+        ...(options.save === undefined ? {} : { save_shipping_address: options.save }),
+      },
+      changes: {
+        shipping_address: [row.shipping_address, address],
+        ...(same ? { billing_address: [row.billing_address, address] } : {}),
+      },
+    };
+  }
+
+  async function billingPatch(
+    row: CheckoutRow,
+    settings: CheckoutSettings,
+    input: CheckoutAddressInput,
+    options: {
+      requested?: 'strict' | 'lenient' | undefined;
+      save?: boolean | undefined;
+      field: string;
+    },
+  ): Promise<MutationResult> {
+    const address = await validateAddress(input, settings, {
+      requested: options.requested,
+      field: options.field,
+    });
+    return {
+      patch: {
+        billing_address: address,
+        billing_same_as_shipping: false,
+        ...(options.save === undefined ? {} : { save_billing_address: options.save }),
+      },
+      changes: { billing_address: [row.billing_address, address] },
+    };
+  }
+
+  const billingAddressUpdate: OperationHandler<typeof checkoutBillingAddressUpdate> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ row, settings }) =>
+      billingPatch(row, settings, input.address, {
+        requested: input.validation,
+        save: input.save_to_account,
+        field: 'address',
+      }),
+    );
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  /** §9.2 `checkout.address_from_account`: an address of the attached shopper's book. */
+  const addressFromAccount: OperationHandler<typeof checkoutAddressFromAccount> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw customerError('CUSTOMER_TOKEN_INVALID');
+    const priced = await mutate(context, input, async ({ row, settings }) => {
+      const addressId = decodePublicId('adr', input.address_id);
+      const address =
+        addressId === undefined || row.customer_id !== shopper.customerId
+          ? null
+          : await deps.customers.address(shopper.customerId, addressId);
+      if (!address) throw notFound('address_id');
+      const fields = inputOfAccountAddress(address);
+      return input.type === 'shipping'
+        ? shippingPatch(row, settings, fields, { field: 'address_id' })
+        : billingPatch(row, settings, fields, { field: 'address_id' });
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  // ---- Customer (§8.10, BR-F15-11) ----------------------------------------------------------
+
+  const customerAttach: OperationHandler<typeof checkoutCustomerAttach> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw customerError('CUSTOMER_TOKEN_INVALID');
+    const state: { merge: MergeResult; emailCaptured: boolean; attached: boolean } = {
+      merge: { mergedCheckoutId: null, linesMerged: 0, linesSkipped: 0 },
+      emailCaptured: false,
+      attached: false,
+    };
+    const priced = await mutate(context, input, async ({ row, settings, changed }) => {
+      const outcome = await attachCustomer(
+        context,
+        row,
+        shopper.customerId,
+        settings,
+        { customers: deps.customers, catalog: deps.catalog, now: deps.now() },
+        changed,
+      );
+      state.merge = outcome.merge;
+      state.emailCaptured = outcome.emailCaptured;
+      state.attached = row.customer_id === null;
+      return { patch: outcome.patch, changes: outcome.changes };
+    });
+    if (state.emailCaptured) await emitEmailCaptured(context, priced.row);
+    if (state.attached) await emitCustomerAttached(context, priced.row, state.merge);
+    return {
+      ...(await presentCheckout(priced.row, priced.lines)),
+      merge_result: presentMerge(state.merge),
+    };
+  };
+
+  const customerDetach: OperationHandler<typeof checkoutCustomerDetach> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, ({ row }) => Promise.resolve(detachPatch(row)));
+    return presentCheckout(priced.row, priced.lines);
+  };
+
   /** Admin read: the stored values, no recalculation. */
   const adminGet: OperationHandler<typeof checkoutGet> = async (input, context) => {
     const row = await loadAdminCheckout(context, input.id);
@@ -389,6 +630,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     linesDelete,
     emailUpdate,
     metadataUpdate,
+    shippingAddressUpdate,
+    billingAddressUpdate,
+    addressFromAccount,
+    customerAttach,
+    customerDetach,
     adminGet,
   };
 }

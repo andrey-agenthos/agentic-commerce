@@ -1,4 +1,9 @@
 import {
+  checkoutAddressFromAccount,
+  checkoutBillingAddressUpdate,
+  checkoutCustomerAttach,
+  checkoutCustomerDetach,
+  checkoutShippingAddressUpdate,
   checkoutEmailUpdate,
   checkoutGet,
   checkoutLinesAdd,
@@ -47,6 +52,11 @@ export class CheckoutModule implements OnModuleInit {
     this.handlers.implement(checkoutLinesDelete, h.linesDelete);
     this.handlers.implement(checkoutEmailUpdate, h.emailUpdate);
     this.handlers.implement(storefrontCheckoutMetadataUpdate, h.metadataUpdate);
+    this.handlers.implement(checkoutShippingAddressUpdate, h.shippingAddressUpdate);
+    this.handlers.implement(checkoutBillingAddressUpdate, h.billingAddressUpdate);
+    this.handlers.implement(checkoutAddressFromAccount, h.addressFromAccount);
+    this.handlers.implement(checkoutCustomerAttach, h.customerAttach);
+    this.handlers.implement(checkoutCustomerDetach, h.customerDetach);
     this.handlers.implement(checkoutGet, h.adminGet);
   }
 }

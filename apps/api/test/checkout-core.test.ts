@@ -173,7 +173,11 @@ describe('AC-F15-01 without tax', () => {
   it('prices two units of a 99.00 variant at 198.00 with nothing to pay but the base', async () => {
     const empty = await create();
     expect(empty.lines).toEqual([]);
-    expect(empty.problems.map((p) => p.code).sort()).toEqual(['EMAIL_REQUIRED', 'EMPTY_CHECKOUT']);
+    expect(empty.problems.map((p) => p.code).sort()).toEqual([
+      'BILLING_ADDRESS_REQUIRED',
+      'EMAIL_REQUIRED',
+      'EMPTY_CHECKOUT',
+    ]);
     expect(empty.can_complete).toBe(false);
 
     const added = ok(
@@ -194,7 +198,12 @@ describe('AC-F15-01 without tax', () => {
       amount_due: '198.00',
       tax_status: 'not_calculated',
     });
-    expect(added.problems.map((p) => p.code)).toEqual(['EMAIL_REQUIRED']);
+    // F15.3: the address problems join (checkout-customer.test.ts).
+    expect(added.problems.map((p) => p.code)).toEqual([
+      'EMAIL_REQUIRED',
+      'SHIPPING_ADDRESS_REQUIRED',
+      'BILLING_ADDRESS_REQUIRED',
+    ]);
     expect(added.problems[0]?.message_key).toBe('checkout.problem.EMAIL_REQUIRED');
     expect(added.prices_expire_at).not.toBeNull();
     expect(added.version).toBe(empty.version + 1);
