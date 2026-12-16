@@ -540,10 +540,8 @@ describe('transaction initialize and process (§8.7)', () => {
       payment_method_id: invoice,
       idempotency_key: newId(),
     });
-    expect(errorOf(offline)).toMatchObject({
-      code: 'PAYMENT_METHOD_NOT_AVAILABLE',
-      details: { reason: 'offline_flow_not_available' },
-    });
+    // F16.6: offline methods show their instructions instead of calling anything.
+    expect(ok<Outcome>(offline).action).toMatchObject({ type: 'display_info' });
     const unknown = await initialize({
       checkout_id: checkout('10'),
       payment_method_id: encodePublicId('cpy', newId()),

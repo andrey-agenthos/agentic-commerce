@@ -30,6 +30,7 @@ import {
   toMinor,
   toNumeric,
 } from './money.js';
+import { offlineContextOf, offlineDisplay } from './offline.js';
 import { assertNoPan } from './pan-guard.js';
 import {
   ExtensionTimeout,
@@ -59,7 +60,8 @@ import { amountsOf, type PaymentLedger, type TransactionRow } from './transactio
 
 // F16 §8.7 / §9.2 the storefront payment session (slice F16.3): gateway initialize, transaction
 // initialize and process through the payment app's extension points (F04), and the shopper's
-// transactions. Manual (offline) gateways join with F16.6, connectors with F16.4.
+// transactions. Manual (offline) gateways (F16.6) show their instructions; connectors (F16.4) call
+// the F24 runtime.
 
 type TargetInput = { checkout_id?: string | undefined; order_id?: string | undefined };
 type InitializeInput = Parameters<OperationHandler<typeof paymentTransactionInitialize>>[0];
@@ -387,12 +389,6 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
           input.payment_method_id === undefined ? 'gateway_id' : 'payment_method_id',
         );
       }
-      if (gateway.kind === 'manual') {
-        // Offline flows arrive with F16.6.
-        throw paymentError('PAYMENT_METHOD_NOT_AVAILABLE', undefined, {
-          reason: 'offline_flow_not_available',
-        });
-      }
       const remaining = await remainingDue(target);
       const amount = requestedAmount ?? remaining;
       if (amount <= 0n || amount > remaining) {
@@ -408,7 +404,8 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
       ) {
         throw invalid('store_payment_method', 'customer_required');
       }
-      const flow = await flowOf(candidate, target.channelId);
+      // BR-F16-30: offline methods always charge (the money arrives later, outside a PSP).
+      const flow = gateway.kind === 'manual' ? 'charge' : await flowOf(candidate, target.channelId);
 
       const id = newId();
       let row: TransactionRow | undefined;
@@ -469,6 +466,39 @@ export function sessionHandlers(deps: PaymentsDependencies, ledger: PaymentLedge
       if (!request) throw new ApiError({ code: 'INTERNAL' });
       const transaction = appended.transaction;
 
+      if (gateway.kind === 'manual') {
+        // §8.7 offline branch (F16.6): instructions, reference and due date; nothing is called.
+        const display = await offlineDisplay(
+          gateway.manual_settings ?? {},
+          offlineContextOf(target, deps.now()),
+          amount,
+          target.currency,
+          candidate.method.instructions,
+        );
+        const { transaction: awaiting } = await ledger.append(
+          context,
+          transaction,
+          [
+            {
+              type: 'charge_action_required',
+              amount,
+              related_event_id: request.id,
+              source: 'system',
+              created_by_type: 'system',
+              created_by_id: null,
+              action: display.action,
+            },
+          ],
+          display.changes,
+        );
+        return {
+          transaction: await presentStorefront(awaiting),
+          event: { type: 'charge_action_required', message: null },
+          action: display.action,
+          data: display.action.data,
+          pending: false,
+        };
+      }
       // TN-10 deviation (F16 notes): the call runs inside the operation's database transaction.
       if (gateway.kind === 'connector') {
         const money = await connectorAmount(amount, target.currency, gateway);

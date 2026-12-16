@@ -125,3 +125,100 @@ export const MANUAL_CAPABILITIES: Readonly<Record<string, unknown>> = {
   webhooks: false,
   status_polling: false,
 };
+
+/** What a reference template and the instructions are rendered from (§5.1.3). */
+export type OfflineContext = {
+  /** F18 order number; null while the payment belongs to a checkout. */
+  orderNumber: string | null;
+  /** Public ids (`ord_…`, `chk_…`, `cus_…`). */
+  orderId: string | null;
+  checkoutId: string | null;
+  customerId: string | null;
+  now: Date;
+  /** `{random6}`; injectable for tests. */
+  random?: () => string;
+};
+
+const RANDOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function random6(): string {
+  let out = '';
+  for (let i = 0; i < 6; i += 1) {
+    out += RANDOM_ALPHABET[Math.floor(Math.random() * RANDOM_ALPHABET.length)] as string;
+  }
+  return out;
+}
+
+const shortOf = (publicId: string | null) => (publicId === null ? '' : publicId.slice(-8));
+const allowedOnly = (text: string) => text.replaceAll(/[^A-Za-z0-9/\-?:().,'+ ]/g, '');
+
+/**
+ * Renders `payment_reference_template` (§5.1.3). A checkout has no order number yet: the checkout
+ * id stands in until `payment.transactions_reassign_to_order` renders it again. The result keeps
+ * the SEPA characters only and at most 35 of them.
+ */
+export function renderReference(template: string, context: OfflineContext): string {
+  const values: Record<string, string> = {
+    order_number: allowedOnly(context.orderNumber ?? shortOf(context.checkoutId)),
+    order_id_short: shortOf(context.orderId),
+    checkout_id_short: shortOf(context.checkoutId),
+    customer_id_short: shortOf(context.customerId),
+    yyyy: String(context.now.getUTCFullYear()),
+    random6: (context.random ?? random6)(),
+  };
+  const rendered = template.replaceAll(
+    /\{([a-z0-9_]+)\}/g,
+    (match, name: string) => values[name] ?? match,
+  );
+  return allowedOnly(rendered).trim().slice(0, REFERENCE_MAX_LENGTH);
+}
+
+/** The offline part of a manual gateway: what the shopper sees and when the money is due. */
+export type OfflineTerms = {
+  paymentReference: string | null;
+  dueAt: Date | null;
+  instructions: string | null;
+  bankAccount: Record<string, unknown> | null;
+};
+
+/**
+ * §8.7 offline branch: the reference, the due date (`now + due_days`) and the instructions with
+ * `{{payment_reference}}`, `{{due_days}}`, `{{due_date}}`, `{{amount}}`, `{{currency}}` and the
+ * bank account fields filled in.
+ */
+export function offlineTerms(
+  settings: Record<string, unknown>,
+  context: OfflineContext,
+  money: { amount: string; currency: string },
+): OfflineTerms {
+  const template = settings['payment_reference_template'];
+  const paymentReference =
+    typeof template === 'string' && template !== '' ? renderReference(template, context) : null;
+  const dueDays = typeof settings['due_days'] === 'number' ? settings['due_days'] : null;
+  const dueAt = dueDays === null ? null : new Date(context.now.getTime() + dueDays * 86_400_000);
+  const account =
+    settings['bank_account'] && typeof settings['bank_account'] === 'object'
+      ? (settings['bank_account'] as Record<string, unknown>)
+      : null;
+  const values: Record<string, string> = {
+    payment_reference: paymentReference ?? '',
+    due_days: dueDays === null ? '' : String(dueDays),
+    due_date: dueAt === null ? '' : dueAt.toISOString().slice(0, 10),
+    amount: money.amount,
+    currency: money.currency,
+    account_holder:
+      typeof account?.['account_holder'] === 'string' ? account['account_holder'] : '',
+    iban: typeof account?.['iban'] === 'string' ? account['iban'] : '',
+    bic: typeof account?.['bic'] === 'string' ? account['bic'] : '',
+    bank_name: typeof account?.['bank_name'] === 'string' ? account['bank_name'] : '',
+  };
+  const markdown = settings['instructions_markdown'];
+  const instructions =
+    typeof markdown === 'string'
+      ? markdown.replaceAll(
+          /\{\{\s*([a-z_]+)\s*\}\}/g,
+          (match, name: string) => values[name] ?? match,
+        )
+      : null;
+  return { paymentReference, dueAt, instructions, bankAccount: account };
+}
