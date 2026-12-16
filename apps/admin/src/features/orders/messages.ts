@@ -142,6 +142,77 @@ export const orderMessages = {
       source: 'The payment action could not be completed.',
     }),
   },
+  cancel: {
+    confirm: defineMessage({ key: 'orders.cancel.confirm_order', source: 'Confirm order' }),
+    cancelOrder: defineMessage({ key: 'orders.cancel.cancel_order', source: 'Cancel order' }),
+    cancelItems: defineMessage({ key: 'orders.cancel.cancel_items', source: 'Cancel items' }),
+    orderTitle: defineMessage({ key: 'orders.cancel.order_title', source: 'Cancel order' }),
+    orderBody: defineMessage({
+      key: 'orders.cancel.order_body',
+      source:
+        'Stock is released, vouchers are released, open authorizations are voided and awaited offline payments are cancelled.',
+    }),
+    itemsTitle: defineMessage({ key: 'orders.cancel.items_title', source: 'Cancel items' }),
+    itemsBody: defineMessage({
+      key: 'orders.cancel.items_body',
+      source:
+        'The cancelled units are removed from the order total. Other items keep their prices.',
+    }),
+    reason: defineMessage({ key: 'orders.cancel.reason', source: 'Reason' }),
+    note: defineMessage({ key: 'orders.cancel.note', source: 'Note' }),
+    refund: defineMessage({ key: 'orders.cancel.refund', source: 'Payments' }),
+    refundAuto: defineMessage({
+      key: 'orders.cancel.refund_auto',
+      source: 'Refund payments now',
+    }),
+    refundGrant: defineMessage({
+      key: 'orders.cancel.refund_grant',
+      source: 'Create a refund for review',
+    }),
+    refundNone: defineMessage({
+      key: 'orders.cancel.refund_none',
+      source: "Don't refund (I'll handle it)",
+    }),
+    notify: defineMessage({ key: 'orders.cancel.notify', source: 'Notify the customer' }),
+    quantityOf: defineMessage({
+      key: 'orders.cancel.quantity_of',
+      source: 'Units to cancel (up to {max})',
+    }),
+    removed: defineMessage({
+      key: 'orders.cancel.removed',
+      source: 'Removed from the order: {amount}',
+    }),
+    submitOrder: defineMessage({ key: 'orders.cancel.submit_order', source: 'Cancel order' }),
+    submitItems: defineMessage({ key: 'orders.cancel.submit_items', source: 'Cancel items' }),
+    failed: defineMessage({
+      key: 'orders.cancel.failed',
+      source: 'The order could not be changed.',
+    }),
+    reasons: {
+      customer_request: defineMessage({
+        key: 'orders.cancel_reason.customer_request',
+        source: 'Customer request',
+      }),
+      payment_failed: defineMessage({
+        key: 'orders.cancel_reason.payment_failed',
+        source: 'Payment failed',
+      }),
+      payment_expired: defineMessage({
+        key: 'orders.cancel_reason.payment_expired',
+        source: 'Payment not received',
+      }),
+      fraud: defineMessage({ key: 'orders.cancel_reason.fraud', source: 'Fraud' }),
+      out_of_stock: defineMessage({
+        key: 'orders.cancel_reason.out_of_stock',
+        source: 'Out of stock',
+      }),
+      duplicate: defineMessage({
+        key: 'orders.cancel_reason.duplicate',
+        source: 'Duplicate order',
+      }),
+      staff_other: defineMessage({ key: 'orders.cancel_reason.staff_other', source: 'Other' }),
+    },
+  },
   timeline: {
     title: defineMessage({ key: 'orders.timeline.title', source: 'Timeline' }),
     empty: defineMessage({ key: 'orders.timeline.empty', source: 'Nothing has happened yet.' }),
@@ -196,6 +267,7 @@ export const orderMessages = {
         key: 'orders.event.overcharged',
         source: 'Customer paid more than the order total',
       }),
+      cancelled: defineMessage({ key: 'orders.event.cancelled', source: 'Cancelled' }),
       status_changed: defineMessage({
         key: 'orders.event.status_changed',
         source: 'Status changed',

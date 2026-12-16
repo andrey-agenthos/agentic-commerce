@@ -267,3 +267,56 @@ describe('orders (F18.1)', () => {
     expect(screen.queryByRole('button', { name: 'Add note' })).toBeNull();
   });
 });
+
+describe('order cancellation (F18.5, §12.8)', () => {
+  const cancellable = { ...ORDER, available_actions: ['add_note', 'cancel', 'cancel_items'] };
+  function renderCancellable(calls: { url: string; body?: string }[]) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'orders:write', 'orders:cancel', 'orders:refund'],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1/cancel'))
+          return json(200, { ...cancellable, status: 'cancelled', available_actions: [] });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, cancellable);
+        return undefined;
+      },
+    });
+  }
+
+  it('cancels items with the removed share and the refund choice', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderCancellable(calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel items' }));
+    await userEvent.type(screen.getByLabelText('Units to cancel (up to 2)'), '1');
+    expect(screen.getByText(/Removed from the order/).textContent).toContain('50');
+    await userEvent.click(screen.getByRole('radio', { name: 'Create a refund for review' }));
+    const dialog = screen.getByRole('dialog');
+    const submit = [...dialog.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Cancel items',
+    );
+    await userEvent.click(submit as HTMLButtonElement);
+    const call = calls.find((entry) => entry.url.startsWith('/env/api/order/ord_1/cancel-lines'));
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      lines: [{ order_line_id: 'orl_1', quantity: 1 }],
+      refund: 'grant',
+    });
+  });
+
+  it('cancels the order with a reason', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderCancellable(calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel order' }));
+    const dialog = screen.getByRole('dialog');
+    const submit = [...dialog.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Cancel order',
+    );
+    await userEvent.click(submit as HTMLButtonElement);
+    const call = calls.find((entry) => entry.url === '/env/api/order/ord_1/cancel');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      reason: 'customer_request',
+      refund: 'auto',
+    });
+  });
+});

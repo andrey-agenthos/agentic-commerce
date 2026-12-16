@@ -597,6 +597,82 @@ export const orderMarkAsPaid = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// §9.2 confirm, §9.4 cancellation (slice F18.5)
+
+/** BR-F04-41 optimistic lock on order actions (§9: every mutation accepts it). */
+const ExpectedVersion = z.number().int().min(1).optional();
+
+export const orderConfirm = registry.define({
+  name: 'order.confirm',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Confirm an order',
+  summary:
+    'Confirms an unconfirmed order: it becomes unfulfilled (or further, when it was already fulfilled by an import). STATE_TRANSITION when the order is not unconfirmed, ORDER_ON_HOLD while it is on hold.',
+  input: z.object({ id: OrderReference, expected_version: ExpectedVersion }),
+  output: OrderSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+});
+
+/** §8.8 what happens to captured funds of a cancellation. */
+export const CANCEL_REFUND_MODES = ['auto', 'grant', 'none'] as const;
+/** Cancel reasons a caller may give (`edit_removed_all` is set by the status engine only). */
+const CancelReason = z.enum(ORDER_CANCEL_REASON_VALUES).exclude(['edit_removed_all']);
+
+export const orderCancel = registry.define({
+  name: 'order.cancel',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Cancel an order',
+  summary:
+    'Cancels the whole order: pending fulfillments are cancelled, stock is released, vouchers and gift card or store credit tenders are released, open authorizations are voided and captured payments are refunded (`refund`: `auto` executes the refund, `grant` creates it for review, `none` leaves it to you; `auto` and `grant` need orders:refund). ORDER_HAS_FULFILLMENTS while a fulfillment is fulfilled, shipped, ready for pickup or delivered; STATE_TRANSITION when the order is already cancelled or expired.',
+  input: z.object({
+    id: OrderReference,
+    reason: CancelReason,
+    note: z.string().max(1000).optional(),
+    refund: z.enum(CANCEL_REFUND_MODES).default('auto'),
+    notify_customer: z.boolean().default(true),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:cancel'],
+  channelScoped: true,
+  destructive: true,
+  externalEffects: true,
+  moneyMoving: true,
+  supportsExpectedVersion: true,
+});
+
+export const orderCancelLines = registry.define({
+  name: 'order.cancel_lines',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Cancel order items',
+  summary:
+    'Cancels unfulfilled units of order lines. The cancelled units’ exact share of the line total, tax and order discount is removed; other lines are not re-priced. The resulting overpayment is refunded per `refund` (`auto`, `grant` or `none`; the first two need orders:refund). QUANTITY_EXCEEDS_UNFULFILLED when a quantity is more than the line still has to fulfill.',
+  input: z.object({
+    id: OrderReference,
+    lines: z
+      .array(z.object({ order_line_id: z.string().min(1), quantity: z.number().int().min(1) }))
+      .min(1)
+      .max(1000),
+    refund: z.enum(CANCEL_REFUND_MODES).default('auto'),
+    notify_customer: z.boolean().default(true),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:cancel'],
+  channelScoped: true,
+  destructive: true,
+  externalEffects: true,
+  moneyMoving: true,
+  supportsExpectedVersion: true,
+  http: { method: 'POST', path: '/order/{id}/cancel-lines' },
+});
+
+// ---------------------------------------------------------------------------------------------
 // §9.9 settings
 
 const Minutes = (min: number, max: number) => z.number().int().min(min).max(max);
@@ -898,6 +974,39 @@ export const orderPaid = orderEvent(
   'order.paid',
   'The charged amount of an order first covered its charge basis (emitted once per order).',
 );
+
+export const orderCancelled = orderEvent(
+  'order.cancelled',
+  'An order was cancelled as a whole (`data.cancel_reason`, `data.cancel_note`).',
+);
+export const orderFulfilled = orderEvent(
+  'order.fulfilled',
+  'Every unit of an order that was not cancelled is fulfilled (status became fulfilled).',
+);
+
+export const orderLinesCancelled = eventRegistry.define({
+  type: 'order.lines_cancelled',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'Units of order lines were cancelled (partial cancellation); `amount` is the gross amount removed from each line.',
+  data: z.object({
+    order_id: z.string(),
+    number: z.string().nullable(),
+    currency: z.string(),
+    lines: z.array(
+      z.object({ order_line_id: z.string(), quantity: z.number().int(), amount: Decimal }),
+    ),
+  }),
+  sample: {
+    order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    number: '1042',
+    currency: 'BAM',
+    lines: [{ order_line_id: 'orl_2KqX7mQ2nWc9RtYb1KzLpE', quantity: 1, amount: '50.00' }],
+  },
+  requiredPermission: 'orders:read',
+  channelScoped: true,
+});
 
 const NoteEventSchema = z.object({
   order_id: z.string(),

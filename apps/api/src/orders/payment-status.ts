@@ -4,6 +4,7 @@ import { maxOf, parseAmount, toNumeric } from '../payments/money.js';
 import type { OrderDependencies, OrderPaymentFacts } from './ports.js';
 import { eventData, loadView, presentOrder } from './present.js';
 import { loadOrderSettings } from './settings.js';
+import { recomputeStatus } from './status.js';
 import { emitOrder, recordEvent, type OrderRow } from './support.js';
 
 // F18 §8.3 payment aggregation and §8.5 auto-confirmation (slice F18.3). The order caches what F16
@@ -192,21 +193,25 @@ export async function autoConfirm(
   if (!settings.auto_confirm_orders) return null;
   const paid = order.charge_status === 'full' || order.authorize_status === 'full';
   if (settings.auto_confirm_requires_payment && !paid) return null;
+  return confirmOrder(deps, context, order, 'auto');
+}
+
+/**
+ * Sets `confirmed_at` and lets the status engine derive the status (§8.4: unfulfilled, or further
+ * when units were already fulfilled), with the `confirmed` timeline entry.
+ */
+export async function confirmOrder(
+  deps: Pick<OrderDependencies, 'now'>,
+  context: EventContext,
+  order: OrderRow,
+  mode: 'auto' | 'manual',
+): Promise<OrderRow> {
   const now = deps.now();
   const [row] = await db
     .update(schema.salesOrder)
-    .set({
-      confirmed_at: now,
-      status: 'unfulfilled',
-      version: sql`${schema.salesOrder.version} + 1`,
-      updated_at: now,
-    })
+    .set({ confirmed_at: now, version: sql`${schema.salesOrder.version} + 1`, updated_at: now })
     .where(eq(schema.salesOrder.id, order.id))
     .returning();
-  const updated = row as OrderRow;
-  await recordEvent(context, updated, 'confirmed', { data: { mode: 'auto' } });
-  await recordEvent(context, updated, 'status_changed', {
-    data: { from: order.status, to: updated.status },
-  });
-  return updated;
+  await recordEvent(context, row as OrderRow, 'confirmed', { data: { mode } });
+  return recomputeStatus(deps, context, row as OrderRow);
 }
