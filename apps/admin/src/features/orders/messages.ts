@@ -103,6 +103,45 @@ export const orderMessages = {
     tags: defineMessage({ key: 'orders.detail.tags', source: 'Tags' }),
     noTags: defineMessage({ key: 'orders.detail.no_tags', source: 'No tags' }),
   },
+  payment: {
+    giftCards: defineMessage({ key: 'orders.payment.gift_cards', source: 'Gift cards' }),
+    storeCredit: defineMessage({ key: 'orders.payment.store_credit', source: 'Store credit' }),
+    authorized: defineMessage({
+      key: 'orders.payment.authorized',
+      source: 'Authorized (not captured)',
+    }),
+    overpaid: defineMessage({ key: 'orders.payment.overpaid', source: 'Overpaid' }),
+    method: defineMessage({ key: 'orders.payment.method', source: 'Paid with {method}' }),
+    capture: defineMessage({ key: 'orders.payment.capture', source: 'Capture' }),
+    captureTitle: defineMessage({ key: 'orders.payment.capture_title', source: 'Capture payment' }),
+    captureBody: defineMessage({
+      key: 'orders.payment.capture_body',
+      source: '{authorized} is authorized. Leave the amount empty to capture up to the amount due.',
+    }),
+    void: defineMessage({ key: 'orders.payment.void', source: 'Void authorization' }),
+    voidTitle: defineMessage({ key: 'orders.payment.void_title', source: 'Void authorization?' }),
+    voidBody: defineMessage({
+      key: 'orders.payment.void_body',
+      source:
+        'The authorized {authorized} is released to the customer and can no longer be captured.',
+    }),
+    markAsPaid: defineMessage({ key: 'orders.payment.mark_as_paid', source: 'Mark as paid' }),
+    markAsPaidTitle: defineMessage({
+      key: 'orders.payment.mark_as_paid_title',
+      source: 'Mark order as paid',
+    }),
+    markAsPaidBody: defineMessage({
+      key: 'orders.payment.mark_as_paid_body',
+      source: 'Record a payment received outside the store, such as a bank transfer. {due} is due.',
+    }),
+    amount: defineMessage({ key: 'orders.payment.amount', source: 'Amount' }),
+    reference: defineMessage({ key: 'orders.payment.reference', source: 'Payment reference' }),
+    note: defineMessage({ key: 'orders.payment.note', source: 'Note' }),
+    failed: defineMessage({
+      key: 'orders.payment.failed',
+      source: 'The payment action could not be completed.',
+    }),
+  },
   timeline: {
     title: defineMessage({ key: 'orders.timeline.title', source: 'Timeline' }),
     empty: defineMessage({ key: 'orders.timeline.empty', source: 'Nothing has happened yet.' }),
@@ -124,6 +163,43 @@ export const orderMessages = {
     events: {
       placed: defineMessage({ key: 'orders.event.placed', source: 'Order placed' }),
       confirmed: defineMessage({ key: 'orders.event.confirmed', source: 'Order confirmed' }),
+      payment_authorized: defineMessage({
+        key: 'orders.event.payment_authorized',
+        source: 'Payment authorized',
+      }),
+      payment_charged: defineMessage({
+        key: 'orders.event.payment_charged',
+        source: 'Payment received',
+      }),
+      payment_charge_requested: defineMessage({
+        key: 'orders.event.payment_charge_requested',
+        source: 'Capture requested',
+      }),
+      payment_cancel_requested: defineMessage({
+        key: 'orders.event.payment_cancel_requested',
+        source: 'Void requested',
+      }),
+      payment_voided: defineMessage({
+        key: 'orders.event.payment_voided',
+        source: 'Authorization voided',
+      }),
+      payment_refunded: defineMessage({
+        key: 'orders.event.payment_refunded',
+        source: 'Payment refunded',
+      }),
+      marked_as_paid: defineMessage({
+        key: 'orders.event.marked_as_paid',
+        source: 'Marked as paid',
+      }),
+      fully_paid: defineMessage({ key: 'orders.event.fully_paid', source: 'Order fully paid' }),
+      overcharged: defineMessage({
+        key: 'orders.event.overcharged',
+        source: 'Customer paid more than the order total',
+      }),
+      status_changed: defineMessage({
+        key: 'orders.event.status_changed',
+        source: 'Status changed',
+      }),
       note_added: defineMessage({ key: 'orders.event.note_added', source: 'Note' }),
       note_updated: defineMessage({ key: 'orders.event.note_updated', source: 'Note edited' }),
       note_deleted: defineMessage({ key: 'orders.event.note_deleted', source: 'Note deleted' }),

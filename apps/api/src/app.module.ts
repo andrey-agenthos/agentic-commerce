@@ -14,7 +14,8 @@ import { CustomersModule } from './customers/customers.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrderHistoryOfF18 } from './orders/history.js';
 import { OrderNumberSequences } from './orders/numbering.js';
-import type { OrdersModuleOptions } from './orders/ports.js';
+import { OrderPaymentStatuses, OrderPaymentTargets } from './orders/payment-bridge.js';
+import { resolveOrderDependencies, type OrdersModuleOptions } from './orders/ports.js';
 import { ChannelOrderSettingsProvider } from './orders/settings.js';
 import { AutomationsModule } from './automations/automations.module.js';
 import type { AutomationsModuleOptions } from './automations/ports.js';
@@ -198,6 +199,9 @@ export class AppModule implements OnApplicationShutdown {
       ...gatewayOptions
     } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
+    // F18 ↔ F16 (F18.3): one set of order dependencies, shared by the orders module and the
+    // payment-status callback F16 calls after every transaction recompute.
+    const orderDeps = resolveOrderDependencies(orders);
     // F04.11: one client per process, so the circuit breakers and the response cache are shared.
     const extensionClient = new SyncExtensionClient({
       vault: resolveWebhookDependencies(webhooks).vault,
@@ -284,6 +288,8 @@ export class AppModule implements OnApplicationShutdown {
               PaymentsModule.forRoot({
                 platformDomain: config.platformDomain,
                 extensions: new AppPaymentExtensions(extensionClient),
+                targets: new OrderPaymentTargets(),
+                statuses: new OrderPaymentStatuses(orderDeps),
                 ...payments,
               }),
               WebhooksModule.forRoot(webhooks),
@@ -291,7 +297,7 @@ export class AppModule implements OnApplicationShutdown {
               CollectionsModule.forRoot(collections),
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),
-              OrdersModule.forRoot(orders),
+              OrdersModule.forRoot(orderDeps),
               CheckoutModule.forRoot(checkout),
               IntegrationsModule.forRoot(integrations),
               RichTextModule.forRoot(),

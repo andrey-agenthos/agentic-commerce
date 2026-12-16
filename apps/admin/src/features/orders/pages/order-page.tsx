@@ -5,6 +5,7 @@ import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
 import { PageHeader, StatusBadge } from '../../../shared/ui';
 import { orderQuery } from '../api/queries';
+import { OrderPaymentCard } from '../components/order-payment-card';
 import { OrderTimeline } from '../components/order-timeline';
 import { orderStatusTones } from '../lib/orders-list';
 import { orderMessages as m } from '../messages';
@@ -31,7 +32,7 @@ function AddressBlock({ address }: { address: Address }) {
   );
 }
 
-/** The order detail of slice F18.1: read-only cards, the timeline and notes. */
+/** The order detail: cards, payment actions (F18.3), the timeline and notes. */
 export function OrderPage() {
   const t = useT();
   const format = useFormat();
@@ -109,32 +110,7 @@ export function OrderPage() {
           <OrderTimeline client={client} orderId={order.id} canNote={canNote} />
         </div>
         <aside className="flex flex-col gap-4">
-          <section className="border-border rounded-lg border p-3">
-            <h2 className="mb-2 text-sm font-semibold">{t(m.detail.totals)}</h2>
-            <dl className="grid grid-cols-2 gap-y-1 text-sm">
-              <dt className="text-muted-fg">{t(m.detail.subtotal)}</dt>
-              <dd className="num text-right">{money(order.totals.subtotal.gross)}</dd>
-              <dt className="text-muted-fg">{t(m.detail.discount)}</dt>
-              <dd className="num text-right">{money(order.totals.total_discount)}</dd>
-              <dt className="text-muted-fg">{t(m.detail.shipping)}</dt>
-              <dd className="num text-right">{money(order.totals.shipping.gross)}</dd>
-              <dt className="text-muted-fg">{t(m.detail.tax)}</dt>
-              <dd className="num text-right">{money(order.totals.tax)}</dd>
-              <dt className="font-medium">{t(m.detail.total)}</dt>
-              <dd className="num text-right font-medium">{money(order.totals.total.gross)}</dd>
-            </dl>
-          </section>
-          <section className="border-border rounded-lg border p-3">
-            <h2 className="mb-2 text-sm font-semibold">{t(m.detail.payment)}</h2>
-            <dl className="grid grid-cols-2 gap-y-1 text-sm">
-              <dt className="text-muted-fg">{t(m.detail.charged)}</dt>
-              <dd className="num text-right">{money(order.payment.total_charged)}</dd>
-              <dt className="text-muted-fg">{t(m.detail.refunded)}</dt>
-              <dd className="num text-right">{money(order.payment.total_refunded)}</dd>
-              <dt className="text-muted-fg">{t(m.detail.due)}</dt>
-              <dd className="num text-right">{money(order.payment.amount_due)}</dd>
-            </dl>
-          </section>
+          <OrderPaymentCard client={client} order={order} />
           <section className="border-border rounded-lg border p-3 text-sm">
             <h2 className="mb-2 font-semibold">{t(m.detail.customer)}</h2>
             {order.customer ? (

@@ -53,6 +53,7 @@ import { OperationHandlers } from '../gateway/handlers.js';
 import { actionHandlers, CapturePolicies } from './action.handlers.js';
 import { gatewayHandlers } from './gateway.handlers.js';
 import { methodHandlers } from './method.handlers.js';
+import { OrderPaymentService } from './order-payments.js';
 import {
   LateBoundConnectors,
   resolvePaymentsDependencies,
@@ -95,6 +96,8 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
     const deps = resolvePaymentsDependencies(options);
     const webhooks = new PaymentWebhooks(deps, new PaymentLedger(deps));
     const capture = new CapturePolicies(deps, new PaymentLedger(deps));
+    // F16 §9.7 contracts toward F18 (order summary, capture, void, mark as paid).
+    const orders = new OrderPaymentService(deps, new PaymentLedger(deps));
     return {
       module: PaymentsModule,
       providers: [
@@ -102,9 +105,10 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
         { provide: PAYMENTS_CONFIG, useValue: options },
         { provide: PaymentWebhooks, useValue: webhooks },
         { provide: CapturePolicies, useValue: capture },
+        { provide: OrderPaymentService, useValue: orders },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
-      exports: [PaymentWebhooks, CapturePolicies],
+      exports: [PaymentWebhooks, CapturePolicies, OrderPaymentService],
     };
   }
 

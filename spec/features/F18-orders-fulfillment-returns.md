@@ -1688,9 +1688,9 @@ Conventions per 01 §11. IDs: `ord_`, `orl_`, `ful_`, `ret_`, `rfd_`, `oin_`, `o
 | `order.reassign_customer` | `order_ids[≤100]`, `customer_id` (internal for F14; admin with `customers:write`) | results | `orders:write` + `customers:write` | `order.updated` | |
 | `order.resend_confirmation` | `id`, `to_email?` | `{message_id}` | `orders:write` | `order.notification_requested` | |
 | `order.regenerate_token` | `id` | `{public_token}` | `orders:write` | `order.updated` | |
-| `order.mark_as_paid` | `id`, `amount?` (default amount_due), `reference`, `note` | OrderOutput | `payments:capture` | (F16 events) → `order.paid` | `MARK_AS_PAID_DISABLED`, `NOTHING_DUE` |
-| `order.capture` | `id`, `amount?` | transactions | `payments:capture` | F16 | `ORDER_ON_HOLD`, `NOTHING_TO_CAPTURE` |
-| `order.void` | `id` | transactions | `payments:capture` | F16 | |
+| `order.mark_as_paid` | `id`, `amount?` (default amount_due), `reference`, `note` | OrderOutput | `payments:mark_as_paid` (F16 BR-F16-31) | (F16 events) → `order.paid` | `MARK_AS_PAID_DISABLED`, `NOTHING_DUE` |
+| `order.capture` | `id`, `amount?` | OrderOutput | `payments:capture` | F16 | `ORDER_ON_HOLD`, `NOTHING_TO_CAPTURE` |
+| `order.void` | `id` | OrderOutput | `payments:capture` | F16 | `NOTHING_TO_VOID` |
 | `order.send_payment_link` | `id`, `amount?` (default amount_due), `expires_in_hours ≤ 168` | `{url, expires_at}` | `orders:write` | `order.payment_link_sent` | `NOTHING_DUE` |
 | `order.reactivate` | `id` (expired) | OrderOutput | `orders:write` | `order.reactivated` | `INSUFFICIENT_STOCK`, `STATE_TRANSITION` |
 | `order.create` | full order input (channel, customer/email, addresses, lines with prices or `price: "auto"`, discounts, delivery, transactions?) — API orders priced like drafts unless `prices_provided = true` | OrderOutput | `orders:write` + `draft_orders:write` | `order.created` | as draft complete |
@@ -2256,6 +2256,10 @@ Table: Name (translated badge), Code, Fault (Customer/Merchant/Carrier/Neutral),
 | **F18.16** Storefront order API | list/get/by-token, self-cancel, invoices download, reorder, pay, returns self-service | F18.11, F18.13, F15 reorder | AC-37, AC-38 |
 | **F18.17** Import & reissue | `order.import`, `order.create` (API), reissue/reship, anonymization & reassign | F18.6, F14 hooks, F23 | import E2E |
 | **F18.18** Settings UI & home widgets | channel order settings page, return reasons page, widgets | F18.11, F18.13 | settings round-trip |
+
+**Build notes (implementation)**
+
+- **F18.3** (built before F18.2): `recompute_payment` (§8.3) runs on F16's callback `order.on_payment_status_changed` (`OrderPaymentStatuses`, wired as F16 `statuses`) and after every F18 payment operation; F18 also answers F16 `PaymentTargets.order` (`OrderPaymentTargets`, `entitled` = charge basis). F16's §9.7 contracts are reached through the `OrderPayments` port bound to F16 `OrderPaymentService` (summary, capture oldest-authorization-first, `void_remaining`, `mark_as_paid`). Timeline payment entries are derived from changes of the cached charged/authorized amounts (`payment_charged`, `payment_authorized`, `payment_voided`, `payment_refunded`, `fully_paid`, `overcharged`). Auto-confirmation (§8.5) runs in the same recompute. `order.capture`/`order.void`/`order.mark_as_paid` return OrderOutput; mark as paid needs `payments:mark_as_paid`. Stubs: `refunded_to_original` is 0 until `order_refund` exists (F18.9); F16 `mark_as_paid` records a staff `charge_success` on the order's existing manual transaction and refuses orders without one (`ACTION_NOT_AVAILABLE {reason: no_offline_transaction}`) until F16.6 creates manual transactions; `order.send_payment_link` is not built (F16 `payment.create_order_payment_link` does not exist yet).
 
 Parallelization: F18.1 → F18.2 → F18.3 → (F18.4 ∥ F18.5 ∥ F18.15) → F18.6 → (F18.7 ∥ F18.8 ∥ F18.9 ∥ F18.14) → (F18.10 ∥ F18.11 ∥ F18.13) → (F18.12 ∥ F18.16 ∥ F18.17 ∥ F18.18).
 
