@@ -180,6 +180,54 @@ export const carrierValidateCredentials = extensionPointRegistry.define({
   }),
 });
 
+/** F24 §9.6.3 `get_rates` output: the rates of a connector carrier (F17.8). */
+export const CarrierAdapterRatesSchema = z.object({
+  rates: z
+    .array(
+      z.object({
+        service_code: z.string().min(1).max(100),
+        service_name: z.string().max(200).nullish(),
+        amount: z.object({ amount: Decimal, currency: z.string().length(3) }),
+        estimated_days: z
+          .object({
+            min: z.number().int().min(0).max(90).nullish(),
+            max: z.number().int().min(0).max(90).nullish(),
+          })
+          .nullish(),
+        delivery_date: z.iso.date().nullish(),
+        carrier_reference: z.string().max(500).nullish(),
+        expires_at: z.iso.datetime({ offset: true }).nullish(),
+      }),
+    )
+    .max(100),
+});
+
+/** F17 §9.8 `quote_rates` output of an app carrier: one quote per service. */
+export const CarrierRateQuoteSchema = z.object({
+  service_code: z.string().min(1).max(100),
+  amount: Decimal,
+  currency: z.string().length(3),
+  transit_days_min: z.number().int().min(0).max(90).nullish(),
+  transit_days_max: z.number().int().min(0).max(90).nullish(),
+  estimated_delivery_on: z.iso.date().nullish(),
+  rate_reference: z.string().max(500).nullish(),
+  expires_at: z.iso.datetime({ offset: true }).nullish(),
+  surcharges: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
+});
+
+export const carrierQuoteRates = extensionPointRegistry.define({
+  key: 'carrier.quote_rates',
+  ownerModule: 'F17',
+  description: 'Live rates of an app carrier for a shipment (F17 §8.8), on the checkout path.',
+  multiplicity: 'exclusive',
+  timeoutMs: 8_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_open',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: z.array(CarrierRateQuoteSchema).max(100),
+});
+
 /** A pickup point as adapters return it (F24 §9.6.3 `search_pickup_points`, `sync_pickup_points`). */
 export const CarrierAdapterPickupPointSchema = z.object({
   external_id: z.string().min(1).max(64),

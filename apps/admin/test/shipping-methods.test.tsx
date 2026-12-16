@@ -134,6 +134,70 @@ const METHOD = {
   updated_at: '2026-01-01T00:00:00.000Z',
 };
 
+const LIVE_METHOD = {
+  ...METHOD,
+  id: 'shm_live',
+  name: 'InPost live',
+  rate_type: 'carrier_calculated',
+  carrier_account_id: 'cra_1',
+  carrier_service_code: 'inpost_courier_standard',
+  rate_config: { markup_percent: '10', rounding: 'up_to_99' },
+  tiers: [],
+  channel_listings: [{ ...METHOD.channel_listings[0], fallback_price: '25.00' }],
+};
+
+const CARRIER = {
+  id: 'cra_1',
+  name: 'InPost rates',
+  carrier: 'inpost',
+  integration_connection_id: 'con_1',
+  app_id: null,
+  mode: 'test',
+  account_number: null,
+  is_active: true,
+  capabilities: {
+    rates: true,
+    labels: true,
+    multi_parcel: false,
+    void: false,
+    return_labels: false,
+    tracking_webhook: false,
+    tracking_poll: false,
+    pickup_points: false,
+    pickup_points_sync: false,
+    cod: false,
+    insurance: false,
+    label_formats: ['pdf'],
+  },
+  default_label_format: 'pdf',
+  default_label_size: 'a6',
+  sender_address_source: 'warehouse',
+  custom_sender_address: null,
+  dim_divisor: 5000,
+  tracking_poll_interval_minutes: 120,
+  rate_cache_ttl_seconds: 600,
+  health_status: 'ok',
+  last_health_check_at: null,
+  last_error: null,
+  method_count: 1,
+  pickup_point_provider: null,
+  metadata: {},
+  version: 1,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+  services: [
+    {
+      code: 'inpost_courier_standard',
+      name: 'Kurier InPost',
+      enabled: true,
+      fulfillment_type: 'ship_to_address',
+      supports_cod: false,
+      supports_insurance: false,
+      supports_return: false,
+    },
+  ],
+};
+
 const SIMULATION = {
   channel_id: 'chn_pl_prod',
   currency: 'PLN',
@@ -155,6 +219,7 @@ const SIMULATION = {
       price: { amount: '0.00', currency: 'PLN' },
       original_price: { amount: '12.00', currency: 'PLN' },
       is_free_by_threshold: true,
+      is_estimated_price: false,
       estimate: null,
       packing: {
         parcel_count: 2,
@@ -198,6 +263,7 @@ const SIMULATION = {
       price: null,
       original_price: null,
       is_free_by_threshold: false,
+      is_estimated_price: false,
       estimate: null,
       packing: null,
     },
@@ -242,6 +308,9 @@ function render(
         );
       }
       if (url.startsWith('/env/api/shipping-method/shm_1')) return json(200, METHOD);
+      if (url.startsWith('/env/api/shipping-method/shm_live')) return json(200, LIVE_METHOD);
+      if (url.startsWith('/env/api/carrier-account'))
+        return json(200, { items: [CARRIER], ...PAGE });
       if (url.startsWith('/env/api/shipping-zone/shz_1')) return json(200, ZONE);
       if (url.startsWith('/env/api/shipping-zone')) return json(200, { items: [ZONE], ...PAGE });
       if (url.startsWith('/env/api/country-subdivision')) return json(200, { items: [] });
@@ -327,6 +396,40 @@ describe('method editor', () => {
     expect((await screen.findAllByText(/Ranges overlap: row 2 and row 1/)).length).toBeGreaterThan(
       0,
     );
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe('live carrier rates (F17.8)', () => {
+  it('edits markup and rounding of a carrier_calculated method', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/zones/shz_1/methods/shm_live`, WRITE, () =>
+      json(200, LIVE_METHOD),
+    );
+    expect(await screen.findByRole('region', { name: 'Live carrier rates' })).toBeTruthy();
+    expect((await screen.findAllByText('InPost rates')).length).toBeGreaterThan(0);
+    const markup = screen.getByLabelText('Markup (%)');
+    expect(markup).toHaveValue('10');
+    await user.clear(markup);
+    await user.type(markup, '12');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(sent.length).toBeGreaterThan(0);
+    });
+    expect(sent[0]?.body).toMatchObject({
+      rate_config: { markup_percent: '12', rounding: 'up_to_99', on_failure: 'fallback_price' },
+    });
+  });
+
+  it('asks for a fallback price before saving', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/zones/shz_1/methods/shm_live`, WRITE);
+    const fallback = await screen.findByLabelText('Fallback price (Poland)');
+    await user.clear(fallback);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      (await screen.findAllByText(/Enter a fallback price, or hide the method/)).length,
+    ).toBeGreaterThan(0);
     expect(sent).toHaveLength(0);
   });
 });

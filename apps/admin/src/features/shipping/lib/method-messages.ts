@@ -131,6 +131,47 @@ export const methodMessages = {
     localeRequired: m('translations.locale_required', 'Enter a locale such as "de".'),
     duplicate: m('translations.duplicate', 'This locale is listed twice.'),
   },
+  live: {
+    title: m('live.title', 'Live carrier rates'),
+    description: m(
+      'live.description',
+      'The carrier quotes the rate at checkout; markup and rounding apply, then the handling fee.',
+    ),
+    account: m('live.account', 'Carrier account'),
+    accountRequired: m('live.account_required', 'Choose a carrier account that quotes rates.'),
+    noAccounts: m(
+      'live.no_accounts',
+      'No carrier account can quote rates yet. Connect one under Carriers first.',
+    ),
+    service: m('live.service', 'Service'),
+    cheapest: m('live.cheapest', 'Cheapest service'),
+    markupPercent: m('live.markup_percent', 'Markup (%)'),
+    markupInvalid: m('live.markup_invalid', 'Enter a percentage from 0 to 500.'),
+    markupFixed: m('live.markup_fixed', 'Fixed markup'),
+    rounding: m('live.rounding', 'Rounding'),
+    roundingOption: {
+      none: m('live.rounding.none', 'No rounding'),
+      up_to_whole: m('live.rounding.up_to_whole', 'Up to a whole amount (31.20 → 32.00)'),
+      up_to_99: m('live.rounding.up_to_99', 'Up to .99 (31.20 → 31.99)'),
+      up_to_49_99: m('live.rounding.up_to_49_99', 'Up to .49 or .99 (31.20 → 31.49)'),
+      nearest_whole: m('live.rounding.nearest_whole', 'Nearest whole amount (31.20 → 31.00)'),
+      nearest_0_10: m('live.rounding.nearest_0_10', 'Nearest 0.10 (31.24 → 31.20)'),
+    },
+    onFailure: m('live.on_failure', 'If the carrier is unavailable'),
+    onFailureOption: {
+      fallback_price: m('live.on_failure.fallback_price', 'Use the fallback price'),
+      hide_method: m('live.on_failure.hide_method', 'Hide the method'),
+    },
+    fallbackRequired: m(
+      'live.fallback_required',
+      'Enter a fallback price, or hide the method when the carrier is unavailable.',
+    ),
+    cacheTtl: m('live.cache_ttl', 'Cache duration (seconds)'),
+    timeout: m('live.timeout', 'Timeout (ms)'),
+    defaultHint: m('live.default_hint', 'Empty uses the default ({value}).'),
+    rangeInvalid: m('live.range_invalid', 'Enter a whole number from {min} to {max}.'),
+    carrierEstimate: m('live.carrier_estimate', 'Use the carrier’s delivery estimate'),
+  },
   fields: {
     name: m('fields.name', 'Name'),
     internalName: m('fields.internal_name', 'Internal name'),
@@ -142,6 +183,7 @@ export const methodMessages = {
     restrictions: m('fields.restrictions', 'Restrictions'),
     postalRules: m('fields.postal_rules', 'Postal code rules'),
     translations: m('fields.translations', 'Translations'),
+    liveRates: m('fields.live_rates', 'Live carrier rates'),
   },
   actions: {
     delete: m('actions.delete', 'Delete method'),
@@ -210,6 +252,7 @@ export const methodMessages = {
     yes: m('test.yes', 'Offered'),
     no: m('test.no', 'Not offered'),
     freeByThreshold: m('test.free_by_threshold', 'Free above the threshold'),
+    estimatedPrice: m('test.estimated_price', 'Fallback price: the carrier did not quote a rate.'),
     original: m('test.original', 'Original price {price}'),
     packing: m(
       'test.packing',

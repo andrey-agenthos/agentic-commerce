@@ -7,7 +7,7 @@ import {
 } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { presentPickupWarehouse } from '../inventory/pickup.handlers.js';
-import { notFound } from '../attributes/support.js';
+import { notFound, type EventContext } from '../attributes/support.js';
 import {
   estimateDelivery,
   slowest,
@@ -27,6 +27,7 @@ import {
   type ProfileItem,
   type Reason,
 } from './engine.js';
+import type { LiveRate } from './carriers/rates.js';
 import { idList, loadMethodConfigs, shmId, type MethodRow } from './method-data.js';
 import { formatDecimal, roundCurrency } from './money.js';
 import { pack, volumeOf, type Sides } from './packing.js';
@@ -53,7 +54,42 @@ export type DeliveryContext = {
   now: Date;
   /** The Storefront estimator leaves click & collect points to the checkout. */
   collectionPoints?: boolean;
+  /** Who asks (carrier health events of live rates); a system actor when absent. */
+  eventContext?: EventContext | undefined;
 };
+
+type AccountRow = schema.CarrierAccountRow;
+
+const SYSTEM_CONTEXT: EventContext = {
+  requestId: 'delivery-options',
+  principal: { actor: { type: 'system', id: null } },
+};
+
+/** The carrier accounts of methods (raw uuid → row). */
+export async function loadAccounts(rows: readonly MethodRow[]): Promise<Map<string, AccountRow>> {
+  const ids = [
+    ...new Set(rows.flatMap((row) => (row.carrier_account_id ? [row.carrier_account_id] : []))),
+  ];
+  if (ids.length === 0) return new Map();
+  const found = await db
+    .select()
+    .from(schema.carrierAccount)
+    .where(sql`${schema.carrierAccount.id} in (${idList(ids)})`);
+  return new Map(found.map((row) => [row.id, row]));
+}
+
+/** §8.5 with §8.8 for one method: the price, its estimate, and the live rate when one was used. */
+export type MethodPrice =
+  | {
+      ok: true;
+      amount: bigint;
+      amount_before_free: bigint;
+      free_applied: boolean;
+      estimated: boolean;
+      estimate: DeliveryEstimate | null;
+      rate: LiveRate | null;
+    }
+  | { ok: false; reason: Reason };
 
 export type DeliveryExplanation = {
   method_id: string | null;
@@ -142,6 +178,7 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     const configs = new Map(
       (await loadMethodConfigs(rows, channelId)).map((config) => [config.id, config]),
     );
+    const accounts = await loadAccounts(rows);
     const names = new Map<string, { name: string | null; description: unknown }>();
     if (locale && rows.length > 0) {
       const translated = await db.execute<{
@@ -163,6 +200,10 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
           {
             row,
             cfg,
+            account:
+              row.carrier_account_id === null
+                ? null
+                : (accounts.get(row.carrier_account_id) ?? null),
             name: tr?.name ?? row.name,
             description: (tr?.description ?? row.description ?? null) as Record<
               string,
@@ -210,12 +251,25 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     };
   }
 
-  function estimateFor(row: MethodRow, sources: readonly WarehouseCalendar[], now: Date) {
+  /**
+   * §8.9 for a method; `carrierTransit` (the live quote's transit days) replaces the method's when
+   * `use_carrier_estimate` is on (F17.8).
+   */
+  function estimateFor(
+    row: MethodRow,
+    sources: readonly WarehouseCalendar[],
+    now: Date,
+    carrierTransit?: { min: number | null; max: number | null } | null,
+  ) {
+    const carrier =
+      row.use_carrier_estimate && carrierTransit && carrierTransit.min !== null
+        ? carrierTransit
+        : null;
     const timing = {
       processingDaysOverride: row.processing_days_override,
       cutoffOverride: row.cutoff_time_override,
-      transitDaysMin: row.transit_days_min,
-      transitDaysMax: row.transit_days_max,
+      transitDaysMin: carrier ? carrier.min : row.transit_days_min,
+      transitDaysMax: carrier ? carrier.max : row.transit_days_max,
       deliveryWeekdays: row.delivery_weekdays.map(Number),
     };
     let result: DeliveryEstimate | null = null;
@@ -283,8 +337,9 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     if (zones.length === 0)
       out.explanations.push({ method_id: null, code: 'NO_ZONE', details: null });
     const source = methods.length > 0 ? await sourceOf(ctx, shippable) : undefined;
+    // Sequential: live rates share the request's transaction (one query at a time).
     for (const method of methods) {
-      const option = evaluate(ctx, method, profile, source);
+      const option = await evaluate(ctx, method, profile, source);
       if (!option.is_available && option.unavailable_reason !== null) {
         out.explanations.push({
           method_id: option.id,
@@ -314,13 +369,91 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
   type Method = Awaited<ReturnType<typeof methodsFor>>['methods'][number];
   type Source = Awaited<ReturnType<typeof sourceOf>> | undefined;
 
-  /** §8.4 B for one method: eligibility 1–8, price (§8.5), estimate (§8.9). */
-  function evaluate(
+  /**
+   * §8.5 (with the live rate of §8.8 for `carrier_calculated`, check 10) and §8.9 for a method that
+   * passed eligibility. A failed live rate falls back per `on_failure` (BR-F17-24).
+   */
+  async function priceMethod(
+    ctx: DeliveryContext,
+    method: { row: MethodRow; cfg: MethodCfg; account: AccountRow | null },
+    destination: Destination,
+    profile: Profile,
+    source: Source,
+  ): Promise<MethodPrice> {
+    const { row, cfg, account } = method;
+    const calendars = source?.calendars ?? [];
+    let rate: LiveRate | null = null;
+    let failure: string | null = null;
+    if (row.rate_type === 'carrier_calculated') {
+      if (account === null) {
+        failure = 'no_account';
+      } else {
+        const origin =
+          account.sender_address_source === 'custom'
+            ? account.custom_sender_address
+            : (calendars[0]?.address ?? null);
+        const shipBy = estimateFor({ ...row, transit_days_min: 0 }, calendars, ctx.now);
+        const live = await deps.rates.quote({
+          account,
+          method: cfg,
+          serviceCode: row.carrier_service_code,
+          profile,
+          origin,
+          destination,
+          currency: ctx.currency,
+          decimals: ctx.decimals,
+          shipDate: shipBy?.ship_by_date ?? null,
+          now: ctx.now,
+          context: ctx.eventContext ?? SYSTEM_CONTEXT,
+        });
+        if (live.ok) rate = live.rate;
+        else if (live.hide) {
+          return {
+            ok: false,
+            reason: { code: 'CARRIER_UNAVAILABLE', details: { reason: live.reason } },
+          };
+        } else failure = live.reason;
+      }
+    }
+    const estimate = estimateFor(
+      row,
+      calendars,
+      ctx.now,
+      rate ? { min: rate.transit_days_min, max: rate.transit_days_max } : null,
+    );
+    const priced = computePrice(cfg, destination, profile, ctx.decimals, rate?.amount ?? null);
+    if (!priced.ok) {
+      const fallback = cfg.listing?.fallback_price ?? null;
+      if (priced.code === 'CARRIER_UNAVAILABLE' || fallback === null) {
+        return {
+          ok: false,
+          reason: {
+            code: priced.code,
+            ...(failure !== null ? { details: { reason: failure } } : {}),
+          },
+        };
+      }
+      const amount = roundCurrency(fallback, ctx.decimals);
+      return {
+        ok: true,
+        amount,
+        amount_before_free: amount,
+        free_applied: false,
+        estimated: true,
+        estimate,
+        rate: null,
+      };
+    }
+    return { ...priced, estimate, rate };
+  }
+
+  /** §8.4 B for one method: eligibility 1–10, price (§8.5, §8.8), estimate (§8.9). */
+  async function evaluate(
     ctx: DeliveryContext,
     method: Method,
     profile: Profile,
     source: Source,
-  ): DeliveryOption {
+  ): Promise<DeliveryOption> {
     const { row, cfg } = method;
     const money = (units: bigint) => ({
       amount: formatDecimal(units, ctx.decimals),
@@ -333,6 +466,7 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
       name: method.name,
       description: method.description,
       tax_class_id: row.tax_class_id === null ? null : encodePublicId('txc', row.tax_class_id),
+      carrier: method.account?.carrier ?? null,
       service_code: row.carrier_service_code,
       requires_pickup_point: row.fulfillment_type === 'pickup_point',
       pickup_point_provider: row.pickup_point_provider,
@@ -352,24 +486,18 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     if (reason) return refused(reason);
     // 8: some warehouse of a covering zone can ship (untracked and preorder carts need none).
     if (source && !source.canShip) return refused({ code: 'NO_WAREHOUSE_CAN_SHIP' });
-    const estimate = presentEstimate(estimateFor(row, source?.calendars ?? [], ctx.now));
-    const priced = computePrice(cfg, ctx.destination, profile, ctx.decimals);
-    if (!priced.ok) {
-      const fallback = cfg.listing?.fallback_price ?? null;
-      if (fallback === null) return refused({ code: priced.code });
-      return {
-        ...base,
-        price: money(roundCurrency(fallback, ctx.decimals)),
-        is_estimated_price: true,
-        estimate,
-      };
-    }
+    const priced = await priceMethod(ctx, method, ctx.destination, profile, source);
+    if (!priced.ok) return refused(priced.reason);
     return {
       ...base,
       price: money(priced.amount),
       original_price: priced.free_applied ? money(priced.amount_before_free) : null,
       is_free_by_threshold: priced.free_applied,
-      estimate,
+      is_estimated_price: priced.estimated,
+      estimate: presentEstimate(priced.estimate),
+      service_code: priced.rate?.service_code ?? row.carrier_service_code,
+      quote_reference: priced.rate?.reference ?? null,
+      quote_expires_at: priced.rate?.expires_at?.toISOString() ?? null,
     };
   }
 
@@ -498,7 +626,16 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     return { option, snapshot: snapshot(option, pickupPoint) };
   }
 
-  return { list, quote, validateSelection, freeShippingProgress, profileOf, sourceOf, estimateFor };
+  return {
+    list,
+    quote,
+    validateSelection,
+    freeShippingProgress,
+    profileOf,
+    sourceOf,
+    estimateFor,
+    priceMethod,
+  };
 }
 
 /**

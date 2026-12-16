@@ -13,7 +13,10 @@ import {
   type AppCarriers,
   type CarrierConnectors,
 } from './carriers/runtime.js';
+import { LiveRates } from './carriers/rates.js';
 import { parseDecimal } from './money.js';
+import type { ExchangeRateLookup } from '../price-lists/ports.js';
+import { StoreExchangeRates } from '../exchange-rates/rule-rates.js';
 import { CachedPickupPoints } from './pickup-points/directory.js';
 
 // Ports of the shipping module (F17). Modules that do not exist yet plug in through them.
@@ -212,10 +215,14 @@ export type ShippingDependencies = {
   pickupPoints: PickupPointDirectory;
   /** F17.7: the carrier adapter facade (F24 connections, app carriers, breaker, health). */
   carriers: CarrierRuntime;
+  /** F17.8: live carrier rates and their cache. */
+  rates: LiveRates;
+  /** F05 exchange rates for carrier quotes in another currency (BR-F17-25). */
+  exchangeRates: ExchangeRateLookup;
   now: () => Date;
 };
 
-export type ShippingModuleOptions = Partial<Omit<ShippingDependencies, 'carriers'>> & {
+export type ShippingModuleOptions = Partial<Omit<ShippingDependencies, 'carriers' | 'rates'>> & {
   /** F24 `IntegrationService` for connection-bound carriers; bound at startup when omitted. */
   carrierConnectors?: CarrierConnectors;
   /** The `carrier.*` sync extension points of app carriers (F04.11). */
@@ -226,6 +233,13 @@ export function resolveShippingDependencies(
   options: ShippingModuleOptions = {},
 ): ShippingDependencies {
   const now = options.now ?? (() => new Date());
+  const carriers = new CarrierRuntime({
+    connectors: options.carrierConnectors ?? new LateBoundCarrierConnectors(),
+    apps: options.appCarriers ?? new NoAppCarriers(),
+    breakers: new CarrierBreakers(() => now().getTime()),
+    now,
+  });
+  const exchangeRates = options.exchangeRates ?? new StoreExchangeRates();
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     references: options.references ?? new DbShippingReferences(),
@@ -234,12 +248,9 @@ export function resolveShippingDependencies(
     catalog: options.catalog ?? new DbShippingCatalog(),
     inventory: options.inventory ?? new F10ShippingInventory(),
     pickupPoints: options.pickupPoints ?? new CachedPickupPoints(),
-    carriers: new CarrierRuntime({
-      connectors: options.carrierConnectors ?? new LateBoundCarrierConnectors(),
-      apps: options.appCarriers ?? new NoAppCarriers(),
-      breakers: new CarrierBreakers(() => now().getTime()),
-      now,
-    }),
+    carriers,
+    rates: new LiveRates(carriers, exchangeRates),
+    exchangeRates,
     now,
   };
 }

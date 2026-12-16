@@ -8,7 +8,7 @@ import { registry } from './registry.js';
 import { PackingSchema } from './shipping-package.js';
 
 export const FULFILLMENT_TYPES = ['ship_to_address', 'pickup_point', 'local_delivery'] as const;
-/** Rate types F17.2 builds; `carrier_calculated` and `external_app` follow in F17.8 and F17.6. */
+/** Rate types F17.2 builds; `carrier_calculated` is F17.8, `external_app` follows in F17.6. */
 export const SIMPLE_RATE_TYPES = [
   'flat',
   'price_based',
@@ -17,7 +17,44 @@ export const SIMPLE_RATE_TYPES = [
   'table',
   'free',
 ] as const;
+/** The rate types a method can be created with today. */
+export const BUILT_RATE_TYPES = [...SIMPLE_RATE_TYPES, 'carrier_calculated'] as const;
 export const RATE_TYPES = [...SIMPLE_RATE_TYPES, 'carrier_calculated', 'external_app'] as const;
+
+/** §5.5.1 `rate_config.rounding` of live carrier rates (§8.5 `apply_markup_rounding`). */
+export const RATE_ROUNDINGS = [
+  'none',
+  'up_to_whole',
+  'up_to_99',
+  'up_to_49_99',
+  'nearest_whole',
+  'nearest_0_10',
+] as const;
+export const PACKAGE_STRATEGIES = ['pack', 'single_default_package', 'per_item'] as const;
+/** The checkout latency budget caps a live rate call (§5.5.1 `timeout_ms`). */
+export const MAX_RATE_TIMEOUT_MS = 8000;
+
+/** §5.5.1 `rate_config` of `carrier_calculated` (F17.8); every field has a default. */
+export const CarrierRateConfigSchema = z
+  .object({
+    markup_percent: z
+      .string()
+      .regex(/^\d{1,3}(\.\d{1,2})?$/)
+      .refine((value) => Number(value) <= 500)
+      .optional(),
+    markup_fixed: z
+      .string()
+      .regex(/^\d{1,9}(\.\d{1,4})?$/)
+      .optional(),
+    rounding: z.enum(RATE_ROUNDINGS).optional(),
+    cache_ttl_seconds: z.number().int().min(0).max(86_400).optional(),
+    timeout_ms: z.number().int().min(100).max(MAX_RATE_TIMEOUT_MS).optional(),
+    on_failure: z.enum(['fallback_price', 'hide_method']).optional(),
+    rate_currency_mismatch: z.enum(['convert', 'hide_method']).optional(),
+    package_strategy: z.enum(PACKAGE_STRATEGIES).optional(),
+  })
+  .strict();
+export type CarrierRateConfig = z.infer<typeof CarrierRateConfigSchema>;
 export const TIER_BASES = ['weight', 'price', 'quantity'] as const;
 export const PICKUP_POINT_PROVIDERS = [
   'inpost',
@@ -521,6 +558,8 @@ export const SimulatedMethodSchema = z.object({
   price: Money.nullable(),
   original_price: Money.nullable(),
   is_free_by_threshold: z.boolean(),
+  /** A fallback price stood in for a live carrier rate (F17.8, BR-F17-24). */
+  is_estimated_price: z.boolean(),
   estimate: Json.nullable(),
   /** The packing of the cart for the method (§8.7): parcels, boxes, billable weight (F17.5). */
   packing: PackingSchema.nullable(),

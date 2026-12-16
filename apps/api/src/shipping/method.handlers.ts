@@ -3,7 +3,8 @@ import {
   MAX_EXCLUDED_PRODUCTS_PER_METHOD,
   MAX_METHODS_PER_ZONE,
   MAX_POSTAL_RULES_PER_METHOD,
-  SIMPLE_RATE_TYPES,
+  BUILT_RATE_TYPES,
+  CarrierRateConfigSchema,
   assertExpectedVersion,
   decodePublicId,
   resolveList,
@@ -190,6 +191,14 @@ function tierBasis(
 }
 
 function checkRateConfig(rateType: string, config: Record<string, unknown>): void {
+  if (rateType === 'carrier_calculated') {
+    const parsed = CarrierRateConfigSchema.safeParse(config);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const path = issue?.path.map(String).join('.') ?? '';
+      throw invalid(path === '' ? 'rate_config' : `rate_config.${path}`, 'invalid_rate_config');
+    }
+  }
   if (rateType === 'table') {
     const dimension = config['dimension'];
     if (
@@ -314,6 +323,15 @@ export function methodHandlers(deps: ShippingDependencies) {
     const price = (merged['price_amount'] as string | null | undefined) ?? null;
     if (enabled && PRICE_FROM_LISTING.has(method.rate_type) && price === null) {
       throw invalid(`${field}.price`, 'price_required', { rate_type: method.rate_type });
+    }
+    // §5.7: a live-rate method that falls back to a price needs that price (BR-F17-24).
+    if (
+      enabled &&
+      method.rate_type === 'carrier_calculated' &&
+      (method.rate_config['on_failure'] ?? 'fallback_price') === 'fallback_price' &&
+      ((merged['fallback_price_amount'] as string | null | undefined) ?? null) === null
+    ) {
+      throw invalid(`${field}.fallback_price`, 'fallback_price_required');
     }
     const min = merged['min_order_value_amount'] as string | null | undefined;
     const max = merged['max_order_value_amount'] as string | null | undefined;
@@ -559,7 +577,7 @@ export function methodHandlers(deps: ShippingDependencies) {
     }
     const rateType = input.rate_type ?? base.rate_type;
     if (input.rate_type !== undefined) {
-      if (!(SIMPLE_RATE_TYPES as readonly string[]).includes(input.rate_type)) {
+      if (!(BUILT_RATE_TYPES as readonly string[]).includes(input.rate_type)) {
         throw invalid('rate_type', 'rate_type_not_available');
       }
       out.rate_type = input.rate_type;
@@ -670,6 +688,20 @@ export function methodHandlers(deps: ShippingDependencies) {
     }
   }
 
+  /** BR-F17-10: a live-rate method needs a carrier account that quotes rates (F17.8). */
+  async function checkCarrierRates(row: {
+    rate_type: string;
+    carrier_account_id: string | null;
+  }): Promise<void> {
+    if (row.rate_type !== 'carrier_calculated') return;
+    if (row.carrier_account_id === null) {
+      throw invalid('carrier_account_id', 'required_for_carrier_calculated');
+    }
+    const found = await db.execute(sql`select 1 from carrier_account
+      where id = ${row.carrier_account_id}::uuid and (capabilities->>'rates')::boolean limit 1`);
+    if (found.rows.length === 0) throw invalid('carrier_account_id', 'rates_not_supported');
+  }
+
   /** An enabled service of the method's carrier account (§9.3 CARRIER_SERVICE_UNKNOWN, F17.7). */
   async function checkCarrierService(row: {
     carrier_account_id: string | null;
@@ -731,6 +763,16 @@ export function methodHandlers(deps: ShippingDependencies) {
         carrier_account_id: values.carrier_account_id ?? null,
         carrier_service_code: values.carrier_service_code ?? null,
       });
+      await checkCarrierRates({
+        rate_type: values.rate_type ?? 'flat',
+        carrier_account_id: values.carrier_account_id ?? null,
+      });
+      if (
+        (values.rate_type ?? 'flat') === 'carrier_calculated' &&
+        values.rate_config === undefined
+      ) {
+        values.rate_config = {};
+      }
       let row: MethodRow | undefined;
       try {
         [row] = await db
@@ -797,6 +839,15 @@ export function methodHandlers(deps: ShippingDependencies) {
       const next = { ...current, ...values } as MethodRow;
       checkMerged(next);
       await checkCarrierService(next);
+      await checkCarrierRates(next);
+      if (
+        values.rate_type === 'carrier_calculated' &&
+        current.rate_type !== 'carrier_calculated' &&
+        values.rate_config === undefined
+      ) {
+        // The settings of the previous rate type do not carry over.
+        values.rate_config = {};
+      }
       if (values.rate_type !== undefined && values.rate_type !== current.rate_type) {
         // The tiers of a method belong to its rate type; a change starts them over.
         await db.execute(

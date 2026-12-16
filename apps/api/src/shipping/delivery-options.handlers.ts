@@ -24,7 +24,10 @@ import type { ShippingDependencies } from './ports.js';
 type ContextInput = Parameters<OperationHandler<typeof deliveryListOptions>>[0];
 
 /** The §8.4 context from the Admin input (F15 builds it from the checkout instead). */
-async function adminContext(input: ContextInput): Promise<DeliveryContext> {
+async function adminContext(
+  input: ContextInput,
+  eventContext: DeliveryContext['eventContext'],
+): Promise<DeliveryContext> {
   const channel = await findChannelRef(input.channel_id, 'channel_id');
   const decimals = await currencyDecimals(channel.currency);
   const destination = input.destination
@@ -48,6 +51,7 @@ async function adminContext(input: ContextInput): Promise<DeliveryContext> {
     checkoutId: input.checkout_id ? refId('chk', input.checkout_id, 'checkout_id') : undefined,
     locale: input.locale ?? null,
     now: input.at ? new Date(input.at) : new Date(),
+    eventContext,
   };
 }
 
@@ -75,21 +79,19 @@ function parseLines(text: string): { variantId: string; quantity: number }[] {
 export function deliveryOptionHandlers(deps: ShippingDependencies) {
   const service = deliveryOptionsService(deps);
   return {
-    service,
-
-    listOptions: (async (input) =>
-      service.list(await adminContext(input))) satisfies OperationHandler<
+    listOptions: (async (input, context) =>
+      service.list(await adminContext(input, context))) satisfies OperationHandler<
       typeof deliveryListOptions
     >,
 
-    quote: (async (input) => ({
-      option: await service.quote(input.option_id, await adminContext(input)),
+    quote: (async (input, context) => ({
+      option: await service.quote(input.option_id, await adminContext(input, context)),
     })) satisfies OperationHandler<typeof deliveryQuote>,
 
-    validateSelection: (async (input) =>
+    validateSelection: (async (input, context) =>
       service.validateSelection(
         { optionId: input.option_id, pickupPointId: input.pickup_point_id, phone: input.phone },
-        await adminContext(input),
+        await adminContext(input, context),
       )) satisfies OperationHandler<typeof deliveryValidateSelection>,
 
     estimate: (async (input, context) => {
@@ -112,6 +114,7 @@ export function deliveryOptionHandlers(deps: ShippingDependencies) {
         locale: channel.locale,
         now: new Date(),
         collectionPoints: false,
+        eventContext: context,
       });
       context.cache
         ?.tag(channelTag(channel.id), ...lines.map((line) => encodePublicId('var', line.variantId)))
