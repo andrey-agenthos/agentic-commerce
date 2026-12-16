@@ -5,6 +5,8 @@ import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
 import { PageHeader, StatusBadge } from '../../../shared/ui';
 import { orderQuery } from '../api/queries';
+import { OrderActions } from '../components/order-actions';
+import { OrderFulfillments } from '../components/order-fulfillments';
 import { OrderPaymentCard } from '../components/order-payment-card';
 import { OrderTimeline } from '../components/order-timeline';
 import { orderStatusTones } from '../lib/orders-list';
@@ -32,7 +34,7 @@ function AddressBlock({ address }: { address: Address }) {
   );
 }
 
-/** The order detail: cards, payment actions (F18.3), the timeline and notes. */
+/** The order detail: cards, payment actions (F18.3), confirm and cancel (F18.5), the timeline and notes. */
 export function OrderPage() {
   const t = useT();
   const format = useFormat();
@@ -52,7 +54,10 @@ export function OrderPage() {
 
   return (
     <>
-      <PageHeader title={t(m.detail.heading, { number: order.number ?? '' })} />
+      <PageHeader
+        title={t(m.detail.heading, { number: order.number ?? '' })}
+        actions={<OrderActions client={client} order={order} />}
+      />
       <div className="grid gap-6 p-6 lg:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -107,6 +112,11 @@ export function OrderPage() {
               ))}
             </ul>
           </section>
+          <OrderFulfillments
+            client={client}
+            order={order}
+            canFulfill={can(dashboard.permissions, 'orders:fulfill')}
+          />
           <OrderTimeline client={client} orderId={order.id} canNote={canNote} />
         </div>
         <aside className="flex flex-col gap-4">

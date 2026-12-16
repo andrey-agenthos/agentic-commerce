@@ -198,6 +198,7 @@ export const OrderDiscountSchema = z.object({
 
 export const FulfillmentSchema = z.object({
   id: z.string(),
+  order_id: z.string(),
   number: z.string(),
   sequence: z.number().int(),
   status: z.enum(FULFILLMENT_STATUS_VALUES),
@@ -597,6 +598,212 @@ export const orderMarkAsPaid = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// §9.2 confirm, §9.4 cancellation (slice F18.5)
+
+/** BR-F04-41 optimistic lock on order actions (§9: every mutation accepts it). */
+const ExpectedVersion = z.number().int().min(1).optional();
+
+export const orderConfirm = registry.define({
+  name: 'order.confirm',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Confirm an order',
+  summary:
+    'Confirms an unconfirmed order: it becomes unfulfilled (or further, when it was already fulfilled by an import). STATE_TRANSITION when the order is not unconfirmed, ORDER_ON_HOLD while it is on hold.',
+  input: z.object({ id: OrderReference, expected_version: ExpectedVersion }),
+  output: OrderSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+});
+
+/** §8.8 what happens to captured funds of a cancellation. */
+export const CANCEL_REFUND_MODES = ['auto', 'grant', 'none'] as const;
+/** Cancel reasons a caller may give (`edit_removed_all` is set by the status engine only). */
+const CancelReason = z.enum(ORDER_CANCEL_REASON_VALUES).exclude(['edit_removed_all']);
+
+export const orderCancel = registry.define({
+  name: 'order.cancel',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Cancel an order',
+  summary:
+    'Cancels the whole order: pending fulfillments are cancelled, stock is released, vouchers and gift card or store credit tenders are released, open authorizations are voided and captured payments are refunded (`refund`: `auto` executes the refund, `grant` creates it for review, `none` leaves it to you; `auto` and `grant` need orders:refund). ORDER_HAS_FULFILLMENTS while a fulfillment is fulfilled, shipped, ready for pickup or delivered; STATE_TRANSITION when the order is already cancelled or expired.',
+  input: z.object({
+    id: OrderReference,
+    reason: CancelReason,
+    note: z.string().max(1000).optional(),
+    refund: z.enum(CANCEL_REFUND_MODES).default('auto'),
+    notify_customer: z.boolean().default(true),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:cancel'],
+  channelScoped: true,
+  destructive: true,
+  externalEffects: true,
+  moneyMoving: true,
+  supportsExpectedVersion: true,
+});
+
+export const orderCancelLines = registry.define({
+  name: 'order.cancel_lines',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Cancel order items',
+  summary:
+    'Cancels unfulfilled units of order lines. The cancelled units’ exact share of the line total, tax and order discount is removed; other lines are not re-priced. The resulting overpayment is refunded per `refund` (`auto`, `grant` or `none`; the first two need orders:refund). QUANTITY_EXCEEDS_UNFULFILLED when a quantity is more than the line still has to fulfill.',
+  input: z.object({
+    id: OrderReference,
+    lines: z
+      .array(z.object({ order_line_id: z.string().min(1), quantity: z.number().int().min(1) }))
+      .min(1)
+      .max(1000),
+    refund: z.enum(CANCEL_REFUND_MODES).default('auto'),
+    notify_customer: z.boolean().default(true),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:cancel'],
+  channelScoped: true,
+  destructive: true,
+  externalEffects: true,
+  moneyMoving: true,
+  supportsExpectedVersion: true,
+  http: { method: 'POST', path: '/order/{id}/cancel-lines' },
+});
+
+// ---------------------------------------------------------------------------------------------
+// §9.5 fulfillment (slice F18.6)
+
+const FulfillLines = z
+  .array(z.object({ order_line_id: z.string().min(1), quantity: z.number().int().min(1) }))
+  .min(1)
+  .max(1000);
+const Tracking = {
+  tracking_number: z.string().min(1).max(100).optional(),
+  tracking_url: z.url().max(2000).optional(),
+  carrier: z.string().min(1).max(40).optional(),
+};
+
+export const orderFulfill = registry.define({
+  name: 'order.fulfill',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Fulfill order items',
+  summary:
+    'Creates fulfillments for unfulfilled units: one per warehouse (`fulfillments[]`, or `warehouse_id` + `lines` for one; the warehouse defaults to where the lines are allocated). Each starts waiting for approval, pending or fulfilled per the channel settings; entering fulfilled deducts stock (F10) and, with `capture_on_fulfillment`, captures the payment. Errors: ORDER_NOT_PAID, ORDER_ON_HOLD, QUANTITY_EXCEEDS_UNFULFILLED, INSUFFICIENT_STOCK (unless `allow_stock_to_be_exceeded`), PREORDER_NOT_RELEASED, MIXED_FULFILLMENT_TYPES.',
+  input: z.object({
+    id: OrderReference,
+    warehouse_id: z.string().min(1).optional(),
+    lines: FulfillLines.optional(),
+    fulfillments: z
+      .array(z.object({ warehouse_id: z.string().min(1).nullable(), lines: FulfillLines }))
+      .min(1)
+      .max(20)
+      .optional(),
+    ...Tracking,
+    notify_customer: z.boolean().default(true),
+    allow_stock_to_be_exceeded: z.boolean().default(false),
+    mark_as_shipped: z.boolean().default(false),
+    /** BR-F18-39: fulfil an unconfirmed order, confirming it. */
+    confirm_order: z.boolean().default(false),
+    external_reference: z.string().min(1).max(100).optional(),
+    expected_version: ExpectedVersion,
+  }),
+  output: z.object({ fulfillments: z.array(FulfillmentSchema), order: OrderSchema }),
+  permissions: ['orders:fulfill'],
+  channelScoped: true,
+  externalEffects: true,
+  supportsExpectedVersion: true,
+});
+
+const fulfillmentAction = <I extends z.ZodRawShape, O extends z.ZodType = typeof FulfillmentSchema>(
+  name: string,
+  title: string,
+  summary: string,
+  input: I,
+  output?: O,
+) =>
+  registry.define({
+    name,
+    surface: 'admin',
+    kind: 'action',
+    title,
+    summary,
+    input: z.object({ id: z.string().min(1) }).extend(input),
+    output: (output ?? FulfillmentSchema) as O,
+    permissions: ['orders:fulfill'],
+    channelScoped: true,
+  });
+
+export const fulfillmentApprove = fulfillmentAction(
+  'fulfillment.approve',
+  'Approve a fulfillment',
+  'Approves a fulfillment waiting for approval: it becomes pending, or fulfilled (stock deducted). STATE_TRANSITION when it is not waiting for approval, ORDER_ON_HOLD while the order is on hold.',
+  { allow_stock_to_be_exceeded: z.boolean().default(false) },
+);
+export const fulfillmentConfirmPacked = fulfillmentAction(
+  'fulfillment.confirm_packed',
+  'Confirm a fulfillment as packed',
+  'Moves a pending fulfillment to fulfilled (stock deducted), optionally with tracking. STATE_TRANSITION when it is not pending.',
+  { ...Tracking, allow_stock_to_be_exceeded: z.boolean().default(false) },
+);
+export const fulfillmentSetTracking = fulfillmentAction(
+  'fulfillment.set_tracking',
+  'Set fulfillment tracking',
+  'Sets the tracking number, URL and carrier of a fulfillment that is not cancelled.',
+  {
+    tracking_number: z.string().min(1).max(100),
+    tracking_url: z.url().max(2000).optional(),
+    carrier: z.string().min(1).max(40).optional(),
+    notify_customer: z.boolean().optional(),
+  },
+);
+export const fulfillmentMarkShipped = fulfillmentAction(
+  'fulfillment.mark_shipped',
+  'Mark a fulfillment as shipped',
+  'A fulfilled fulfillment was handed to the carrier. STATE_TRANSITION from any other status.',
+  { shipped_at: z.iso.datetime().optional(), notify_customer: z.boolean().optional() },
+);
+export const fulfillmentMarkReadyForPickup = fulfillmentAction(
+  'fulfillment.mark_ready_for_pickup',
+  'Mark a fulfillment ready for pickup',
+  'A click & collect fulfillment is ready at the pickup warehouse: a 6-digit pickup code is generated and returned (`pickup_code`). STATE_TRANSITION unless it is fulfilled with delivery type collection point.',
+  {},
+  FulfillmentSchema.extend({ pickup_code: z.string() }),
+);
+export const fulfillmentMarkDelivered = fulfillmentAction(
+  'fulfillment.mark_delivered',
+  'Mark a fulfillment as delivered',
+  'The fulfillment reached the customer. A pickup (ready for pickup) needs the customer’s `pickup_code` (INVALID_PICKUP_CODE otherwise) and may record who picked it up.',
+  {
+    delivered_at: z.iso.datetime().optional(),
+    pickup_code: z.string().max(6).optional(),
+    picked_up_by_name: z.string().min(1).max(200).optional(),
+  },
+);
+export const fulfillmentCancel = registry.define({
+  name: 'fulfillment.cancel',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Cancel a fulfillment',
+  summary:
+    'Cancels a fulfillment; its units become unfulfilled again and are allocated again. Units already deducted go back on hand when `restock` (into `restock_warehouse_id`, default the fulfillment warehouse). A shipped fulfillment needs `force` (lost or intercepted parcel); a delivered one cannot be cancelled (FULFILLMENT_DELIVERED, use a return).',
+  input: z.object({
+    id: z.string().min(1),
+    restock: z.boolean().default(true),
+    restock_warehouse_id: z.string().min(1).optional(),
+    reason: z.string().max(500).optional(),
+    force: z.boolean().default(false),
+  }),
+  output: FulfillmentSchema,
+  permissions: ['orders:fulfill'],
+  channelScoped: true,
+  destructive: true,
+});
+
+// ---------------------------------------------------------------------------------------------
 // §9.9 settings
 
 const Minutes = (min: number, max: number) => z.number().int().min(min).max(max);
@@ -897,6 +1104,123 @@ export const orderConfirmed = orderEvent(
 export const orderPaid = orderEvent(
   'order.paid',
   'The charged amount of an order first covered its charge basis (emitted once per order).',
+);
+
+export const orderCancelled = orderEvent(
+  'order.cancelled',
+  'An order was cancelled as a whole (`data.cancel_reason`, `data.cancel_note`).',
+);
+export const orderFulfilled = orderEvent(
+  'order.fulfilled',
+  'Every unit of an order that was not cancelled is fulfilled (status became fulfilled).',
+);
+
+export const orderLinesCancelled = eventRegistry.define({
+  type: 'order.lines_cancelled',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'Units of order lines were cancelled (partial cancellation); `amount` is the gross amount removed from each line.',
+  data: z.object({
+    order_id: z.string(),
+    number: z.string().nullable(),
+    currency: z.string(),
+    lines: z.array(
+      z.object({ order_line_id: z.string(), quantity: z.number().int(), amount: Decimal }),
+    ),
+  }),
+  sample: {
+    order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    number: '1042',
+    currency: 'BAM',
+    lines: [{ order_line_id: 'orl_2KqX7mQ2nWc9RtYb1KzLpE', quantity: 1, amount: '50.00' }],
+  },
+  requiredPermission: 'orders:read',
+  channelScoped: true,
+});
+
+const FulfillmentEventSchema = z.object({
+  fulfillment: FulfillmentSchema,
+  order: z.object({
+    id: z.string(),
+    number: z.string().nullable(),
+    status: z.enum(ORDER_STATUS_VALUES),
+  }),
+});
+const SAMPLE_FULFILLMENT = {
+  id: 'ful_2KqX7mQ2nWc9RtYb1KzLpE',
+  order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+  number: '1042-1',
+  sequence: 1,
+  status: 'fulfilled' as const,
+  warehouse: { id: 'wh_2KqX7mQ2nWc9RtYb1KzLpE', name: 'Banja Luka' },
+  delivery_type: 'shipping',
+  source: 'manual',
+  lines: [{ order_line_id: 'orl_2KqX7mQ2nWc9RtYb1KzLpE', quantity: 1, quantity_returned: 0 }],
+  carrier: null,
+  tracking_number: null,
+  tracking_url: null,
+  shipping_method_name: 'Courier',
+  pickup_code_hint: null,
+  picked_up_by_name: null,
+  notify_customer: true,
+  stock_exceeded: false,
+  approved_at: null,
+  fulfilled_at: '2026-12-02T10:15:00.000Z',
+  shipped_at: null,
+  ready_for_pickup_at: null,
+  delivered_at: null,
+  cancelled_at: null,
+  cancel_reason: null,
+  external_reference: null,
+  created_at: '2026-12-02T10:15:00.000Z',
+  version: 1,
+};
+const fulfillmentEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F18',
+    subjectType: 'order',
+    description,
+    data: FulfillmentEventSchema,
+    sample: {
+      fulfillment: SAMPLE_FULFILLMENT,
+      order: { id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE', number: '1042', status: 'fulfilled' },
+    },
+    requiredPermission: 'orders:read',
+    channelScoped: true,
+  });
+export const orderFulfillmentCreated = fulfillmentEvent(
+  'order.fulfillment.created',
+  'A fulfillment was created (any initial status).',
+);
+export const orderFulfillmentApproved = fulfillmentEvent(
+  'order.fulfillment.approved',
+  'A fulfillment waiting for approval was approved.',
+);
+export const orderFulfillmentFulfilled = fulfillmentEvent(
+  'order.fulfillment.fulfilled',
+  'A fulfillment entered fulfilled: its stock was deducted.',
+);
+export const orderFulfillmentShipped = fulfillmentEvent(
+  'order.fulfillment.shipped',
+  'A fulfillment was handed to the carrier.',
+);
+export const orderFulfillmentReadyForPickup = fulfillmentEvent(
+  'order.fulfillment.ready_for_pickup',
+  'A click & collect fulfillment is ready for pickup.',
+);
+export const orderFulfillmentDelivered = fulfillmentEvent(
+  'order.fulfillment.delivered',
+  'A fulfillment was delivered or picked up.',
+);
+export const orderFulfillmentCancelled = fulfillmentEvent(
+  'order.fulfillment.cancelled',
+  'A fulfillment was cancelled; its units are unfulfilled again.',
+);
+export const orderFulfillmentTrackingUpdated = fulfillmentEvent(
+  'order.fulfillment.tracking_updated',
+  'The tracking number, URL or carrier of a fulfillment changed.',
 );
 
 const NoteEventSchema = z.object({

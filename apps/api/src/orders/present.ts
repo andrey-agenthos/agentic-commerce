@@ -1,5 +1,6 @@
 import {
   registry,
+  type Fulfillment,
   type Order,
   type OrderEvent,
   type OrderLine,
@@ -14,6 +15,7 @@ import {
   channelsById,
   chnId,
   cusId,
+  fulId,
   idList,
   iso,
   odiId,
@@ -312,11 +314,92 @@ export type OrderView = {
   lines: LineRow[];
   discounts: DiscountRow[];
   channel: ChannelRow;
+  fulfillments: Fulfillment[];
 };
+
+/** §5.5 a fulfillment as the API shows it; the pickup code itself only in its own response. */
+export function presentFulfillment(
+  row: schema.OrderFulfillmentRow,
+  lines: readonly schema.OrderFulfillmentLineRow[],
+  warehouseName: string | null,
+): Fulfillment {
+  return {
+    id: fulId(row.id),
+    order_id: ordId(row.order_id),
+    number: row.number,
+    sequence: row.sequence,
+    status: row.status,
+    warehouse:
+      row.warehouse_id === null ? null : { id: whsId(row.warehouse_id), name: warehouseName ?? '' },
+    delivery_type: row.delivery_type,
+    source: row.source,
+    lines: lines.map((line) => ({
+      order_line_id: orlId(line.order_line_id),
+      quantity: line.quantity,
+      quantity_returned: line.quantity_returned,
+    })),
+    carrier: row.carrier,
+    tracking_number: row.tracking_number,
+    tracking_url: row.tracking_url,
+    shipping_method_name: row.shipping_method_name,
+    pickup_code_hint: row.pickup_code === null ? null : `****${row.pickup_code.slice(-2)}`,
+    picked_up_by_name: row.picked_up_by_name,
+    notify_customer: row.notify_customer,
+    stock_exceeded: row.stock_exceeded,
+    approved_at: iso(row.approved_at),
+    fulfilled_at: iso(row.fulfilled_at),
+    shipped_at: iso(row.shipped_at),
+    ready_for_pickup_at: iso(row.ready_for_pickup_at),
+    delivered_at: iso(row.delivered_at),
+    cancelled_at: iso(row.cancelled_at),
+    cancel_reason: row.cancel_reason,
+    external_reference: row.external_reference,
+    created_at: iso(row.created_at) as string,
+    version: row.version,
+  };
+}
+
+/** The fulfillments of an order (or the given ones), oldest first, with lines and warehouse names. */
+export async function loadFulfillments(
+  orderId: string,
+  only?: readonly string[],
+): Promise<Fulfillment[]> {
+  const rows = await db
+    .select()
+    .from(schema.orderFulfillment)
+    .where(
+      only === undefined
+        ? eq(schema.orderFulfillment.order_id, orderId)
+        : sql`${schema.orderFulfillment.order_id} = ${orderId} and ${schema.orderFulfillment.id} in (${idList(only)})`,
+    )
+    .orderBy(schema.orderFulfillment.sequence);
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
+  const lines = await db
+    .select()
+    .from(schema.orderFulfillmentLine)
+    .where(sql`${schema.orderFulfillmentLine.fulfillment_id} in (${idList(ids)})`)
+    .orderBy(schema.orderFulfillmentLine.created_at, schema.orderFulfillmentLine.id);
+  const warehouseIds = [...new Set(rows.flatMap((row) => row.warehouse_id ?? []))];
+  const names = new Map<string, string>();
+  if (warehouseIds.length > 0) {
+    const found = await db.execute<{ id: string; name: string }>(
+      sql`select id, name from warehouse where id in (${idList(warehouseIds)})`,
+    );
+    for (const row of found.rows) names.set(row.id, row.name);
+  }
+  return rows.map((row) =>
+    presentFulfillment(
+      row,
+      lines.filter((line) => line.fulfillment_id === row.id),
+      row.warehouse_id === null ? null : (names.get(row.warehouse_id) ?? null),
+    ),
+  );
+}
 
 /** Reads what the resource shows besides the order row (lines, discounts, channel). */
 export async function loadView(order: OrderRow): Promise<OrderView> {
-  const [lines, discounts, channels] = await Promise.all([
+  const [lines, discounts, channels, fulfillments] = await Promise.all([
     db
       .select()
       .from(schema.orderLine)
@@ -328,8 +411,15 @@ export async function loadView(order: OrderRow): Promise<OrderView> {
       .where(eq(schema.orderDiscount.order_id, order.id))
       .orderBy(schema.orderDiscount.created_at),
     channelsById([order.channel_id]),
+    loadFulfillments(order.id),
   ]);
-  return { order, lines, discounts, channel: channels.get(order.channel_id) as ChannelRow };
+  return {
+    order,
+    lines,
+    discounts,
+    channel: channels.get(order.channel_id) as ChannelRow,
+    fulfillments,
+  };
 }
 
 export async function presentOrder(
@@ -426,7 +516,7 @@ export async function presentOrder(
       payment_due_at: iso(o.payment_due_at),
     },
     shipment_status: o.shipment_status,
-    fulfillments: [],
+    fulfillments: view.fulfillments,
     risk: {
       level: o.risk_level,
       score: o.risk_score === null ? null : Number(o.risk_score).toFixed(2),

@@ -36,10 +36,10 @@ import { taxClass } from './taxes.js';
 import { environment } from './tenancy.js';
 import { warehouse } from './warehouses.js';
 
-// F18 orders. Slice F18.1: `sales_order` (§5.1), `order_line` (§5.2), `order_discount` (§5.3),
+// F18 orders. Slice F18.6 adds `order_fulfillment` (§5.5) and `order_fulfillment_line` (§5.6). Slice F18.1: `sales_order` (§5.1), `order_line` (§5.2), `order_discount` (§5.3),
 // `order_event` (§5.4), `channel_order_settings` (§5.14) and `order_number_sequence` (§5.15).
 // `checkout_id` (F15), `tax_app_id`/`risk_app_id`/`invoice_app_id` (F04 apps), `source_return_id`
-// (F18.11) and the event references to fulfillments, returns, refunds, invoices, transactions and
+// (F18.11) and the event references to returns, refunds, invoices, transactions and
 // messages are plain uuids until their tables exist.
 
 function oneOf(name: string, column: unknown, values: readonly string[]) {
@@ -663,7 +663,9 @@ export const orderEvent = pgTable(
     message: text('message'),
     is_customer_visible: boolean('is_customer_visible').notNull().default(false),
     data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
-    fulfillment_id: uuid('fulfillment_id'),
+    fulfillment_id: uuid('fulfillment_id').references(() => orderFulfillment.id, {
+      onDelete: 'set null',
+    }),
     return_id: uuid('return_id'),
     refund_id: uuid('refund_id'),
     invoice_id: uuid('invoice_id'),
@@ -684,6 +686,128 @@ export const orderEvent = pgTable(
   ],
 );
 export type OrderEventRow = typeof orderEvent.$inferSelect;
+
+// F18.6 fulfillments (§5.5, §5.6).
+export const FULFILLMENT_STATUSES = [
+  'waiting_for_approval',
+  'pending',
+  'fulfilled',
+  'shipped',
+  'ready_for_pickup',
+  'delivered',
+  'cancelled',
+] as const;
+export type FulfillmentStatus = (typeof FULFILLMENT_STATUSES)[number];
+export const FULFILLMENT_DELIVERY_TYPES = [
+  'shipping',
+  'collection_point',
+  'pickup_point',
+  'local_delivery',
+  'digital',
+  'none',
+] as const;
+export type FulfillmentDeliveryType = (typeof FULFILLMENT_DELIVERY_TYPES)[number];
+export const FULFILLMENT_SOURCES = [
+  'manual',
+  'auto_digital',
+  'auto_gift_card',
+  'auto_service',
+  'wms',
+  'api',
+  'import',
+] as const;
+export type FulfillmentSource = (typeof FULFILLMENT_SOURCES)[number];
+
+export const orderFulfillment = pgTable(
+  'order_fulfillment',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id')
+      .notNull()
+      .references(() => salesOrder.id, { onDelete: 'cascade' }),
+    number: text('number').notNull(),
+    sequence: integer('sequence').notNull(),
+    status: text('status').$type<FulfillmentStatus>().notNull(),
+    warehouse_id: uuid('warehouse_id').references(() => warehouse.id, { onDelete: 'restrict' }),
+    delivery_type: text('delivery_type').$type<FulfillmentDeliveryType>().notNull(),
+    source: text('source').$type<FulfillmentSource>().notNull().default('manual'),
+    carrier: text('carrier'),
+    tracking_number: text('tracking_number'),
+    tracking_url: text('tracking_url'),
+    shipping_method_name: text('shipping_method_name'),
+    pickup_code: text('pickup_code'),
+    picked_up_by_name: text('picked_up_by_name'),
+    notify_customer: boolean('notify_customer').notNull().default(true),
+    stock_exceeded: boolean('stock_exceeded').notNull().default(false),
+    total_weight_grams: numeric('total_weight_grams', { precision: 12, scale: 3 }),
+    packing_slip_asset_id: uuid('packing_slip_asset_id').references(() => asset.id, {
+      onDelete: 'set null',
+    }),
+    approved_at: timestamptz('approved_at'),
+    approved_by_type: text('approved_by_type').$type<ActorType>(),
+    approved_by_id: uuid('approved_by_id'),
+    fulfilled_at: timestamptz('fulfilled_at'),
+    shipped_at: timestamptz('shipped_at'),
+    ready_for_pickup_at: timestamptz('ready_for_pickup_at'),
+    delivered_at: timestamptz('delivered_at'),
+    cancelled_at: timestamptz('cancelled_at'),
+    cancel_reason: text('cancel_reason'),
+    restocked_warehouse_id: uuid('restocked_warehouse_id').references(() => warehouse.id, {
+      onDelete: 'set null',
+    }),
+    external_reference: text('external_reference'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    oneOf('ful_status_enum', t.status, FULFILLMENT_STATUSES),
+    oneOf('ful_delivery_type_enum', t.delivery_type, FULFILLMENT_DELIVERY_TYPES),
+    oneOf('ful_source_enum', t.source, FULFILLMENT_SOURCES),
+    check('ful_sequence_positive', sql`${t.sequence} >= 1`),
+    check('ful_carrier_length', sql`char_length(${t.carrier}) <= 40`),
+    check('ful_tracking_number_length', sql`char_length(${t.tracking_number}) <= 100`),
+    check('ful_tracking_url_length', sql`char_length(${t.tracking_url}) <= 2000`),
+    check('ful_pickup_code_format', sql`${t.pickup_code} ~ '^[0-9]{6}$'`),
+    check('ful_picked_up_by_length', sql`char_length(${t.picked_up_by_name}) <= 200`),
+    check('ful_cancel_reason_length', sql`char_length(${t.cancel_reason}) <= 500`),
+    uniqueIndex('ux_ful_number').on(t.environment_id, t.number),
+    uniqueIndex('ux_ful_sequence').on(t.order_id, t.sequence),
+    uniqueIndex('ux_ful_extref')
+      .on(t.environment_id, t.external_reference)
+      .where(sql`${t.external_reference} IS NOT NULL`),
+    index('ix_ful_order').on(t.environment_id, t.order_id, t.sequence),
+    index('ix_ful_status').on(t.environment_id, t.status, t.created_at),
+    index('ix_ful_warehouse').on(t.environment_id, t.warehouse_id, t.status),
+    index('ix_ful_tracking').on(t.environment_id, t.tracking_number),
+  ],
+);
+export type OrderFulfillmentRow = typeof orderFulfillment.$inferSelect;
+
+export const orderFulfillmentLine = pgTable(
+  'order_fulfillment_line',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    fulfillment_id: uuid('fulfillment_id')
+      .notNull()
+      .references(() => orderFulfillment.id, { onDelete: 'cascade' }),
+    order_line_id: uuid('order_line_id')
+      .notNull()
+      .references(() => orderLine.id, { onDelete: 'cascade' }),
+    quantity: integer('quantity').notNull(),
+    quantity_returned: integer('quantity_returned').notNull().default(0),
+    stock_id: uuid('stock_id'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('fln_quantity_positive', sql`${t.quantity} > 0`),
+    check('fln_quantity_returned', sql`${t.quantity_returned} BETWEEN 0 AND ${t.quantity}`),
+    uniqueIndex('ux_fln_line').on(t.fulfillment_id, t.order_line_id),
+    index('ix_fln_order_line').on(t.environment_id, t.order_line_id),
+  ],
+);
+export type OrderFulfillmentLineRow = typeof orderFulfillmentLine.$inferSelect;
 
 export const HOLD_RISK_LEVELS = ['none', 'medium', 'high'] as const;
 export const EDIT_PAYMENT_MODES = [

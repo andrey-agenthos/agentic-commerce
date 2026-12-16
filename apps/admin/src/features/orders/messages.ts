@@ -142,6 +142,159 @@ export const orderMessages = {
       source: 'The payment action could not be completed.',
     }),
   },
+  cancel: {
+    confirm: defineMessage({ key: 'orders.cancel.confirm_order', source: 'Confirm order' }),
+    cancelOrder: defineMessage({ key: 'orders.cancel.cancel_order', source: 'Cancel order' }),
+    cancelItems: defineMessage({ key: 'orders.cancel.cancel_items', source: 'Cancel items' }),
+    orderTitle: defineMessage({ key: 'orders.cancel.order_title', source: 'Cancel order' }),
+    orderBody: defineMessage({
+      key: 'orders.cancel.order_body',
+      source:
+        'Stock is released, vouchers are released, open authorizations are voided and awaited offline payments are cancelled.',
+    }),
+    itemsTitle: defineMessage({ key: 'orders.cancel.items_title', source: 'Cancel items' }),
+    itemsBody: defineMessage({
+      key: 'orders.cancel.items_body',
+      source:
+        'The cancelled units are removed from the order total. Other items keep their prices.',
+    }),
+    reason: defineMessage({ key: 'orders.cancel.reason', source: 'Reason' }),
+    note: defineMessage({ key: 'orders.cancel.note', source: 'Note' }),
+    refund: defineMessage({ key: 'orders.cancel.refund', source: 'Payments' }),
+    refundAuto: defineMessage({
+      key: 'orders.cancel.refund_auto',
+      source: 'Refund payments now',
+    }),
+    refundGrant: defineMessage({
+      key: 'orders.cancel.refund_grant',
+      source: 'Create a refund for review',
+    }),
+    refundNone: defineMessage({
+      key: 'orders.cancel.refund_none',
+      source: "Don't refund (I'll handle it)",
+    }),
+    notify: defineMessage({ key: 'orders.cancel.notify', source: 'Notify the customer' }),
+    quantityOf: defineMessage({
+      key: 'orders.cancel.quantity_of',
+      source: 'Units to cancel (up to {max})',
+    }),
+    removed: defineMessage({
+      key: 'orders.cancel.removed',
+      source: 'Removed from the order: {amount}',
+    }),
+    submitOrder: defineMessage({ key: 'orders.cancel.submit_order', source: 'Cancel order' }),
+    submitItems: defineMessage({ key: 'orders.cancel.submit_items', source: 'Cancel items' }),
+    failed: defineMessage({
+      key: 'orders.cancel.failed',
+      source: 'The order could not be changed.',
+    }),
+    reasons: {
+      customer_request: defineMessage({
+        key: 'orders.cancel_reason.customer_request',
+        source: 'Customer request',
+      }),
+      payment_failed: defineMessage({
+        key: 'orders.cancel_reason.payment_failed',
+        source: 'Payment failed',
+      }),
+      payment_expired: defineMessage({
+        key: 'orders.cancel_reason.payment_expired',
+        source: 'Payment not received',
+      }),
+      fraud: defineMessage({ key: 'orders.cancel_reason.fraud', source: 'Fraud' }),
+      out_of_stock: defineMessage({
+        key: 'orders.cancel_reason.out_of_stock',
+        source: 'Out of stock',
+      }),
+      duplicate: defineMessage({
+        key: 'orders.cancel_reason.duplicate',
+        source: 'Duplicate order',
+      }),
+      staff_other: defineMessage({ key: 'orders.cancel_reason.staff_other', source: 'Other' }),
+    },
+  },
+  fulfillment: {
+    heading: defineMessage({ key: 'orders.fulfillment.heading', source: 'Fulfillment {number}' }),
+    fulfill: defineMessage({ key: 'orders.fulfillment.fulfill', source: 'Fulfill items' }),
+    dialogTitle: defineMessage({ key: 'orders.fulfillment.dialog_title', source: 'Fulfill items' }),
+    dialogBody: defineMessage({
+      key: 'orders.fulfillment.dialog_body',
+      source:
+        'Units are taken from the warehouse that holds their allocation. Stock is deducted when the fulfillment is fulfilled.',
+    }),
+    quantityOf: defineMessage({
+      key: 'orders.fulfillment.quantity_of',
+      source: 'Units to fulfill (up to {max})',
+    }),
+    tracking: defineMessage({ key: 'orders.fulfillment.tracking', source: 'Tracking number' }),
+    carrier: defineMessage({ key: 'orders.fulfillment.carrier', source: 'Carrier' }),
+    markShippedNow: defineMessage({
+      key: 'orders.fulfillment.mark_shipped_now',
+      source: 'Mark as shipped',
+    }),
+    notify: defineMessage({ key: 'orders.fulfillment.notify', source: 'Notify the customer' }),
+    submit: defineMessage({ key: 'orders.fulfillment.submit', source: 'Fulfill' }),
+    warehouse: defineMessage({ key: 'orders.fulfillment.warehouse', source: 'From {name}' }),
+    trackingValue: defineMessage({
+      key: 'orders.fulfillment.tracking_value',
+      source: 'Tracking: {number}',
+    }),
+    pickupCode: defineMessage({
+      key: 'orders.fulfillment.pickup_code',
+      source: 'Pickup code: {code}',
+    }),
+    units: defineMessage({ key: 'orders.fulfillment.units', source: '{quantity} × {name}' }),
+    approve: defineMessage({ key: 'orders.fulfillment.approve', source: 'Approve' }),
+    confirmPacked: defineMessage({
+      key: 'orders.fulfillment.confirm_packed',
+      source: 'Confirm packed',
+    }),
+    markShipped: defineMessage({ key: 'orders.fulfillment.mark_shipped', source: 'Mark shipped' }),
+    readyForPickup: defineMessage({
+      key: 'orders.fulfillment.ready_for_pickup',
+      source: 'Ready for pickup',
+    }),
+    markDelivered: defineMessage({
+      key: 'orders.fulfillment.mark_delivered',
+      source: 'Mark delivered',
+    }),
+    cancel: defineMessage({ key: 'orders.fulfillment.cancel', source: 'Cancel fulfillment' }),
+    cancelTitle: defineMessage({
+      key: 'orders.fulfillment.cancel_title',
+      source: 'Cancel fulfillment {number}?',
+    }),
+    cancelBody: defineMessage({
+      key: 'orders.fulfillment.cancel_body',
+      source: 'Its units become unfulfilled again and are allocated again.',
+    }),
+    restock: defineMessage({
+      key: 'orders.fulfillment.restock',
+      source: 'Put deducted units back in stock',
+    }),
+    pickupCodeLabel: defineMessage({
+      key: 'orders.fulfillment.pickup_code_label',
+      source: "Customer's pickup code",
+    }),
+    failed: defineMessage({
+      key: 'orders.fulfillment.failed',
+      source: 'The fulfillment could not be changed.',
+    }),
+    statuses: {
+      waiting_for_approval: defineMessage({
+        key: 'orders.fulfillment_status.waiting_for_approval',
+        source: 'Waiting for approval',
+      }),
+      pending: defineMessage({ key: 'orders.fulfillment_status.pending', source: 'Pending' }),
+      fulfilled: defineMessage({ key: 'orders.fulfillment_status.fulfilled', source: 'Fulfilled' }),
+      shipped: defineMessage({ key: 'orders.fulfillment_status.shipped', source: 'Shipped' }),
+      ready_for_pickup: defineMessage({
+        key: 'orders.fulfillment_status.ready_for_pickup',
+        source: 'Ready for pickup',
+      }),
+      delivered: defineMessage({ key: 'orders.fulfillment_status.delivered', source: 'Delivered' }),
+      cancelled: defineMessage({ key: 'orders.fulfillment_status.cancelled', source: 'Cancelled' }),
+    },
+  },
   timeline: {
     title: defineMessage({ key: 'orders.timeline.title', source: 'Timeline' }),
     empty: defineMessage({ key: 'orders.timeline.empty', source: 'Nothing has happened yet.' }),
@@ -196,6 +349,21 @@ export const orderMessages = {
         key: 'orders.event.overcharged',
         source: 'Customer paid more than the order total',
       }),
+      cancelled: defineMessage({ key: 'orders.event.cancelled', source: 'Cancelled' }),
+      fulfillment_created: defineMessage({
+        key: 'orders.event.fulfillment_created',
+        source: 'Fulfillment created',
+      }),
+      fulfillment_fulfilled: defineMessage({
+        key: 'orders.event.fulfillment_fulfilled',
+        source: 'Items fulfilled',
+      }),
+      fulfillment_cancelled: defineMessage({
+        key: 'orders.event.fulfillment_cancelled',
+        source: 'Fulfillment cancelled',
+      }),
+      shipped: defineMessage({ key: 'orders.event.shipped', source: 'Shipped' }),
+      delivered: defineMessage({ key: 'orders.event.delivered', source: 'Delivered' }),
       status_changed: defineMessage({
         key: 'orders.event.status_changed',
         source: 'Status changed',

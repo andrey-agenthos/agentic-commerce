@@ -1,15 +1,15 @@
-import { paymentError } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
-import type { OrderPaymentFacts, OrderPaymentRequest, OrderPayments } from '../orders/ports.js';
+import type { OrderPaymentCore, OrderPaymentFacts, OrderPaymentRequest } from '../orders/ports.js';
 import { PaymentActions, type ActionOutcome } from './actions.js';
 import { parseAmount } from './money.js';
 import type { PaymentsDependencies } from './ports.js';
 import type { PaymentLedger, TransactionRow } from './transactions.js';
 
 // F16 §9.7 internal contracts toward F18 (in-process, caller's transaction): `payment.order_summary`,
-// capture over the order's authorizations, `payment.void_remaining` and `payment.mark_as_paid`
-// (BR-F16-31). F18 binds its `OrderPayments` port to this service (orders.module.ts).
+// capture over the order's authorizations and `payment.void_remaining`. `payment.mark_as_paid` and
+// the cancellation of awaited offline payments are F16.6 `OfflinePayments` (offline.ts). F18 binds
+// its `OrderPayments` port to both (orders.module.ts).
 
 const requestOf = (outcome: ActionOutcome): OrderPaymentRequest => ({
   transactionId: outcome.transaction.id,
@@ -17,7 +17,7 @@ const requestOf = (outcome: ActionOutcome): OrderPaymentRequest => ({
   status: outcome.result ?? 'pending',
 });
 
-export class OrderPaymentService implements OrderPayments {
+export class OrderPaymentService implements OrderPaymentCore {
   readonly #actions: PaymentActions;
 
   constructor(
@@ -82,38 +82,5 @@ export class OrderPaymentService implements OrderPayments {
       );
     }
     return out;
-  }
-
-  /**
-   * BR-F16-31 on the order's offline (manual) transaction: a staff `charge_success` with the
-   * payment reference. Orders without one (manual transactions arrive with F16.6) are refused.
-   */
-  async markAsPaid(
-    context: EventContext,
-    input: { orderId: string; amount: bigint; reference: string },
-  ): Promise<OrderPaymentRequest> {
-    const manual = (await this.transactions(input.orderId)).filter((row) => row.kind === 'manual');
-    const row = manual.at(-1);
-    if (!row) {
-      throw paymentError('ACTION_NOT_AVAILABLE', 'id', { reason: 'no_offline_transaction' });
-    }
-    const locked = (await this.ledger.load(row.id, true)) ?? row;
-    const { results } = await this.ledger.append(context, locked, [
-      {
-        type: 'charge_success',
-        amount: input.amount,
-        psp_reference: input.reference,
-        related_event_id: null,
-        source: 'staff',
-        message: null,
-        created_by_type: context.principal.actor.type as TransactionRow['created_by_type'] & string,
-        created_by_id: context.principal.actor.id,
-      },
-    ]);
-    return {
-      transactionId: row.id,
-      amount: input.amount,
-      status: results[0] ? 'success' : 'pending',
-    };
   }
 }
