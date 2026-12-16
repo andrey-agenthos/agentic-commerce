@@ -3,6 +3,7 @@ import {
   discountCodeBatchGet,
   discountCodeBatchList,
   discountEvaluate,
+  discountValidateCode,
   discountSettingsGet,
   discountSettingsUpdate,
   promotionActivate,
@@ -44,6 +45,8 @@ import {
   voucherIssuePersonalCode,
   voucherList,
   voucherPause,
+  voucherRedemptionRelease,
+  voucherRedemptions,
   voucherResume,
   voucherUnarchive,
   voucherUnschedule,
@@ -71,6 +74,8 @@ import {
   type DiscountsModuleOptions,
 } from './ports.js';
 import { promotionHandlers } from './promotion.handlers.js';
+import { redemptionHandlers } from './redemption.handlers.js';
+import { DISCOUNTS_SWEEP_JOB, reservationSweeper } from './redemptions.js';
 import { promotionScheduler } from './scheduler.js';
 import { settingsHandlers } from './settings.js';
 import { codeBatchJob, DISCOUNTS_CODES_JOB, voucherCodeHandlers } from './voucher-code.handlers.js';
@@ -89,7 +94,8 @@ export type DiscountsModuleConfig = DiscountsModuleOptions & {
 
 /**
  * Binds the discount operations of F13: settings (F13.1), promotions and predicates (F13.2, F13.3),
- * materialization, price caches and offers (F13.4).
+ * materialization, price caches and offers (F13.4), the engine (F13.5 – F13.8), vouchers and codes
+ * (F13.9), code validation and redemptions (F13.10).
  */
 @Module({})
 export class DiscountsModule
@@ -122,6 +128,7 @@ export class DiscountsModule
     const scheduler = promotionScheduler();
     const cache = catalogueCache(this.deps);
     const batches = codeBatchJob(this.deps);
+    const sweeper = reservationSweeper();
     const onError = (error: unknown) => {
       this.#log.error(error instanceof Error ? error.stack : String(error));
     };
@@ -146,6 +153,14 @@ export class DiscountsModule
         DISCOUNTS_CODES_JOB,
         async () => {
           await batches.tick();
+        },
+        { connection, onError },
+      ),
+      // F13.10 §7.3: expired reservations become released.
+      startJobProcessor(
+        DISCOUNTS_SWEEP_JOB,
+        async () => {
+          await sweeper.tick();
         },
         { connection, onError },
       ),
@@ -211,5 +226,9 @@ export class DiscountsModule
     this.handlers.implement(discountCodeBatchGet, k.batchGet);
     this.handlers.implement(discountCodeBatchList, k.batchList);
     this.handlers.implement(discountCodeBatchCancel, k.batchCancel);
+    const r = redemptionHandlers(this.deps);
+    this.handlers.implement(discountValidateCode, r.validateCode);
+    this.handlers.implement(voucherRedemptions, r.list);
+    this.handlers.implement(voucherRedemptionRelease, r.release);
   }
 }

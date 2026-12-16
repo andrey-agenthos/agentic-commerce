@@ -1,3 +1,4 @@
+import { MemoryAbuseStore, type AbuseStore } from '@commerce/auth';
 import { db, sql } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
@@ -179,6 +180,8 @@ export type DiscountDependencies = {
   customers: DiscountCustomers;
   /** Uploaded CSV files of code imports (F09/F23 stub). */
   importFiles: CodeImportFiles;
+  /** Code attempt counters (§8.8.1 VOUCHER_RATE_LIMITED); Redis in the API, memory in tests. */
+  abuse: AbuseStore;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
@@ -200,6 +203,7 @@ export function resolveDiscountDependencies(
       new DbGiftCatalog(new EngineStockAvailability(resolveInventoryDependencies())),
     customers: options.customers ?? new DefaultDiscountCustomers(),
     importFiles: options.importFiles ?? new UnavailableCodeImportFiles(),
+    abuse: options.abuse ?? new MemoryAbuseStore(),
     now: options.now ?? (() => new Date()),
   };
 }

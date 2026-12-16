@@ -218,7 +218,7 @@ const nameOf = (p: PromotionConfig, locale: string | null) =>
 
 type Eligible = { ok: true } | { ok: false; detail: string };
 
-function customerEligible(
+export function customerEligible(
   p: {
     requires_login: boolean;
     eligible_customer_group_ids: string[];
@@ -1042,6 +1042,7 @@ function voucherStage(run: Run) {
     const v = lookup.voucher;
     const state: CodeState = {
       code: lookup.code,
+      voucher_code_id: v?.code_id ?? null,
       status: 'applied',
       error_code: null,
       params: {},
@@ -1263,6 +1264,7 @@ function voucherStage(run: Run) {
     (lookup, index) =>
       states.get(index) ?? {
         code: lookup.code,
+        voucher_code_id: null,
         status: 'invalid',
         error_code: 'VOUCHER_NOT_FOUND',
         params: {},
@@ -2004,7 +2006,7 @@ export function evaluateShipping(
     return {
       ...state,
       status: 'inactive' as const,
-      error_code: price === 0n ? 'VOUCHER_NO_DISCOUNT' : 'VOUCHER_SHIPPING_NOT_APPLICABLE',
+      error_code: price === 0n ? 'VOUCHER_NO_DISCOUNT' : 'VOUCHER_SHIPPING_NOT_ELIGIBLE',
     };
   });
   return {

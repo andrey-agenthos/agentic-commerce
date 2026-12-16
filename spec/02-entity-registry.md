@@ -256,7 +256,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `voucher_code` | E | `vcc` | One or many codes per voucher (bulk-generated, single-use, per-customer unique codes from automations) |
 | `voucher_channel_listing` | E | — | Value & min spend per channel |
 | `voucher_applicability` | E | — | Products/variants/categories/collections the voucher applies to |
-| `voucher_redemption` | E | — | Usage records (code, customer, order, amount) |
+| `voucher_redemption` | E | `vrd` | Usage records (code, customer, order, amount) |
 | `gift_card` | E | `gc` | Code, initial/current balance, currency, expiry, status, issued_to, source |
 | `gift_card_event` | E | — | Timeline/ledger (issued, used, refunded, resent, expiry changed) |
 | `gift_card_tag` | E | — | |

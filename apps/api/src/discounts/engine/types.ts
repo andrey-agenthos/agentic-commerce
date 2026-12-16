@@ -339,6 +339,8 @@ export type LineResult = {
 
 export type CodeState = {
   code: string;
+  /** The code row the code resolved to; null when it did not resolve. Internal (F13.10 redemptions). */
+  voucher_code_id: string | null;
   status: 'applied' | 'inactive' | 'invalid';
   error_code: string | null;
   params: Record<string, string>;

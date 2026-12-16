@@ -3,6 +3,7 @@ import type { StockAvailability } from '../../products/ports.js';
 import type { CatalogueFactsSource } from '../facts.js';
 import type { PredicateNode } from '../predicate.js';
 import { identityOf } from '../identity.js';
+import { findCode, staticCheck } from '../validate.js';
 import { loadSettings } from '../settings.js';
 import { promotionUsage, voucherUsage } from '../usage.js';
 import { canonicalJson, sha256 } from './engine.js';
@@ -117,69 +118,21 @@ export function applicabilityPredicate(
 }
 
 /**
- * The codes as attached: the voucher each resolves to in the channel, or why it does not resolve.
- * Full code validation (usage limits, customer limits, assignment) comes with F13.10.
+ * The codes as attached: the voucher each resolves to in the channel, or the first static check
+ * of §8.8.1 it fails (`discount.validate_code` runs the same checks when a code is entered).
  */
-export async function lookupVouchers(
-  codes: readonly string[],
-  channelId: string,
-  now: Date,
-  customer: { id: string | null; email: string | null } | null = null,
-): Promise<VoucherLookup[]> {
-  const identity = identityOf(customer);
+export async function lookupVouchers(ctx: EngineContext): Promise<VoucherLookup[]> {
   const out: VoucherLookup[] = [];
-  for (const code of codes) {
-    const [found] = await db
-      .select({ code: schema.voucherCode, voucher: schema.voucher })
-      .from(schema.voucherCode)
-      .innerJoin(schema.voucher, eq(schema.voucher.id, schema.voucherCode.voucher_id))
-      .where(sql`${schema.voucherCode.code} = ${code}`)
-      .limit(1);
+  for (const code of ctx.voucher_codes) {
+    const found = await findCode(code, ctx.channel.id);
     if (!found) {
       out.push({ code, voucher: null, error: 'VOUCHER_NOT_FOUND' });
       continue;
     }
-    const { voucher: v, code: c } = found;
-    const started = (at: Date | null) => at === null || at.getTime() <= now.getTime();
-    const notEnded = (at: Date | null) => at === null || now.getTime() < at.getTime();
-    const live =
-      (v.status === 'active' || (v.status === 'scheduled' && v.starts_at !== null)) &&
-      started(v.starts_at) &&
-      notEnded(v.ends_at);
-    if (!live || !c.is_active || !started(c.starts_at) || !notEnded(c.expires_at)) {
-      out.push({ code: c.code, voucher: null, error: 'VOUCHER_NOT_ACTIVE' });
-      continue;
-    }
-    // AC-F13-28: a personal code is usable only by its customer (id or normalized email).
-    if (c.assigned_customer_id !== null || c.assigned_email !== null) {
-      const mine =
-        identity !== null &&
-        ((c.assigned_customer_id !== null && c.assigned_customer_id === identity.customerId) ||
-          (c.assigned_email !== null &&
-            identity.email !== null &&
-            c.assigned_email.toLowerCase() === identity.email));
-      if (!mine) {
-        out.push({
-          code: c.code,
-          voucher: null,
-          error:
-            identity === null ? 'VOUCHER_REQUIRES_LOGIN' : 'VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER',
-        });
-        continue;
-      }
-    }
-    const [listing] = await db
-      .select()
-      .from(schema.voucherChannelListing)
-      .where(
-        and(
-          eq(schema.voucherChannelListing.voucher_id, v.id),
-          eq(schema.voucherChannelListing.channel_id, channelId),
-        ),
-      )
-      .limit(1);
-    if (!listing) {
-      out.push({ code: c.code, voucher: null, error: 'VOUCHER_NOT_IN_CHANNEL' });
+    const failure = await staticCheck(found, ctx);
+    const { voucher: v, code: c, listing } = found;
+    if (failure || !listing) {
+      out.push({ code: c.code, voucher: null, error: failure?.error ?? 'VOUCHER_NOT_FOUND' });
       continue;
     }
     const applicability = await db
@@ -293,7 +246,7 @@ export async function loadDiscountConfig(
     ),
     { channelId: ctx.channel.id },
   );
-  const vouchers = await lookupVouchers(ctx.voucher_codes, ctx.channel.id, ctx.now, ctx.customer);
+  const vouchers = await lookupVouchers(ctx);
   const settingsRow = await loadSettings(environmentId);
   const settings = {
     gift_cards_discountable: settingsRow.gift_cards_discountable,

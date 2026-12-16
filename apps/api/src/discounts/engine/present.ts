@@ -85,7 +85,13 @@ export function presentResult(result: EngineResult): DiscountResult {
     })),
     discounted_subtotal: amount(result.discounted_subtotal),
     shipping_discount: result.shipping_discount ? applied(result.shipping_discount) : null,
-    voucher_code_states: result.voucher_code_states,
+    // `voucher_code_id` is internal (redemptions); the API shows the code.
+    voucher_code_states: result.voucher_code_states.map((state) => ({
+      code: state.code,
+      status: state.status,
+      error_code: state.error_code,
+      params: state.params,
+    })),
     reservations_required: result.reservations_required.map((entry) => ({
       kind: entry.kind,
       id: pub(entry.kind === 'promotion' ? 'prm' : 'vcc', entry.id),

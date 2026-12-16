@@ -370,7 +370,7 @@ describe('personal codes (AC-F13-27, AC-F13-28)', () => {
       status: 'invalid',
       error_code: 'VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER',
     });
-    expect(await evaluate(undefined)).toMatchObject({ error_code: 'VOUCHER_REQUIRES_LOGIN' });
+    expect(await evaluate(undefined)).toMatchObject({ error_code: 'VOUCHER_REQUIRES_EMAIL' });
     expect((await evaluate({ email: 'Customer.A@example.ba' }))?.error_code).not.toBe(
       'VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER',
     );
