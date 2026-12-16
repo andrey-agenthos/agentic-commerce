@@ -9,7 +9,7 @@ import {
 import { signRequest } from '../src/integrations/connectors/messaging/aws-sigv4.js';
 import type { HttpRequest, HttpResponse } from '../src/integrations/connectors/messaging/http.js';
 import { buildMime, encodeWord } from '../src/integrations/connectors/messaging/mime.js';
-import { createSmtpAdapter, dotStuff } from '../src/integrations/connectors/messaging/smtp.js';
+import { createSmtpAdapter } from '../src/integrations/connectors/messaging/smtp.js';
 import {
   createTwilioSmsAdapter,
   twilioSignature,
@@ -68,7 +68,6 @@ describe('MIME', () => {
     expect(built.raw).toContain('List-Unsubscribe: <https://u.test/x>');
     expect(built.raw).not.toMatch(/^Bcc:/im);
     expect(built.messageId).toMatch(/^<msg_1\.[0-9a-f]+@shop\.ba>$/);
-    expect(dotStuff('a\r\n.b\r\n')).toBe('a\r\n..b\r\n');
   });
 });
 
@@ -436,7 +435,7 @@ describe('SMTP', () => {
       password: 'p',
     });
 
-  it('authenticates, sends to all recipients and dot-stuffs the body', async () => {
+  it('authenticates and sends the raw MIME to all recipients, Bcc only in the envelope', async () => {
     transcript.length = 0;
     script = {};
     const adapter = createSmtpAdapter({ heloName: 'test.local' });
@@ -449,11 +448,16 @@ describe('SMTP', () => {
       'RCPT TO:<ana@example.ba>',
       'RCPT TO:<archive@shop.ba>',
       'DATA',
-      'QUIT',
     ]);
     expect(data).toContain('To: "Ana" <ana@example.ba>');
     expect(data).not.toMatch(/^Bcc:/im);
+    // nodemailer closes the socket after a send; verify() ends its session with QUIT
+    transcript.length = 0;
     expect(await adapter.call('health_check', smtp(), {})).toEqual({ ok: true });
+    expect(transcript.slice(0, 2)).toEqual([
+      'EHLO test.local',
+      `AUTH PLAIN ${Buffer.from('\0u\0p').toString('base64')}`,
+    ]);
   });
 
   it('maps a rejected recipient and failed authentication', async () => {

@@ -248,6 +248,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 **Decided for F27.7:** `next` 16.5.1 (App Router, §1 "Reference storefront") is added to `apps/storefront`, recorded before the dependency was added. `packages/sdk-storefront` (§2) takes `react` 19 as a peer dependency and nothing else at runtime beyond `@commerce/contracts` and `@commerce/layouts`. It has no Next.js dependency: its draft-mode route helper takes `draftMode` from `next/headers` as an argument. For its tests it adds the devDependencies `@testing-library/react` 16.3.3 and `jsdom` 31.0.1, the versions `apps/admin` already uses. `eslint-config-next` is not added yet. The storefront lints with the 05 §9 React preset, and the Next.js rules join when the storefront grows past the reference pages.
 
+**Decided for F24.13 (user decision, 2026-12-16):** `nodemailer` 10.6.7 joins `apps/api` for the generic `smtp` messaging connector (F24 §16.2), replacing the hand-written SMTP client on `node:net`/`node:tls`: a standard, maintained SMTP client (STARTTLS, implicit TLS, AUTH, pipelining, timeouts) instead of protocol code we would maintain ourselves. It ships its own type declarations, so `@types/nodemailer` is not added. Only its SMTP transport is used; MIME is still built by the shared builder (SES sends the same raw message) and handed over as `raw`. Recorded before the dependency was added.
+
 **Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |
