@@ -13,6 +13,7 @@ export const SAVED_VIEW_RESOURCES = {
   customers: 'customers:read',
   price_lists: 'products:read',
   promotions: 'discounts:read',
+  vouchers: 'discounts:read',
   gift_cards: 'gift_cards:read',
   segments: 'customers:read',
   pages: 'pages:read',

@@ -19,12 +19,23 @@ import { useFormat, useT } from '../../../shared/i18n';
 import {
   Button,
   ConfirmDialog,
+  Dialog,
   PageHeader,
   StatusBadge,
   type StatusTone,
 } from '../../../shared/ui';
 import { promotionQuery } from '../api/queries';
-import { PromotionForm, type PromotionPayload } from '../components/promotion-form';
+import { PromotionBuilder } from '../components/promotion-builder';
+import { PromotionUsage } from '../components/promotion-usage';
+import { useIssueText, useSummaryLines } from '../components/promotion-summary';
+import { TranslationsSheet } from '../components/translations-sheet';
+import {
+  draftFromPromotion,
+  draftToPayload,
+  readinessIssues,
+  type PromotionDraft,
+} from '../lib/builder';
+import { builderMessages as b } from '../lib/builder-messages';
 import { discountsMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId');
@@ -41,6 +52,7 @@ const TONES: Record<string, StatusTone> = {
 
 type Issue = { field: string; reason: string };
 
+/** A promotion: lifecycle actions, the builder, usage and translations (F13 §12.2). */
 export function PromotionPage() {
   const t = useT();
   const format = useFormat();
@@ -57,33 +69,56 @@ export function PromotionPage() {
   const canDelete = can(dashboard.permissions, 'discounts:delete');
   const [problem, setProblem] = useState<string | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
-  const [confirming, setConfirming] = useState<'delete' | 'end' | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [confirming, setConfirming] = useState<'delete' | 'end' | 'activate' | null>(null);
+  const [translating, setTranslating] = useState(false);
+  const summaryLines = useSummaryLines(dashboard.channels);
+  const issueText = useIssueText(dashboard.channels);
+  const draft = draftFromPromotion(promotion);
 
   const run = async (action: () => Promise<unknown>) => {
     setProblem(null);
     setIssues([]);
+    setConflict(false);
     try {
       await action();
       await queryClient.invalidateQueries();
     } catch (error) {
+      const details = error instanceof ApiRequestError ? error.body?.errors[0]?.details : undefined;
+      if (
+        error instanceof ApiRequestError &&
+        error.code === 'CONFLICT' &&
+        (details as { current_version?: number } | undefined)?.current_version !== undefined
+      ) {
+        setConflict(true);
+        return;
+      }
       const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
       const listed = (first?.details as { issues?: Issue[] } | undefined)?.issues;
       if (listed && listed.length > 0) setIssues(listed);
-      setProblem(first?.message ?? t(m.detail.actionFailed));
+      setProblem(
+        first
+          ? `${first.field ? `${first.field}: ` : ''}${first.message}`
+          : t(m.detail.actionFailed),
+      );
     }
   };
   const transition = (operation: typeof promotionActivate) => () => {
     void run(() => callOperation(client, operation, { id: promotion.id }));
   };
 
-  const save = (payload: PromotionPayload) =>
-    run(() =>
+  const save = (next: PromotionDraft) => {
+    const { type, ...payload } = draftToPayload(next);
+    return run(() =>
       callOperation(client, promotionUpdate, {
         id: promotion.id,
         expected_version: promotion.version,
+        rules_mode: 'replace',
+        ...(promotion.started_at === null ? { type } : {}),
         ...payload,
       }),
     );
+  };
 
   const status = promotion.status;
   const lifecycle: {
@@ -96,7 +131,9 @@ export function PromotionPage() {
       key: 'activate',
       label: m.detail.activate,
       show: canPublish && status === 'draft',
-      run: transition(promotionActivate),
+      run: () => {
+        setConfirming('activate');
+      },
     },
     {
       key: 'unschedule',
@@ -127,7 +164,7 @@ export function PromotionPage() {
     {
       key: 'archive',
       label: m.detail.archive,
-      show: canWrite && (status === 'draft' || status === 'ended'),
+      show: canWrite && (status === 'draft' || status === 'ended' || status === 'paused'),
       run: transition(promotionArchive),
     },
     {
@@ -159,6 +196,7 @@ export function PromotionPage() {
       },
     },
   ];
+  const pending = readinessIssues(draft);
 
   return (
     <>
@@ -166,10 +204,21 @@ export function PromotionPage() {
         title={promotion.name}
         actions={
           <div className="flex gap-2">
+            <Button
+              onClick={() => {
+                setTranslating(true);
+              }}
+            >
+              {t(b.actions.translations)}
+            </Button>
             {lifecycle
               .filter((action) => action.show)
               .map((action) => (
-                <Button key={action.key} onClick={action.run}>
+                <Button
+                  key={action.key}
+                  variant={action.key === 'activate' ? 'primary' : 'secondary'}
+                  onClick={action.run}
+                >
                   {t(action.label)}
                 </Button>
               ))}
@@ -203,41 +252,76 @@ export function PromotionPage() {
             ) : null}
           </div>
         ) : null}
-        <PromotionForm
+        <PromotionBuilder
           key={promotion.version}
-          initial={{
-            name: promotion.name,
-            type: promotion.type,
-            priority: promotion.priority,
-            starts_at: promotion.starts_at ?? '',
-            ends_at: promotion.ends_at ?? '',
-            external_reference: promotion.external_reference ?? '',
-            storefront_label: promotion.storefront_label ?? '',
-            show_on_storefront: promotion.show_on_storefront,
-          }}
-          typeLocked={promotion.started_at !== null}
+          mode="edit"
+          initial={draft}
+          channels={dashboard.channels}
+          client={client}
+          timeZone={dashboard.store_settings.timezone}
           readOnly={!canWrite || status === 'archived'}
           onSubmit={save}
+          banner={
+            <>
+              {conflict ? (
+                <div
+                  role="alert"
+                  className="border-border bg-warn-bg flex items-center gap-3 rounded-md border p-3 text-sm"
+                >
+                  <span>{t(b.actions.conflict)}</span>
+                  <Button
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => {
+                      setConflict(false);
+                      void queryClient.invalidateQueries();
+                    }}
+                  >
+                    {t(b.actions.reload)}
+                  </Button>
+                </div>
+              ) : null}
+              {status === 'active' ? (
+                <p className="border-border bg-info-bg rounded-md border p-3 text-sm">
+                  {t(b.actions.liveBanner)}
+                </p>
+              ) : null}
+            </>
+          }
+          aside={
+            <PromotionUsage promotion={promotion} client={client} channels={dashboard.channels} />
+          }
         />
-        <section className="max-w-2xl">
-          <h2 className="mb-2 text-sm font-semibold">{t(m.detail.rules)}</h2>
-          {promotion.rules.length === 0 ? (
-            <p className="text-muted-fg text-sm">{t(m.detail.noRules)}</p>
-          ) : (
-            <ul className="text-sm">
-              {promotion.rules.map((rule) => (
-                <li key={rule.id}>
-                  {t(m.detail.rule, {
-                    name: rule.name ?? t(m.detail.unnamedRule),
-                    reward: rule.reward_type,
-                    channels: String(rule.channels.length),
-                  })}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
       </div>
+      <Dialog
+        open={confirming === 'activate'}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        title={t(b.actions.activateTitle)}
+        footer={
+          <Button
+            variant="primary"
+            onClick={() => {
+              setConfirming(null);
+              transition(promotionActivate)();
+            }}
+          >
+            {t(b.actions.confirmActivate)}
+          </Button>
+        }
+      >
+        <ul className="flex flex-col gap-1 text-sm">
+          {summaryLines(draft).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        {pending.length > 0 ? (
+          <p role="alert" className="text-bad-fg mt-3 text-sm">
+            {t(b.actions.activateIssues, { issues: pending.map(issueText).join(' ') })}
+          </p>
+        ) : null}
+      </Dialog>
       <ConfirmDialog
         open={confirming === 'delete'}
         onOpenChange={(open) => {
@@ -272,6 +356,14 @@ export function PromotionPage() {
           setConfirming(null);
           transition(promotionEnd)();
         }}
+      />
+      <TranslationsSheet
+        open={translating}
+        onOpenChange={setTranslating}
+        promotion={promotion}
+        locales={dashboard.content_locales.filter((locale) => locale !== dashboard.default_locale)}
+        client={client}
+        readOnly={!canWrite}
       />
     </>
   );

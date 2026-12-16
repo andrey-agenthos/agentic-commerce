@@ -1,4 +1,4 @@
-import { discountSettingsGet, promotionGet } from '@commerce/contracts';
+import { discountSettingsGet, promotionGet, promotionList } from '@commerce/contracts';
 import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import { queryOptions } from '@tanstack/react-query';
 
@@ -8,4 +8,14 @@ export function promotionQuery(client: ApiClientOptions, environmentId: string, 
 
 export function discountSettingsQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(operationQueryOptions({ ...client, environmentId }, discountSettingsGet, {}));
+}
+
+/** The promotions the calendar draws: the first 100 by start (F13 §12.1 calendar). */
+export function promotionCalendarQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, promotionList, {
+      first: 100,
+      sort: [{ field: 'starts_at', direction: 'asc', nulls: 'last' }],
+    }),
+  );
 }

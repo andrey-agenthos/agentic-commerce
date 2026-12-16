@@ -80,6 +80,7 @@ import { Route as OrgSlugStoreSlugEnvSlugProductsNewRouteImport } from './routes
 import { Route as OrgSlugStoreSlugEnvSlugProductsTrashRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.trash'
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.index'
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.$promotionId'
+import { Route as OrgSlugStoreSlugEnvSlugPromotionsCalendarRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.calendar'
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.new'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsCustomerDataRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.customer-data'
@@ -96,6 +97,9 @@ import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './rout
 import { Route as OrgSlugStoreSlugEnvSlugTagsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.tags.index'
 import { Route as OrgSlugStoreSlugEnvSlugTranslationsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.translations.index'
 import { Route as OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.upgrade.$feature'
+import { Route as OrgSlugStoreSlugEnvSlugVouchersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.vouchers.index'
+import { Route as OrgSlugStoreSlugEnvSlugVouchersVoucherIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.vouchers.$voucherId'
+import { Route as OrgSlugStoreSlugEnvSlugVouchersNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.vouchers.new'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.index'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.$connectionId'
 import { Route as OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.channel-pricing.index'
@@ -512,6 +516,12 @@ const OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute =
     path: '/promotions/$promotionId',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute =
+  OrgSlugStoreSlugEnvSlugPromotionsCalendarRouteImport.update({
+    id: '/promotions/calendar',
+    path: '/promotions/calendar',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugPromotionsNewRoute =
   OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport.update({
     id: '/promotions/new',
@@ -606,6 +616,24 @@ const OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute =
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport.update({
     id: '/upgrade/$feature',
     path: '/upgrade/$feature',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugVouchersIndexRoute =
+  OrgSlugStoreSlugEnvSlugVouchersIndexRouteImport.update({
+    id: '/vouchers/',
+    path: '/vouchers/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute =
+  OrgSlugStoreSlugEnvSlugVouchersVoucherIdRouteImport.update({
+    id: '/vouchers/$voucherId',
+    path: '/vouchers/$voucherId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugVouchersNewRoute =
+  OrgSlugStoreSlugEnvSlugVouchersNewRouteImport.update({
+    id: '/vouchers/new',
+    path: '/vouchers/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute =
@@ -825,6 +853,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
@@ -839,6 +868,8 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId': typeof OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/new': typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/': typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/brands/': typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/categories/': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
@@ -855,6 +886,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/': typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -936,6 +968,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
@@ -950,6 +983,8 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId': typeof OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/new': typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes': typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/brands': typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/categories': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
@@ -966,6 +1001,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/promotions': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers': typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -1051,6 +1087,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/products/new': typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/products/trash': typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
@@ -1065,6 +1102,8 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId': typeof OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/new': typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/': typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/brands/': typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/categories/': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
@@ -1081,6 +1120,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/vouchers/': typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -1167,6 +1207,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
@@ -1181,6 +1222,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/'
     | '/$orgSlug/$storeSlug/$envSlug/brands/'
     | '/$orgSlug/$storeSlug/$envSlug/categories/'
@@ -1197,6 +1240,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
@@ -1278,6 +1322,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
@@ -1292,6 +1337,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
     | '/$orgSlug/$storeSlug/$envSlug/attributes'
     | '/$orgSlug/$storeSlug/$envSlug/brands'
     | '/$orgSlug/$storeSlug/$envSlug/categories'
@@ -1308,6 +1355,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions'
     | '/$orgSlug/$storeSlug/$envSlug/tags'
     | '/$orgSlug/$storeSlug/$envSlug/translations'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
@@ -1392,6 +1440,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/products/new'
     | '/$orgSlug/$storeSlug/$envSlug/products/trash'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
@@ -1406,6 +1455,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/'
     | '/$orgSlug/$storeSlug/$envSlug/brands/'
     | '/$orgSlug/$storeSlug/$envSlug/categories/'
@@ -1422,6 +1473,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
+    | '/$orgSlug/$storeSlug/$envSlug/vouchers/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
@@ -1962,6 +2014,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': {
+      id: '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
+      path: '/promotions/calendar'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/promotions/new': {
       id: '/$orgSlug/$storeSlug/$envSlug/promotions/new'
       path: '/promotions/new'
@@ -2072,6 +2131,27 @@ declare module '@tanstack/react-router' {
       path: '/upgrade/$feature'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/vouchers/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/vouchers/'
+      path: '/vouchers'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/vouchers/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugVouchersIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId'
+      path: '/vouchers/$voucherId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/vouchers/$voucherId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugVouchersVoucherIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/vouchers/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
+      path: '/vouchers/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugVouchersNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/': {
@@ -2344,6 +2424,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugProductsNewRoute: typeof OrgSlugStoreSlugEnvSlugProductsNewRoute
   OrgSlugStoreSlugEnvSlugProductsTrashRoute: typeof OrgSlugStoreSlugEnvSlugProductsTrashRoute
   OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
+  OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   OrgSlugStoreSlugEnvSlugPromotionsNewRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
@@ -2358,6 +2439,8 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsNumberingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
+  OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute: typeof OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute
+  OrgSlugStoreSlugEnvSlugVouchersNewRoute: typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   OrgSlugStoreSlugEnvSlugAttributesIndexRoute: typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   OrgSlugStoreSlugEnvSlugBrandsIndexRoute: typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
   OrgSlugStoreSlugEnvSlugCategoriesIndexRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
@@ -2374,6 +2457,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugPromotionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   OrgSlugStoreSlugEnvSlugTagsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
+  OrgSlugStoreSlugEnvSlugVouchersIndexRoute: typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -2441,6 +2525,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugProductsTrashRoute,
     OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute:
       OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute,
+    OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute:
+      OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute,
     OrgSlugStoreSlugEnvSlugPromotionsNewRoute:
       OrgSlugStoreSlugEnvSlugPromotionsNewRoute,
     OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
@@ -2469,6 +2555,10 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
     OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute:
       OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute,
+    OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute:
+      OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute,
+    OrgSlugStoreSlugEnvSlugVouchersNewRoute:
+      OrgSlugStoreSlugEnvSlugVouchersNewRoute,
     OrgSlugStoreSlugEnvSlugAttributesIndexRoute:
       OrgSlugStoreSlugEnvSlugAttributesIndexRoute,
     OrgSlugStoreSlugEnvSlugBrandsIndexRoute:
@@ -2501,6 +2591,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugTagsIndexRoute,
     OrgSlugStoreSlugEnvSlugTranslationsIndexRoute:
       OrgSlugStoreSlugEnvSlugTranslationsIndexRoute,
+    OrgSlugStoreSlugEnvSlugVouchersIndexRoute:
+      OrgSlugStoreSlugEnvSlugVouchersIndexRoute,
     OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute:
       OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute,
     OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute:
