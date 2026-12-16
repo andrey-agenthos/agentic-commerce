@@ -872,3 +872,125 @@ export const voucherCodeIssued = eventRegistry.define({
   },
   requiredPermission: 'discounts:issue_codes',
 });
+
+// ---------------------------------------------------------------------------------------------
+// Redemptions (§5.12, §7.3, §8.16, slice F13.10)
+
+export const REDEMPTION_STATUSES = ['reserved', 'redeemed', 'released'] as const;
+export const RELEASE_REASONS = [
+  'checkout_expired',
+  'discount_removed',
+  'order_cancelled',
+  'order_expired',
+  'payment_failed',
+  'manual',
+  'draft_deleted',
+] as const;
+
+/** §5.12 `voucher_redemption` (`vrd_…`). */
+export const VoucherRedemptionSchema = z.object({
+  id: z.string(),
+  voucher_id: z.string(),
+  voucher_code_id: z.string(),
+  code: z.string(),
+  channel_id: z.string(),
+  currency: z.string(),
+  checkout_id: z.string().nullable(),
+  order_id: z.string().nullable(),
+  customer_id: z.string().nullable(),
+  customer_email: z.string().nullable(),
+  discount_amount: z.string(),
+  status: z.enum(REDEMPTION_STATUSES),
+  /** A `reserved` row whose `reserved_until` passed no longer counts (BR-F13-18). */
+  reserved_until: z.iso.datetime().nullable(),
+  redeemed_at: z.iso.datetime().nullable(),
+  released_at: z.iso.datetime().nullable(),
+  release_reason: z.enum(RELEASE_REASONS).nullable(),
+  is_draft_order: z.boolean(),
+  created_at: z.iso.datetime(),
+});
+export type VoucherRedemption = z.infer<typeof VoucherRedemptionSchema>;
+
+export const voucherRedemptions = registry.define({
+  name: 'voucher.redemptions',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List the redemptions of a voucher',
+  summary:
+    'Reservations and redemptions of a voucher, newest first. Filter by voucher_code_id, status, order_id, customer_id and created_at. A `reserved` row counts against limits only until `reserved_until` (BR-F13-18).',
+  input: listInput({ voucher_id: Reference }),
+  output: listOutput(VoucherRedemptionSchema),
+  permissions: ['discounts:read'],
+  http: { method: 'GET', path: '/voucher/{voucher_id}/redemptions' },
+});
+
+export const voucherRedemptionRelease = registry.define({
+  name: 'voucher_redemption.release',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Release a voucher redemption',
+  summary:
+    'Releases a reservation or a redemption (§7.3) so the code can be used again; a redeemed row gives its use back to the voucher and code counters. Emits `voucher.code_released`. Already released: STATE_TRANSITION.',
+  input: z.object({
+    id: Id,
+    reason: z.enum(RELEASE_REASONS).default('manual'),
+  }),
+  output: VoucherRedemptionSchema,
+  permissions: ['discounts:write'],
+  http: { method: 'POST', path: '/voucher-redemption/{id}/release' },
+});
+
+const RedemptionEventSchema = z.object({
+  voucher_id: z.string(),
+  voucher_code_id: z.string(),
+  code: z.string(),
+  order_id: z.string().nullable(),
+  checkout_id: z.string().nullable(),
+  customer_id: z.string().nullable(),
+  email: z.string().nullable(),
+  channel_id: z.string(),
+  discount_amount: z.string(),
+  currency: z.string(),
+});
+const SAMPLE_REDEMPTION_EVENT = {
+  voucher_id: 'vch_2KqX7mQ2nWc9RtYb1KzLpE',
+  voucher_code_id: 'vcc_2KqX7mQ2nWc9RtYb1KzLpE',
+  code: 'WELCOME10',
+  order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+  checkout_id: 'chk_2KqX7mQ2nWc9RtYb1KzLpE',
+  customer_id: 'cus_2KqX7mQ2nWc9RtYb1KzLpE',
+  email: 'jan@example.ba',
+  channel_id: 'chn_2KqX7mQ2nWc9RtYb1KzLpE',
+  discount_amount: '20.0000',
+  currency: 'BAM',
+};
+
+export const voucherCodeRedeemed = eventRegistry.define({
+  type: 'voucher.code_redeemed',
+  emitterModule: 'F13',
+  subjectType: 'voucher',
+  description: 'A code was redeemed by an order (once per code, in the order transaction).',
+  data: RedemptionEventSchema,
+  sample: SAMPLE_REDEMPTION_EVENT,
+  requiredPermission: 'discounts:read',
+  containsPii: true,
+});
+
+export const voucherCodeReleased = eventRegistry.define({
+  type: 'voucher.code_released',
+  emitterModule: 'F13',
+  subjectType: 'voucher',
+  description:
+    'A reservation or redemption of a code was released (code removed, checkout expired, order cancelled, manual).',
+  data: RedemptionEventSchema.extend({
+    previous_status: z.enum(['reserved', 'redeemed']),
+    release_reason: z.enum(RELEASE_REASONS),
+  }),
+  sample: {
+    ...SAMPLE_REDEMPTION_EVENT,
+    previous_status: 'redeemed',
+    release_reason: 'order_cancelled',
+  },
+  requiredPermission: 'discounts:read',
+  containsPii: true,
+});

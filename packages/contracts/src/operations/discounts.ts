@@ -1217,3 +1217,36 @@ export const discountEvaluate = registry.define({
   permissions: ['checkouts:write'],
   http: { method: 'POST', path: '/discount/evaluate' },
 });
+
+// ---------------------------------------------------------------------------------------------
+// Code entry (§8.8.1, slice F13.10)
+
+/** §8.8.1 the outcome of entering a code. */
+export const ValidateCodeResultSchema = z.object({
+  /** The normalized code (trimmed, inner spaces removed, upper case). */
+  code: z.string(),
+  /**
+   * `applied`: valid and the cart meets its conditions; `inactive`: valid, attached, waiting for a
+   * cart condition (`error_code` + `params` say which, §8.8.3); `rejected`: not attached.
+   */
+  outcome: z.enum(['applied', 'inactive', 'rejected']),
+  /** A §8.8.2 code; null when applied. */
+  error_code: z.string().nullable(),
+  params: z.record(z.string(), z.string()),
+  voucher_id: z.string().nullable(),
+  voucher_code_id: z.string().nullable(),
+});
+export type ValidateCodeResult = z.infer<typeof ValidateCodeResultSchema>;
+
+export const discountValidateCode = registry.define({
+  name: 'discount.validate_code',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Validate a voucher code',
+  summary:
+    'Checks a code entered on a checkout (§8.8.1): normalization, attempt limits (10 per checkout and 30 per IP in 10 minutes, VOUCHER_RATE_LIMITED), then the static checks in order (status, window, channel, already applied, codes per checkout, staff only, usage limit, single-use code, assignment, login, per-customer limit, new customers, customer eligibility, budget, combination with the other codes); a static failure is `rejected`. A valid code is priced with the cart and the codes in `voucher_codes` (the codes already attached): `applied`, or `inactive` with the cart condition it waits for (min spend, quantity, eligible items, delivery, combinability). Live reservations of other checkouts count; those of `checkout_id` do not. Writes nothing.',
+  input: DiscountContextSchema.extend({ code: z.string().min(1).max(100) }),
+  output: ValidateCodeResultSchema,
+  permissions: ['checkouts:write'],
+  http: { method: 'POST', path: '/discount/validate-code' },
+});

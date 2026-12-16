@@ -296,7 +296,16 @@ export async function createApp(
       apiKeys: { jobsConnection: jobsRedis, ...options.apiKeys },
       members: { jobsConnection: jobsRedis, ...options.members },
       collections: { jobsConnection: jobsRedis, ...options.collections },
-      discounts: { jobsConnection: jobsRedis, ...options.discounts },
+      discounts: {
+        jobsConnection: jobsRedis,
+        // F13.10 code attempt limits share Redis with the other abuse counters.
+        ...(redis && {
+          abuse: new ResilientAbuseStore(new RedisAbuseStore(redis), (error) => {
+            console.error('abuse store unavailable, using in-process limits', error);
+          }),
+        }),
+        ...options.discounts,
+      },
       priceLists: { jobsConnection: jobsRedis, ...options.priceLists },
       integrations: { jobsConnection: jobsRedis, ...options.integrations },
       payments: { jobsConnection: jobsRedis, ...options.payments },

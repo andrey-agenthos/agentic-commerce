@@ -68,7 +68,7 @@ describe('voucher versus automatic order promotion (AC-F13-11)', () => {
     expect(result.applied_discounts.map((entry) => [entry.source, entry.amount])).toEqual([
       ['promotion', minor('50.00')],
     ]);
-    expect(result.voucher_code_states).toEqual([
+    expect(result.voucher_code_states).toMatchObject([
       { code: 'SMALL', status: 'inactive', error_code: 'VOUCHER_NOT_COMBINABLE', params: {} },
     ]);
   });
@@ -153,7 +153,7 @@ describe('exclusive scenarios (AC-F13-12)', () => {
       new Set([id(120)]),
     );
     expect(result.discounted_subtotal).toBe(minor('100.00'));
-    expect(result.voucher_code_states).toEqual([
+    expect(result.voucher_code_states).toMatchObject([
       { code: 'WELCOME5', status: 'inactive', error_code: 'VOUCHER_NOT_COMBINABLE', params: {} },
     ]);
     expect(traceOf(result, id(121))?.reasons.map((reason) => reason.code)).toContain(

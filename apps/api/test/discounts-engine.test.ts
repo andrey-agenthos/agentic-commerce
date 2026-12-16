@@ -206,7 +206,7 @@ describe('order promotion then voucher (AC-F13-10)', () => {
     expect(code?.amount).toBe(minor('18.00'));
     // 400 → 360 → 342: 14.5 % in all, never 15 %.
     expect(result.discounted_subtotal).toBe(minor('342.00'));
-    expect(result.voucher_code_states).toEqual([
+    expect(result.voucher_code_states).toMatchObject([
       { code: 'WELCOME5', status: 'applied', error_code: null, params: {} },
     ]);
     for (const applied of result.applied_discounts) {

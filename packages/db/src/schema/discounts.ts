@@ -481,6 +481,7 @@ export const promotionRedemption = pgTable(
       .where(sql`${t.status} = 'reserved'`),
   ],
 );
+export type PromotionRedemptionRow = typeof promotionRedemption.$inferSelect;
 
 /** F13 §5.8 `voucher`: a code-based discount definition. */
 export const voucher = pgTable(
@@ -848,6 +849,7 @@ export const voucherRedemption = pgTable(
       .where(sql`${t.status} = 'reserved'`),
   ],
 );
+export type VoucherRedemptionRow = typeof voucherRedemption.$inferSelect;
 
 export const GIFT_CARD_EVENT_TYPES = [
   'issued',
