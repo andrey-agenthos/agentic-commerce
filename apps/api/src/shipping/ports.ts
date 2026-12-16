@@ -1,6 +1,11 @@
+import { shippingError } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { pickupService, type PickupQuery, type PickupService } from '../inventory/pickup.js';
+import { resolveInventoryDependencies } from '../inventory/ports.js';
+import { warehouseCalendars } from '../warehouses/calendar.js';
+import type { WarehouseCalendar } from './calendar.js';
 import { parseDecimal } from './money.js';
 
 // Ports of the shipping module (F17). Modules that do not exist yet plug in through them.
@@ -138,12 +143,75 @@ export class DbShippingCatalog implements ShippingCatalog {
   }
 }
 
+/**
+ * The F10 facts delivery options read (§8.4 A and B, §8.9): click & collect points, the warehouses
+ * that can ship a cart to a destination, and warehouse calendars. In-process calls into F10.
+ */
+export interface ShippingInventory {
+  pickupPoints(query: PickupQuery): ReturnType<PickupService['pickupPoints']>;
+  fulfillableWarehouses(
+    query: Parameters<PickupService['fulfillableWarehouses']>[0],
+  ): ReturnType<PickupService['fulfillableWarehouses']>;
+  calendars(warehouseIds: readonly string[]): Promise<Map<string, WarehouseCalendar>>;
+}
+
+export class F10ShippingInventory implements ShippingInventory {
+  private service: PickupService | undefined;
+
+  private get pickup(): PickupService {
+    this.service ??= pickupService(resolveInventoryDependencies());
+    return this.service;
+  }
+
+  pickupPoints(query: PickupQuery) {
+    return this.pickup.pickupPoints(query);
+  }
+
+  fulfillableWarehouses(query: Parameters<PickupService['fulfillableWarehouses']>[0]) {
+    return this.pickup.fulfillableWarehouses(query);
+  }
+
+  calendars(warehouseIds: readonly string[]) {
+    return warehouseCalendars(warehouseIds);
+  }
+}
+
+/** What a pickup-point selection must satisfy (BR-F17-28). */
+export type PickupPointRequirement = {
+  provider: string | null;
+  types: readonly string[];
+  country: string | null;
+};
+
+/**
+ * Carrier pickup points (lockers, parcel shops) behind `<provider>:<external id>` ids. F17.9 backs
+ * it with the `pickup_point` cache; `validate` returns the point snapshot or throws
+ * `PICKUP_POINT_INCOMPATIBLE`.
+ */
+export interface PickupPointDirectory {
+  validate(id: string, requirement: PickupPointRequirement): Promise<Record<string, unknown>>;
+}
+
+/** Before F17.9: only the provider of the id is checked; the snapshot is the id itself. */
+export class ProviderPrefixPickupPoints implements PickupPointDirectory {
+  validate(id: string, requirement: PickupPointRequirement): Promise<Record<string, unknown>> {
+    const at = id.indexOf(':');
+    const provider = at > 0 ? id.slice(0, at) : '';
+    if (provider === '' || provider !== requirement.provider || at === id.length - 1) {
+      return Promise.reject(shippingError('PICKUP_POINT_INCOMPATIBLE', 'pickup_point_id'));
+    }
+    return Promise.resolve({ id, provider, external_id: id.slice(at + 1) });
+  }
+}
+
 export type ShippingDependencies = {
   audit: AuditWriter;
   references: ShippingReferences;
   blockers: ZoneBlockers;
   methodBlockers: MethodBlockers;
   catalog: ShippingCatalog;
+  inventory: ShippingInventory;
+  pickupPoints: PickupPointDirectory;
 };
 
 export type ShippingModuleOptions = Partial<ShippingDependencies>;
@@ -157,5 +225,7 @@ export function resolveShippingDependencies(
     blockers: options.blockers ?? new NoZoneBlockers(),
     methodBlockers: options.methodBlockers ?? new NoMethodBlockers(),
     catalog: options.catalog ?? new DbShippingCatalog(),
+    inventory: options.inventory ?? new F10ShippingInventory(),
+    pickupPoints: options.pickupPoints ?? new ProviderPrefixPickupPoints(),
   };
 }

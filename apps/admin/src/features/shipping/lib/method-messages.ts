@@ -249,6 +249,19 @@ export const methodMessages = {
       ),
       NO_TIER: m('test.reason.no_tier', 'No rate tier matches this cart and destination.'),
       METHOD_INACTIVE: m('test.reason.method_inactive', 'The method is inactive.'),
+      NO_WAREHOUSE_CAN_SHIP: m(
+        'test.reason.no_warehouse_can_ship',
+        'No warehouse of the covering zones can ship this cart.',
+      ),
+      OUTSIDE_DELIVERY_AREA: m(
+        'test.reason.outside_delivery_area',
+        'The address is outside the local delivery area.',
+      ),
+      GEOCODE_FAILED: m('test.reason.geocode_failed', 'The address could not be located.'),
+      CARRIER_UNAVAILABLE: m(
+        'test.reason.carrier_unavailable',
+        'The carrier account is unavailable and the method has no fallback price.',
+      ),
     },
   },
 } as const;

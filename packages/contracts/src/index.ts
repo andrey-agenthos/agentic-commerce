@@ -257,6 +257,8 @@ export * from './operations/inventory-availability.js';
 export * from './operations/inventory-reservations.js';
 export * from './operations/inventory-allocations.js';
 export * from './operations/inventory-events.js';
+export * from './operations/inventory-pickup.js';
+export * from './operations/delivery-options.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';
 export * from './operations/layouts.js';

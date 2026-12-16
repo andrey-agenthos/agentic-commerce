@@ -1,0 +1,545 @@
+import {
+  encodePublicId,
+  shippingError,
+  type DeliveryOption,
+  type DeliverySnapshot,
+} from '@commerce/contracts';
+import { db, schema, sql } from '@commerce/db';
+import { presentPickupWarehouse } from '../inventory/pickup.handlers.js';
+import { notFound } from '../attributes/support.js';
+import {
+  estimateDelivery,
+  slowest,
+  type DeliveryEstimate,
+  type WarehouseCalendar,
+} from './calendar.js';
+import { channelCountryCodes, zonesForMethods } from './coverage.js';
+import {
+  buildProfile,
+  computePrice,
+  eligibility,
+  type Destination,
+  type MethodCfg,
+  type Profile,
+  type ProfileItem,
+  type Reason,
+} from './engine.js';
+import { idList, loadMethodConfigs, shmId, type MethodRow } from './method-data.js';
+import { formatDecimal, roundCurrency } from './money.js';
+import type { ShippingDependencies } from './ports.js';
+
+// F17 §8.4 `list_delivery_options`, §9.10 `quote`, `validate_selection`, `snapshot` and §8.12
+// `free_shipping_progress` (slice F17.3), with the §8.9 estimates of F17.4. Functions take raw
+// uuids and run in the caller's scope; F15 checkout and F18 orders call them in-process, the
+// Admin operations `delivery.*` and the Storefront `shipping.*` operations wrap them.
+
+export type DeliveryLine = { variantId: string; quantity: number };
+
+/** §8.4 input. `subtotal` is after discounts, 4-decimal units in the channel's price basis. */
+export type DeliveryContext = {
+  channelId: string;
+  currency: string;
+  decimals: number;
+  destination: Destination | null;
+  lines: readonly DeliveryLine[];
+  subtotal: bigint;
+  checkoutId?: string | undefined;
+  locale?: string | null | undefined;
+  now: Date;
+  /** The Storefront estimator leaves click & collect points to the checkout. */
+  collectionPoints?: boolean;
+};
+
+export type DeliveryExplanation = {
+  method_id: string | null;
+  code: Reason['code'] | 'NO_ZONE';
+  details: Record<string, unknown> | null;
+};
+
+export type FreeShippingProgress = {
+  threshold: { amount: string; currency: string };
+  remaining: { amount: string; currency: string };
+  method_id: string;
+  method_name: string;
+  is_qualified: boolean;
+  basis: 'subtotal_after_discounts';
+};
+
+export type DeliveryOptions = {
+  requires_shipping: boolean;
+  needs_address: boolean;
+  currency: string;
+  options: DeliveryOption[];
+  explanations: DeliveryExplanation[];
+  free_shipping: FreeShippingProgress | null;
+};
+
+const TYPE_RANK: Record<DeliveryOption['type'], number> = {
+  shipping: 0,
+  local_delivery: 1,
+  pickup_point: 2,
+  external: 3,
+  collection_point: 4,
+};
+
+/** Method → option type (§8.4 B). */
+function optionType(row: MethodRow): DeliveryOption['type'] {
+  if (row.fulfillment_type === 'pickup_point') return 'pickup_point';
+  if (row.fulfillment_type === 'local_delivery') return 'local_delivery';
+  return 'shipping';
+}
+
+/** The `DeliveryEstimate` as the contract shows it (public warehouse id). */
+export function presentEstimate(estimate: DeliveryEstimate | null) {
+  return estimate === null
+    ? null
+    : { ...estimate, source_warehouse_id: encodePublicId('wh', estimate.source_warehouse_id) };
+}
+
+export function deliveryOptionsService(deps: ShippingDependencies) {
+  /** §8.3 shipment profile of the cart lines (only lines that require shipping). */
+  async function profileOf(ctx: DeliveryContext): Promise<{
+    profile: Profile;
+    shippable: DeliveryLine[];
+  }> {
+    const variants = await deps.catalog.variants([
+      ...new Set(ctx.lines.map((line) => line.variantId)),
+    ]);
+    const items: ProfileItem[] = [];
+    const shippable: DeliveryLine[] = [];
+    for (const [index, line] of ctx.lines.entries()) {
+      const variant = variants.get(line.variantId);
+      if (!variant) throw notFound(`lines[${String(index)}].variant_id`);
+      if (!variant.requires_shipping) continue;
+      shippable.push(line);
+      items.push({
+        product_id: variant.product_id,
+        variant_id: variant.variant_id,
+        quantity: line.quantity,
+        weight: variant.weight,
+        dims: variant.dims,
+      });
+    }
+    return { profile: buildProfile(items, ctx.subtotal), shippable };
+  }
+
+  /** The methods of the zones covering the destination, with configs and translated names. */
+  async function methodsFor(channelId: string, destination: Destination, locale?: string | null) {
+    const zones = await zonesForMethods(channelId, destination);
+    if (zones.length === 0) return { zones, methods: [] };
+    const rows = await db
+      .select()
+      .from(schema.shippingMethod)
+      .where(
+        sql`${schema.shippingMethod.shipping_zone_id} in (${idList(zones.map((zone) => zone.id))})`,
+      )
+      .orderBy(schema.shippingMethod.sort, schema.shippingMethod.name);
+    const configs = new Map(
+      (await loadMethodConfigs(rows, channelId)).map((config) => [config.id, config]),
+    );
+    const names = new Map<string, { name: string | null; description: unknown }>();
+    if (locale && rows.length > 0) {
+      const translated = await db.execute<{
+        shipping_method_id: string;
+        name: string | null;
+        description: unknown;
+      }>(sql`select shipping_method_id, name, description from shipping_method_translation
+        where shipping_method_id in (${idList(rows.map((row) => row.id))})
+          and locale = ${locale} and status = 'published'`);
+      for (const row of translated.rows) names.set(row.shipping_method_id, row);
+    }
+    return {
+      zones,
+      methods: rows.flatMap((row) => {
+        const cfg = configs.get(row.id);
+        if (!cfg) return [];
+        const tr = names.get(row.id);
+        return [
+          {
+            row,
+            cfg,
+            name: tr?.name ?? row.name,
+            description: (tr?.description ?? row.description ?? null) as Record<
+              string,
+              unknown
+            > | null,
+          },
+        ];
+      }),
+    };
+  }
+
+  /** BR-F17-32 source: the first warehouse holding every line, else the slowest of the split. */
+  async function sourceOf(
+    ctx: DeliveryContext,
+    shippable: readonly DeliveryLine[],
+  ): Promise<{ calendars: WarehouseCalendar[]; canShip: boolean }> {
+    const found = await deps.inventory.fulfillableWarehouses({
+      channelId: ctx.channelId,
+      destination: ctx.destination
+        ? {
+            country: ctx.destination.country,
+            ...(ctx.destination.country_area ? { country_area: ctx.destination.country_area } : {}),
+            ...(ctx.destination.postal_code ? { postal_code: ctx.destination.postal_code } : {}),
+          }
+        : undefined,
+      lines: shippable,
+      checkoutId: ctx.checkoutId,
+    });
+    const whole = found.warehouses.find((warehouse) => warehouse.canFulfillAll);
+    const holding = found.warehouses.filter((warehouse) =>
+      shippable.some((line) => !warehouse.missing.includes(line.variantId)),
+    );
+    const ids = whole
+      ? [whole.warehouseId]
+      : holding.length > 0
+        ? holding.map((warehouse) => warehouse.warehouseId)
+        : found.warehouses.slice(0, 1).map((warehouse) => warehouse.warehouseId);
+    const calendars = await deps.inventory.calendars(ids);
+    return {
+      calendars: ids.flatMap((id) => {
+        const calendar = calendars.get(id);
+        return calendar ? [calendar] : [];
+      }),
+      canShip: !found.needsStock || found.warehouses.length > 0,
+    };
+  }
+
+  function estimateFor(row: MethodRow, sources: readonly WarehouseCalendar[], now: Date) {
+    const timing = {
+      processingDaysOverride: row.processing_days_override,
+      cutoffOverride: row.cutoff_time_override,
+      transitDaysMin: row.transit_days_min,
+      transitDaysMax: row.transit_days_max,
+      deliveryWeekdays: row.delivery_weekdays.map(Number),
+    };
+    let result: DeliveryEstimate | null = null;
+    for (const source of sources) {
+      const estimate = estimateDelivery(timing, source, now);
+      if (estimate === null) return null;
+      result = result === null ? estimate : slowest(result, estimate);
+    }
+    return result;
+  }
+
+  async function list(ctx: DeliveryContext): Promise<DeliveryOptions> {
+    const money = (units: bigint) => ({
+      amount: formatDecimal(units, ctx.decimals),
+      currency: ctx.currency,
+    });
+    const { profile, shippable } = await profileOf(ctx);
+    const out: DeliveryOptions = {
+      requires_shipping: profile.requires_shipping,
+      needs_address: false,
+      currency: ctx.currency,
+      options: [],
+      explanations: [],
+      free_shipping: null,
+    };
+    if (!profile.requires_shipping) return out;
+
+    // A. Collection points (BR-F17-30): price 0, restricted to the channel's countries.
+    if (ctx.collectionPoints !== false) {
+      const countries = await channelCountryCodes(ctx.channelId);
+      const points = await deps.inventory.pickupPoints({
+        channelId: ctx.channelId,
+        lines: shippable,
+        checkoutId: ctx.checkoutId,
+        locale: ctx.locale,
+        now: ctx.now,
+      });
+      for (const point of points) {
+        const country = point.warehouse.address['country'];
+        if (countries.size > 0 && !(typeof country === 'string' && countries.has(country))) {
+          continue;
+        }
+        out.options.push({
+          ...blankOption(),
+          id: encodePublicId('wh', point.warehouse.id),
+          type: 'collection_point',
+          name: point.warehouse.name,
+          price: money(0n),
+          is_available: point.isAvailable,
+          unavailable_reason: point.isAvailable ? null : 'NOT_IN_STOCK_AT_POINT',
+          warehouse: presentPickupWarehouse(point.warehouse),
+          ready_at: point.readyAt?.toISOString() ?? null,
+        });
+      }
+    }
+
+    if (ctx.destination === null) {
+      out.needs_address = true;
+      out.free_shipping = await freeShippingProgress(ctx, { profile, shippable });
+      return out;
+    }
+
+    // B. Zone methods.
+    const { zones, methods } = await methodsFor(ctx.channelId, ctx.destination, ctx.locale);
+    if (zones.length === 0)
+      out.explanations.push({ method_id: null, code: 'NO_ZONE', details: null });
+    const source = methods.length > 0 ? await sourceOf(ctx, shippable) : undefined;
+    for (const method of methods) {
+      const option = evaluate(ctx, method, profile, source);
+      if (!option.is_available && option.unavailable_reason !== null) {
+        out.explanations.push({
+          method_id: option.id,
+          code: option.unavailable_reason as Reason['code'],
+          details: option.metadata['reason_details'] as Record<string, unknown> | null,
+        });
+      }
+      out.options.push(option);
+    }
+
+    // E. Order: available first; type, price, method sort, name; collection points last.
+    const sortOf = new Map(methods.map((method) => [shmId(method.row.id), method.row.sort]));
+    const priceOf = (option: DeliveryOption) =>
+      option.price === null ? Number.POSITIVE_INFINITY : Number(option.price.amount);
+    out.options.sort(
+      (a, b) =>
+        Number(b.is_available) - Number(a.is_available) ||
+        TYPE_RANK[a.type] - TYPE_RANK[b.type] ||
+        priceOf(a) - priceOf(b) ||
+        (sortOf.get(a.id) ?? 0) - (sortOf.get(b.id) ?? 0) ||
+        a.name.localeCompare(b.name),
+    );
+    out.free_shipping = await freeShippingProgress(ctx, { profile, shippable, methods, source });
+    return out;
+  }
+
+  type Method = Awaited<ReturnType<typeof methodsFor>>['methods'][number];
+  type Source = Awaited<ReturnType<typeof sourceOf>> | undefined;
+
+  /** §8.4 B for one method: eligibility 1–8, price (§8.5), estimate (§8.9). */
+  function evaluate(
+    ctx: DeliveryContext,
+    method: Method,
+    profile: Profile,
+    source: Source,
+  ): DeliveryOption {
+    const { row, cfg } = method;
+    const money = (units: bigint) => ({
+      amount: formatDecimal(units, ctx.decimals),
+      currency: ctx.currency,
+    });
+    const base: DeliveryOption = {
+      ...blankOption(),
+      id: shmId(row.id),
+      type: optionType(row),
+      name: method.name,
+      description: method.description,
+      tax_class_id: row.tax_class_id === null ? null : encodePublicId('txc', row.tax_class_id),
+      service_code: row.carrier_service_code,
+      requires_pickup_point: row.fulfillment_type === 'pickup_point',
+      pickup_point_provider: row.pickup_point_provider,
+      pickup_point_types: row.pickup_point_types,
+      requires_phone: row.requires_phone,
+      allows_cash_on_delivery: row.allows_cash_on_delivery,
+    };
+    const refused = (reason: Reason): DeliveryOption => ({
+      ...base,
+      is_available: false,
+      unavailable_reason: reason.code,
+      metadata: { reason_details: reason.details ?? null },
+    });
+    if (!row.is_active) return refused({ code: 'METHOD_INACTIVE' });
+    if (ctx.destination === null) return refused({ code: 'NOT_IN_CHANNEL' });
+    const reason = eligibility(cfg, ctx.destination, profile);
+    if (reason) return refused(reason);
+    // 8: some warehouse of a covering zone can ship (untracked and preorder carts need none).
+    if (source && !source.canShip) return refused({ code: 'NO_WAREHOUSE_CAN_SHIP' });
+    const estimate = presentEstimate(estimateFor(row, source?.calendars ?? [], ctx.now));
+    const priced = computePrice(cfg, ctx.destination, profile, ctx.decimals);
+    if (!priced.ok) {
+      const fallback = cfg.listing?.fallback_price ?? null;
+      if (fallback === null) return refused({ code: priced.code });
+      return {
+        ...base,
+        price: money(roundCurrency(fallback, ctx.decimals)),
+        is_estimated_price: true,
+        estimate,
+      };
+    }
+    return {
+      ...base,
+      price: money(priced.amount),
+      original_price: priced.free_applied ? money(priced.amount_before_free) : null,
+      is_free_by_threshold: priced.free_applied,
+      estimate,
+    };
+  }
+
+  /**
+   * §8.12: the nearest threshold among methods available for the destination (default: the
+   * channel's default country) ignoring the order-value check (5): `free_above`, or the minimum
+   * order value of a `free` method.
+   */
+  async function freeShippingProgress(
+    ctx: DeliveryContext,
+    known?: {
+      profile: Profile;
+      shippable: readonly DeliveryLine[];
+      methods?: Method[];
+      source?: Source;
+    },
+  ): Promise<FreeShippingProgress | null> {
+    let destination = ctx.destination;
+    if (destination === null) {
+      const found = await db.execute<{ default_country: string | null }>(
+        sql`select default_country from channel where id = ${ctx.channelId}`,
+      );
+      const country = found.rows[0]?.default_country?.trim();
+      if (!country) return null;
+      destination = { country };
+    }
+    const profile: Profile = known?.profile ?? {
+      ...buildProfile([], ctx.subtotal),
+      requires_shipping: true,
+    };
+    const methods =
+      known?.methods && ctx.destination !== null
+        ? known.methods
+        : (await methodsFor(ctx.channelId, destination, ctx.locale)).methods;
+    if (known?.source && !known.source.canShip) return null;
+    const candidates: { method: Method; threshold: bigint; price: bigint }[] = [];
+    for (const method of methods) {
+      const { row, cfg } = method;
+      const listing = cfg.listing;
+      if (!row.is_active || !listing) continue;
+      const relaxed: MethodCfg = {
+        ...cfg,
+        listing: { ...listing, min_order_value: null, max_order_value: null },
+      };
+      if (eligibility(relaxed, destination, profile)) continue;
+      let threshold: bigint;
+      if (listing.free_above !== null) threshold = listing.free_above;
+      else if (row.rate_type === 'free') threshold = listing.min_order_value ?? 0n;
+      else continue;
+      const priced = computePrice(relaxed, destination, profile, ctx.decimals);
+      candidates.push({
+        method,
+        threshold,
+        price: priced.ok ? priced.amount_before_free : (listing.fallback_price ?? 0n),
+      });
+    }
+    if (candidates.length === 0) return null;
+    const pick = (pool: typeof candidates) =>
+      [...pool].sort((a, b) =>
+        a.threshold === b.threshold ? Number(a.price - b.price) : Number(a.threshold - b.threshold),
+      )[0];
+    const ahead = pick(candidates.filter((c) => c.threshold > ctx.subtotal));
+    const qualified = pick(candidates.filter((c) => c.threshold <= ctx.subtotal));
+    const best = ahead ?? qualified;
+    if (!best) return null;
+    const money = (units: bigint) => ({
+      amount: formatDecimal(roundCurrency(units, ctx.decimals), ctx.decimals),
+      currency: ctx.currency,
+    });
+    const remaining = best.threshold > ctx.subtotal ? best.threshold - ctx.subtotal : 0n;
+    return {
+      threshold: money(best.threshold),
+      remaining: money(remaining),
+      method_id: shmId(best.method.row.id),
+      method_name: best.method.name,
+      is_qualified: qualified !== undefined,
+      basis: 'subtotal_after_discounts',
+    };
+  }
+
+  /** §9.10 `quote`: the selected option now, or `OPTION_NO_LONGER_AVAILABLE`. */
+  async function quote(optionId: string, ctx: DeliveryContext): Promise<DeliveryOption> {
+    const listed = await list(ctx);
+    const option = listed.options.find((candidate) => candidate.id === optionId);
+    if (!option?.is_available) {
+      throw shippingError('OPTION_NO_LONGER_AVAILABLE', 'option_id', {
+        reason: option?.unavailable_reason ?? null,
+      });
+    }
+    return option;
+  }
+
+  /**
+   * §9.10 `validate_selection` (BR-F17-18, BR-F17-28) and `snapshot`. A pickup point is
+   * `<provider>:<external id>`; the F17.9 directory checks it exists and fits.
+   */
+  async function validateSelection(
+    selection: { optionId: string; pickupPointId?: string | undefined; phone?: string | undefined },
+    ctx: DeliveryContext,
+  ): Promise<{ option: DeliveryOption; snapshot: DeliverySnapshot }> {
+    const option = await quote(selection.optionId, ctx);
+    let pickupPoint: Record<string, unknown> | null = null;
+    if (option.requires_pickup_point) {
+      if (!selection.pickupPointId) throw shippingError('PICKUP_POINT_REQUIRED', 'pickup_point_id');
+      pickupPoint = await deps.pickupPoints.validate(selection.pickupPointId, {
+        provider: option.pickup_point_provider,
+        types: option.pickup_point_types,
+        country: ctx.destination?.country ?? null,
+      });
+    }
+    if (option.requires_phone && !selection.phone?.trim()) {
+      throw shippingError('PHONE_REQUIRED', 'phone');
+    }
+    return { option, snapshot: snapshot(option, pickupPoint) };
+  }
+
+  return { list, quote, validateSelection, freeShippingProgress, profileOf, sourceOf, estimateFor };
+}
+
+/** §9.10 `snapshot(option, pickup_point)`: what F15 stores on `checkout_delivery` (§5.16). */
+export function snapshot(
+  option: DeliveryOption,
+  pickupPoint: Record<string, unknown> | null,
+): DeliverySnapshot {
+  const external =
+    typeof pickupPoint?.['external_id'] === 'string' ? pickupPoint['external_id'] : null;
+  return {
+    delivery_type: option.type,
+    option_id: option.id,
+    shipping_method_id: option.id.startsWith('shm_') ? option.id : null,
+    pickup_warehouse_id: option.type === 'collection_point' ? option.id : null,
+    external_method_id: option.type === 'external' ? option.id : null,
+    external_app_id: null,
+    name: option.name,
+    carrier: option.carrier,
+    service_code: option.service_code,
+    pickup_point_provider: pickupPoint ? option.pickup_point_provider : null,
+    pickup_point_external_id: external,
+    pickup_point_snapshot: pickupPoint,
+    price_amount: option.price?.amount ?? '0',
+    original_price_amount: option.original_price?.amount ?? null,
+    currency: option.price?.currency ?? '',
+    tax_class_id: option.tax_class_id,
+    estimate: option.estimate,
+    ready_at: option.ready_at,
+    quote_reference: option.quote_reference,
+    quote_expires_at: option.quote_expires_at,
+  };
+}
+
+function blankOption(): DeliveryOption {
+  return {
+    id: '',
+    type: 'shipping',
+    name: '',
+    description: null,
+    price: null,
+    original_price: null,
+    is_free_by_threshold: false,
+    is_estimated_price: false,
+    tax_class_id: null,
+    carrier: null,
+    service_code: null,
+    requires_pickup_point: false,
+    pickup_point_provider: null,
+    pickup_point_types: [],
+    requires_phone: false,
+    allows_cash_on_delivery: false,
+    estimate: null,
+    quote_reference: null,
+    quote_expires_at: null,
+    is_available: true,
+    unavailable_reason: null,
+    warehouse: null,
+    ready_at: null,
+    metadata: {},
+  };
+}

@@ -23,6 +23,8 @@ import {
   inventoryBulkSet,
   inventoryCheckLines,
   inventoryExplainAvailability,
+  inventoryFulfillableWarehouses,
+  inventoryPickupPoints,
   inventoryRefreshReservations,
   inventoryReleaseCheckout,
   inventoryReserveCheckout,
@@ -33,6 +35,7 @@ import {
   stockList,
   stockMovementList,
   stockUpdateSettings,
+  variantAvailabilityByStore,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -53,6 +56,7 @@ import {
   type InventoryDependencies,
   type InventoryModuleOptions,
 } from './ports.js';
+import { pickupHandlers } from './pickup.handlers.js';
 import { reasonHandlers } from './reasons.js';
 import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
@@ -64,7 +68,7 @@ import { stockHandlers } from './stock.handlers.js';
 const INVENTORY_DEPENDENCIES = Symbol('INVENTORY_DEPENDENCIES');
 const INVENTORY_OPTIONS = Symbol('INVENTORY_OPTIONS');
 
-/** Binds the operations of F10.2–F10.7: channel assignment, settings, stock, ledger, reasons, availability, reservations and allocations. */
+/** Binds the operations of F10.2–F10.7, F10.11 and F10.13: channel assignment, settings, stock, ledger, reasons, availability, reservations, allocations and click & collect. */
 @Module({})
 export class InventoryModule
   implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
@@ -170,5 +174,10 @@ export class InventoryModule
     this.handlers.implement(inventoryAllocations, allocations.allocations);
 
     this.handlers.implement(inventoryReconcile, reconciliationHandlers(this.deps).reconcile);
+
+    const pickup = pickupHandlers(this.deps);
+    this.handlers.implement(inventoryPickupPoints, pickup.pickupPoints);
+    this.handlers.implement(inventoryFulfillableWarehouses, pickup.fulfillableWarehouses);
+    this.handlers.implement(variantAvailabilityByStore, pickup.availabilityByStore);
   }
 }

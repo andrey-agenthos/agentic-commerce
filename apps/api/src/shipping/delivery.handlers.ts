@@ -24,12 +24,14 @@ import {
 } from './method-data.js';
 import { formatDecimal, roundCurrency } from './money.js';
 import type { ShippingDependencies } from './ports.js';
+import { deliveryOptionsService, presentEstimate } from './delivery-options.js';
 
 // F17 §8.4–8.6, §9.5 `delivery.simulate` (slice F17.2): which methods a cart can use for a
 // destination, why the others are not offered, and what each costs. Read-only. Estimates, pickup
-// point and local delivery area checks follow in F17.3, F17.4 and F17.12.
+// point and local delivery area checks follow in F17.9 and F17.12; estimates are F17.4 (§8.9).
 
 export function deliveryHandlers(deps: ShippingDependencies) {
+  const options = deliveryOptionsService(deps);
   return {
     simulate: (async (input, context) => {
       const environment = environmentOf(context);
@@ -88,6 +90,20 @@ export function deliveryHandlers(deps: ShippingDependencies) {
       const zones = await zonesForMethods(channel.id, destination);
       if (zones.length === 0) return { ...empty, no_zone: true };
       const zoneName = new Map(zones.map((zone) => [zone.id, zone.name]));
+      // §8.9 (F17.4): the source warehouse calendar decides the promised dates, at `at` or now.
+      const now = input.at ? new Date(input.at) : new Date();
+      const source = await options.sourceOf(
+        {
+          channelId: channel.id,
+          currency: channel.currency,
+          decimals,
+          destination,
+          lines: items.map((item) => ({ variantId: item.variant_id, quantity: item.quantity })),
+          subtotal,
+          now,
+        },
+        items.map((item) => ({ variantId: item.variant_id, quantity: item.quantity })),
+      );
       const rows = await db
         .select()
         .from(schema.shippingMethod)
@@ -126,6 +142,7 @@ export function deliveryHandlers(deps: ShippingDependencies) {
         if (!row.is_active) return refused({ code: 'METHOD_INACTIVE' });
         const reason = eligibility(cfg, destination, profile);
         if (reason) return refused(reason);
+        const estimate = presentEstimate(options.estimateFor(row, source.calendars, now));
         const priced = computePrice(cfg, destination, profile, decimals);
         if (!priced.ok) {
           const fallback = cfg.listing?.fallback_price ?? null;
@@ -138,6 +155,7 @@ export function deliveryHandlers(deps: ShippingDependencies) {
             price: money(roundCurrency(fallback, decimals)),
             original_price: null,
             is_free_by_threshold: false,
+            estimate,
           };
         }
         return {
@@ -148,6 +166,7 @@ export function deliveryHandlers(deps: ShippingDependencies) {
           price: money(priced.amount),
           original_price: priced.free_applied ? money(priced.amount_before_free) : null,
           is_free_by_threshold: priced.free_applied,
+          estimate,
         };
       };
 

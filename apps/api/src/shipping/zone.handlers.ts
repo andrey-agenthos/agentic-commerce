@@ -223,18 +223,17 @@ async function countriesOf(zoneIds: readonly string[]): Promise<Map<string, Clea
 export async function presentZones(rows: readonly ZoneRow[]): Promise<ShippingZone[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [countries, warehouses, channels, methods] = await Promise.all([
-    countriesOf(ids),
-    db.execute<{ shipping_zone_id: string; warehouse_id: string }>(
-      sql`select shipping_zone_id, warehouse_id from shipping_zone_warehouse
-        where shipping_zone_id in (${idList(ids)}) order by created_at, warehouse_id`,
-    ),
-    db.execute<{ shipping_zone_id: string; channel_id: string }>(
-      sql`select shipping_zone_id, channel_id from shipping_zone_channel
-        where shipping_zone_id in (${idList(ids)}) order by created_at, channel_id`,
-    ),
-    methodSummaries(ids),
-  ]);
+  // Sequential: one transaction client runs one query at a time.
+  const countries = await countriesOf(ids);
+  const warehouses = await db.execute<{ shipping_zone_id: string; warehouse_id: string }>(
+    sql`select shipping_zone_id, warehouse_id from shipping_zone_warehouse
+      where shipping_zone_id in (${idList(ids)}) order by created_at, warehouse_id`,
+  );
+  const channels = await db.execute<{ shipping_zone_id: string; channel_id: string }>(
+    sql`select shipping_zone_id, channel_id from shipping_zone_channel
+      where shipping_zone_id in (${idList(ids)}) order by created_at, channel_id`,
+  );
+  const methods = await methodSummaries(ids);
   const group = <T extends { shipping_zone_id: string }>(list: T[]) => {
     const map = new Map<string, T[]>();
     for (const entry of list) {
@@ -882,10 +881,8 @@ export function zoneHandlers(deps: ShippingDependencies) {
       environmentOf(context);
       const [channelId] = await resolveIds('chn', [input.channel_id], 'channel_id');
       if (channelId === undefined) throw notFound('channel_id');
-      const [zones, channelCountries] = await Promise.all([
-        loadChannelZones(channelId),
-        channelCountryCodes(channelId),
-      ]);
+      const zones = await loadChannelZones(channelId);
+      const channelCountries = await channelCountryCodes(channelId);
       const methodCounts = await methodSummaries(zones.map((zone) => zone.id));
       const names = await db.execute<{ code: string }>(
         sql`select country_code as code from channel_country where channel_id = ${channelId} order by sort_order, country_code`,

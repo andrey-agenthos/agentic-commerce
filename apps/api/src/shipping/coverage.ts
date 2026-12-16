@@ -1,5 +1,11 @@
-import { coverageSpecificity, zoneCountryMatches, type Destination } from '@commerce/contracts';
+import {
+  coverageSpecificity,
+  zoneCountryMatches,
+  type AvailabilityDestination,
+  type Destination,
+} from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
+import type { ZoneCoverage, ZoneMatch } from '../inventory/ports.js';
 
 // F17 §8.1 zone matching and the in-process contract `F17.zones_covering(channel_id, address)` that
 // F10 (fulfillable warehouses, availability) and F17.3 (delivery options) consume.
@@ -125,10 +131,9 @@ export async function zonesCovering(
   channelId: string,
   address: Destination,
 ): Promise<CoveringZone[]> {
-  const [zones, countries] = await Promise.all([
-    loadChannelZones(channelId),
-    channelCountryCodes(channelId),
-  ]);
+  // One transaction client runs one query at a time (pg deprecates queued parallel queries).
+  const zones = await loadChannelZones(channelId);
+  const countries = await channelCountryCodes(channelId);
   return resolveZonesCovering(zones, countries, address);
 }
 
@@ -142,3 +147,26 @@ export async function zonesForMethods(
 }
 
 export { coverageSpecificity };
+
+/**
+ * F10's `ZoneCoverage` port backed by F17 zones (§8.1): the warehouses of every zone that covers
+ * the destination. A channel without any zone yet has no zone data (null: every channel warehouse
+ * counts), so environments that have not set up shipping keep selling.
+ */
+export class ShippingZoneCoverage implements ZoneCoverage {
+  readonly source = 'f17' as const;
+
+  async zonesCovering(
+    channelId: string,
+    destination: AvailabilityDestination,
+  ): Promise<ZoneMatch | null> {
+    const zones = await loadChannelZones(channelId);
+    if (zones.length === 0) return null;
+    const countries = await channelCountryCodes(channelId);
+    const covering = resolveZonesCovering(zones, countries, destination);
+    return {
+      zoneIds: covering.map((zone) => zone.id),
+      warehouseIds: new Set(covering.flatMap((zone) => zone.warehouse_ids)),
+    };
+  }
+}
