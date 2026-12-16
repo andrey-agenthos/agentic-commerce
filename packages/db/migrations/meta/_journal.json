@@ -526,6 +526,13 @@
       "when": 1797436142157,
       "tag": "0074_messaging_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797437124517,
+      "tag": "0075_carriers_pickup_points",
+      "breakpoints": true
     }
   ]
 }

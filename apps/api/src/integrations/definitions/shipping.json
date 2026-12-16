@@ -17,6 +17,7 @@
       "labels.return",
       "pickup_points.search",
       "pickup_points.get",
+      "pickup_points.sync",
       "pickups.schedule",
       "tracking.webhook",
       "cod",

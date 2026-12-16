@@ -2053,6 +2053,8 @@ Extension points declared by other modules (registered in the same registry; con
 | `customer.authenticate_external` | F14 §9.10 | exclusive | per F14 (fail-closed: sign-in fails) |
 | `review.moderate` | F14 §9.10 | exclusive | per F14 (falls back to built-in moderation) |
 | `search.rerank_results` | F22 §9.4 | exclusive | fail-open (engine order) |
+| `carrier.describe` / `carrier.validate_credentials` | F17 §9.8 (carriers of type `custom_app`) | exclusive per app | fail-closed (`CARRIER_UNAVAILABLE`), 10 s |
+| `carrier.search_pickup_points` / `carrier.sync_pickup_points` | F17 §8.13, §9.8 (carriers of type `custom_app`) | exclusive per app | search fail-open (cache only), 5 s; sync fail-closed, 20 s |
 
 New extension points are added by the owning module declaring them in code (key, request/response JSON Schemas, timeout default/max, multiplicity, cache TTL, failure mode, required app permission); the registry is exposed read-only via `commerce://schema/extensions` and `extension_point.list` (any authenticated principal).
 

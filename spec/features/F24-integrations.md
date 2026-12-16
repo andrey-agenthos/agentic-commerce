@@ -1039,7 +1039,7 @@ App-based payment providers implement these through the F04 `payment.*` sync ext
 
 #### 9.6.3 Shipping carrier (category `shipping`; consumer F17)
 
-Capabilities: `rates.quote`, `labels.purchase`, `labels.void`, `labels.return`, `labels.batch`, `pickup_points.search`, `pickup_points.get`, `pickups.schedule`, `tracking.poll`, `tracking.webhook`, `cod`, `insurance`, `customs`, `address.validate`, `manifest.close` (end-of-day manifest/protocol).
+Capabilities: `rates.quote`, `labels.purchase`, `labels.multi_parcel`, `labels.void`, `labels.return`, `labels.batch`, `pickup_points.search`, `pickup_points.get`, `pickup_points.sync`, `pickups.schedule`, `tracking.poll`, `tracking.webhook`, `cod`, `insurance`, `customs`, `address.validate`, `manifest.close` (end-of-day manifest/protocol).
 
 | Method | Input | Output | Timeout |
 |---|---|---|---|
@@ -1047,6 +1047,7 @@ Capabilities: `rates.quote`, `labels.purchase`, `labels.void`, `labels.return`, 
 | `get_rates` | `{ship_from: Address, ship_to: Address \| null, pickup_point_id?, packages: [{weight_grams, length_mm, width_mm, height_mm, template?}], declared_value: Money, cod?: Money, services?: [code], ship_date?}` | `{rates: [{service_code, service_name, amount: Money, estimated_days: {min, max}, delivery_date?, carrier_reference?}]}` | 8 s (checkout path) |
 | `search_pickup_points` | `{country, postal_code?, city?, near?: {lat, lng}, radius_km ≤ 50, types?: [locker\|parcel_shop\|post_office], capabilities?: [cod, return, send], limit ≤ 50, cursor?}` | `{points: [{external_id, name, type, address: Address, lat, lng, opening_hours: [{day, open, close}], is_24_7, capabilities: [..], status: operational\|limited\|closed, distance_m?}], next_cursor?}` | 5 s |
 | `get_pickup_point` | `{external_id}` | point | 5 s |
+| `sync_pickup_points` | `{country, full: bool, cursor?}` (capability `pickup_points.sync`) | `{points: [as `search_pickup_points`], next_cursor?}` | 30 s |
 | `purchase_label` | `{shipment_ref: {fulfillment_id, order_number}, service_code, sender: Address + {email, phone}, recipient: Address + {email, phone}, pickup_point_id?, sender_pickup_point_id? (drop-off locker), packages: [...], cod?: Money, insurance?: Money, reference_text?, customs?: {contents_type, incoterm, items: [{description, hs_code, origin_country, quantity, unit_value: Money, weight_grams}]}, label_format: pdf\|zpl\|png, label_size: a4\|a6\|4x6, idempotency_key}` | `{carrier_shipment_id, tracking_numbers: [string], tracking_url, labels: [{package_index, document}], documents?: [{type: customs\|commercial_invoice, document}], cost?: Money, estimated_delivery?}` | 30 s (background) |
 | `void_label` | `{carrier_shipment_id}` | `{voided: bool, refund_expected?: Money}` | 15 s |
 | `create_return_label` | `{original_carrier_shipment_id?, service_code?, return_to: Address, customer: Address + {email, phone}, packages, reference_text, mode: label\|code}` | `{carrier_shipment_id, tracking_numbers, labels?: [...], return_code?: string, qr_code?: document, expires_at?}` | 30 s |
@@ -1058,6 +1059,8 @@ Capabilities: `rates.quote`, `labels.purchase`, `labels.void`, `labels.return`, 
 `TrackingStatus` (normalized): `pre_transit`, `in_transit`, `out_for_delivery`, `available_for_pickup`, `delivered`, `delivery_failed`, `returned_to_sender`, `exception`, `cancelled`, `unknown`. Normalized webhook events: `tracking.updated {tracking_number, status, events[]}`.
 Errors: `ADDRESS_INVALID` (`field`), `SERVICE_UNAVAILABLE`, `WEIGHT_LIMIT_EXCEEDED`, `DIMENSIONS_EXCEEDED`, `PICKUP_POINT_UNAVAILABLE`, `COD_NOT_SUPPORTED`, `VOID_WINDOW_EXPIRED`, `ALREADY_VOIDED`, `INSUFFICIENT_BALANCE` (prepaid carrier accounts), `CUSTOMS_DATA_REQUIRED`.
 Polling cadence (F17 decides, default): every 2 h for `in_transit`, 30 min for `out_for_delivery`, stop at terminal statuses or after 60 days.
+
+F17 maps its carrier adapter functions (F17 §9.8) onto these methods: `validate_credentials` is the common `test_connection`, `describe` is `get_capabilities` plus `list_services`, and `labels.multi_parcel` / `pickup_points.sync` are the F17 capabilities `multi_parcel` / `pickup_points_sync`. Carrier accounts of F17 are listed as `used_by` references of their connection.
 
 #### 9.6.4 Tax provider (category `tax`; consumer F12)
 

@@ -21,6 +21,7 @@ import { AutomationsModule } from './automations/automations.module.js';
 import type { AutomationsModuleOptions } from './automations/ports.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
+import { AppCarrierExtensions } from './extensions/carriers.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
 import { PaymentsModule, type PaymentsModuleConfig } from './payments/payments.module.js';
 import { resolvePaymentsDependencies } from './payments/ports.js';
@@ -75,6 +76,7 @@ import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
 import { TaxesModule } from './taxes/taxes.module.js';
 import { ChannelSettingsRegistry } from './channels/providers.js';
 import { ChannelShippingProvider } from './shipping/channel-shipping.js';
+import { CarrierConnectionReferences } from './shipping/carriers/references.js';
 import { ChannelTaxSettingsProvider } from './taxes/channel-tax.js';
 import { NoTaxProviders } from './taxes/ports.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
@@ -280,7 +282,10 @@ export class AppModule implements OnApplicationShutdown {
               CustomersModule.forRoot({ orders: new OrderHistoryOfF18(), ...customers }),
               AutomationsModule.forRoot(automations),
               WarehousesModule.forRoot(warehouses),
-              ShippingModule.forRoot(shipping),
+              ShippingModule.forRoot({
+                appCarriers: new AppCarrierExtensions(extensionClient),
+                ...shipping,
+              }),
               ExtensionsModule.forRoot(extensionClient),
               DeveloperSettingsModule.forRoot(cachePurger ? { purger: cachePurger } : {}),
               DeveloperLogsModule.forRoot(),
@@ -299,7 +304,10 @@ export class AppModule implements OnApplicationShutdown {
               PriceListsModule.forRoot(priceLists),
               OrdersModule.forRoot(orderDeps),
               CheckoutModule.forRoot(checkout),
-              IntegrationsModule.forRoot(integrations),
+              IntegrationsModule.forRoot({
+                references: new CarrierConnectionReferences(),
+                ...integrations,
+              }),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),
               RolesModule.forRoot(),

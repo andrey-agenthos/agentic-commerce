@@ -14,6 +14,7 @@ import { createTwilioSmsAdapter } from './connectors/messaging/twilio-sms.js';
 import { createMonriConnector } from './connectors/monri.js';
 import { defineMessagingContract } from './messaging-contract.js';
 import { definePaymentContract, paymentConnectorAdapter } from './payment-contract.js';
+import { defineShippingContract } from './shipping-contract.js';
 
 /** A host-module row that uses a connection (BR-F24-07): F16 `payment_gateway_config`, F17 `carrier_account`, … */
 export type ConnectionReference = { module: string; type: string; id: string; name: string };
@@ -136,7 +137,9 @@ export function resolveIntegrationsDependencies(
 
 /** The category contracts host modules registered (F16 payments, F19 messaging). */
 export function defaultContracts(): AdapterContracts {
-  return defineMessagingContract(definePaymentContract(new AdapterContracts()));
+  return defineShippingContract(
+    defineMessagingContract(definePaymentContract(new AdapterContracts())),
+  );
 }
 
 /** The built-in connectors of this deployment (F24 §9.9): Monri (F24.11), SES, SMTP and Twilio SMS (F24.13). */

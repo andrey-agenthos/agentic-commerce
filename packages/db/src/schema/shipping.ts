@@ -25,6 +25,7 @@ import {
 import { newId } from '../id.js';
 import { channel } from './channels.js';
 import { product } from './products.js';
+import { carrierAccount } from './shipping-carriers.js';
 import { country } from './reference-data.js';
 import { taxClass } from './taxes.js';
 import { environment } from './tenancy.js';
@@ -175,8 +176,8 @@ function oneOf(name: string, column: unknown, values: readonly string[]) {
 }
 
 /**
- * F17 §5.5 `shipping_method` (`shm`). `carrier_account_id` and `external_app_id` are plain uuids
- * until F17.7 (carrier accounts) and the sync-webhook apps (F17.6/F04) give them a table to point at.
+ * F17 §5.5 `shipping_method` (`shm`). `external_app_id` is a plain uuid until the sync-webhook apps
+ * (F17.6/F04) give it a table to point at; `carrier_account_id` points at F17.7 carrier accounts.
  */
 export const shippingMethod = pgTable(
   'shipping_method',
@@ -194,7 +195,9 @@ export const shippingMethod = pgTable(
       .notNull()
       .default('ship_to_address'),
     rate_type: text('rate_type').$type<RateType>().notNull().default('flat'),
-    carrier_account_id: uuid('carrier_account_id'),
+    carrier_account_id: uuid('carrier_account_id').references(() => carrierAccount.id, {
+      onDelete: 'set null',
+    }),
     carrier_service_code: text('carrier_service_code'),
     pickup_point_provider: text('pickup_point_provider'),
     pickup_point_types: text('pickup_point_types')

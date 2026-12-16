@@ -1,4 +1,14 @@
 import {
+  carrierAccountCreate,
+  carrierAccountDelete,
+  carrierAccountSyncPickupPoints,
+  pickupPointSearch,
+  pickupPointsGet,
+  pickupPointsSearch,
+  carrierAccountGet,
+  carrierAccountList,
+  carrierAccountTest,
+  carrierAccountUpdate,
   deliveryListOptions,
   deliveryQuote,
   deliverySimulate,
@@ -31,6 +41,11 @@ import {
   shippingZoneUpdate,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { IntegrationService } from '../integrations/service.js';
+import { carrierHandlers } from './carriers/carrier.handlers.js';
+import { pickupPointHandlers } from './pickup-points/pickup-point.handlers.js';
+import { LateBoundCarrierConnectors } from './carriers/runtime.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
@@ -51,7 +66,29 @@ export class ShippingModule implements OnModuleInit {
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(SHIPPING_DEPENDENCIES) private readonly deps: ShippingDependencies,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
   ) {}
+
+  /** Binds connection-bound carriers to the F24 runtime when the integrations module is loaded. */
+  private bindCarrierConnectors(): void {
+    const connectors = this.deps.carriers.connectors;
+    if (!(connectors instanceof LateBoundCarrierConnectors) || connectors.bound) return;
+    let service: IntegrationService;
+    try {
+      service = this.moduleRef.get(IntegrationService, { strict: false });
+    } catch {
+      return;
+    }
+    connectors.bind({
+      invoke: (connectionId, method, input, options) =>
+        service.invoke(connectionId, method, input, options),
+      describe: async (connectionId) => {
+        const info = await service.findConnectionInfo(connectionId);
+        if (!info) return null;
+        return { ...info, capabilities: await service.capabilities(connectionId) };
+      },
+    });
+  }
 
   static forRoot(options: ShippingModuleOptions = {}): DynamicModule {
     const deps = resolveShippingDependencies(options);
@@ -65,6 +102,19 @@ export class ShippingModule implements OnModuleInit {
   }
 
   onModuleInit(): void {
+    this.bindCarrierConnectors();
+    const c = carrierHandlers(this.deps);
+    this.handlers.implement(carrierAccountList, c.list);
+    this.handlers.implement(carrierAccountGet, c.get);
+    this.handlers.implement(carrierAccountCreate, c.create);
+    this.handlers.implement(carrierAccountUpdate, c.update);
+    this.handlers.implement(carrierAccountTest, c.test);
+    this.handlers.implement(carrierAccountDelete, c.delete);
+    const p = pickupPointHandlers(this.deps);
+    this.handlers.implement(pickupPointsSearch, p.storefrontSearch);
+    this.handlers.implement(pickupPointsGet, p.get);
+    this.handlers.implement(pickupPointSearch, p.adminSearch);
+    this.handlers.implement(carrierAccountSyncPickupPoints, p.sync);
     const z = zoneHandlers(this.deps);
     this.handlers.implement(shippingZoneCreate, z.create);
     this.handlers.implement(shippingZoneUpdate, z.update);

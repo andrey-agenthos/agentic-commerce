@@ -183,7 +183,8 @@ export async function presentMethods(rows: readonly MethodRow[]): Promise<Shippi
       description: row.description,
       fulfillment_type: row.fulfillment_type,
       rate_type: row.rate_type,
-      carrier_account_id: row.carrier_account_id,
+      carrier_account_id:
+        row.carrier_account_id === null ? null : encodePublicId('cra', row.carrier_account_id),
       carrier_service_code: row.carrier_service_code,
       pickup_point_provider: row.pickup_point_provider,
       pickup_point_types: row.pickup_point_types,

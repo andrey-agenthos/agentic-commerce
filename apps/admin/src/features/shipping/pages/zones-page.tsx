@@ -8,6 +8,7 @@ import { TestShippingPanel } from '../components/test-shipping-panel';
 import { CoveragePanel } from '../components/coverage-panel';
 import { ZoneTemplates } from '../components/zone-templates';
 import { useEnvironment } from '../hooks/use-environment';
+import { carrierMessages as cm } from '../lib/carrier-messages';
 import { methodMessages as mm } from '../lib/method-messages';
 import { shippingMessages as m } from '../lib/messages';
 import { zonesList } from '../lib/zones-list';
@@ -47,6 +48,13 @@ export function ZonesPage() {
         }}
         headerActions={
           <>
+            <Button
+              onClick={() => {
+                void router.navigate({ href: `${base}/settings/shipping/carriers` });
+              }}
+            >
+              {t(cm.open)}
+            </Button>
             <Button
               onClick={() => {
                 setTesting(true);
