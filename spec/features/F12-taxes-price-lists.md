@@ -1350,6 +1350,8 @@ Actions: Save draft, "Dry run" (creates run, shows diff table & CSV download), "
 Locks sub-tab: table of locked variants (SKU, product, reason, locked by/at, note), bulk Unlock, "Lock selected" from product search. Product variant editor (F07) shows a lock icon next to the target channel price with tooltip "Price managed by rule PL → EU — locked manually" and Unlock action (F07 mounts this F12 component).
 Runs sub-tab: run history with counts, trigger, duration, diff download, errors.
 
+**F12.10 UI status.** Built: the rules list (`/price-lists/channel-pricing`, reached from the price lists page), the create page and the rule page (`/price-lists/channel-pricing/{id}`, sub-tab in the URL: Rule, Locks, Runs) with Save draft, Dry run (result and diff download), Activate & apply, Run now, Pause, Resume (with `confirm_rate` behind the RATE_GUARD banner), Deactivate and Delete; the preview panel (20 sample variants through `channel_price_rule.preview` with the unsaved fields); Locks (bulk unlock, lock by variant IDs); Runs. Rounding examples are shown in the rounding options rather than a 4-amount table. Deferred until their dependencies exist: the scope builder (scope stays as stored; edited through the API, as for price lists), "only channels without a rule" filtering of the target select (PRICE_RULE_TARGET_TAKEN answers on activation), the F05 rates link, "Lock selected" from a product search, and the F07 lock icon in the variant editor.
+
 ### 12.11 Storefront-relevant UI (dashboard previews only)
 Customer detail (F14) embeds "Pricing" card (F12 component): price lists that apply (direct & via groups) with priority and validity; "Check a price" shortcut.
 

@@ -97,6 +97,9 @@ import { Route as OrgSlugStoreSlugEnvSlugTranslationsIndexRouteImport } from './
 import { Route as OrgSlugStoreSlugEnvSlugUpgradeFeatureRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.upgrade.$feature'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.index'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.$connectionId'
+import { Route as OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.channel-pricing.index'
+import { Route as OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.channel-pricing.$ruleId'
+import { Route as OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.channel-pricing.new'
 import { Route as OrgSlugStoreSlugEnvSlugProductsProductIdIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.$productId.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.$channelId'
@@ -608,6 +611,24 @@ const OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute =
     path: '/extensions/integrations/$connectionId',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute =
+  OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRouteImport.update({
+    id: '/price-lists/channel-pricing/',
+    path: '/price-lists/channel-pricing/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute =
+  OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRouteImport.update({
+    id: '/price-lists/channel-pricing/$ruleId',
+    path: '/price-lists/channel-pricing/$ruleId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute =
+  OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRouteImport.update({
+    id: '/price-lists/channel-pricing/new',
+    path: '/price-lists/channel-pricing/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute =
   OrgSlugStoreSlugEnvSlugProductsProductIdIndexRouteImport.update({
     id: '/products/$productId/',
@@ -811,6 +832,8 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/presets': typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
@@ -818,6 +841,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/': typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/': typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
@@ -916,6 +940,8 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/tags': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/presets': typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
@@ -923,6 +949,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media': typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
@@ -1025,6 +1052,8 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/presets': typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
@@ -1032,6 +1061,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/': typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/': typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
@@ -1135,6 +1165,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
@@ -1142,6 +1174,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/'
@@ -1240,6 +1273,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/tags'
     | '/$orgSlug/$storeSlug/$envSlug/translations'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
@@ -1247,6 +1282,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media'
@@ -1348,6 +1384,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
@@ -1355,6 +1393,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/$entityId'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/'
+    | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/'
@@ -2001,6 +2040,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/'
+      path: '/price-lists/channel-pricing'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
+      path: '/price-lists/channel-pricing/$ruleId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
+      path: '/price-lists/channel-pricing/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/products/$productId/': {
       id: '/$orgSlug/$storeSlug/$envSlug/products/$productId/'
       path: '/products/$productId'
@@ -2252,6 +2312,8 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugTagsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
+  OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
   OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
@@ -2259,6 +2321,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute
+  OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute
   OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
@@ -2373,6 +2436,10 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugTranslationsIndexRoute,
     OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute:
       OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute,
+    OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute:
+      OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute,
+    OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute:
+      OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute:
       OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute:
@@ -2387,6 +2454,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute,
     OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute:
       OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute,
+    OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute:
+      OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute,
     OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute:
       OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute:
