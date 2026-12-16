@@ -8,7 +8,7 @@ import {
   listInputFor,
   parseListState,
 } from '../src/shared/list/list-state';
-import { ordersList } from '../src/features/orders';
+import { sampleOrdersList as ordersList } from './sample-orders-list';
 
 describe('list state in the URL (F25 8.2)', () => {
   it('round-trips filter chips through base64url, including non-ASCII values', () => {

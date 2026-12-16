@@ -1,0 +1,169 @@
+import { defineMessage, type MessageDescriptor } from '@commerce/messages';
+import { ApiError } from './errors.js';
+
+// F18 §9 domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status of each code.
+
+export const ORDER_ERRORS = {
+  NOTE_EDIT_WINDOW_PASSED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOTE_EDIT_WINDOW_PASSED',
+      source: 'Notes can only be edited or deleted within 24 hours of being added.',
+      description:
+        'Message of the orders error code NOTE_EDIT_WINDOW_PASSED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NUMBER_FORMAT_COLLISION: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NUMBER_FORMAT_COLLISION',
+      source:
+        'The number format produced numbers that already exist. Change the format in the numbering settings.',
+      description:
+        'Message of the orders error code NUMBER_FORMAT_COLLISION, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ORDER_ON_HOLD: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ORDER_ON_HOLD',
+      source: 'The order is on hold. Release the hold first.',
+      description:
+        'Message of the orders error code ORDER_ON_HOLD, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ORDER_NOT_PAID: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ORDER_NOT_PAID',
+      source: 'The order must be paid before it can be fulfilled.',
+      description:
+        'Message of the orders error code ORDER_NOT_PAID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NOTHING_DUE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOTHING_DUE',
+      source: 'Nothing is due on this order.',
+      description:
+        'Message of the orders error code NOTHING_DUE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NOTHING_TO_CAPTURE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOTHING_TO_CAPTURE',
+      source: 'The order has no authorized payment to capture.',
+      description:
+        'Message of the orders error code NOTHING_TO_CAPTURE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  MARK_AS_PAID_DISABLED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.MARK_AS_PAID_DISABLED',
+      source: 'Marking orders as paid is turned off for this channel.',
+      description:
+        'Message of the orders error code MARK_AS_PAID_DISABLED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ORDER_HAS_FULFILLMENTS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ORDER_HAS_FULFILLMENTS',
+      source: 'Cancel the fulfillments of this order before cancelling it.',
+      description:
+        'Message of the orders error code ORDER_HAS_FULFILLMENTS, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  QUANTITY_EXCEEDS_UNFULFILLED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.QUANTITY_EXCEEDS_UNFULFILLED',
+      source: 'The quantity is more than the unfulfilled quantity of the line.',
+      description:
+        'Message of the orders error code QUANTITY_EXCEEDS_UNFULFILLED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  FULFILLMENT_DELIVERED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.FULFILLMENT_DELIVERED',
+      source: 'A delivered fulfillment cannot be cancelled. Create a return instead.',
+      description:
+        'Message of the orders error code FULFILLMENT_DELIVERED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_PICKUP_CODE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVALID_PICKUP_CODE',
+      source: 'The pickup code is not correct.',
+      description:
+        'Message of the orders error code INVALID_PICKUP_CODE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  BUNDLE_INCOMPLETE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.BUNDLE_INCOMPLETE',
+      source: 'Fulfill all components of a bundle in their bundle quantities.',
+      description:
+        'Message of the orders error code BUNDLE_INCOMPLETE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  MIXED_FULFILLMENT_TYPES: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.MIXED_FULFILLMENT_TYPES',
+      source: 'Shippable and digital lines cannot be in one fulfillment.',
+      description:
+        'Message of the orders error code MIXED_FULFILLMENT_TYPES, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ORDER_INVARIANT_VIOLATED: {
+    status: 500,
+    message: defineMessage({
+      key: 'errors.ORDER_INVARIANT_VIOLATED',
+      source: 'The order totals do not add up. Nothing was changed.',
+      description:
+        'Message of the orders error code ORDER_INVARIANT_VIOLATED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+} as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
+
+export type OrderErrorCode = keyof typeof ORDER_ERRORS;
+
+/** A domain error of F18 §9: its own status and message key. */
+export function orderError(
+  code: OrderErrorCode,
+  field?: string,
+  details?: Record<string, unknown>,
+): ApiError {
+  const entry = ORDER_ERRORS[code];
+  return new ApiError(
+    {
+      code,
+      message: entry.message.source,
+      messageKey: entry.message.key,
+      ...(field === undefined ? {} : { field }),
+      ...(details === undefined ? {} : { details }),
+    },
+    { status: entry.status },
+  );
+}

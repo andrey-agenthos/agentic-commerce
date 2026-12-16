@@ -7,7 +7,7 @@ import { ordersList } from '../lib/orders-list';
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/orders/');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
-/** The orders list: the F25.4 framework fed by the stub definition until F18 lands (91 rule 3). */
+/** The orders list: the F25.4 framework over F18 `order.list`. */
 export function OrdersPage() {
   const router = useRouter();
   const search = route.useSearch();

@@ -11,6 +11,11 @@ import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js'
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { OrderHistoryOfF18 } from './orders/history.js';
+import { OrderNumberSequences } from './orders/numbering.js';
+import type { OrdersModuleOptions } from './orders/ports.js';
+import { ChannelOrderSettingsProvider } from './orders/settings.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
@@ -137,6 +142,8 @@ export class AppModule implements OnApplicationShutdown {
       collections?: CollectionsModuleConfig;
       discounts?: DiscountsModuleConfig;
       priceLists?: PriceListsModuleConfig;
+      /** Ports of orders (F18): channel restriction, store numbering, clock; tests inject fakes. */
+      orders?: OrdersModuleOptions;
       integrations?: IntegrationsModuleConfig;
       auditLog?: AuditLogModuleOptions;
       /** F27: the ports of the layout module (preview keys and others). */
@@ -174,6 +181,7 @@ export class AppModule implements OnApplicationShutdown {
       collections,
       discounts,
       priceLists,
+      orders,
       integrations,
       auditLog,
       ...gatewayOptions
@@ -213,6 +221,7 @@ export class AppModule implements OnApplicationShutdown {
               StoreSettingsModule.forRoot({
                 channels: new DbChannelCodes(),
                 locales: new DbEnvironmentLocales(),
+                sequences: new OrderNumberSequences(),
               }),
               ChannelsModule.forRoot({
                 providers: new ChannelSettingsRegistry()
@@ -221,7 +230,8 @@ export class AppModule implements OnApplicationShutdown {
                   .register(
                     new ChannelPaymentSettingsProvider(resolvePaymentsDependencies(payments)),
                   )
-                  .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() })),
+                  .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() }))
+                  .register(new ChannelOrderSettingsProvider()),
                 assignments: channelWarehouseAssignments,
               }),
               LayoutsModule.forRoot({
@@ -251,7 +261,7 @@ export class AppModule implements OnApplicationShutdown {
               }),
               CategoriesModule.forRoot(categories),
               BrandsModule.forRoot(brands),
-              CustomersModule.forRoot(customers),
+              CustomersModule.forRoot({ orders: new OrderHistoryOfF18(), ...customers }),
               WarehousesModule.forRoot(warehouses),
               ShippingModule.forRoot(shipping),
               ExtensionsModule.forRoot(extensionClient),
@@ -268,6 +278,7 @@ export class AppModule implements OnApplicationShutdown {
               CollectionsModule.forRoot(collections),
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),
+              OrdersModule.forRoot(orders),
               IntegrationsModule.forRoot(integrations),
               RichTextModule.forRoot(),
               OrganizationsModule.forRoot({ access: resolver, ...organizations }),

@@ -18,7 +18,7 @@ import {
 } from '../src/shared/list';
 import { Providers } from '../src/app/providers';
 import type { RouterContext } from '../src/app/router-context';
-import { ordersList } from '../src/features/orders';
+import { sampleOrdersList as ordersList } from './sample-orders-list';
 
 export type Order = ListRow & Record<string, unknown>;
 

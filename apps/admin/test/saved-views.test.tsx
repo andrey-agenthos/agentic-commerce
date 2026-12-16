@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { withRecentVisit, type RecentItem } from '../src/shared/preferences';
 import { isDirty, isPristine, stateToDefinition, viewToSearch } from '../src/shared/views';
 import { parseListState } from '../src/shared/list';
-import { ordersList } from '../src/features/orders';
+import { sampleOrdersList as ordersList } from './sample-orders-list';
 import { order, page, renderList } from './list-fixture';
 
 const three = [order(1), order(2), order(3)];

@@ -152,3 +152,5 @@ import './developer-settings.js';
 export * from './developer-settings.js';
 import './developer-logs.js';
 export * from './developer-logs.js';
+import './orders.js';
+export * from './orders.js';

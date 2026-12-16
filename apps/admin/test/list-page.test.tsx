@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ListDefinition } from '../src/shared/list';
-import { ordersList } from '../src/features/orders';
+import { sampleOrdersList as ordersList } from './sample-orders-list';
 import { violations } from './lib/axe';
 import { order, page, renderList, type Order } from './list-fixture';
 
