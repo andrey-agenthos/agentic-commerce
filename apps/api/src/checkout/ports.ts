@@ -1,13 +1,16 @@
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DbCheckoutCustomers } from '../customers/checkout-customers.js';
+import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
 import { DbCheckoutCatalog } from '../products/checkout-catalog.js';
+import { CheckoutTaxes } from '../taxes/checkout-taxes.js';
 import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
 
 // Ports of the checkout module (F15). F15 reads other modules only through these: F07 variants and
 // listings (`CheckoutCatalog`, implemented by F07 in `products/checkout-catalog.ts`); F14
 // customers and their address book (`CheckoutCustomers`, implemented by F14 in
-// `customers/checkout-customers.ts`); the pricing steps of F12/F13/F17 (`pricing/steps.ts`).
+// `customers/checkout-customers.ts`); the pricing steps of F12/F13/F17 (`pricing/steps.ts`): F12
+// binds step 1 (`price-lists/checkout-prices.ts`) and step 6 (`taxes/checkout-taxes.ts`).
 
 /** Why a variant cannot be bought in a channel (BR-F15-04). */
 export type UnpurchasableReason =
@@ -109,7 +112,11 @@ export function resolveCheckoutDependencies(
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbCheckoutCatalog(),
     customers: options.customers ?? new DbCheckoutCustomers(),
-    steps: defaultPricingSteps(options.steps),
+    steps: defaultPricingSteps({
+      basePrices: new PriceListCheckoutPrices(),
+      taxes: new CheckoutTaxes(),
+      ...options.steps,
+    }),
     now: options.now ?? (() => new Date()),
   };
 }

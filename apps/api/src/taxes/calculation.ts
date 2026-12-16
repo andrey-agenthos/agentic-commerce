@@ -121,16 +121,21 @@ type LineRef = {
   kind?: 'standard' | 'gift_card' | undefined;
 };
 
-type Prepared = {
+export type Prepared = {
   channel: ChannelRow;
   strategy: ChannelConfigRow['strategy'];
+  /** §8.5 `failure_policy` of the tax app path (channel, else environment). */
+  failurePolicy: EnvRow['tax_app_failure_policy'];
+  /** `tax_configuration.tax_app_timeout_ms`. */
+  timeoutMs: number;
   engine: Omit<EngineInput, 'lines' | 'shipping' | 'trace' | 'source' | 'isEstimate' | 'now'>;
   /** The class of the line at `index` of the `lineRefs` the preparation was given. */
   classOf(index: number): ClassInfo;
   shippingClass(): ClassInfo;
 };
 
-async function prepare(
+/** Loads what one calculation needs (also F15's pipeline step 6, `checkout-taxes.ts`). */
+export async function prepare(
   channelRef: string,
   address: { country?: string | undefined; country_area?: string | null | undefined },
   taxPoint: string | undefined,
@@ -174,6 +179,8 @@ async function prepare(
   return {
     channel,
     strategy: row.strategy,
+    failurePolicy: row.tax_app_failure_policy ?? env.tax_app_failure_policy,
+    timeoutMs: env.tax_app_timeout_ms,
     engine: {
       currency: channel.currency_code,
       decimals: currency[0]?.decimals ?? 2,

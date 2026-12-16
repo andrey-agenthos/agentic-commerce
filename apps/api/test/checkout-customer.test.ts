@@ -81,7 +81,12 @@ const ok = <T = Checkout>(result: Result, status = 200): T => {
   return result.body as unknown as T;
 };
 const code = (result: Result) => errorOf(result)?.code;
-const codes = (checkout: Checkout) => checkout.problems.map((p) => p.code).sort();
+/** Blocking problems and warnings (`TAX_ESTIMATED` is info until an address is set). */
+const codes = (checkout: Checkout) =>
+  checkout.problems
+    .filter((p) => p.severity !== 'info')
+    .map((p) => p.code)
+    .sort();
 const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
 
 const ADDRESS = {

@@ -1,6 +1,7 @@
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
+import { NoTaxes } from '../src/checkout/pricing/steps.js';
 import {
   errorOf,
   startCatalogApp,
@@ -136,7 +137,11 @@ const create = async (body: Json = {}) =>
   ok(await sf('/checkout', { channel: pl.id, ...body }), 201);
 
 beforeAll(async () => {
-  app = await startCatalogApp({ slug: 'checkout-core' });
+  // AC-F15-01 without tax: the identity tax step (F15.4 binds F12 taxes; checkout-taxes.test.ts).
+  app = await startCatalogApp({
+    slug: 'checkout-core',
+    checkout: { steps: { taxes: new NoTaxes() } },
+  });
   pl = await app.seedChannel('PL', 'PLN');
   await app.inEnvironment(() =>
     db
