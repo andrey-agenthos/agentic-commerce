@@ -3,6 +3,7 @@ import { storefrontCachePurgeConsumer } from './cache-purge.js';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
 import { discountCatalogConsumer } from './discounts.js';
+import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
 import { webhookConsumer } from './webhooks.js';
@@ -28,4 +29,6 @@ export const consumers: ConsumerDefinition[] = [
   storefrontCachePurgeConsumer,
   // F13.4: catalogue changes queue promotion matching and promotion price refreshes.
   discountCatalogConsumer,
+  // F12.10: price changes and rate updates queue channel price rule signals.
+  channelPriceRuleConsumer,
 ];

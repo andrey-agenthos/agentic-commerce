@@ -227,4 +227,15 @@ export class DbPriceListCatalog implements PriceListCatalog {
       product_ids: [...new Set(rows.rows.map((row) => row.product_id))],
     };
   }
+
+  async pricedVariants(channelId: string): Promise<string[]> {
+    const rows = await db.execute<{ variant_id: string }>(sql`
+      select l.variant_id from variant_channel_listing l
+      join product_variant v on v.id = l.variant_id
+      join product p on p.id = v.product_id
+      where l.channel_id = ${channelId}::uuid and l.price_amount is not null
+        and v.deleted_at is null and p.deleted_at is null
+      order by l.variant_id`);
+    return rows.rows.map((row) => row.variant_id);
+  }
 }

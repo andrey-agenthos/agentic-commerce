@@ -98,6 +98,76 @@ export const PRICE_LIST_ERRORS = {
       ui_element: 'message',
     }),
   },
+  PRICE_RULE_TARGET_TAKEN: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PRICE_RULE_TARGET_TAKEN',
+      source: 'Another active or paused rule already sets the prices of this channel.',
+      description:
+        'Message of the channel price rule error code PRICE_RULE_TARGET_TAKEN, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRICE_RULE_CYCLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PRICE_RULE_CYCLE',
+      source: 'Rules would derive a channel from itself, or chain more than three channels.',
+      description:
+        'Message of the channel price rule error code PRICE_RULE_CYCLE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRICE_RULE_RUN_IN_PROGRESS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PRICE_RULE_RUN_IN_PROGRESS',
+      source: 'This rule is running already. Try again when the run ends.',
+      description:
+        'Message of the channel price rule error code PRICE_RULE_RUN_IN_PROGRESS, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  RATE_CONFIRMATION_REQUIRED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.RATE_CONFIRMATION_REQUIRED',
+      source: 'The exchange rate moved more than the guard allows. Confirm the new rate to resume.',
+      description:
+        'Message of the channel price rule error code RATE_CONFIRMATION_REQUIRED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRICE_RULE_CHANNELS_FIXED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PRICE_RULE_CHANNELS_FIXED',
+      source: 'The channels of a rule can change only while it is a draft.',
+      description:
+        'Message of the channel price rule error code PRICE_RULE_CHANNELS_FIXED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRICE_RULE_ACTIVE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PRICE_RULE_ACTIVE',
+      source: 'Deactivate or pause the rule before you delete it.',
+      description:
+        'Message of the channel price rule error code PRICE_RULE_ACTIVE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRICE_RULE_RATE_NOT_FOUND: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PRICE_RULE_RATE_NOT_FOUND',
+      source: 'No exchange rate is available between the currencies of the two channels.',
+      description:
+        'Message of the channel price rule error code PRICE_RULE_RATE_NOT_FOUND, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type PriceListErrorCode = keyof typeof PRICE_LIST_ERRORS;

@@ -4,7 +4,10 @@ import { CustomerGroupDirectoryOfF14, CustomerGroupPricingContext } from '../cus
 import { EngineCataloguePrices } from '../discounts/catalogue-prices.js';
 import { AllowAllEntitlements, type Entitlements } from '../entitlements/ports.js';
 import { KeyChannelAccess, type ChannelAccess } from '../products/ports.js';
+import { StoreExchangeRates } from '../exchange-rates/rule-rates.js';
+import type { OperationContext } from '../gateway/handlers.js';
 import { DbPriceListCatalog } from '../products/price-list-catalog.js';
+import { productListingWriter } from '../products/pricing.js';
 import { NoTaxClassResolver, type TaxClassResolver } from '../taxes/ports.js';
 
 // Ports of the price list module (F12.7). What F12 needs of F07 (variants, listings, scope facts),
@@ -75,6 +78,42 @@ export interface PriceListCatalog {
   ): Promise<Map<string, StorefrontFacts>>;
   /** Variants whose SKU, or whose product's name, contains `text` (at most `limit`). */
   search(text: string, limit: number): Promise<{ variant_ids: string[]; product_ids: string[] }>;
+  /** Live variants with a price in a channel (the candidates of a channel price rule, F12.10). */
+  pricedVariants(channelId: string): Promise<string[]>;
+}
+
+/** One target listing a channel price rule writes (F12 §8.7.1, BR-F12-66, BR-F12-67). */
+export type ChannelPriceChange = {
+  variant_id: string;
+  price: string;
+  compare_at: string | null;
+  cost: string | null;
+  /** The target listing does not exist yet (`create_missing_listings`). */
+  create: boolean;
+};
+
+/**
+ * F07 `variant_channel_listing.bulk_update` with `source = price_rule` (BR-F12-66): history rows,
+ * `variant.price_changed` (cause `price_rule`) and the caches, in the caller's transaction. Created
+ * product listings stay unpublished unless `publish`. The implementation belongs to F07
+ * (`products/pricing.ts`); per-variant failures are returned, not thrown.
+ */
+export interface ChannelListingWriter {
+  write(
+    context: OperationContext,
+    channelId: string,
+    changes: readonly ChannelPriceChange[],
+    options: { publish: boolean },
+  ): Promise<Map<string, { code: string; message: string }>>;
+}
+
+/** F05 `rate(base, quote, at)` (§8.7.1); null when no rate is available. */
+export interface ExchangeRateLookup {
+  rate(
+    base: string,
+    quote: string,
+    at: Date,
+  ): Promise<{ rate: string; effective_from: Date | null } | null>;
 }
 
 /** What the storefront shows next to a channel price (F07 §8.6, §8.8). */
@@ -236,6 +275,9 @@ export type PriceListDependencies = {
   promotions: CataloguePromotionPrices;
   /** Omnibus per audience for consumer-facing lists (F12.9). */
   audienceHistory: AudiencePriceHistory;
+  /** F12.10: target listing writes (F07) and exchange rates (F05). */
+  listingWriter: ChannelListingWriter;
+  rates: ExchangeRateLookup;
   now: () => Date;
 };
 
@@ -255,6 +297,8 @@ export function resolvePriceListDependencies(
     taxClasses: options.taxClasses ?? new NoTaxClassResolver(),
     promotions: options.promotions ?? new EngineCataloguePrices(),
     audienceHistory: options.audienceHistory ?? new NoAudiencePriceHistory(),
+    listingWriter: options.listingWriter ?? productListingWriter(),
+    rates: options.rates ?? new StoreExchangeRates(),
     now: options.now ?? (() => new Date()),
   };
 }

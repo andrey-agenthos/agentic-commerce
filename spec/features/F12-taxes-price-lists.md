@@ -390,6 +390,8 @@ Indexes: `uq_pla_group (environment_id, price_list_id, customer_group_id) WHERE 
 | `paused_reason` | text | Y | NULL | | e.g. `RATE_GUARD`, `manual` |
 | `last_run_id` | uuid | Y | NULL | FK → `channel_price_rule_run.id` | |
 | `last_run_at` | timestamptz | Y | NULL | | |
+| `last_rate` | numeric(20,10) | Y | NULL | | Effective rate of the last completed real run; the FX guard (BR-F12-64) compares against it (F12.10) |
+| `failed_runs` | integer | N | 0 | ≥ 0 | Consecutive failed automatic runs; 3 pause the rule with `paused_reason = FAILED_RUNS` (F12.10) |
 | ＋ std | | | | | |
 
 Indexes: `uq_cpr_target (environment_id, target_channel_id) WHERE status <> 'draft'`, `ix_cpr_source (environment_id, source_channel_id, status)`. Constraint: no cycles (A→B and B→A, or longer chains) — `PRICE_RULE_CYCLE`; chains (A→B→C) allowed up to depth 3.
@@ -422,13 +424,20 @@ PK `(environment_id, channel_id, variant_id)`.
 | `rate_effective_from` | timestamptz | Y | | | Exchange rate row used |
 | `variant_ids` | uuid[] | Y | NULL | ≤ 1 000 | Incremental runs (source price changes) — NULL = full scope |
 | `counts` | jsonb | N | `{}` | `{evaluated, updated, unchanged, created, skipped_locked, skipped_margin, raised_to_margin, flagged_margin, skipped_no_source_price, errors}` | |
-| `diff_asset_id` | uuid | Y | NULL | FK → `asset.id` | CSV of changes (dry-run and real) |
+| `diff_asset_id` | uuid | Y | NULL | FK → `asset.id` ON DELETE SET NULL | CSV of changes (dry-run and real). Not filled yet: see `diff_csv` |
+| `diff_csv` | text | Y | NULL | | **F12.10 deviation:** the CSV is kept on the run until F09 can store generated files; served by `channel_price_rule_run.diff`. Columns `variant_id, sku, product, old_price, new_price, old_compare_at, new_compare_at, cost, flags` |
 | `bulk_operation_id` | uuid | Y | NULL | FK → `bulk_operation.id` (F23) | For runs > 1 000 variants |
 | `errors` | jsonb | N | `[]` | first 100 `{variant_id, code, message}` | |
 | `started_at` / `finished_at` | timestamptz | Y | | | |
 | `created_by` | actor_ref | Y | | | |
 
 Indexes: `ix_cprr_rule (environment_id, channel_price_rule_id, started_at DESC)`. Retention 180 days (keep last 20 per rule regardless).
+
+`counts` also carries `skipped_no_target` (variant without a target listing and `create_missing_listings = false`).
+
+### 5.12a `channel_price_rule_signal` (E) — **NEW (F12.10), internal queue**
+
+The worker's consumer of `variant.price_changed` and `exchange_rate.updated` (§10.2) writes one row per change; the API job `price_rules.tick` (every 15 s) drains it (BR-F12-62 – BR-F12-64). Columns: `id`, `environment_id`, `kind` (price_changed\|rate_updated), `channel_id`, `variant_id` (price changes), `cause` (the F07 `cause`; `done` once the lock pass has seen it), `base_currency`, `quote_currency`, `anomaly` (rate updates), `requested_at`. Rows are deleted once acted on.
 
 ### 5.13 TaxBreakdown snapshot (contract; stored by F15/F18, shape owned by F12)
 
@@ -549,6 +558,7 @@ erDiagram
 - BR-F12-61 A rule never writes a variant with an active `channel_price_lock` for the target channel (counted `skipped_locked`).
 - BR-F12-62 When `lock_on_manual_edit = true` and a user/API (not the rule itself, not imports with `respect_rule=true`) changes a target listing's `price_amount` for a variant within the rule scope, F12 (consuming `variant.price_changed` with `data.source ≠ price_rule`) creates a lock with `reason = manual_edit`.
 - BR-F12-63 Auto-sync triggers: source `variant.price_changed` (incremental, debounced 60 s, batched ≤ 1 000 variants), `exchange_rate.updated` for the rule's pair (full run), `daily` (full run at 03:00 store time). Runs are serialized per rule (queue).
+  F12.10: triggers are queued in `channel_price_rule_signal` (§5.12a) and drained by `price_rules.tick`; a run holds a `FOR UPDATE NOWAIT` lock on its rule, so a second run meanwhile answers `PRICE_RULE_RUN_IN_PROGRESS`. Runs execute inline in batches of 500 (F23 `bulk_operation` offload is not wired yet, `bulk_operation_id` stays NULL). `daily` runs from 03:00 UTC until store time zones reach F12.
 - BR-F12-64 FX guard: if `|rate_now / rate_last_run − 1| > max_rate_change_guard_percent` or the F05 rate is flagged anomalous, an auto run is not executed; rule → `paused` with `paused_reason = RATE_GUARD`; staff alert `price_rule.run_finished` (warning). User resumes with `channel_price_rule.resume(confirm_rate=true)`.
 - BR-F12-65 Margin floor uses **net** prices: in gross-mode target channels the net is derived with the target default country rate for the variant's class.
 - BR-F12-66 Rule writes go through F07 `variant_channel_listing.bulk_update` with `source = price_rule` and `source_ref = run id`, so F07 records `variant_price_history` (Omnibus) and emits `variant.price_changed`.
@@ -1166,13 +1176,17 @@ F12.8 runs import and export synchronously with the CSV inline (`content`) becau
 | `channel_price_rule.create` | §5.10 fields | Rule (draft) | `price_lists:write` + `products:write` | `channel_price_rule.created` | `PRICE_RULE_TARGET_TAKEN`, `PRICE_RULE_CYCLE`, `EXCHANGE_RATE_NOT_FOUND` (warning) |
 | `channel_price_rule.update` | id, fields | Rule | same | `channel_price_rule.updated` | same |
 | `channel_price_rule.activate` | id, `run_now=true` | Rule + run | same | `channel_price_rule.updated`, run events | |
-| `channel_price_rule.pause` / `.resume` | id, `confirm_rate?` | Rule | same | `channel_price_rule.updated` | `RATE_CONFIRMATION_REQUIRED` |
+| `channel_price_rule.deactivate` | id | Rule (draft) | same | `channel_price_rule.updated` | |
+| `channel_price_rule.pause` / `.resume` | id, `confirm_rate?` | `{rule, run}` (resume of an active auto-sync rule runs it) | same | `channel_price_rule.updated` | `RATE_CONFIRMATION_REQUIRED` |
 | `channel_price_rule.delete` | id, `delete_locks?` | `{ok}` | same | `channel_price_rule.deleted` | |
 | `channel_price_rule.run` | id, `dry_run`, `variant_ids?` | Run (queued) | same | `channel_price_rule.run_completed` (async) | `PRICE_RULE_RUN_IN_PROGRESS` |
 | `channel_price_rule.preview` | rule fields (unsaved) + `sample_size ≤ 50` or `variant_ids` | `[{variant, source_price, fx, raw, rounded, cost, margin, result, flags}]` | `price_lists:read` | — | |
-| `channel_price_rule_run.list/get` | rule id / run id | Run (+ diff download URL) | `price_lists:read` | — | |
+| `channel_price_rule_run.list/get` | rule id / run id | Run (`has_diff`) | `price_lists:read` | — | |
+| `channel_price_rule_run.diff` | run id | `{filename, content_type: text/csv, content}` | `price_lists:read` | — | `NOT_FOUND` |
 | `channel_price_lock.list` | channel_id, filter variant/sku/reason | Lock[] | `price_lists:read` | — | |
 | `channel_price_lock.set` / `.remove` | channel_id, `variant_ids[≤500]`, reason?, note? | counts | `price_lists:write` | `channel_price_lock.changed` | |
+
+Registry routes (F12.10): `GET/POST /admin/api/channel-price-rule`, `GET/PATCH/DELETE /channel-price-rule/{id}`, `POST /channel-price-rule/{id}/{activate|deactivate|pause|resume|run}`, `POST /channel-price-rule/preview`, `GET /channel-price-rule/{rule_id}/runs`, `GET /channel-price-rule-run/{id}` and `/{id}/diff`, `GET /channel-price-lock`, `POST /channel-price-lock/set` and `/remove`. A run is synchronous: `run` returns the finished Run. `channel_price_rule.delete` of an active rule answers `PRICE_RULE_ACTIVE` (deactivate first); changing the channels of a non-draft rule answers `PRICE_RULE_CHANNELS_FIXED`; a missing F05 rate answers `PRICE_RULE_RATE_NOT_FOUND` on activate/run. The F05 `ExchangeRateUsage` port is not implemented by F12 yet (rate deletion is not blocked by rules).
 
 ### 9.7 Storefront API
 
