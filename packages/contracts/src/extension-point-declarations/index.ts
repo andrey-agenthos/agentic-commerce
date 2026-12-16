@@ -120,6 +120,66 @@ export const orderFilterShippingMethods = extensionPointRegistry.define({
   response: Exclusions,
 });
 
+// -- Carriers implemented by apps (F17 §9.8, `carrier_account.carrier = custom_app`) ------------
+
+/** A carrier service as adapters describe it (F24 §9.6.3 `list_services`). */
+export const CarrierAdapterServiceSchema = z.object({
+  code: z.string().min(1).max(100),
+  name: z.string().min(1).max(200),
+  type: z
+    .enum(['courier', 'locker', 'parcel_shop', 'post_office', 'same_day', 'pallet'])
+    .optional(),
+  requires_pickup_point: z.boolean().optional(),
+  supports: z.array(z.string().max(40)).max(20).optional(),
+  max_weight_grams: z.number().nonnegative().nullish(),
+  max_dimensions_mm: z
+    .object({
+      l: z.number().nonnegative(),
+      w: z.number().nonnegative(),
+      h: z.number().nonnegative(),
+    })
+    .nullish(),
+});
+
+/** F17 §9.8 `describe()`: capabilities in F24 §9.6.3 terms, services and label formats. */
+export const CarrierDescriptionSchema = z.object({
+  capabilities: z.array(z.string().max(60)).max(40),
+  services: z.array(CarrierAdapterServiceSchema).max(100),
+  label_formats: z
+    .array(z.enum(['pdf', 'zpl', 'png']))
+    .max(3)
+    .optional(),
+});
+
+export const carrierDescribe = extensionPointRegistry.define({
+  key: 'carrier.describe',
+  ownerModule: 'F17',
+  description: 'Describes an app carrier: its capabilities, services and label formats.',
+  multiplicity: 'exclusive',
+  timeoutMs: 10_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_closed',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: CarrierDescriptionSchema,
+});
+
+export const carrierValidateCredentials = extensionPointRegistry.define({
+  key: 'carrier.validate_credentials',
+  ownerModule: 'F17',
+  description: 'Checks that an app carrier can act for the carrier account (its own credentials).',
+  multiplicity: 'exclusive',
+  timeoutMs: 10_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_closed',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: z.object({
+    ok: z.boolean(),
+    error: z.object({ code: z.string().max(64), message: z.string().max(1000) }).nullish(),
+  }),
+});
+
 // -- Payments (F16 §2.3, §9.6) -------------------------------------------------------------------
 
 export const PAYMENT_SESSION_RESULTS = [

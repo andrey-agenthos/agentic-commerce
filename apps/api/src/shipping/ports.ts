@@ -6,6 +6,14 @@ import { pickupService, type PickupQuery, type PickupService } from '../inventor
 import { resolveInventoryDependencies } from '../inventory/ports.js';
 import { warehouseCalendars } from '../warehouses/calendar.js';
 import type { WarehouseCalendar } from './calendar.js';
+import {
+  CarrierBreakers,
+  CarrierRuntime,
+  LateBoundCarrierConnectors,
+  NoAppCarriers,
+  type AppCarriers,
+  type CarrierConnectors,
+} from './carriers/runtime.js';
 import { parseDecimal } from './money.js';
 
 // Ports of the shipping module (F17). Modules that do not exist yet plug in through them.
@@ -212,13 +220,22 @@ export type ShippingDependencies = {
   catalog: ShippingCatalog;
   inventory: ShippingInventory;
   pickupPoints: PickupPointDirectory;
+  /** F17.7: the carrier adapter facade (F24 connections, app carriers, breaker, health). */
+  carriers: CarrierRuntime;
+  now: () => Date;
 };
 
-export type ShippingModuleOptions = Partial<ShippingDependencies>;
+export type ShippingModuleOptions = Partial<Omit<ShippingDependencies, 'carriers'>> & {
+  /** F24 `IntegrationService` for connection-bound carriers; bound at startup when omitted. */
+  carrierConnectors?: CarrierConnectors;
+  /** The `carrier.*` sync extension points of app carriers (F04.11). */
+  appCarriers?: AppCarriers;
+};
 
 export function resolveShippingDependencies(
   options: ShippingModuleOptions = {},
 ): ShippingDependencies {
+  const now = options.now ?? (() => new Date());
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     references: options.references ?? new DbShippingReferences(),
@@ -227,5 +244,12 @@ export function resolveShippingDependencies(
     catalog: options.catalog ?? new DbShippingCatalog(),
     inventory: options.inventory ?? new F10ShippingInventory(),
     pickupPoints: options.pickupPoints ?? new ProviderPrefixPickupPoints(),
+    carriers: new CarrierRuntime({
+      connectors: options.carrierConnectors ?? new LateBoundCarrierConnectors(),
+      apps: options.appCarriers ?? new NoAppCarriers(),
+      breakers: new CarrierBreakers(() => now().getTime()),
+      now,
+    }),
+    now,
   };
 }

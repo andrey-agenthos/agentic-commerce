@@ -128,7 +128,7 @@ const FILTER_COLUMNS: FilterColumns = {
   name: { expr: sql`name`, type: 'text' },
   rate_type: { expr: sql`rate_type`, type: 'text' },
   fulfillment_type: { expr: sql`fulfillment_type`, type: 'text' },
-  carrier_account_id: { expr: sql`carrier_account_id`, type: 'uuid' },
+  carrier_account_id: { expr: sql`carrier_account_id`, type: 'uuid', prefix: 'cra' },
   external_reference: { expr: sql`external_reference`, type: 'text' },
 };
 
@@ -568,7 +568,18 @@ export function methodHandlers(deps: ShippingDependencies) {
       checkRateConfig(rateType, input.rate_config);
       out.rate_config = input.rate_config;
     }
-    if (has(input.carrier_account_id)) throw invalid('carrier_account_id', 'not_available');
+    if (input.carrier_account_id !== undefined) {
+      if (input.carrier_account_id === null) out.carrier_account_id = null;
+      else {
+        const id = decodePublicId('cra', input.carrier_account_id);
+        if (id === undefined) throw notFound('carrier_account_id');
+        const found = await db.execute(
+          sql`select 1 from carrier_account where id = ${id}::uuid limit 1`,
+        );
+        if (found.rows.length === 0) throw notFound('carrier_account_id');
+        out.carrier_account_id = id;
+      }
+    }
     if (has(input.external_app_id)) throw invalid('external_app_id', 'not_available');
     if (input.carrier_service_code !== undefined)
       out.carrier_service_code = input.carrier_service_code;
@@ -659,6 +670,23 @@ export function methodHandlers(deps: ShippingDependencies) {
     }
   }
 
+  /** An enabled service of the method's carrier account (§9.3 CARRIER_SERVICE_UNKNOWN, F17.7). */
+  async function checkCarrierService(row: {
+    carrier_account_id: string | null;
+    carrier_service_code: string | null;
+  }): Promise<void> {
+    if (row.carrier_account_id === null || row.carrier_service_code === null) return;
+    const found = await db.execute(sql`
+      select 1 from carrier_account a, jsonb_array_elements(a.services) s
+       where a.id = ${row.carrier_account_id}::uuid and s->>'code' = ${row.carrier_service_code}
+         and (s->>'enabled')::boolean limit 1`);
+    if (found.rows.length === 0) {
+      throw shippingError('CARRIER_SERVICE_UNKNOWN', 'carrier_service_code', {
+        code: row.carrier_service_code,
+      });
+    }
+  }
+
   const present = async (row: MethodRow) => snapshotOf(row);
 
   return {
@@ -698,6 +726,10 @@ export function methodHandlers(deps: ShippingDependencies) {
         max_weight_grams: values.max_weight_grams ?? null,
         transit_days_min: values.transit_days_min ?? null,
         transit_days_max: values.transit_days_max ?? null,
+      });
+      await checkCarrierService({
+        carrier_account_id: values.carrier_account_id ?? null,
+        carrier_service_code: values.carrier_service_code ?? null,
       });
       let row: MethodRow | undefined;
       try {
@@ -764,6 +796,7 @@ export function methodHandlers(deps: ShippingDependencies) {
       const values = await fieldValues(fields as FieldInput, current);
       const next = { ...current, ...values } as MethodRow;
       checkMerged(next);
+      await checkCarrierService(next);
       if (values.rate_type !== undefined && values.rate_type !== current.rate_type) {
         // The tiers of a method belong to its rate type; a change starts them over.
         await db.execute(

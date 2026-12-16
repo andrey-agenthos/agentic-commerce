@@ -1039,7 +1039,7 @@ App-based payment providers implement these through the F04 `payment.*` sync ext
 
 #### 9.6.3 Shipping carrier (category `shipping`; consumer F17)
 
-Capabilities: `rates.quote`, `labels.purchase`, `labels.void`, `labels.return`, `labels.batch`, `pickup_points.search`, `pickup_points.get`, `pickups.schedule`, `tracking.poll`, `tracking.webhook`, `cod`, `insurance`, `customs`, `address.validate`, `manifest.close` (end-of-day manifest/protocol).
+Capabilities: `rates.quote`, `labels.purchase`, `labels.multi_parcel`, `labels.void`, `labels.return`, `labels.batch`, `pickup_points.search`, `pickup_points.get`, `pickup_points.sync`, `pickups.schedule`, `tracking.poll`, `tracking.webhook`, `cod`, `insurance`, `customs`, `address.validate`, `manifest.close` (end-of-day manifest/protocol).
 
 | Method | Input | Output | Timeout |
 |---|---|---|---|
@@ -1058,6 +1058,8 @@ Capabilities: `rates.quote`, `labels.purchase`, `labels.void`, `labels.return`, 
 `TrackingStatus` (normalized): `pre_transit`, `in_transit`, `out_for_delivery`, `available_for_pickup`, `delivered`, `delivery_failed`, `returned_to_sender`, `exception`, `cancelled`, `unknown`. Normalized webhook events: `tracking.updated {tracking_number, status, events[]}`.
 Errors: `ADDRESS_INVALID` (`field`), `SERVICE_UNAVAILABLE`, `WEIGHT_LIMIT_EXCEEDED`, `DIMENSIONS_EXCEEDED`, `PICKUP_POINT_UNAVAILABLE`, `COD_NOT_SUPPORTED`, `VOID_WINDOW_EXPIRED`, `ALREADY_VOIDED`, `INSUFFICIENT_BALANCE` (prepaid carrier accounts), `CUSTOMS_DATA_REQUIRED`.
 Polling cadence (F17 decides, default): every 2 h for `in_transit`, 30 min for `out_for_delivery`, stop at terminal statuses or after 60 days.
+
+F17 maps its carrier adapter functions (F17 §9.8) onto these methods: `validate_credentials` is the common `test_connection`, `describe` is `get_capabilities` plus `list_services`, and `labels.multi_parcel` / `pickup_points.sync` are the F17 capabilities `multi_parcel` / `pickup_points_sync`. Carrier accounts of F17 are listed as `used_by` references of their connection.
 
 #### 9.6.4 Tax provider (category `tax`; consumer F12)
 

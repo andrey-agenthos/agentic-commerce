@@ -167,6 +167,7 @@ export class IntegrationService {
     mode: 'test' | 'live';
     status: string;
     supportedCurrencies: string[];
+    supportedCountries: string[];
   } | null> {
     const [row] = await db
       .select()
@@ -181,6 +182,7 @@ export class IntegrationService {
       mode: row.mode,
       status: row.status,
       supportedCurrencies: definition.supported_currencies ?? [],
+      supportedCountries: definition.supported_countries ?? [],
     };
   }
 

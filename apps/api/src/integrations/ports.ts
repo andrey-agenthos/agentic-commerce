@@ -10,6 +10,7 @@ import { DatabaseAuditWriter } from '../audit/writer.js';
 import { AdapterContracts, AdapterRegistry } from './adapters.js';
 import { createMonriConnector } from './connectors/monri.js';
 import { definePaymentContract, paymentConnectorAdapter } from './payment-contract.js';
+import { defineShippingContract } from './shipping-contract.js';
 
 /** A host-module row that uses a connection (BR-F24-07): F16 `payment_gateway_config`, F17 `carrier_account`, … */
 export type ConnectionReference = { module: string; type: string; id: string; name: string };
@@ -117,7 +118,8 @@ export function resolveIntegrationsDependencies(
       ),
     entitlements: options.entitlements ?? new AllowAllEntitlements(),
     adapters: options.adapters ?? defaultAdapters(),
-    contracts: options.contracts ?? definePaymentContract(new AdapterContracts()),
+    contracts:
+      options.contracts ?? defineShippingContract(definePaymentContract(new AdapterContracts())),
     references: options.references ?? new NoConnectionReferences(),
     channels: options.channels ?? new DatabaseChannelLookup(),
     alerts: options.alerts ?? new NoAlertSink(),

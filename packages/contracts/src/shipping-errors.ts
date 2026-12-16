@@ -120,6 +120,48 @@ export const SHIPPING_ERRORS = {
       ui_element: 'message',
     }),
   },
+  CARRIER_AUTH_FAILED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CARRIER_AUTH_FAILED',
+      source:
+        'The carrier refused the credentials of this connection. Check the API credentials in the integration and try again.',
+      description:
+        'Message of the shipping error code CARRIER_AUTH_FAILED, shown in the dashboard when a carrier account is connected or tested with credentials the carrier rejects.',
+      ui_element: 'message',
+    }),
+  },
+  CARRIER_UNAVAILABLE: {
+    status: 503,
+    message: defineMessage({
+      key: 'errors.CARRIER_UNAVAILABLE',
+      source: 'The carrier did not answer. Try again in a few minutes.',
+      description:
+        'Message of the shipping error code CARRIER_UNAVAILABLE, shown when the carrier adapter times out, fails or its circuit breaker is open.',
+      ui_element: 'message',
+    }),
+  },
+  CAPABILITY_NOT_SUPPORTED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CAPABILITY_NOT_SUPPORTED',
+      source: 'This carrier account does not support this action.',
+      description:
+        'Message of the shipping error code CAPABILITY_NOT_SUPPORTED, shown when an action needs a carrier capability the account lacks (for example pickup point sync).',
+      ui_element: 'message',
+    }),
+  },
+  CARRIER_CONNECTION_INVALID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CARRIER_CONNECTION_INVALID',
+      source:
+        'This integration connection cannot be used for a carrier account. Choose an active shipping connection whose mode matches the account.',
+      description:
+        'Message of the shipping error code CARRIER_CONNECTION_INVALID, shown when a carrier account is bound to a connection that is not an active shipping connection or whose mode differs.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type ShippingErrorCode = keyof typeof SHIPPING_ERRORS;

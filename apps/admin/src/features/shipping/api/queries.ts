@@ -1,6 +1,8 @@
 import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import {
+  carrierAccountGet,
   countryList,
+  integrationConnectionList,
   countrySubdivisionList,
   shippingMethodGet,
   shippingZoneCoverageCheck,
@@ -56,5 +58,22 @@ export function coverageQuery(client: ApiClientOptions, environmentId: string, c
 export function methodQuery(client: ApiClientOptions, environmentId: string, id: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, shippingMethodGet, { id }),
+  );
+}
+
+export function carrierQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, carrierAccountGet, { id }),
+  );
+}
+
+/** Active shipping connections of F24, for binding a carrier account. */
+export function shippingConnectionsQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, integrationConnectionList, {
+      category: 'shipping',
+      status: 'active',
+      first: 100,
+    }),
   );
 }

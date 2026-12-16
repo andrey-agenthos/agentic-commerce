@@ -130,6 +130,8 @@ import './shipping-zone.js';
 export * from './shipping-zone.js';
 import './shipping-method.js';
 export * from './shipping-method.js';
+import './carrier-account.js';
+export * from './carrier-account.js';
 import './integrations.js';
 export * from './integrations.js';
 import './discounts.js';
