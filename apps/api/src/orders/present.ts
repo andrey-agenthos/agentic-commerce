@@ -90,7 +90,7 @@ const ACTIONS: readonly {
   {
     action: 'mark_as_paid',
     operation: 'order.mark_as_paid',
-    permission: 'payments:capture',
+    permission: 'payments:mark_as_paid',
     when: (o) => parseAmount(o.amount_due) > 0n && isOpen(o),
   },
   {

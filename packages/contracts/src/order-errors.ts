@@ -65,6 +65,16 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  NOTHING_TO_VOID: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOTHING_TO_VOID',
+      source: 'The order has no authorized payment to void.',
+      description:
+        'Message of the orders error code NOTHING_TO_VOID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
   MARK_AS_PAID_DISABLED: {
     status: 409,
     message: defineMessage({

@@ -542,6 +542,61 @@ export const orderUpdateMeta = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// §9.2 payment (slice F18.3): capture, void and mark as paid through the F16 contracts
+
+const Money = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/);
+
+export const orderCapture = registry.define({
+  name: 'order.capture',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Capture an order payment',
+  summary:
+    'Captures authorized payments of the order at the provider, oldest authorization first. `amount` defaults to what is authorized, up to the amount due. ORDER_ON_HOLD while the order is on hold; NOTHING_TO_CAPTURE without an authorization. The order payment status follows the provider result.',
+  input: z.object({ id: OrderReference, amount: Money.optional() }),
+  output: OrderSchema,
+  permissions: ['payments:capture'],
+  channelScoped: true,
+  destructive: true,
+  externalEffects: true,
+});
+
+export const orderVoid = registry.define({
+  name: 'order.void',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Void order payment authorizations',
+  summary:
+    'Releases every remaining authorization of the order at the provider (void). NOTHING_TO_VOID when nothing is authorized.',
+  input: z.object({ id: OrderReference }),
+  output: OrderSchema,
+  permissions: ['payments:capture'],
+  channelScoped: true,
+  destructive: true,
+  externalEffects: true,
+});
+
+export const orderMarkAsPaid = registry.define({
+  name: 'order.mark_as_paid',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Mark an order as paid',
+  summary:
+    'Records an offline payment (bank transfer, cash on delivery) on the order: `amount` defaults to the amount due, `reference` is the payment reference from the bank statement. MARK_AS_PAID_DISABLED when the channel does not allow it, NOTHING_DUE when nothing is due.',
+  input: z.object({
+    id: OrderReference,
+    amount: Money.optional(),
+    reference: z.string().min(1).max(255),
+    note: z.string().max(1000).optional(),
+  }),
+  output: OrderSchema,
+  permissions: ['payments:mark_as_paid'],
+  channelScoped: true,
+  destructive: true,
+  http: { method: 'POST', path: '/order/{id}/mark-as-paid' },
+});
+
+// ---------------------------------------------------------------------------------------------
 // §9.9 settings
 
 const Minutes = (min: number, max: number) => z.number().int().min(min).max(max);
@@ -833,6 +888,15 @@ export const orderEvent = (type: string, description: string) =>
 export const orderUpdated = orderEvent(
   'order.updated',
   'An order changed (status, addresses, tags, metadata, customer link, payment status); `changes` lists the changed fields.',
+);
+
+export const orderConfirmed = orderEvent(
+  'order.confirmed',
+  'An order was confirmed, manually or automatically (auto-confirmation, payment received).',
+);
+export const orderPaid = orderEvent(
+  'order.paid',
+  'The charged amount of an order first covered its charge basis (emitted once per order).',
 );
 
 const NoteEventSchema = z.object({
