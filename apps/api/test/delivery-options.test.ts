@@ -464,3 +464,46 @@ describe('shipping.estimate (Storefront)', () => {
     });
   });
 });
+
+describe('promised delivery dates (F17.4, §8.9)', () => {
+  it('estimates from the source warehouse calendar in options and simulate (AC-F17-18)', async () => {
+    const timed = await method({
+      name: uniqueName('Timed courier'),
+      transit_days_min: 1,
+      transit_days_max: 2,
+      delivery_weekdays: [1, 2, 3, 4, 5, 6],
+      channel_listings: [{ channel_id: pl.id, price: '15.00' }],
+    });
+    const shirt = await variant(physicalType, 4);
+    // Thursday 2026-12-03 15:10 in Warsaw, after the 14:00 cutoff.
+    const at = '2026-12-03T14:10:00.000Z';
+    const expected = {
+      ship_by_date: '2026-12-07',
+      min_date: '2026-12-08',
+      max_date: '2026-12-09',
+      processing_days: 1,
+      transit_days_min: 1,
+      transit_days_max: 2,
+      source_warehouse_id: warehouseId,
+      cutoff_applied: true,
+      timezone: 'Europe/Warsaw',
+    };
+    const listed = ok<Options>(
+      await options({ at, lines: [{ variant_id: shirt, quantity: 1 }], subtotal: '100' }),
+    );
+    expect(listed.options.find((o) => o.id === timed)?.estimate).toEqual(expected);
+    // Methods without transit data promise no date (BR-F17-33).
+    expect(listed.options.find((o) => o.id === dhl)?.estimate).toBeNull();
+
+    const simulated = ok<{ methods: { method_id: string; estimate: unknown }[] }>(
+      await post('/delivery/simulate', {
+        channel_id: pl.id,
+        destination: { country: 'PL' },
+        lines: [{ variant_id: shirt, quantity: 1 }],
+        subtotal: '100',
+        at,
+      }),
+    );
+    expect(simulated.methods.find((m) => m.method_id === timed)?.estimate).toEqual(expected);
+  });
+});
