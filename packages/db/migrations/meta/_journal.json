@@ -519,6 +519,13 @@
       "when": 1797414387800,
       "tag": "0073_customer_data",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797436142157,
+      "tag": "0074_messaging_providers",
+      "breakpoints": true
     }
   ]
 }

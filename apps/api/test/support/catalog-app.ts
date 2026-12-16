@@ -11,6 +11,7 @@ import { DEVELOPMENT_API_KEY_PEPPER } from '../../src/config.js';
 import type { EnvironmentResolver, ResolvedEnvironment } from '../../src/gateway/ports.js';
 import type { CategoriesModuleOptions } from '../../src/categories/categories.module.js';
 import type { ProductsModuleOptions } from '../../src/products/products.module.js';
+import type { AutomationsModuleOptions } from '../../src/automations/ports.js';
 import type { IntegrationsModuleConfig } from '../../src/integrations/integrations.module.js';
 import type { MediaModuleOptions } from '../../src/media/media.module.js';
 import type { WarehousesModuleOptions } from '../../src/warehouses/ports.js';
@@ -60,6 +61,8 @@ export async function startCatalogApp(options: {
   integrations?: IntegrationsModuleConfig;
   /** F15: ports of the checkout module (catalog, pricing steps, clock). */
   checkout?: CheckoutModuleOptions;
+  /** F19: ports of the automation module (DNS, providers, clock). */
+  automations?: AutomationsModuleOptions;
   /** The environment kind; default `production`. */
   kind?: ResolvedEnvironment['kind'];
   attributes?: Parameters<typeof createApp>[1] extends infer O
@@ -140,6 +143,7 @@ export async function startCatalogApp(options: {
       ...(options.discounts ? { discounts: options.discounts } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
+      ...(options.automations ? { automations: options.automations } : {}),
     },
   );
   await app.init();

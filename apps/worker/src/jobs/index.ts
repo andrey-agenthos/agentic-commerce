@@ -50,4 +50,6 @@ export const jobs: ScheduledJob[] = [
   { name: 'customers.groups', everyMs: MINUTE_MS },
   // F19.1 §5.3: profiles of customers created before F19 or missed by the consumer; processed by the API (`AutomationsModule`).
   { name: 'automations.profile_backfill', everyMs: HOUR_MS },
+  // F19.7 §7.6: DNS checks of pending sender identities and tracking domains, verified ones every 24 h; processed by the API (`AutomationsModule`).
+  { name: 'automations.sender_verification', everyMs: 15 * MINUTE_MS },
 ];

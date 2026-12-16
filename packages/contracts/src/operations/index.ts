@@ -163,3 +163,5 @@ import './checkout.js';
 export * from './checkout.js';
 import './automations.js';
 export * from './automations.js';
+import './messaging.js';
+export * from './messaging.js';

@@ -284,6 +284,7 @@ export * from './operations/developer-logs.js';
 export * from './operations/orders.js';
 export { ORDER_ERRORS, orderError, type OrderErrorCode } from './order-errors.js';
 export * from './operations/automations.js';
+export * from './operations/messaging.js';
 export {
   AUTOMATION_ERRORS,
   automationError,

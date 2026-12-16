@@ -8,7 +8,11 @@ import { AllowAllEntitlements, type Entitlements } from '../entitlements/ports.j
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { AdapterContracts, AdapterRegistry } from './adapters.js';
+import { createAmazonSesAdapter } from './connectors/messaging/amazon-ses.js';
+import { createSmtpAdapter } from './connectors/messaging/smtp.js';
+import { createTwilioSmsAdapter } from './connectors/messaging/twilio-sms.js';
 import { createMonriConnector } from './connectors/monri.js';
+import { defineMessagingContract } from './messaging-contract.js';
 import { definePaymentContract, paymentConnectorAdapter } from './payment-contract.js';
 
 /** A host-module row that uses a connection (BR-F24-07): F16 `payment_gateway_config`, F17 `carrier_account`, … */
@@ -117,7 +121,7 @@ export function resolveIntegrationsDependencies(
       ),
     entitlements: options.entitlements ?? new AllowAllEntitlements(),
     adapters: options.adapters ?? defaultAdapters(),
-    contracts: options.contracts ?? definePaymentContract(new AdapterContracts()),
+    contracts: options.contracts ?? defaultContracts(),
     references: options.references ?? new NoConnectionReferences(),
     channels: options.channels ?? new DatabaseChannelLookup(),
     alerts: options.alerts ?? new NoAlertSink(),
@@ -130,7 +134,16 @@ export function resolveIntegrationsDependencies(
   };
 }
 
-/** The built-in connectors of this deployment (F24 §9.9): Monri (F24.11) so far. */
+/** The category contracts host modules registered (F16 payments, F19 messaging). */
+export function defaultContracts(): AdapterContracts {
+  return defineMessagingContract(definePaymentContract(new AdapterContracts()));
+}
+
+/** The built-in connectors of this deployment (F24 §9.9): Monri (F24.11), SES, SMTP and Twilio SMS (F24.13). */
 export function defaultAdapters(): AdapterRegistry {
-  return new AdapterRegistry().register('monri', paymentConnectorAdapter(createMonriConnector()));
+  return new AdapterRegistry()
+    .register('monri', paymentConnectorAdapter(createMonriConnector()))
+    .register('amazon_ses', createAmazonSesAdapter())
+    .register('smtp', createSmtpAdapter())
+    .register('twilio_sms', createTwilioSmsAdapter());
 }
