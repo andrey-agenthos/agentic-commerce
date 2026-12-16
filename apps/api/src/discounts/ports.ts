@@ -2,6 +2,7 @@ import { db, sql } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DbCategoryLocales, type CategoryLocales } from '../categories/ports.js';
+import { CustomerGroupPricingContext } from '../customers/groups.js';
 import type { EventContext } from '../attributes/support.js';
 import type { DiscountedPriceResult, DiscountedPriceRow } from '../products/price-ledger.js';
 import { productPricing } from '../products/pricing.js';
@@ -116,6 +117,54 @@ export class DbOfferProducts implements OfferProducts {
   }
 }
 
+/**
+ * The customer facts eligibility reads (§8.6) when the caller does not give them: F14 groups
+ * (`customer.resolve_pricing_context`), F19 segments, F20 loyalty tier, F18 prior orders.
+ */
+export interface DiscountCustomers {
+  groupsOf(customerId: string): Promise<string[]>;
+  /** F19 segment membership; none until F19 exists. */
+  segmentsOf(customerId: string): Promise<string[]>;
+  /** F20 loyalty tier; none until F20 exists. */
+  loyaltyTierOf(customerId: string): Promise<string | null>;
+  /** F18 placed orders of the customer or email (BR-F13-21 first order); 0 until F18 exists. */
+  priorOrders(customerId: string | null, email: string | null): Promise<number>;
+}
+
+export class DefaultDiscountCustomers implements DiscountCustomers {
+  private readonly groups = new CustomerGroupPricingContext();
+
+  groupsOf(customerId: string): Promise<string[]> {
+    return this.groups.groupsOf(customerId);
+  }
+
+  segmentsOf(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+
+  loyaltyTierOf(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
+  priorOrders(): Promise<number> {
+    return Promise.resolve(0);
+  }
+}
+
+/**
+ * F13 §8.9 import source: the text of an uploaded asset (F09/F23). Not wired yet: the default
+ * returns null and an import by `asset_id` fails with `asset_unavailable`; inline `csv` works.
+ */
+export interface CodeImportFiles {
+  read(assetId: string): Promise<string | null>;
+}
+
+export class UnavailableCodeImportFiles implements CodeImportFiles {
+  read(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+}
+
 export type DiscountDependencies = {
   audit: AuditWriter;
   locales: CategoryLocales;
@@ -126,6 +175,10 @@ export type DiscountDependencies = {
   offerProducts: OfferProducts;
   /** Gift reward candidates: listing and F10 availability (F13.7). */
   gifts: GiftCatalog;
+  /** Customer facts for eligibility (F14, F19, F20, F18). */
+  customers: DiscountCustomers;
+  /** Uploaded CSV files of code imports (F09/F23 stub). */
+  importFiles: CodeImportFiles;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
@@ -145,6 +198,8 @@ export function resolveDiscountDependencies(
     gifts:
       options.gifts ??
       new DbGiftCatalog(new EngineStockAvailability(resolveInventoryDependencies())),
+    customers: options.customers ?? new DefaultDiscountCustomers(),
+    importFiles: options.importFiles ?? new UnavailableCodeImportFiles(),
     now: options.now ?? (() => new Date()),
   };
 }

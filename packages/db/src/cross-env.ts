@@ -58,7 +58,9 @@ export const CROSS_ENV_REASONS = {
   price_list_schedule:
     "F12.7: the scheduler finds the environments whose active price lists reached valid_from or valid_until without that boundary being announced, then announces each inside that environment's scope.",
   discount_schedule:
-    "F13.3: the scheduler finds the environments whose promotions reached their start or end time, then moves each promotion inside that environment's scope.",
+    "F13.3, F13.9: the scheduler finds the environments whose promotions or vouchers reached their start or end time, then moves each inside that environment's scope.",
+  discount_code_batch_claim:
+    "F13.9: the code batch job lists the environments that have pending voucher code generation or import batches, then runs each batch inside that environment's scope.",
   discount_refresh_claim:
     "F13.4: the refresh job lists the environments that have queued promotion materializations, product re-matches or price cache refreshes, then drains each queue inside that environment's scope.",
   media_version_purge_scan:

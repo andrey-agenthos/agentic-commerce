@@ -153,6 +153,19 @@ export type GiftCandidate = {
   available: number | null;
 };
 
+/**
+ * Live usage of a promotion, voucher or code (BR-F13-18): redeemed rows plus reservations whose
+ * `reserved_until` has not passed, without the reservations of the checkout being evaluated.
+ */
+export type Usage = {
+  /** Every channel. */
+  count: number;
+  /** Of the customer's identity (§8.10); null when the context has no identity. */
+  customer_count: number | null;
+  /** Channel id → amount held by live reservations (4-decimal text), for budget capping (§8.6.6). */
+  reserved: Record<string, string>;
+};
+
 export type DiscountConfig = {
   environment_id: string;
   channel_id: string;
@@ -160,7 +173,12 @@ export type DiscountConfig = {
   decimals: number;
   /** `config_version` (§8.1.4). */
   version: string;
-  settings: { gift_cards_discountable: boolean };
+  settings: { gift_cards_discountable: boolean; exclusive_scenario_limit: number };
+  /**
+   * Usage of promotions with limits or budgets (`p:<id>`) and of attached vouchers (`v:<id>`) and
+   * codes (`c:<id>`). Missing entries count as unused.
+   */
+  usage: Record<string, Usage>;
   /** Live and upcoming promotions with a rule in the channel. */
   promotions: PromotionConfig[];
   /** Attached codes in attach order. */
@@ -196,6 +214,8 @@ export type EngineCustomer = {
 
 export type EngineContext = {
   now: Date;
+  /** The checkout being priced; its own reservations do not count against limits (§8.16). */
+  checkout_id: string | null;
   surface: string;
   locale: string | null;
   channel: { id: string; currency: string; decimals: number; timezone: string };
@@ -243,7 +263,12 @@ export type ReasonCode =
   | 'SHIPPING_METHOD_MISMATCH'
   | 'SHIPPING_COUNTRY_MISMATCH'
   | 'LOST_TO_BETTER_SHIPPING'
-  | 'NO_SHIPPING';
+  | 'NO_SHIPPING'
+  | 'REDEMPTION_LIMIT_REACHED'
+  | 'CUSTOMER_LIMIT_REACHED'
+  | 'REPLACED_BY_VOUCHER'
+  | 'REPLACED_BY_EXCLUSIVE'
+  | 'EXCLUSIVE_SCENARIO_LOST';
 
 export type TraceReason = {
   code: ReasonCode;
@@ -312,6 +337,14 @@ export type GiftLine = {
   quantity: number;
 };
 
+/** §8.7 rule 4: one scenario compared when exclusive promotions are candidates. */
+export type Scenario = {
+  /** The exclusive promotion of `S_E`; null for `S0` (every exclusive promotion removed). */
+  promotion_id: string | null;
+  benefit: bigint;
+  chosen: boolean;
+};
+
 export type EngineResult = {
   config_version: string;
   input_hash: string;
@@ -325,4 +358,6 @@ export type EngineResult = {
   voucher_code_states: CodeState[];
   reservations_required: { kind: 'promotion' | 'voucher_code'; id: string; amount: bigint }[];
   trace: TraceCandidate[] | null;
+  /** The scenarios compared (§8.7 rule 4); null when no exclusive promotion was a candidate. */
+  scenarios: Scenario[] | null;
 };

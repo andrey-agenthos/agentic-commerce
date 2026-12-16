@@ -22,6 +22,7 @@ import type { SyncExtensionOptions } from '../../src/extensions/client.js';
 import type { CachePurger } from '@commerce/events';
 import type { CustomersModuleOptions } from '../../src/customers/ports.js';
 import type { OrdersModuleOptions } from '../../src/orders/ports.js';
+import type { DiscountsModuleConfig } from '../../src/discounts/discounts.module.js';
 
 export type Json = Record<string, unknown>;
 export type ApiResult = { status: number; body: Json };
@@ -50,6 +51,8 @@ export async function startCatalogApp(options: {
   customers?: CustomersModuleOptions;
   /** F18: ports of the orders module (store numbering, clock). */
   orders?: OrdersModuleOptions;
+  /** F13: ports of the discounts module (customers, clock, …). */
+  discounts?: DiscountsModuleConfig;
   /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
   integrations?: IntegrationsModuleConfig;
   /** F15: ports of the checkout module (catalog, pricing steps, clock). */
@@ -130,6 +133,7 @@ export async function startCatalogApp(options: {
       ...(options.customers ? { customers: options.customers } : {}),
       ...(options.orders ? { orders: options.orders } : {}),
       ...(options.checkout ? { checkout: options.checkout } : {}),
+      ...(options.discounts ? { discounts: options.discounts } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },

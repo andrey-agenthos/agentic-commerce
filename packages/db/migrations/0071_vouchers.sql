@@ -1,0 +1,1 @@
+ALTER TABLE "discount_code_batch" ADD COLUMN "error_rows" jsonb DEFAULT '[]'::jsonb NOT NULL;

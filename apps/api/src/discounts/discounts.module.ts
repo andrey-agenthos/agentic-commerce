@@ -1,4 +1,7 @@
 import {
+  discountCodeBatchCancel,
+  discountCodeBatchGet,
+  discountCodeBatchList,
   discountEvaluate,
   discountSettingsGet,
   discountSettingsUpdate,
@@ -23,6 +26,28 @@ import {
   promotionUnschedule,
   promotionUpdate,
   promotionValidatePredicate,
+  voucherActivate,
+  voucherArchive,
+  voucherCodeAdd,
+  voucherCodeBulkDeactivate,
+  voucherCodeBulkDelete,
+  voucherCodeExport,
+  voucherCodeGenerate,
+  voucherCodeImport,
+  voucherCodeList,
+  voucherCodeUpdate,
+  voucherCreate,
+  voucherDelete,
+  voucherDuplicate,
+  voucherEnd,
+  voucherGet,
+  voucherIssuePersonalCode,
+  voucherList,
+  voucherPause,
+  voucherResume,
+  voucherUnarchive,
+  voucherUnschedule,
+  voucherUpdate,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -48,6 +73,8 @@ import {
 import { promotionHandlers } from './promotion.handlers.js';
 import { promotionScheduler } from './scheduler.js';
 import { settingsHandlers } from './settings.js';
+import { codeBatchJob, DISCOUNTS_CODES_JOB, voucherCodeHandlers } from './voucher-code.handlers.js';
+import { voucherHandlers } from './voucher.handlers.js';
 
 const DISCOUNT_DEPENDENCIES = Symbol('DISCOUNT_DEPENDENCIES');
 const DISCOUNT_OPTIONS = Symbol('DISCOUNT_OPTIONS');
@@ -94,6 +121,7 @@ export class DiscountsModule
     if (!connection) return;
     const scheduler = promotionScheduler();
     const cache = catalogueCache(this.deps);
+    const batches = codeBatchJob(this.deps);
     const onError = (error: unknown) => {
       this.#log.error(error instanceof Error ? error.stack : String(error));
     };
@@ -110,6 +138,14 @@ export class DiscountsModule
         DISCOUNTS_REFRESH_JOB,
         async () => {
           await cache.tick();
+        },
+        { connection, onError },
+      ),
+      // F13.9 §8.9: voucher code generation and import batches.
+      startJobProcessor(
+        DISCOUNTS_CODES_JOB,
+        async () => {
+          await batches.tick();
         },
         { connection, onError },
       ),
@@ -148,5 +184,32 @@ export class DiscountsModule
     this.handlers.implement(promotionMatchedVariants, c.matchedVariants);
     this.handlers.implement(promotionOffersForProduct, c.offersForProduct);
     this.handlers.implement(discountEvaluate, evaluateHandlers(this.deps).evaluate);
+    const v = voucherHandlers(this.deps);
+    this.handlers.implement(voucherCreate, v.create);
+    this.handlers.implement(voucherUpdate, v.update);
+    this.handlers.implement(voucherGet, v.get);
+    this.handlers.implement(voucherList, v.list);
+    this.handlers.implement(voucherDelete, v.delete);
+    this.handlers.implement(voucherActivate, v.activate);
+    this.handlers.implement(voucherUnschedule, v.unschedule);
+    this.handlers.implement(voucherPause, v.pause);
+    this.handlers.implement(voucherResume, v.resume);
+    this.handlers.implement(voucherEnd, v.end);
+    this.handlers.implement(voucherArchive, v.archive);
+    this.handlers.implement(voucherUnarchive, v.unarchive);
+    this.handlers.implement(voucherDuplicate, v.duplicate);
+    this.handlers.implement(voucherIssuePersonalCode, v.issuePersonalCode);
+    const k = voucherCodeHandlers(this.deps);
+    this.handlers.implement(voucherCodeList, k.list);
+    this.handlers.implement(voucherCodeAdd, k.add);
+    this.handlers.implement(voucherCodeGenerate, k.generate);
+    this.handlers.implement(voucherCodeImport, k.import);
+    this.handlers.implement(voucherCodeExport, k.export);
+    this.handlers.implement(voucherCodeUpdate, k.update);
+    this.handlers.implement(voucherCodeBulkDeactivate, k.bulkDeactivate);
+    this.handlers.implement(voucherCodeBulkDelete, k.bulkDelete);
+    this.handlers.implement(discountCodeBatchGet, k.batchGet);
+    this.handlers.implement(discountCodeBatchList, k.batchList);
+    this.handlers.implement(discountCodeBatchCancel, k.batchCancel);
   }
 }

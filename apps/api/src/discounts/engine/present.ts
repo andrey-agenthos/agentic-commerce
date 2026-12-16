@@ -89,6 +89,12 @@ export function presentResult(result: EngineResult): DiscountResult {
       id: pub(entry.kind === 'promotion' ? 'prm' : 'vcc', entry.id),
       amount: amount(entry.amount),
     })),
+    scenarios:
+      result.scenarios?.map((scenario) => ({
+        promotion_id: scenario.promotion_id === null ? null : pub('prm', scenario.promotion_id),
+        benefit: amount(scenario.benefit),
+        chosen: scenario.chosen,
+      })) ?? null,
     trace:
       result.trace?.map((entry) => ({
         source: {

@@ -134,6 +134,8 @@ import './integrations.js';
 export * from './integrations.js';
 import './discounts.js';
 export * from './discounts.js';
+import './vouchers.js';
+export * from './vouchers.js';
 import './attribute-storefront.js';
 export * from './attribute-storefront.js';
 import './price-lists.js';

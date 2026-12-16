@@ -16,16 +16,19 @@ import type {
   ReasonCode,
   RewardValueType,
   RuleConfig,
+  Scenario,
   TraceCandidate,
   TraceReason,
   VoucherConfig,
 } from './types.js';
 
-// F13 §8.1 – §8.7 the discount engine (slices F13.5 and F13.7): step 2 catalogue promotions (best
-// price per unit), step 4 order promotions, spend tiers, vouchers and loyalty discounts with the
-// 01 §6.1 allocation, and step 5 shipping discounts; gift rewards. Pure: the same context and
-// configuration give byte-identical results (AC-F13-42). Line offers (step 3, F13.6), limits and
-// exclusive scenarios (F13.8) and hints (F13.11) join in their slices.
+// F13 §8.1 – §8.7 the discount engine (slices F13.5, F13.7 and F13.8): step 2 catalogue promotions
+// (best price per unit), step 4 order promotions, spend tiers, vouchers and loyalty discounts with
+// the 01 §6.1 allocation, and step 5 shipping discounts; gift rewards; customer eligibility,
+// redemption limits and budgets (soft, §8.6.6), the combinability matrix, the voucher-versus-order
+// "best for customer" choice and exclusive scenarios (§8.7). Pure: the same context and
+// configuration give byte-identical results (AC-F13-42). Line offers (step 3, F13.6) and hints
+// (F13.11) join in their slices.
 
 // ---------------------------------------------------------------------------------------------
 // Definitions
@@ -145,6 +148,12 @@ type Run = {
   codes: CodeState[];
   trace: Map<string, TraceCandidate>;
   shippingCandidates: VoucherConfig[];
+  /** Promotions left out of this run (replaced by a voucher, §8.7 rule 3). */
+  suppressed: ReadonlySet<string>;
+  /** Attached codes (by index) that cannot apply in this scenario (§8.7 rule 4). */
+  blockedCodes: ReadonlySet<number>;
+  /** Attached code index → the applied discounts it was not combinable with. */
+  voucherBlockers: Map<number, Combinable[]>;
 };
 
 function nextId(run: Run): string {
@@ -245,7 +254,10 @@ function customerEligible(
 /** A code-gated promotion applies only while a valid code of a linked voucher is attached (BR-F13-31). */
 function codeAttached(run: Run, p: PromotionConfig): boolean {
   return run.config.vouchers.some(
-    (lookup) => lookup.voucher?.type === 'promotion' && lookup.voucher.promotion_id === p.id,
+    (lookup, index) =>
+      !run.blockedCodes.has(index) &&
+      lookup.voucher?.type === 'promotion' &&
+      lookup.voucher.promotion_id === p.id,
   );
 }
 
@@ -446,9 +458,33 @@ function orderFacts(run: Run, eligible: readonly LineState[], basis: bigint): Fa
 }
 
 // ---------------------------------------------------------------------------------------------
-// Budget (§8.6.6; live reservations join with F13.10)
+// Limits and budget (BR-F13-18 – BR-F13-21, §8.6.6): soft at evaluation, hard at commit (§8.16)
 
-function budgetCap(
+/** The live usage of `key` (`p:<id>`, `v:<id>`, `c:<id>`); unused when the loader has none. */
+const usageOf = (run: { config: DiscountConfig }, key: string) =>
+  run.config.usage[key] ?? { count: 0, customer_count: null, reserved: {} };
+
+/** Total and per-customer redemption limits of a promotion; the reason when one is reached. */
+function limitReached(run: Run, p: PromotionConfig): ReasonCode | null {
+  const usage = usageOf(run, `p:${p.id}`);
+  if (p.max_redemptions !== null && usage.count >= p.max_redemptions) {
+    return 'REDEMPTION_LIMIT_REACHED';
+  }
+  if (
+    p.max_redemptions_per_customer !== null &&
+    usage.customer_count !== null &&
+    usage.customer_count >= p.max_redemptions_per_customer
+  ) {
+    return 'CUSTOMER_LIMIT_REACHED';
+  }
+  return null;
+}
+
+/**
+ * §8.6.6: what is left of the channel budget after the redeemed total and the live reservations of
+ * other checkouts; `cap` grants the rest, `skip` nothing.
+ */
+export function budgetCap(
   d: {
     budget_amounts: Record<string, string>;
     discount_totals: Record<string, string>;
@@ -456,10 +492,11 @@ function budgetCap(
   },
   channelId: string,
   amount: bigint,
+  reserved: bigint = 0n,
 ): { amount: bigint; reason?: ReasonCode } {
   const budget = units(d.budget_amounts[channelId]);
   if (budget === null) return { amount };
-  const remaining = budget - (units(d.discount_totals[channelId]) ?? 0n);
+  const remaining = budget - (units(d.discount_totals[channelId]) ?? 0n) - reserved;
   if (remaining <= 0n) return { amount: 0n, reason: 'BUDGET_EXHAUSTED' };
   if (amount <= remaining) return { amount };
   return d.budget_overflow === 'cap'
@@ -467,9 +504,15 @@ function budgetCap(
     : { amount: 0n, reason: 'BUDGET_INSUFFICIENT' };
 }
 
-const budgetExhausted = (p: PromotionConfig, channelId: string): boolean => {
+const reservedOf = (run: { config: DiscountConfig }, key: string, channelId: string): bigint =>
+  units(usageOf(run, key).reserved[channelId]) ?? 0n;
+
+const budgetExhausted = (run: Run, p: PromotionConfig, channelId: string): boolean => {
   const budget = units(p.budget_amounts[channelId]);
-  return budget !== null && (units(p.discount_totals[channelId]) ?? 0n) >= budget;
+  return (
+    budget !== null &&
+    (units(p.discount_totals[channelId]) ?? 0n) + reservedOf(run, `p:${p.id}`, channelId) >= budget
+  );
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -500,7 +543,9 @@ export function catalogueUnitPrice(
 
 function catalogueStage(run: Run) {
   const { ctx, config } = run;
-  const promotions = config.promotions.filter((p) => p.type === 'catalogue').sort(byPromotionOrder);
+  const promotions = config.promotions
+    .filter((p) => p.type === 'catalogue' && !run.suppressed.has(p.id))
+    .sort(byPromotionOrder);
   for (const state of run.lines) {
     if (!state.active) continue;
     type Candidate = { price: bigint; p: PromotionConfig; rule: RuleConfig };
@@ -519,6 +564,11 @@ function catalogueStage(run: Run) {
         reason(run, p, 'CODE_REQUIRED');
         continue;
       }
+      const limit = limitReached(run, p);
+      if (limit) {
+        reason(run, p, limit);
+        continue;
+      }
       const me: Combinable = { kind: 'promotion', id: p.id, cls: 'catalogue', p };
       let best: Candidate | null = null;
       for (const rule of [...p.rules].sort((a, b) => a.sort_order - b.sort_order)) {
@@ -534,7 +584,7 @@ function catalogueStage(run: Run) {
           reason(run, p, 'NO_PRICE_IMPROVEMENT', { line_id: state.line.line_id });
           continue;
         }
-        if (budgetExhausted(p, ctx.channel.id)) {
+        if (budgetExhausted(run, p, ctx.channel.id)) {
           reason(run, p, 'BUDGET_EXHAUSTED');
           continue;
         }
@@ -714,7 +764,7 @@ function bindGift(run: Run, variantId: string, quantity: number, price: bigint) 
 function orderStage(run: Run) {
   const { ctx } = run;
   const candidates = run.config.promotions
-    .filter((p) => classOf(p) === 'order')
+    .filter((p) => classOf(p) === 'order' && !run.suppressed.has(p.id))
     .sort(byPromotionOrder);
   for (const p of candidates) {
     const rule = p.rules[0];
@@ -735,6 +785,11 @@ function orderStage(run: Run) {
     }
     if (p.is_code_gated && !codeAttached(run, p)) {
       reason(run, p, 'CODE_REQUIRED');
+      continue;
+    }
+    const limit = limitReached(run, p);
+    if (limit) {
+      reason(run, p, limit);
       continue;
     }
     const me: Combinable = { kind: 'promotion', id: p.id, cls: 'order', p };
@@ -857,7 +912,12 @@ function orderStage(run: Run) {
       amount = cap;
       reason(run, p, 'CAPPED', { detail: 'max_discount_amount' });
     }
-    const budget = budgetCap(p, ctx.channel.id, amount);
+    const budget = budgetCap(
+      p,
+      ctx.channel.id,
+      amount,
+      reservedOf(run, `p:${p.id}`, ctx.channel.id),
+    );
     if (budget.reason) reason(run, p, budget.reason);
     amount = budget.amount;
     if (amount === 0n) {
@@ -918,10 +978,18 @@ function voucherStage(run: Run) {
     const me: Combinable = { kind: 'voucher', id: v.id, cls: 'voucher', v };
     // A voucher of type promotion only unlocks its promotion (BR-F13-31); shipping waits for step 5.
     if (v.type === 'promotion') continue;
-    const blocker = conflict(run, me);
+    if (run.blockedCodes.has(index)) {
+      // An exclusive promotion's scenario (§8.7 rule 4): codes do not apply alongside it.
+      state.status = 'inactive';
+      state.error_code = 'VOUCHER_NOT_COMBINABLE';
+      continue;
+    }
+    const blockers = run.cart.filter((other) => !compatible(me, other));
+    const blocker = blockers[0];
     if (blocker) {
       state.status = 'inactive';
       state.error_code = 'VOUCHER_NOT_COMBINABLE';
+      run.voucherBlockers.set(index, blockers);
       traceOf(run, `v:${v.code_id}`, source)?.reasons.push({
         code: 'NOT_COMBINABLE',
         with: blocker.id,
@@ -1054,7 +1122,12 @@ function voucherStage(run: Run) {
       amount = cap;
       perLine = null;
     }
-    const budget = budgetCap(v, ctx.channel.id, amount);
+    const budget = budgetCap(
+      v,
+      ctx.channel.id,
+      amount,
+      reservedOf(run, `v:${v.id}`, ctx.channel.id),
+    );
     if (budget.amount !== amount) perLine = null;
     amount = budget.amount;
     if (amount === 0n) {
@@ -1214,8 +1287,10 @@ const formatAmount = (amount: bigint, decimals: number) => {
 // ---------------------------------------------------------------------------------------------
 // Entry points (§8.1)
 
-/** `evaluate_items_and_order`: steps 2, 3 and 4 of 01 §6.3. */
-export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig): EngineResult {
+type Scope = { suppressed: ReadonlySet<string>; blockedCodes: ReadonlySet<number> };
+
+/** One pass of steps 2 – 4 over the promotions and codes the scope leaves in. */
+function pipeline(ctx: EngineContext, config: DiscountConfig, scope: Scope): Run {
   const lines = [...ctx.lines].sort(byLineOrder).map((line): LineState => {
     const base = parseDecimal(line.base_unit_price);
     const facts = config.facts[line.variant_id];
@@ -1244,6 +1319,9 @@ export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig
     codes: [],
     trace: new Map(),
     shippingCandidates: [],
+    suppressed: scope.suppressed,
+    blockedCodes: scope.blockedCodes,
+    voucherBlockers: new Map(),
   };
   catalogueStage(run);
   for (const state of lines) {
@@ -1255,6 +1333,75 @@ export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig
   orderStage(run);
   voucherStage(run);
   loyaltyStage(run);
+  return run;
+}
+
+/**
+ * §8.7 rule 4: Σ discount amounts plus the value of gift lines. A gift reward's discount already
+ * carries its gift's value (it prices the gift line at zero), so the sum counts it once.
+ */
+const benefitOf = (run: Run): bigint => sum(run.applied.map((applied) => applied.amount));
+
+const codeApplied = (run: Run, index: number): boolean => {
+  const code = run.config.vouchers[index]?.code;
+  return run.codes.some((state) => state.code === code && state.status === 'applied');
+};
+
+/**
+ * §8.7 rule 3 ("best for customer"): a code blocked by applied order promotions is tried in a run
+ * without them; the run with the greater total discount wins.
+ */
+function bestForCustomer(ctx: EngineContext, config: DiscountConfig, start: Run): Run {
+  let current = start;
+  const tried = new Set<number>();
+  for (;;) {
+    const next = [...current.voucherBlockers.entries()].find(([index]) => !tried.has(index));
+    if (!next) return current;
+    const [index, blockers] = next;
+    tried.add(index);
+    const orders = blockers.filter(
+      (entry): entry is Extract<Combinable, { kind: 'promotion' }> =>
+        entry.kind === 'promotion' && entry.cls === 'order',
+    );
+    if (orders.length === 0 || orders.length !== blockers.length) continue;
+    const suppressed = new Set([...current.suppressed, ...orders.map((entry) => entry.id)]);
+    const alternative = pipeline(ctx, config, { suppressed, blockedCodes: current.blockedCodes });
+    if (!codeApplied(alternative, index) || benefitOf(alternative) <= benefitOf(current)) continue;
+    // The alternative's own trace has no entries for the promotions it left out.
+    for (const [key, entry] of current.trace) {
+      if (!alternative.trace.has(key)) alternative.trace.set(key, entry);
+    }
+    for (const order of orders) {
+      const entry = traceOf(alternative, `p:${order.id}`, promotionSource(order.p));
+      if (entry) {
+        entry.status = 'not_applied';
+        entry.amount = null;
+        entry.reasons.push({ code: 'REPLACED_BY_VOUCHER' });
+      }
+    }
+    current = alternative;
+  }
+}
+
+/** Live, in channel, customer eligible and (when gated) unlocked: a candidate for a scenario. */
+function exclusiveCandidate(ctx: EngineContext, config: DiscountConfig, p: PromotionConfig) {
+  if (!p.is_exclusive || classOf(p) === 'shipping') return false;
+  if (!isLive(p, ctx.now)) return false;
+  if (!p.rules.some((rule) => rule.channels[ctx.channel.id])) return false;
+  if (!customerEligible(p, ctx).ok) return false;
+  if (
+    p.is_code_gated &&
+    !config.vouchers.some(
+      (lookup) => lookup.voucher?.type === 'promotion' && lookup.voucher.promotion_id === p.id,
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function buildResult(run: Run, scenarios: Scenario[] | null): EngineResult {
+  const { ctx, config, lines } = run;
   const lineResults: LineResult[] = lines.map((state) => ({
     line_id: state.line.line_id,
     base_unit_price: state.base,
@@ -1292,14 +1439,15 @@ export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig
       });
     }
   }
-  for (const lookup of config.vouchers) {
+  config.vouchers.forEach((lookup, index) => {
     const v = lookup.voucher;
-    if (v && (v.type === 'promotion' || v.type === 'shipping')) {
+    if (!v || run.blockedCodes.has(index)) return;
+    if (v.type === 'promotion' || v.type === 'shipping') {
       if (!reservations.some((entry) => entry.id === v.code_id)) {
         reservations.push({ kind: 'voucher_code', id: v.code_id, amount: 0n });
       }
     }
-  }
+  });
   return {
     config_version: config.version,
     input_hash: inputHash(ctx, config.version),
@@ -1312,8 +1460,78 @@ export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig
     shipping_discount: null,
     voucher_code_states: run.codes,
     reservations_required: reservations,
+    scenarios,
     trace: ctx.options.trace ? [...run.trace.values()] : null,
   };
+}
+
+/**
+ * `evaluate_items_and_order`: steps 2, 3 and 4 of 01 §6.3, with the "best for customer" voucher
+ * choice (§8.7 rule 3) and exclusive scenarios (§8.7 rule 4).
+ */
+export function evaluateItemsAndOrder(ctx: EngineContext, config: DiscountConfig): EngineResult {
+  const exclusives = config.promotions.filter((p) => p.is_exclusive).map((p) => p.id);
+  const none = new Set<number>();
+  const s0 = bestForCustomer(
+    ctx,
+    config,
+    pipeline(ctx, config, { suppressed: new Set(exclusives), blockedCodes: none }),
+  );
+  const candidates = config.promotions
+    .filter((p) => exclusiveCandidate(ctx, config, p))
+    .sort(byPromotionOrder)
+    .slice(0, Math.max(0, config.settings.exclusive_scenario_limit));
+  if (candidates.length === 0) return buildResult(s0, null);
+
+  type Option = { run: Run; promotion: PromotionConfig | null; benefit: bigint };
+  const options: Option[] = [{ run: s0, promotion: null, benefit: benefitOf(s0) }];
+  for (const e of candidates) {
+    const blockedCodes = new Set<number>();
+    config.vouchers.forEach((lookup, index) => {
+      const v = lookup.voucher;
+      if (!(v?.type === 'promotion' && v.promotion_id === e.id)) blockedCodes.add(index);
+    });
+    const suppressed = new Set(config.promotions.filter((p) => p.id !== e.id).map((p) => p.id));
+    const run = pipeline(ctx, config, { suppressed, blockedCodes });
+    // A scenario counts only when its exclusive promotion actually applies.
+    if (!run.applied.some((applied) => applied.source_id === e.id)) continue;
+    options.push({ run, promotion: e, benefit: benefitOf(run) });
+  }
+  // Max benefit; ties go to the higher-priority exclusive promotion (candidates are in that
+  // order), then to S0.
+  let chosen = options[0] as Option;
+  for (const option of options.slice(1)) {
+    if (
+      option.benefit > chosen.benefit ||
+      (option.benefit === chosen.benefit &&
+        chosen.promotion !== null &&
+        option.promotion !== null &&
+        byPromotionOrder(option.promotion, chosen.promotion) < 0)
+    ) {
+      chosen = option;
+    }
+  }
+  const run = chosen.run;
+  if (ctx.options.trace) {
+    for (const option of options) {
+      if (option === chosen) continue;
+      if (option.promotion) {
+        reason(run, option.promotion, 'EXCLUSIVE_SCENARIO_LOST');
+      } else {
+        // S0 lost: what it would have applied was replaced by the exclusive promotion.
+        for (const applied of option.run.applied) {
+          const p = config.promotions.find((entry) => entry.id === applied.source_id);
+          if (p) reason(run, p, 'REPLACED_BY_EXCLUSIVE');
+        }
+      }
+    }
+  }
+  const scenarios: Scenario[] = options.map((option) => ({
+    promotion_id: option.promotion?.id ?? null,
+    benefit: option.benefit,
+    chosen: option === chosen,
+  }));
+  return buildResult(run, scenarios);
 }
 
 /**
@@ -1428,9 +1646,18 @@ export function evaluateShipping(
     codes: [],
     trace: new Map(),
     shippingCandidates: [],
+    suppressed: new Set(),
+    blockedCodes: new Set(),
+    voucherBlockers: new Map(),
   };
+  // An exclusive promotion's scenario won (§8.7 rule 4): nothing joins it, shipping included.
+  const exclusiveWon = r1.applied_discounts.some(
+    (applied) =>
+      applied.source === 'promotion' &&
+      config.promotions.find((entry) => entry.id === applied.source_id)?.is_exclusive === true,
+  );
 
-  if (price > 0n) {
+  if (price > 0n && !exclusiveWon) {
     for (const p of [...config.promotions].sort(byPromotionOrder)) {
       if (classOf(p) !== 'shipping') continue;
       const rule = p.rules[0];
@@ -1457,6 +1684,11 @@ export function evaluateShipping(
         )
       ) {
         note(p, typeOf, 'promotion', 'CODE_REQUIRED');
+        continue;
+      }
+      const limit = limitReached(run, p);
+      if (limit) {
+        note(p, typeOf, 'promotion', limit);
         continue;
       }
       const me: Combinable = { kind: 'promotion', id: p.id, cls: 'shipping', p };
@@ -1492,7 +1724,9 @@ export function evaluateShipping(
           continue;
         }
       }
-      const blocker = cart.find((other) => !compatible(me, other));
+      const blocker =
+        cart.find((other) => !compatible(me, other)) ??
+        (p.is_exclusive ? catalogueApplied.find((other) => !compatible(me, other)) : undefined);
       if (blocker) {
         note(p, typeOf, 'promotion', 'NOT_COMBINABLE', { with: blocker.id });
         continue;
@@ -1514,7 +1748,12 @@ export function evaluateShipping(
       let amount = shippingAmount(valueType, parseDecimal(valueText));
       const cap = units(rc.max_discount_amount);
       if (cap !== null && amount > cap) amount = cap;
-      amount = budgetCap(p, ctx.channel.id, amount).amount;
+      amount = budgetCap(
+        p,
+        ctx.channel.id,
+        amount,
+        reservedOf(run, `p:${p.id}`, ctx.channel.id),
+      ).amount;
       if (amount === 0n) {
         note(p, typeOf, 'promotion', 'ZERO_DISCOUNT');
         continue;
@@ -1573,6 +1812,12 @@ export function evaluateShipping(
       let amount = shippingAmount(v.reward_value_type ?? 'percentage', value);
       const cap = units(v.max_discount_amount);
       if (cap !== null && amount > cap) amount = cap;
+      amount = budgetCap(
+        v,
+        ctx.channel.id,
+        amount,
+        reservedOf(run, `v:${v.id}`, ctx.channel.id),
+      ).amount;
       if (amount === 0n) continue;
       const finalAmount = amount;
       candidates.push({

@@ -630,6 +630,11 @@ export const discountCodeBatch = pgTable(
     created_count: integer('created_count').notNull().default(0),
     skipped_count: integer('skipped_count').notNull().default(0),
     error_report_asset_id: uuid('error_report_asset_id').references(() => asset.id),
+    /** Rejected rows `{ row, code, error }` (first 1 000) until the F23 error file exists. */
+    error_rows: jsonb('error_rows')
+      .$type<{ row: number; code: string; error: string }[]>()
+      .notNull()
+      .default([]),
     started_at: timestamptz('started_at'),
     completed_at: timestamptz('completed_at'),
     error: text('error'),
