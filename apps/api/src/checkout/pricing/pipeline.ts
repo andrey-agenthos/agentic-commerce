@@ -172,9 +172,40 @@ type PricedLine = {
 const num = (value: string | null): string | null =>
   value === null ? null : numeric(unitsOf(value));
 
+type DiscountKey = [string, string | null, string, string | null, string | null];
+
+const storedKey = (d: schema.CheckoutDiscountRow): DiscountKey => [
+  d.scope,
+  d.line_id,
+  d.source,
+  d.source_id,
+  num(d.amount),
+];
+const appliedKey = (d: AppliedDiscountInput): DiscountKey => [
+  d.scope,
+  d.lineId,
+  d.source,
+  d.sourceId,
+  numeric(d.amount),
+];
+
+/** §5.3: the AppliedDiscounts of the last calculation, in application order. */
+export async function discountsOf(checkoutId: string): Promise<schema.CheckoutDiscountRow[]> {
+  return db
+    .select()
+    .from(schema.checkoutDiscount)
+    .where(eq(schema.checkoutDiscount.checkout_id, checkoutId))
+    .orderBy(schema.checkoutDiscount.sort);
+}
+
 /** Outputs whose change counts as a change (`pricing_version`, `checkout.updated`). */
-function fingerprint(row: CheckoutRow, lines: readonly LineRow[]): string {
+function fingerprint(
+  row: CheckoutRow,
+  lines: readonly LineRow[],
+  discounts: readonly DiscountKey[],
+): string {
   return canonical({
+    discounts,
     totals: [
       num(row.subtotal_net_amount),
       num(row.subtotal_gross_amount),
@@ -566,9 +597,42 @@ export async function recalculate(
     quantity_total: lines.reduce((total, line) => total + line.quantity, 0),
     is_gift_wrapped: lines.some((line) => line.line_kind === 'gift_wrap'),
   };
-  const before = fingerprint(row, lines);
-  const after = fingerprint({ ...row, ...totals }, persistedLines);
+  const stored = await discountsOf(row.id);
+  const before = fingerprint(row, lines, stored.map(storedKey));
+  const after = fingerprint({ ...row, ...totals }, persistedLines, applied.map(appliedKey));
   const changed = before !== after || row.prices_calculated_at === null;
+  if (changed) {
+    // §5.3: replaced atomically (same transaction) when outputs change.
+    await db.delete(schema.checkoutDiscount).where(eq(schema.checkoutDiscount.checkout_id, row.id));
+    if (applied.length > 0) {
+      await db.insert(schema.checkoutDiscount).values(
+        applied.map((d, index) => ({
+          checkout_id: row.id,
+          engine_ref: `ad_${String(index + 1)}`,
+          sort: index,
+          scope: d.scope,
+          line_id: d.scope === 'line' ? d.lineId : null,
+          source: d.source,
+          source_id: d.sourceId,
+          promotion_rule_id: d.promotionRuleId,
+          voucher_code: d.voucherCode,
+          voucher_code_id: d.voucherCodeId,
+          discount_class: d.discountClass,
+          promotion_type: d.promotionType,
+          name: d.name,
+          reason: d.reason,
+          value_type: d.valueType,
+          value: numeric(d.value),
+          amount: numeric(d.amount),
+          currency: row.currency,
+          allocations: d.allocations.map((a) => ({ line_id: a.lineId, amount: numeric(a.amount) })),
+          quantity_affected: d.quantityAffected,
+          application_count: d.applicationCount,
+          is_gift_reward: d.isGiftReward,
+        })),
+      );
+    }
+  }
   const [saved] = await db
     .update(schema.checkout)
     .set({

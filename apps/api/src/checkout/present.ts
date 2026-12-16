@@ -7,6 +7,7 @@ import {
 } from '@commerce/contracts';
 import { db, eq, schema } from '@commerce/db';
 import { formatDecimal, formatRate, roundCurrency } from '../taxes/engine/money.js';
+import { discountsOf } from './pricing/pipeline.js';
 import { unitsOf } from './pricing/steps.js';
 import { problemText, type StoredProblem } from './problems.js';
 import type { CheckoutRow, LineRow } from './store.js';
@@ -17,6 +18,15 @@ import type { CheckoutRow, LineRow } from './store.js';
 type Presenter = {
   decimals: number;
   channelSlug: string;
+  discounts: schema.CheckoutDiscountRow[];
+};
+
+/** Public id prefixes of a discount's source (§5.3 `source_id`). */
+const SOURCE_PREFIX: Record<string, string | undefined> = {
+  promotion: 'prm',
+  voucher: 'vch',
+  loyalty: 'lrd',
+  price_list: 'prl',
 };
 
 async function presenterOf(row: CheckoutRow): Promise<Presenter> {
@@ -30,7 +40,11 @@ async function presenterOf(row: CheckoutRow): Promise<Presenter> {
     .from(schema.currency)
     .where(eq(schema.currency.code, row.currency))
     .limit(1);
-  return { decimals: currency?.decimals ?? 2, channelSlug: channel?.slug ?? '' };
+  return {
+    decimals: currency?.decimals ?? 2,
+    channelSlug: channel?.slug ?? '',
+    discounts: await discountsOf(row.id),
+  };
 }
 
 const iso = (value: Date) => value.toISOString();
@@ -137,7 +151,15 @@ function build(
       },
       line_discount: m(line.line_discount_amount),
       order_discount_allocated: m(line.order_discount_allocated_amount),
-      discounts: [] as { name: string; amount: string; source: string }[],
+      discounts: p.discounts.flatMap((d) => {
+        if (d.scope === 'line') {
+          return d.line_id === line.id
+            ? [{ name: d.name, amount: m(d.amount), source: d.source }]
+            : [];
+        }
+        const share = d.allocations.find((a) => a.line_id === line.id);
+        return share ? [{ name: d.name, amount: m(share.amount), source: d.source }] : [];
+      }),
       prior_unit_price: mOrNull(line.prior_unit_price_amount),
       metadata: line.metadata,
       problems: row.problems.filter((x) => x.line_id === line.id).map(presentProblem),
@@ -168,7 +190,29 @@ function build(
     billing_address: presentAddress(row.billing_address),
     billing_same_as_shipping: row.billing_same_as_shipping,
     requires_shipping: row.requires_shipping,
-    discounts: [],
+    // `checkout_discount` has no public prefix in the entity registry (02): its id is the engine reference.
+    discounts: p.discounts.map((d) => {
+      const prefix = SOURCE_PREFIX[d.source];
+      return {
+        id: d.engine_ref,
+        scope: d.scope,
+        line_id: pub('chl', d.line_id),
+        source: d.source,
+        source_id:
+          d.source_id === null || prefix === undefined
+            ? d.source_id
+            : encodePublicId(prefix, d.source_id),
+        name: d.name,
+        value_type: d.value_type,
+        value: d.value_type === 'percentage' ? rate(d.value) : m(d.value),
+        amount: m(d.amount),
+        voucher_code: d.voucher_code,
+        allocations: d.allocations.map((a) => ({
+          line_id: encodePublicId('chl', a.line_id),
+          amount: m(a.amount),
+        })),
+      };
+    }),
     totals: {
       subtotal: { net: m(row.subtotal_net_amount), gross: m(row.subtotal_gross_amount) },
       subtotal_undiscounted: {

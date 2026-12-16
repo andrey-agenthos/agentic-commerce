@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { newId } from '../id.js';
 import {
   boolean,
   char,
@@ -28,6 +29,7 @@ import { citext } from './identity.js';
 import { asset } from './media.js';
 import { priceList } from './price-lists.js';
 import { product, productVariant } from './products.js';
+import { promotionRule, voucherCode } from './discounts.js';
 import { currency } from './reference-data.js';
 import { taxClass } from './taxes.js';
 import { environment } from './tenancy.js';
@@ -403,6 +405,79 @@ export const checkoutLine = pgTable(
   ],
 );
 export type CheckoutLineRow = typeof checkoutLine.$inferSelect;
+
+// §5.3 `checkout_discount`: one row per AppliedDiscount (F13 §8.1.3, 01 §6.3), replaced on every
+// recalculation that changes outputs. Immutable rows: no standard update columns.
+export const CHECKOUT_DISCOUNT_SCOPES = ['line', 'order', 'shipping'] as const;
+export const CHECKOUT_DISCOUNT_SOURCES = [
+  'promotion',
+  'voucher',
+  'bundle_offer',
+  'loyalty',
+  'manual',
+  'price_list',
+] as const;
+
+export const checkoutDiscount = pgTable(
+  'checkout_discount',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    checkout_id: uuid('checkout_id')
+      .notNull()
+      .references(() => checkout.id, { onDelete: 'cascade' }),
+    engine_ref: text('engine_ref').notNull(),
+    sort: smallint('sort').notNull(),
+    scope: text('scope').$type<(typeof CHECKOUT_DISCOUNT_SCOPES)[number]>().notNull(),
+    line_id: uuid('line_id').references(() => checkoutLine.id, { onDelete: 'cascade' }),
+    source: text('source').$type<(typeof CHECKOUT_DISCOUNT_SOURCES)[number]>().notNull(),
+    source_id: uuid('source_id'),
+    promotion_rule_id: uuid('promotion_rule_id').references(() => promotionRule.id, {
+      onDelete: 'set null',
+    }),
+    voucher_code: text('voucher_code'),
+    voucher_code_id: uuid('voucher_code_id').references(() => voucherCode.id, {
+      onDelete: 'set null',
+    }),
+    discount_class: text('discount_class').$type<'catalogue' | 'line' | 'order' | 'shipping'>(),
+    promotion_type: text('promotion_type'),
+    name: text('name').notNull(),
+    reason: text('reason'),
+    value_type: text('value_type').$type<'fixed' | 'percentage' | 'fixed_price'>().notNull(),
+    value: numeric('value', { precision: 19, scale: 4 }).notNull(),
+    amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
+    currency: char('currency', { length: 3 })
+      .notNull()
+      .references(() => currency.code),
+    allocations: jsonb('allocations')
+      .$type<{ line_id: string; amount: string }[]>()
+      .notNull()
+      .default([]),
+    quantity_affected: integer('quantity_affected'),
+    application_count: integer('application_count'),
+    is_gift_reward: boolean('is_gift_reward').notNull().default(false),
+    unit_amounts:
+      jsonb('unit_amounts').$type<{ line_id: string; units: number; unit_discount: string }[]>(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('checkout_discount_scope', sql`${t.scope} IN ('line', 'order', 'shipping')`),
+    check(
+      'checkout_discount_source',
+      sql`${t.source} IN ('promotion', 'voucher', 'bundle_offer', 'loyalty', 'manual', 'price_list')`,
+    ),
+    check('checkout_discount_line', sql`(${t.scope} = 'line') = (${t.line_id} IS NOT NULL)`),
+    check('checkout_discount_amount', sql`${t.amount} >= 0`),
+    check(
+      'checkout_discount_value_type',
+      sql`${t.value_type} IN ('fixed', 'percentage', 'fixed_price')`,
+    ),
+    check('checkout_discount_name_length', sql`char_length(${t.name}) <= 255`),
+    index('ix_checkout_discount').on(t.environment_id, t.checkout_id, t.sort),
+  ],
+);
+export type CheckoutDiscountRow = typeof checkoutDiscount.$inferSelect;
 
 /** F15 §5.6 `channel_checkout_settings`: one row per channel, created with it (03 S-05). */
 export const channelCheckoutSettings = pgTable(
