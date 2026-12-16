@@ -65,6 +65,8 @@ export const CROSS_ENV_REASONS = {
     "F13.9: the code batch job lists the environments that have pending voucher code generation or import batches, then runs each batch inside that environment's scope.",
   discount_reservation_sweep:
     "F13.10: the sweeper lists the environments that have expired voucher or promotion reservations, then marks them released inside that environment's scope.",
+  store_credit_expiry_scan:
+    "F13.14: the hourly store credit job lists the environments that have store credit lots past their expiry, then expires them account by account inside that environment's scope.",
   discount_refresh_claim:
     "F13.4: the refresh job lists the environments that have queued promotion materializations, product re-matches or price cache refreshes, then drains each queue inside that environment's scope.",
   media_version_purge_scan:

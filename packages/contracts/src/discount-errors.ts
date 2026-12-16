@@ -1,7 +1,7 @@
 import { defineMessage } from '@commerce/messages';
 import { ApiError } from './errors.js';
 
-// F13 §8.8.2, §8.9 and §8.11 (gift cards) domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status
+// F13 §8.8.2, §8.9, §8.11 (gift cards) and §8.15 (store credit) domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status
 // of each code. Codes a shopper sees on a checkout come back in `voucher_code_states` with the same
 // key; these are the ones an operation rejects with.
 
@@ -315,6 +315,56 @@ export const DISCOUNT_ERRORS = {
       source: "Gift cards can't be used to buy gift cards.",
       description:
         'Message of the gift card error code GIFT_CARD_CANNOT_PAY_FOR_GIFT_CARD, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  STORE_CREDIT_INSUFFICIENT: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.STORE_CREDIT_INSUFFICIENT',
+      source: 'The store credit balance is too low for this amount.',
+      description:
+        'Message of the store credit error code STORE_CREDIT_INSUFFICIENT, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  STORE_CREDIT_ACCOUNT_FROZEN: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.STORE_CREDIT_ACCOUNT_FROZEN',
+      source: "This store credit can't be used right now.",
+      description:
+        'Message of the store credit error code STORE_CREDIT_ACCOUNT_FROZEN (the account is frozen for review), shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  STORE_CREDIT_UNAVAILABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.STORE_CREDIT_UNAVAILABLE',
+      source: "Store credit isn't available for this order.",
+      description:
+        'Message of the store credit error code STORE_CREDIT_UNAVAILABLE (store credit is turned off, the account is closed or the shopper is not signed in), shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  STORE_CREDIT_NEGATIVE_BALANCE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.STORE_CREDIT_NEGATIVE_BALANCE',
+      source: 'The adjustment would make the store credit balance negative.',
+      description:
+        'Message of the store credit error code STORE_CREDIT_NEGATIVE_BALANCE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  STORE_CREDIT_NONZERO_BALANCE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.STORE_CREDIT_NONZERO_BALANCE',
+      source: 'Only a store credit account with a zero balance can be closed.',
+      description:
+        'Message of the store credit error code STORE_CREDIT_NONZERO_BALANCE, shown to developers and in the dashboard when a request fails.',
       ui_element: 'message',
     }),
   },

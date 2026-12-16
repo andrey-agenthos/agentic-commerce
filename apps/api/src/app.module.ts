@@ -44,6 +44,7 @@ import { resolveInventoryDependencies, type InventoryModuleOptions } from './inv
 import { EngineStockAvailability } from './inventory/storefront-availability.js';
 import { DiscountPriceGuard } from './discounts/catalogue-cache.js';
 import { DiscountsModule, type DiscountsModuleConfig } from './discounts/discounts.module.js';
+import { DiscountRefundCredits } from './discounts/refund-credits.js';
 import { resolveDiscountDependencies } from './discounts/ports.js';
 import { PriceListsModule, type PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import { CheckoutModule } from './checkout/checkout.module.js';
@@ -207,7 +208,8 @@ export class AppModule implements OnApplicationShutdown {
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
     // F18 ↔ F16 (F18.3): one set of order dependencies, shared by the orders module and the
     // payment-status callback F16 calls after every transaction recompute.
-    const orderDeps = resolveOrderDependencies(orders);
+    // F13.14: store credit and gift card refund destinations come from the discounts module.
+    const orderDeps = resolveOrderDependencies({ credits: new DiscountRefundCredits(), ...orders });
     // F04.11: one client per process, so the circuit breakers and the response cache are shared.
     const extensionClient = new SyncExtensionClient({
       vault: resolveWebhookDependencies(webhooks).vault,
