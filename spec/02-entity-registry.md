@@ -331,8 +331,8 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 |---|---|---|---|
 | `sales_order` | E | `ord` | number, status, channel, customer/email, addresses (jsonb snapshots), currency, totals, charge_status, authorize_status, `origin` (checkout, draft, reissue, import, api), `checkout_id`, `original_order_id`, delivery snapshot, customer note, language |
 | `order_line` | E | `orl` | Snapshot of product/variant names, SKU, attributes, quantities (ordered, fulfilled, returned, refunded), unit prices net/gross, undiscounted prices, tax rate/class, `is_gift`, `bundle_parent_line_id` |
-| `order_discount` | E | — | AppliedDiscount rows |
-| `order_event` | E | — | Timeline (placed, confirmed, payment events, notes, emails sent, edits, fulfillment, returns) |
+| `order_discount` | E | `odi` | AppliedDiscount rows |
+| `order_event` | E | `oev` | Timeline (placed, confirmed, payment events, notes, emails sent, edits, fulfillment, returns); notes are addressed by id (`order.update_note`) |
 | `order_fulfillment` | E | `ful` | number per order, warehouse, status (pending, approved, fulfilled/shipped, delivered, cancelled, returned), tracking |
 | `order_fulfillment_line` | E | — | |
 | `order_return` | E | `ret` | RMA: status, reason, resolution (refund, exchange, store credit), return label |

@@ -1579,7 +1579,7 @@ send_invoice(inv, to = o.customer_email): F19 transactional template `order_invo
 ```
 allocate_number(kind, o or ctx):
     fmt = F05.store_settings.number_formats[kind]           -- {format, start, reset, scope}
-    scope_key = fmt.scope == 'channel' ? o.channel_id : 'env'
+    scope_key = fmt.scope == 'channel' ? o.channel_id : 'environment'     -- F05 sequenceKey()
     period_key = fmt.reset == 'yearly' ? yyyy(now, store tz) : fmt.reset == 'monthly' ? yyyy-mm : 'all'
     INSERT INTO order_number_sequence(environment_id, kind, scope_key, period_key, next_value)
         VALUES (:env, :kind, :scope, :period, :start + 1)
@@ -1588,7 +1588,7 @@ allocate_number(kind, o or ctx):
     return F05.render_number(fmt.format, seq, {channel_code, order_number, date})
 fulfillment numbers: seq = o.next_fulfillment_seq (incremented under order row lock), rendered with fmt 'fulfillment'
 ```
-Uniqueness collisions (format change producing an existing number) ⇒ retry with next value up to 5 times, then `NUMBER_FORMAT_COLLISION` (F05 validation prevents most cases).
+Uniqueness collisions (format change producing an existing number) ⇒ retry with next value up to 5 times, then `NUMBER_FORMAT_COLLISION` (F05 validation prevents most cases). The upsert takes `greatest(next_value, start)` so a raised `start` (F05 allows increases) takes effect; non-production environments prefix the rendered number with `non_production_number_prefix` (F05 §5.1.2). F05 reads the sequences through its `NumberSequences` port, implemented by F18.
 
 ### 8.18 Picking list & packing slip
 

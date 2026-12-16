@@ -1,0 +1,920 @@
+// F18 §9 orders: the order resource and its read API, notes, tags and metadata (slice F18.1),
+// channel order settings (§9.9) and number sequences, with their events (§10.1). Later slices add
+// payment, cancellation and fulfillment operations. Handlers: apps/api/src/orders.
+import { z } from 'zod';
+import { eventRegistry } from '../events.js';
+import { listInput, listOutput } from '../list.js';
+import { registry } from './registry.js';
+
+export const MAX_ORDER_TAGS = 50;
+export const ORDER_TAG_PATTERN = /^[\p{L}\p{N} _:-]{1,64}$/u;
+export const MAX_NOTE_LENGTH = 5000;
+/** BR §5.4: notes are editable by their author for 24 hours. */
+export const NOTE_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export const ORDER_STATUS_VALUES = [
+  'draft',
+  'unconfirmed',
+  'unfulfilled',
+  'partially_fulfilled',
+  'fulfilled',
+  'partially_returned',
+  'returned',
+  'cancelled',
+  'expired',
+] as const;
+export const ORDER_ORIGIN_VALUES = ['checkout', 'draft', 'reissue', 'import', 'api'] as const;
+export const ORDER_CHARGE_STATUS_VALUES = ['none', 'partial', 'full', 'overcharged'] as const;
+export const ORDER_AUTHORIZE_STATUS_VALUES = ['none', 'partial', 'full'] as const;
+export const ORDER_REFUND_STATUS_VALUES = ['none', 'partial', 'full'] as const;
+export const ORDER_SHIPMENT_STATUS_VALUES = [
+  'not_applicable',
+  'none',
+  'partially_shipped',
+  'shipped',
+  'partially_delivered',
+  'delivered',
+] as const;
+export const ORDER_DELIVERY_TYPE_VALUES = [
+  'shipping',
+  'collection_point',
+  'pickup_point',
+  'local_delivery',
+  'external',
+  'none',
+] as const;
+export const ORDER_RISK_LEVEL_VALUES = ['unknown', 'low', 'medium', 'high'] as const;
+export const ORDER_HOLD_REASON_VALUES = [
+  'risk_review',
+  'payment_review',
+  'address_verification',
+  'customer_request',
+  'stock_issue',
+  'manual',
+] as const;
+export const ORDER_CANCEL_REASON_VALUES = [
+  'customer_request',
+  'payment_failed',
+  'payment_expired',
+  'fraud',
+  'out_of_stock',
+  'duplicate',
+  'staff_other',
+  'edit_removed_all',
+] as const;
+export const FULFILLMENT_STATUS_VALUES = [
+  'waiting_for_approval',
+  'pending',
+  'fulfilled',
+  'shipped',
+  'ready_for_pickup',
+  'delivered',
+  'cancelled',
+] as const;
+/** §9.1 `available_actions`: what the dashboard renders buttons from. */
+export const ORDER_ACTION_VALUES = [
+  'confirm',
+  'fulfill',
+  'capture',
+  'void',
+  'mark_as_paid',
+  'send_payment_link',
+  'refund',
+  'return',
+  'cancel',
+  'cancel_items',
+  'edit',
+  'add_note',
+  'hold',
+  'release_hold',
+  'request_invoice',
+] as const;
+
+const Json = z.record(z.string(), z.unknown());
+/** `ord_…`, `#1042`, `number:1042` or `ext:<external_reference>`. */
+const OrderReference = z.string().min(1).max(300);
+const Reference = z.string().min(1).max(100);
+const queryList = <T extends z.ZodType>(items: T, max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' ? value.split(',') : value),
+    z.array(items).max(max),
+  );
+const Decimal = z.string();
+const NetGross = z.object({ net: Decimal, gross: Decimal });
+const Actor = z.object({ type: z.string(), id: z.string().nullable() });
+
+export const OrderAddressSchema = z.object({
+  first_name: z.string().nullable(),
+  last_name: z.string().nullable(),
+  company_name: z.string().nullable(),
+  street_address_1: z.string(),
+  street_address_2: z.string().nullable(),
+  city: z.string(),
+  city_area: z.string().nullable(),
+  postal_code: z.string().nullable(),
+  country: z.string(),
+  country_area: z.string().nullable(),
+  phone: z.string().nullable(),
+  vat_id: z.string().nullable(),
+});
+export type OrderAddress = z.infer<typeof OrderAddressSchema>;
+
+export const OrderLineSchema = z.object({
+  id: z.string(),
+  sort: z.number().int(),
+  variant_id: z.string().nullable(),
+  product_id: z.string().nullable(),
+  product_type_kind: z.string(),
+  product_name: z.string(),
+  variant_name: z.string(),
+  translated_product_name: z.string().nullable(),
+  translated_variant_name: z.string().nullable(),
+  sku: z.string().nullable(),
+  gtin: z.string().nullable(),
+  attributes: z.array(
+    z.object({ slug: z.string(), name: z.string(), values: z.array(z.string()) }),
+  ),
+  category_name: z.string().nullable(),
+  brand_name: z.string().nullable(),
+  thumbnail_asset_id: z.string().nullable(),
+  is_shipping_required: z.boolean(),
+  quantity: z.number().int(),
+  quantity_cancelled: z.number().int(),
+  quantity_fulfilled: z.number().int(),
+  quantity_in_pending_fulfillments: z.number().int(),
+  quantity_to_fulfill: z.number().int(),
+  quantity_returned: z.number().int(),
+  quantity_refunded: z.number().int(),
+  quantity_allocated: z.number().int(),
+  quantity_backordered: z.number().int(),
+  undiscounted_unit_price: NetGross,
+  unit_price: NetGross,
+  unit_discount: z
+    .object({
+      amount: Decimal,
+      type: z.string().nullable(),
+      value: Decimal.nullable(),
+      reason: z.string().nullable(),
+    })
+    .nullable(),
+  line_subtotal: NetGross,
+  order_discount_allocated: Decimal,
+  total_price: NetGross,
+  tax: z.object({
+    rate: Decimal,
+    amount: Decimal,
+    class: z.string().nullable(),
+    country: z.string().nullable(),
+  }),
+  is_gift: z.boolean(),
+  is_gift_card: z.boolean(),
+  is_preorder: z.boolean(),
+  preorder_ships_on: z.string().nullable(),
+  bundle_parent_line_id: z.string().nullable(),
+  fulfillment_status: z.enum(['unfulfilled', 'partially_fulfilled', 'fulfilled', 'cancelled']),
+  unit_cost: z.object({ amount: Decimal }).nullable(),
+  is_price_overridden: z.boolean(),
+  price_override_reason: z.string().nullable(),
+  metadata: Json,
+});
+export type OrderLine = z.infer<typeof OrderLineSchema>;
+
+export const OrderDiscountSchema = z.object({
+  id: z.string(),
+  scope: z.enum(['line', 'order', 'shipping']),
+  line_id: z.string().nullable(),
+  source: z.string(),
+  source_id: z.string().nullable(),
+  voucher_code: z.string().nullable(),
+  name: z.string(),
+  translated_name: z.string().nullable(),
+  reason: z.string().nullable(),
+  value_type: z.string(),
+  value: Decimal,
+  amount: Decimal,
+  currency: z.string(),
+  allocations: z.array(z.object({ line_id: z.string(), amount: Decimal })),
+});
+
+export const FulfillmentSchema = z.object({
+  id: z.string(),
+  number: z.string(),
+  sequence: z.number().int(),
+  status: z.enum(FULFILLMENT_STATUS_VALUES),
+  warehouse: z.object({ id: z.string(), name: z.string() }).nullable(),
+  delivery_type: z.string(),
+  source: z.string(),
+  lines: z.array(
+    z.object({
+      order_line_id: z.string(),
+      quantity: z.number().int(),
+      quantity_returned: z.number().int(),
+    }),
+  ),
+  carrier: z.string().nullable(),
+  tracking_number: z.string().nullable(),
+  tracking_url: z.string().nullable(),
+  shipping_method_name: z.string().nullable(),
+  pickup_code_hint: z.string().nullable(),
+  picked_up_by_name: z.string().nullable(),
+  notify_customer: z.boolean(),
+  stock_exceeded: z.boolean(),
+  approved_at: z.string().nullable(),
+  fulfilled_at: z.string().nullable(),
+  shipped_at: z.string().nullable(),
+  ready_for_pickup_at: z.string().nullable(),
+  delivered_at: z.string().nullable(),
+  cancelled_at: z.string().nullable(),
+  cancel_reason: z.string().nullable(),
+  external_reference: z.string().nullable(),
+  created_at: z.string(),
+  version: z.number().int(),
+});
+export type Fulfillment = z.infer<typeof FulfillmentSchema>;
+
+export const OrderTotalsSchema = z.object({
+  undiscounted_subtotal: NetGross,
+  subtotal: NetGross,
+  order_discount: Decimal,
+  line_discount: Decimal,
+  shipping: z.object({
+    net: Decimal,
+    gross: Decimal,
+    undiscounted_gross: Decimal,
+    tax_rate: Decimal,
+    tax: Decimal,
+    discount: Decimal,
+  }),
+  total: NetGross,
+  undiscounted_total: NetGross,
+  tax: Decimal,
+  total_discount: Decimal,
+});
+
+export const OrderPaymentSchema = z.object({
+  charge_status: z.enum(ORDER_CHARGE_STATUS_VALUES),
+  authorize_status: z.enum(ORDER_AUTHORIZE_STATUS_VALUES),
+  refund_status: z.enum(ORDER_REFUND_STATUS_VALUES),
+  total_authorized: Decimal,
+  total_charged: Decimal,
+  total_refunded: Decimal,
+  total_refund_pending: Decimal,
+  total_granted_refund: Decimal,
+  gift_card_tender: Decimal,
+  store_credit_tender: Decimal,
+  charge_basis: Decimal,
+  amount_due: Decimal,
+  payment_method_summary: z.string().nullable(),
+  payment_due_at: z.string().nullable(),
+});
+
+export const OrderSchema = z.object({
+  id: z.string(),
+  number: z.string().nullable(),
+  draft_number: z.string().nullable(),
+  status: z.enum(ORDER_STATUS_VALUES),
+  origin: z.enum(ORDER_ORIGIN_VALUES),
+  reissue_reason: z.string().nullable(),
+  original_order_id: z.string().nullable(),
+  channel: z.object({
+    id: z.string(),
+    slug: z.string(),
+    code: z.string(),
+    currency: z.string(),
+    color: z.string().nullable(),
+  }),
+  customer: z
+    .object({
+      id: z.string().nullable(),
+      email: z.string().nullable(),
+      first_name: z.string().nullable(),
+      last_name: z.string().nullable(),
+      is_guest: z.boolean(),
+    })
+    .nullable(),
+  customer_email: z.string().nullable(),
+  customer_phone: z.string().nullable(),
+  customer_locale: z.string(),
+  customer_note: z.string().nullable(),
+  billing_address: OrderAddressSchema.nullable(),
+  shipping_address: OrderAddressSchema.nullable(),
+  requires_shipping: z.boolean(),
+  currency: z.string(),
+  prices_entered_with_tax: z.boolean(),
+  display_gross_prices: z.boolean(),
+  lines: z.array(OrderLineSchema),
+  discounts: z.array(OrderDiscountSchema),
+  delivery: z.object({
+    type: z.enum(ORDER_DELIVERY_TYPE_VALUES),
+    method: z.object({ id: z.string().nullable(), name: z.string().nullable() }).nullable(),
+    collection_point_warehouse_id: z.string().nullable(),
+    snapshot: Json.nullable(),
+    estimate: z.object({ min_date: z.string().nullable(), max_date: z.string().nullable() }),
+    total_weight_grams: Decimal,
+  }),
+  totals: OrderTotalsSchema,
+  payment: OrderPaymentSchema,
+  shipment_status: z.enum(ORDER_SHIPMENT_STATUS_VALUES),
+  fulfillments: z.array(FulfillmentSchema),
+  risk: z.object({
+    level: z.enum(ORDER_RISK_LEVEL_VALUES),
+    score: Decimal.nullable(),
+    signals: z.array(Json),
+  }),
+  is_on_hold: z.boolean(),
+  hold: z
+    .object({
+      reason: z.enum(ORDER_HOLD_REASON_VALUES),
+      note: z.string().nullable(),
+      held_at: z.string().nullable(),
+      held_by: Actor.nullable(),
+    })
+    .nullable(),
+  tags: z.array(z.string()),
+  is_test: z.boolean(),
+  public_token: z.string(),
+  external_reference: z.string().nullable(),
+  lines_count: z.number().int(),
+  items_quantity: z.number().int(),
+  placed_at: z.string().nullable(),
+  confirmed_at: z.string().nullable(),
+  paid_at: z.string().nullable(),
+  fulfilled_at: z.string().nullable(),
+  delivered_at: z.string().nullable(),
+  cancelled_at: z.string().nullable(),
+  cancel_reason: z.enum(ORDER_CANCEL_REASON_VALUES).nullable(),
+  cancel_note: z.string().nullable(),
+  expired_at: z.string().nullable(),
+  metadata: Json,
+  private_metadata: Json,
+  version: z.number().int(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  available_actions: z.array(z.enum(ORDER_ACTION_VALUES)),
+});
+export type Order = z.infer<typeof OrderSchema>;
+
+export const OrderSummarySchema = z.object({
+  id: z.string(),
+  number: z.string().nullable(),
+  status: z.enum(ORDER_STATUS_VALUES),
+  origin: z.enum(ORDER_ORIGIN_VALUES),
+  placed_at: z.string().nullable(),
+  customer: z.object({
+    id: z.string().nullable(),
+    name: z.string().nullable(),
+    email: z.string().nullable(),
+    is_guest: z.boolean(),
+  }),
+  channel: z.object({
+    id: z.string(),
+    code: z.string(),
+    slug: z.string(),
+    color: z.string().nullable(),
+  }),
+  charge_status: z.enum(ORDER_CHARGE_STATUS_VALUES),
+  authorize_status: z.enum(ORDER_AUTHORIZE_STATUS_VALUES),
+  refund_status: z.enum(ORDER_REFUND_STATUS_VALUES),
+  shipment_status: z.enum(ORDER_SHIPMENT_STATUS_VALUES),
+  total: z.object({ amount: Decimal, currency: z.string() }),
+  items_quantity: z.number().int(),
+  delivery_type: z.enum(ORDER_DELIVERY_TYPE_VALUES),
+  shipping_method_name: z.string().nullable(),
+  tags: z.array(z.string()),
+  risk_level: z.enum(ORDER_RISK_LEVEL_VALUES),
+  is_on_hold: z.boolean(),
+  is_test: z.boolean(),
+  promised_delivery_max_on: z.string().nullable(),
+  external_reference: z.string().nullable(),
+  metadata: Json,
+  version: z.number().int(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type OrderSummary = z.infer<typeof OrderSummarySchema>;
+
+export const OrderEventSchema = z.object({
+  id: z.string(),
+  order_id: z.string(),
+  type: z.string(),
+  occurred_at: z.string(),
+  actor: Actor,
+  message: z.string().nullable(),
+  is_customer_visible: z.boolean(),
+  data: Json,
+  fulfillment_id: z.string().nullable(),
+  refund_id: z.string().nullable(),
+  transaction_id: z.string().nullable(),
+  related_order_id: z.string().nullable(),
+  edited_at: z.string().nullable(),
+});
+export type OrderEvent = z.infer<typeof OrderEventSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// §9.2 read & general
+
+const StatusFilter = queryList(z.enum(ORDER_STATUS_VALUES), ORDER_STATUS_VALUES.length);
+
+export const orderList = registry.define({
+  name: 'order.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List orders',
+  summary:
+    'Orders (drafts excluded unless `status` asks for them), newest placed first by default. `search` matches number, email, customer name, phone, SKU, city, postal code and external reference; `#1042` matches the number exactly. Filter (predicate) by number, status, origin, channel_id, customer_id, customer_email, charge_status, authorize_status, refund_status, shipment_status, delivery_type, risk_level, is_on_hold, is_test, total_gross, placed_at and currency; `status`, `channel_ids`, `tags_any`, `tags_all`, `tags_none` and `country` are separate arguments. Channel-restricted callers see only their channels. Sort by number, placed_at, total_gross, customer, status or updated_at.',
+  input: listInput({
+    status: StatusFilter.optional(),
+    channel_ids: queryList(Reference, 50).optional(),
+    tags_any: queryList(z.string().max(64), 50).optional(),
+    tags_all: queryList(z.string().max(64), 50).optional(),
+    tags_none: queryList(z.string().max(64), 50).optional(),
+    country: queryList(z.string().length(2), 50).optional(),
+  }),
+  output: listOutput(OrderSummarySchema),
+  permissions: ['orders:read'],
+  channelScoped: true,
+});
+
+export const orderGet = registry.define({
+  name: 'order.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get an order',
+  summary:
+    'One order with its lines, discounts, totals, payment and shipment state, fulfillments and the actions available to the caller. `id` is `ord_…`, `#1042`, `number:1042` or `ext:<external_reference>`. An order of a channel the caller may not see is NOT_FOUND.',
+  input: z.object({ id: OrderReference }),
+  output: OrderSchema,
+  permissions: ['orders:read'],
+  channelScoped: true,
+});
+
+export const orderTimeline = registry.define({
+  name: 'order.timeline',
+  surface: 'admin',
+  kind: 'list',
+  title: 'Order timeline',
+  summary:
+    'The business history of an order (payment, fulfillment, note, status and system events), newest first. `types` keeps only these event types.',
+  input: listInput({
+    id: OrderReference,
+    types: queryList(z.string().max(64), 60).optional(),
+  }),
+  output: listOutput(OrderEventSchema),
+  permissions: ['orders:read'],
+  channelScoped: true,
+  http: { method: 'GET', path: '/order/{id}/timeline' },
+});
+
+export const orderAddNote = registry.define({
+  name: 'order.add_note',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Add a note to an order',
+  summary:
+    'A note of 1 to 5000 characters on the order timeline. `is_customer_visible` shows it in the storefront order timeline; `notify_customer` (visible notes only) asks for an email.',
+  input: z.object({
+    id: OrderReference,
+    message: z.string().min(1).max(MAX_NOTE_LENGTH),
+    is_customer_visible: z.boolean().default(false),
+    notify_customer: z.boolean().default(false),
+  }),
+  output: OrderEventSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  http: { method: 'POST', path: '/order/{id}/notes' },
+});
+
+export const orderUpdateNote = registry.define({
+  name: 'order.update_note',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update an order note',
+  summary:
+    'Edits a note within 24 hours of adding it (NOTE_EDIT_WINDOW_PASSED). Only the author can edit; `orders:manage_notes` also covers notes of others.',
+  input: z.object({
+    event_id: Reference,
+    message: z.string().min(1).max(MAX_NOTE_LENGTH),
+    is_customer_visible: z.boolean().optional(),
+  }),
+  output: OrderEventSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  supportsExpectedVersion: false,
+  http: { method: 'PATCH', path: '/order-note/{event_id}' },
+});
+
+export const orderDeleteNote = registry.define({
+  name: 'order.delete_note',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Delete an order note',
+  summary:
+    'Deletes a note within 24 hours of adding it (kept for the audit trail). Notes of other staff need `orders:manage_notes`.',
+  input: z.object({ event_id: Reference }),
+  output: z.object({ deleted: z.literal(true) }),
+  permissions: ['orders:write'],
+  channelScoped: true,
+  destructive: true,
+  http: { method: 'DELETE', path: '/order-note/{event_id}' },
+});
+
+export const orderUpdateMeta = registry.define({
+  name: 'order.update_meta',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update order tags and metadata',
+  summary:
+    'Changes what is not part of the commercial record: metadata keys (`null` deletes a key), tags (lowercased, at most 50), the external reference (unique) and the customer note. Accepts `expected_version`.',
+  input: z.object({
+    id: OrderReference,
+    metadata: Json.optional(),
+    private_metadata: Json.optional(),
+    tags_add: z.array(z.string().min(1).max(64)).max(MAX_ORDER_TAGS).optional(),
+    tags_remove: z.array(z.string().min(1).max(64)).max(MAX_ORDER_TAGS).optional(),
+    external_reference: z.string().min(1).max(255).nullable().optional(),
+    customer_note: z.string().max(2000).nullable().optional(),
+  }),
+  output: OrderSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+  http: { method: 'PATCH', path: '/order/{id}' },
+});
+
+// ---------------------------------------------------------------------------------------------
+// §9.9 settings
+
+const Minutes = (min: number, max: number) => z.number().int().min(min).max(max);
+const Percent = z.string().regex(/^\d{1,3}(\.\d{1,4})?$/);
+
+export const ChannelOrderSettingsSchema = z.object({
+  channel_id: z.string(),
+  auto_confirm_orders: z.boolean(),
+  auto_confirm_requires_payment: z.boolean(),
+  hold_risk_level: z.enum(['none', 'medium', 'high']),
+  auto_fulfill_digital: z.boolean(),
+  auto_fulfill_gift_cards: z.boolean(),
+  auto_fulfill_services: z.boolean(),
+  fulfillment_requires_approval: z.boolean(),
+  use_pending_fulfillment_step: z.boolean(),
+  allow_unpaid_fulfillment: z.boolean(),
+  mark_shipped_on_label_purchase: z.boolean(),
+  capture_on_fulfillment: z.boolean(),
+  allow_mark_as_paid: z.boolean(),
+  allow_unpaid_orders: z.boolean(),
+  unpaid_order_expiry_minutes: z.number().int().nullable(),
+  unpaid_reminder_offsets_minutes: z.array(z.number().int()),
+  delete_expired_orders_after_days: z.number().int().nullable(),
+  draft_order_expiry_days: z.number().int().nullable(),
+  draft_line_price_freeze_hours: z.number().int(),
+  include_draft_order_in_voucher_usage: z.boolean(),
+  edit_window_minutes: z.number().int().nullable(),
+  allow_edit_after_payment: z.boolean(),
+  edit_additional_payment_mode: z.enum([
+    'payment_link',
+    'charge_stored_method',
+    'increase_authorization',
+    'manual',
+  ]),
+  edit_refund_mode: z.enum(['auto_refund', 'grant_only']),
+  customer_cancel_window_minutes: z.number().int().nullable(),
+  allow_customer_returns: z.boolean(),
+  return_window_days: z.number().int(),
+  return_window_anchor: z.enum(['delivered', 'fulfilled', 'placed']),
+  return_requires_approval: z.boolean(),
+  require_refund_reason: z.boolean(),
+  allowed_return_resolutions: z.array(z.enum(['refund', 'store_credit', 'exchange'])),
+  return_shipping_paid_by: z.enum(['customer', 'merchant', 'by_reason']),
+  return_shipping_fee_amount: Decimal.nullable(),
+  restocking_fee_percent: Decimal,
+  return_label_mode: z.enum(['none', 'manual', 'auto']),
+  return_ship_by_days: z.number().int(),
+  store_credit_bonus_percent: Decimal,
+  invoice_provider: z.enum(['none', 'internal', 'app', 'integration']),
+  auto_issue_invoice_on: z.enum(['never', 'order_placed', 'order_paid', 'order_fulfilled']),
+  auto_send_invoice: z.boolean(),
+  credit_note_on_refund: z.enum(['never', 'auto', 'manual']),
+  proforma_for_unpaid: z.boolean(),
+  version: z.number().int(),
+  updated_at: z.string().nullable(),
+});
+export type ChannelOrderSettings = z.infer<typeof ChannelOrderSettingsSchema>;
+
+export const channelOrderSettingsGet = registry.define({
+  name: 'channel_order_settings.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get channel order settings',
+  summary: 'The order policies of a channel (§5.14); defaults when the channel has no row yet.',
+  input: z.object({ channel_id: Reference }),
+  output: ChannelOrderSettingsSchema,
+  permissions: ['channels:read'],
+  http: { method: 'GET', path: '/channel/{channel_id}/order-settings' },
+});
+
+export const channelOrderSettingsUpdate = registry.define({
+  name: 'channel_order_settings.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update channel order settings',
+  summary:
+    'Changes order policies of a channel. Reminder offsets must be earlier than the unpaid order expiry. Accepts `expected_version`.',
+  input: z.object({
+    channel_id: Reference,
+    auto_confirm_orders: z.boolean().optional(),
+    auto_confirm_requires_payment: z.boolean().optional(),
+    hold_risk_level: z.enum(['none', 'medium', 'high']).optional(),
+    auto_fulfill_digital: z.boolean().optional(),
+    auto_fulfill_gift_cards: z.boolean().optional(),
+    auto_fulfill_services: z.boolean().optional(),
+    fulfillment_requires_approval: z.boolean().optional(),
+    use_pending_fulfillment_step: z.boolean().optional(),
+    allow_unpaid_fulfillment: z.boolean().optional(),
+    mark_shipped_on_label_purchase: z.boolean().optional(),
+    capture_on_fulfillment: z.boolean().optional(),
+    allow_mark_as_paid: z.boolean().optional(),
+    allow_unpaid_orders: z.boolean().optional(),
+    unpaid_order_expiry_minutes: Minutes(15, 43_200).nullable().optional(),
+    unpaid_reminder_offsets_minutes: z.array(Minutes(1, 43_200)).max(10).optional(),
+    delete_expired_orders_after_days: Minutes(1, 3650).nullable().optional(),
+    draft_order_expiry_days: Minutes(1, 365).nullable().optional(),
+    draft_line_price_freeze_hours: Minutes(0, 720).optional(),
+    include_draft_order_in_voucher_usage: z.boolean().optional(),
+    edit_window_minutes: Minutes(1, 525_600).nullable().optional(),
+    allow_edit_after_payment: z.boolean().optional(),
+    edit_additional_payment_mode: z
+      .enum(['payment_link', 'charge_stored_method', 'increase_authorization', 'manual'])
+      .optional(),
+    edit_refund_mode: z.enum(['auto_refund', 'grant_only']).optional(),
+    customer_cancel_window_minutes: Minutes(1, 10_080).nullable().optional(),
+    allow_customer_returns: z.boolean().optional(),
+    return_window_days: Minutes(0, 3650).optional(),
+    return_window_anchor: z.enum(['delivered', 'fulfilled', 'placed']).optional(),
+    return_requires_approval: z.boolean().optional(),
+    require_refund_reason: z.boolean().optional(),
+    allowed_return_resolutions: z
+      .array(z.enum(['refund', 'store_credit', 'exchange']))
+      .max(3)
+      .optional(),
+    return_shipping_paid_by: z.enum(['customer', 'merchant', 'by_reason']).optional(),
+    return_shipping_fee_amount: z
+      .string()
+      .regex(/^\d{1,15}(\.\d{1,4})?$/)
+      .nullable()
+      .optional(),
+    restocking_fee_percent: Percent.optional(),
+    return_label_mode: z.enum(['none', 'manual', 'auto']).optional(),
+    return_ship_by_days: Minutes(1, 90).optional(),
+    store_credit_bonus_percent: Percent.optional(),
+    invoice_provider: z.enum(['none', 'internal', 'app', 'integration']).optional(),
+    auto_issue_invoice_on: z
+      .enum(['never', 'order_placed', 'order_paid', 'order_fulfilled'])
+      .optional(),
+    auto_send_invoice: z.boolean().optional(),
+    credit_note_on_refund: z.enum(['never', 'auto', 'manual']).optional(),
+    proforma_for_unpaid: z.boolean().optional(),
+  }),
+  output: ChannelOrderSettingsSchema,
+  permissions: ['orders:settings'],
+  supportsExpectedVersion: true,
+  http: { method: 'PATCH', path: '/channel/{channel_id}/order-settings' },
+});
+
+/** Kinds with a sequence of their own (fulfillments count per order, §8.17). */
+export const ORDER_SEQUENCE_KIND_VALUES = [
+  'order',
+  'draft_order',
+  'invoice',
+  'credit_note',
+  'return',
+] as const;
+
+export const orderNumberSequenceGet = registry.define({
+  name: 'order_number_sequence.get',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Get a number sequence',
+  summary:
+    'Where the sequence of a document kind stands for the current period: the next value and how the next number will look. `channel_id` is needed for channel-scoped formats.',
+  input: z.object({
+    kind: z.enum(ORDER_SEQUENCE_KIND_VALUES),
+    channel_id: Reference.optional(),
+  }),
+  output: z.object({
+    kind: z.string(),
+    scope_key: z.string(),
+    current_period: z.string(),
+    next_value: z.number().int(),
+    preview: z.string(),
+  }),
+  permissions: ['settings:read'],
+  http: { method: 'GET', path: '/order-number-sequence/{kind}' },
+});
+
+// ---------------------------------------------------------------------------------------------
+// §10.1 events
+
+export const OrderEventDataSchema = OrderSchema.omit({
+  private_metadata: true,
+  public_token: true,
+  available_actions: true,
+});
+
+const SAMPLE_MONEY = { net: '100.00', gross: '123.00' };
+export const SAMPLE_ORDER_EVENT_DATA: z.input<typeof OrderEventDataSchema> = {
+  id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+  number: '1042',
+  draft_number: null,
+  status: 'unfulfilled',
+  origin: 'checkout',
+  reissue_reason: null,
+  original_order_id: null,
+  channel: {
+    id: 'chn_2KqX7mQ2nWc9RtYb1KzLpE',
+    slug: 'ba',
+    code: 'BA',
+    currency: 'BAM',
+    color: null,
+  },
+  customer: null,
+  customer_email: 'anna@example.com',
+  customer_phone: null,
+  customer_locale: 'bs',
+  customer_note: null,
+  billing_address: null,
+  shipping_address: null,
+  requires_shipping: true,
+  currency: 'BAM',
+  prices_entered_with_tax: true,
+  display_gross_prices: true,
+  lines: [],
+  discounts: [],
+  delivery: {
+    type: 'shipping',
+    method: null,
+    collection_point_warehouse_id: null,
+    snapshot: null,
+    estimate: { min_date: null, max_date: null },
+    total_weight_grams: '0.000',
+  },
+  totals: {
+    undiscounted_subtotal: SAMPLE_MONEY,
+    subtotal: SAMPLE_MONEY,
+    order_discount: '0.00',
+    line_discount: '0.00',
+    shipping: {
+      net: '0.00',
+      gross: '0.00',
+      undiscounted_gross: '0.00',
+      tax_rate: '0.0000',
+      tax: '0.00',
+      discount: '0.00',
+    },
+    total: SAMPLE_MONEY,
+    undiscounted_total: SAMPLE_MONEY,
+    tax: '23.00',
+    total_discount: '0.00',
+  },
+  payment: {
+    charge_status: 'none',
+    authorize_status: 'none',
+    refund_status: 'none',
+    total_authorized: '0.00',
+    total_charged: '0.00',
+    total_refunded: '0.00',
+    total_refund_pending: '0.00',
+    total_granted_refund: '0.00',
+    gift_card_tender: '0.00',
+    store_credit_tender: '0.00',
+    charge_basis: '123.00',
+    amount_due: '123.00',
+    payment_method_summary: null,
+    payment_due_at: null,
+  },
+  shipment_status: 'none',
+  fulfillments: [],
+  risk: { level: 'unknown', score: null, signals: [] },
+  is_on_hold: false,
+  hold: null,
+  tags: [],
+  is_test: false,
+  external_reference: null,
+  lines_count: 0,
+  items_quantity: 0,
+  placed_at: '2026-12-02T10:15:00.000Z',
+  confirmed_at: '2026-12-02T10:15:00.000Z',
+  paid_at: null,
+  fulfilled_at: null,
+  delivered_at: null,
+  cancelled_at: null,
+  cancel_reason: null,
+  cancel_note: null,
+  expired_at: null,
+  metadata: {},
+  version: 1,
+  created_at: '2026-12-02T10:15:00.000Z',
+  updated_at: '2026-12-02T10:15:00.000Z',
+};
+
+/** An `order.*` event whose payload is the order snapshot (§10.1). */
+export const orderEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F18',
+    subjectType: 'order',
+    description,
+    data: OrderEventDataSchema,
+    sample: SAMPLE_ORDER_EVENT_DATA,
+    requiredPermission: 'orders:read',
+    containsPii: true,
+    channelScoped: true,
+  });
+
+export const orderUpdated = orderEvent(
+  'order.updated',
+  'An order changed (status, addresses, tags, metadata, customer link, payment status); `changes` lists the changed fields.',
+);
+
+const NoteEventSchema = z.object({
+  order_id: z.string(),
+  event_id: z.string(),
+  message: z.string().optional(),
+  is_customer_visible: z.boolean(),
+  notify_customer: z.boolean().optional(),
+  author: Actor,
+});
+const noteEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F18',
+    subjectType: 'order',
+    description,
+    data: NoteEventSchema,
+    sample: {
+      order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+      event_id: 'oev_2KqX7mQ2nWc9RtYb1KzLpE',
+      message: 'Customer asked to deliver after 5 pm.',
+      is_customer_visible: false,
+      author: { type: 'user', id: null },
+    },
+    requiredPermission: 'orders:read',
+    containsPii: true,
+    channelScoped: true,
+  });
+export const orderNoteAdded = noteEvent('order.note_added', 'A note was added to an order.');
+export const orderNoteUpdated = noteEvent('order.note_updated', 'A note of an order changed.');
+
+export const channelOrderSettingsUpdated = eventRegistry.define({
+  type: 'channel.order_settings_updated',
+  emitterModule: 'F18',
+  subjectType: 'channel',
+  description: 'The order settings of a channel changed; `changes` lists the fields.',
+  data: ChannelOrderSettingsSchema,
+  sample: {
+    channel_id: 'chn_2KqX7mQ2nWc9RtYb1KzLpE',
+    auto_confirm_orders: true,
+    auto_confirm_requires_payment: false,
+    hold_risk_level: 'high',
+    auto_fulfill_digital: true,
+    auto_fulfill_gift_cards: true,
+    auto_fulfill_services: false,
+    fulfillment_requires_approval: false,
+    use_pending_fulfillment_step: false,
+    allow_unpaid_fulfillment: false,
+    mark_shipped_on_label_purchase: true,
+    capture_on_fulfillment: false,
+    allow_mark_as_paid: true,
+    allow_unpaid_orders: false,
+    unpaid_order_expiry_minutes: null,
+    unpaid_reminder_offsets_minutes: [1440, 4320],
+    delete_expired_orders_after_days: 60,
+    draft_order_expiry_days: 30,
+    draft_line_price_freeze_hours: 24,
+    include_draft_order_in_voucher_usage: false,
+    edit_window_minutes: null,
+    allow_edit_after_payment: true,
+    edit_additional_payment_mode: 'payment_link',
+    edit_refund_mode: 'grant_only',
+    customer_cancel_window_minutes: null,
+    allow_customer_returns: true,
+    return_window_days: 30,
+    return_window_anchor: 'delivered',
+    return_requires_approval: true,
+    require_refund_reason: false,
+    allowed_return_resolutions: ['refund', 'store_credit', 'exchange'],
+    return_shipping_paid_by: 'by_reason',
+    return_shipping_fee_amount: null,
+    restocking_fee_percent: '0.0000',
+    return_label_mode: 'manual',
+    return_ship_by_days: 14,
+    store_credit_bonus_percent: '0.0000',
+    invoice_provider: 'none',
+    auto_issue_invoice_on: 'never',
+    auto_send_invoice: true,
+    credit_note_on_refund: 'auto',
+    proforma_for_unpaid: false,
+    version: 1,
+    updated_at: null,
+  },
+  requiredPermission: 'channels:read',
+});

@@ -20,6 +20,7 @@ import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
 import type { SyncExtensionOptions } from '../../src/extensions/client.js';
 import type { CachePurger } from '@commerce/events';
 import type { CustomersModuleOptions } from '../../src/customers/ports.js';
+import type { OrdersModuleOptions } from '../../src/orders/ports.js';
 
 export type Json = Record<string, unknown>;
 export type ApiResult = { status: number; body: Json };
@@ -46,6 +47,8 @@ export async function startCatalogApp(options: {
   media?: MediaModuleOptions;
   /** F14: ports of the customer module (abuse counters, breach check, clock). */
   customers?: CustomersModuleOptions;
+  /** F18: ports of the orders module (store numbering, clock). */
+  orders?: OrdersModuleOptions;
   /** F24: ports of the integrations framework (adapters, entitlements, clock); the catalog is always seeded. */
   integrations?: IntegrationsModuleConfig;
   /** The environment kind; default `production`. */
@@ -122,6 +125,7 @@ export async function startCatalogApp(options: {
       ...(options.cachePurger ? { cachePurger: options.cachePurger } : {}),
       ...(options.media ? { media: options.media } : {}),
       ...(options.customers ? { customers: options.customers } : {}),
+      ...(options.orders ? { orders: options.orders } : {}),
       integrations: { seedCatalog: true, ...options.integrations },
       ...(options.attributes ? { attributes: options.attributes } : {}),
     },
