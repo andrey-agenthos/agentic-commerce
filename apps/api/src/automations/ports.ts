@@ -2,7 +2,11 @@ import { db, schema, sql } from '@commerce/db';
 import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { resolveForOrder } from '../customers/guest-profiles.js';
 import { findCustomer } from '../customers/lookup.js';
+import { DbCustomerReferences, type CustomerDependencies } from '../customers/ports.js';
+import type { OperationContext } from '../gateway/handlers.js';
+import { DEVELOPMENT_MESSAGING_TOKEN_KEY } from './consent-tokens.js';
 import {
   LateBoundProviders,
   NoSenderAlerts,
@@ -39,6 +43,14 @@ export interface CustomerDirectory {
    * (`customer.list_ids`); recorded in F19 §16.1.
    */
   withoutProfile(limit: number): Promise<{ id: string; created_at: Date; locale: string | null }[]>;
+  /**
+   * F19.8 `consent.subscribe`: the live customer with this email, else a new guest profile (F14
+   * `customer.resolve_for_order`, the in-process contract of 03 §2.3); null when the store keeps
+   * no guest profiles.
+   */
+  ensureByEmail(context: OperationContext, email: string): Promise<CustomerSummary | null>;
+  /** The live customer with this phone (E.164), or null. */
+  byPhone(environmentId: string, phone: string): Promise<CustomerSummary | null>;
 }
 
 function summary(row: schema.CustomerRow): CustomerSummary {
@@ -56,6 +68,8 @@ function summary(row: schema.CustomerRow): CustomerSummary {
 }
 
 export class F14CustomerDirectory implements CustomerDirectory {
+  constructor(private readonly audit: AuditWriter = new DatabaseAuditWriter()) {}
+
   async find(environmentId: string, ref: string): Promise<CustomerSummary> {
     return summary(await findCustomer(environmentId, ref, { field: 'id' }));
   }
@@ -67,6 +81,30 @@ export class F14CustomerDirectory implements CustomerDirectory {
       .where(
         sql`${schema.customer.environment_id} = ${environmentId} and ${schema.customer.id} = ${id}`,
       )
+      .limit(1);
+    return row ? summary(row) : null;
+  }
+
+  async ensureByEmail(context: OperationContext, email: string): Promise<CustomerSummary | null> {
+    // Only the fields resolveForOrder reads (audit, address references, clock).
+    const deps = {
+      audit: this.audit,
+      references: new DbCustomerReferences(),
+      now: () => new Date(),
+    } as unknown as CustomerDependencies;
+    const id = await resolveForOrder(deps, context, { email, channelId: null });
+    if (!id || !context.environment) return null;
+    return this.byId(context.environment.id, id);
+  }
+
+  async byPhone(environmentId: string, phone: string): Promise<CustomerSummary | null> {
+    const [row] = await db
+      .select()
+      .from(schema.customer)
+      .where(
+        sql`${schema.customer.environment_id} = ${environmentId} and ${schema.customer.phone} = ${phone} and ${schema.customer.status} = 'active'`,
+      )
+      .orderBy(schema.customer.created_at)
       .limit(1);
     return row ? summary(row) : null;
   }
@@ -106,7 +144,38 @@ export type AutomationsModuleOptions = {
   senderAlerts?: SenderAlertSink;
   /** F19.7 §8.12.4: the platform tracking host a tracking domain is a CNAME of. */
   trackingHost?: string;
+  /** F19.8: the key consent links and address hashes are derived from (`MESSAGING_TOKEN_KEY`). */
+  messagingTokenKey?: string;
+  /** F19.8: sends the double opt-in confirmation (F19.12 notifications). Tests pass a fake. */
+  consentNotifications?: ConsentNotifications;
 };
+
+/** F19 §8.11.1: what the double opt-in confirmation message needs. */
+export type ConsentConfirmationRequest = {
+  environmentId: string;
+  customerId: string;
+  channel: string;
+  /** Normalised email or phone. */
+  address: string;
+  topicKeys: string[];
+  token: string;
+  /** `https://{tracking host}/confirm/{token}`. */
+  confirmUrl: string;
+  locale: string | null;
+};
+
+/**
+ * Sends `consent.double_opt_in_confirmation` (transactional). The notification pipeline is F19.12;
+ * until it exists the default drops the request, so DOI subscriptions stay pending.
+ */
+export interface ConsentNotifications {
+  sendConfirmation(request: ConsentConfirmationRequest): Promise<void>;
+}
+export class NoConsentNotifications implements ConsentNotifications {
+  sendConfirmation(): Promise<void> {
+    return Promise.resolve();
+  }
+}
 
 export type AutomationDependencies = {
   audit: AuditWriter;
@@ -116,18 +185,26 @@ export type AutomationDependencies = {
   providers: MessagingProviders;
   senderAlerts: SenderAlertSink;
   trackingHost: string;
+  messagingTokenKey: string;
+  consentNotifications: ConsentNotifications;
 };
 
 export function resolveAutomationDependencies(
   options: AutomationsModuleOptions = {},
 ): AutomationDependencies {
+  const audit = options.audit ?? new DatabaseAuditWriter();
   return {
-    audit: options.audit ?? new DatabaseAuditWriter(),
-    customers: options.customers ?? new F14CustomerDirectory(),
+    audit,
+    customers: options.customers ?? new F14CustomerDirectory(audit),
     now: options.now ?? (() => new Date()),
     dns: options.dns ?? new SystemDnsResolver(),
     providers: options.providers ?? new LateBoundProviders(),
     senderAlerts: options.senderAlerts ?? new NoSenderAlerts(),
     trackingHost: options.trackingHost ?? process.env['TRACKING_HOST'] ?? 't.commerce.example',
+    messagingTokenKey:
+      options.messagingTokenKey ??
+      process.env['MESSAGING_TOKEN_KEY'] ??
+      DEVELOPMENT_MESSAGING_TOKEN_KEY,
+    consentNotifications: options.consentNotifications ?? new NoConsentNotifications(),
   };
 }

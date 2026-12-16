@@ -1,5 +1,10 @@
-import { messagingChannelConfigList, senderIdentityList } from '@commerce/contracts';
-import { screen, within } from '@testing-library/react';
+import {
+  messagingChannelConfigList,
+  senderIdentityList,
+  subscriptionTopicList,
+  automationSettingsGet,
+} from '@commerce/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
@@ -140,5 +145,158 @@ describe('messaging settings (F19 §12.14)', () => {
     await screen.findByRole('dialog');
     expect(sent.at(-1)).toMatchObject({ method: 'POST' });
     expect(sent.at(-1)?.url).toContain('/sender-identity/sid_1/verify');
+  });
+});
+
+const TOPIC = (key: string, name: string, sort: number, extra: Record<string, unknown> = {}) => ({
+  id: `stp_${key}`,
+  key,
+  name,
+  description: null,
+  channels: ['email'],
+  default_status: 'opted_in',
+  is_public: true,
+  requires_double_opt_in: false,
+  sort,
+  status: 'active',
+  is_system: true,
+  translations: [],
+  version: 1,
+  created_at: STAMP,
+  updated_at: STAMP,
+  ...extra,
+});
+const TOPICS = subscriptionTopicList.output.parse({
+  items: [
+    TOPIC('newsletter', 'Newsletter', 0),
+    TOPIC('vip', 'VIP offers', 1, { is_system: false, requires_double_opt_in: true }),
+  ],
+  page_info: PAGE,
+});
+const SETTINGS = automationSettingsGet.output.parse({
+  tracking_consent_mode: 'required',
+  event_retention_days: 395,
+  message_body_retention_days: 30,
+  auto_register_events: true,
+  auto_register_attributes: false,
+  bot_filtering_enabled: true,
+  auto_capture: { enabled: true, events: {} },
+  tracking_health_thresholds: {
+    order_session_link_pct: 70,
+    min_daily_sessions: 20,
+    schema_mismatch_pct: 5,
+  },
+  attribution_click_window_hours: 120,
+  attribution_open_window_hours: 24,
+  attribution_event: 'order_created',
+  attribution_include_transactional: false,
+  default_timezone_fallback: null,
+  quiet_hours: {},
+  send_time_default_hour: 10,
+  sandbox_allowlist: { emails: [], domains: [], phones: [] },
+  is_marketing_paused: false,
+  link_tracking_default: true,
+  open_tracking_default: true,
+  utm_defaults: {},
+  preference_center: {
+    mode: 'hosted',
+    headless_url: null,
+    show_global_unsubscribe: true,
+    logo_asset_id: null,
+    accent_color: '#111111',
+  },
+  one_click_unsubscribe_scope: 'topic',
+  double_opt_in: {},
+  sunset_policy: { enabled: false, action: 'exclude_marketing' },
+  profile_trait_settings: { rfm_window_days: 365, favorite_window_days: 365, engaged_days: 90 },
+  reporting_currency: null,
+  channel_locale_policy: {},
+  template_variables: {},
+  version: 1,
+  updated_at: STAMP,
+});
+
+function renderTopics(permissions: string[]) {
+  const sent: { method: string; url: string; body: unknown }[] = [];
+  renderDashboard(`${PATH}?tab=topics`, {
+    permissions,
+    handle: (url, init) => {
+      const isTopic = url.startsWith('/env/api/subscription-topic');
+      const isSettings = url.startsWith('/env/api/automation-settings');
+      if (url.startsWith('/env/api/messaging-channel-config')) return json(200, CONFIGS);
+      if (!isTopic && !isSettings) return undefined;
+      if (init?.method && init.method !== 'GET') {
+        sent.push({
+          method: init.method,
+          url,
+          body: typeof init.body === 'string' ? JSON.parse(init.body) : null,
+        });
+        if (url.endsWith('/reorder')) return json(200, { items: TOPICS.items });
+        return json(200, isTopic ? TOPICS.items[1] : SETTINGS);
+      }
+      return json(200, isTopic ? TOPICS : SETTINGS);
+    },
+  });
+  return { sent };
+}
+
+describe('topics & preference center (F19.8 §12.14)', () => {
+  it('lists topics with their flags, read-only for readers', async () => {
+    renderTopics(['messages:read']);
+    expect(await screen.findByText('VIP offers')).toBeInTheDocument();
+    expect(screen.getByText('Double opt-in')).toBeInTheDocument();
+    expect(screen.getAllByText('System')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Add topic' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save preference center' })).toBeNull();
+  });
+
+  it('reorders, archives and creates topics', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderTopics(['messages:read', 'messages:configure']);
+    await user.click(await screen.findByRole('button', { name: 'Move VIP offers up' }));
+    await waitFor(() => {
+      expect(sent.at(-1)).toMatchObject({ body: { ids: ['stp_vip', 'stp_newsletter'] } });
+    });
+    await user.click(screen.getAllByRole('button', { name: 'Archive' })[1] as HTMLElement);
+    const confirm = await screen.findByRole('dialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Archive' }));
+    await waitFor(() => {
+      expect(sent.at(-1)?.url).toContain('/subscription-topic/stp_vip/archive');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Add topic' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Key/), 'back_soon');
+    await user.type(within(dialog).getByLabelText('Name'), 'Back soon');
+    await user.click(within(dialog).getByRole('button', { name: 'Save topic' }));
+    await waitFor(() => {
+      expect(sent.at(-1)).toMatchObject({
+        method: 'POST',
+        body: { key: 'back_soon', name: 'Back soon', channels: ['email'] },
+      });
+    });
+  });
+
+  it('switches the preference center to a headless storefront', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderTopics(['messages:read', 'messages:configure']);
+    const section = await screen.findByRole('region', { name: 'Preference center' });
+    await user.click(
+      within(section).getByRole('combobox', { name: 'Where shoppers manage their preferences' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'My storefront (headless)' }));
+    await user.type(
+      await within(section).findByLabelText(/Storefront preferences URL/),
+      'https://shop.ba/preferences',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Save preference center' }));
+    await waitFor(() => {
+      expect(sent.at(-1)).toMatchObject({
+        method: 'PATCH',
+        body: {
+          preference_center: { mode: 'headless', headless_url: 'https://shop.ba/preferences' },
+        },
+      });
+    });
   });
 });

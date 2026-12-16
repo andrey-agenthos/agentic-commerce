@@ -1,7 +1,9 @@
 import {
+  automationSettingsGet,
   integrationConnectionList,
   messagingChannelConfigList,
   senderIdentityList,
+  subscriptionTopicList,
 } from '@commerce/contracts';
 import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import { queryOptions } from '@tanstack/react-query';
@@ -30,5 +32,21 @@ export function messagingConnectionsQuery(
       category,
       status: 'active',
     }),
+  );
+}
+
+/** F19.8 topics of the environment in display order, archived ones included. */
+export function subscriptionTopicsQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, subscriptionTopicList, {
+      first: 100,
+      status: 'all',
+    }),
+  );
+}
+
+export function automationSettingsQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, automationSettingsGet, {}),
   );
 }

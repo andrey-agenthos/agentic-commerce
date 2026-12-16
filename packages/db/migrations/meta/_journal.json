@@ -526,6 +526,13 @@
       "when": 1797436142157,
       "tag": "0074_messaging_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797436445002,
+      "tag": "0075_messaging_consent",
+      "breakpoints": true
     }
   ]
 }
