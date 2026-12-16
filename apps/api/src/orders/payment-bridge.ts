@@ -1,19 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { db, eq, schema } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
+import { parseAmount } from '../payments/money.js';
 import {
   NoPaymentTargets,
   type CheckoutProblem,
   type DeliveryKind,
+  type GrantedRefund,
+  type OrderRefunds as PaymentOrderRefunds,
   type PaymentStatusListener,
   type PaymentTarget,
   type PaymentTargets,
 } from '../payments/ports.js';
-import { chargeBasisOf, recomputePayment } from './payment-status.js';
+import { chargeBasisOf, recomputePayment, refundTotals } from './payment-status.js';
 import type { OrderDependencies } from './ports.js';
+import { reconcileOrderRefunds, reconcileRefund } from './refunds.js';
 
 // F18's side of the F16 contracts (F16 §8.5, §9.7): the order as a payment target and
-// `order.on_payment_status_changed`. Checkouts stay with F15 (the defaults answer for them).
+// `order.on_payment_status_changed`, and the granted refunds F16 executes (F18.9). Checkouts stay
+// with F15 (the defaults answer for them).
 
 const DELIVERY_KIND: Partial<Record<schema.OrderDeliveryType, DeliveryKind>> = {
   shipping: 'shipping',
@@ -51,7 +56,7 @@ export class OrderPaymentTargets implements PaymentTargets {
       id: order.id,
       channelId: order.channel_id,
       currency: order.currency,
-      entitled: chargeBasisOf(order),
+      entitled: chargeBasisOf(order, (await refundTotals(order.id)).refundedToOriginal),
       billingCountry: order.billing_address?.country ?? null,
       shippingCountry: order.shipping_address?.country ?? null,
       customerId: order.customer_id,
@@ -76,6 +81,41 @@ export class OrderPaymentStatuses implements PaymentStatusListener {
   }
 
   async orderStatusChanged(orderId: string): Promise<void> {
-    await recomputePayment(this.deps, systemContext(), orderId);
+    const context = systemContext();
+    // Refund results first (§8.12.4): a succeeded refund changes the charge basis.
+    await reconcileOrderRefunds(this.deps, context, orderId);
+    await recomputePayment(this.deps, context, orderId);
+  }
+}
+
+/**
+ * F16's `OrderRefunds` port (§8.8): the granted refund F16 executes through
+ * `payment.refund_for_granted_refund` or records offline, and its execution updates.
+ */
+export class OrderGrantedRefunds implements PaymentOrderRefunds {
+  constructor(private readonly deps: Pick<OrderDependencies, 'payments' | 'now'>) {}
+
+  async get(orderRefundId: string): Promise<GrantedRefund | null> {
+    const [refund] = await db
+      .select()
+      .from(schema.orderRefund)
+      .where(eq(schema.orderRefund.id, orderRefundId))
+      .limit(1);
+    if (!refund || refund.status === 'succeeded' || refund.status === 'cancelled') return null;
+    const executions = await this.deps.payments.refundExecutions(refund.id);
+    const covered = executions
+      .filter((execution) => execution.status !== 'failed')
+      .reduce((total, execution) => total + execution.amount, 0n);
+    return {
+      id: refund.id,
+      orderId: refund.order_id,
+      currency: refund.currency,
+      amountToExecute: parseAmount(refund.amount) - covered,
+      reason: refund.reason,
+    };
+  }
+
+  async executionUpdated(orderRefundId: string): Promise<void> {
+    await reconcileRefund(this.deps, systemContext(), orderRefundId);
   }
 }

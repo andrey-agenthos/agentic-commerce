@@ -176,6 +176,7 @@ const ORDER = {
   },
   shipment_status: 'none',
   fulfillments: [],
+  refunds: [],
   risk: { level: 'unknown', score: null, signals: [] },
   is_on_hold: false,
   hold: null,
@@ -396,5 +397,141 @@ describe('fulfillment (F18.6, §12.3)', () => {
     expect(screen.getByText('Waiting for approval')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
     expect(calls.some((entry) => entry.url === '/env/api/fulfillment/ful_1/approve')).toBe(true);
+  });
+});
+
+describe('refunds (F18.9, §12.4)', () => {
+  const REFUND = {
+    id: 'rfd_1',
+    order_id: 'ord_1',
+    status: 'failed',
+    method: 'original_payment',
+    currency: 'BAM',
+    lines_amount: '50.00',
+    shipping_amount: '0.00',
+    fees_amount: '0.00',
+    adjustment_amount: '0.00',
+    amount: '50.00',
+    amount_net: '40.65',
+    tax_amount: '9.35',
+    store_credit_bonus_amount: '0.00',
+    is_settlement: false,
+    reason: null,
+    reason_code: 'return',
+    reason_customer_visible: false,
+    lines: [],
+    transaction_allocations: [],
+    gift_card_id: null,
+    store_credit_transaction_id: null,
+    manual_reference: null,
+    notify_customer: true,
+    requested_at: null,
+    completed_at: null,
+    failure_reason: 'declined',
+    created_by: null,
+    created_at: '2026-12-02T10:15:00.000Z',
+    updated_at: '2026-12-02T10:15:00.000Z',
+    version: 1,
+  };
+  const CALCULATION = {
+    currency: 'BAM',
+    lines: [
+      {
+        order_line_id: 'orl_1',
+        quantity: 1,
+        amount: '50.00',
+        net: '40.65',
+        tax: '9.35',
+        is_amount_overridden: false,
+        remaining: '50.00',
+      },
+    ],
+    shipping: '0.00',
+    fees: '0.00',
+    adjustment: '0.00',
+    amount: '50.00',
+    net: '40.65',
+    tax: '9.35',
+    store_credit_bonus: '0.00',
+    allocations: [
+      {
+        instrument: { type: 'transaction', transaction_id: 'txn_1', name: 'Visa •4242' },
+        amount: '50.00',
+        available: '110.00',
+      },
+    ],
+    caps: {
+      remaining_refundable: '110.00',
+      refundable_shipping: '10.00',
+      original_payment_available: '110.00',
+    },
+    warnings: ['ITEMS_NOT_RETURNED'],
+  };
+  const paid = {
+    ...ORDER,
+    status: 'fulfilled',
+    lines: ORDER.lines.map((line) => ({ ...line, quantity_fulfilled: 2, quantity_to_fulfill: 0 })),
+    payment: {
+      ...ORDER.payment,
+      charge_status: 'full',
+      total_charged: '110.00',
+      amount_due: '0.00',
+    },
+    available_actions: ['add_note', 'refund'],
+    refunds: [REFUND],
+  };
+  function renderPaid(calls: { url: string; body?: string }[], permissions: string[]) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions,
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order-refund/calculate')) return json(200, CALCULATION);
+        if (url.startsWith('/env/api/order-refund/rfd_1/retry'))
+          return json(200, { ...REFUND, status: 'succeeded' });
+        if (url === '/env/api/order-refund') return json(201, { ...REFUND, status: 'succeeded' });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, paid);
+        return undefined;
+      },
+    });
+  }
+
+  it('previews and refunds fulfilled units to the original payment', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderPaid(calls, ['orders:read', 'orders:refund']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Refund' }));
+    await userEvent.type(screen.getByLabelText('Units to refund (up to 2)'), '1');
+    expect(await screen.findByText(/Visa •4242/)).toBeTruthy();
+    expect(screen.getByText('These items have not been returned.')).toBeTruthy();
+    const preview = calls.findLast((entry) => entry.url === '/env/api/order-refund/calculate');
+    expect(JSON.parse(preview?.body ?? '{}')).toMatchObject({
+      order_id: 'ord_1',
+      lines: [{ order_line_id: 'orl_1', quantity: 1 }],
+      method: 'original_payment',
+    });
+    await userEvent.click(screen.getByRole('button', { name: /^Refund .*50/ }));
+    const created = calls.find((entry) => entry.url === '/env/api/order-refund');
+    expect(JSON.parse(created?.body ?? '{}')).toMatchObject({
+      lines: [{ order_line_id: 'orl_1', quantity: 1 }],
+      reason_code: 'return',
+      execute: true,
+    });
+  });
+
+  it('lists refunds and retries a failed one', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderPaid(calls, ['orders:read', 'orders:refund']);
+    expect(await screen.findByText('Refunds')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(calls.some((entry) => entry.url === '/env/api/order-refund/rfd_1/retry')).toBe(true);
+  });
+
+  it('hides refund actions without orders:refund', async () => {
+    renderPaid([], ['orders:read']);
+    expect(await screen.findByText('Refunds')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull();
   });
 });

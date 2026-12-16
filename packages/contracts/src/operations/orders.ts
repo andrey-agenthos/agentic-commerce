@@ -233,6 +233,87 @@ export const FulfillmentSchema = z.object({
 });
 export type Fulfillment = z.infer<typeof FulfillmentSchema>;
 
+/** §5.11 refund values. */
+export const REFUND_STATUS_VALUES = [
+  'granted',
+  'pending',
+  'succeeded',
+  'failed',
+  'cancelled',
+] as const;
+export const REFUND_METHOD_VALUES = [
+  'original_payment',
+  'store_credit',
+  'gift_card',
+  'manual',
+] as const;
+export const REFUND_REASON_CODE_VALUES = [
+  'return',
+  'cancellation',
+  'order_edit',
+  'goodwill',
+  'shipping_delay',
+  'damaged',
+  'price_adjustment',
+  'duplicate_charge',
+  'fraud',
+  'other',
+] as const;
+export const REFUND_SPLIT_MODE_VALUES = ['latest_first', 'proportional', 'manual'] as const;
+
+export const RefundSchema = z.object({
+  id: z.string(),
+  order_id: z.string(),
+  status: z.enum(REFUND_STATUS_VALUES),
+  method: z.enum(REFUND_METHOD_VALUES),
+  currency: z.string(),
+  lines_amount: Decimal,
+  shipping_amount: Decimal,
+  fees_amount: Decimal,
+  adjustment_amount: Decimal,
+  amount: Decimal,
+  amount_net: Decimal,
+  tax_amount: Decimal,
+  store_credit_bonus_amount: Decimal,
+  is_settlement: z.boolean(),
+  reason: z.string().nullable(),
+  reason_code: z.enum(REFUND_REASON_CODE_VALUES),
+  reason_customer_visible: z.boolean(),
+  lines: z.array(
+    z.object({
+      order_line_id: z.string(),
+      quantity: z.number().int(),
+      amount: Decimal,
+      amount_net: Decimal,
+      tax_amount: Decimal,
+      is_amount_overridden: z.boolean(),
+      is_cancellation: z.boolean(),
+      reason: z.string().nullable(),
+    }),
+  ),
+  transaction_allocations: z.array(
+    z.object({
+      transaction_id: z.string(),
+      amount: Decimal,
+      status: z.enum(['pending', 'succeeded', 'failed']),
+      psp_reference: z.string().nullable(),
+      failure_reason: z.string().nullable(),
+    }),
+  ),
+  gift_card_id: z.string().nullable(),
+  store_credit_transaction_id: z.string().nullable(),
+  manual_reference: z.string().nullable(),
+  notify_customer: z.boolean(),
+  requested_at: z.string().nullable(),
+  completed_at: z.string().nullable(),
+  failure_reason: z.string().nullable(),
+  created_by: Actor.nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  version: z.number().int(),
+});
+export type Refund = z.infer<typeof RefundSchema>;
+
 export const OrderTotalsSchema = z.object({
   undiscounted_subtotal: NetGross,
   subtotal: NetGross,
@@ -317,6 +398,7 @@ export const OrderSchema = z.object({
   payment: OrderPaymentSchema,
   shipment_status: z.enum(ORDER_SHIPMENT_STATUS_VALUES),
   fulfillments: z.array(FulfillmentSchema),
+  refunds: z.array(RefundSchema),
   risk: z.object({
     level: z.enum(ORDER_RISK_LEVEL_VALUES),
     score: Decimal.nullable(),
@@ -804,6 +886,212 @@ export const fulfillmentCancel = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// §9.7 refunds (slice F18.9)
+
+const SignedMoney = z.string().regex(/^-?\d{1,15}(\.\d{1,4})?$/);
+
+/** The refund a caller asks for (§8.12): lines, shipping, fees, adjustment, method and split. */
+const RefundRequest = {
+  order_id: OrderReference,
+  lines: z
+    .array(
+      z.object({
+        order_line_id: z.string().min(1),
+        /** 0 = an amount-only refund of the line (price adjustment). */
+        quantity: z.number().int().min(0).max(100000),
+        /** Overrides the computed amount (≤ what the line still has to refund). */
+        amount: Money.optional(),
+        reason: z.string().max(500).optional(),
+      }),
+    )
+    .max(1000)
+    .default([]),
+  include_shipping: z.boolean().default(false),
+  /** Shipping to refund; defaults to all refundable shipping with `include_shipping`. */
+  shipping_amount: Money.optional(),
+  /** Deductions (restocking, return shipping), a positive amount subtracted from the refund. */
+  fees: Money.optional(),
+  adjustment_amount: SignedMoney.optional(),
+  method: z.enum(REFUND_METHOD_VALUES).default('original_payment'),
+  split_mode: z.enum(REFUND_SPLIT_MODE_VALUES).default('latest_first'),
+  /** `split_mode = manual`: the amount per transaction. */
+  allocations: z
+    .array(z.object({ transaction_id: z.string().min(1), amount: Money }))
+    .max(50)
+    .optional(),
+  /** `method = gift_card`: credit the card(s) the order was paid with, or issue a new card. */
+  gift_card_target: z.enum(['original', 'new']).optional(),
+};
+
+const RefundInstrumentSchema = z.object({
+  type: z.enum(['transaction', 'gift_card', 'store_credit', 'manual']),
+  transaction_id: z.string().nullable(),
+  name: z.string().nullable(),
+});
+
+export const RefundCalculationSchema = z.object({
+  currency: z.string(),
+  lines: z.array(
+    z.object({
+      order_line_id: z.string(),
+      quantity: z.number().int(),
+      amount: Decimal,
+      net: Decimal,
+      tax: Decimal,
+      is_amount_overridden: z.boolean(),
+      remaining: Decimal,
+    }),
+  ),
+  shipping: Decimal,
+  fees: Decimal,
+  adjustment: Decimal,
+  amount: Decimal,
+  net: Decimal,
+  tax: Decimal,
+  store_credit_bonus: Decimal,
+  allocations: z.array(
+    z.object({
+      instrument: RefundInstrumentSchema,
+      amount: Decimal,
+      available: Decimal.nullable(),
+    }),
+  ),
+  caps: z.object({
+    remaining_refundable: Decimal,
+    refundable_shipping: Decimal,
+    original_payment_available: Decimal,
+  }),
+  warnings: z.array(z.enum(['ITEMS_NOT_RETURNED'])),
+});
+export type RefundCalculation = z.infer<typeof RefundCalculationSchema>;
+
+export const orderRefundCalculate = registry.define({
+  name: 'order_refund.calculate',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Calculate a refund',
+  summary:
+    'Previews a refund without saving it: each line’s exact share (refunding all units over any number of refunds sums to the line total), shipping, fees, adjustment, tax and how the amount is split over the payment transactions (`latest_first`, `proportional` or `manual` per transaction). Only fulfilled units can be refunded by quantity (REFUND_UNFULFILLED_USE_CANCEL: cancel unfulfilled units instead); `quantity = 0` with an `amount` refunds part of a line. AMOUNT_GREATER_THAN_AVAILABLE (with `available`) when the refund exceeds what is left to refund or what the payments can return; SHIPPING_COSTS_ALREADY_GRANTED when no shipping is left.',
+  input: z.object(RefundRequest),
+  output: RefundCalculationSchema,
+  permissions: ['orders:refund'],
+  channelScoped: true,
+  http: { method: 'POST', path: '/order-refund/calculate' },
+});
+
+export const orderRefundCreate = registry.define({
+  name: 'order_refund.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Refund an order',
+  summary:
+    'Grants a refund (as `order_refund.calculate` computes it) and, with `execute` (default), executes it: to the original payment through the provider per transaction (the refund is pending until every part succeeded), to store credit or a gift card (needs store_credit:write or gift_cards:write), or recorded as a manual (offline) refund. `execute = false` saves it as granted for someone else to execute. NOTHING_TO_REFUND when nothing was paid with the original payment, STORE_CREDIT_REQUIRES_CUSTOMER for a guest order. Use `order.cancel_lines` for unfulfilled units.',
+  input: z.object({
+    ...RefundRequest,
+    reason: z.string().max(1000).optional(),
+    reason_code: z.enum(REFUND_REASON_CODE_VALUES).exclude(['cancellation']).default('other'),
+    reason_customer_visible: z.boolean().default(false),
+    notify_customer: z.boolean().default(true),
+    manual_reference: z.string().min(1).max(200).optional(),
+    execute: z.boolean().default(true),
+    idempotency_key: z.string().min(1).max(200).optional(),
+  }),
+  output: RefundSchema,
+  permissions: ['orders:refund'],
+  channelScoped: true,
+  externalEffects: true,
+  moneyMoving: true,
+  http: { method: 'POST', path: '/order-refund' },
+});
+
+export const orderRefundUpdate = registry.define({
+  name: 'order_refund.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a granted refund',
+  summary:
+    'Changes the reason, reason code, customer visibility, notification or manual reference of a refund that is still granted (STATE_TRANSITION otherwise). Amounts cannot change: cancel the refund and grant a new one.',
+  input: z.object({
+    id: Reference,
+    reason: z.string().max(1000).nullable().optional(),
+    reason_code: z.enum(REFUND_REASON_CODE_VALUES).exclude(['cancellation']).optional(),
+    reason_customer_visible: z.boolean().optional(),
+    notify_customer: z.boolean().optional(),
+    manual_reference: z.string().min(1).max(200).nullable().optional(),
+  }),
+  output: RefundSchema,
+  permissions: ['orders:refund'],
+  channelScoped: true,
+});
+
+const refundAction = <I extends z.ZodRawShape>(
+  name: string,
+  title: string,
+  summary: string,
+  input: I,
+  extra: { destructive?: boolean; money?: boolean } = {},
+) =>
+  registry.define({
+    name,
+    surface: 'admin',
+    kind: 'action',
+    title,
+    summary,
+    input: z.object({ id: Reference }).extend(input),
+    output: RefundSchema,
+    permissions: ['orders:refund'],
+    channelScoped: true,
+    ...(extra.destructive ? { destructive: true } : {}),
+    ...(extra.money ? { externalEffects: true, moneyMoving: true } : {}),
+  });
+
+export const orderRefundExecute = refundAction(
+  'order_refund.execute',
+  'Execute a granted refund',
+  'Executes a granted refund with its method (STATE_TRANSITION unless it is granted). Original payment refunds are split over the transactions again with what is available now.',
+  {},
+  { money: true },
+);
+export const orderRefundRetry = refundAction(
+  'order_refund.retry',
+  'Retry a failed refund',
+  'Requests the failed part of a failed original-payment refund again, or with `reroute_failed_to` executes the whole refund with another method instead (only when no part succeeded). STATE_TRANSITION unless the refund failed.',
+  { reroute_failed_to: z.enum(['store_credit', 'manual', 'gift_card']).optional() },
+  { money: true },
+);
+export const orderRefundCancel = refundAction(
+  'order_refund.cancel',
+  'Cancel a refund',
+  'Cancels a granted refund, or abandons a failed one (its succeeded parts stay refunded). STATE_TRANSITION otherwise.',
+  {},
+  { destructive: true },
+);
+
+export const orderRefundRecordManual = registry.define({
+  name: 'order_refund.record_manual',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Record a manual refund',
+  summary:
+    'Records money returned outside the platform (bank transfer, cash) as a succeeded manual refund of `amount`, with the transfer reference. Optional `lines` attribute it to order lines (their computed shares; `amount` must then cover them).',
+  input: z.object({
+    order_id: OrderReference,
+    amount: Money,
+    manual_reference: z.string().min(1).max(200),
+    lines: RefundRequest.lines,
+    include_shipping: z.boolean().default(false),
+    reason: z.string().max(1000).optional(),
+    reason_code: z.enum(REFUND_REASON_CODE_VALUES).exclude(['cancellation']).default('other'),
+    reason_customer_visible: z.boolean().default(false),
+    notify_customer: z.boolean().default(true),
+  }),
+  output: RefundSchema,
+  permissions: ['orders:refund'],
+  channelScoped: true,
+  http: { method: 'POST', path: '/order-refund/record-manual' },
+});
+
+// ---------------------------------------------------------------------------------------------
 // §9.9 settings
 
 const Minutes = (min: number, max: number) => z.number().int().min(min).max(max);
@@ -1055,6 +1343,7 @@ export const SAMPLE_ORDER_EVENT_DATA: z.input<typeof OrderEventDataSchema> = {
   },
   shipment_status: 'none',
   fulfillments: [],
+  refunds: [],
   risk: { level: 'unknown', score: null, signals: [] },
   is_on_hold: false,
   hold: null,
@@ -1136,6 +1425,121 @@ export const orderLinesCancelled = eventRegistry.define({
     lines: [{ order_line_id: 'orl_2KqX7mQ2nWc9RtYb1KzLpE', quantity: 1, amount: '50.00' }],
   },
   requiredPermission: 'orders:read',
+  channelScoped: true,
+});
+
+const SAMPLE_REFUND: z.input<typeof RefundSchema> = {
+  id: 'rfd_2KqX7mQ2nWc9RtYb1KzLpE',
+  order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+  status: 'succeeded',
+  method: 'original_payment',
+  currency: 'BAM',
+  lines_amount: '33.33',
+  shipping_amount: '0.00',
+  fees_amount: '0.00',
+  adjustment_amount: '0.00',
+  amount: '33.33',
+  amount_net: '28.49',
+  tax_amount: '4.84',
+  store_credit_bonus_amount: '0.00',
+  is_settlement: false,
+  reason: null,
+  reason_code: 'damaged',
+  reason_customer_visible: false,
+  lines: [
+    {
+      order_line_id: 'orl_2KqX7mQ2nWc9RtYb1KzLpE',
+      quantity: 1,
+      amount: '33.33',
+      amount_net: '28.49',
+      tax_amount: '4.84',
+      is_amount_overridden: false,
+      is_cancellation: false,
+      reason: null,
+    },
+  ],
+  transaction_allocations: [
+    {
+      transaction_id: 'txn_2KqX7mQ2nWc9RtYb1KzLpE',
+      amount: '33.33',
+      status: 'succeeded',
+      psp_reference: 'RF-1',
+      failure_reason: null,
+    },
+  ],
+  gift_card_id: null,
+  store_credit_transaction_id: null,
+  manual_reference: null,
+  notify_customer: true,
+  requested_at: '2026-12-02T10:15:00.000Z',
+  completed_at: '2026-12-02T10:15:01.000Z',
+  failure_reason: null,
+  created_by: { type: 'user', id: 'usr_2KqX7mQ2nWc9RtYb1KzLpE' },
+  created_at: '2026-12-02T10:15:00.000Z',
+  updated_at: '2026-12-02T10:15:01.000Z',
+  version: 2,
+};
+const RefundEventSchema = z.object({
+  refund: RefundSchema,
+  order: z.object({ id: z.string(), number: z.string().nullable() }),
+});
+const refundEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F18',
+    subjectType: 'order',
+    description,
+    data: RefundEventSchema,
+    sample: { refund: SAMPLE_REFUND, order: { id: SAMPLE_REFUND.order_id, number: '1042' } },
+    requiredPermission: 'orders:read',
+    channelScoped: true,
+  });
+export const orderRefundGranted = refundEvent(
+  'order.refund.granted',
+  'A refund was granted (created), executed at once or kept for review.',
+);
+export const orderRefundUpdated = refundEvent(
+  'order.refund.updated',
+  'A granted refund changed (reason, notification, reference).',
+);
+export const orderRefundRequested = refundEvent(
+  'order.refund.requested',
+  'A refund was sent for execution (payment provider, store credit, gift card or manual record).',
+);
+export const orderRefundFailed = refundEvent(
+  'order.refund.failed',
+  'A part of a refund failed at the payment provider; it can be retried or rerouted.',
+);
+export const orderRefundCancelled = refundEvent(
+  'order.refund.cancelled',
+  'A granted refund was cancelled, or a failed one abandoned.',
+);
+export const orderRefunded = eventRegistry.define({
+  type: 'order.refunded',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'A refund succeeded (all its parts). `is_full` is true when everything the order cost has been refunded.',
+  data: z.object({
+    refund: RefundSchema,
+    is_full: z.boolean(),
+    amount: Decimal,
+    method: z.enum(REFUND_METHOD_VALUES),
+    lines: RefundSchema.shape.lines,
+    totals: z.object({ total_gross: Decimal, total_refunded: Decimal }),
+    order: z.object({ id: z.string(), number: z.string().nullable() }),
+  }),
+  sample: {
+    refund: SAMPLE_REFUND,
+    is_full: false,
+    amount: '33.33',
+    method: 'original_payment',
+    lines: SAMPLE_REFUND.lines,
+    totals: { total_gross: '100.00', total_refunded: '33.33' },
+    order: { id: SAMPLE_REFUND.order_id, number: '1042' },
+  },
+  requiredPermission: 'orders:read',
+  containsPii: false,
   channelScoped: true,
 });
 

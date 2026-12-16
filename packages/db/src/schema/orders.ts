@@ -30,13 +30,14 @@ import { channel } from './channels.js';
 import { customer } from './customers.js';
 import { citext } from './identity.js';
 import { asset } from './media.js';
+import { paymentTransaction } from './payments.js';
 import { product, productVariant } from './products.js';
 import { shippingMethod } from './shipping.js';
 import { taxClass } from './taxes.js';
 import { environment } from './tenancy.js';
 import { warehouse } from './warehouses.js';
 
-// F18 orders. Slice F18.6 adds `order_fulfillment` (§5.5) and `order_fulfillment_line` (§5.6). Slice F18.1: `sales_order` (§5.1), `order_line` (§5.2), `order_discount` (§5.3),
+// F18 orders. Slice F18.9 adds `order_refund` (§5.11) and `order_refund_line` (§5.12). Slice F18.6 adds `order_fulfillment` (§5.5) and `order_fulfillment_line` (§5.6). Slice F18.1: `sales_order` (§5.1), `order_line` (§5.2), `order_discount` (§5.3),
 // `order_event` (§5.4), `channel_order_settings` (§5.14) and `order_number_sequence` (§5.15).
 // `checkout_id` (F15), `tax_app_id`/`risk_app_id`/`invoice_app_id` (F04 apps), `source_return_id`
 // (F18.11) and the event references to returns, refunds, invoices, transactions and
@@ -808,6 +809,141 @@ export const orderFulfillmentLine = pgTable(
   ],
 );
 export type OrderFulfillmentLineRow = typeof orderFulfillmentLine.$inferSelect;
+
+// F18.9 refunds (§5.11, §5.12). `reason_id` (return_reason, F18.11), `return_id`, `edit_id`,
+// `gift_card_id`, `store_credit_transaction_id` and `credit_note_id` are plain uuids until their
+// tables exist.
+export const REFUND_STATES = ['granted', 'pending', 'succeeded', 'failed', 'cancelled'] as const;
+export type RefundState = (typeof REFUND_STATES)[number];
+export const REFUND_METHODS = ['original_payment', 'store_credit', 'gift_card', 'manual'] as const;
+export type RefundMethod = (typeof REFUND_METHODS)[number];
+export const REFUND_REASON_CODES = [
+  'return',
+  'cancellation',
+  'order_edit',
+  'goodwill',
+  'shipping_delay',
+  'damaged',
+  'price_adjustment',
+  'duplicate_charge',
+  'fraud',
+  'other',
+] as const;
+export type RefundReasonCode = (typeof REFUND_REASON_CODES)[number];
+
+/** One part of a refund executed on a payment transaction (§5.11 `transaction_allocations`). */
+export type RefundAllocation = {
+  transaction_id: string;
+  amount: string;
+  status: 'pending' | 'succeeded' | 'failed';
+  psp_reference?: string | null;
+  transaction_event_id?: string | null;
+  failure_reason?: string | null;
+};
+
+/** F18 §5.11 `order_refund`: a granted refund and its execution. */
+export const orderRefund = pgTable(
+  'order_refund',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id')
+      .notNull()
+      .references(() => salesOrder.id, { onDelete: 'cascade' }),
+    status: text('status').$type<RefundState>().notNull().default('granted'),
+    method: text('method').$type<RefundMethod>().notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    lines_amount: moneyZero('lines_amount'),
+    shipping_amount: moneyZero('shipping_amount'),
+    fees_amount: moneyZero('fees_amount'),
+    adjustment_amount: moneyZero('adjustment_amount'),
+    amount: money('amount').notNull(),
+    amount_net: money('amount_net').notNull(),
+    tax_amount: money('tax_amount').notNull(),
+    store_credit_bonus_amount: moneyZero('store_credit_bonus_amount'),
+    /** Settles value removed from the order totals (partial cancellation, edit): not counted against `total_gross`. */
+    is_settlement: boolean('is_settlement').notNull().default(false),
+    reason: text('reason'),
+    reason_code: text('reason_code').$type<RefundReasonCode>().notNull().default('other'),
+    reason_id: uuid('reason_id'),
+    reason_customer_visible: boolean('reason_customer_visible').notNull().default(false),
+    return_id: uuid('return_id'),
+    edit_id: uuid('edit_id'),
+    transaction_id: uuid('transaction_id').references(() => paymentTransaction.id, {
+      onDelete: 'set null',
+    }),
+    transaction_allocations: jsonb('transaction_allocations')
+      .$type<RefundAllocation[]>()
+      .notNull()
+      .default([]),
+    gift_card_id: uuid('gift_card_id'),
+    store_credit_transaction_id: uuid('store_credit_transaction_id'),
+    manual_reference: text('manual_reference'),
+    credit_note_id: uuid('credit_note_id'),
+    notify_customer: boolean('notify_customer').notNull().default(true),
+    requested_at: timestamptz('requested_at'),
+    completed_at: timestamptz('completed_at'),
+    failure_reason: text('failure_reason'),
+    idempotency_key: text('idempotency_key'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    oneOf('rfd_status_enum', t.status, REFUND_STATES),
+    oneOf('rfd_method_enum', t.method, REFUND_METHODS),
+    oneOf('rfd_reason_code_enum', t.reason_code, REFUND_REASON_CODES),
+    check('rfd_amount_positive', sql`${t.amount} > 0`),
+    check('rfd_fees_nonpositive', sql`${t.fees_amount} <= 0`),
+    check('rfd_shipping_nonnegative', sql`${t.shipping_amount} >= 0`),
+    check(
+      'rfd_amount_parts',
+      sql`${t.amount} = ${t.lines_amount} + ${t.shipping_amount} + ${t.fees_amount} + ${t.adjustment_amount}`,
+    ),
+    check('rfd_reason_length', sql`char_length(${t.reason}) <= 1000`),
+    check('rfd_manual_reference_length', sql`char_length(${t.manual_reference}) <= 200`),
+    check('rfd_failure_reason_length', sql`char_length(${t.failure_reason}) <= 1000`),
+    uniqueIndex('ux_rfd_idempotency')
+      .on(t.environment_id, t.idempotency_key)
+      .where(sql`${t.idempotency_key} IS NOT NULL`),
+    index('ix_rfd_order').on(t.environment_id, t.order_id, t.created_at),
+    index('ix_rfd_status').on(t.environment_id, t.status),
+    index('ix_rfd_transaction').on(t.environment_id, t.transaction_id),
+    index('ix_rfd_return').on(t.environment_id, t.return_id),
+  ],
+);
+export type OrderRefundRow = typeof orderRefund.$inferSelect;
+
+/** F18 §5.12 `order_refund_line`. */
+export const orderRefundLine = pgTable(
+  'order_refund_line',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    refund_id: uuid('refund_id')
+      .notNull()
+      .references(() => orderRefund.id, { onDelete: 'cascade' }),
+    order_line_id: uuid('order_line_id')
+      .notNull()
+      .references(() => orderLine.id, { onDelete: 'cascade' }),
+    quantity: integer('quantity').notNull(),
+    amount: money('amount').notNull(),
+    amount_net: money('amount_net').notNull(),
+    tax_amount: money('tax_amount').notNull(),
+    is_amount_overridden: boolean('is_amount_overridden').notNull().default(false),
+    is_cancellation: boolean('is_cancellation').notNull().default(false),
+    reason: text('reason'),
+    return_line_id: uuid('return_line_id'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('rfl_quantity_nonnegative', sql`${t.quantity} >= 0`),
+    check('rfl_amount_nonnegative', sql`${t.amount} >= 0`),
+    check('rfl_reason_length', sql`char_length(${t.reason}) <= 500`),
+    uniqueIndex('ux_rfl_line').on(t.refund_id, t.order_line_id),
+    index('ix_rfl_order_line').on(t.environment_id, t.order_line_id),
+  ],
+);
+export type OrderRefundLineRow = typeof orderRefundLine.$inferSelect;
 
 export const HOLD_RISK_LEVELS = ['none', 'medium', 'high'] as const;
 export const EDIT_PAYMENT_MODES = [

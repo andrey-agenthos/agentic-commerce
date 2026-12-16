@@ -15,6 +15,13 @@ import {
   orderConfirm,
   orderCapture,
   orderMarkAsPaid,
+  orderRefundCalculate,
+  orderRefundCancel,
+  orderRefundCreate,
+  orderRefundExecute,
+  orderRefundRecordManual,
+  orderRefundRetry,
+  orderRefundUpdate,
   orderVoid,
   orderDeleteNote,
   orderGet,
@@ -35,15 +42,17 @@ import { orderHandlers } from './order.handlers.js';
 import { paymentHandlers } from './payment.handlers.js';
 import {
   LateBoundOrderPayments,
+  LateBoundOrderRefunds,
   resolveOrderDependencies,
   type OrderDependencies,
   type OrdersModuleOptions,
 } from './ports.js';
+import { refundHandlers, RefundService } from './refunds.js';
 import { settingsHandlers } from './settings.js';
 
 const ORDER_DEPENDENCIES = Symbol('ORDER_DEPENDENCIES');
 
-/** Binds the order operations of F18: read & general, notes, metadata, settings (F18.1), payment (F18.3), confirmation and cancellation (F18.5), fulfillment (F18.6). */
+/** Binds the order operations of F18: read & general, notes, metadata, settings (F18.1), payment (F18.3), confirmation and cancellation (F18.5), fulfillment (F18.6), refunds (F18.9). */
 @Module({})
 export class OrdersModule implements OnModuleInit {
   constructor(
@@ -75,6 +84,9 @@ export class OrdersModule implements OnModuleInit {
 
   onModuleInit(): void {
     this.bindPayments();
+    if (this.deps.refunds instanceof LateBoundOrderRefunds) {
+      this.deps.refunds.bind(new RefundService(this.deps));
+    }
     const o = orderHandlers(this.deps);
     const s = settingsHandlers(this.deps);
     this.handlers.implement(orderList, o.list);
@@ -102,6 +114,14 @@ export class OrdersModule implements OnModuleInit {
     this.handlers.implement(orderConfirm, c.confirm);
     this.handlers.implement(orderCancel, c.cancel);
     this.handlers.implement(orderCancelLines, c.cancelLines);
+    const r = refundHandlers(this.deps);
+    this.handlers.implement(orderRefundCalculate, r.calculate);
+    this.handlers.implement(orderRefundCreate, r.create);
+    this.handlers.implement(orderRefundUpdate, r.update);
+    this.handlers.implement(orderRefundExecute, r.execute);
+    this.handlers.implement(orderRefundRetry, r.retry);
+    this.handlers.implement(orderRefundCancel, r.cancel);
+    this.handlers.implement(orderRefundRecordManual, r.recordManual);
     this.handlers.implement(channelOrderSettingsGet, s.get);
     this.handlers.implement(channelOrderSettingsUpdate, s.update);
   }

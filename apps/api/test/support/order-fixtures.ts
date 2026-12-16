@@ -11,6 +11,8 @@ import type {
   OrderPaymentRequest,
   OrderPayments,
   OrderRefunds,
+  RefundExecution,
+  RefundableTransaction,
   StoreNumbering,
 } from '../../src/orders/ports.js';
 import { ordId, orlId } from '../../src/orders/support.js';
@@ -79,6 +81,86 @@ export class MemoryPayments implements OrderPayments {
   markAsPaid(): Promise<OrderPaymentRequest> {
     return Promise.reject(new Error('unused'));
   }
+
+  // F18.9 refunds: transactions with what they can still refund, and the requests per refund.
+  readonly transactions: (RefundableTransaction & { orderId: string })[] = [];
+  readonly executions = new Map<string, RefundExecution[]>();
+  /** The provider's answer to the next refund requests (default: success). */
+  outcomes: ('success' | 'failure' | 'pending')[] = [];
+  /** Charges `amount` on a new transaction of the order (newer than the earlier ones). */
+  pay(orderId: string, amount: string, name = 'Visa •4242', transactionId: string = newId()) {
+    this.charge(orderId, amount);
+    this.transactions.push({
+      orderId,
+      transactionId,
+      name,
+      createdAt: new Date(Date.now() + this.transactions.length * 1000),
+      available: parse(amount),
+    });
+    return transactionId;
+  }
+  refundable(orderId: string): Promise<RefundableTransaction[]> {
+    return Promise.resolve(
+      this.transactions
+        .filter((t) => t.orderId === orderId && t.available > 0n)
+        .map((t) => ({
+          transactionId: t.transactionId,
+          name: t.name,
+          createdAt: t.createdAt,
+          available: t.available,
+        })),
+    );
+  }
+  refund(
+    _context: EventContext,
+    request: { transactionId: string; amount: bigint; orderRefundId: string },
+  ): Promise<OrderPaymentRequest> {
+    const transaction = this.transactions.find((t) => t.transactionId === request.transactionId);
+    if (!transaction || transaction.available < request.amount) {
+      return Promise.reject(new Error('AMOUNT_GREATER_THAN_AVAILABLE'));
+    }
+    const outcome = this.outcomes.shift() ?? 'success';
+    const status =
+      outcome === 'success' ? 'succeeded' : outcome === 'failure' ? 'failed' : 'pending';
+    if (status !== 'failed') transaction.available -= request.amount;
+    if (status === 'succeeded') this.unCharge(transaction.orderId, request.amount);
+    const list = this.executions.get(request.orderRefundId) ?? [];
+    list.push({
+      transactionId: request.transactionId,
+      requestEventId: newId(),
+      amount: request.amount,
+      status,
+      pspReference: status === 'succeeded' ? `RF-${String(list.length + 1)}` : null,
+      failureReason: status === 'failed' ? 'Card expired' : null,
+    });
+    this.executions.set(request.orderRefundId, list);
+    this.calls.push({ kind: 'refund', orderId: transaction.orderId, amount: request.amount });
+    return Promise.resolve({
+      transactionId: request.transactionId,
+      amount: request.amount,
+      status: outcome,
+    });
+  }
+  /** The provider reports the result of a pending refund request later. */
+  resolve(orderRefundId: string, result: 'succeeded' | 'failed') {
+    for (const execution of this.executions.get(orderRefundId) ?? []) {
+      if (execution.status !== 'pending') continue;
+      execution.status = result;
+      const transaction = this.transactions.find(
+        (t) => t.transactionId === execution.transactionId,
+      );
+      if (!transaction) continue;
+      if (result === 'succeeded') this.unCharge(transaction.orderId, execution.amount);
+      else transaction.available += execution.amount;
+    }
+  }
+  refundExecutions(orderRefundId: string): Promise<RefundExecution[]> {
+    return Promise.resolve((this.executions.get(orderRefundId) ?? []).map((e) => ({ ...e })));
+  }
+  private unCharge(orderId: string, amount: bigint) {
+    const current = this.facts.get(orderId) ?? { charged: 0n, authorized: 0n };
+    this.facts.set(orderId, { ...current, charged: current.charged - amount });
+  }
 }
 
 /** The F18.9 refund port, observed. */
@@ -88,11 +170,17 @@ export class ObservedRefunds implements OrderRefunds {
     amount: bigint;
     execute: boolean;
     lines: readonly CancellationRefundLine[];
+    settlement?: boolean;
   }[] = [];
   grantCancellationRefund(
     _context: EventContext,
     order: { id: string },
-    refund: { amount: bigint; execute: boolean; lines: readonly CancellationRefundLine[] },
+    refund: {
+      amount: bigint;
+      execute: boolean;
+      lines: readonly CancellationRefundLine[];
+      settlement?: boolean;
+    },
   ) {
     this.granted.push({ orderId: order.id, ...refund });
     return Promise.resolve({ refundId: newId() });

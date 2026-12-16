@@ -6,10 +6,12 @@ import { useFormat, useT } from '../../../shared/i18n';
 import { Button, ConfirmDialog, Dialog, Input, StatusBadge, Textarea } from '../../../shared/ui';
 import { orderStatusTones } from '../lib/orders-list';
 import { orderMessages as m } from '../messages';
+import { OrderRefunds, RefundAction } from './order-refunds';
 
 type Props = {
   client: ApiClientOptions & { environmentId: string };
   order: Order;
+  canRefund: boolean;
 };
 
 const isZero = (value: string) => Number(value) === 0;
@@ -37,7 +39,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * charged, authorized and refunded, the balance, and capture / void / mark as paid from
  * `available_actions`.
  */
-export function OrderPaymentCard({ client, order }: Props) {
+export function OrderPaymentCard({ client, order, canRefund }: Props) {
   const t = useT();
   const format = useFormat();
   const queryClient = useQueryClient();
@@ -138,6 +140,7 @@ export function OrderPaymentCard({ client, order }: Props) {
             {t(m.payment.markAsPaid)}
           </Button>
         ) : null}
+        {actions.has('refund') && canRefund ? <RefundAction client={client} order={order} /> : null}
         {actions.has('void') ? (
           <Button
             onClick={() => {
@@ -148,6 +151,8 @@ export function OrderPaymentCard({ client, order }: Props) {
           </Button>
         ) : null}
       </div>
+
+      <OrderRefunds client={client} order={order} canRefund={canRefund} />
 
       <Dialog
         open={dialog === 'capture'}
