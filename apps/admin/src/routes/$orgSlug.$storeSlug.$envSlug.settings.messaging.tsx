@@ -3,14 +3,16 @@ import { z } from 'zod';
 import { requirePermission } from '../app/require-permission';
 import {
   MessagingSettingsPage,
+  automationSettingsQuery,
   channelConfigsQuery,
   messagingMessages,
   senderIdentitiesQuery,
+  subscriptionTopicsQuery,
 } from '../features/messaging-settings';
 
 export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/settings/messaging')({
   validateSearch: z.object({
-    tab: z.enum(['providers', 'senders']).catch('providers'),
+    tab: z.enum(['providers', 'senders', 'topics']).catch('providers'),
     sender: z.string().max(64).optional().catch(undefined),
   }),
   staticData: { title: messagingMessages.title },
@@ -22,6 +24,12 @@ export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/settings/mes
       deps.tab === 'senders'
         ? context.queryClient.query(senderIdentitiesQuery(context.api, context.environmentId))
         : Promise.resolve(),
+      ...(deps.tab === 'topics'
+        ? [
+            context.queryClient.query(subscriptionTopicsQuery(context.api, context.environmentId)),
+            context.queryClient.query(automationSettingsQuery(context.api, context.environmentId)),
+          ]
+        : []),
     ]);
   },
   component: MessagingSettingsPage,

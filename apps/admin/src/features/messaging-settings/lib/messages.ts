@@ -3,12 +3,16 @@ import { defineMessage } from '../../../shared/i18n';
 const m = (key: string, source: string) =>
   defineMessage({ key: `automation.messaging.${key}`, source });
 
-/** F19 §12.14 Settings › Messaging: Providers and Sender identities & domains (F19.7). */
+/**
+ * F19 §12.14 Settings › Messaging: Providers and Sender identities & domains (F19.7), Topics &
+ * preference center (F19.8).
+ */
 export const messagingMessages = {
   title: m('title', 'Messaging channels & senders'),
   tabs: {
     providers: m('tab.providers', 'Providers'),
     senders: m('tab.senders', 'Sender identities & domains'),
+    topics: m('tab.topics', 'Topics & preference center'),
   },
   failed: m('failed', 'The change could not be saved.'),
   channel: {
@@ -145,6 +149,75 @@ export const messagingMessages = {
       anyProvider: m('senders.form.any_provider', 'Default provider of the channel'),
       isDefault: m('senders.form.is_default', 'Default sender of the channel'),
       save: m('senders.form.save', 'Add sender'),
+    },
+  },
+  topics: {
+    add: m('topics.add', 'Add topic'),
+    empty: m('topics.empty', 'No topics yet.'),
+    column: {
+      name: m('topics.column.name', 'Topic'),
+      channels: m('topics.column.channels', 'Channels'),
+      defaultStatus: m('topics.column.default_status', 'Who receives it'),
+      flags: m('topics.column.flags', 'Settings'),
+      actions: m('topics.column.actions', 'Actions'),
+    },
+    defaultStatus: {
+      opted_in: m('topics.default_status.opted_in', 'Everyone with channel consent'),
+      opted_out: m('topics.default_status.opted_out', 'Only who signs up'),
+    },
+    system: m('topics.system', 'System'),
+    archived: m('topics.archived', 'Archived'),
+    hidden: m('topics.hidden', 'Hidden'),
+    doubleOptIn: m('topics.double_opt_in', 'Double opt-in'),
+    edit: m('topics.edit', 'Edit'),
+    moveUp: m('topics.move_up', 'Move {name} up'),
+    moveDown: m('topics.move_down', 'Move {name} down'),
+    archive: m('topics.archive', 'Archive'),
+    restore: m('topics.restore', 'Restore'),
+    archiveTitle: m('topics.archive_title', 'Archive {name}?'),
+    archiveBody: m(
+      'topics.archive_body',
+      'The topic leaves the preference center and takes no new subscriptions. Existing consent records are kept.',
+    ),
+    form: {
+      createTitle: m('topics.form.create_title', 'Add a topic'),
+      editTitle: m('topics.form.edit_title', 'Edit {name}'),
+      key: m('topics.form.key', 'Key'),
+      keyHint: m(
+        'topics.form.key_hint',
+        'Lower-case letters, digits and underscores. Used in templates and the API; it cannot change later.',
+      ),
+      name: m('topics.form.name', 'Name'),
+      description: m('topics.form.description', 'Description (shown in the preference center)'),
+      channels: m('topics.form.channels', 'Channels'),
+      defaultStatus: m('topics.form.default_status', 'Who receives it'),
+      defaultHint: m(
+        'topics.form.default_hint',
+        'SMS, WhatsApp and Viber always need an explicit sign-up to the topic.',
+      ),
+      isPublic: m('topics.form.is_public', 'Show in the preference center'),
+      doubleOptIn: m('topics.form.double_opt_in', 'Always require double opt-in for this topic'),
+      save: m('topics.form.save', 'Save topic'),
+    },
+    center: {
+      title: m('topics.center.title', 'Preference center'),
+      mode: m('topics.center.mode', 'Where shoppers manage their preferences'),
+      hosted: m('topics.center.hosted', 'Hosted page'),
+      headless: m('topics.center.headless', 'My storefront (headless)'),
+      headlessUrl: m('topics.center.headless_url', 'Storefront preferences URL'),
+      headlessHint: m(
+        'topics.center.headless_hint',
+        'Unsubscribe and preference links redirect here with ?token=; use the preferences operations of the Storefront API.',
+      ),
+      globalUnsubscribe: m(
+        'topics.center.global_unsubscribe',
+        'Offer "Unsubscribe from all marketing"',
+      ),
+      oneClick: m('topics.center.one_click', 'One-click unsubscribe from an email'),
+      oneClickTopic: m('topics.center.one_click_topic', 'Unsubscribes from the topic of the email'),
+      oneClickAll: m('topics.center.one_click_all', 'Unsubscribes from all marketing emails'),
+      save: m('topics.center.save', 'Save preference center'),
+      saved: m('topics.center.saved', 'Preference center saved.'),
     },
   },
 };

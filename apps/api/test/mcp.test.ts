@@ -333,6 +333,7 @@ describe('tool generation and filtering (R-02, AC-F04-33)', () => {
       'category_list',
       'channel_get',
       'channel_list',
+      'checkout_get',
       'collection_get',
       'collection_list',
       'customer_get',
@@ -340,6 +341,8 @@ describe('tool generation and filtering (R-02, AC-F04-33)', () => {
       'operation_describe',
       'operation_execute',
       'operation_search',
+      'order_get',
+      'order_list',
       'product_get',
       'product_list',
       'promotion_get',
@@ -350,6 +353,8 @@ describe('tool generation and filtering (R-02, AC-F04-33)', () => {
       'stock_list',
       'variant_get',
       'variant_list',
+      'voucher_get',
+      'voucher_list',
     ]);
   });
 

@@ -169,3 +169,5 @@ import './automations.js';
 export * from './automations.js';
 import './messaging.js';
 export * from './messaging.js';
+import './messaging-consent.js';
+export * from './messaging-consent.js';

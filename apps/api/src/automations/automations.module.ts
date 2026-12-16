@@ -6,6 +6,23 @@ import {
   attributeDefinitionUpdate,
   automationSettingsGet,
   automationSettingsUpdate,
+  consentConfirm,
+  consentHistory,
+  consentList,
+  consentSubscribe,
+  consentUnsubscribe,
+  consentUpdate,
+  preferencesGet,
+  preferencesUpdate,
+  subscriptionTopicArchive,
+  subscriptionTopicCreate,
+  subscriptionTopicGet,
+  subscriptionTopicList,
+  subscriptionTopicReorder,
+  subscriptionTopicUpdate,
+  suppressionAdd,
+  suppressionList,
+  suppressionRemove,
   eventDefinitionBlock,
   eventDefinitionCreate,
   eventDefinitionGet,
@@ -45,6 +62,8 @@ import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { IntegrationService } from '../integrations/service.js';
 import { attributeHandlers } from './attribute.handlers.js';
+import { CONSENT_EXPIRY_JOB, consentExpiryTick } from './consent.js';
+import { consentHandlers } from './consent.handlers.js';
 import { eventHandlers } from './event.handlers.js';
 import { VERIFICATION_JOB, verificationTick } from './messaging.js';
 import { messagingHandlers } from './messaging.handlers.js';
@@ -57,14 +76,17 @@ import {
 } from './ports.js';
 import { settingsHandlers } from './settings.handlers.js';
 import { BACKFILL_JOB, backfillTick } from './store.js';
+import { AUTOMATION_DEPENDENCIES } from './tokens.js';
+import { TrackingHostController } from './tracking-host.controller.js';
 
-const AUTOMATION_DEPENDENCIES = Symbol('AUTOMATION_DEPENDENCIES');
 const AUTOMATION_OPTIONS = Symbol('AUTOMATION_OPTIONS');
 
 /**
  * F19 campaigns and automation. F19.1: automation settings, profile attribute definitions, the
  * event schema registry, person profiles and their backfill. F19.7: messaging providers, sender
- * identities and their DNS verification job.
+ * identities and their DNS verification job. F19.8: subscription topics, consent and its
+ * history, double opt-in, unsubscribe (with the tracking host endpoints), the preference center,
+ * suppression and SMS keywords.
  */
 @Module({})
 export class AutomationsModule
@@ -83,6 +105,7 @@ export class AutomationsModule
   static forRoot(options: AutomationsModuleOptions = {}): DynamicModule {
     return {
       module: AutomationsModule,
+      controllers: [TrackingHostController],
       providers: [
         { provide: AUTOMATION_DEPENDENCIES, useValue: resolveAutomationDependencies(options) },
         { provide: AUTOMATION_OPTIONS, useValue: options },
@@ -127,6 +150,24 @@ export class AutomationsModule
     this.handlers.implement(senderIdentityUpdate, m.identityUpdate);
     this.handlers.implement(senderIdentityDelete, m.identityDelete);
     this.handlers.implement(senderIdentityVerify, m.identityVerify);
+    const c = consentHandlers(this.deps);
+    this.handlers.implement(subscriptionTopicList, c.topicList);
+    this.handlers.implement(subscriptionTopicGet, c.topicGet);
+    this.handlers.implement(subscriptionTopicCreate, c.topicCreate);
+    this.handlers.implement(subscriptionTopicUpdate, c.topicUpdate);
+    this.handlers.implement(subscriptionTopicArchive, c.topicArchive);
+    this.handlers.implement(subscriptionTopicReorder, c.topicReorder);
+    this.handlers.implement(consentList, c.consentList);
+    this.handlers.implement(consentHistory, c.consentHistory);
+    this.handlers.implement(consentUpdate, c.consentUpdate);
+    this.handlers.implement(suppressionList, c.suppressionList);
+    this.handlers.implement(suppressionAdd, c.suppressionAdd);
+    this.handlers.implement(suppressionRemove, c.suppressionRemove);
+    this.handlers.implement(consentSubscribe, c.subscribe);
+    this.handlers.implement(consentConfirm, c.confirm);
+    this.handlers.implement(preferencesGet, c.preferencesGet);
+    this.handlers.implement(preferencesUpdate, c.preferencesUpdate);
+    this.handlers.implement(consentUnsubscribe, c.unsubscribe);
     this.bindProviders();
   }
 
@@ -171,6 +212,13 @@ export class AutomationsModule
     // F19 §7.6: DNS checks of sender identities and tracking domains.
     this.#jobs.push(
       startJobProcessor(VERIFICATION_JOB, () => verificationTick(this.deps), {
+        connection,
+        onError,
+      }),
+    );
+    // F19 BR-F19-74: unconfirmed double opt-ins back to not_set after 7 days.
+    this.#jobs.push(
+      startJobProcessor(CONSENT_EXPIRY_JOB, () => consentExpiryTick(this.deps), {
         connection,
         onError,
       }),

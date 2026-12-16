@@ -6,12 +6,17 @@ import { useT } from '../../../shared/i18n';
 import { Button, PageHeader, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import { ProvidersTab } from '../components/providers-tab';
 import { SendersTab } from '../components/senders-tab';
+import { TopicsTab } from '../components/topics-tab';
 import { messagingMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/messaging');
-const TABS = ['providers', 'senders'] as const;
+const TABS = ['providers', 'senders', 'topics'] as const;
+const ADD = { providers: m.providers.add, senders: m.senders.add, topics: m.topics.add } as const;
 
-/** F19 §12.14 Settings › Messaging: Providers and Sender identities & domains (F19.7). */
+/**
+ * F19 §12.14 Settings › Messaging: Providers and Sender identities & domains (F19.7), Topics &
+ * preference center (F19.8).
+ */
 export function MessagingSettingsPage() {
   const t = useT();
   const router = useRouter();
@@ -36,7 +41,7 @@ export function MessagingSettingsPage() {
                 setAdding(true);
               }}
             >
-              {t(search.tab === 'senders' ? m.senders.add : m.providers.add)}
+              {t(ADD[search.tab])}
             </Button>
           ) : null
         }
@@ -45,7 +50,8 @@ export function MessagingSettingsPage() {
           value={search.tab}
           onValueChange={(value) => {
             setAdding(false);
-            void navigate({ search: { tab: value === 'senders' ? 'senders' : 'providers' } });
+            const tab = TABS.find((name) => name === value) ?? 'providers';
+            void navigate({ search: { tab } });
           }}
         >
           <TabsList>
@@ -57,7 +63,15 @@ export function MessagingSettingsPage() {
           </TabsList>
         </Tabs>
       </PageHeader>
-      {search.tab === 'senders' ? (
+      {search.tab === 'topics' ? (
+        <TopicsTab
+          client={api}
+          environmentId={environmentId}
+          writable={writable}
+          adding={adding}
+          onAdding={setAdding}
+        />
+      ) : search.tab === 'senders' ? (
         <SendersTab
           client={api}
           environmentId={environmentId}

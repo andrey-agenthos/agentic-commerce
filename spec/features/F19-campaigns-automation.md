@@ -2988,7 +2988,7 @@ Operations follow 01 §11 (cursor lists ≤ 100, `expected_version`, `Idempotenc
 | `CHANNEL_NOT_CONFIGURED`, `SENDER_NOT_VERIFIED`, `DOMAIN_VERIFICATION_FAILED`, `PROVIDER_ERROR` | Providers |
 | `RECIPIENT_NOT_REACHABLE`, `MESSAGE_SUPPRESSED`, `CONSENT_REQUIRED`, `CONSENT_ADDRESS_MISSING`, `TEST_RECIPIENT_NOT_ALLOWED` | Sending |
 | `BROADCAST_STATE`, `BROADCAST_AUDIENCE_EMPTY`, `BROADCAST_AB_AUDIENCE_TOO_SMALL`, `BROADCAST_SCHEDULE_TOO_SOON` | Broadcasts |
-| `PREFERENCE_TOKEN_INVALID`, `UNSUBSCRIBE_TOKEN_INVALID`, `WEBHOOK_TRIGGER_UNAUTHORIZED` | Public endpoints |
+| `PREFERENCE_TOKEN_INVALID`, `UNSUBSCRIBE_TOKEN_INVALID`, `CONSENT_TOKEN_INVALID` (double opt-in link invalid or expired), `WEBHOOK_TRIGGER_UNAUTHORIZED` | Public endpoints |
 | `CAMPAIGN_ITEM_TAKEN`, `UTM_LOCKED`; warnings `ITEM_OUTSIDE_WINDOW`, `ITEM_CHANNEL_MISMATCH` | Campaigns |
 | Standard: `NOT_FOUND`, `INVALID`, `REQUIRED`, `UNIQUE`, `CONFLICT`, `PERMISSION_DENIED`, `RATE_LIMITED`, `PLAN_LIMIT_EXCEEDED`, `DEPENDENCY`, `STATE_TRANSITION` | |
 
@@ -3143,7 +3143,7 @@ Operations follow 01 §11 (cursor lists ≤ 100, `expected_version`, `Idempotenc
 | `consent.confirm` | `token` | `{status}` | DOI confirmation (also hosted endpoint) |
 | `preferences.get` | `pref_token | customer token` | `{channels: {email: {address_masked, global_status, topics: [{key, name, description, status}]}, sms: {...}}}` | PREFERENCE_TOKEN_INVALID |
 | `preferences.update` | `pref_token | customer token, changes [{channel, topic_key?, status}]` | Same as get | Opt-in may need DOI |
-| `unsubscribe` | `token, scope? (topic|all)` | `{unsubscribed: [...]}` | UNSUBSCRIBE_TOKEN_INVALID |
+| `consent.unsubscribe` | `token, scope? (topic|all)` | `{unsubscribed: [...]}` | UNSUBSCRIBE_TOKEN_INVALID |
 | `push_device.register` / `push_device.unregister` | `anonymous_id | customer token, platform, provider, token, app_id, locale, timezone, permission_status` | `{push_device_id}` | |
 | `inbox.list` | `anonymous_id | customer token, page_path?, slot?` | In-app messages `[{message_id, layout, title, body_html, image_url, buttons, display}]` | Only `status ∈ {sent, delivered}` not expired |
 | `inbox.ack` | `message_id, action (displayed|clicked|dismissed), button_index?` | ok | Records message_event |
@@ -3681,6 +3681,17 @@ Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F
 - The tracking host a tracking domain must CNAME to is `TRACKING_HOST` (default `t.commerce.example`).
 - The F24 `email` and `sms` method contracts (§9.6.5) are registered by `apps/api/src/integrations/messaging-contract.ts`.
 - **Not yet:** F19 does not register a `ConnectionReferences` source with F24, so deleting a connection used by a config is not blocked (BR-F24-07); `webhook_signing_secret_ref` is not set (F24.13 / F19.11 webhooks). Admin screen `/settings/messaging` (Providers, Sender identities & domains tabs; nav node `messaging`).
+
+**F19.8 (consent, topics, suppression)**
+
+- Tables `subscription_topic` (`stp_`), `subscription_topic_translation`, `messaging_consent`, `messaging_consent_event` and `suppression_entry` live in `packages/db/src/schema/messaging.ts`. Differences from §5.24–5.26: `messaging_consent.address` and `suppression_entry.address_encrypted` are not stored (the per-environment HMAC `address_hash` binds consent to its address, `address_masked` is kept for display); `messaging_consent_event.actor` is `actor_type`/`actor_id`; `suppression_entry.removed_by` is `removed_by_type`/`removed_by_id`. Consent sources add `address_changed` and `double_opt_in_expired`. Suppression entries have no public id: they are addressed by `(channel, address | address_hash)`. Email addresses are hashed lower-cased.
+- The six system topics are created on first use of the environment's topics: `newsletter` and `promotions` with `default_status = opted_in`, the others `opted_out`. A topic key never changes (also for custom topics). `subscription_topic.get` takes `stp_…` or `key:<key>`.
+- Operation names: the storefront `unsubscribe` of §9.10 is `consent.unsubscribe`; admin `consent.update` is `POST /consent/update`, `consent.history` is `GET /consent/history`. `consent.list/history` are cursor lists. `suppression.list` takes `channel, reason, address, include_removed`. `consent.import` (F23) is **not yet** built.
+- Signed links (`apps/api/src/automations/consent-tokens.ts`): `v1.<base64url json>.<base64url HMAC-SHA256>` with kinds `u` (unsubscribe, no expiry), `p` (preferences, 90 d), `c` (double opt-in, 7 d), keyed per environment from `MESSAGING_TOKEN_KEY`. The token carries the environment, because the tracking host serves every environment; §8.11.2's 22-character token cannot carry it. F19.11 mints the `u`/`p` tokens per message (with `m` = message id).
+- Tracking host (§9.11): `POST /u/{token}` (RFC 8058 one-click, 200 with no body, source `list_unsubscribe`), `GET /u/{token}` (unsubscribes, source `unsubscribe_link`, then the hosted page or a 302 to the headless URL with a fresh preferences token), `GET /confirm/{token}` and `GET /preferences/{token}` are served by `TrackingHostController` (not operations, like the media host). The hosted preference page is read-only (statuses per topic and "Unsubscribe from all marketing" links) and unbranded; toggling topics on the hosted page, the 30-minute "Undo" and branding (logo, accent colour) are **not yet**. Page texts are F26 messages `automation.consent_page.*`.
+- Capture (§8.11.1, `captureConsent`): `consent.subscribe` finds the customer by email or creates a guest profile through F14 `customer.resolve_for_order` (so the guest's `source` is `checkout_guest` until F14 offers a sign-up source); an SMS sign-up needs an existing customer with that phone. Double opt-in applies by `automation_settings.double_opt_in[channel]` and the request's `country` (no country: only `always` rules apply) or the topic flag. The confirmation goes to the `ConsentNotifications` port, which drops it until F19.12 sends `consent.double_opt_in_confirmation`; at most one per customer, channel and 24 h. Job `automations.consent_expiry` (hourly, cross-environment reason `consent_double_opt_in_expiry`) resets pending consents after 7 days.
+- `marketingConsentGiven(customer, channel, topic)` is the BR-F19-72/73 consent check for the F19.11 eligibility pipeline; `activeSuppression(channel, hash)` the suppression check. `handleSmsKeyword` implements BR-F19-79 (STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, NIE, STOPP / START, UNSTOP; not yet configurable per store) for the F19.11 inbound SMS webhook.
+- **Not yet:** BR-F19-75 (consent reset when F14 changes the email or phone), F14 `customer.register` `accepts_marketing` → `consent.capture` (F14 has to call it), bounce/complaint suppressions (F19.11 webhooks), erasure/merge handling (F19.24). Admin screen: Settings › Messaging › *Topics & preference center* tab (topic list with reorder, archive, create/edit dialog; preference center mode, headless URL, global unsubscribe, one-click scope). Topic translations are API-only for now.
 
 ---
 

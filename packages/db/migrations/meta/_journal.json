@@ -540,6 +540,13 @@
       "when": 1797437589347,
       "tag": "0076_order_fulfillment",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1797437829336,
+      "tag": "0077_messaging_consent",
+      "breakpoints": true
     }
   ]
 }

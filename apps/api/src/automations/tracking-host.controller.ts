@@ -1,0 +1,273 @@
+import { newRequestId } from '@commerce/contracts';
+import { runInScope } from '@commerce/db';
+import type { MessageDescriptor } from '@commerce/messages';
+import { Controller, Get, Inject, Optional, Post, Req, Res } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { EnvironmentResolver } from '../gateway/ports.js';
+import { ENVIRONMENT_RESOLVER } from '../gateway/tokens.js';
+import { SERVER_MESSAGES } from '../i18n/i18n.module.js';
+import type { ServerMessages } from '../i18n/server-messages.js';
+import { confirmConsent, preferencesOf, unsubscribe, type ConsentActor } from './consent.js';
+import { CONSENT_PAGE } from './consent-pages.js';
+import {
+  PREFERENCE_TOKEN_TTL_S,
+  signConsentToken,
+  tokenEnvironment,
+  verifyConsentToken,
+  type ConsentTokenPayload,
+  type TokenKind,
+} from './consent-tokens.js';
+import type { AutomationDependencies } from './ports.js';
+import { ensureSettings } from './store.js';
+import { AUTOMATION_DEPENDENCIES } from './tokens.js';
+
+// F19 §9.11 consent endpoints of the tracking host (slice F19.8): the one-click unsubscribe of
+// RFC 8058 (`POST /u/{token}`), the unsubscribe page (`GET /u/{token}`), the double opt-in
+// confirmation (`GET /confirm/{token}`) and the hosted preference center
+// (`GET /preferences/{token}`). Not operations: mail clients and shoppers call them without any
+// credential, the signed token is the authorisation and names the environment (like the media
+// host and the PSP webhooks, 04 §8 rule 1 exceptions). Headless stores use the storefront
+// operations (`consent.unsubscribe`, `consent.confirm`, `preferences.*`).
+
+// A wildcard, not a `:token` parameter: tokens are longer than the router's parameter limit.
+const TOKEN = '*';
+const TOKEN_SHAPE = /^[A-Za-z0-9._-]{20,1024}$/;
+const tokenOf = (request: FastifyRequest) => (request.params as { '*'?: string })['*'] ?? '';
+
+type Html = { status: number; title: string; body: string };
+
+const escape = (text: string) =>
+  text.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
+  );
+
+@Controller()
+export class TrackingHostController {
+  constructor(
+    @Inject(AUTOMATION_DEPENDENCIES) private readonly deps: AutomationDependencies,
+    @Inject(ENVIRONMENT_RESOLVER) private readonly environments: EnvironmentResolver,
+    @Optional() @Inject(SERVER_MESSAGES) private readonly messages?: ServerMessages,
+  ) {}
+
+  /** RFC 8058 one-click: unsubscribes and answers 200 with no page, cookies or confirmation. */
+  @Post(`/u/${TOKEN}`)
+  async oneClick(@Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
+    const done = await this.#inScope(request, 'u', async (payload, actor) => {
+      await unsubscribe(this.deps, payload.e, actor, payload, { source: 'list_unsubscribe' });
+      return true;
+    });
+    void reply
+      .status(done ? 200 : 404)
+      .header('Cache-Control', 'no-store')
+      .type('text/plain');
+    await reply.send('');
+  }
+
+  @Get(`/u/${TOKEN}`)
+  async unsubscribePage(@Req() request: FastifyRequest, @Res() reply: FastifyReply) {
+    const language = await this.#language(request);
+    const result = await this.#inScope(request, 'u', async (payload, actor) => {
+      const [done] = await unsubscribe(this.deps, payload.e, actor, payload, {
+        source: 'unsubscribe_link',
+      });
+      const settings = await ensureSettings(payload.e);
+      const prefToken = this.#preferenceToken(payload);
+      const center = settings.preference_center as { mode: string; headless_url: string | null };
+      if (center.mode === 'headless' && center.headless_url) {
+        const url = new URL(center.headless_url);
+        url.searchParams.set('token', prefToken);
+        if (done?.topic_key) url.searchParams.set('unsubscribed', done.topic_key);
+        return { redirect: url.toString() };
+      }
+      const topicName = done?.topic_key
+        ? (await preferencesOf(this.deps, payload.e, await this.#customer(payload))).channels[
+            done.channel
+          ]?.topics.find((t) => t.key === done.topic_key)?.name
+        : undefined;
+      return {
+        page: {
+          status: 200,
+          title: await this.#t(CONSENT_PAGE.unsubscribedTitle, language),
+          body: `<p>${escape(
+            topicName
+              ? await this.#t(CONSENT_PAGE.unsubscribedTopic, language, { topic: topicName })
+              : await this.#t(CONSENT_PAGE.unsubscribedAll, language),
+          )}</p><p><a href="/preferences/${prefToken}">${escape(
+            await this.#t(CONSENT_PAGE.managePreferences, language),
+          )}</a></p>`,
+        },
+      };
+    });
+    await this.#answer(reply, result, language);
+  }
+
+  @Get(`/confirm/${TOKEN}`)
+  async confirmPage(@Req() request: FastifyRequest, @Res() reply: FastifyReply) {
+    const language = await this.#language(request);
+    const result = await this.#inScope(request, 'c', async (payload, actor) => {
+      await confirmConsent(this.deps, payload.e, actor, payload);
+      return {
+        page: {
+          status: 200,
+          title: await this.#t(CONSENT_PAGE.confirmedTitle, language),
+          body: `<p>${escape(await this.#t(CONSENT_PAGE.confirmedBody, language))}</p>`,
+        },
+      };
+    });
+    await this.#answer(reply, result, language);
+  }
+
+  @Get(`/preferences/${TOKEN}`)
+  async preferencesPage(@Req() request: FastifyRequest, @Res() reply: FastifyReply) {
+    const language = await this.#language(request);
+    const token = tokenOf(request);
+    const result = await this.#inScope(request, 'p', async (payload) => {
+      const settings = await ensureSettings(payload.e);
+      const center = settings.preference_center as {
+        mode: string;
+        headless_url: string | null;
+        show_global_unsubscribe: boolean;
+      };
+      if (center.mode === 'headless' && center.headless_url) {
+        const url = new URL(center.headless_url);
+        url.searchParams.set('token', token);
+        return { redirect: url.toString() };
+      }
+      const preferences = await preferencesOf(this.deps, payload.e, await this.#customer(payload));
+      const headings = {
+        email: CONSENT_PAGE.channelEmail,
+        sms: CONSENT_PAGE.channelSms,
+        whatsapp: CONSENT_PAGE.channelWhatsapp,
+        viber: CONSENT_PAGE.channelViber,
+      } as const;
+      const statusText = {
+        subscribed: await this.#t(CONSENT_PAGE.statusSubscribed, language),
+        pending_confirmation: await this.#t(CONSENT_PAGE.statusPending, language),
+        unsubscribed: await this.#t(CONSENT_PAGE.statusNotSubscribed, language),
+        not_set: await this.#t(CONSENT_PAGE.statusNotSubscribed, language),
+      };
+      const sections: string[] = [];
+      for (const channel of ['email', 'sms', 'whatsapp', 'viber'] as const) {
+        const entry = preferences.channels[channel];
+        if (!entry) continue;
+        const rows = entry.topics
+          .map(
+            (topic) =>
+              `<li><strong>${escape(topic.name)}</strong> ${escape(statusText[topic.status])}${
+                topic.description ? `<br><small>${escape(topic.description)}</small>` : ''
+              }</li>`,
+          )
+          .join('');
+        const unsubscribeAll = center.show_global_unsubscribe
+          ? `<p><a href="/u/${signConsentToken(this.deps.messagingTokenKey, {
+              k: 'u',
+              e: payload.e,
+              c: payload.c,
+              ch: channel,
+            })}">${escape(await this.#t(CONSENT_PAGE.unsubscribeAll, language))}</a></p>`
+          : '';
+        sections.push(
+          `<h2>${escape(await this.#t(headings[channel], language))} <small>${escape(
+            entry.address_masked,
+          )}</small></h2><ul>${rows}</ul>${unsubscribeAll}`,
+        );
+      }
+      return {
+        page: {
+          status: 200,
+          title: await this.#t(CONSENT_PAGE.preferencesTitle, language),
+          body: sections.join(''),
+        },
+      };
+    });
+    await this.#answer(reply, result, language);
+  }
+
+  /** Verifies the token and runs `work` in its environment; null for an invalid token. */
+  async #inScope<T>(
+    request: FastifyRequest,
+    kind: TokenKind,
+    work: (payload: ConsentTokenPayload, actor: ConsentActor) => Promise<T>,
+  ): Promise<T | null> {
+    const token = tokenOf(request);
+    if (!TOKEN_SHAPE.test(token)) return null;
+    const environmentId = tokenEnvironment(token);
+    if (!environmentId) return null;
+    const payload = verifyConsentToken(this.deps.messagingTokenKey, token, kind, this.deps.now());
+    if (!payload) return null;
+    const environment = await this.environments.byId(environmentId);
+    if (!environment || environment.status !== 'active') return null;
+    const actor: ConsentActor = {
+      requestId: newRequestId(),
+      principal: { actor: { type: 'customer', id: payload.c } },
+      ip: request.ip,
+      userAgent: request.headers['user-agent'] ?? null,
+    };
+    return runInScope(
+      { kind: 'environment', organizationId: environment.organizationId, environmentId },
+      () => work(payload, actor),
+    );
+  }
+
+  async #customer(payload: ConsentTokenPayload) {
+    const customer = await this.deps.customers.byId(payload.e, payload.c);
+    if (!customer) throw new Error('The customer of the token no longer exists.');
+    return customer;
+  }
+
+  #preferenceToken(payload: ConsentTokenPayload): string {
+    return signConsentToken(this.deps.messagingTokenKey, {
+      k: 'p',
+      e: payload.e,
+      c: payload.c,
+      ch: payload.ch,
+      x: Math.floor(this.deps.now().getTime() / 1000) + PREFERENCE_TOKEN_TTL_S,
+    });
+  }
+
+  async #language(request: FastifyRequest): Promise<string> {
+    if (!this.messages) return 'en';
+    return this.messages.negotiate(request.headers['accept-language']);
+  }
+
+  async #t(
+    message: MessageDescriptor,
+    language: string,
+    params?: Record<string, string>,
+  ): Promise<string> {
+    const fallback = params
+      ? message.source.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? '')
+      : message.source;
+    if (!this.messages) return fallback;
+    return this.messages.renderPlain(message.key, params, { language }, fallback);
+  }
+
+  async #answer(
+    reply: FastifyReply,
+    result: { redirect: string } | { page: Html } | null,
+    language: string,
+  ): Promise<void> {
+    void reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex');
+    if (result && 'redirect' in result) {
+      await reply.redirect(result.redirect, 302);
+      return;
+    }
+    const page: Html = result?.page ?? {
+      status: 404,
+      title: await this.#t(CONSENT_PAGE.invalidTitle, language),
+      body: `<p>${escape(await this.#t(CONSENT_PAGE.invalidBody, language))}</p>`,
+    };
+    void reply
+      .status(page.status)
+      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
+      .type('text/html; charset=utf-8');
+    await reply.send(
+      `<!doctype html><html lang="${escape(language)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(
+        page.title,
+      )}</title><style>body{font-family:system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem;line-height:1.5}</style></head><body><h1>${escape(
+        page.title,
+      )}</h1>${page.body}</body></html>`,
+    );
+  }
+}

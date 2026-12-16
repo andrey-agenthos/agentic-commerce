@@ -99,6 +99,8 @@ export const CROSS_ENV_REASONS = {
     "F19.1: the profile backfill lists the active environments, then creates the missing customer_profile rows of each inside that environment's scope (§5.3).",
   sender_identity_verification:
     "F19.7: the sender verification job lists the email sender identities and tracking domains of all environments that are due for a DNS check (§7.6), then checks each inside its environment's scope.",
+  consent_double_opt_in_expiry:
+    "F19.8: the consent expiry job lists the environments with double opt-in confirmations pending for more than 7 days, then resets those consents to not_set inside each environment's scope (BR-F19-74).",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

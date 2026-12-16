@@ -101,6 +101,46 @@ export const AUTOMATION_ERRORS = {
       ui_element: 'message',
     }),
   },
+  CONSENT_ADDRESS_MISSING: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CONSENT_ADDRESS_MISSING',
+      source: 'The customer has no email address or phone number for this channel.',
+      description:
+        'Message of the campaigns and messaging error code CONSENT_ADDRESS_MISSING, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PREFERENCE_TOKEN_INVALID: {
+    status: 401,
+    message: defineMessage({
+      key: 'errors.PREFERENCE_TOKEN_INVALID',
+      source: 'This preferences link is not valid or has expired.',
+      description:
+        'Message of the campaigns and messaging error code PREFERENCE_TOKEN_INVALID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  UNSUBSCRIBE_TOKEN_INVALID: {
+    status: 401,
+    message: defineMessage({
+      key: 'errors.UNSUBSCRIBE_TOKEN_INVALID',
+      source: 'This unsubscribe link is not valid.',
+      description:
+        'Message of the campaigns and messaging error code UNSUBSCRIBE_TOKEN_INVALID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  CONSENT_TOKEN_INVALID: {
+    status: 401,
+    message: defineMessage({
+      key: 'errors.CONSENT_TOKEN_INVALID',
+      source: 'This confirmation link is not valid or has expired.',
+      description:
+        'Message of the campaigns and messaging error code CONSENT_TOKEN_INVALID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type AutomationErrorCode = keyof typeof AUTOMATION_ERRORS;
