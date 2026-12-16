@@ -213,6 +213,88 @@ export const orderMessages = {
       staff_other: defineMessage({ key: 'orders.cancel_reason.staff_other', source: 'Other' }),
     },
   },
+  fulfillment: {
+    heading: defineMessage({ key: 'orders.fulfillment.heading', source: 'Fulfillment {number}' }),
+    fulfill: defineMessage({ key: 'orders.fulfillment.fulfill', source: 'Fulfill items' }),
+    dialogTitle: defineMessage({ key: 'orders.fulfillment.dialog_title', source: 'Fulfill items' }),
+    dialogBody: defineMessage({
+      key: 'orders.fulfillment.dialog_body',
+      source:
+        'Units are taken from the warehouse that holds their allocation. Stock is deducted when the fulfillment is fulfilled.',
+    }),
+    quantityOf: defineMessage({
+      key: 'orders.fulfillment.quantity_of',
+      source: 'Units to fulfill (up to {max})',
+    }),
+    tracking: defineMessage({ key: 'orders.fulfillment.tracking', source: 'Tracking number' }),
+    carrier: defineMessage({ key: 'orders.fulfillment.carrier', source: 'Carrier' }),
+    markShippedNow: defineMessage({
+      key: 'orders.fulfillment.mark_shipped_now',
+      source: 'Mark as shipped',
+    }),
+    notify: defineMessage({ key: 'orders.fulfillment.notify', source: 'Notify the customer' }),
+    submit: defineMessage({ key: 'orders.fulfillment.submit', source: 'Fulfill' }),
+    warehouse: defineMessage({ key: 'orders.fulfillment.warehouse', source: 'From {name}' }),
+    trackingValue: defineMessage({
+      key: 'orders.fulfillment.tracking_value',
+      source: 'Tracking: {number}',
+    }),
+    pickupCode: defineMessage({
+      key: 'orders.fulfillment.pickup_code',
+      source: 'Pickup code: {code}',
+    }),
+    units: defineMessage({ key: 'orders.fulfillment.units', source: '{quantity} × {name}' }),
+    approve: defineMessage({ key: 'orders.fulfillment.approve', source: 'Approve' }),
+    confirmPacked: defineMessage({
+      key: 'orders.fulfillment.confirm_packed',
+      source: 'Confirm packed',
+    }),
+    markShipped: defineMessage({ key: 'orders.fulfillment.mark_shipped', source: 'Mark shipped' }),
+    readyForPickup: defineMessage({
+      key: 'orders.fulfillment.ready_for_pickup',
+      source: 'Ready for pickup',
+    }),
+    markDelivered: defineMessage({
+      key: 'orders.fulfillment.mark_delivered',
+      source: 'Mark delivered',
+    }),
+    cancel: defineMessage({ key: 'orders.fulfillment.cancel', source: 'Cancel fulfillment' }),
+    cancelTitle: defineMessage({
+      key: 'orders.fulfillment.cancel_title',
+      source: 'Cancel fulfillment {number}?',
+    }),
+    cancelBody: defineMessage({
+      key: 'orders.fulfillment.cancel_body',
+      source: 'Its units become unfulfilled again and are allocated again.',
+    }),
+    restock: defineMessage({
+      key: 'orders.fulfillment.restock',
+      source: 'Put deducted units back in stock',
+    }),
+    pickupCodeLabel: defineMessage({
+      key: 'orders.fulfillment.pickup_code_label',
+      source: "Customer's pickup code",
+    }),
+    failed: defineMessage({
+      key: 'orders.fulfillment.failed',
+      source: 'The fulfillment could not be changed.',
+    }),
+    statuses: {
+      waiting_for_approval: defineMessage({
+        key: 'orders.fulfillment_status.waiting_for_approval',
+        source: 'Waiting for approval',
+      }),
+      pending: defineMessage({ key: 'orders.fulfillment_status.pending', source: 'Pending' }),
+      fulfilled: defineMessage({ key: 'orders.fulfillment_status.fulfilled', source: 'Fulfilled' }),
+      shipped: defineMessage({ key: 'orders.fulfillment_status.shipped', source: 'Shipped' }),
+      ready_for_pickup: defineMessage({
+        key: 'orders.fulfillment_status.ready_for_pickup',
+        source: 'Ready for pickup',
+      }),
+      delivered: defineMessage({ key: 'orders.fulfillment_status.delivered', source: 'Delivered' }),
+      cancelled: defineMessage({ key: 'orders.fulfillment_status.cancelled', source: 'Cancelled' }),
+    },
+  },
   timeline: {
     title: defineMessage({ key: 'orders.timeline.title', source: 'Timeline' }),
     empty: defineMessage({ key: 'orders.timeline.empty', source: 'Nothing has happened yet.' }),
@@ -268,6 +350,20 @@ export const orderMessages = {
         source: 'Customer paid more than the order total',
       }),
       cancelled: defineMessage({ key: 'orders.event.cancelled', source: 'Cancelled' }),
+      fulfillment_created: defineMessage({
+        key: 'orders.event.fulfillment_created',
+        source: 'Fulfillment created',
+      }),
+      fulfillment_fulfilled: defineMessage({
+        key: 'orders.event.fulfillment_fulfilled',
+        source: 'Items fulfilled',
+      }),
+      fulfillment_cancelled: defineMessage({
+        key: 'orders.event.fulfillment_cancelled',
+        source: 'Fulfillment cancelled',
+      }),
+      shipped: defineMessage({ key: 'orders.event.shipped', source: 'Shipped' }),
+      delivered: defineMessage({ key: 'orders.event.delivered', source: 'Delivered' }),
       status_changed: defineMessage({
         key: 'orders.event.status_changed',
         source: 'Status changed',

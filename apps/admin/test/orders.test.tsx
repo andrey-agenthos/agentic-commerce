@@ -320,3 +320,81 @@ describe('order cancellation (F18.5, §12.8)', () => {
     });
   });
 });
+
+describe('fulfillment (F18.6, §12.3)', () => {
+  const FULFILLMENT = {
+    id: 'ful_1',
+    order_id: 'ord_1',
+    number: '1042-1',
+    sequence: 1,
+    status: 'waiting_for_approval',
+    warehouse: { id: 'wh_1', name: 'Banja Luka' },
+    delivery_type: 'shipping',
+    source: 'manual',
+    lines: [{ order_line_id: 'orl_1', quantity: 1, quantity_returned: 0 }],
+    carrier: null,
+    tracking_number: null,
+    tracking_url: null,
+    shipping_method_name: 'Courier',
+    pickup_code_hint: null,
+    picked_up_by_name: null,
+    notify_customer: true,
+    stock_exceeded: false,
+    approved_at: null,
+    fulfilled_at: null,
+    shipped_at: null,
+    ready_for_pickup_at: null,
+    delivered_at: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    external_reference: null,
+    created_at: '2026-12-02T10:15:00.000Z',
+    version: 1,
+  };
+  const fulfillable = {
+    ...ORDER,
+    available_actions: ['add_note', 'fulfill'],
+    fulfillments: [FULFILLMENT],
+  };
+  function renderFulfillable(calls: { url: string; body?: string }[]) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'orders:write', 'orders:fulfill'],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1/fulfill'))
+          return json(200, { fulfillments: [FULFILLMENT], order: fulfillable });
+        if (url.startsWith('/env/api/fulfillment/ful_1/approve'))
+          return json(200, { ...FULFILLMENT, status: 'fulfilled' });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, fulfillable);
+        return undefined;
+      },
+    });
+  }
+
+  it('fulfils the chosen units with tracking', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderFulfillable(calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Fulfill items' }));
+    const quantity = screen.getByLabelText('Units to fulfill (up to 2)');
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, '1');
+    await userEvent.type(screen.getByLabelText('Tracking number'), 'RR123456789BA');
+    await userEvent.click(screen.getByRole('button', { name: 'Fulfill' }));
+    const call = calls.find((entry) => entry.url === '/env/api/order/ord_1/fulfill');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      lines: [{ order_line_id: 'orl_1', quantity: 1 }],
+      tracking_number: 'RR123456789BA',
+    });
+  });
+
+  it('shows the fulfillment card and approves it', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderFulfillable(calls);
+    expect(await screen.findByText('Fulfillment 1042-1')).toBeTruthy();
+    expect(screen.getByText('Waiting for approval')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(calls.some((entry) => entry.url === '/env/api/fulfillment/ful_1/approve')).toBe(true);
+  });
+});

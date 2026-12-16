@@ -23,6 +23,7 @@ export const astId = (id: string) => encodePublicId('ast', id);
 export const whsId = (id: string) => encodePublicId('wh', id);
 export const shmId = (id: string) => encodePublicId('shm', id);
 export const txnId = (id: string) => encodePublicId('txn', id);
+export const fulId = (id: string) => encodePublicId('ful', id);
 
 export const iso = (value: Date | string | null | undefined): string | null =>
   value === null || value === undefined ? null : new Date(value).toISOString();

@@ -21,11 +21,23 @@ export function countedLines(lines: readonly LineRow[]): LineRow[] {
 export type ShipmentUnits = { shipped: number; delivered: number };
 
 /**
- * Σ fulfillment-line units by fulfillment status. Fulfillments arrive with F18.6; until then no
- * unit is shipped or delivered.
+ * Σ fulfillment-line units of non-cancelled fulfillments with a shipping, pickup point, local
+ * delivery or collection point delivery type, by fulfillment status (F18.6).
  */
-export function shipmentUnits(orderId: string): Promise<ShipmentUnits> {
-  return Promise.resolve(orderId ? { shipped: 0, delivered: 0 } : { shipped: 0, delivered: 0 });
+export async function shipmentUnits(orderId: string): Promise<ShipmentUnits> {
+  const found = await db.execute<{ shipped: number; delivered: number }>(sql`
+    select
+      coalesce(sum(fl.quantity) filter (where f.status in ('shipped', 'ready_for_pickup', 'delivered')), 0)::int as shipped,
+      coalesce(sum(fl.quantity) filter (where f.status = 'delivered'), 0)::int as delivered
+    from order_fulfillment f
+    join order_fulfillment_line fl on fl.fulfillment_id = f.id
+    join order_line l on l.id = fl.order_line_id
+    where f.order_id = ${orderId}
+      and f.status <> 'cancelled'
+      and f.delivery_type in ('shipping', 'pickup_point', 'local_delivery', 'collection_point')
+      and l.is_shipping_required`);
+  const row = found.rows[0];
+  return { shipped: row?.shipped ?? 0, delivered: row?.delivered ?? 0 };
 }
 
 export type ComputedStatus = {

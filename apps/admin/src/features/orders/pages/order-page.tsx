@@ -6,6 +6,7 @@ import { useFormat, useT } from '../../../shared/i18n';
 import { PageHeader, StatusBadge } from '../../../shared/ui';
 import { orderQuery } from '../api/queries';
 import { OrderActions } from '../components/order-actions';
+import { OrderFulfillments } from '../components/order-fulfillments';
 import { OrderPaymentCard } from '../components/order-payment-card';
 import { OrderTimeline } from '../components/order-timeline';
 import { orderStatusTones } from '../lib/orders-list';
@@ -111,6 +112,11 @@ export function OrderPage() {
               ))}
             </ul>
           </section>
+          <OrderFulfillments
+            client={client}
+            order={order}
+            canFulfill={can(dashboard.permissions, 'orders:fulfill')}
+          />
           <OrderTimeline client={client} orderId={order.id} canNote={canNote} />
         </div>
         <aside className="flex flex-col gap-4">

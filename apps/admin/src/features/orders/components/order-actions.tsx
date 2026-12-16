@@ -20,6 +20,7 @@ import {
   Textarea,
 } from '../../../shared/ui';
 import { orderMessages as m } from '../messages';
+import { FulfillAction } from './order-fulfillments';
 
 type Props = {
   client: ApiClientOptions & { environmentId: string };
@@ -55,8 +56,8 @@ function removedShare(line: Order['lines'][number], quantity: number, gross: boo
 }
 
 /**
- * The header actions of the order detail (§12.2, §12.8, slice F18.5): Confirm, Cancel items and
- * Cancel order from `available_actions`, with the two cancel dialogs.
+ * The header actions of the order detail (§12.2, §12.8, slice F18.5): Confirm, Fulfill items (F18.6),
+ * Cancel items and Cancel order from `available_actions`, with their dialogs.
  */
 export function OrderActions({ client, order }: Props) {
   const t = useT();
@@ -150,6 +151,7 @@ export function OrderActions({ client, order }: Props) {
           {t(m.cancel.confirm)}
         </Button>
       ) : null}
+      {actions.has('fulfill') ? <FulfillAction client={client} order={order} /> : null}
       {actions.has('cancel_items') && cancellable.length > 0 ? (
         <Button
           onClick={() => {
