@@ -1,7 +1,9 @@
 import {
   registry,
+  encodePublicId,
   type Fulfillment,
   type Order,
+  type Refund,
   type OrderEvent,
   type OrderLine,
   type OrderSummary,
@@ -103,9 +105,12 @@ const ACTIONS: readonly {
   },
   {
     action: 'refund',
-    operation: 'order.grant_refund',
+    operation: 'order_refund.create',
     permission: 'orders:refund',
-    when: (o) => parseAmount(o.total_charged_amount) > parseAmount(o.total_refunded_amount),
+    when: (o) =>
+      parseAmount(o.total_charged_amount) > 0n ||
+      parseAmount(o.gift_card_tender_amount) + parseAmount(o.store_credit_tender_amount) >
+        parseAmount(o.total_refunded_amount),
   },
   {
     action: 'return',
@@ -315,6 +320,7 @@ export type OrderView = {
   discounts: DiscountRow[];
   channel: ChannelRow;
   fulfillments: Fulfillment[];
+  refunds: Refund[];
 };
 
 /** §5.5 a fulfillment as the API shows it; the pickup code itself only in its own response. */
@@ -397,9 +403,91 @@ export async function loadFulfillments(
   );
 }
 
+export const rfdId = (id: string) => encodePublicId('rfd', id);
+
+/** The refunds of an order as the API shows them (order resource, events). */
+export async function loadRefunds(order: Pick<OrderRow, 'id' | 'currency'>): Promise<Refund[]> {
+  const refunds = await db
+    .select()
+    .from(schema.orderRefund)
+    .where(eq(schema.orderRefund.order_id, order.id))
+    .orderBy(schema.orderRefund.created_at, schema.orderRefund.id);
+  if (refunds.length === 0) return [];
+  const lines = await db
+    .select()
+    .from(schema.orderRefundLine)
+    .where(sql`${schema.orderRefundLine.refund_id} in (${idList(refunds.map((r) => r.id))})`)
+    .orderBy(schema.orderRefundLine.created_at, schema.orderRefundLine.id);
+  const places = await currencyDecimals(order.currency);
+  return refunds.map((refund) =>
+    presentRefund(
+      refund,
+      lines.filter((line) => line.refund_id === refund.id),
+      places,
+    ),
+  );
+}
+
+export function presentRefund(
+  refund: schema.OrderRefundRow,
+  lines: readonly schema.OrderRefundLineRow[],
+  places: number,
+): Refund {
+  const m = (value: string | null) => formatAmount(parseAmount(value ?? '0'), places);
+  return {
+    id: rfdId(refund.id),
+    order_id: ordId(refund.order_id),
+    status: refund.status,
+    method: refund.method,
+    currency: refund.currency,
+    lines_amount: m(refund.lines_amount),
+    shipping_amount: m(refund.shipping_amount),
+    fees_amount: m(refund.fees_amount),
+    adjustment_amount: m(refund.adjustment_amount),
+    amount: m(refund.amount),
+    amount_net: m(refund.amount_net),
+    tax_amount: m(refund.tax_amount),
+    store_credit_bonus_amount: m(refund.store_credit_bonus_amount),
+    is_settlement: refund.is_settlement,
+    reason: refund.reason,
+    reason_code: refund.reason_code,
+    reason_customer_visible: refund.reason_customer_visible,
+    lines: lines.map((line) => ({
+      order_line_id: orlId(line.order_line_id),
+      quantity: line.quantity,
+      amount: m(line.amount),
+      amount_net: m(line.amount_net),
+      tax_amount: m(line.tax_amount),
+      is_amount_overridden: line.is_amount_overridden,
+      is_cancellation: line.is_cancellation,
+      reason: line.reason,
+    })),
+    transaction_allocations: refund.transaction_allocations.map((allocation) => ({
+      transaction_id: txnId(allocation.transaction_id),
+      amount: m(allocation.amount),
+      status: allocation.status,
+      psp_reference: allocation.psp_reference ?? null,
+      failure_reason: allocation.failure_reason ?? null,
+    })),
+    gift_card_id: refund.gift_card_id ? encodePublicId('gcd', refund.gift_card_id) : null,
+    store_credit_transaction_id: refund.store_credit_transaction_id,
+    manual_reference: refund.manual_reference,
+    notify_customer: refund.notify_customer,
+    requested_at: iso(refund.requested_at),
+    completed_at: iso(refund.completed_at),
+    failure_reason: refund.failure_reason,
+    created_by: refund.created_by_type
+      ? { type: refund.created_by_type, id: refund.created_by_id }
+      : null,
+    created_at: iso(refund.created_at) as string,
+    updated_at: iso(refund.updated_at) as string,
+    version: refund.version,
+  };
+}
+
 /** Reads what the resource shows besides the order row (lines, discounts, channel). */
 export async function loadView(order: OrderRow): Promise<OrderView> {
-  const [lines, discounts, channels, fulfillments] = await Promise.all([
+  const [lines, discounts, channels, fulfillments, refunds] = await Promise.all([
     db
       .select()
       .from(schema.orderLine)
@@ -412,6 +500,7 @@ export async function loadView(order: OrderRow): Promise<OrderView> {
       .orderBy(schema.orderDiscount.created_at),
     channelsById([order.channel_id]),
     loadFulfillments(order.id),
+    loadRefunds(order),
   ]);
   return {
     order,
@@ -419,6 +508,7 @@ export async function loadView(order: OrderRow): Promise<OrderView> {
     discounts,
     channel: channels.get(order.channel_id) as ChannelRow,
     fulfillments,
+    refunds,
   };
 }
 
@@ -517,6 +607,7 @@ export async function presentOrder(
     },
     shipment_status: o.shipment_status,
     fulfillments: view.fulfillments,
+    refunds: view.refunds,
     risk: {
       level: o.risk_level,
       score: o.risk_score === null ? null : Number(o.risk_score).toFixed(2),

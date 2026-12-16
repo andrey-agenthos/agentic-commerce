@@ -196,9 +196,14 @@ describe('order.cancel_lines (§8.8 partial)', () => {
     expect(body.items_quantity).toBe(1);
     expect(body.status).toBe('unfulfilled');
     const refund = refunds.granted.find((entry) => entry.orderId === order.uuid);
-    expect(refund).toMatchObject({ amount: parseAmount('50'), execute: true });
+    expect(refund).toMatchObject({ amount: parseAmount('50'), execute: true, settlement: true });
     expect(refund?.lines).toEqual([
-      { orderLineId: expect.any(String) as string, quantity: 1, amount: parseAmount('50') },
+      {
+        orderLineId: expect.any(String) as string,
+        quantity: 1,
+        amount: parseAmount('50'),
+        tax: parseAmount('9.35'),
+      },
     ]);
     const cancelled = (await app.eventsOf('order.lines_cancelled')).filter(
       (event) => event.subject_id === order.uuid,

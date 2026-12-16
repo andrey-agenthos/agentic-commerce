@@ -120,7 +120,11 @@ export function OrderPage() {
           <OrderTimeline client={client} orderId={order.id} canNote={canNote} />
         </div>
         <aside className="flex flex-col gap-4">
-          <OrderPaymentCard client={client} order={order} />
+          <OrderPaymentCard
+            client={client}
+            order={order}
+            canRefund={can(dashboard.permissions, 'orders:refund')}
+          />
           <section className="border-border rounded-lg border p-3 text-sm">
             <h2 className="mb-2 font-semibold">{t(m.detail.customer)}</h2>
             {order.customer ? (

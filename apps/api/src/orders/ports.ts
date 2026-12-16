@@ -70,6 +70,28 @@ export type OrderPaymentRequest = {
   status: 'pending' | 'success' | 'failure';
 };
 
+/** A transaction of the order its provider can refund (§8.12.3), as F16 reports it. */
+export type RefundableTransaction = {
+  /** Raw uuid. */
+  transactionId: string;
+  /** "Visa •4242". */
+  name: string;
+  createdAt: Date;
+  /** What it still has to refund: charged − refund pending. */
+  available: bigint;
+};
+
+/** One refund request F16 holds for a granted refund (`granted_refund_id`), with its result. */
+export type RefundExecution = {
+  transactionId: string;
+  /** The `refund_request` event; null for a refund recorded without a request (offline). */
+  requestEventId: string | null;
+  amount: bigint;
+  status: 'pending' | 'succeeded' | 'failed';
+  pspReference: string | null;
+  failureReason: string | null;
+};
+
 /**
  * F16 §9.7 internal contracts F18 calls: the order summary, capture over the order's
  * authorizations, `void_remaining`, `mark_as_paid` (BR-F16-31, F16.6 offline payments) and the
@@ -86,10 +108,27 @@ export interface OrderPayments {
   ): Promise<OrderPaymentRequest>;
   /** BR-F16-32: cancels every awaited offline payment (cash on delivery, bank transfer). */
   cancelOffline(context: EventContext, orderId: string): Promise<number>;
+  /** F18.9: the order's transactions a provider can refund (not manual ones). */
+  refundable(orderId: string): Promise<RefundableTransaction[]>;
+  /** F18.9: requests a refund of `amount` on one transaction for the granted refund. */
+  refund(
+    context: EventContext,
+    request: {
+      transactionId: string;
+      amount: bigint;
+      orderRefundId: string;
+      reason: string | null;
+    },
+  ): Promise<OrderPaymentRequest>;
+  /** F18.9: what F16 holds for a granted refund (requests and their results). */
+  refundExecutions(orderRefundId: string): Promise<RefundExecution[]>;
 }
 
 /** F16 `OrderPaymentService`: summary, capture and void over the order's transactions. */
-export type OrderPaymentCore = Pick<OrderPayments, 'summary' | 'capture' | 'voidRemaining'>;
+export type OrderPaymentCore = Pick<
+  OrderPayments,
+  'summary' | 'capture' | 'voidRemaining' | 'refundable' | 'refund' | 'refundExecutions'
+>;
 
 /** F16.6 `OfflinePayments` as orders call it. */
 export interface OfflineOrderPayments {
@@ -146,6 +185,15 @@ export class LateBoundOrderPayments implements OrderPayments {
   async cancelOffline(context: EventContext, orderId: string): Promise<number> {
     if (!this.#offline) return 0;
     return (await this.#offline.cancelForOrder(context, orderId)).length;
+  }
+  refundable(orderId: string): Promise<RefundableTransaction[]> {
+    return this.#target ? this.#target.refundable(orderId) : Promise.resolve([]);
+  }
+  refund(context: EventContext, request: Parameters<OrderPayments['refund']>[1]) {
+    return this.#target ? this.#target.refund(context, request) : this.#unavailable();
+  }
+  refundExecutions(orderRefundId: string): Promise<RefundExecution[]> {
+    return this.#target ? this.#target.refundExecutions(orderRefundId) : Promise.resolve([]);
   }
   #unavailable(): Promise<never> {
     return Promise.reject(
@@ -271,24 +319,90 @@ export type CancellationRefundLine = {
   quantity: number;
   /** Gross amount, 4-decimal units. */
   amount: bigint;
+  /** Tax share of the amount; proportional to the line tax when absent. */
+  tax?: bigint;
 };
 
 /**
  * F18.9 `order_refund` as cancellation creates it (§8.8): a refund to the original payment with
- * `reason_code = cancellation`, `granted`, executed at once when `execute`. Refunds arrive with
- * F18.9; until then the default creates nothing and returns null (stub, 91 rule 3).
+ * `reason_code = cancellation`, `granted`, executed at once when `execute`. `settlement`: the
+ * cancelled value already left the order totals (partial cancellation). Bound to the refund
+ * service (refunds.ts) by the orders module; unbound it creates nothing and returns null.
  */
 export interface OrderRefunds {
   grantCancellationRefund(
     context: EventContext,
     order: schema.SalesOrderRow,
-    refund: { amount: bigint; execute: boolean; lines: readonly CancellationRefundLine[] },
+    refund: {
+      amount: bigint;
+      execute: boolean;
+      lines: readonly CancellationRefundLine[];
+      settlement?: boolean;
+    },
   ): Promise<{ refundId: string } | null>;
 }
 
-export class PendingOrderRefunds implements OrderRefunds {
-  grantCancellationRefund(): Promise<{ refundId: string } | null> {
-    return Promise.resolve(null);
+export class LateBoundOrderRefunds implements OrderRefunds {
+  #target: OrderRefunds | undefined;
+  bind(target: OrderRefunds): void {
+    this.#target ??= target;
+  }
+  grantCancellationRefund(...args: Parameters<OrderRefunds['grantCancellationRefund']>) {
+    return this.#target
+      ? this.#target.grantCancellationRefund(...args)
+      : Promise.resolve<{ refundId: string } | null>(null);
+  }
+}
+
+/** F13 store credit and gift cards as refunds use them (§8.12.3, BR-F18-66). */
+export interface OrderRefundCredits {
+  /** F13 `store_credit.credit_for_refund`: credits the customer; returns the credit transaction. */
+  creditStoreCredit(
+    context: EventContext,
+    input: {
+      orderId: string;
+      orderRefundId: string;
+      customerId: string;
+      currency: string;
+      amount: bigint;
+      source: 'refund' | 'return_resolution';
+    },
+  ): Promise<{ transactionId: string }>;
+  /**
+   * F13 `gift_card.credit` (back to the card(s) the order was paid with) or
+   * `gift_card.issue_for_refund` (a new card); returns the card.
+   */
+  refundToGiftCard(
+    context: EventContext,
+    input: {
+      orderId: string;
+      orderRefundId: string;
+      currency: string;
+      amount: bigint;
+      target: 'original' | 'new';
+      customerId: string | null;
+      email: string | null;
+    },
+  ): Promise<{ giftCardId: string }>;
+}
+
+/** F13 store credit (F13.14) and gift cards (F13.11+) are not built: those methods are refused. */
+export class PendingRefundCredits implements OrderRefundCredits {
+  creditStoreCredit(): Promise<{ transactionId: string }> {
+    return Promise.reject(
+      new ApiError({
+        code: 'SERVICE_UNAVAILABLE',
+        details: { module: 'F13', feature: 'store_credit' },
+      }),
+    );
+  }
+  refundToGiftCard(): Promise<{ giftCardId: string }> {
+    return Promise.reject(
+      new ApiError({
+        code: 'SERVICE_UNAVAILABLE',
+        details: { module: 'F13', feature: 'gift_cards' },
+      }),
+    );
   }
 }
 
@@ -302,6 +416,8 @@ export type OrderDependencies = {
   discounts: OrderDiscountReleases;
   /** F18.9 refunds as cancellation creates them. */
   refunds: OrderRefunds;
+  /** F13 store credit and gift cards as refund destinations. */
+  credits: OrderRefundCredits;
   /** The channels the caller may see (API key `channel_ids`). */
   channels: ChannelAccess;
   numbering: StoreNumberingSource;
@@ -316,7 +432,8 @@ export function resolveOrderDependencies(options: OrdersModuleOptions = {}): Ord
     payments: options.payments ?? new LateBoundOrderPayments(),
     stock: options.stock ?? new InventoryOrderStock(),
     discounts: options.discounts ?? new RedemptionReleases(),
-    refunds: options.refunds ?? new PendingOrderRefunds(),
+    refunds: options.refunds ?? new LateBoundOrderRefunds(),
+    credits: options.credits ?? new PendingRefundCredits(),
     channels: options.channels ?? new KeyChannelAccess(),
     numbering: options.numbering ?? new StoreSettingsNumbering(),
     now: options.now ?? (() => new Date()),

@@ -14,7 +14,11 @@ import { CustomersModule } from './customers/customers.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrderHistoryOfF18 } from './orders/history.js';
 import { OrderNumberSequences } from './orders/numbering.js';
-import { OrderPaymentStatuses, OrderPaymentTargets } from './orders/payment-bridge.js';
+import {
+  OrderGrantedRefunds,
+  OrderPaymentStatuses,
+  OrderPaymentTargets,
+} from './orders/payment-bridge.js';
 import { resolveOrderDependencies, type OrdersModuleOptions } from './orders/ports.js';
 import { ChannelOrderSettingsProvider } from './orders/settings.js';
 import { AutomationsModule } from './automations/automations.module.js';
@@ -295,6 +299,7 @@ export class AppModule implements OnApplicationShutdown {
                 extensions: new AppPaymentExtensions(extensionClient),
                 targets: new OrderPaymentTargets(),
                 statuses: new OrderPaymentStatuses(orderDeps),
+                orderRefunds: new OrderGrantedRefunds(orderDeps),
                 ...payments,
               }),
               WebhooksModule.forRoot(webhooks),

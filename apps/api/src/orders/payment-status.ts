@@ -10,7 +10,8 @@ import { emitOrder, recordEvent, type OrderRow } from './support.js';
 // F18 §8.3 payment aggregation and §8.5 auto-confirmation (slice F18.3). The order caches what F16
 // knows about its transactions (charged, authorized) and derives the charge basis, the amount due
 // and the orthogonal statuses (§7.7). F16 calls back after every transaction recompute
-// (`order.on_payment_status_changed`, payment-bridge.ts); F18's own mutations recompute too.
+// (`order.on_payment_status_changed`, payment-bridge.ts); F18's own mutations recompute too. F18.9
+// adds the refund figures (`order_refund`).
 
 export type PaymentFigures = {
   chargeBasis: bigint;
@@ -20,29 +21,77 @@ export type PaymentFigures = {
   refundStatus: OrderRow['refund_status'];
 };
 
-const units = (value: string | null) => parseAmount(value ?? '0');
+const units = (value: string | null | undefined) => parseAmount(value ?? '0');
 
 /**
- * Refunds that went back to the original payment (§8.3 `refunded_to_original`). `order_refund`
- * arrives with F18.9; until then nothing was refunded that way.
+ * §8.3 refund figures of an order: Σ succeeded, pending and granted amounts, and
+ * `refunded_to_original` (succeeded parts of original-payment refunds that do not settle value
+ * already removed from the totals).
  */
-export function refundedToOriginal(): bigint {
-  return 0n;
+export type RefundTotals = {
+  refunded: bigint;
+  pending: bigint;
+  granted: bigint;
+  refundedToOriginal: bigint;
+  /** Σ succeeded settlement refunds (partial cancellations, edits). */
+  settled: bigint;
+};
+
+export async function refundTotals(orderId: string): Promise<RefundTotals> {
+  const found = await db.execute<{
+    refunded: string;
+    pending: string;
+    granted: string;
+    settled: string;
+    to_original: string;
+  }>(sql`
+    select
+      coalesce(sum(amount) filter (where status = 'succeeded'), 0)::text as refunded,
+      coalesce(sum(amount) filter (where status = 'pending'), 0)::text as pending,
+      coalesce(sum(amount) filter (where status in ('granted', 'pending', 'succeeded')), 0)::text as granted,
+      coalesce(sum(amount) filter (where status = 'succeeded' and is_settlement), 0)::text as settled,
+      coalesce((
+        select sum((a ->> 'amount')::numeric) from order_refund r,
+          jsonb_array_elements(r.transaction_allocations) a
+        where r.order_id = ${orderId} and r.method = 'original_payment' and not r.is_settlement
+          and a ->> 'status' = 'succeeded'
+      ), 0)::text as to_original
+    from order_refund where order_id = ${orderId}`);
+  const row = found.rows[0];
+  return {
+    refunded: units(row?.refunded),
+    pending: units(row?.pending),
+    granted: units(row?.granted),
+    settled: units(row?.settled),
+    refundedToOriginal: units(row?.to_original),
+  };
 }
 
-/** §8.3 charge basis: what payments must cover; 0 once the order is cancelled or expired. */
-export function chargeBasisOf(order: OrderRow): bigint {
+const NO_REFUNDS: RefundTotals = {
+  refunded: 0n,
+  pending: 0n,
+  granted: 0n,
+  refundedToOriginal: 0n,
+  settled: 0n,
+};
+
+/**
+ * §8.3 charge basis: what payments must cover; 0 once the order is cancelled or expired.
+ * `refundedToOriginal` (F18.9) lowers it: money returned to the payer is no longer owed.
+ */
+export function chargeBasisOf(order: OrderRow, refundedToOriginal = 0n): bigint {
   if (order.status === 'cancelled' || order.status === 'expired') return 0n;
   const tenders = units(order.gift_card_tender_amount) + units(order.store_credit_tender_amount);
-  return maxOf(0n, units(order.total_gross_amount) - tenders - refundedToOriginal());
+  return maxOf(0n, units(order.total_gross_amount) - tenders - refundedToOriginal);
 }
 
 /** §8.3 statuses from the charge basis and the F16 figures (pure). */
 export function paymentFigures(
   order: OrderRow,
   facts: Pick<OrderPaymentFacts, 'charged' | 'authorized'>,
+  refunds: RefundTotals = NO_REFUNDS,
 ): PaymentFigures {
-  const basis = chargeBasisOf(order);
+  const basis = chargeBasisOf(order, refunds.refundedToOriginal);
   const charged = facts.charged;
   let chargeStatus: schema.OrderChargeStatus;
   if (charged > basis) chargeStatus = 'overcharged';
@@ -54,9 +103,14 @@ export function paymentFigures(
   if (basis === 0n || covered >= basis) authorizeStatus = 'full';
   else if (covered > 0n) authorizeStatus = 'partial';
   else authorizeStatus = 'none';
-  const refunded = units(order.total_refunded_amount);
+  // Settlement refunds returned value that already left `total_gross` (partial cancellation).
+  const refunded = refunds.refunded;
   const refundStatus =
-    refunded === 0n ? 'none' : refunded >= units(order.total_gross_amount) ? 'full' : 'partial';
+    refunded === 0n
+      ? 'none'
+      : refunded >= units(order.total_gross_amount) + refunds.settled
+        ? 'full'
+        : 'partial';
   return {
     chargeBasis: basis,
     amountDue: basis - charged,
@@ -75,6 +129,9 @@ const PAYMENT_FIELDS = [
   'authorize_status',
   'refund_status',
   'payment_method_summary',
+  'total_refunded_amount',
+  'total_refund_pending_amount',
+  'total_granted_refund_amount',
 ] as const;
 
 /** The timeline entries that explain a change of the F16 figures (§5.4.1 payment group). */
@@ -119,7 +176,8 @@ export async function recomputePayment(
     authorized: units(locked.total_authorized_amount),
     methodSummary: locked.payment_method_summary,
   };
-  const figures = paymentFigures(locked, facts);
+  const refunds = await refundTotals(orderId);
+  const figures = paymentFigures(locked, facts, refunds);
   const next = {
     total_charged_amount: toNumeric(facts.charged),
     total_authorized_amount: toNumeric(facts.authorized),
@@ -129,6 +187,9 @@ export async function recomputePayment(
     authorize_status: figures.authorizeStatus,
     refund_status: figures.refundStatus,
     payment_method_summary: facts.methodSummary ?? locked.payment_method_summary,
+    total_refunded_amount: toNumeric(refunds.refunded),
+    total_refund_pending_amount: toNumeric(refunds.pending),
+    total_granted_refund_amount: toNumeric(refunds.granted),
   };
   const changes: Record<string, [unknown, unknown]> = {};
   for (const field of PAYMENT_FIELDS) {

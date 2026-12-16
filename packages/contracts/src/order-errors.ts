@@ -155,6 +155,46 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  SHIPPING_COSTS_ALREADY_GRANTED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.SHIPPING_COSTS_ALREADY_GRANTED',
+      source: 'The shipping of this order was already refunded.',
+      description:
+        'Message of the orders error code SHIPPING_COSTS_ALREADY_GRANTED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  REFUND_UNFULFILLED_USE_CANCEL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.REFUND_UNFULFILLED_USE_CANCEL',
+      source: 'Only fulfilled items can be refunded. Cancel unfulfilled items instead.',
+      description:
+        'Message of the orders error code REFUND_UNFULFILLED_USE_CANCEL, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NOTHING_TO_REFUND: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOTHING_TO_REFUND',
+      source: 'Nothing was paid with the original payment that could be refunded.',
+      description:
+        'Message of the orders error code NOTHING_TO_REFUND, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  STORE_CREDIT_REQUIRES_CUSTOMER: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.STORE_CREDIT_REQUIRES_CUSTOMER',
+      source: 'Store credit needs a customer account. This order was placed by a guest.',
+      description:
+        'Message of the orders error code STORE_CREDIT_REQUIRES_CUSTOMER, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type OrderErrorCode = keyof typeof ORDER_ERRORS;

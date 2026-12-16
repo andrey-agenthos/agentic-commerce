@@ -36,7 +36,7 @@ import {
 // cancel removes exactly the cancelled units' share from the line and order totals without
 // re-pricing anything else, then settles the difference. Stock goes back through F10, voucher and
 // promotion redemptions through F13 `releaseOrder`, awaited offline payments are cancelled (F16.6),
-// authorizations voided and captured money refunded (F18.9 stub) through the ports.
+// authorizations voided and captured money refunded (F18.9 `RefundService`) through the ports.
 
 type LineRow = schema.OrderLineRow;
 type DiscountRow = schema.OrderDiscountRow;
@@ -153,12 +153,14 @@ export function cancelHandlers(
     mode: RefundMode,
     amount: bigint,
     lines: readonly CancellationRefundLine[],
+    settlement: boolean,
   ): Promise<string | null> => {
     if (mode === 'none' || amount <= 0n) return null;
     const refund = await deps.refunds.grantCancellationRefund(context, order, {
       amount,
       execute: mode === 'auto',
       lines,
+      settlement,
     });
     return refund?.refundId ?? null;
   };
@@ -249,7 +251,9 @@ export function cancelHandlers(
           orderLineId: line.id,
           quantity: line.quantity - line.quantity_fulfilled,
           amount: units(line.total_price_gross_amount),
+          tax: units(line.tax_amount),
         })),
+        false,
       );
 
       await recordEvent(context, cancelled, 'cancelled', {
@@ -493,7 +497,9 @@ export function cancelHandlers(
             orderLineId: entry.line.id,
             quantity: entry.quantity,
             amount: entry.gross,
+            tax: entry.tax,
           })),
+          true,
         );
       }
       updated = await recomputeStatus(deps, context, settled);

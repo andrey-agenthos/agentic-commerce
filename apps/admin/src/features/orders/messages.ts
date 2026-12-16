@@ -142,6 +142,138 @@ export const orderMessages = {
       source: 'The payment action could not be completed.',
     }),
   },
+  refund: {
+    refund: defineMessage({ key: 'orders.refund.refund', source: 'Refund' }),
+    title: defineMessage({ key: 'orders.refund.title', source: 'Refund' }),
+    body: defineMessage({
+      key: 'orders.refund.body',
+      source:
+        'Refund fulfilled items, shipping or an additional amount. Unfulfilled items are cancelled instead.',
+    }),
+    quantityOf: defineMessage({
+      key: 'orders.refund.quantity_of',
+      source: 'Units to refund (up to {max})',
+    }),
+    lineAmount: defineMessage({ key: 'orders.refund.line_amount', source: 'Amount (optional)' }),
+    noLines: defineMessage({
+      key: 'orders.refund.no_lines',
+      source: 'No fulfilled items are left to refund. To refund unfulfilled items, cancel them.',
+    }),
+    shipping: defineMessage({ key: 'orders.refund.shipping', source: 'Refund shipping' }),
+    adjustment: defineMessage({ key: 'orders.refund.adjustment', source: 'Additional amount' }),
+    method: defineMessage({ key: 'orders.refund.method', source: 'Refund to' }),
+    split: defineMessage({ key: 'orders.refund.split', source: 'Split over payments' }),
+    reasonCode: defineMessage({ key: 'orders.refund.reason_code', source: 'Reason' }),
+    reason: defineMessage({ key: 'orders.refund.reason', source: 'Reason details' }),
+    reasonVisible: defineMessage({
+      key: 'orders.refund.reason_visible',
+      source: 'Show the reason to the customer',
+    }),
+    manualReference: defineMessage({
+      key: 'orders.refund.manual_reference',
+      source: 'Reference (e.g. bank transfer title)',
+    }),
+    notify: defineMessage({ key: 'orders.refund.notify', source: 'Notify the customer' }),
+    giftCardNew: defineMessage({
+      key: 'orders.refund.gift_card_new',
+      source: 'Issue a new gift card',
+    }),
+    summary: defineMessage({ key: 'orders.refund.summary', source: 'Summary' }),
+    linesTotal: defineMessage({ key: 'orders.refund.lines_total', source: 'Items' }),
+    shippingTotal: defineMessage({ key: 'orders.refund.shipping_total', source: 'Shipping' }),
+    adjustmentTotal: defineMessage({
+      key: 'orders.refund.adjustment_total',
+      source: 'Additional amount',
+    }),
+    total: defineMessage({ key: 'orders.refund.total', source: 'Refund total' }),
+    tax: defineMessage({ key: 'orders.refund.tax', source: 'of which tax' }),
+    bonus: defineMessage({ key: 'orders.refund.bonus', source: 'Store credit bonus' }),
+    remaining: defineMessage({
+      key: 'orders.refund.remaining',
+      source: 'Left to refund after this',
+    }),
+    allocation: defineMessage({
+      key: 'orders.refund.allocation',
+      source: '{name}: {amount} of {available} available',
+    }),
+    allocationPlain: defineMessage({
+      key: 'orders.refund.allocation_plain',
+      source: '{name}: {amount}',
+    }),
+    notReturned: defineMessage({
+      key: 'orders.refund.not_returned',
+      source: 'These items have not been returned.',
+    }),
+    submit: defineMessage({ key: 'orders.refund.submit', source: 'Refund {amount}' }),
+    grant: defineMessage({ key: 'orders.refund.grant', source: 'Save as granted refund' }),
+    failed: defineMessage({
+      key: 'orders.refund.failed',
+      source: 'The refund could not be completed.',
+    }),
+    heading: defineMessage({ key: 'orders.refund.heading', source: 'Refunds' }),
+    methodReason: defineMessage({
+      key: 'orders.refund.method_reason',
+      source: '{method} · {reason}',
+    }),
+    execute: defineMessage({ key: 'orders.refund.execute', source: 'Execute' }),
+    retry: defineMessage({ key: 'orders.refund.retry', source: 'Retry' }),
+    reroute: defineMessage({ key: 'orders.refund.reroute', source: 'Refund manually' }),
+    cancel: defineMessage({ key: 'orders.refund.cancel', source: 'Cancel refund' }),
+    statuses: {
+      granted: defineMessage({ key: 'orders.refund.status.granted', source: 'Granted' }),
+      pending: defineMessage({ key: 'orders.refund.status.pending', source: 'Pending' }),
+      succeeded: defineMessage({ key: 'orders.refund.status.succeeded', source: 'Refunded' }),
+      failed: defineMessage({ key: 'orders.refund.status.failed', source: 'Failed' }),
+      cancelled: defineMessage({ key: 'orders.refund.status.cancelled', source: 'Cancelled' }),
+    },
+    methods: {
+      original_payment: defineMessage({
+        key: 'orders.refund.method.original_payment',
+        source: 'Original payment',
+      }),
+      store_credit: defineMessage({
+        key: 'orders.refund.method.store_credit',
+        source: 'Store credit',
+      }),
+      gift_card: defineMessage({ key: 'orders.refund.method.gift_card', source: 'Gift card' }),
+      manual: defineMessage({ key: 'orders.refund.method.manual', source: 'Manual / offline' }),
+    },
+    splits: {
+      latest_first: defineMessage({
+        key: 'orders.refund.split.latest_first',
+        source: 'Latest payment first',
+      }),
+      proportional: defineMessage({
+        key: 'orders.refund.split.proportional',
+        source: 'Proportionally',
+      }),
+      manual: defineMessage({ key: 'orders.refund.split.manual', source: 'Manually' }),
+    },
+    reasons: {
+      return: defineMessage({ key: 'orders.refund.reason.return', source: 'Return' }),
+      cancellation: defineMessage({
+        key: 'orders.refund.reason.cancellation',
+        source: 'Cancellation',
+      }),
+      order_edit: defineMessage({ key: 'orders.refund.reason.order_edit', source: 'Order edit' }),
+      goodwill: defineMessage({ key: 'orders.refund.reason.goodwill', source: 'Goodwill' }),
+      shipping_delay: defineMessage({
+        key: 'orders.refund.reason.shipping_delay',
+        source: 'Shipping delay',
+      }),
+      damaged: defineMessage({ key: 'orders.refund.reason.damaged', source: 'Damaged' }),
+      price_adjustment: defineMessage({
+        key: 'orders.refund.reason.price_adjustment',
+        source: 'Price adjustment',
+      }),
+      duplicate_charge: defineMessage({
+        key: 'orders.refund.reason.duplicate_charge',
+        source: 'Duplicate charge',
+      }),
+      fraud: defineMessage({ key: 'orders.refund.reason.fraud', source: 'Fraud' }),
+      other: defineMessage({ key: 'orders.refund.reason.other', source: 'Other' }),
+    },
+  },
   cancel: {
     confirm: defineMessage({ key: 'orders.cancel.confirm_order', source: 'Confirm order' }),
     cancelOrder: defineMessage({ key: 'orders.cancel.cancel_order', source: 'Cancel order' }),
@@ -374,6 +506,35 @@ export const orderMessages = {
       metadata_updated: defineMessage({
         key: 'orders.event.metadata_updated',
         source: 'Tags or metadata changed',
+      }),
+      refund_granted: defineMessage({
+        key: 'orders.event.refund_granted',
+        source: 'Refund granted',
+      }),
+      refund_updated: defineMessage({
+        key: 'orders.event.refund_updated',
+        source: 'Refund updated',
+      }),
+      refund_requested: defineMessage({
+        key: 'orders.event.refund_requested',
+        source: 'Refund requested',
+      }),
+      refund_succeeded: defineMessage({
+        key: 'orders.event.refund_succeeded',
+        source: 'Refund succeeded',
+      }),
+      refund_failed: defineMessage({ key: 'orders.event.refund_failed', source: 'Refund failed' }),
+      refund_cancelled: defineMessage({
+        key: 'orders.event.refund_cancelled',
+        source: 'Refund cancelled',
+      }),
+      store_credit_issued: defineMessage({
+        key: 'orders.event.store_credit_issued',
+        source: 'Store credit issued',
+      }),
+      gift_card_refund_issued: defineMessage({
+        key: 'orders.event.gift_card_refund_issued',
+        source: 'Refunded to a gift card',
       }),
       other: defineMessage({ key: 'orders.event.other', source: 'Order updated' }),
     },
