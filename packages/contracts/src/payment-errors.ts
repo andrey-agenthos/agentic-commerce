@@ -1,6 +1,7 @@
 import { defineMessage, type MessageDescriptor } from '@commerce/messages';
 import { ApiError } from './errors.js';
 import { INTEGRATION_ERRORS } from './integrations.js';
+import { ORDER_ERRORS } from './order-errors.js';
 
 // F16 §9 domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status of each code.
 
@@ -188,6 +189,28 @@ export const PAYMENT_ERRORS = {
       source: 'This payment request already has a result.',
       description:
         'Message of the payments error code REQUEST_NOT_PENDING, shown to developers, shoppers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  // The same code and message as F18's (one message per key, 01 §17).
+  MARK_AS_PAID_DISABLED: ORDER_ERRORS.MARK_AS_PAID_DISABLED,
+  PROOF_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PROOF_REQUIRED',
+      source: 'Attach a proof of payment: this channel requires one to mark payments as paid.',
+      description:
+        'Message of the payments error code PROOF_REQUIRED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ALREADY_PAID: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ALREADY_PAID',
+      source: 'Nothing is outstanding on this payment: it is already paid.',
+      description:
+        'Message of the payments error code ALREADY_PAID, shown to developers and in the dashboard when a request fails.',
       ui_element: 'message',
     }),
   },

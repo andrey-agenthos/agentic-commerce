@@ -7,6 +7,7 @@ import {
   priceListList,
 } from '@commerce/contracts';
 import type { BulkRequest, ListDefinition } from '../../../shared/list';
+import { channelPricingMessages } from './channel-pricing-messages';
 import { priceListMessages as m } from './messages';
 
 export type PriceListRow = {
@@ -144,6 +145,14 @@ export const priceListsList: ListDefinition<PriceListRow> = {
     href: (base) => `${base}/price-lists/new`,
     permission: 'price_lists:write',
   },
+  // F12 §12.10: Channel pricing is the sibling page of the price lists.
+  secondaryActions: [
+    {
+      label: channelPricingMessages.title,
+      href: (base) => `${base}/price-lists/channel-pricing`,
+      permission: 'price_lists:read',
+    },
+  ],
   emptyState: {
     title: m.emptyTitle,
     body: m.emptyBody,

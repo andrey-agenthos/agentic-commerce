@@ -1,8 +1,10 @@
 // F16 §9.4 staff actions on payment transactions (slice F16.5): capture, void, refund, the
 // execution of F18 granted refunds (§8.8), and the handling of requests without a result
-// (retry, resolve manually). Handlers: apps/api/src/payments/action.handlers.ts.
+// (retry, resolve manually). Offline payments (slice F16.6, §6.4): mark as paid, manual refunds
+// and manual transactions. Handlers: apps/api/src/payments/action.handlers.ts and
+// offline.handlers.ts.
 import { z } from 'zod';
-import { MoneyAmount } from './payment-config.js';
+import { MoneyAmount, OFFLINE_METHOD_TYPES } from './payment-config.js';
 import { PaymentTransactionSchema } from './payment-transactions.js';
 import { registry } from './registry.js';
 
@@ -113,5 +115,72 @@ export const paymentTransactionResolveManually = registry.define({
   }),
   output: PaymentTransactionSchema,
   permissions: ['payments:write'],
+  destructive: true,
+});
+
+const PaidAt = z.iso.datetime({ offset: true });
+
+export const paymentTransactionMarkAsPaid = registry.define({
+  name: 'payment_transaction.mark_as_paid',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Mark an offline payment as paid',
+  summary:
+    'Records money that arrived outside a payment provider (bank transfer, cash on delivery, invoice) as a `charge_success` by staff (BR-F16-31). Pass `transaction_id`, or `order_id` to settle the order’s oldest offline payment awaiting money (a manual transaction is created when there is none). `amount` defaults to the outstanding amount; more than that leaves the order overcharged. `reference` is the reference the payer quoted. MARK_AS_PAID_DISABLED when the channel turns it off, PROOF_REQUIRED when the channel requires `proof_asset_id`, ALREADY_PAID when nothing is outstanding.',
+  input: z.object({
+    transaction_id: Reference.optional(),
+    order_id: Reference.optional(),
+    amount: MoneyAmount.optional(),
+    reference: z.string().min(1).max(255),
+    proof_asset_id: Reference.optional(),
+    paid_at: PaidAt.optional(),
+  }),
+  output: PaymentTransactionSchema,
+  permissions: ['payments:mark_as_paid'],
+  destructive: true,
+});
+
+export const paymentTransactionRecordRefund = registry.define({
+  name: 'payment_transaction.record_refund',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Record a refund made outside the provider',
+  summary:
+    'Records money returned to the payer outside a payment provider (cash, bank transfer) as a `refund_success` by staff (§8.8), up to the charged amount not yet refunded (AMOUNT_GREATER_THAN_AVAILABLE). Pass the F18 `granted_refund_id` the refund executes. Nothing is sent to a provider.',
+  input: z.object({
+    id: Reference,
+    amount: MoneyAmount,
+    reference: z.string().min(1).max(255),
+    proof_asset_id: Reference.optional(),
+    granted_refund_id: Reference.optional(),
+    reason: z.string().min(1).max(500).optional(),
+  }),
+  output: PaymentTransactionSchema,
+  permissions: ['payments:refund'],
+  destructive: true,
+});
+
+export const paymentTransactionCreateManual = registry.define({
+  name: 'payment_transaction.create_manual',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Record a manual payment',
+  summary:
+    'Creates a payment recorded by staff for an order or a checkout (exactly one), for money taken outside the platform: `event_type` `charge_success` (paid) or `authorization_success` (reserved). `gateway_id` is a manual gateway; without it the enabled manual gateway of `method_type` is used, then any enabled manual gateway (INVALID `no_manual_gateway` when there is none).',
+  input: z.object({
+    order_id: Reference.optional(),
+    checkout_id: Reference.optional(),
+    gateway_id: Reference.optional(),
+    method_type: z.enum(OFFLINE_METHOD_TYPES),
+    name: z.string().min(1).max(255).optional(),
+    amount: MoneyAmount,
+    event_type: z.enum(['charge_success', 'authorization_success']).default('charge_success'),
+    reference: z.string().min(1).max(255).optional(),
+    reason: z.string().min(1).max(500),
+    proof_asset_id: Reference.optional(),
+    paid_at: PaidAt.optional(),
+  }),
+  output: PaymentTransactionSchema,
+  permissions: ['payments:mark_as_paid'],
   destructive: true,
 });

@@ -14,6 +14,7 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { PaymentActions, type ActionOutcome } from './actions.js';
 import type { LedgerAction } from './ledger.js';
 import { parseAmount, toNumeric } from './money.js';
+import { OfflinePayments, recordedBy } from './offline.js';
 import type { PaymentsDependencies } from './ports.js';
 import { loadChannelSettings } from './settings.js';
 import { txnId, uuidOf } from './support.js';
@@ -71,6 +72,7 @@ async function unresolvedRequest(
 
 export function actionHandlers(deps: PaymentsDependencies, ledger: PaymentLedger) {
   const actions = new PaymentActions(deps, ledger);
+  const offline = new OfflinePayments(deps, ledger);
 
   async function find(context: OperationContext, ref: string, lock = false) {
     const environment = environmentOf(context);
@@ -87,6 +89,9 @@ export function actionHandlers(deps: PaymentsDependencies, ledger: PaymentLedger
     extra: { grantedRefundId?: string | null; reason?: string | null } = {},
   ) {
     const row = await find(context, input.id);
+    if (row.kind === 'manual' && action !== 'refund') {
+      return presentTransaction(await manualAct(context, row.id, input, action));
+    }
     const outcome = await actions.request(context, row.id, {
       action,
       amount: input.amount === undefined ? null : parseAmount(input.amount),
@@ -104,6 +109,46 @@ export function actionHandlers(deps: PaymentsDependencies, ledger: PaymentLedger
       },
     });
     return presentTransaction(outcome.transaction);
+  }
+
+  /**
+   * F16.6 manual transactions have no provider: cancel settles an awaited offline payment
+   * (BR-F16-32) and capture records the reserved money as charged, both by staff.
+   */
+  async function manualAct(
+    context: OperationContext,
+    id: string,
+    input: { amount?: string | undefined },
+    action: 'charge' | 'cancel',
+  ): Promise<TransactionRow> {
+    const row = await ledger.load(id, true);
+    if (!row) throw notFound('id');
+    if (!row.available_actions.includes(action)) {
+      throw paymentError('ACTION_NOT_AVAILABLE', undefined, {
+        action,
+        available_actions: row.available_actions,
+      });
+    }
+    let after: TransactionRow;
+    if (action === 'cancel') after = await offline.cancelPending(context, row);
+    else {
+      const authorized = parseAmount(row.authorized_amount);
+      const amount = input.amount === undefined ? authorized : parseAmount(input.amount);
+      if (amount <= 0n || amount > authorized) {
+        throw paymentError('AMOUNT_EXCEEDS_AUTHORIZED', 'amount');
+      }
+      ({ transaction: after } = await ledger.append(context, row, [
+        { type: 'charge_success', amount, ...recordedBy(context) },
+      ]));
+    }
+    await writeAudit(deps.audit, context, {
+      operation: `payment_transaction.${action}`,
+      action: 'update',
+      resource: { type: 'payment_transaction', id: row.id, display: row.name },
+      before: row,
+      after,
+    });
+    return after;
   }
 
   return {

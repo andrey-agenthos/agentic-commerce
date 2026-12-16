@@ -16,6 +16,7 @@ import {
   type PaymentStatuses,
 } from './ledger.js';
 import { currencyDecimals, formatAmount, parseAmount, toNumeric } from './money.js';
+import { offlineContextOf, offlineDisplay } from './offline.js';
 import type { PaymentsDependencies, PaymentTarget } from './ports.js';
 import {
   appId,
@@ -682,14 +683,66 @@ export class PaymentLedger {
    * transactions to the order (BR-F16-23), once; returns the order's statuses.
    */
   async reassignToOrder(checkoutId: string, orderId: string): Promise<PaymentStatuses | null> {
-    await db.execute(sql`update payment_transaction set order_id = ${orderId}, updated_at = now(),
-        version = version + 1
-      where checkout_id = ${checkoutId} and order_id is null`);
+    const moved = await db
+      .update(schema.paymentTransaction)
+      .set({
+        order_id: orderId,
+        updated_at: new Date(),
+        version: sql`${schema.paymentTransaction.version} + 1`,
+      })
+      .where(
+        sql`${schema.paymentTransaction.checkout_id} = ${checkoutId}
+          and ${schema.paymentTransaction.order_id} is null`,
+      )
+      .returning();
     const target = await this.deps.targets.order(orderId);
     if (!target) return null;
+    // F16.6: offline references name the order now; the due date counts from completion.
+    for (const row of moved) {
+      if (row.kind === 'manual' && parseAmount(row.charge_pending_amount) > 0n) {
+        await this.renderOffline(row, target);
+      }
+    }
     const { statuses } = await this.summary(target);
     await this.deps.statuses.orderStatusChanged(orderId, statuses);
     return statuses;
+  }
+
+  /** §8.7 / §9.7: renders the reference and due date of an awaited offline payment again. */
+  private async renderOffline(row: TransactionRow, target: PaymentTarget): Promise<void> {
+    const gateway = await this.gatewayOf(row);
+    const method = row.channel_payment_method_id
+      ? (
+          await db
+            .select({ instructions: schema.channelPaymentMethod.instructions })
+            .from(schema.channelPaymentMethod)
+            .where(eq(schema.channelPaymentMethod.id, row.channel_payment_method_id))
+            .limit(1)
+        )[0]
+      : undefined;
+    const display = await offlineDisplay(
+      gateway.manual_settings ?? {},
+      offlineContextOf(target, this.deps.now()),
+      parseAmount(row.charge_pending_amount),
+      row.currency,
+      method?.instructions ?? null,
+    );
+    await db
+      .update(schema.paymentTransaction)
+      .set(display.changes)
+      .where(eq(schema.paymentTransaction.id, row.id));
+    await db.insert(schema.paymentTransactionEvent).values({
+      environment_id: row.environment_id,
+      transaction_id: row.id,
+      type: 'info',
+      amount: null,
+      currency: row.currency,
+      occurred_at: new Date(),
+      source: 'system',
+      created_by_type: 'system',
+      info_code: 'reference_rendered',
+      message: display.changes.payment_reference,
+    });
   }
 
   /** BR-F16-15: failed transactions of a checkout or order per channel method. */

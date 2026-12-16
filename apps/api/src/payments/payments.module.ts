@@ -21,6 +21,9 @@ import {
   paymentRefundForGrantedRefund,
   paymentTransactionCancel,
   paymentTransactionCharge,
+  paymentTransactionCreateManual,
+  paymentTransactionMarkAsPaid,
+  paymentTransactionRecordRefund,
   paymentTransactionRefund,
   paymentTransactionResolveManually,
   paymentTransactionRetryRequest,
@@ -54,6 +57,8 @@ import { actionHandlers, CapturePolicies } from './action.handlers.js';
 import { gatewayHandlers } from './gateway.handlers.js';
 import { methodHandlers } from './method.handlers.js';
 import { OrderPaymentService } from './order-payments.js';
+import { OfflinePayments } from './offline.js';
+import { offlineHandlers } from './offline.handlers.js';
 import {
   LateBoundConnectors,
   resolvePaymentsDependencies,
@@ -78,7 +83,7 @@ export type PaymentsModuleConfig = PaymentsModuleOptions & {
   jobsConnection?: Redis;
 };
 
-/** Binds the payments operations (F16): configuration (F16.1), the transaction ledger (F16.2) and the storefront session (F16.3). */
+/** Binds the payments operations (F16): configuration (F16.1), the transaction ledger (F16.2), the storefront session (F16.3) and offline payments (F16.6). */
 @Module({})
 export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger(PaymentsModule.name);
@@ -98,6 +103,7 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
     const capture = new CapturePolicies(deps, new PaymentLedger(deps));
     // F16 §9.7 contracts toward F18 (order summary, capture, void, mark as paid).
     const orders = new OrderPaymentService(deps, new PaymentLedger(deps));
+    const offline = new OfflinePayments(deps, new PaymentLedger(deps));
     return {
       module: PaymentsModule,
       providers: [
@@ -106,9 +112,10 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
         { provide: PaymentWebhooks, useValue: webhooks },
         { provide: CapturePolicies, useValue: capture },
         { provide: OrderPaymentService, useValue: orders },
+        { provide: OfflinePayments, useValue: offline },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
-      exports: [PaymentWebhooks, CapturePolicies, OrderPaymentService],
+      exports: [PaymentWebhooks, CapturePolicies, OrderPaymentService, OfflinePayments],
     };
   }
 
@@ -196,6 +203,10 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(paymentRefundForGrantedRefund, a.refundForGrantedRefund);
     this.handlers.implement(paymentTransactionRetryRequest, a.retryRequest);
     this.handlers.implement(paymentTransactionResolveManually, a.resolveManually);
+    const o = offlineHandlers(this.deps, ledger);
+    this.handlers.implement(paymentTransactionMarkAsPaid, o.markAsPaid);
+    this.handlers.implement(paymentTransactionRecordRefund, o.recordRefund);
+    this.handlers.implement(paymentTransactionCreateManual, o.createManual);
     const p = sessionHandlers(this.deps, ledger);
     this.handlers.implement(paymentGatewayInitialize, p.gatewayInitialize);
     this.handlers.implement(paymentTransactionInitialize, p.initialize);

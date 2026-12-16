@@ -176,9 +176,14 @@ function matchRequests(events: readonly LedgerEvent[]): RequestGroup[] {
     for (const terminal of terminals) {
       if (used.has(terminal.id)) continue;
       const family = FAMILY[terminal.type];
+      // BR-F16-32: an offline payment that never arrives is canceled by a `cancel_success` that
+      // names the charge request it settles (`related_event_id`); no PSP is involved.
+      const offlineCancel = terminal.type === 'cancel_success' && pass === passes[0];
       const group = groups.find(
         (candidate) =>
-          candidate.family === family && candidate.resolvedBy === null && pass(candidate, terminal),
+          (candidate.family === family || (offlineCancel && candidate.family === 'charge')) &&
+          candidate.resolvedBy === null &&
+          pass(candidate, terminal),
       );
       if (group) {
         group.resolvedBy = terminal;
