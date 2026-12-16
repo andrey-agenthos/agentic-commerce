@@ -50,6 +50,10 @@ export const DELIVERY_REASON_CODES = [
   'PARCEL_TOO_LARGE',
   'NO_TIER',
   'METHOD_INACTIVE',
+  'NO_WAREHOUSE_CAN_SHIP',
+  'OUTSIDE_DELIVERY_AREA',
+  'GEOCODE_FAILED',
+  'CARRIER_UNAVAILABLE',
 ] as const;
 
 const Json = z.record(z.string(), z.unknown());

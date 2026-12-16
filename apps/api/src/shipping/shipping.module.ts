@@ -1,5 +1,10 @@
 import {
+  deliveryListOptions,
+  deliveryQuote,
   deliverySimulate,
+  deliveryValidateSelection,
+  shippingEstimate,
+  shippingFreeShippingThreshold,
   shippingMethodBulkUpdateListings,
   shippingMethodCreate,
   shippingMethodDelete,
@@ -33,6 +38,7 @@ import {
   type ShippingDependencies,
   type ShippingModuleOptions,
 } from './ports.js';
+import { deliveryOptionHandlers } from './delivery-options.handlers.js';
 import { deliveryHandlers } from './delivery.handlers.js';
 import { methodHandlers } from './method.handlers.js';
 import { zoneHandlers } from './zone.handlers.js';
@@ -86,5 +92,11 @@ export class ShippingModule implements OnModuleInit {
     this.handlers.implement(shippingMethodReorder, m.reorder);
     this.handlers.implement(shippingMethodBulkUpdateListings, m.bulkUpdateListings);
     this.handlers.implement(deliverySimulate, deliveryHandlers(this.deps).simulate);
+    const d = deliveryOptionHandlers(this.deps);
+    this.handlers.implement(deliveryListOptions, d.listOptions);
+    this.handlers.implement(deliveryQuote, d.quote);
+    this.handlers.implement(deliveryValidateSelection, d.validateSelection);
+    this.handlers.implement(shippingEstimate, d.estimate);
+    this.handlers.implement(shippingFreeShippingThreshold, d.freeShippingThreshold);
   }
 }

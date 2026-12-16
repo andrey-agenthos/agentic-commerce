@@ -78,6 +78,48 @@ export const SHIPPING_ERRORS = {
       ui_element: 'message',
     }),
   },
+  OPTION_NO_LONGER_AVAILABLE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.OPTION_NO_LONGER_AVAILABLE',
+      source:
+        'The selected delivery option is no longer available for this cart and address. Choose another delivery option.',
+      description:
+        'Message of the shipping error code OPTION_NO_LONGER_AVAILABLE, shown to shoppers and developers when a delivery option is re-quoted or selected.',
+      ui_element: 'message',
+    }),
+  },
+  PICKUP_POINT_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PICKUP_POINT_REQUIRED',
+      source: 'Choose a pickup point for this delivery option.',
+      description:
+        'Message of the shipping error code PICKUP_POINT_REQUIRED, shown to shoppers when a pickup point method is selected without a point.',
+      ui_element: 'message',
+    }),
+  },
+  PICKUP_POINT_INCOMPATIBLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PICKUP_POINT_INCOMPATIBLE',
+      source:
+        'This pickup point cannot be used with the selected delivery option. Choose another pickup point.',
+      description:
+        'Message of the shipping error code PICKUP_POINT_INCOMPATIBLE, shown to shoppers when the point is inactive, of another provider or type, outside the zone or too small for the parcel.',
+      ui_element: 'message',
+    }),
+  },
+  PHONE_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PHONE_REQUIRED',
+      source: 'This delivery option needs a phone number.',
+      description:
+        'Message of the shipping error code PHONE_REQUIRED, shown to shoppers when a method that requires a phone is selected without one.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type ShippingErrorCode = keyof typeof SHIPPING_ERRORS;
