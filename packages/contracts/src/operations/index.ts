@@ -175,3 +175,5 @@ import './messaging.js';
 export * from './messaging.js';
 import './messaging-consent.js';
 export * from './messaging-consent.js';
+import './message-templates.js';
+export * from './message-templates.js';

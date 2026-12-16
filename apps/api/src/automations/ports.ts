@@ -7,6 +7,8 @@ import { findCustomer } from '../customers/lookup.js';
 import { DbCustomerReferences, type CustomerDependencies } from '../customers/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import { DEVELOPMENT_MESSAGING_TOKEN_KEY } from './consent-tokens.js';
+import { NoRecommendations, type RecommendationSource } from './liquid.js';
+import { SAMPLE_STORE, type StoreObject } from './template-context.js';
 import {
   LateBoundProviders,
   NoSenderAlerts,
@@ -148,7 +150,52 @@ export type AutomationsModuleOptions = {
   messagingTokenKey?: string;
   /** F19.8: sends the double opt-in confirmation (F19.12 notifications). Tests pass a fake. */
   consentNotifications?: ConsentNotifications;
+  /** F19.9: F11 `recommendation.get_for_message` of the `recommendations` Liquid tag. */
+  recommendations?: RecommendationSource;
+  /** F19.9: the `store` object; bound to F05 `store_settings.get` at startup when omitted. */
+  storeInfo?: StoreInfoSource;
+  /** F19.9: whether a test-send recipient is a staff member of the organization. */
+  staff?: StaffDirectory;
 };
+
+/** F19.9 the `store` Liquid object (§8.12.1) of the current environment. */
+export interface StoreInfoSource {
+  get(context: OperationContext): Promise<StoreObject>;
+}
+
+/** Bound by the module to F05 `store_settings.get`; the sample store until then. */
+export class LateBoundStoreInfo implements StoreInfoSource {
+  #target: StoreInfoSource | undefined;
+  bind(target: StoreInfoSource): void {
+    this.#target ??= target;
+  }
+  get bound(): boolean {
+    return this.#target !== undefined;
+  }
+  get(context: OperationContext): Promise<StoreObject> {
+    return this.#target ? this.#target.get(context) : Promise.resolve({ ...SAMPLE_STORE });
+  }
+}
+
+/** F19.9 `template.test_send` (§8.10): test messages go to staff members only (or allow-listed). */
+export interface StaffDirectory {
+  isStaffEmail(email: string): Promise<boolean>;
+}
+
+/**
+ * Stand-in until F01/F02 offer a member lookup by email: reads the active members of the current
+ * organization (the scope sets `app.organization_id`). Recorded in F19 §16.1.
+ */
+export class F01StaffDirectory implements StaffDirectory {
+  async isStaffEmail(email: string): Promise<boolean> {
+    const found = await db.execute<{ found: number }>(sql`
+      select 1 as found from organization_member m
+        join user_account u on u.id = m.user_account_id
+       where m.status = 'active' and u.email = ${email.trim()}
+       limit 1`);
+    return found.rows.length > 0;
+  }
+}
 
 /** F19 §8.11.1: what the double opt-in confirmation message needs. */
 export type ConsentConfirmationRequest = {
@@ -187,6 +234,9 @@ export type AutomationDependencies = {
   trackingHost: string;
   messagingTokenKey: string;
   consentNotifications: ConsentNotifications;
+  recommendations: RecommendationSource;
+  storeInfo: StoreInfoSource;
+  staff: StaffDirectory;
 };
 
 export function resolveAutomationDependencies(
@@ -206,5 +256,8 @@ export function resolveAutomationDependencies(
       process.env['MESSAGING_TOKEN_KEY'] ??
       DEVELOPMENT_MESSAGING_TOKEN_KEY,
     consentNotifications: options.consentNotifications ?? new NoConsentNotifications(),
+    recommendations: options.recommendations ?? new NoRecommendations(),
+    storeInfo: options.storeInfo ?? new LateBoundStoreInfo(),
+    staff: options.staff ?? new F01StaffDirectory(),
   };
 }

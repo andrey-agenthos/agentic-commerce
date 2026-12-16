@@ -290,6 +290,7 @@ export { ORDER_ERRORS, orderError, type OrderErrorCode } from './order-errors.js
 export * from './operations/automations.js';
 export * from './operations/messaging.js';
 export * from './operations/messaging-consent.js';
+export * from './operations/message-templates.js';
 export {
   AUTOMATION_ERRORS,
   automationError,
