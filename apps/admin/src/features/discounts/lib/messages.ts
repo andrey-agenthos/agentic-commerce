@@ -86,13 +86,6 @@ export const discountsMessages = {
     actionFailed: m('detail.action_failed', 'The action could not be completed.'),
     issues: m('detail.issues', 'Fix these before activating:'),
     issue: m('detail.issue', '{field}: {reason}'),
-    rules: m('detail.rules', 'Rules'),
-    noRules: m(
-      'detail.no_rules',
-      'This promotion has no rules yet. Add them with the API or MCP; the rule builder arrives with the next discounts slice.',
-    ),
-    rule: m('detail.rule', '{name} · {reward} · {channels} channels'),
-    unnamedRule: m('detail.unnamed_rule', 'Rule'),
     redemptions: m('detail.redemptions', '{count} redemptions'),
   },
 };

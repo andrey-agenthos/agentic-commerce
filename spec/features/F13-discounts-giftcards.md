@@ -3080,3 +3080,17 @@ Recorded when eligibility, limits, vouchers and redemption accounting were built
 - **Sweeper:** job `discounts.sweep` (worker, every 5 minutes; cross-env name `discount_reservation_sweep`) marks expired reservations `released` / `checkout_expired`; counts already ignored them (BR-F13-18).
 - **Operations:** `voucher.redemptions` (`GET /voucher/{voucher_id}/redemptions`, filters `voucher_code_id`, `status`, `order_id`, `customer_id`, `created_at`) and `voucher_redemption.release` (`POST /voucher-redemption/{id}/release`, reason default `manual`, `STATE_TRANSITION` when already released). Public id prefix `vrd` for `voucher_redemption`. Events `voucher.code_redeemed` and `voucher.code_released` (with `previous_status`, `release_reason`) carry PII.
 - **Not yet:** F15 calls these at promo code add/remove, payment and completion (F15.5, F15.8), F18 calls `releaseOrder` (no `order.cancelled` event exists yet); `mode = edit` commits (F18 order edits) and gift card / store credit debits in `commit_discounts` join with F13.12 / F13.14.
+
+## 21. Implementation notes (F13.16 – F13.17)
+
+Recorded when the promotion and voucher screens were built; they refine, never contradict, the sections above.
+
+### F13.16 Promotions UI
+
+- **Type picker:** "New promotion" shows the template cards of §3.2 as the first step of the create page (`/promotions/new`, search `template` or `type` for "Start from scratch"), not a modal, so the choice is a shareable URL. The stored `template_key` is the contract enum (`PROMOTION_TEMPLATE_KEYS`); the cards _Members-only sale_, _Buy one get one free_ and _3 for 2_ store `percent_off_products` / `buy_x_get_y` with their own defaults.
+- **Builder:** one page for create and edit; channels are chosen once for the promotion and every rule carries a value row per selected channel. Rules are saved whole (`rules_mode: "replace"`). The summary panel lists the readiness issues activation would report (BR-F13-06/-07, computed client-side) and Activate opens a confirmation with the summary.
+- **Condition builder:** a visual editor for the catalogue and order fields with a fixed value kind (ids, enums, strings, money per currency, integers, booleans, time range, channels); `attribute`, `lines`, `checkout_metadata`, `segment`, `loyalty_tier` and `shipping_method` leaves are edited in the "Edit as JSON" mode, which a predicate containing them opens by default. Edits are validated live through `promotion.validate_predicate` (500 ms debounce).
+- **Live match counter (gap):** `promotion.preview_matches` is not built (F13.2 deferred it), so an unsaved draft has no counter; a scheduled, active or paused promotion shows the `promotion.matched_variants` total. The counter for drafts joins with `preview_matches`.
+- **Eligibility:** customer groups (include/exclude), first order, signed-in only and code gating are edited; segments and loyalty tiers wait for F19/F20 pickers and are kept as saved.
+- **Calendar:** `/promotions/calendar` (week/month) draws the first 100 promotions by start in the store time zone; the conflict mark covers overlapping promotions in a shared channel where one is exclusive (the full combinability matrix check joins with F13.18's simulator).
+- **Not yet:** simulator "Test" button and performance columns (F13.18, F13.15), AI brief (F13.20), list columns for channels, budget and 30-day stats.

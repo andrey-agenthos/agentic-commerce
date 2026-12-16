@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
   promotionBulkArchive,
@@ -7,6 +8,8 @@ import {
   promotionList,
 } from '@commerce/contracts';
 import type { BulkRequest, ListDefinition } from '../../../shared/list';
+import { TypeCell } from '../components/type-cell';
+import { builderMessages as b } from './builder-messages';
 import { discountsMessages as m } from './messages';
 
 export type PromotionRow = {
@@ -54,7 +57,13 @@ export const promotionsList: ListDefinition<PromotionRow> = {
   statusTabs: { field: 'status' },
   columns: [
     { key: 'name', label: m.columns.name, type: 'link', sortable: true, default: true },
-    { key: 'type', label: m.columns.type, type: 'text', default: true },
+    {
+      key: 'type',
+      label: m.columns.type,
+      type: 'custom',
+      default: true,
+      render: (row) => createElement(TypeCell, { type: String(row.type) }),
+    },
     { key: 'status', label: m.columns.status, type: 'status', statuses: STATUSES, default: true },
     { key: 'priority', label: m.columns.priority, type: 'number', sortable: true, default: true },
     {
@@ -108,6 +117,13 @@ export const promotionsList: ListDefinition<PromotionRow> = {
       destructive: true,
       idsOnly: true,
       run: bulk(promotionBulkDelete),
+    },
+  ],
+  secondaryActions: [
+    {
+      label: b.calendar.open,
+      href: (base) => `${base}/promotions/calendar`,
+      permission: 'discounts:read',
     },
   ],
   primaryAction: {

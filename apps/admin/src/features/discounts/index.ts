@@ -2,6 +2,27 @@
 export { PromotionsPage } from './pages/promotions-page';
 export { PromotionPage } from './pages/promotion-page';
 export { PromotionCreatePage } from './pages/promotion-create-page';
+export { PromotionsCalendarPage } from './pages/promotions-calendar-page';
 export { DiscountSettingsPage } from './pages/discount-settings-page';
-export { discountSettingsQuery, promotionQuery } from './api/queries';
+export { discountSettingsQuery, promotionCalendarQuery, promotionQuery } from './api/queries';
 export { discountsMessages, discountSettingsMessages } from './lib/messages';
+export { builderMessages } from './lib/builder-messages';
+export { promotionCalendarSearchSchema, promotionCreateSearchSchema } from './lib/search-schemas';
+// The builder model, exported for its tests.
+export {
+  TEMPLATES,
+  draftFromPromotion,
+  draftFromTemplate,
+  draftToPayload,
+  emptyDraft,
+  readinessIssues,
+} from './lib/builder';
+export { barsOf, periodOf, shiftPeriod } from './lib/calendar';
+export {
+  ALL_PRODUCTS,
+  appendAt,
+  builderCanShow,
+  replaceAt,
+  simplify,
+  toggleGroupOp,
+} from './lib/predicate';
