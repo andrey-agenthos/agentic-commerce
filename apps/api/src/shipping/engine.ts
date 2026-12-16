@@ -6,6 +6,7 @@ import {
   type DELIVERY_REASON_CODES,
 } from '@commerce/contracts';
 import { ceilDiv, mul, ONE, roundCurrency } from './money.js';
+import { pack, volumeOf, volumetricGrams, type PackageCfg, type PackResult } from './packing.js';
 
 // F17 §8.3–8.6 as pure functions: the shipment profile of a cart, the eligibility checks 1–7 of
 // §8.4.1 and the price of a method per rate type. No database access here.
@@ -31,9 +32,15 @@ export type Profile = {
   unit_count: number;
   line_count: number;
   dimensions_unknown: boolean;
+  /** The environment's active shipping packages the cart is packed into (§8.7, F17.5). */
+  packages: readonly PackageCfg[];
 };
 
-export function buildProfile(items: readonly ProfileItem[], subtotal: bigint): Profile {
+export function buildProfile(
+  items: readonly ProfileItem[],
+  subtotal: bigint,
+  packages: readonly PackageCfg[] = [],
+): Profile {
   if (items.length === 0) {
     return {
       requires_shipping: false,
@@ -43,9 +50,11 @@ export function buildProfile(items: readonly ProfileItem[], subtotal: bigint): P
       unit_count: 0,
       line_count: 0,
       dimensions_unknown: false,
+      packages,
     };
   }
   return {
+    packages,
     requires_shipping: true,
     items: [...items],
     actual_weight: items.reduce((sum, item) => sum + item.weight * BigInt(item.quantity), 0n),
@@ -96,8 +105,12 @@ export type MethodCfg = {
   min_weight: bigint | null;
   max_weight: bigint | null;
   max_parcel: [bigint | null, bigint | null, bigint | null];
+  /** Max parcels per shipment (1–50), or null. */
+  max_parcels?: number | null | undefined;
   use_dimensional_weight: boolean;
   dim_divisor: number | null;
+  /** The carrier account's divisor, used when the method has none (§8.6). */
+  carrier_dim_divisor?: number | null | undefined;
   excluded_product_ids: ReadonlySet<string>;
   postal_rules: PostalRuleCfg[];
   /** The channel's listing, tiers of this channel. */
@@ -113,28 +126,79 @@ export type Destination = {
 
 export type Reason = { code: ReasonCode; details?: Record<string, unknown> };
 
-/** 4-decimal units of the divisor-based default of §3 when neither method nor carrier gives one. */
+/** The divisor (cm³/kg) of §8.6 when neither the method nor its carrier account gives one. */
 const DEFAULT_DIM_DIVISOR = 5000;
 
+const hasParcelLimits = (method: MethodCfg) =>
+  method.max_parcel.some((side) => side !== null) || (method.max_parcels ?? null) !== null;
+
 /**
- * §8.6 billable weight, without packing (F17.5 adds boxes and tare): the actual weight, or per unit
- * `max(actual, L×W×H cm³ / divisor kg)` when the method uses dimensional weight and the unit has dimensions.
+ * §8.6 `m.needs_packing`: parcel limits, dimensional weight, or carrier rates with
+ * `package_strategy = pack` (the default).
+ */
+export function needsPacking(method: MethodCfg): boolean {
+  return (
+    hasParcelLimits(method) ||
+    method.use_dimensional_weight ||
+    (method.rate_type === 'carrier_calculated' &&
+      (method.rate_config['package_strategy'] ?? 'pack') === 'pack')
+  );
+}
+
+const packed = new WeakMap<Profile, WeakMap<MethodCfg, PackResult>>();
+
+/** The units of the cart, one per quantity. */
+export function unitsOf(profile: Profile) {
+  return profile.items.flatMap((item) =>
+    Array.from({ length: item.quantity }, () => ({
+      variant_id: item.variant_id,
+      weight: item.weight,
+      dims: item.dims,
+    })),
+  );
+}
+
+/** §8.7 the packing of the cart for a method (its parcel limits), memoized per profile. */
+export function packFor(method: MethodCfg, profile: Profile): PackResult {
+  let byMethod = packed.get(profile);
+  if (!byMethod) {
+    byMethod = new WeakMap();
+    packed.set(profile, byMethod);
+  }
+  const cached = byMethod.get(method);
+  if (cached) return cached;
+  const result = pack(unitsOf(profile), profile.packages, method.max_parcel);
+  byMethod.set(method, result);
+  return result;
+}
+
+export const divisorOf = (method: MethodCfg) =>
+  method.dim_divisor ?? method.carrier_dim_divisor ?? DEFAULT_DIM_DIVISOR;
+
+/** §8.6 the dimensional weight of one parcel: its package's outer volume, else its contents. */
+export function parcelVolumetric(
+  parcel: Extract<PackResult, { ok: true }>['parcels'][number],
+  divisor: number,
+): bigint {
+  const volume = parcel.package ? volumeOf(parcel.package.outer) : parcel.content_volume;
+  return volumetricGrams(volume, divisor);
+}
+
+/**
+ * §8.6 billable weight: the actual weight (plus the tare of the packages when the method packs),
+ * or with dimensional weight Σ per parcel `max(gross, outer L×W×H cm³ / divisor kg)`.
  */
 export function billableWeight(method: MethodCfg, profile: Profile): bigint {
-  if (!method.use_dimensional_weight) return profile.actual_weight;
-  const divisor = BigInt(method.dim_divisor ?? DEFAULT_DIM_DIVISOR);
+  if (!needsPacking(method)) return profile.actual_weight;
+  const packing = packFor(method, profile);
+  // A unit beyond the parcel limits: check 7 refuses the method; weight stays the actual one.
+  if (!packing.ok) return profile.actual_weight;
+  if (!method.use_dimensional_weight) return profile.actual_weight + packing.tare;
+  const divisor = divisorOf(method);
   let total = 0n;
-  for (const item of profile.items) {
-    let unit = item.weight;
-    if (item.dims) {
-      // mm³ → cm³ is /1000, kg → g is ×1000: grams = L×W×H (mm³) / divisor; dims are 4-decimal units.
-      const volume = (item.dims[0] * item.dims[1] * item.dims[2]) / (ONE * ONE);
-      const volumetric = volume / divisor;
-      // carriers round volumetric weight up to whole grams
-      const rounded = ceilDiv(volumetric, ONE) * ONE;
-      if (rounded > unit) unit = rounded;
-    }
-    total += unit * BigInt(item.quantity);
+  for (const parcel of packing.parcels) {
+    const volumetric = parcelVolumetric(parcel, divisor);
+    total += volumetric > parcel.gross_weight ? volumetric : parcel.gross_weight;
   }
   return total;
 }
@@ -282,19 +346,18 @@ export function eligibility(
   ) {
     return { code: 'WEIGHT_OUT_OF_RANGE', details: { billable_weight: weight.toString() } };
   }
-  // 7 (BR-F17-19): every unit with known dimensions must fit the parcel limits
-  const [maxL, maxW, maxH] = method.max_parcel;
-  if (maxL !== null || maxW !== null || maxH !== null) {
-    for (const item of profile.items) {
-      if (!item.dims) continue;
-      const [l, w, h] = item.dims;
-      if (
-        (maxL !== null && l > maxL) ||
-        (maxW !== null && w > maxW) ||
-        (maxH !== null && h > maxH)
-      ) {
-        return { code: 'PARCEL_TOO_LARGE', details: { variant_id: item.variant_id } };
-      }
+  // 7 (BR-F17-19): the packing (§8.7) fits the parcel limits and the number of parcels
+  if (hasParcelLimits(method)) {
+    const packing = packFor(method, profile);
+    if (!packing.ok) {
+      return { code: 'PARCEL_TOO_LARGE', details: { variant_id: packing.variant_id } };
+    }
+    const max = method.max_parcels ?? null;
+    if (max !== null && packing.parcels.length > max) {
+      return {
+        code: 'TOO_MANY_PARCELS',
+        details: { parcel_count: packing.parcels.length, max_parcels: max },
+      };
     }
   }
   return null;

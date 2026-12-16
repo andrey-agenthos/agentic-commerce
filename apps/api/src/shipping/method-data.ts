@@ -302,6 +302,16 @@ export async function loadMethodConfigs(
   const excluded = await db.execute<{ shipping_method_id: string; product_id: string }>(
     sql`select shipping_method_id, product_id from shipping_method_excluded_product where shipping_method_id in (${ids})`,
   );
+  const accountIds = [
+    ...new Set(rows.flatMap((row) => (row.carrier_account_id ? [row.carrier_account_id] : []))),
+  ];
+  const divisors =
+    accountIds.length === 0
+      ? { rows: [] }
+      : await db.execute<{ id: string; dim_divisor: number }>(
+          sql`select id, dim_divisor from carrier_account where id in (${idList(accountIds)})`,
+        );
+  const divisorOf = new Map(divisors.rows.map((row) => [row.id, row.dim_divisor]));
   const listingOf = new Map(listings.rows.map((row) => [row.shipping_method_id, row]));
   const tiersOf = groupBy(tiers.rows, (row) => row.shipping_method_id);
   const rulesOf = groupBy(rules.rows, (row) => row.shipping_method_id);
@@ -320,8 +330,11 @@ export async function loadMethodConfigs(
         big(row.max_parcel_width_mm),
         big(row.max_parcel_height_mm),
       ],
+      max_parcels: row.max_parcels,
       use_dimensional_weight: row.use_dimensional_weight,
       dim_divisor: row.dim_divisor,
+      carrier_dim_divisor:
+        row.carrier_account_id === null ? null : (divisorOf.get(row.carrier_account_id) ?? null),
       excluded_product_ids: new Set(
         (excludedOf.get(row.id) ?? []).map((entry) => entry.product_id),
       ),

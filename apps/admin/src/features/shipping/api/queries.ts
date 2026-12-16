@@ -7,6 +7,7 @@ import {
   type PICKUP_POINT_PROVIDERS,
   countrySubdivisionList,
   shippingMethodGet,
+  shippingPackageList,
   shippingZoneCoverageCheck,
   shippingZoneGet,
   warehouseList,
@@ -103,5 +104,12 @@ export function pickupPointSearchQuery(
       radius_km: 5,
       limit: 50,
     }),
+  );
+}
+
+/** The first 100 packages of the environment, in packing order (F17 §12.6). */
+export function packagesQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, shippingPackageList, { first: 100 }),
   );
 }

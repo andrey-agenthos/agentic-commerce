@@ -189,7 +189,7 @@ export type PickupPointRequirement = {
   provider: string | null;
   types: readonly string[];
   country: string | null;
-  /** The cart as one parcel (F17.5 packing is not built): total grams and the largest item. */
+  /** The packed cart (§8.7): total gross grams and the outer sides of the largest parcel. */
   parcel?: { weight_grams: number; dims_mm: [number, number, number] | null } | null | undefined;
 };
 

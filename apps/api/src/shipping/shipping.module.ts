@@ -10,6 +10,13 @@ import {
   carrierAccountTest,
   carrierAccountUpdate,
   deliveryListOptions,
+  deliveryPackPreview,
+  shippingPackageCreate,
+  shippingPackageDelete,
+  shippingPackageGet,
+  shippingPackageList,
+  shippingPackageSetDefault,
+  shippingPackageUpdate,
   deliveryQuote,
   deliverySimulate,
   deliveryValidateSelection,
@@ -45,6 +52,7 @@ import { ModuleRef } from '@nestjs/core';
 import { IntegrationService } from '../integrations/service.js';
 import { carrierHandlers } from './carriers/carrier.handlers.js';
 import { pickupPointHandlers } from './pickup-points/pickup-point.handlers.js';
+import { packageHandlers } from './packages/package.handlers.js';
 import { LateBoundCarrierConnectors } from './carriers/runtime.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
@@ -115,6 +123,14 @@ export class ShippingModule implements OnModuleInit {
     this.handlers.implement(pickupPointsGet, p.get);
     this.handlers.implement(pickupPointSearch, p.adminSearch);
     this.handlers.implement(carrierAccountSyncPickupPoints, p.sync);
+    const k = packageHandlers(this.deps);
+    this.handlers.implement(shippingPackageList, k.list);
+    this.handlers.implement(shippingPackageGet, k.get);
+    this.handlers.implement(shippingPackageCreate, k.create);
+    this.handlers.implement(shippingPackageUpdate, k.update);
+    this.handlers.implement(shippingPackageSetDefault, k.setDefault);
+    this.handlers.implement(shippingPackageDelete, k.delete);
+    this.handlers.implement(deliveryPackPreview, k.packPreview);
     const z = zoneHandlers(this.deps);
     this.handlers.implement(shippingZoneCreate, z.create);
     this.handlers.implement(shippingZoneUpdate, z.update);

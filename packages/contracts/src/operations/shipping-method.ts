@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
 import { registry } from './registry.js';
+import { PackingSchema } from './shipping-package.js';
 
 export const FULFILLMENT_TYPES = ['ship_to_address', 'pickup_point', 'local_delivery'] as const;
 /** Rate types F17.2 builds; `carrier_calculated` and `external_app` follow in F17.8 and F17.6. */
@@ -48,6 +49,7 @@ export const DELIVERY_REASON_CODES = [
   'ORDER_VALUE_TOO_HIGH',
   'WEIGHT_OUT_OF_RANGE',
   'PARCEL_TOO_LARGE',
+  'TOO_MANY_PARCELS',
   'NO_TIER',
   'METHOD_INACTIVE',
   'NO_WAREHOUSE_CAN_SHIP',
@@ -520,6 +522,8 @@ export const SimulatedMethodSchema = z.object({
   original_price: Money.nullable(),
   is_free_by_threshold: z.boolean(),
   estimate: Json.nullable(),
+  /** The packing of the cart for the method (§8.7): parcels, boxes, billable weight (F17.5). */
+  packing: PackingSchema.nullable(),
 });
 
 export const deliverySimulate = registry.define({
