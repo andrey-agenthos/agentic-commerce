@@ -1040,6 +1040,23 @@ export const DiscountContextSchema = z.object({
         /** Defaults to the variant's price in the channel (F07 listing). */
         base_unit_price: Money.optional(),
         price_source: z.string().max(40).default('listing'),
+        /**
+         * F12 §8.6.3–8.6.4 (F12.9): the price list behind a `price_source = price_list` line, from
+         * `price.resolve`. Its `promotion_policy` decides step 2, `allow_order_discounts` steps 3–4,
+         * and `report_as_discount` records the list reduction as a `source = price_list` discount.
+         */
+        price_list: z
+          .object({
+            price_list_id: z.string().min(1).max(300),
+            name: z.string().min(1).max(100),
+            promotion_policy: z.enum(['exclusive', 'stack', 'best_of']),
+            allow_order_discounts: z.boolean(),
+            report_as_discount: z.boolean().default(false),
+            list_unit_price: Money,
+            listing_unit_price: Money,
+          })
+          .nullable()
+          .optional(),
         compare_at_unit_price: Money.nullable().optional(),
         is_gift: z.boolean().default(false),
         bundle_parent_line_id: z.string().max(100).nullable().optional(),
@@ -1114,6 +1131,8 @@ export const DiscountResultSchema = z.object({
   lines: z.array(
     z.object({
       line_id: z.string(),
+      /** `price_list`, or `listing` when a `best_of` list lost to a promotion of the listing price. */
+      price_source: z.string(),
       base_unit_price: EngineMoney,
       catalogue_unit_price: EngineMoney,
       catalogue_discount_id: z.string().nullable(),

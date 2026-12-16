@@ -18,6 +18,25 @@ import {
   priceListUnarchive,
   priceListUpdate,
   priceResolve,
+  storefrontPriceForVariants,
+  storefrontPriceTiers,
+  channelPriceLockList,
+  channelPriceLockRemove,
+  channelPriceLockSet,
+  channelPriceRuleActivate,
+  channelPriceRuleCreate,
+  channelPriceRuleDeactivate,
+  channelPriceRuleDelete,
+  channelPriceRuleGet,
+  channelPriceRuleList,
+  channelPriceRulePause,
+  channelPriceRulePreview,
+  channelPriceRuleResume,
+  channelPriceRuleRun,
+  channelPriceRuleRunDiff,
+  channelPriceRuleRunGet,
+  channelPriceRuleRunList,
+  channelPriceRuleUpdate,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -40,7 +59,11 @@ import {
 } from './ports.js';
 import { priceHandlers } from './price.handlers.js';
 import { priceResolver } from './resolver.js';
+import { omnibusHook } from './omnibus.js';
 import { priceListScheduler } from './scheduler.js';
+import { PRICE_RULES_TICK_JOB, priceRulesTick } from './rule-signals.js';
+import { channelPriceRuleHandlers } from './rules.handlers.js';
+import { storefrontPriceHandlers } from './storefront.handlers.js';
 import { transferHandlers } from './transfer.handlers.js';
 
 const PRICE_LIST_DEPENDENCIES = Symbol('PRICE_LIST_DEPENDENCIES');
@@ -61,6 +84,7 @@ export class PriceListsModule
 {
   readonly #log = new Logger(PriceListsModule.name);
   #running: RunningJobs | undefined;
+  #rules: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -82,7 +106,7 @@ export class PriceListsModule
   onApplicationBootstrap(): void {
     const connection = this.config.jobsConnection;
     if (!connection) return;
-    const scheduler = priceListScheduler(this.deps.now);
+    const scheduler = priceListScheduler(this.deps.now, omnibusHook(this.deps));
     this.#running = startJobProcessor(
       PRICE_LISTS_TICK_JOB,
       async () => {
@@ -95,10 +119,24 @@ export class PriceListsModule
         },
       },
     );
+    const rules = priceRulesTick(this.deps);
+    this.#rules = startJobProcessor(
+      PRICE_RULES_TICK_JOB,
+      async () => {
+        await rules.tick();
+      },
+      {
+        connection,
+        onError: (error) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      },
+    );
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#running?.stop();
+    await this.#rules?.stop();
   }
 
   onModuleInit(): void {
@@ -127,5 +165,28 @@ export class PriceListsModule
     this.handlers.implement(priceListImportEntries, x.importEntries);
     this.handlers.implement(priceListExportEntries, x.exportEntries);
     this.handlers.implement(priceListBulkAdjust, x.bulkAdjust);
+    // F12.9: the shopper's price on the Storefront API.
+    const s = storefrontPriceHandlers(this.deps, resolver);
+    this.handlers.implement(storefrontPriceForVariants, s.forVariants);
+    this.handlers.implement(storefrontPriceTiers, s.tiers);
+    // F12.10: channel price rules, runs and locks.
+    const r = channelPriceRuleHandlers(this.deps);
+    this.handlers.implement(channelPriceRuleList, r.list);
+    this.handlers.implement(channelPriceRuleGet, r.get);
+    this.handlers.implement(channelPriceRuleCreate, r.create);
+    this.handlers.implement(channelPriceRuleUpdate, r.update);
+    this.handlers.implement(channelPriceRuleActivate, r.activate);
+    this.handlers.implement(channelPriceRuleDeactivate, r.deactivate);
+    this.handlers.implement(channelPriceRulePause, r.pause);
+    this.handlers.implement(channelPriceRuleResume, r.resume);
+    this.handlers.implement(channelPriceRuleDelete, r.remove);
+    this.handlers.implement(channelPriceRuleRun, r.run);
+    this.handlers.implement(channelPriceRulePreview, r.preview);
+    this.handlers.implement(channelPriceRuleRunList, r.runList);
+    this.handlers.implement(channelPriceRuleRunGet, r.runGet);
+    this.handlers.implement(channelPriceRuleRunDiff, r.runDiff);
+    this.handlers.implement(channelPriceLockList, r.lockList);
+    this.handlers.implement(channelPriceLockSet, r.lockSet);
+    this.handlers.implement(channelPriceLockRemove, r.lockRemove);
   }
 }

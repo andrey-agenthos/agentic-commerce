@@ -505,6 +505,13 @@
       "when": 1797414209338,
       "tag": "0071_vouchers",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797414272446,
+      "tag": "0072_channel_price_rules",
+      "breakpoints": true
     }
   ]
 }

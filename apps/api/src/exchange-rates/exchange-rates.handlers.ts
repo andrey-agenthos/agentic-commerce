@@ -60,7 +60,7 @@ function actorOf(context: OperationContext) {
 }
 
 /** Defaults of §5.1.6 for what a stored object leaves out. */
-function withDefaults(stored: Record<string, unknown>): ExchangeRateSettings {
+export function withDefaults(stored: Record<string, unknown>): ExchangeRateSettings {
   return ExchangeRateSettingsSchema.parse({
     provider: 'manual',
     connection_id: null,

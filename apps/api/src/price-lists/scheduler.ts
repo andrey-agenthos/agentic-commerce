@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
 import { effectiveState } from './engine.js';
+import type { OmnibusHook } from './omnibus.js';
 import { invalidatePriceCache } from './resolver.js';
 import { listPublicId } from './support.js';
 
@@ -11,7 +12,11 @@ import { listPublicId } from './support.js';
  * `price_list.activated` / `price_list.expired` and drops the cached lists. `announced_state`
  * remembers what was announced. A tick touches only the environments that have something due.
  */
-export function priceListScheduler(now: () => Date = () => new Date()) {
+export function priceListScheduler(
+  now: () => Date = () => new Date(),
+  /** §8.11: consumer-facing lists record their prices per audience at each boundary (F12.9). */
+  omnibus?: OmnibusHook,
+) {
   return {
     async tick(): Promise<number> {
       const at = now();
@@ -61,6 +66,7 @@ export function priceListScheduler(now: () => Date = () => new Date()) {
                 row.id,
                 { price_list_id: listPublicId(row.id), effective_state: state },
               );
+              await omnibus?.record(row, { ended: state === 'ended' });
               count += 1;
             }
             if (count > 0) invalidatePriceCache(item.environment_id);

@@ -189,6 +189,24 @@ export type DiscountConfig = {
   facts: Record<string, VariantFacts>;
 };
 
+/**
+ * F12 §8.6.3–8.6.4: what pipeline step 1 says about a line priced from a price list. The engine
+ * applies the list's `promotion_policy` in step 2, its `allow_order_discounts` in steps 3–4 and
+ * records the reduction as a `source = price_list` discount when `report_as_discount`.
+ */
+export type PriceListProvenance = {
+  price_list_id: string;
+  /** `storefront_label ?? name`: the name of the reported discount. */
+  name: string;
+  promotion_policy: 'exclusive' | 'stack' | 'best_of';
+  allow_order_discounts: boolean;
+  report_as_discount: boolean;
+  /** The list unit price (below `base_unit_price` when the reduction is reported). */
+  list_unit_price: string;
+  /** The F07 channel listing price, which `best_of` promotes for the comparison. */
+  listing_unit_price: string;
+};
+
 export type EngineLine = {
   line_id: string;
   variant_id: string;
@@ -196,6 +214,8 @@ export type EngineLine = {
   quantity: number;
   base_unit_price: string;
   price_source: string;
+  /** Set when `price_source = price_list` (F12.9); without it a list price behaves as `stack`. */
+  price_list?: PriceListProvenance | null | undefined;
   compare_at_unit_price: string | null;
   is_gift: boolean;
   bundle_parent_line_id: string | null;
@@ -251,6 +271,7 @@ export type ReasonCode =
   | 'NO_ELIGIBLE_ITEMS'
   | 'EXCLUDED_ITEM'
   | 'LOST_TO_BETTER_CATALOGUE'
+  | 'LOST_TO_PRICE_LIST'
   | 'NOT_COMBINABLE'
   | 'BUDGET_EXHAUSTED'
   | 'BUDGET_INSUFFICIENT'
@@ -304,6 +325,8 @@ export type AppliedDiscount = {
 
 export type LineResult = {
   line_id: string;
+  /** `price_list`, or `listing` when `best_of` let a promotion of the listing price win. */
+  price_source: string;
   base_unit_price: bigint;
   catalogue_unit_price: bigint;
   catalogue_discount_id: string | null;

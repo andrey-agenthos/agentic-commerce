@@ -62,6 +62,9 @@ export function evaluateHandlers(deps: DiscountDependencies) {
         quantity: line.quantity,
         base_unit_price: base,
         price_source: line.price_source,
+        price_list: line.price_list
+          ? { ...line.price_list, price_list_id: raw('prl', line.price_list.price_list_id) }
+          : null,
         compare_at_unit_price: line.compare_at_unit_price ?? null,
         is_gift: line.is_gift,
         bundle_parent_line_id: line.bundle_parent_line_id ?? null,

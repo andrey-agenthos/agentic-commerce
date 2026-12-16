@@ -1539,6 +1539,9 @@ unit_eligible(line, D, state):
   if line.is_gift or line.bundle_parent_line_id != null: return NO(GIFT_OR_CHILD_LINE)
   if line.product_kind == gift_card and not settings.gift_cards_discountable: return NO(GIFT_CARD_PRODUCT)
   if D.exclude_price_list_items and line.price_source == price_list: return NO(PRICE_LIST_ITEM)
+  if D.class == catalogue and line.price_list.promotion_policy == exclusive: return NO(PRICE_LIST_EXCLUSIVE)        # F12 §8.6.3
+  if D.class not in (catalogue, shipping) and line.price_source == price_list
+       and not line.price_list.allow_order_discounts: return NO(PRICE_LIST_NO_ORDER_DISCOUNTS)                 # F12 §8.6.3
   if D.exclude_discounted_items and (line.compare_at_unit_price > line.base_unit_price or state.catalogue[line] != null):
        return NO(DISCOUNTED_ITEM)
   if D.exclude_predicate and eval_catalogue(D.exclude_predicate, line) == TRUE: return NO(EXCLUDED_BY_PREDICATE)
@@ -1548,6 +1551,8 @@ unit_eligible(line, D, state):
        return PARTIAL(only unconsumed units)          # consumed units excluded from basis
   return YES
 ```
+
+A line priced by an F12 list carries `price_list` provenance (F12 §8.6.3, `{price_list_id, name, promotion_policy, allow_order_discounts, report_as_discount, list_unit_price, listing_unit_price}`). Under `best_of` the catalogue stage weighs catalogue promotions on the listing price and keeps whichever is cheaper: if the list wins (ties included), the promotions are traced `LOST_TO_PRICE_LIST`; if a promotion wins, the line continues with `price_source = listing`. Under `report_as_discount` the list's reduction is reported as an AppliedDiscount with `source = price_list` (F12 §8.6.4). Every result line carries `price_source`.
 
 ### 8.4 Step 2 — catalogue promotions (best price per unit)
 

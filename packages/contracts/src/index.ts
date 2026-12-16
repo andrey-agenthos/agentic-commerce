@@ -270,6 +270,8 @@ export * from './operations/vouchers.js';
 export { DISCOUNT_ERRORS, discountError, type DiscountErrorCode } from './discount-errors.js';
 export * from './operations/price-lists.js';
 export * from './operations/checkout.js';
+export * from './operations/price-storefront.js';
+export * from './operations/channel-price-rules.js';
 export { PRICE_LIST_ERRORS, priceListError, type PriceListErrorCode } from './price-list-errors.js';
 export { CHECKOUT_ERRORS, checkoutError, type CheckoutErrorCode } from './checkout-errors.js';
 export * from './operations/payment-config.js';

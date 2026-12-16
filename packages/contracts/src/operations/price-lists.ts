@@ -460,6 +460,11 @@ export const PriceResolutionSchema = z.object({
   listing_price: z.string().nullable(),
   source: z.enum(PRICE_SOURCES),
   price_list_id: z.string().nullable(),
+  /**
+   * `storefront_label ?? name` of the winning list: the name of the `source = price_list` discount
+   * when `report_as_discount` (§8.6.4, F12.9).
+   */
+  price_list_name: z.string().nullable(),
   entry_id: z.string().nullable(),
   tier_min_quantity: z.number().int().nullable(),
   capped: z.boolean(),

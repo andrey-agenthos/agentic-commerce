@@ -97,6 +97,8 @@ export type ListRow = {
   id: string;
   name: string;
   code: string;
+  storefront_label: string | null;
+  is_consumer_facing: boolean;
   channel_id: string | null;
   currency: string;
   type: 'override' | 'percent_adjust';
@@ -366,6 +368,7 @@ export function resolvePrice(input: ResolveInput): ResolveOutcome {
       listing_price: null,
       source: 'channel_listing',
       price_list_id: null,
+      price_list_name: null,
       entry_id: null,
       tier_min_quantity: null,
       capped: false,
@@ -391,6 +394,7 @@ export function resolvePrice(input: ResolveInput): ResolveOutcome {
     listing_price: fmt(base, decimals),
     source: 'channel_listing',
     price_list_id: null,
+    price_list_name: null,
     entry_id: null,
     tier_min_quantity: null,
     capped: false,
@@ -473,6 +477,7 @@ export function resolvePrice(input: ResolveInput): ResolveOutcome {
       listing_price: fmt(base, decimals),
       source: 'price_list',
       price_list_id: list.id,
+      price_list_name: list.storefront_label ?? list.name,
       entry_id: price.entry?.id ?? null,
       tier_min_quantity: price.min_quantity,
       capped: winner.capped,
@@ -506,6 +511,39 @@ function nextTier(
   if (amount === null) return null;
   if (list.cap_at_base_price && amount > base) amount = base;
   return { min_quantity: above.min_quantity, unit_price: formatDecimal(amount, decimals) };
+}
+
+/**
+ * F12 §8.6.3 – 8.6.4, the contract with F13/F15 (slice F12.9): what a checkout line carries into
+ * the discount engine (`DiscountContext.lines[].price_list`) for a list-priced resolution, or null
+ * for a channel price. `price_list_id` stays as the resolution gives it (raw or public).
+ */
+export function discountProvenance(resolution: PriceResolution): {
+  price_list_id: string;
+  name: string;
+  promotion_policy: 'exclusive' | 'stack' | 'best_of';
+  allow_order_discounts: boolean;
+  report_as_discount: boolean;
+  list_unit_price: string;
+  listing_unit_price: string;
+} | null {
+  if (
+    resolution.source !== 'price_list' ||
+    resolution.price_list_id === null ||
+    resolution.promotion_policy === null ||
+    resolution.list_unit_price === null ||
+    resolution.listing_price === null
+  )
+    return null;
+  return {
+    price_list_id: resolution.price_list_id,
+    name: resolution.price_list_name ?? '',
+    promotion_policy: resolution.promotion_policy,
+    allow_order_discounts: resolution.allow_order_discounts,
+    report_as_discount: resolution.report_as_discount,
+    list_unit_price: resolution.list_unit_price,
+    listing_unit_price: resolution.listing_price,
+  };
 }
 
 /** Decimal places of an amount the caller gave, for the currency check (BR-F12-51). */

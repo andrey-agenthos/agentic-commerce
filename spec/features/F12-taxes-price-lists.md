@@ -390,6 +390,8 @@ Indexes: `uq_pla_group (environment_id, price_list_id, customer_group_id) WHERE 
 | `paused_reason` | text | Y | NULL | | e.g. `RATE_GUARD`, `manual` |
 | `last_run_id` | uuid | Y | NULL | FK → `channel_price_rule_run.id` | |
 | `last_run_at` | timestamptz | Y | NULL | | |
+| `last_rate` | numeric(20,10) | Y | NULL | | Effective rate of the last completed real run; the FX guard (BR-F12-64) compares against it (F12.10) |
+| `failed_runs` | integer | N | 0 | ≥ 0 | Consecutive failed automatic runs; 3 pause the rule with `paused_reason = FAILED_RUNS` (F12.10) |
 | ＋ std | | | | | |
 
 Indexes: `uq_cpr_target (environment_id, target_channel_id) WHERE status <> 'draft'`, `ix_cpr_source (environment_id, source_channel_id, status)`. Constraint: no cycles (A→B and B→A, or longer chains) — `PRICE_RULE_CYCLE`; chains (A→B→C) allowed up to depth 3.
@@ -422,13 +424,20 @@ PK `(environment_id, channel_id, variant_id)`.
 | `rate_effective_from` | timestamptz | Y | | | Exchange rate row used |
 | `variant_ids` | uuid[] | Y | NULL | ≤ 1 000 | Incremental runs (source price changes) — NULL = full scope |
 | `counts` | jsonb | N | `{}` | `{evaluated, updated, unchanged, created, skipped_locked, skipped_margin, raised_to_margin, flagged_margin, skipped_no_source_price, errors}` | |
-| `diff_asset_id` | uuid | Y | NULL | FK → `asset.id` | CSV of changes (dry-run and real) |
+| `diff_asset_id` | uuid | Y | NULL | FK → `asset.id` ON DELETE SET NULL | CSV of changes (dry-run and real). Not filled yet: see `diff_csv` |
+| `diff_csv` | text | Y | NULL | | **F12.10 deviation:** the CSV is kept on the run until F09 can store generated files; served by `channel_price_rule_run.diff`. Columns `variant_id, sku, product, old_price, new_price, old_compare_at, new_compare_at, cost, flags` |
 | `bulk_operation_id` | uuid | Y | NULL | FK → `bulk_operation.id` (F23) | For runs > 1 000 variants |
 | `errors` | jsonb | N | `[]` | first 100 `{variant_id, code, message}` | |
 | `started_at` / `finished_at` | timestamptz | Y | | | |
 | `created_by` | actor_ref | Y | | | |
 
 Indexes: `ix_cprr_rule (environment_id, channel_price_rule_id, started_at DESC)`. Retention 180 days (keep last 20 per rule regardless).
+
+`counts` also carries `skipped_no_target` (variant without a target listing and `create_missing_listings = false`).
+
+### 5.12a `channel_price_rule_signal` (E) — **NEW (F12.10), internal queue**
+
+The worker's consumer of `variant.price_changed` and `exchange_rate.updated` (§10.2) writes one row per change; the API job `price_rules.tick` (every 15 s) drains it (BR-F12-62 – BR-F12-64). Columns: `id`, `environment_id`, `kind` (price_changed\|rate_updated), `channel_id`, `variant_id` (price changes), `cause` (the F07 `cause`; `done` once the lock pass has seen it), `base_currency`, `quote_currency`, `anomaly` (rate updates), `requested_at`. Rows are deleted once acted on.
 
 ### 5.13 TaxBreakdown snapshot (contract; stored by F15/F18, shape owned by F12)
 
@@ -549,6 +558,7 @@ erDiagram
 - BR-F12-61 A rule never writes a variant with an active `channel_price_lock` for the target channel (counted `skipped_locked`).
 - BR-F12-62 When `lock_on_manual_edit = true` and a user/API (not the rule itself, not imports with `respect_rule=true`) changes a target listing's `price_amount` for a variant within the rule scope, F12 (consuming `variant.price_changed` with `data.source ≠ price_rule`) creates a lock with `reason = manual_edit`.
 - BR-F12-63 Auto-sync triggers: source `variant.price_changed` (incremental, debounced 60 s, batched ≤ 1 000 variants), `exchange_rate.updated` for the rule's pair (full run), `daily` (full run at 03:00 store time). Runs are serialized per rule (queue).
+  F12.10: triggers are queued in `channel_price_rule_signal` (§5.12a) and drained by `price_rules.tick`; a run holds a `FOR UPDATE NOWAIT` lock on its rule, so a second run meanwhile answers `PRICE_RULE_RUN_IN_PROGRESS`. Runs execute inline in batches of 500 (F23 `bulk_operation` offload is not wired yet, `bulk_operation_id` stays NULL). `daily` runs from 03:00 UTC until store time zones reach F12.
 - BR-F12-64 FX guard: if `|rate_now / rate_last_run − 1| > max_rate_change_guard_percent` or the F05 rate is flagged anomalous, an auto run is not executed; rule → `paused` with `paused_reason = RATE_GUARD`; staff alert `price_rule.run_finished` (warning). User resumes with `channel_price_rule.resume(confirm_rate=true)`.
 - BR-F12-65 Margin floor uses **net** prices: in gross-mode target channels the net is derived with the target default country rate for the variant's class.
 - BR-F12-66 Rule writes go through F07 `variant_channel_listing.bulk_update` with `source = price_rule` and `source_ref = run id`, so F07 records `variant_price_history` (Omnibus) and emits `variant.price_changed`.
@@ -911,8 +921,16 @@ compare_at_for(l, p, listing) = switch l.compare_at_mode: none → null; base_pr
 
 Line offers / order promotions / vouchers (steps 3–4): units with `source = price_list` are eligible iff `allow_order_discounts = true` **and** the F13 promotion/voucher has `exclude_price_list_items = false` (F13 BR-F13-24). Loyalty redemptions (F20) follow order-level rules.
 
+**Contract with the F13 engine (F12.9).** F12 hands each list-priced line to F13 as `price_list` provenance (`discountProvenance(resolution)` in the price-lists module; the same object on the line of `discount.evaluate`): `{price_list_id, name (storefront_label ?? name), promotion_policy, allow_order_discounts, report_as_discount, list_unit_price, listing_unit_price}`, with `price_source = price_list` and `base_unit_price` = the resolved list price. The F13 engine applies the table above itself, so F15 (and the storefront, §9.7) only pass the provenance:
+- `exclusive`: catalogue rules are skipped for the line (exclusion `PRICE_LIST_EXCLUSIVE`).
+- `stack`: catalogue rules apply to the list price under BR-F13-24 (`exclude_price_list_items`).
+- `best_of`: the engine prices the line as if it had no list (on `listing_unit_price`, `price_source = listing`, so `exclude_price_list_items` does not apply); if the promoted price is strictly lower than the list price, the line continues as a listing-priced line (`price_source = listing`, `base_unit_price` = listing price) and the price-list flags no longer apply; otherwise the list stays and the promotions are reported as not applied with reason `LOST_TO_PRICE_LIST`. A tie keeps the list.
+- `allow_order_discounts = false`: non-catalogue, non-shipping rules skip the line (exclusion `PRICE_LIST_NO_ORDER_DISCOUNTS`).
+- Every result line carries `price_source` (`price_list`, `listing`, …), the provenance that won.
+
 #### 8.6.4 `report_as_discount`
 When true: `base_unit_price = listing price`; F15 inserts an AppliedDiscount `{scope: line, source: price_list, source_id: list id, name: list.storefront_label ?? list.name, value_type: fixed_price, value: list price, amount: (base − list price) × qty}` **before** step 2, so step 2 operates on the list price; the undiscounted price shown is the listing price ("List 100.00 · Your price 80.00"). Markups (list > base, only possible when `cap_at_base_price=false`) are never reported as discounts (base = list price).
+In the F13 engine (F12.9) the line keeps `base_unit_price` = list price for rule evaluation; the reported AppliedDiscount has `source = price_list`, `reason = price_list`, `discount_class = catalogue`, and catalogue promotions under `stack` are measured from the listing price, so the line shows listing → list → promoted price.
 
 ### 8.7 Channel price derivation
 
@@ -1049,6 +1067,8 @@ Tax apps are never called for display prices (latency); flat rates (if configure
 | Catalogue promotion start/end | F13 (discounted price cache) | F07/F13 per their specs |
 | **Consumer-facing price list** (`is_consumer_facing = true`, assignment `channel_audience/everyone` or group) | none (list prices are not listings) | F12 calls `F07.variant_price_history.record_effective(variant, channel, amount, source = price_list, source_ref = list id, audience = list id)` on list activation/expiry and entry change, so F07 can compute "lowest price in the previous 30 days" **per audience**. Storefront prior price for list-priced units = F07 prior price for that audience; for B2B lists (`is_consumer_facing = false`) no Omnibus prior price is shown |
 
+**F12.9 status.** The hook is built (`omnibus.ts`: list activation and expiry from the scheduler and status changes, entry changes) and records through the `AudiencePriceHistory` port (`recordEffective`, `priorPrices(audience, channel, variants)`). F07's `variant_price_history` has no audience dimension yet (§17 Q3), so the default implementation is a stub that records nothing and returns no prior price; list-priced units then show no Omnibus prior price until F07 supports the audience. Channel-priced units use F07's prior price as before.
+
 ### 8.12 Tax report data contract (consumed by F22)
 
 F12 defines report semantics; F22 builds them from F18 snapshots (ledger rows carry `tax_country`, `tax_subdivision`, `tax_rate`, `tax_scheme`, `tax_class_id`, net, tax).
@@ -1156,20 +1176,26 @@ F12.8 runs import and export synchronously with the CSV inline (`content`) becau
 | `channel_price_rule.create` | §5.10 fields | Rule (draft) | `price_lists:write` + `products:write` | `channel_price_rule.created` | `PRICE_RULE_TARGET_TAKEN`, `PRICE_RULE_CYCLE`, `EXCHANGE_RATE_NOT_FOUND` (warning) |
 | `channel_price_rule.update` | id, fields | Rule | same | `channel_price_rule.updated` | same |
 | `channel_price_rule.activate` | id, `run_now=true` | Rule + run | same | `channel_price_rule.updated`, run events | |
-| `channel_price_rule.pause` / `.resume` | id, `confirm_rate?` | Rule | same | `channel_price_rule.updated` | `RATE_CONFIRMATION_REQUIRED` |
+| `channel_price_rule.deactivate` | id | Rule (draft) | same | `channel_price_rule.updated` | |
+| `channel_price_rule.pause` / `.resume` | id, `confirm_rate?` | `{rule, run}` (resume of an active auto-sync rule runs it) | same | `channel_price_rule.updated` | `RATE_CONFIRMATION_REQUIRED` |
 | `channel_price_rule.delete` | id, `delete_locks?` | `{ok}` | same | `channel_price_rule.deleted` | |
 | `channel_price_rule.run` | id, `dry_run`, `variant_ids?` | Run (queued) | same | `channel_price_rule.run_completed` (async) | `PRICE_RULE_RUN_IN_PROGRESS` |
 | `channel_price_rule.preview` | rule fields (unsaved) + `sample_size ≤ 50` or `variant_ids` | `[{variant, source_price, fx, raw, rounded, cost, margin, result, flags}]` | `price_lists:read` | — | |
-| `channel_price_rule_run.list/get` | rule id / run id | Run (+ diff download URL) | `price_lists:read` | — | |
+| `channel_price_rule_run.list/get` | rule id / run id | Run (`has_diff`) | `price_lists:read` | — | |
+| `channel_price_rule_run.diff` | run id | `{filename, content_type: text/csv, content}` | `price_lists:read` | — | `NOT_FOUND` |
 | `channel_price_lock.list` | channel_id, filter variant/sku/reason | Lock[] | `price_lists:read` | — | |
 | `channel_price_lock.set` / `.remove` | channel_id, `variant_ids[≤500]`, reason?, note? | counts | `price_lists:write` | `channel_price_lock.changed` | |
+
+Registry routes (F12.10): `GET/POST /admin/api/channel-price-rule`, `GET/PATCH/DELETE /channel-price-rule/{id}`, `POST /channel-price-rule/{id}/{activate|deactivate|pause|resume|run}`, `POST /channel-price-rule/preview`, `GET /channel-price-rule/{rule_id}/runs`, `GET /channel-price-rule-run/{id}` and `/{id}/diff`, `GET /channel-price-lock`, `POST /channel-price-lock/set` and `/remove`. A run is synchronous: `run` returns the finished Run. `channel_price_rule.delete` of an active rule answers `PRICE_RULE_ACTIVE` (deactivate first); changing the channels of a non-draft rule answers `PRICE_RULE_CHANNELS_FIXED`; a missing F05 rate answers `PRICE_RULE_RATE_NOT_FOUND` on activate/run. The F05 `ExchangeRateUsage` port is not implemented by F12 yet (rate deletion is not blocked by rules).
 
 ### 9.7 Storefront API
 
 | Op | Input | Output | Auth | Notes |
 |---|---|---|---|---|
-| `price.for_variants` | `channel`, `variant_ids[≤100]`, `quantity?` (default 1) | per variant `{price {gross, net, display, currency}, base_price, compare_at, prior_price (Omnibus via F07), source: list\|channel, label (storefront_label), tiers_available: bool, tax_rate, is_estimate}` | publishable key (+ customer token for list prices) | Used by PDP/listing re-pricing for B2B (F22 BR-F22-019) |
-| `price.tiers` | `channel`, `variant_id` | `[{min_quantity, unit_price {gross, net, display}, savings_percent}]` | publishable + customer token | Empty for guests unless `channel_audience/everyone` list |
+| `price.for_variants` | `channel`, `variant_ids[≤100]`, `quantity?` (default 1), `country?` | per variant `{variant_id, price {gross, net, display, currency}, base_price, compare_at, prior_price (Omnibus via F07), source: list\|channel, label (storefront_label), promotion_name, tiers_available: bool, next_tier {min_quantity, unit_price}?, tax_rate, is_estimate}` | publishable key (+ customer token for list prices) | Used by PDP/listing re-pricing for B2B (F22 BR-F22-019) |
+| `price.tiers` | `channel`, `variant_id`, `country?` | `[{min_quantity, unit_price {gross, net, display}, savings_percent}]` | publishable + customer token | Empty for guests unless `channel_audience/everyone` list |
+
+Registry names and routes (F12.9): `storefront_price.for_variants` (`POST /storefront/api/price/for-variants`) and `storefront_price.tiers` (`GET /storefront/api/price/tiers/{variant_id}`); operation names are unique across surfaces, so the storefront ops take their own prefix. Both are private (not shared-cacheable) responses. `price` is the price after step 2 (F12 `price.resolve` and then F13 catalogue promotions, §8.6.3), so `promotion_name` names the winning catalogue promotion. Variants the channel does not show (product inactive or deleted, not visible, unpublished, no listing price) are left out of `for_variants`; `tiers` answers `NOT_FOUND` for them. `compare_at` is at least `base_price` when the unit price is below it and is shown only when higher than the unit price. `savings_percent` is against `base_price`, two decimals, rounded half up.
 | `tax.display_settings` | `channel`, `country?` | `{display_gross_prices, prices_entered_with_tax, country_rate_hint}` | publishable | For storefront labels "incl. VAT" / "excl. tax" |
 | `vat.validate` | `vat_id` | `{status, registered_name?}` (no address) | publishable; rate-limited 10/min/IP, 100/h/customer | Used during checkout VAT entry; F15 also validates on `checkout.update` |
 | `tax_exemption.submit` | `certificate_asset_id` (via storefront upload), `reason`, `certificate_number`, `issuing_country`, `issuing_subdivision`, `countries[]`, `subdivisions[]` | TaxExemption (pending_review) | customer token | Only if env setting allows (`tax_configuration.exemption_requires_review` true) |
@@ -1427,7 +1453,7 @@ Customer detail (F14) embeds "Pricing" card (F12 component): price lists that ap
 
 1. **NEW tables**: `vat_number_validation`, `channel_price_lock`, `channel_price_rule_run` (prefix `cpx` proposed) need registry entries.
 2. **F18/F15 columns**: TaxBreakdown fields (§5.13) — `tax_class_name`, `tax_country`, `tax_subdivision`, `tax_scheme`, `tax_breakdown jsonb` on `order_line`/`checkout_line` and shipping equivalents, plus `sales_order.tax_summary`, `tax_calculation_source`, `tax_exempt` flag. F18/F15 must add them (F22 A-8 already expects `tax_rate`, `tax_amount`, `tax_country`).
-3. **F07 Omnibus per audience**: consumer-facing price lists require `variant_price_history` to support an `audience` (price list id) dimension — F07 to confirm or we restrict Omnibus to channel prices only.
+3. **F07 Omnibus per audience**: consumer-facing price lists require `variant_price_history` to support an `audience` (price list id) dimension — F07 to confirm or we restrict Omnibus to channel prices only. *(F12.9: F12 records through the `AudiencePriceHistory` port; the default is a no-op stub until F07 answers, see §8.11.)*
 4. **Price list storefront label translation**: `storefront_label` is customer-facing; add `price_list_translation` (F05 registry) or keep untranslated in v1?
 5. **F13 coupling**: F13 has `exclude_price_list_items` (default true) on promotions/vouchers; combined with F12's `allow_catalogue_promotions`/`allow_order_discounts` the stricter wins. Confirm the double gate is desired (merchant UX may prefer a single setting).
 6. **Northern Ireland / special territories**: correct EU goods treatment for `GB-NIR` (XI) and VAT-excluded territories relies on F05 country data flags; tax app recommended. Confirm acceptable for v1.
