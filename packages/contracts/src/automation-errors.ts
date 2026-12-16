@@ -1,0 +1,85 @@
+import { defineMessage, type MessageDescriptor } from '@commerce/messages';
+import { ATTRIBUTE_ERRORS } from './attribute-errors.js';
+import { ApiError } from './errors.js';
+
+// F19 §9.1 domain error codes as F26 messages (`errors.<CODE>`), plus the HTTP status of each code.
+// `ATTRIBUTE_TYPE_MISMATCH` is shared with F06 (a different meaning there), so F19 renders it with
+// the F06 text of `ATTRIBUTE_VALUE_INVALID` ("The value is not valid for this attribute.").
+
+export const AUTOMATION_ERRORS = {
+  ATTRIBUTE_TYPE_MISMATCH: {
+    status: 422,
+    message: ATTRIBUTE_ERRORS.ATTRIBUTE_VALUE_INVALID.message,
+  },
+  ATTRIBUTE_NOT_WRITABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.ATTRIBUTE_NOT_WRITABLE',
+      source: 'This profile attribute cannot be changed from here.',
+      description:
+        'Message of the campaigns and messaging error code ATTRIBUTE_NOT_WRITABLE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ATTRIBUTE_LIMIT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.ATTRIBUTE_LIMIT',
+      source: 'An environment can have at most 200 profile attributes. Archive one first.',
+      description:
+        'Message of the campaigns and messaging error code ATTRIBUTE_LIMIT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TRACK_SCHEMA_MISMATCH: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TRACK_SCHEMA_MISMATCH',
+      source: 'The event properties do not match the registered event schema.',
+      description:
+        'Message of the campaigns and messaging error code TRACK_SCHEMA_MISMATCH, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TRACK_EVENT_LIMIT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TRACK_EVENT_LIMIT',
+      source: 'The environment has reached its limit of event definitions.',
+      description:
+        'Message of the campaigns and messaging error code TRACK_EVENT_LIMIT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TRACK_RESERVED_NAME: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TRACK_RESERVED_NAME',
+      source: 'Event names with a dot are reserved for platform events.',
+      description:
+        'Message of the campaigns and messaging error code TRACK_RESERVED_NAME, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+} as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
+
+export type AutomationErrorCode = keyof typeof AUTOMATION_ERRORS;
+
+/** An F19 domain error with its HTTP status and F26 message. */
+export function automationError(
+  code: AutomationErrorCode,
+  field?: string,
+  details?: Record<string, unknown>,
+): ApiError {
+  const entry = AUTOMATION_ERRORS[code];
+  return new ApiError(
+    {
+      code,
+      message: entry.message.source,
+      messageKey: entry.message.key,
+      ...(field === undefined ? {} : { field }),
+      ...(details === undefined ? {} : { details }),
+    },
+    { status: entry.status },
+  );
+}

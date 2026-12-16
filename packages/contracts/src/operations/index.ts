@@ -161,3 +161,5 @@ import './orders.js';
 export * from './orders.js';
 import './checkout.js';
 export * from './checkout.js';
+import './automations.js';
+export * from './automations.js';

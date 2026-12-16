@@ -3658,6 +3658,17 @@ Journey, broadcast and segment screens here, and F13, F20, F11, F21, F27 screens
 
 Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F19.2→F19.26→(F19.27 ∥ F19.28)} and {F19.7→F19.8} and {F19.9→F19.10} run in parallel; F19.11 joins them; journeys (F19.13+) need F19.6 & F19.9.
 
+### 16.1 Implementation notes
+
+**F19.1 (customer data foundations)**
+
+- Tables `automation_settings`, `customer_profile` (PK `customer_id`, no own public id), `customer_attribute_definition` and `event_definition` (`evd_`) live in `packages/db/src/schema/automations.ts`. The settings row is created on first use; creating it seeds the standard events (§8.2.5), the domain projections (§8.2.6) and the `tags` string-list attribute.
+- `customer_profile` is created three ways: the worker consumer `automation` on `customer.created`, lazily on the first profile write, and the hourly job `automations.profile_backfill` (cross-environment reason `automation_profile_backfill`).
+- **Stand-in:** the API reads customers through the `CustomerDirectory` port (`apps/api/src/automations/ports.ts`). `find` uses F14's `findCustomer`. `byId` and `withoutProfile` (the backfill scan) still query the `customer` table directly until F14 offers a by-id lookup and a paged id export (`customer.list_ids`). Replace them when F14 has these.
+- `event_definition` ops address a definition by `evd_…` or `name:<event name>`. `event_definition.validate` and the exported `enforceEventSchema` return or raise `TRACK_SCHEMA_MISMATCH` with `details.missing / mismatched / unknown`, sorted by property name (AC-05, schema part). Ingestion (F19.2) calls `enforceEventSchema`.
+- The attribute data type is locked once any profile stores a value (`is_type_locked` in the output). Values of a PII attribute are left out of `profile.updated` changes.
+- The Admin screen is `/settings/customer-data`, with Attributes and Events tabs and nav node `customer_data` (`automations:read`). The event schema editor and sample payloads come with F19.2. The lists load the first 100 rows.
+
 ---
 
 ## 17. Open questions

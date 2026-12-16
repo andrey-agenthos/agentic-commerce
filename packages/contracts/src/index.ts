@@ -283,3 +283,9 @@ export * from './operations/developer-settings.js';
 export * from './operations/developer-logs.js';
 export * from './operations/orders.js';
 export { ORDER_ERRORS, orderError, type OrderErrorCode } from './order-errors.js';
+export * from './operations/automations.js';
+export {
+  AUTOMATION_ERRORS,
+  automationError,
+  type AutomationErrorCode,
+} from './automation-errors.js';

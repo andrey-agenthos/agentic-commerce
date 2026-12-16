@@ -125,6 +125,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('staff', '/settings/staff', 'org.members:read'),
     node('roles', '/settings/roles', 'org.roles:read'),
     node('customer_attributes', '/attributes?type=customer', 'customers:read'),
+    node('customer_data', '/settings/customer-data', 'automations:read'),
     node('channels', '/settings/channels', 'channels:read'),
     node('languages', '/settings/languages', 'translations:read'),
     node('exchange_rates', '/settings/exchange-rates', 'settings:read'),

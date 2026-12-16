@@ -53,6 +53,7 @@ import type { PaymentsModuleConfig } from './payments/payments.module.js';
 import { PaymentWebhooks, registerPaymentWebhookRoute } from './payments/webhooks.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { CustomersModuleOptions } from './customers/ports.js';
+import type { AutomationsModuleOptions } from './automations/ports.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
@@ -107,6 +108,8 @@ export async function createApp(
     products?: ProductsModuleOptions;
     /** F14: the ports of the customer module (shopper auth, abuse counters, breach check); tests inject fakes. */
     customers?: CustomersModuleOptions;
+    /** F19: the ports of the automation module and the Redis connection of its backfill job. */
+    automations?: AutomationsModuleOptions;
     /** F08: the ports of the category module (redirects, references, bulk operations); tests inject fakes. */
     categories?: CategoriesModuleOptions;
     /** F08: the ports of the brand and tag module; tests inject fakes. */
@@ -218,6 +221,8 @@ export async function createApp(
     attributes?: AttributesModuleOptions;
     products?: ProductsModuleOptions;
     customers?: CustomersModuleOptions;
+    /** F19: the ports of the automation module and the Redis connection of its backfill job. */
+    automations?: AutomationsModuleOptions;
     categories?: CategoriesModuleOptions;
     /** F08: the ports of the brand and tag module; tests inject fakes. */
     brands?: BrandsModuleOptions;
@@ -297,6 +302,7 @@ export async function createApp(
       payments: { jobsConnection: jobsRedis, ...options.payments },
       media: { jobsConnection: jobsRedis, ...options.media },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
+      automations: { jobsConnection: jobsRedis, ...options.automations },
     }),
   };
   const silent = config.logLevel === 'silent';
