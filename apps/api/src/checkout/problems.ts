@@ -137,6 +137,28 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  ADDRESS_INVALID: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.ADDRESS_INVALID',
+      source: 'Check the address: some fields do not look right for its country.',
+      description:
+        'Checkout problem ADDRESS_INVALID: an address was accepted with lenient validation although a field failed the country rules.',
+      ui_element: 'message',
+    }),
+  ),
+  CUSTOMER_DISABLED: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.CUSTOMER_DISABLED',
+      source: 'This order cannot be completed. Please contact support.',
+      description:
+        'Checkout problem CUSTOMER_DISABLED: the customer account attached to the checkout is disabled.',
+      ui_element: 'message',
+    }),
+  ),
   LOGIN_REQUIRED: problem(
     'blocking',
     'checkout',

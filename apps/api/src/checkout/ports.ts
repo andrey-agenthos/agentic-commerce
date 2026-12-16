@@ -1,12 +1,16 @@
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { DbCheckoutCustomers } from '../customers/checkout-customers.js';
+import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
 import { DbCheckoutCatalog } from '../products/checkout-catalog.js';
+import { CheckoutTaxes } from '../taxes/checkout-taxes.js';
 import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
 
 // Ports of the checkout module (F15). F15 reads other modules only through these: F07 variants and
-// listings (`CheckoutCatalog`, implemented by F07 in `products/checkout-catalog.ts`); the pricing
-// steps of F12/F13/F17 (`pricing/steps.ts`) and F14 customers (`customers.ts`) are added by their
-// slices.
+// listings (`CheckoutCatalog`, implemented by F07 in `products/checkout-catalog.ts`); F14
+// customers and their address book (`CheckoutCustomers`, implemented by F14 in
+// `customers/checkout-customers.ts`); the pricing steps of F12/F13/F17 (`pricing/steps.ts`): F12
+// binds step 1 (`price-lists/checkout-prices.ts`) and step 6 (`taxes/checkout-taxes.ts`).
 
 /** Why a variant cannot be bought in a channel (BR-F15-04). */
 export type UnpurchasableReason =
@@ -55,9 +59,43 @@ export interface CheckoutCatalog {
   ): Promise<Map<string, CheckoutVariant>>;
 }
 
+/** An address of a customer's address book (F14 §5.2) as checkout copies it. Ids are raw uuids. */
+export type CheckoutAccountAddress = {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  company_name: string | null;
+  street_address_1: string;
+  street_address_2: string | null;
+  city: string;
+  city_area: string | null;
+  postal_code: string | null;
+  country: string;
+  country_area: string | null;
+  phone: string | null;
+  vat_id: string | null;
+};
+
+/** A customer as checkout needs it (F14 §5.1, BR-F15-11). */
+export type CheckoutCustomer = {
+  id: string;
+  status: 'active' | 'disabled' | 'deleted' | 'merged' | 'erased';
+  email: string | null;
+  defaultShippingAddressId: string | null;
+  defaultBillingAddressId: string | null;
+};
+
+/** F14's read model for F15 (F15 §2.1 "F14 address book, customer_account_settings"). */
+export interface CheckoutCustomers {
+  customer(customerId: string): Promise<CheckoutCustomer | null>;
+  /** One address of the customer's book; null when it is not theirs. */
+  address(customerId: string, addressId: string): Promise<CheckoutAccountAddress | null>;
+}
+
 export type CheckoutDependencies = {
   audit: AuditWriter;
   catalog: CheckoutCatalog;
+  customers: CheckoutCustomers;
   /** The pricing pipeline steps (§8.1); identity adapters until F12/F13/F17 bind theirs. */
   steps: PricingSteps;
   now: () => Date;
@@ -73,7 +111,12 @@ export function resolveCheckoutDependencies(
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbCheckoutCatalog(),
-    steps: defaultPricingSteps(options.steps),
+    customers: options.customers ?? new DbCheckoutCustomers(),
+    steps: defaultPricingSteps({
+      basePrices: new PriceListCheckoutPrices(),
+      taxes: new CheckoutTaxes(),
+      ...options.steps,
+    }),
     now: options.now ?? (() => new Date()),
   };
 }

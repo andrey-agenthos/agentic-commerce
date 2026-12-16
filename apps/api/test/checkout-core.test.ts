@@ -1,6 +1,7 @@
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
+import { NoTaxes } from '../src/checkout/pricing/steps.js';
 import {
   errorOf,
   startCatalogApp,
@@ -136,7 +137,11 @@ const create = async (body: Json = {}) =>
   ok(await sf('/checkout', { channel: pl.id, ...body }), 201);
 
 beforeAll(async () => {
-  app = await startCatalogApp({ slug: 'checkout-core' });
+  // AC-F15-01 without tax: the identity tax step (F15.4 binds F12 taxes; checkout-taxes.test.ts).
+  app = await startCatalogApp({
+    slug: 'checkout-core',
+    checkout: { steps: { taxes: new NoTaxes() } },
+  });
   pl = await app.seedChannel('PL', 'PLN');
   await app.inEnvironment(() =>
     db
@@ -173,7 +178,11 @@ describe('AC-F15-01 without tax', () => {
   it('prices two units of a 99.00 variant at 198.00 with nothing to pay but the base', async () => {
     const empty = await create();
     expect(empty.lines).toEqual([]);
-    expect(empty.problems.map((p) => p.code).sort()).toEqual(['EMAIL_REQUIRED', 'EMPTY_CHECKOUT']);
+    expect(empty.problems.map((p) => p.code).sort()).toEqual([
+      'BILLING_ADDRESS_REQUIRED',
+      'EMAIL_REQUIRED',
+      'EMPTY_CHECKOUT',
+    ]);
     expect(empty.can_complete).toBe(false);
 
     const added = ok(
@@ -194,7 +203,12 @@ describe('AC-F15-01 without tax', () => {
       amount_due: '198.00',
       tax_status: 'not_calculated',
     });
-    expect(added.problems.map((p) => p.code)).toEqual(['EMAIL_REQUIRED']);
+    // F15.3: the address problems join (checkout-customer.test.ts).
+    expect(added.problems.map((p) => p.code)).toEqual([
+      'EMAIL_REQUIRED',
+      'SHIPPING_ADDRESS_REQUIRED',
+      'BILLING_ADDRESS_REQUIRED',
+    ]);
     expect(added.problems[0]?.message_key).toBe('checkout.problem.EMAIL_REQUIRED');
     expect(added.prices_expire_at).not.toBeNull();
     expect(added.version).toBe(empty.version + 1);

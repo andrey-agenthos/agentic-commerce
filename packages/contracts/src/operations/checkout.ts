@@ -294,13 +294,16 @@ export const storefrontCheckoutCreate = registry.define({
   http: { method: 'POST', path: '/checkout' },
   title: 'Create a checkout',
   summary:
-    'Starts a cart in a channel, optionally with lines, email and metadata. Errors: CHANNEL_INACTIVE, VARIANT_NOT_AVAILABLE, QUANTITY_INVALID, MAX_LINES_REACHED, INVALID_EMAIL.',
+    'Starts a cart in a channel, optionally with lines, email, addresses and metadata. With an X-Customer-Token the checkout is attached to the shopper (their previous cart is merged per the channel settings). Errors: CHANNEL_INACTIVE, VARIANT_NOT_AVAILABLE, QUANTITY_INVALID, MAX_LINES_REACHED, INVALID_EMAIL, ADDRESS_INVALID.',
   input: z.object({
     channel: Reference.optional(),
     lines: z.array(CheckoutLineAddSchema).max(MAX_LINES_PER_CALL).optional(),
     email: z.string().max(254).optional(),
     locale: z.string().max(35).optional(),
     customer_note: z.string().max(2000).optional(),
+    shipping_address: CheckoutAddressInputSchema.optional(),
+    billing_address: CheckoutAddressInputSchema.optional(),
+    billing_same_as_shipping: z.boolean().optional(),
     metadata: Json.optional(),
     attribution: SmallJson.optional(),
     visitor_id: z.uuid().optional(),
@@ -418,6 +421,97 @@ export const storefrontCheckoutMetadataUpdate = registry.define({
   summary:
     'Merges the patch into the public metadata of the checkout, or of one line with `line_id`; a null value removes the key. At most 20 keys, none starting with `_` or `app.` (METADATA_LIMIT).',
   input: z.object({ ...Id, ...Version, metadata: Json, line_id: Reference.optional() }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+const ADDRESS_VALIDATION = ['strict', 'lenient'] as const;
+
+export const checkoutShippingAddressUpdate = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.shipping_address_update',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/shipping-address' },
+  title: 'Set the shipping address of a checkout',
+  summary:
+    'Validates the address for its country (strict: field errors reject it; lenient, when the channel allows it: stored with a warning) and sets it. A country the channel does not serve is accepted and reported as the problem COUNTRY_NOT_SERVED. With `billing_same_as_shipping` the billing address follows. Errors: ADDRESS_INVALID (field errors).',
+  input: z.object({
+    ...Id,
+    ...Version,
+    address: CheckoutAddressInputSchema,
+    save_to_account: z.boolean().optional(),
+    validation: z.enum(ADDRESS_VALIDATION).optional(),
+    billing_same_as_shipping: z.boolean().optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutBillingAddressUpdate = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.billing_address_update',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/billing-address' },
+  title: 'Set the billing address of a checkout',
+  summary:
+    'Validates and sets the billing address; it no longer follows the shipping address. Errors: ADDRESS_INVALID (field errors).',
+  input: z.object({
+    ...Id,
+    ...Version,
+    address: CheckoutAddressInputSchema,
+    save_to_account: z.boolean().optional(),
+    validation: z.enum(ADDRESS_VALIDATION).optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutAddressFromAccount = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.address_from_account',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/address-from-account' },
+  title: 'Use an address of my account',
+  summary:
+    'Copies an address of the signed-in shopper’s address book into the checkout as its shipping or billing address. Needs the X-Customer-Token of the checkout’s customer. Errors: NOT_FOUND (address_id), ADDRESS_INVALID.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    address_id: Reference,
+    type: z.enum(['shipping', 'billing']),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const CheckoutMergeResultSchema = z.object({
+  merged_checkout_id: z.string().nullable(),
+  lines_merged: z.number().int(),
+  lines_skipped: z.number().int(),
+});
+
+export const checkoutCustomerAttach = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.customer_attach',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/customer' },
+  title: 'Attach the signed-in shopper to a checkout',
+  summary:
+    'Attaches the shopper of the X-Customer-Token (on sign-in). Takes the account email and default addresses per the channel settings and merges the shopper’s previous cart in this channel (strategy `merge`; it then expires). Errors: CUSTOMER_TOKEN_INVALID, CHECKOUT_OWNED_BY_OTHER_CUSTOMER, ACCOUNT_DISABLED.',
+  input: z.object({ ...Id, ...Version }),
+  output: CheckoutSchema.extend({ merge_result: CheckoutMergeResultSchema }),
+  supportsExpectedVersion: true,
+});
+
+export const checkoutCustomerDetach = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.customer_detach',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/customer/detach' },
+  title: 'Detach the shopper from a checkout',
+  summary:
+    'On sign-out: the checkout becomes a guest checkout again. The email is kept; store credit is removed and outstanding recovery links stop working. Needs the X-Customer-Token of the checkout’s customer.',
+  input: z.object({ ...Id, ...Version }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
 });

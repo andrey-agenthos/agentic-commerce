@@ -25,7 +25,7 @@ export const hasLineChanges = (c: LinesChanged) =>
 type Metadata = Record<string, unknown>;
 
 /** Canonical JSON (sorted keys): equal metadata compare equal (§5.2 merge key). */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null);
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   return `{${Object.entries(value as Metadata)
