@@ -48,8 +48,28 @@ export type OrderSnapshot = {
   shippingMethodName?: string | null;
   deliveryType?: schema.SalesOrderRow['delivery_type'];
   isTest?: boolean;
+  /**
+   * BR-F18-72: the order is placed without full authorization or charge (bank transfer, pay by
+   * link); it gets `payment_due_at = placed_at + unpaid_order_expiry_minutes` when configured.
+   */
+  awaitingPayment?: boolean;
+  /** BR-F18-72: a deferred method (cash on delivery, F16 `is_deferred`) never expires. */
+  deferredPayment?: boolean;
   lines: OrderLineSnapshot[];
 };
+
+/** BR-F18-72 the payment due date of an order placed unpaid (null: it does not expire). */
+export function unpaidDueAt(
+  settings: { unpaid_order_expiry_minutes: number | null },
+  placedAt: Date,
+  snapshot: Pick<OrderSnapshot, 'awaitingPayment' | 'deferredPayment'>,
+): Date | null {
+  const minutes = settings.unpaid_order_expiry_minutes;
+  if (snapshot.awaitingPayment !== true || snapshot.deferredPayment === true || minutes === null) {
+    return null;
+  }
+  return new Date(placedAt.getTime() + minutes * 60_000);
+}
 
 const sum = (values: readonly bigint[]) => values.reduce((a, b) => a + b, 0n);
 const num = (units: bigint) => formatAmount(units, 4);
@@ -142,6 +162,7 @@ export async function insertOrder(
       items_quantity: snapshot.lines.reduce((total, line) => total + line.quantity, 0),
       is_test: snapshot.isTest ?? false,
       placed_at: now,
+      payment_due_at: unpaidDueAt(settings, now, snapshot),
       confirmed_at: autoConfirm ? now : null,
       created_by_type: context.principal.actor.type as schema.SalesOrderRow['created_by_type'],
       created_by_id: context.principal.actor.id,

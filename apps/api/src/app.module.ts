@@ -307,7 +307,10 @@ export class AppModule implements OnApplicationShutdown {
               CollectionsModule.forRoot(collections),
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),
-              OrdersModule.forRoot(orderDeps),
+              OrdersModule.forRoot({
+                ...orderDeps,
+                ...(orders?.jobsConnection && { jobsConnection: orders.jobsConnection }),
+              }),
               CheckoutModule.forRoot(checkout),
               IntegrationsModule.forRoot({
                 references: new CarrierConnectionReferences(),

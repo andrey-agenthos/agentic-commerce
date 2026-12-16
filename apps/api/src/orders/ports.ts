@@ -1,4 +1,5 @@
 import { ApiError } from '@commerce/contracts';
+import type { Redis } from 'ioredis';
 import { db, schema } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
 import type { AuditWriter } from '../audit/ports.js';
@@ -231,12 +232,16 @@ export interface OrderStock {
     allowStockToBeExceeded: boolean,
   ): Promise<void>;
   restock(context: EventContext, items: readonly RestockItem[]): Promise<void>;
-  /** `allocate_lines`: allocates `extra` units per line again (BR-F10-41 after a fulfillment cancel). */
+  /**
+   * `allocate_lines`: allocates `extra` units per line again (BR-F10-41 after a fulfillment
+   * cancel). `strict` (reactivation, §7.1): no oversell; a shortage is INSUFFICIENT_STOCK.
+   */
   allocateLines(
     context: EventContext,
     order: OrderFacts,
     extra: ReadonlyMap<string, number>,
     preferWarehouseId?: string,
+    options?: { strict?: boolean },
   ): Promise<void>;
   allocations(lineIds: readonly string[]): Promise<LineAllocation[]>;
 }
@@ -270,10 +275,15 @@ export class InventoryOrderStock implements OrderStock {
     order: OrderFacts,
     extra: ReadonlyMap<string, number>,
     preferWarehouseId?: string,
+    options: { strict?: boolean } = {},
   ) {
-    await this.#allocations.allocate(ledgerContext(context), order, {
+    const strict = options.strict === true;
+    // F10 lets checkout orders oversell whatever the options; a strict allocation is a staff one.
+    const facts: OrderFacts =
+      strict && order.origin === 'checkout' ? { ...order, origin: 'api' } : order;
+    await this.#allocations.allocate(ledgerContext(context), facts, {
       source: 'manual',
-      allowOversell: true,
+      allowOversell: !strict,
       extra,
       preferWarehouseId,
     });
@@ -299,7 +309,7 @@ export interface OrderDiscountReleases {
   release(
     context: EventContext,
     order: schema.SalesOrderRow,
-    reason: 'order_cancelled',
+    reason: 'order_cancelled' | 'order_expired',
   ): Promise<void>;
 }
 
@@ -307,7 +317,7 @@ export class RedemptionReleases implements OrderDiscountReleases {
   async release(
     context: EventContext,
     order: schema.SalesOrderRow,
-    reason: 'order_cancelled',
+    reason: 'order_cancelled' | 'order_expired',
   ): Promise<void> {
     await releaseOrder(order.id, reason, context);
   }
@@ -424,7 +434,10 @@ export type OrderDependencies = {
   now: () => Date;
 };
 
-export type OrdersModuleOptions = Partial<OrderDependencies>;
+export type OrdersModuleOptions = Partial<OrderDependencies> & {
+  /** The Redis connection of the scheduled jobs (F18.14 `orders.unpaid`); without it they do not run. */
+  jobsConnection?: Redis;
+};
 
 export function resolveOrderDependencies(options: OrdersModuleOptions = {}): OrderDependencies {
   return {

@@ -536,7 +536,37 @@ export const orderMessages = {
         key: 'orders.event.gift_card_refund_issued',
         source: 'Refunded to a gift card',
       }),
+      payment_reminder_sent: defineMessage({
+        key: 'orders.event.payment_reminder_sent',
+        source: 'Payment reminder sent',
+      }),
+      expired: defineMessage({ key: 'orders.event.expired', source: 'Order expired unpaid' }),
       other: defineMessage({ key: 'orders.event.other', source: 'Order updated' }),
     },
+  },
+  unpaid: {
+    due: defineMessage({
+      key: 'orders.unpaid.due',
+      source:
+        'Payment due {when}. {count, plural, =0 {No reminders sent yet.} one {# reminder sent.} other {# reminders sent.}}',
+    }),
+    overdue: defineMessage({
+      key: 'orders.unpaid.overdue',
+      source: 'Payment was due {date}. The order is partly paid, so it does not expire.',
+    }),
+    expired: defineMessage({
+      key: 'orders.unpaid.expired',
+      source: 'This order expired unpaid on {date}. Its stock and discounts were released.',
+    }),
+    paidAfterExpiry: defineMessage({
+      key: 'orders.unpaid.paid_after_expiry',
+      source:
+        'A payment arrived after the order expired. Reactivate the order to fulfill it, or refund the payment.',
+    }),
+    reactivate: defineMessage({ key: 'orders.unpaid.reactivate', source: 'Reactivate order' }),
+    reactivateFailed: defineMessage({
+      key: 'orders.unpaid.reactivate_failed',
+      source: 'The order could not be reactivated.',
+    }),
   },
 } as const;

@@ -22,6 +22,7 @@ import {
   orderRefundRecordManual,
   orderRefundRetry,
   orderRefundUpdate,
+  orderReactivate,
   orderVoid,
   orderDeleteNote,
   orderGet,
@@ -31,7 +32,17 @@ import {
   orderUpdateMeta,
   orderUpdateNote,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import type { Redis } from 'ioredis';
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { OfflinePayments } from '../payments/offline.js';
@@ -49,23 +60,56 @@ import {
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
 import { settingsHandlers } from './settings.js';
+import { ORDERS_UNPAID_JOB, unpaidOrders } from './unpaid.js';
 
 const ORDER_DEPENDENCIES = Symbol('ORDER_DEPENDENCIES');
+const ORDER_JOBS = Symbol('ORDER_JOBS');
 
-/** Binds the order operations of F18: read & general, notes, metadata, settings (F18.1), payment (F18.3), confirmation and cancellation (F18.5), fulfillment (F18.6), refunds (F18.9). */
+/** Binds the order operations of F18: read & general, notes, metadata, settings (F18.1), payment (F18.3), confirmation and cancellation (F18.5), fulfillment (F18.6), refunds (F18.9), unpaid orders (F18.14). */
 @Module({})
-export class OrdersModule implements OnModuleInit {
+export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger(OrdersModule.name);
+  #unpaid: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(ORDER_DEPENDENCIES) private readonly deps: OrderDependencies,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(ORDER_JOBS) private readonly jobs: { connection: Redis | undefined },
   ) {}
 
   static forRoot(options: OrdersModuleOptions = {}): DynamicModule {
+    const { jobsConnection, ...deps } = options;
     return {
       module: OrdersModule,
-      providers: [{ provide: ORDER_DEPENDENCIES, useValue: resolveOrderDependencies(options) }],
+      providers: [
+        { provide: ORDER_DEPENDENCIES, useValue: resolveOrderDependencies(deps) },
+        { provide: ORDER_JOBS, useValue: { connection: jobsConnection } },
+      ],
     };
+  }
+
+  /** F18.14 §8.14: the worker's `orders.unpaid` tick (reminders, expiry, drafts, cleanup). */
+  onApplicationBootstrap(): void {
+    const connection = this.jobs.connection;
+    if (!connection) return;
+    const unpaid = unpaidOrders(this.deps);
+    this.#unpaid = startJobProcessor(
+      ORDERS_UNPAID_JOB,
+      async () => {
+        await unpaid.tick();
+      },
+      {
+        connection,
+        onError: (error) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      },
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#unpaid?.stop();
   }
 
   /** Binds the F16 port to the payments module's services when it is loaded (F18.3, F16.6). */
@@ -114,6 +158,7 @@ export class OrdersModule implements OnModuleInit {
     this.handlers.implement(orderConfirm, c.confirm);
     this.handlers.implement(orderCancel, c.cancel);
     this.handlers.implement(orderCancelLines, c.cancelLines);
+    this.handlers.implement(orderReactivate, unpaidOrders(this.deps).reactivate);
     const r = refundHandlers(this.deps);
     this.handlers.implement(orderRefundCalculate, r.calculate);
     this.handlers.implement(orderRefundCreate, r.create);

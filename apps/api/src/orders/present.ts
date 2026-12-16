@@ -155,6 +155,12 @@ const ACTIONS: readonly {
     when: (o) => o.is_on_hold,
   },
   {
+    action: 'reactivate',
+    operation: 'order.reactivate',
+    permission: 'orders:write',
+    when: (o) => o.status === 'expired',
+  },
+  {
     action: 'request_invoice',
     operation: 'order.request_invoice',
     permission: 'orders:write',
@@ -604,6 +610,8 @@ export async function presentOrder(
       amount_due: m(o.amount_due),
       payment_method_summary: o.payment_method_summary,
       payment_due_at: iso(o.payment_due_at),
+      payment_reminders_sent: o.payment_reminders_sent,
+      payment_overdue_at: iso(o.payment_overdue_at),
     },
     shipment_status: o.shipment_status,
     fulfillments: view.fulfillments,

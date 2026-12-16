@@ -173,6 +173,8 @@ const ORDER = {
     amount_due: '110.00',
     payment_method_summary: null,
     payment_due_at: null,
+    payment_reminders_sent: 0,
+    payment_overdue_at: null,
   },
   shipment_status: 'none',
   fulfillments: [],
@@ -319,6 +321,49 @@ describe('order cancellation (F18.5, §12.8)', () => {
       reason: 'customer_request',
       refund: 'auto',
     });
+  });
+});
+
+describe('unpaid orders (F18.14, §12.2 banners)', () => {
+  function renderOrder(order: unknown, calls: { url: string; body?: string }[] = []) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'orders:write'],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1/reactivate'))
+          return json(200, { ...ORDER, available_actions: ['add_note'] });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, order);
+        return undefined;
+      },
+    });
+  }
+
+  it('shows the due date and the reminders sent', async () => {
+    const due = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000 + 60_000).toISOString();
+    renderOrder({
+      ...ORDER,
+      payment: { ...ORDER.payment, payment_due_at: due, payment_reminders_sent: 2 },
+    });
+    expect(await screen.findByText(/Payment due .*2 reminders sent\./)).toBeTruthy();
+  });
+
+  it('reactivates an expired order after a late payment', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderOrder(
+      {
+        ...ORDER,
+        status: 'expired',
+        expired_at: '2026-12-09T10:15:00.000Z',
+        payment: { ...ORDER.payment, charge_status: 'overcharged' },
+        available_actions: ['add_note', 'reactivate'],
+      },
+      calls,
+    );
+    expect(await screen.findByText(/A payment arrived after the order expired/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Reactivate order' }));
+    expect(calls.some((call) => call.url === '/env/api/order/ord_1/reactivate')).toBe(true);
   });
 });
 
