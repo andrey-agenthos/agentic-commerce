@@ -248,6 +248,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 **Decided for F27.7:** `next` 16.5.1 (App Router, §1 "Reference storefront") is added to `apps/storefront`, recorded before the dependency was added. `packages/sdk-storefront` (§2) takes `react` 19 as a peer dependency and nothing else at runtime beyond `@commerce/contracts` and `@commerce/layouts`. It has no Next.js dependency: its draft-mode route helper takes `draftMode` from `next/headers` as an argument. For its tests it adds the devDependencies `@testing-library/react` 16.3.3 and `jsdom` 31.0.1, the versions `apps/admin` already uses. `eslint-config-next` is not added yet. The storefront lints with the 05 §9 React preset, and the Next.js rules join when the storefront grows past the reference pages.
 
+**Decided for F19.9:** `liquidjs` 10.31.0 (the LiquidJS of §6.3) is added to `apps/api` for message templates: strict filters, own-property access only, render limit 500 ms, no filesystem (`include`/`render`/`layout` are refused, snippets come from the database through `{% snippet %}`). MJML is not added yet: the code editor stores HTML and the MJML compile arrives with the visual builder (F19.10).
+
 **Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |

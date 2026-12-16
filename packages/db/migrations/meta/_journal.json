@@ -547,6 +547,13 @@
       "when": 1797437829336,
       "tag": "0077_messaging_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1797438168996,
+      "tag": "0078_message_templates",
+      "breakpoints": true
     }
   ]
 }

@@ -141,6 +141,77 @@ export const AUTOMATION_ERRORS = {
       ui_element: 'message',
     }),
   },
+  TEMPLATE_LIQUID_SYNTAX: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TEMPLATE_LIQUID_SYNTAX',
+      source: 'The template has a Liquid syntax error.',
+      description:
+        'Message of the campaigns and messaging error code TEMPLATE_LIQUID_SYNTAX, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TEMPLATE_RENDER_ERROR: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TEMPLATE_RENDER_ERROR',
+      source: 'The template could not be rendered with this data.',
+      description:
+        'Message of the campaigns and messaging error code TEMPLATE_RENDER_ERROR, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TEMPLATE_MISSING_UNSUBSCRIBE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TEMPLATE_MISSING_UNSUBSCRIBE',
+      source: 'A marketing email needs an unsubscribe link and the store postal address.',
+      description:
+        'Message of the campaigns and messaging error code TEMPLATE_MISSING_UNSUBSCRIBE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TEMPLATE_IN_USE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.TEMPLATE_IN_USE',
+      source: 'The template is used by a journey, broadcast or notification.',
+      description:
+        'Message of the campaigns and messaging error code TEMPLATE_IN_USE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TEMPLATE_SYSTEM_PROTECTED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.TEMPLATE_SYSTEM_PROTECTED',
+      source: 'A default template cannot be deleted. Reset it to the default instead.',
+      description:
+        'Message of the campaigns and messaging error code TEMPLATE_SYSTEM_PROTECTED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TEMPLATE_TOO_LARGE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TEMPLATE_TOO_LARGE',
+      source: 'The template content is larger than 2 MB.',
+      description:
+        'Message of the campaigns and messaging error code TEMPLATE_TOO_LARGE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TEST_RECIPIENT_NOT_ALLOWED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TEST_RECIPIENT_NOT_ALLOWED',
+      source:
+        'Test messages can only go to staff members, allow-listed addresses or verified test numbers.',
+      description:
+        'Message of the campaigns and messaging error code TEST_RECIPIENT_NOT_ALLOWED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type AutomationErrorCode = keyof typeof AUTOMATION_ERRORS;
