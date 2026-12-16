@@ -24,11 +24,13 @@ import {
 } from './method-data.js';
 import { formatDecimal, roundCurrency } from './money.js';
 import type { ShippingDependencies } from './ports.js';
+import { loadPackages, presentPacking } from './packages/package-data.js';
 import { deliveryOptionsService, presentEstimate } from './delivery-options.js';
 
 // F17 §8.4–8.6, §9.5 `delivery.simulate` (slice F17.2): which methods a cart can use for a
 // destination, why the others are not offered, and what each costs. Read-only. Estimates, pickup
-// point and local delivery area checks follow in F17.9 and F17.12; estimates are F17.4 (§8.9).
+// point and local delivery area checks follow in F17.9 and F17.12; estimates are F17.4 (§8.9);
+// each method carries its packing (§8.7, F17.5).
 
 export function deliveryHandlers(deps: ShippingDependencies) {
   const options = deliveryOptionsService(deps);
@@ -65,7 +67,7 @@ export function deliveryHandlers(deps: ShippingDependencies) {
           dims: variant.dims,
         });
       }
-      const profile = buildProfile(items, subtotal);
+      const profile = buildProfile(items, subtotal, await loadPackages());
       const packing = (weight: bigint) => ({
         actual_weight_grams: formatDecimal(profile.actual_weight, 3),
         billable_weight_grams: formatDecimal(weight, 3),
@@ -129,6 +131,7 @@ export function deliveryHandlers(deps: ShippingDependencies) {
           fulfillment_type: row.fulfillment_type,
           rate_type: row.rate_type,
           estimate: null,
+          packing: presentPacking(profile, cfg),
         };
         const refused = (reason: Reason): SimulatedMethod => ({
           ...base,

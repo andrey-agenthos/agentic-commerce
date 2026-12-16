@@ -156,6 +156,34 @@ const SIMULATION = {
       original_price: { amount: '12.00', currency: 'PLN' },
       is_free_by_threshold: true,
       estimate: null,
+      packing: {
+        parcel_count: 2,
+        parcels: [
+          {
+            package_id: 'pkg_1',
+            package_name: 'Box M',
+            outer_mm: ['410.00', '310.00', '210.00'],
+            gross_weight_grams: '3200.000',
+            volumetric_weight_grams: null,
+            items: [{ variant_id: 'var_1', quantity: 2 }],
+            dimensions_unknown: false,
+          },
+          {
+            package_id: null,
+            package_name: null,
+            outer_mm: null,
+            gross_weight_grams: '800.000',
+            volumetric_weight_grams: null,
+            items: [{ variant_id: 'var_2', quantity: 1 }],
+            dimensions_unknown: true,
+          },
+        ],
+        actual_weight_grams: '3800.000',
+        billable_weight_grams: '4000.000',
+        tare_weight_grams: '200.000',
+        dimensions_unknown: true,
+        error: null,
+      },
     },
     {
       method_id: 'shm_2',
@@ -171,6 +199,7 @@ const SIMULATION = {
       original_price: null,
       is_free_by_threshold: false,
       estimate: null,
+      packing: null,
     },
   ],
   options: [],
@@ -328,6 +357,9 @@ describe('test shipping', () => {
     await user.type(within(dialog).getByLabelText('Variant id, row 1'), 'var_1');
     await user.click(within(dialog).getByRole('button', { name: 'Run test' }));
     expect(await within(dialog).findByText('Not offered')).toBeTruthy();
+    // F17.5: the packing of each method (parcels, billable weight, packages)
+    expect(within(dialog).getByText('2 parcels, billable 4,000 g')).toBeTruthy();
+    expect(within(dialog).getByText('Box M and no package')).toBeTruthy();
     expect(within(dialog).getAllByText('Offered')).toHaveLength(2);
     expect(within(dialog).getByText('The postal code is excluded by a rule.')).toBeTruthy();
     expect(within(dialog).getByText('Free above the threshold')).toBeTruthy();

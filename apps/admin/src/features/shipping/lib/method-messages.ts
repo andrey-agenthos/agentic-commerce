@@ -216,6 +216,12 @@ export const methodMessages = {
       '{units} items in {lines} lines, billable weight {grams} g (actual {actual} g), subtotal {subtotal}',
     ),
     dimensionsUnknown: m('test.dimensions_unknown', 'Some item dimensions are unknown.'),
+    parcels: m('test.parcels', 'Packing'),
+    parcelSummary: m(
+      'test.parcel_summary',
+      '{count, plural, one {# parcel} other {# parcels}}, billable {grams} g',
+    ),
+    virtualBox: m('test.virtual_box', 'no package'),
     reasonText: {
       NOT_IN_CHANNEL: m('test.reason.not_in_channel', 'The method is not offered in this channel.'),
       MISCONFIGURED: m(
@@ -246,6 +252,10 @@ export const methodMessages = {
       PARCEL_TOO_LARGE: m(
         'test.reason.parcel_too_large',
         'An item is larger than the parcel limits of the method.',
+      ),
+      TOO_MANY_PARCELS: m(
+        'test.reason.too_many_parcels',
+        'The cart needs more parcels than the method allows.',
       ),
       NO_TIER: m('test.reason.no_tier', 'No rate tier matches this cart and destination.'),
       METHOD_INACTIVE: m('test.reason.method_inactive', 'The method is inactive.'),

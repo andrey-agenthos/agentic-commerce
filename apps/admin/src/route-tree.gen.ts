@@ -117,6 +117,7 @@ import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinition
 import { Route as OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.$productId.variants.$variantId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.carriers.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.carriers.$carrierAccountId'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.packages.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.zones.new'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.zones.$zoneId.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.zones.$zoneId.methods.$methodId'
@@ -738,6 +739,12 @@ const OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute =
       getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
     } as any,
   )
+const OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute =
+  OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRouteImport.update({
+    id: '/settings/shipping/packages/',
+    path: '/settings/shipping/packages/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRouteImport.update({
     id: '/settings/shipping/zones/new',
@@ -877,6 +884,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute
@@ -988,6 +996,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages': typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute
@@ -1103,6 +1112,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute
@@ -1219,6 +1229,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new'
@@ -1330,6 +1341,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new'
@@ -1444,6 +1456,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new'
@@ -2221,6 +2234,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/'
+      path: '/settings/shipping/packages'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
       path: '/settings/shipping/zones/new'
@@ -2396,6 +2416,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute
@@ -2545,6 +2566,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute:
       OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute:
       OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute:

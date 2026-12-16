@@ -256,6 +256,7 @@ export function TestShippingPanel({ open, onOpenChange }: TestShippingPanelProps
                     <th className="py-1.5 font-medium">{t(mm.test.zone)}</th>
                     <th className="py-1.5 font-medium">{t(mm.test.offered)}</th>
                     <th className="py-1.5 font-medium">{t(mm.test.reason)}</th>
+                    <th className="py-1.5 font-medium">{t(mm.test.parcels)}</th>
                     <th className="py-1.5 text-right font-medium">{t(mm.test.price)}</th>
                   </tr>
                 </thead>
@@ -280,6 +281,25 @@ export function TestShippingPanel({ open, onOpenChange }: TestShippingPanelProps
                           : method.is_free_by_threshold
                             ? t(mm.test.freeByThreshold)
                             : null}
+                      </td>
+                      <td className="py-1.5 text-xs">
+                        {method.packing && method.packing.error === null ? (
+                          <span className="flex flex-col">
+                            <span className="num">
+                              {t(mm.test.parcelSummary, {
+                                count: method.packing.parcel_count,
+                                grams: format.number(method.packing.billable_weight_grams),
+                              })}
+                            </span>
+                            <span className="text-muted-fg">
+                              {format.list(
+                                method.packing.parcels.map(
+                                  (parcel) => parcel.package_name ?? t(mm.test.virtualBox),
+                                ),
+                              )}
+                            </span>
+                          </span>
+                        ) : null}
                       </td>
                       <td className="num py-1.5 text-right">
                         {method.price ? (

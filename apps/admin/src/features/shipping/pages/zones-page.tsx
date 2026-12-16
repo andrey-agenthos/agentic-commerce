@@ -11,6 +11,7 @@ import { useEnvironment } from '../hooks/use-environment';
 import { carrierMessages as cm } from '../lib/carrier-messages';
 import { methodMessages as mm } from '../lib/method-messages';
 import { shippingMessages as m } from '../lib/messages';
+import { packageMessages as pm } from '../lib/package-messages';
 import { zonesList } from '../lib/zones-list';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/shipping/');
@@ -54,6 +55,13 @@ export function ZonesPage() {
               }}
             >
               {t(cm.open)}
+            </Button>
+            <Button
+              onClick={() => {
+                void router.navigate({ href: `${base}/settings/shipping/packages` });
+              }}
+            >
+              {t(pm.open)}
             </Button>
             <Button
               onClick={() => {

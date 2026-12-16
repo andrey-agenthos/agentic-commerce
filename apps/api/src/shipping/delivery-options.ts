@@ -1,4 +1,5 @@
 import {
+  decodePublicId,
   encodePublicId,
   shippingError,
   type DeliveryOption,
@@ -18,6 +19,8 @@ import {
   buildProfile,
   computePrice,
   eligibility,
+  packFor,
+  unitsOf,
   type Destination,
   type MethodCfg,
   type Profile,
@@ -26,6 +29,8 @@ import {
 } from './engine.js';
 import { idList, loadMethodConfigs, shmId, type MethodRow } from './method-data.js';
 import { formatDecimal, roundCurrency } from './money.js';
+import { pack, volumeOf, type Sides } from './packing.js';
+import { loadPackages } from './packages/package-data.js';
 import type { PickupPointRequirement, ShippingDependencies } from './ports.js';
 
 // F17 §8.4 `list_delivery_options`, §9.10 `quote`, `validate_selection`, `snapshot` and §8.12
@@ -120,7 +125,7 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
         dims: variant.dims,
       });
     }
-    return { profile: buildProfile(items, ctx.subtotal), shippable };
+    return { profile: buildProfile(items, ctx.subtotal, await loadPackages()), shippable };
   }
 
   /** The methods of the zones covering the destination, with configs and translated names. */
@@ -470,11 +475,21 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     if (option.requires_pickup_point) {
       if (!selection.pickupPointId) throw shippingError('PICKUP_POINT_REQUIRED', 'pickup_point_id');
       const { profile } = await profileOf(ctx);
+      const methodId = decodePublicId('shm', option.id);
+      const rows =
+        methodId === undefined
+          ? []
+          : await db
+              .select()
+              .from(schema.shippingMethod)
+              .where(sql`${schema.shippingMethod.id} = ${methodId}`)
+              .limit(1);
+      const [cfg] = await loadMethodConfigs(rows, ctx.channelId);
       pickupPoint = await deps.pickupPoints.validate(selection.pickupPointId, {
         provider: option.pickup_point_provider,
         types: option.pickup_point_types,
         country: ctx.destination?.country ?? null,
-        parcel: parcelOf(profile),
+        parcel: parcelOf(profile, cfg),
       });
     }
     if (option.requires_phone && !selection.phone?.trim()) {
@@ -486,16 +501,31 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
   return { list, quote, validateSelection, freeShippingProgress, profileOf, sourceOf, estimateFor };
 }
 
-/** The cart as one parcel for the pickup point fit (BR-F17-28): grams and the largest item in mm. */
-function parcelOf(profile: Profile): PickupPointRequirement['parcel'] {
+/**
+ * The packed parcel for the pickup point fit (BR-F17-28): the gross grams of the packing (§8.7)
+ * for the method and the outer sides of its largest parcel in mm.
+ */
+function parcelOf(
+  profile: Profile,
+  method: MethodCfg | undefined,
+): PickupPointRequirement['parcel'] {
   const units = 10_000n;
-  let largest: [number, number, number] | null = null;
-  for (const item of profile.items) {
-    if (!item.dims) continue;
-    const dims = item.dims.map((value) => Number(value / units)) as [number, number, number];
-    if (!largest || dims[0] > largest[0]) largest = dims;
+  const packing = method ? packFor(method, profile) : pack(unitsOf(profile), profile.packages);
+  if (!packing.ok) return { weight_grams: Number(profile.actual_weight / units), dims_mm: null };
+  let largest: Sides | null = null;
+  let gross = 0n;
+  for (const parcel of packing.parcels) {
+    gross += parcel.gross_weight;
+    if (parcel.outer && (!largest || volumeOf(parcel.outer) > volumeOf(largest))) {
+      largest = parcel.outer;
+    }
   }
-  return { weight_grams: Number(profile.actual_weight / units), dims_mm: largest };
+  return {
+    weight_grams: Number(gross / units),
+    dims_mm: largest
+      ? (largest.map((value) => Number(value / units)) as [number, number, number])
+      : null,
+  };
 }
 
 /** §9.10 `snapshot(option, pickup_point)`: what F15 stores on `checkout_delivery` (§5.16). */
