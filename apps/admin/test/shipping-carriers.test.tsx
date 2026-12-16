@@ -54,7 +54,7 @@ const ACCOUNT = {
     tracking_webhook: true,
     tracking_poll: false,
     pickup_points: true,
-    pickup_points_sync: false,
+    pickup_points_sync: true,
     cod: true,
     insurance: false,
     label_formats: ['pdf', 'zpl'],
@@ -70,6 +70,7 @@ const ACCOUNT = {
   last_health_check_at: '2026-12-01T10:00:00Z',
   last_error: null,
   method_count: 2,
+  pickup_point_provider: 'inpost',
   metadata: {},
   version: 3,
   created_at: '2026-12-01T10:00:00Z',
@@ -107,10 +108,34 @@ const CONNECTION = {
   updated_at: '2026-12-01T10:00:00.000Z',
 };
 
+const POINT = {
+  id: 'inpost:WAW23M',
+  provider: 'inpost',
+  external_id: 'WAW23M',
+  name: 'Paczkomat WAW23M',
+  type: 'locker',
+  address: {
+    street_address_1: 'Marszałkowska 1',
+    postal_code: '00-950',
+    city: 'Warszawa',
+    country: 'PL',
+  },
+  latitude: 52.2297,
+  longitude: 21.0122,
+  distance_km: 0.42,
+  location_description: null,
+  opening_hours: null,
+  is_24_7: true,
+  services: { cod: true },
+  max_parcel: null,
+  status: 'active',
+};
+
 type Sent = { method: string; url: string; body: Record<string, unknown> };
 
 function render(path: string, permissions: string[]) {
   const sent: Sent[] = [];
+  const searches: string[] = [];
   const view = renderDashboard(path, {
     permissions,
     handle: (url, init) => {
@@ -120,6 +145,15 @@ function render(path: string, permissions: string[]) {
           unknown
         >;
         sent.push({ method: init.method, url, body });
+        if (url.endsWith('/sync-pickup-points')) {
+          return json(200, {
+            carrier_account_id: 'cra_1',
+            provider: 'inpost',
+            countries: ['PL'],
+            upserted: 24810,
+            removed: 12,
+          });
+        }
         if (url.endsWith('/test')) {
           return json(200, {
             ok: true,
@@ -142,6 +176,10 @@ function render(path: string, permissions: string[]) {
         }
         return json(init.method === 'POST' ? 201 : 200, { ...ACCOUNT, version: 4 });
       }
+      if (url.startsWith('/env/api/pickup-point/search')) {
+        searches.push(url);
+        return json(200, { center: { lat: 52.23, lng: 21.01 }, points: [POINT] });
+      }
       if (url.startsWith('/env/api/carrier-account/cra_1')) return json(200, ACCOUNT);
       if (url.startsWith('/env/api/carrier-account'))
         return json(200, { items: [ACCOUNT], ...PAGE });
@@ -154,7 +192,7 @@ function render(path: string, permissions: string[]) {
       return undefined;
     },
   });
-  return { ...view, sent };
+  return { ...view, sent, searches };
 }
 
 const BASE = '/demo/webshop/production/settings/shipping/carriers';
@@ -216,5 +254,28 @@ describe('carrier account page', () => {
         'Shipping methods still use this account: Locker. Detach them first.',
       ),
     ).toBeTruthy();
+  });
+});
+
+describe('pickup points on the carrier page (F17 §12.9)', () => {
+  it('syncs the directory and browses points with filters', async () => {
+    const user = userEvent.setup();
+    const { searches } = render(`${BASE}/cra_1`, WRITE);
+    await screen.findByRole('heading', { name: 'InPost main' });
+    await user.click(screen.getByRole('button', { name: 'Sync pickup points' }));
+    expect(await screen.findByText('24,810 points loaded, 12 removed (PL).')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Browse pickup points' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText('Enter a postal code or city to find pickup points.'),
+    ).toBeTruthy();
+    await user.type(within(dialog).getByLabelText('Postal code or city'), '00-950');
+    await user.click(within(dialog).getByRole('switch', { name: 'Open now' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Search' }));
+    expect(await within(dialog).findByText('Paczkomat WAW23M')).toBeTruthy();
+    expect(within(dialog).getByText('0.4 km')).toBeTruthy();
+    expect(searches[0]).toContain('provider=inpost');
+    expect(searches[0]).toContain('postal_code=00-950');
+    expect(searches[0]).toContain('open_now=true');
   });
 });

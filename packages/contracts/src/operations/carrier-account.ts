@@ -107,6 +107,8 @@ export const CarrierAccountSchema = z.object({
   last_error: z.string().nullable(),
   /** Shipping methods that use the account (§12.5 "Methods using"). */
   method_count: z.number().int(),
+  /** The pickup point network the account searches and syncs (F17.9); null without pickup points. */
+  pickup_point_provider: z.string().nullable(),
   metadata: Json,
   private_metadata: Json.optional(),
   version: z.number().int(),
@@ -235,6 +237,7 @@ export const carrierAccountDelete = registry.define({
 export const CarrierAccountEventSchema = CarrierAccountSchema.omit({
   private_metadata: true,
   method_count: true,
+  pickup_point_provider: true,
 });
 
 const SAMPLE_ACCOUNT = {

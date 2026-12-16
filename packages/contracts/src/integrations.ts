@@ -127,11 +127,13 @@ const CAPABILITIES: Record<IntegrationCategory, readonly string[]> = {
   shipping: [
     'rates.quote',
     'labels.purchase',
+    'labels.multi_parcel',
     'labels.void',
     'labels.return',
     'labels.batch',
     'pickup_points.search',
     'pickup_points.get',
+    'pickup_points.sync',
     'pickups.schedule',
     'tracking.poll',
     'tracking.webhook',

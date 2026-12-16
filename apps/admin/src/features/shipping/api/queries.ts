@@ -3,6 +3,8 @@ import {
   carrierAccountGet,
   countryList,
   integrationConnectionList,
+  pickupPointSearch,
+  type PICKUP_POINT_PROVIDERS,
   countrySubdivisionList,
   shippingMethodGet,
   shippingZoneCoverageCheck,
@@ -74,6 +76,32 @@ export function shippingConnectionsQuery(client: ApiClientOptions, environmentId
       category: 'shipping',
       status: 'active',
       first: 100,
+    }),
+  );
+}
+
+export type PickupSearch = {
+  provider: (typeof PICKUP_POINT_PROVIDERS)[number];
+  country: string;
+  postal_code?: string;
+  city?: string;
+  types?: string;
+  open_now?: boolean;
+  cod?: boolean;
+  is_24_7?: boolean;
+};
+
+/** The dashboard pickup point search (F17 §12.9). */
+export function pickupPointSearchQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  search: PickupSearch,
+) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, pickupPointSearch, {
+      ...search,
+      radius_km: 5,
+      limit: 50,
     }),
   );
 }

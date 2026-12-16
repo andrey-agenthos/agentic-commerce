@@ -180,6 +180,84 @@ export const carrierValidateCredentials = extensionPointRegistry.define({
   }),
 });
 
+/** A pickup point as adapters return it (F24 §9.6.3 `search_pickup_points`, `sync_pickup_points`). */
+export const CarrierAdapterPickupPointSchema = z.object({
+  external_id: z.string().min(1).max(64),
+  /** The F17 provider when an aggregator returns points of several networks. */
+  provider: z
+    .string()
+    .regex(/^[a-z0-9_]{2,40}$/)
+    .optional(),
+  name: z.string().min(1).max(200),
+  type: z.enum(['locker', 'parcel_shop', 'shop', 'post_office', 'depot']),
+  address: z.object({
+    street_address_1: z.string().max(256).optional(),
+    street_address_2: z.string().max(256).optional(),
+    city: z.string().max(256).optional(),
+    postal_code: z.string().max(20).optional(),
+    country: z.string().length(2),
+    country_area: z.string().max(128).optional(),
+  }),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  location_description: z.string().max(500).nullish(),
+  /** `[{day: mon..sun, open: "HH:MM", close: "HH:MM"}]`. */
+  opening_hours: z
+    .array(
+      z.object({
+        day: z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']),
+        open: z.string().regex(/^\d{2}:\d{2}$/),
+        close: z.string().regex(/^\d{2}:\d{2}$/),
+      }),
+    )
+    .max(28)
+    .nullish(),
+  is_24_7: z.boolean().optional(),
+  /** `cod`, `return`, `send`, `accessible`. */
+  capabilities: z.array(z.string().max(40)).max(20).optional(),
+  status: z.enum(['operational', 'limited', 'closed']).optional(),
+  max_parcel: z
+    .object({
+      length_mm: z.number().nonnegative().optional(),
+      width_mm: z.number().nonnegative().optional(),
+      height_mm: z.number().nonnegative().optional(),
+      weight_grams: z.number().nonnegative().optional(),
+    })
+    .nullish(),
+});
+export type CarrierAdapterPickupPoint = z.infer<typeof CarrierAdapterPickupPointSchema>;
+
+export const CarrierPickupPointPageSchema = z.object({
+  points: z.array(CarrierAdapterPickupPointSchema).max(1000),
+  next_cursor: z.string().max(500).nullish(),
+});
+
+export const carrierSearchPickupPoints = extensionPointRegistry.define({
+  key: 'carrier.search_pickup_points',
+  ownerModule: 'F17',
+  description: 'Live pickup point search of an app carrier (F17 §8.13).',
+  multiplicity: 'exclusive',
+  timeoutMs: 5_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_open',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: CarrierPickupPointPageSchema,
+});
+
+export const carrierSyncPickupPoints = extensionPointRegistry.define({
+  key: 'carrier.sync_pickup_points',
+  ownerModule: 'F17',
+  description: 'One page of the pickup point directory of an app carrier, for a country.',
+  multiplicity: 'exclusive',
+  timeoutMs: 20_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_closed',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: CarrierPickupPointPageSchema,
+});
+
 // -- Payments (F16 §2.3, §9.6) -------------------------------------------------------------------
 
 export const PAYMENT_SESSION_RESULTS = [

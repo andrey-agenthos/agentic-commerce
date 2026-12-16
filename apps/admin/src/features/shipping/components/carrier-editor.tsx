@@ -3,6 +3,7 @@ import {
   CARRIER_LABEL_FORMATS,
   CARRIER_LABEL_SIZES,
   carrierAccountDelete,
+  carrierAccountSyncPickupPoints,
   carrierAccountTest,
   carrierAccountUpdate,
   type CarrierAccount,
@@ -16,6 +17,7 @@ import { useFormat, useT } from '../../../shared/i18n';
 import {
   Button,
   ConfirmDialog,
+  Dialog,
   Input,
   PageHeader,
   Select,
@@ -23,8 +25,10 @@ import {
   Switch,
   type StatusTone,
 } from '../../../shared/ui';
+import type { PickupSearch } from '../api/queries';
 import { useEnvironment } from '../hooks/use-environment';
 import { carrierMessages as m } from '../lib/carrier-messages';
+import { PickupPointPicker } from './pickup-point-picker';
 
 type Props = { account: CarrierAccount };
 
@@ -75,6 +79,7 @@ export function CarrierEditor({ account }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const listHref = `${base}/settings/shipping/carriers`;
 
   const refetch = () =>
@@ -153,6 +158,26 @@ export function CarrierEditor({ account }: Props) {
       fail(error);
     }
   };
+
+  const sync = async () => {
+    setProblem(null);
+    setNotice(null);
+    try {
+      const result = await callOperation(client, carrierAccountSyncPickupPoints, {
+        id: account.id,
+      });
+      setNotice(
+        t(m.pickup.synced, {
+          upserted: result.upserted,
+          removed: result.removed,
+          countries: result.countries.join(', '),
+        }),
+      );
+    } catch (error) {
+      fail(error);
+    }
+  };
+  const provider = account.pickup_point_provider;
 
   const remove = async () => {
     setProblem(null);
@@ -354,6 +379,34 @@ export function CarrierEditor({ account }: Props) {
           </div>
         </section>
         <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">{t(m.pickup.section)}</h2>
+          {provider === null ? (
+            <p className="text-muted-fg text-sm">{t(m.pickup.noPoints)}</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {account.capabilities.pickup_points_sync ? (
+                <Button
+                  disabled={!writable}
+                  onClick={() => {
+                    void sync();
+                  }}
+                >
+                  {t(m.pickup.sync)}
+                </Button>
+              ) : (
+                <p className="text-muted-fg text-sm">{t(m.pickup.noSync)}</p>
+              )}
+              <Button
+                onClick={() => {
+                  setBrowsing(true);
+                }}
+              >
+                {t(m.pickup.browse)}
+              </Button>
+            </div>
+          )}
+        </section>
+        <section className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold">{t(m.detail.health)}</h2>
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <div>
@@ -371,6 +424,16 @@ export function CarrierEditor({ account }: Props) {
           </dl>
         </section>
       </div>
+      {provider !== null && browsing ? (
+        <Dialog
+          open={browsing}
+          onOpenChange={setBrowsing}
+          title={t(m.pickup.dialogTitle)}
+          variant="large"
+        >
+          <PickupPointPicker provider={provider as PickupSearch['provider']} />
+        </Dialog>
+      ) : null}
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}

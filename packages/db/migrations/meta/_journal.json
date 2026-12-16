@@ -526,6 +526,13 @@
       "when": 1797414858892,
       "tag": "0074_carrier_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797436132887,
+      "tag": "0075_pickup_points",
+      "breakpoints": true
     }
   ]
 }

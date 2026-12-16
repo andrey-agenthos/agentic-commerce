@@ -1,4 +1,3 @@
-import { shippingError } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
@@ -15,6 +14,7 @@ import {
   type CarrierConnectors,
 } from './carriers/runtime.js';
 import { parseDecimal } from './money.js';
+import { CachedPickupPoints } from './pickup-points/directory.js';
 
 // Ports of the shipping module (F17). Modules that do not exist yet plug in through them.
 
@@ -189,27 +189,17 @@ export type PickupPointRequirement = {
   provider: string | null;
   types: readonly string[];
   country: string | null;
+  /** The cart as one parcel (F17.5 packing is not built): total grams and the largest item. */
+  parcel?: { weight_grams: number; dims_mm: [number, number, number] | null } | null | undefined;
 };
 
 /**
- * Carrier pickup points (lockers, parcel shops) behind `<provider>:<external id>` ids. F17.9 backs
- * it with the `pickup_point` cache; `validate` returns the point snapshot or throws
+ * Carrier pickup points (lockers, parcel shops) behind `<provider>:<external id>` ids, backed by
+ * the `pickup_point` cache (F17.9); `validate` returns the point snapshot or throws
  * `PICKUP_POINT_INCOMPATIBLE`.
  */
 export interface PickupPointDirectory {
   validate(id: string, requirement: PickupPointRequirement): Promise<Record<string, unknown>>;
-}
-
-/** Before F17.9: only the provider of the id is checked; the snapshot is the id itself. */
-export class ProviderPrefixPickupPoints implements PickupPointDirectory {
-  validate(id: string, requirement: PickupPointRequirement): Promise<Record<string, unknown>> {
-    const at = id.indexOf(':');
-    const provider = at > 0 ? id.slice(0, at) : '';
-    if (provider === '' || provider !== requirement.provider || at === id.length - 1) {
-      return Promise.reject(shippingError('PICKUP_POINT_INCOMPATIBLE', 'pickup_point_id'));
-    }
-    return Promise.resolve({ id, provider, external_id: id.slice(at + 1) });
-  }
 }
 
 export type ShippingDependencies = {
@@ -243,7 +233,7 @@ export function resolveShippingDependencies(
     methodBlockers: options.methodBlockers ?? new NoMethodBlockers(),
     catalog: options.catalog ?? new DbShippingCatalog(),
     inventory: options.inventory ?? new F10ShippingInventory(),
-    pickupPoints: options.pickupPoints ?? new ProviderPrefixPickupPoints(),
+    pickupPoints: options.pickupPoints ?? new CachedPickupPoints(),
     carriers: new CarrierRuntime({
       connectors: options.carrierConnectors ?? new LateBoundCarrierConnectors(),
       apps: options.appCarriers ?? new NoAppCarriers(),

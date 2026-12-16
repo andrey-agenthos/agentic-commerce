@@ -249,6 +249,7 @@ export * from './operations/warehouse.js';
 export * from './operations/shipping-zone.js';
 export * from './operations/shipping-method.js';
 export * from './operations/carrier-account.js';
+export * from './operations/pickup-point.js';
 export * from './shipping/index.js';
 export { SHIPPING_ERRORS, shippingError, type ShippingErrorCode } from './shipping-errors.js';
 export { PAYMENT_ERRORS, paymentError, type PaymentErrorCode } from './payment-errors.js';

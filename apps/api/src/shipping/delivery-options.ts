@@ -26,7 +26,7 @@ import {
 } from './engine.js';
 import { idList, loadMethodConfigs, shmId, type MethodRow } from './method-data.js';
 import { formatDecimal, roundCurrency } from './money.js';
-import type { ShippingDependencies } from './ports.js';
+import type { PickupPointRequirement, ShippingDependencies } from './ports.js';
 
 // F17 §8.4 `list_delivery_options`, §9.10 `quote`, `validate_selection`, `snapshot` and §8.12
 // `free_shipping_progress` (slice F17.3), with the §8.9 estimates of F17.4. Functions take raw
@@ -469,10 +469,12 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     let pickupPoint: Record<string, unknown> | null = null;
     if (option.requires_pickup_point) {
       if (!selection.pickupPointId) throw shippingError('PICKUP_POINT_REQUIRED', 'pickup_point_id');
+      const { profile } = await profileOf(ctx);
       pickupPoint = await deps.pickupPoints.validate(selection.pickupPointId, {
         provider: option.pickup_point_provider,
         types: option.pickup_point_types,
         country: ctx.destination?.country ?? null,
+        parcel: parcelOf(profile),
       });
     }
     if (option.requires_phone && !selection.phone?.trim()) {
@@ -482,6 +484,18 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
   }
 
   return { list, quote, validateSelection, freeShippingProgress, profileOf, sourceOf, estimateFor };
+}
+
+/** The cart as one parcel for the pickup point fit (BR-F17-28): grams and the largest item in mm. */
+function parcelOf(profile: Profile): PickupPointRequirement['parcel'] {
+  const units = 10_000n;
+  let largest: [number, number, number] | null = null;
+  for (const item of profile.items) {
+    if (!item.dims) continue;
+    const dims = item.dims.map((value) => Number(value / units)) as [number, number, number];
+    if (!largest || dims[0] > largest[0]) largest = dims;
+  }
+  return { weight_grams: Number(profile.actual_weight / units), dims_mm: largest };
 }
 
 /** §9.10 `snapshot(option, pickup_point)`: what F15 stores on `checkout_delivery` (§5.16). */

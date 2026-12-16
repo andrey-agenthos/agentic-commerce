@@ -373,6 +373,25 @@ describe('quote and validate_selection (§9.10)', () => {
         ...extra,
       });
 
+    // F17.9: the point comes from the pickup_point cache.
+    await app.inEnvironment(() =>
+      db.insert(schema.pickupPoint).values({
+        environment_id: app.env.id,
+        provider: 'inpost',
+        external_id: 'WAW23M',
+        name: 'Paczkomat WAW23M',
+        type: 'locker',
+        address: {
+          street_address_1: 'Marszałkowska 1',
+          city: 'Warszawa',
+          postal_code: '00-950',
+          country: 'PL',
+        },
+        latitude: '52.229700',
+        longitude: '21.012200',
+        is_24_7: true,
+      }),
+    );
     expect(errorOf(await select({ option_id: inpost }))).toMatchObject({
       code: 'PICKUP_POINT_REQUIRED',
       field: 'pickup_point_id',

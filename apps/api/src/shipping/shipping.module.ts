@@ -1,6 +1,10 @@
 import {
   carrierAccountCreate,
   carrierAccountDelete,
+  carrierAccountSyncPickupPoints,
+  pickupPointSearch,
+  pickupPointsGet,
+  pickupPointsSearch,
   carrierAccountGet,
   carrierAccountList,
   carrierAccountTest,
@@ -40,6 +44,7 @@ import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/c
 import { ModuleRef } from '@nestjs/core';
 import { IntegrationService } from '../integrations/service.js';
 import { carrierHandlers } from './carriers/carrier.handlers.js';
+import { pickupPointHandlers } from './pickup-points/pickup-point.handlers.js';
 import { LateBoundCarrierConnectors } from './carriers/runtime.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
@@ -105,6 +110,11 @@ export class ShippingModule implements OnModuleInit {
     this.handlers.implement(carrierAccountUpdate, c.update);
     this.handlers.implement(carrierAccountTest, c.test);
     this.handlers.implement(carrierAccountDelete, c.delete);
+    const p = pickupPointHandlers(this.deps);
+    this.handlers.implement(pickupPointsSearch, p.storefrontSearch);
+    this.handlers.implement(pickupPointsGet, p.get);
+    this.handlers.implement(pickupPointSearch, p.adminSearch);
+    this.handlers.implement(carrierAccountSyncPickupPoints, p.sync);
     const z = zoneHandlers(this.deps);
     this.handlers.implement(shippingZoneCreate, z.create);
     this.handlers.implement(shippingZoneUpdate, z.update);

@@ -1,5 +1,6 @@
 import { encodePublicId, type CarrierAccount } from '@commerce/contracts';
 import { db, sql, type schema } from '@commerce/db';
+import { providerOfCarrier } from '../pickup-points/directory.js';
 
 // F17 §5.12 → §9.4 output of a carrier account (no secrets: they stay in the F24 connection).
 
@@ -10,7 +11,7 @@ export const craId = (id: string) => encodePublicId('cra', id);
 /** The account as events carry it (§10.1). */
 export function accountEventData(
   row: AccountRow,
-): Omit<CarrierAccount, 'private_metadata' | 'method_count'> {
+): Omit<CarrierAccount, 'private_metadata' | 'method_count' | 'pickup_point_provider'> {
   return {
     id: craId(row.id),
     name: row.name,
@@ -61,5 +62,9 @@ export async function presentAccounts(rows: readonly AccountRow[]): Promise<Carr
     ...accountEventData(row),
     private_metadata: row.private_metadata,
     method_count: counts.get(row.id) ?? 0,
+    pickup_point_provider:
+      row.capabilities.pickup_points || row.capabilities.pickup_points_sync
+        ? providerOfCarrier(row.carrier)
+        : null,
   }));
 }

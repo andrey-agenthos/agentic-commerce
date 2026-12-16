@@ -132,6 +132,8 @@ import './shipping-method.js';
 export * from './shipping-method.js';
 import './carrier-account.js';
 export * from './carrier-account.js';
+import './pickup-point.js';
+export * from './pickup-point.js';
 import './integrations.js';
 export * from './integrations.js';
 import './discounts.js';

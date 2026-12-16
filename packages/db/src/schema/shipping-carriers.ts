@@ -1,10 +1,12 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  char,
   check,
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   uniqueIndex,
@@ -155,3 +157,76 @@ export const carrierAccount = pgTable(
   ],
 );
 export type CarrierAccountRow = typeof carrierAccount.$inferSelect;
+
+// Slice F17.9: the cached directory of carrier pickup points (§5.15, `"<provider>:<external_id>"`).
+
+export const PICKUP_POINT_TYPES = ['locker', 'shop', 'post_office', 'depot'] as const;
+export const PICKUP_POINT_STATUSES = ['active', 'temporarily_unavailable', 'removed'] as const;
+export type PickupPointServices = {
+  cod?: boolean | undefined;
+  parcel_send?: boolean | undefined;
+  parcel_collect?: boolean | undefined;
+  returns?: boolean | undefined;
+  accessible?: boolean | undefined;
+};
+export type PickupPointMaxParcel = {
+  length_mm?: number | undefined;
+  width_mm?: number | undefined;
+  height_mm?: number | undefined;
+  weight_grams?: number | undefined;
+};
+
+export const pickupPoint = pgTable(
+  'pickup_point',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    /** `shipping_method.pickup_point_provider`. */
+    provider: text('provider').notNull(),
+    carrier_account_id: uuid('carrier_account_id').references(() => carrierAccount.id, {
+      onDelete: 'set null',
+    }),
+    external_id: text('external_id').notNull(),
+    name: text('name').notNull(),
+    type: text('type').$type<(typeof PICKUP_POINT_TYPES)[number]>().notNull(),
+    /** Address VO (01 §5.1). */
+    address: jsonb('address').$type<Record<string, unknown>>().notNull(),
+    country: char('country', { length: 2 }).generatedAlwaysAs(sql`(address->>'country')`),
+    postal_code: text('postal_code').generatedAlwaysAs(
+      sql`upper(replace(address->>'postal_code', ' ', ''))`,
+    ),
+    city: text('city').generatedAlwaysAs(sql`(address->>'city')`),
+    latitude: numeric('latitude', { precision: 9, scale: 6 }).notNull(),
+    longitude: numeric('longitude', { precision: 9, scale: 6 }).notNull(),
+    location_description: text('location_description'),
+    /** F10 §5.1.1 opening hours (`regular`, `exceptions`, `note`). */
+    opening_hours: jsonb('opening_hours').$type<Record<string, unknown>>(),
+    is_24_7: boolean('is_24_7').notNull().default(false),
+    services: jsonb('services').$type<PickupPointServices>().notNull().default({}),
+    max_parcel: jsonb('max_parcel').$type<PickupPointMaxParcel>(),
+    status: text('status')
+      .$type<(typeof PICKUP_POINT_STATUSES)[number]>()
+      .notNull()
+      .default('active'),
+    /** The last sync (or live search) that contained the point. */
+    last_seen_at: timestamptz('last_seen_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check('pp_external_id_length', sql`char_length(${t.external_id}) BETWEEN 1 AND 64`),
+    check('pp_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 200`),
+    check('pp_location_length', sql`char_length(${t.location_description}) <= 500`),
+    check('pp_provider_key', sql`${t.provider} ~ '^[a-z0-9_]{2,40}$'`),
+    check('pp_latitude_range', sql`${t.latitude} BETWEEN -90 AND 90`),
+    check('pp_longitude_range', sql`${t.longitude} BETWEEN -180 AND 180`),
+    oneOf('pp_type_enum', t.type, PICKUP_POINT_TYPES),
+    oneOf('pp_status_enum', t.status, PICKUP_POINT_STATUSES),
+    uniqueIndex('ux_pp').on(t.environment_id, t.provider, t.external_id),
+    index('ix_pp_geo')
+      .on(t.environment_id, t.provider, t.country, t.latitude, t.longitude)
+      .where(sql`${t.status} = 'active'`),
+    index('ix_pp_postal').on(t.environment_id, t.provider, t.country, t.postal_code),
+    index('ix_pp_account').on(t.environment_id, t.carrier_account_id),
+  ],
+);
+export type PickupPointRow = typeof pickupPoint.$inferSelect;

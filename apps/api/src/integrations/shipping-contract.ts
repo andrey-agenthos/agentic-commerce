@@ -1,4 +1,8 @@
-import { CarrierAdapterServiceSchema } from '@commerce/contracts';
+import {
+  CarrierAdapterPickupPointSchema,
+  CarrierAdapterServiceSchema,
+  CarrierPickupPointPageSchema,
+} from '@commerce/contracts';
 import { z } from 'zod';
 import type { AdapterContracts, MethodContract } from './adapters.js';
 
@@ -13,8 +17,25 @@ export const ListServicesOutput = z.object({
 export const SHIPPING_METHOD_CONTRACTS: Record<string, MethodContract> = {
   list_services: { timeoutMs: 10_000, effect: 'read', output: ListServicesOutput },
   get_rates: { capability: 'rates.quote', timeoutMs: 8_000, effect: 'read', syncPath: true },
-  search_pickup_points: { capability: 'pickup_points.search', timeoutMs: 5_000, effect: 'read' },
-  get_pickup_point: { capability: 'pickup_points.get', timeoutMs: 5_000, effect: 'read' },
+  search_pickup_points: {
+    capability: 'pickup_points.search',
+    timeoutMs: 5_000,
+    effect: 'read',
+    output: CarrierPickupPointPageSchema,
+  },
+  get_pickup_point: {
+    capability: 'pickup_points.get',
+    timeoutMs: 5_000,
+    effect: 'read',
+    output: CarrierAdapterPickupPointSchema,
+  },
+  /** F17.9: one page of the directory of a country (`{country, cursor?, full}`). */
+  sync_pickup_points: {
+    capability: 'pickup_points.sync',
+    timeoutMs: 30_000,
+    effect: 'read',
+    output: CarrierPickupPointPageSchema,
+  },
   purchase_label: { capability: 'labels.purchase', timeoutMs: 30_000, effect: 'write' },
   void_label: { capability: 'labels.void', timeoutMs: 15_000, effect: 'write' },
   create_return_label: { capability: 'labels.return', timeoutMs: 30_000, effect: 'write' },

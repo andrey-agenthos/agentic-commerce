@@ -110,6 +110,16 @@ export const SHIPPING_ERRORS = {
       ui_element: 'message',
     }),
   },
+  GEOCODE_FAILED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GEOCODE_FAILED',
+      source: 'We could not find this location. Check the address or postal code.',
+      description:
+        'Message of the shipping error code GEOCODE_FAILED, shown when a pickup point search cannot place the address or postal code on the map.',
+      ui_element: 'message',
+    }),
+  },
   PHONE_REQUIRED: {
     status: 422,
     message: defineMessage({
