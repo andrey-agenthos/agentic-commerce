@@ -46,7 +46,21 @@ import {
   senderIdentityList,
   senderIdentityUpdate,
   senderIdentityVerify,
+  templateArchive,
+  templateCreate,
+  templateDelete,
+  templateDraftSave,
+  templateDuplicate,
+  templateGet,
+  templateList,
+  templatePreview,
+  templatePublish,
+  templateRenderHtmlImport,
+  templateTestSend,
+  templateUpdate,
+  templateVersions,
   trackingDomainVerify,
+  type StoreSettings,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -70,11 +84,14 @@ import { messagingHandlers } from './messaging.handlers.js';
 import { LateBoundProviders } from './messaging-ports.js';
 import { personHandlers } from './person.handlers.js';
 import {
+  LateBoundStoreInfo,
   resolveAutomationDependencies,
   type AutomationDependencies,
   type AutomationsModuleOptions,
 } from './ports.js';
 import { settingsHandlers } from './settings.handlers.js';
+import { SAMPLE_STORE } from './template-context.js';
+import { templateHandlers } from './template.handlers.js';
 import { BACKFILL_JOB, backfillTick } from './store.js';
 import { AUTOMATION_DEPENDENCIES } from './tokens.js';
 import { TrackingHostController } from './tracking-host.controller.js';
@@ -86,7 +103,8 @@ const AUTOMATION_OPTIONS = Symbol('AUTOMATION_OPTIONS');
  * event schema registry, person profiles and their backfill. F19.7: messaging providers, sender
  * identities and their DNS verification job. F19.8: subscription topics, consent and its
  * history, double opt-in, unsubscribe (with the tracking host endpoints), the preference center,
- * suppression and SMS keywords.
+ * suppression and SMS keywords. F19.9: message templates, layouts and snippets, the Liquid
+ * sandbox, lint, preview and test sends.
  */
 @Module({})
 export class AutomationsModule
@@ -168,7 +186,63 @@ export class AutomationsModule
     this.handlers.implement(preferencesGet, c.preferencesGet);
     this.handlers.implement(preferencesUpdate, c.preferencesUpdate);
     this.handlers.implement(consentUnsubscribe, c.unsubscribe);
+    const t = templateHandlers(this.deps);
+    this.handlers.implement(templateList, t.list);
+    this.handlers.implement(templateGet, t.get);
+    this.handlers.implement(templateVersions, t.versions);
+    this.handlers.implement(templateCreate, t.create);
+    this.handlers.implement(templateUpdate, t.update);
+    this.handlers.implement(templateDraftSave, t.draftSave);
+    this.handlers.implement(templatePublish, t.publish);
+    this.handlers.implement(templatePreview, t.preview);
+    this.handlers.implement(templateTestSend, t.testSend);
+    this.handlers.implement(templateDuplicate, t.duplicate);
+    this.handlers.implement(templateArchive, t.archive);
+    this.handlers.implement(templateDelete, t.delete);
+    this.handlers.implement(templateRenderHtmlImport, t.renderHtmlImport);
     this.bindProviders();
+    this.bindStoreInfo();
+  }
+
+  /** The `store` Liquid object from F05 `store_settings.get`, called in-process. */
+  private bindStoreInfo(): void {
+    const storeInfo = this.deps.storeInfo;
+    if (!(storeInfo instanceof LateBoundStoreInfo) || storeInfo.bound) return;
+    const handlers = this.handlers;
+    storeInfo.bind({
+      get: async (context) => {
+        const handler = handlers.get('store_settings.get');
+        if (!handler) return { ...SAMPLE_STORE };
+        let settings: StoreSettings;
+        try {
+          settings = (await handler({}, context)) as StoreSettings;
+        } catch {
+          // Store settings are provisioned with the environment (F05); without them, the sample.
+          return { ...SAMPLE_STORE };
+        }
+        const address = settings.legal_address as Record<string, unknown> | null;
+        const line = address
+          ? ['street_address_1', 'street_address_2', 'postal_code', 'city', 'country']
+              .map((key) => address[key])
+              .filter((value): value is string => typeof value === 'string' && value !== '')
+              .join(', ')
+          : '';
+        return {
+          name: settings.store_name,
+          legal_name: settings.legal_name,
+          url: settings.support_url,
+          logo_url: null,
+          support_email: settings.support_email,
+          phone: settings.support_phone,
+          address: line === '' ? null : line,
+          social: {},
+          slug: null,
+          timezone: settings.timezone,
+          default_locale: settings.default_locale,
+          currency: null,
+        };
+      },
+    });
   }
 
   /** Binds the messaging provider port to F24's runtime when the integrations module is loaded. */

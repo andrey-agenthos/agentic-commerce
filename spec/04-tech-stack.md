@@ -250,6 +250,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 **Decided for F24.13 (user decision, 2026-12-16):** `nodemailer` 10.6.7 joins `apps/api` for the generic `smtp` messaging connector (F24 §16.2), replacing the hand-written SMTP client on `node:net`/`node:tls`: a standard, maintained SMTP client (STARTTLS, implicit TLS, AUTH, pipelining, timeouts) instead of protocol code we would maintain ourselves. It ships its own type declarations, so `@types/nodemailer` is not added. Only its SMTP transport is used; MIME is still built by the shared builder (SES sends the same raw message) and handed over as `raw`. Recorded before the dependency was added.
 
+**Decided for F19.9:** `liquidjs` 10.31.0 (the LiquidJS of §6.3) is added to `apps/api` for message templates: strict filters, own-property access only, render limit 500 ms, no filesystem (`include`/`render`/`layout` are refused, snippets come from the database through `{% snippet %}`). MJML is not added yet: the code editor stores HTML and the MJML compile arrives with the visual builder (F19.10).
+
 **Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |
