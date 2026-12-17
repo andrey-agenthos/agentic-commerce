@@ -115,6 +115,56 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  CHECKOUT_HAS_PROBLEMS: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_HAS_PROBLEMS',
+      source: 'The checkout cannot be completed yet. Resolve the listed problems first.',
+      description:
+        'Message of the checkout error code CHECKOUT_HAS_PROBLEMS, shown to shoppers and developers when completion finds blocking problems (details.problems lists their codes).',
+      ui_element: 'message',
+    }),
+  },
+  CHECKOUT_PRICE_CHANGED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_PRICE_CHANGED',
+      source: 'The total changed. Please review your order before you place it.',
+      description:
+        'Message of the checkout error code CHECKOUT_PRICE_CHANGED, shown to shoppers when the total at completion differs from the expected total or a discount was used up meanwhile (details.old, details.new).',
+      ui_element: 'message',
+    }),
+  },
+  CHECKOUT_NOT_FULLY_PAID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_NOT_FULLY_PAID',
+      source: 'The payment does not cover the amount due yet.',
+      description:
+        'Message of the checkout error code CHECKOUT_NOT_FULLY_PAID, shown to shoppers and developers when completion finds less authorized or charged than the amount due (details.amount_due, authorized, charged, pending).',
+      ui_element: 'message',
+    }),
+  },
+  PAYMENT_PENDING: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PAYMENT_PENDING',
+      source: 'Your payment is still being processed. Please wait a moment.',
+      description:
+        'Message of the checkout error code PAYMENT_PENDING, shown to shoppers when completion waits for a payment the provider has not confirmed yet.',
+      ui_element: 'message',
+    }),
+  },
+  CHECKOUT_EXPIRED: {
+    status: 410,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_EXPIRED',
+      source: 'This checkout has expired. Please start again.',
+      description:
+        'Message of the checkout error code CHECKOUT_EXPIRED, shown to shoppers when they try to complete an expired checkout.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;

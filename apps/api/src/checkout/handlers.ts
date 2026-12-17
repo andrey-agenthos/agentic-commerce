@@ -41,6 +41,7 @@ import {
   type CheckoutAddress,
 } from './addresses.js';
 import { attachCustomer, detachPatch, type MergeResult } from './customer.js';
+import { completionHandler } from './complete.js';
 import { clearDelivery, deliveryFactsOf, loadDelivery, storeDelivery } from './delivery.js';
 import {
   addLines,
@@ -834,6 +835,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     deliveryOptions,
     setDelivery,
     deliveryClear,
+    complete: completionHandler(deps, pipeline).storefrontComplete,
     adminGet,
   };
 }

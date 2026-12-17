@@ -645,6 +645,36 @@ export const checkoutDeliveryClear = registry.define({
   supportsExpectedVersion: true,
 });
 
+export const CheckoutOrderSchema = z.object({
+  id: z.string(),
+  number: z.string(),
+  token: z.string(),
+  status: z.string(),
+});
+
+export const storefrontCheckoutComplete = registry.define({
+  ...STOREFRONT,
+  name: 'storefront_checkout.complete',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/complete' },
+  title: 'Place the order',
+  summary:
+    'Completes the checkout: recalculates it, checks the expected total, the blocking problems and the payments against the channel’s completion requirement, then creates the order, redeems discounts and store credit and moves the payments to the order. Completing a completed checkout returns its order with `already_completed: true`. Errors: CHECKOUT_PRICE_CHANGED {old, new}, CHECKOUT_HAS_PROBLEMS {problems}, CHECKOUT_NOT_FULLY_PAID {amount_due, authorized, charged, pending}, PAYMENT_PENDING, CHECKOUT_EXPIRED.',
+  input: z.object({
+    ...Id,
+    expected_total_gross: z
+      .string()
+      .regex(/^\d{1,15}(\.\d{1,4})?$/)
+      .optional(),
+    metadata: Metadata.optional(),
+  }),
+  output: z.object({
+    order: CheckoutOrderSchema,
+    checkout: CheckoutSchema,
+    already_completed: z.boolean(),
+  }),
+});
+
 // ---------------------------------------------------------------------------------------------
 // Admin operations (§9.4; the rest arrive with F15.13)
 
@@ -872,6 +902,34 @@ export const checkoutExpiredEvent = eventRegistry.define({
     channel_id: sampleCheckout.channel.id,
     reason: 'merged',
     merged_into: 'chk_0F1x7nA2b3C4d5E6f7G8h8',
+  },
+});
+
+export const checkoutCompletedEvent = eventRegistry.define({
+  type: 'checkout.completed',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'A checkout became an order (`completed_by`: the shopper, staff, or the auto-complete job after a payment).',
+  data: z.object({
+    checkout_id: z.string(),
+    order_id: z.string(),
+    channel_id: z.string(),
+    customer_id: z.string().nullable(),
+    email: z.string().nullable(),
+    total_gross: z.string(),
+    currency: z.string(),
+    completed_by: z.enum(['shopper', 'staff', 'auto']),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    order_id: 'ord_0F1x7nA2b3C4d5E6f7G8h9',
+    channel_id: sampleCheckout.channel.id,
+    customer_id: null,
+    email: 'anna@example.com',
+    total_gross: '198.00',
+    currency: 'PLN',
+    completed_by: 'shopper',
   },
 });
 

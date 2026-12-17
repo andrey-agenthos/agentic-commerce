@@ -11,6 +11,7 @@ import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js'
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { OrderFromCheckout } from './orders/from-checkout.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrderHistoryOfF18 } from './orders/history.js';
 import { OrderNumberSequences } from './orders/numbering.js';
@@ -312,7 +313,7 @@ export class AppModule implements OnApplicationShutdown {
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),
               OrdersModule.forRoot(orderDeps),
-              CheckoutModule.forRoot(checkout),
+              CheckoutModule.forRoot({ orders: new OrderFromCheckout(orderDeps), ...checkout }),
               IntegrationsModule.forRoot({
                 references: new CarrierConnectionReferences(),
                 ...integrations,
