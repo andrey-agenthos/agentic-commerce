@@ -109,6 +109,16 @@ export interface CheckoutCustomers {
   customer(customerId: string): Promise<CheckoutCustomer | null>;
   /** One address of the customer's book; null when it is not theirs. */
   address(customerId: string, addressId: string): Promise<CheckoutAccountAddress | null>;
+  /**
+   * §8.8 step 7: the completed checkout's addresses into the customer's book (deduplicated by
+   * hash; a kind without a default gets this one as its default). Never fails the completion: a
+   * full book or an incomplete address is skipped.
+   */
+  saveAddresses(
+    customerId: string,
+    addresses: { shipping: schema.CheckoutAddress | null; billing: schema.CheckoutAddress | null },
+    context: OperationContext,
+  ): Promise<void>;
 }
 
 /** F10 facts of a checkout (§8.5): raw uuids; `parentLineId` marks bundle components. */
