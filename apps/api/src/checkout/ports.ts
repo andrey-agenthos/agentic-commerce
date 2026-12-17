@@ -1,6 +1,12 @@
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DbCheckoutCustomers } from '../customers/checkout-customers.js';
+import {
+  EngineCheckoutDiscounts,
+  F13CheckoutDiscountServices,
+  StoreCreditTenders,
+  type CheckoutDiscountServices,
+} from '../discounts/checkout-discounts.js';
 import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
 import { DbCheckoutCatalog } from '../products/checkout-catalog.js';
 import { CheckoutTaxes } from '../taxes/checkout-taxes.js';
@@ -10,7 +16,8 @@ import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
 // listings (`CheckoutCatalog`, implemented by F07 in `products/checkout-catalog.ts`); F14
 // customers and their address book (`CheckoutCustomers`, implemented by F14 in
 // `customers/checkout-customers.ts`); the pricing steps of F12/F13/F17 (`pricing/steps.ts`): F12
-// binds step 1 (`price-lists/checkout-prices.ts`) and step 6 (`taxes/checkout-taxes.ts`).
+// binds step 1 (`price-lists/checkout-prices.ts`) and step 6 (`taxes/checkout-taxes.ts`), F13
+// steps 2–5 and 8 plus code entry and redemptions (`discounts/checkout-discounts.ts`).
 
 /** Why a variant cannot be bought in a channel (BR-F15-04). */
 export type UnpurchasableReason =
@@ -98,6 +105,8 @@ export type CheckoutDependencies = {
   customers: CheckoutCustomers;
   /** The pricing pipeline steps (§8.1); identity adapters until F12/F13/F17 bind theirs. */
   steps: PricingSteps;
+  /** F13 code entry and redemptions (§8.7, §8.8). */
+  discounts: CheckoutDiscountServices;
   now: () => Date;
 };
 
@@ -114,9 +123,12 @@ export function resolveCheckoutDependencies(
     customers: options.customers ?? new DbCheckoutCustomers(),
     steps: defaultPricingSteps({
       basePrices: new PriceListCheckoutPrices(),
+      discounts: new EngineCheckoutDiscounts(),
       taxes: new CheckoutTaxes(),
+      tenders: new StoreCreditTenders(),
       ...options.steps,
     }),
+    discounts: options.discounts ?? new F13CheckoutDiscountServices(),
     now: options.now ?? (() => new Date()),
   };
 }

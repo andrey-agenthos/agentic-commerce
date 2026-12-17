@@ -20,7 +20,29 @@ export type PricingContext = {
   email: string | null;
   shippingAddress: CheckoutAddressSnapshot | null;
   billingAddress: CheckoutAddressSnapshot | null;
+  locale: string | null;
+  /** Attached voucher codes in attach order (§5.1.1, F13 ctx `voucher_codes`). */
+  promoCodes: readonly string[];
+  declinedGiftRuleIds: readonly string[];
+  /** Rule id → variant id (raw uuids). */
+  selectedGiftVariants: Readonly<Record<string, string>>;
+  metadata: Readonly<Record<string, unknown>>;
+  /** §5.1 `store_credit_requested(_amount)`; amount null = as much as possible. */
+  storeCredit: { requested: boolean; amount: bigint | null };
+  /** The selected delivery (F15.6): the F17 option id, raw method id and kind. */
+  delivery: { optionId: string; methodId: string | null; kind: DeliveryKind } | null;
   now: Date;
+};
+
+export type DeliveryKind = 'shipping' | 'click_and_collect' | 'pickup_point';
+
+/** F13 `voucher_code_states` of one evaluation, in attach order (§8.8.3). */
+export type CodeStateOutput = {
+  code: string;
+  status: 'applied' | 'inactive' | 'invalid';
+  errorCode: string | null;
+  params: Record<string, string>;
+  voucherCodeId: string | null;
 };
 
 export type BasePriceLine = {
@@ -79,11 +101,23 @@ export type AppliedDiscountInput = {
   isGiftReward: boolean;
 };
 
+/** Step 8 output: what the tenders pay (4-decimal units). */
+export type TenderResult = {
+  giftCardApplied: bigint;
+  storeCreditApplied: bigint;
+  /** Why requested store credit pays nothing (F13 `inactive_reason`); null otherwise. */
+  storeCreditInactiveReason?: string | null;
+};
+
 export type DiscountResult = {
   /** Per line: unit price after the catalogue step (2) and line offers (3) as an amount. */
   lines: Map<string, { catalogueUnit: bigint; lineOfferAmount: bigint }>;
   /** Line-, order- and shipping-scope discounts in application order. */
   applied: AppliedDiscountInput[];
+  /** The state of every attached code (F13 `voucher_code_states`); empty without codes. */
+  codeStates?: CodeStateOutput[];
+  /** Opaque engine state the adapter needs again in `evaluateShipping`. */
+  state?: unknown;
 };
 
 /** Steps 2–4 and the shipping part of step 5 (F13 `evaluate_items_and_order`, `evaluate_shipping`). */
@@ -153,10 +187,7 @@ export interface TaxCalculator {
 
 /** Step 8 (F13 `apply_tenders`): gift cards, then store credit. */
 export interface Tenders {
-  apply(
-    ctx: PricingContext,
-    totalGross: bigint,
-  ): Promise<{ giftCardApplied: bigint; storeCreditApplied: bigint }>;
+  apply(ctx: PricingContext, totalGross: bigint): Promise<TenderResult>;
 }
 
 export type PricingSteps = {
@@ -246,7 +277,7 @@ export class NoTaxes implements TaxCalculator {
 }
 
 export class NoTenders implements Tenders {
-  apply(): Promise<{ giftCardApplied: bigint; storeCreditApplied: bigint }> {
+  apply(): Promise<TenderResult> {
     return Promise.resolve({ giftCardApplied: 0n, storeCreditApplied: 0n });
   }
 }

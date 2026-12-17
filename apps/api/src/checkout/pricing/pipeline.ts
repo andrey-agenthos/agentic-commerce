@@ -8,6 +8,7 @@ import type { CheckoutRow, LineRow } from '../store.js';
 import {
   unitsOf,
   type AppliedDiscountInput,
+  type DiscountResult,
   type PricingContext,
   type PricingSteps,
   type TaxedAmount,
@@ -25,6 +26,8 @@ export type PipelineDeps = {
    * Extra checkout-level problems computed from the stored checkout (addresses, identity).
    * Problems that depend only on hashed inputs belong here.
    */
+  /** The stored delivery selection (F15.6); none without it. */
+  delivery?: (row: CheckoutRow) => Promise<PricingContext['delivery']>;
   checkoutProblems?: (
     row: CheckoutRow,
     settings: CheckoutSettings,
@@ -43,7 +46,7 @@ export type RecalcOutcome = {
 };
 
 /** §8.1 hash version: bump when the algorithm changes. */
-const PIPELINE_VERSION = 3;
+const PIPELINE_VERSION = 4;
 
 const ZERO = 0n;
 const sum = (values: Iterable<bigint>): bigint => {
@@ -153,6 +156,64 @@ export function priceHash(input: {
   );
 }
 
+/**
+ * §7.3: the attached codes after an evaluation. A code the engine now refuses statically
+ * (`invalid`: expired, used up, paused) is removed; one that stops applying becomes `inactive`;
+ * both raise `VOUCHER_INVALIDATED` (warning). `discount_amount` is what the code's discounts gave.
+ */
+function promoCodeStates(
+  row: CheckoutRow,
+  result: DiscountResult,
+  applied: readonly AppliedDiscountInput[],
+  decimals: number,
+  now: Date,
+  problems: StoredProblem[],
+): CheckoutRow['promo_codes'] {
+  if (row.promo_codes.length === 0) return [];
+  const states = new Map((result.codeStates ?? []).map((state) => [state.code, state]));
+  const next: CheckoutRow['promo_codes'] = [];
+  for (const code of row.promo_codes) {
+    const state = states.get(code.code);
+    if (!state) {
+      // The engine did not see the code (no discount adapter): it keeps its stored state.
+      next.push(code);
+      continue;
+    }
+    if (state.status === 'invalid') {
+      problems.push(
+        makeProblem('VOUCHER_INVALIDATED', now, {
+          details: { code: code.code, error_code: state.errorCode, removed: true },
+        }),
+      );
+      continue;
+    }
+    const amount = sum(
+      applied
+        .filter(
+          (d) =>
+            d.voucherCode === code.code ||
+            (state.voucherCodeId !== null && d.voucherCodeId === state.voucherCodeId),
+        )
+        .map((d) => d.amount),
+    );
+    if (state.status === 'inactive' && code.status === 'applied') {
+      problems.push(
+        makeProblem('VOUCHER_INVALIDATED', now, {
+          details: { code: code.code, error_code: state.errorCode, removed: false },
+        }),
+      );
+    }
+    next.push({
+      ...code,
+      voucher_code_id: state.voucherCodeId ?? code.voucher_code_id,
+      status: state.status,
+      error_code: state.status === 'applied' ? null : state.errorCode,
+      discount_amount: numeric(roundMinor(amount, decimals)),
+    });
+  }
+  return next;
+}
+
 type PricedLine = {
   row: LineRow;
   variant: CheckoutVariant | undefined;
@@ -224,7 +285,43 @@ function fingerprint(
       num(line.total_gross_amount),
     ]),
     problems: row.problems.map((p) => [p.code, p.line_id ?? null]),
+    codes: row.promo_codes.map((c) => [c.code, c.status, c.error_code, num(c.discount_amount)]),
+    tenders: [num(row.gift_card_applied_amount), num(row.store_credit_applied_amount)],
   });
+}
+
+/** §8.1 the context every pipeline step sees, from the stored checkout. */
+export async function pricingContextOf(
+  deps: Pick<PipelineDeps, 'delivery'>,
+  row: CheckoutRow,
+  decimals: number,
+  now: Date,
+): Promise<PricingContext> {
+  return {
+    environmentId: row.environment_id,
+    checkoutId: row.id,
+    channelId: row.channel_id,
+    currency: row.currency,
+    decimals,
+    customerId: row.customer_id,
+    email: row.email,
+    shippingAddress: row.shipping_address,
+    billingAddress: row.billing_address,
+    locale: row.locale,
+    promoCodes: row.promo_codes.map((code) => code.code),
+    declinedGiftRuleIds: row.declined_gift_rule_ids,
+    selectedGiftVariants: row.selected_gift_variants,
+    metadata: row.metadata,
+    storeCredit: {
+      requested: row.store_credit_requested,
+      amount:
+        row.store_credit_requested_amount === null
+          ? null
+          : unitsOf(row.store_credit_requested_amount),
+    },
+    delivery: deps.delivery ? await deps.delivery(row) : null,
+    now,
+  };
 }
 
 /**
@@ -244,18 +341,7 @@ export async function recalculate(
     ...new Set(lines.flatMap((line) => (line.variant_id ? [line.variant_id] : []))),
   ];
   const variants = await deps.catalog.variants(row.channel_id, variantIds, now);
-  const ctx: PricingContext = {
-    environmentId: row.environment_id,
-    checkoutId: row.id,
-    channelId: row.channel_id,
-    currency: row.currency,
-    decimals,
-    customerId: row.customer_id,
-    email: row.email,
-    shippingAddress: row.shipping_address,
-    billingAddress: row.billing_address,
-    now,
-  };
+  const ctx = await pricingContextOf(deps, row, decimals, now);
   const steps = deps.steps;
   const versions = await Promise.all([
     steps.basePrices.version(ctx),
@@ -499,6 +585,15 @@ export async function recalculate(
   const tenders = await steps.tenders.apply(ctx, totalGross);
   const tendered = tenders.giftCardApplied + tenders.storeCreditApplied;
   const amountDue = max0(totalGross - tendered);
+  if (ctx.storeCredit.requested && tenders.storeCreditApplied === ZERO) {
+    const reason = tenders.storeCreditInactiveReason ?? null;
+    if (reason !== null && reason !== 'no_balance') {
+      checkoutProblems.push(makeProblem('STORE_CREDIT_UNAVAILABLE', now, { details: { reason } }));
+    }
+  }
+
+  // ---- Promo code states (§5.1.1, §7.3) ---------------------------------------------------
+  const promoCodes = promoCodeStates(row, r1, applied, decimals, now, checkoutProblems);
 
   // ---- Problems ---------------------------------------------------------------------------
   const nonGift = lines.filter((line) => !line.is_gift);
@@ -596,6 +691,7 @@ export async function recalculate(
     line_count: lines.length,
     quantity_total: lines.reduce((total, line) => total + line.quantity, 0),
     is_gift_wrapped: lines.some((line) => line.line_kind === 'gift_wrap'),
+    promo_codes: promoCodes,
   };
   const stored = await discountsOf(row.id);
   const before = fingerprint(row, lines, stored.map(storedKey));

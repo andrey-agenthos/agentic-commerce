@@ -200,6 +200,14 @@ export const CheckoutTotalsSchema = z.object({
   tax_status: z.enum(CHECKOUT_TAX_STATUS_VALUES),
 });
 
+/** §5.1.1 an attached promo code; `error_code` says why an `inactive` code does not apply (F13 §8.8.2). */
+export const CheckoutPromoCodeSchema = z.object({
+  code: z.string(),
+  status: z.enum(['applied', 'inactive']),
+  error_code: z.string().nullable(),
+  discount_amount: Amount,
+});
+
 export const CheckoutSchema = z.object({
   id: z.string(),
   status: z.enum(CHECKOUT_STATUS_VALUES),
@@ -213,6 +221,12 @@ export const CheckoutSchema = z.object({
   billing_address: CheckoutAddressSchema.nullable(),
   billing_same_as_shipping: z.boolean(),
   requires_shipping: z.boolean(),
+  promo_codes: z.array(CheckoutPromoCodeSchema),
+  store_credit: z.object({
+    requested: z.boolean(),
+    requested_amount: Amount.nullable(),
+    applied: Amount,
+  }),
   discounts: z.array(CheckoutDiscountSchema),
   totals: CheckoutTotalsSchema,
   payment: z.object({
@@ -517,6 +531,56 @@ export const checkoutCustomerDetach = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// Codes and store credit (§9.2, §8.7, slice F15.5)
+
+export const checkoutPromoCodeAdd = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.promo_code_add',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/promo-codes' },
+  title: 'Add a promo code to a checkout',
+  summary:
+    'Validates the code with the cart (F13 `discount.validate_code`): a code that applies is attached `applied`; a valid code waiting for a cart condition (minimum spend, delivery, eligible items) is attached `inactive` with its `error_code`. A static failure rejects the request with the F13 code (VOUCHER_NOT_FOUND, VOUCHER_EXPIRED, VOUCHER_USAGE_LIMIT_REACHED, VOUCHER_MAX_CODES_REACHED, VOUCHER_REQUIRES_LOGIN, …); VOUCHER_RATE_LIMITED after too many attempts.',
+  input: z.object({ ...Id, ...Version, code: z.string().min(1).max(100) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutPromoCodeRemove = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.promo_code_remove',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/promo-codes/remove' },
+  title: 'Remove a promo code from a checkout',
+  summary:
+    'Detaches an attached code and releases what it held. Errors: NOT_FOUND (the code is not attached).',
+  input: z.object({ ...Id, ...Version, code: z.string().min(1).max(100) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutStoreCreditSet = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.store_credit_set',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/store-credit' },
+  title: 'Use store credit on a checkout',
+  summary:
+    'Turns paying with the signed-in shopper’s store credit on or off, optionally up to `amount` (default: as much as possible, never more than the total). Store credit is applied after gift cards and lowers `amount_due`; it is debited when the order is placed. Errors: UNAUTHENTICATED (no X-Customer-Token), STORE_CREDIT_UNAVAILABLE (store credit off in the channel or the environment).',
+  input: z.object({
+    ...Id,
+    ...Version,
+    use: z.boolean(),
+    amount: z
+      .string()
+      .regex(/^\d{1,15}(\.\d{1,4})?$/)
+      .optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+// ---------------------------------------------------------------------------------------------
 // Admin operations (§9.4; the rest arrive with F15.13)
 
 export const checkoutGet = registry.define({
@@ -600,6 +664,8 @@ const sampleCheckout: AdminCheckout = {
   billing_address: null,
   billing_same_as_shipping: false,
   requires_shipping: true,
+  promo_codes: [],
+  store_credit: { requested: false, requested_amount: null, applied: '0.00' },
   discounts: [],
   totals: {
     subtotal: { net: '160.98', gross: '198.00' },

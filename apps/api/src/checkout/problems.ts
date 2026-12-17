@@ -192,6 +192,28 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  VOUCHER_INVALIDATED: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.VOUCHER_INVALIDATED',
+      source: 'A discount code no longer applies to your cart.',
+      description:
+        'Checkout problem VOUCHER_INVALIDATED: an attached promo code stopped applying (cart condition) or was removed (expired, used up).',
+      ui_element: 'message',
+    }),
+  ),
+  STORE_CREDIT_UNAVAILABLE: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.STORE_CREDIT_UNAVAILABLE',
+      source: 'Your store credit cannot be used right now.',
+      description:
+        'Checkout problem STORE_CREDIT_UNAVAILABLE: store credit was requested but the account is frozen, closed or store credit is off.',
+      ui_element: 'message',
+    }),
+  ),
 } as const satisfies Record<string, ProblemDefinition>;
 
 export type ProblemCode = keyof typeof PROBLEMS;

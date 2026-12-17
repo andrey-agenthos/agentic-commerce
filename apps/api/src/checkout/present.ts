@@ -190,6 +190,17 @@ function build(
     billing_address: presentAddress(row.billing_address),
     billing_same_as_shipping: row.billing_same_as_shipping,
     requires_shipping: row.requires_shipping,
+    promo_codes: row.promo_codes.map((code) => ({
+      code: code.code,
+      status: code.status,
+      error_code: code.error_code,
+      discount_amount: m(code.discount_amount),
+    })),
+    store_credit: {
+      requested: row.store_credit_requested,
+      requested_amount: mOrNull(row.store_credit_requested_amount),
+      applied: m(row.store_credit_applied_amount),
+    },
     // `checkout_discount` has no public prefix in the entity registry (02): its id is the engine reference.
     discounts: p.discounts.map((d) => {
       const prefix = SOURCE_PREFIX[d.source];

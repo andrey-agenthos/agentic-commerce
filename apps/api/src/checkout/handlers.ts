@@ -1,6 +1,13 @@
 import {
+  ApiError,
+  DISCOUNT_ERRORS,
   checkoutError,
   customerError,
+  discountError,
+  type DiscountErrorCode,
+  type checkoutPromoCodeAdd,
+  type checkoutPromoCodeRemove,
+  type checkoutStoreCreditSet,
   decodePublicId,
   encodePublicId,
   type CheckoutAddressInput,
@@ -41,7 +48,15 @@ import {
   type LinesChanged,
 } from './lines.js';
 import type { CheckoutDependencies } from './ports.js';
-import { linesOf, recalculate, type PipelineDeps } from './pricing/pipeline.js';
+import { normalizeCode } from '../discounts/codes.js';
+import {
+  currencyDecimals,
+  linesOf,
+  pricingContextOf,
+  recalculate,
+  type PipelineDeps,
+} from './pricing/pipeline.js';
+import { unitsOf, type DiscountLine } from './pricing/steps.js';
 import { presentAdminCheckout, presentCheckout } from './present.js';
 import { loadCheckoutSettings, type CheckoutSettings } from './settings.js';
 import {
@@ -611,6 +626,121 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     return presentCheckout(priced.row, priced.lines);
   };
 
+  // ---- Promo codes and store credit (§8.7, BR-F15-35, BR-F15-37) ----------------------------
+
+  /** The lines F13 prices, from the stored line prices. */
+  const discountLinesOf = (lines: readonly LineRow[]): DiscountLine[] =>
+    lines.flatMap((line) =>
+      line.variant_id === null || line.is_gift || line.line_kind === 'bundle_component'
+        ? []
+        : [
+            {
+              lineId: line.id,
+              variantId: line.variant_id,
+              productId: line.product_id,
+              quantity: line.quantity,
+              baseUnit: unitsOf(line.base_unit_price_amount),
+              hasOverride: line.price_override_amount !== null,
+            },
+          ],
+    );
+
+  const rejectCode = (code: string | null, params: Record<string, string>) =>
+    discountError(
+      code !== null && code in DISCOUNT_ERRORS ? (code as DiscountErrorCode) : 'VOUCHER_NOT_FOUND',
+      'code',
+      params,
+    );
+
+  const promoCodeAdd: OperationHandler<typeof checkoutPromoCodeAdd> = async (input, context) => {
+    const priced = await mutate(context, input, async ({ row, lines, settings }) => {
+      if (row.promo_codes.length >= settings.max_promo_codes) {
+        throw discountError('VOUCHER_MAX_CODES_REACHED', 'code', {
+          max: String(settings.max_promo_codes),
+        });
+      }
+      const now = deps.now();
+      const ctx = await pricingContextOf(pipeline, row, await currencyDecimals(row.currency), now);
+      const result = await deps.discounts.validateCode(
+        context,
+        ctx,
+        discountLinesOf(lines),
+        input.code,
+      );
+      // §8.7 legacy path: gift card tenders are not wired yet (F15 §16), so a gift card code is
+      // answered like an unknown code.
+      if (result.outcome === 'rejected' || result.outcome === 'gift_card') {
+        throw rejectCode(result.outcome === 'gift_card' ? null : result.error_code, result.params);
+      }
+      const promoCodes = [
+        ...row.promo_codes,
+        {
+          code: result.code,
+          voucher_code_id:
+            result.voucher_code_id === null
+              ? null
+              : (decodePublicId('vcc', result.voucher_code_id) ?? null),
+          voucher_id:
+            result.voucher_id === null ? null : (decodePublicId('vch', result.voucher_id) ?? null),
+          status: result.outcome,
+          error_code: result.error_code,
+          hint_id: null,
+          attached_at: now.toISOString(),
+          discount_amount: '0',
+        },
+      ];
+      return {
+        patch: { promo_codes: promoCodes },
+        changes: {
+          promo_codes: [row.promo_codes.map((c) => c.code), promoCodes.map((c) => c.code)],
+        },
+      };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const promoCodeRemove: OperationHandler<typeof checkoutPromoCodeRemove> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ row }) => {
+      const wanted = normalizeCode(input.code);
+      const found = row.promo_codes.find((c) => c.code === wanted);
+      if (!found) throw notFound('code');
+      const promoCodes = row.promo_codes.filter((c) => c !== found);
+      if (found.voucher_code_id !== null) {
+        await deps.discounts.releaseCodes(row.id, [found.voucher_code_id]);
+      }
+      return {
+        patch: { promo_codes: promoCodes },
+        changes: {
+          promo_codes: [row.promo_codes.map((c) => c.code), promoCodes.map((c) => c.code)],
+        },
+      };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const storeCreditSet: OperationHandler<typeof checkoutStoreCreditSet> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw new ApiError({ code: 'UNAUTHENTICATED' });
+    const priced = await mutate(context, input, ({ row, settings }) => {
+      if (row.customer_id !== shopper.customerId) throw new ApiError({ code: 'UNAUTHENTICATED' });
+      if (input.use && !settings.allow_store_credit) {
+        throw discountError('STORE_CREDIT_UNAVAILABLE', 'use');
+      }
+      const amount = input.use ? (input.amount ?? null) : null;
+      return Promise.resolve({
+        patch: { store_credit_requested: input.use, store_credit_requested_amount: amount },
+        changes: { store_credit_requested: [row.store_credit_requested, input.use] },
+      });
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
   /** Admin read: the stored values, no recalculation. */
   const adminGet: OperationHandler<typeof checkoutGet> = async (input, context) => {
     const row = await loadAdminCheckout(context, input.id);
@@ -635,6 +765,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     addressFromAccount,
     customerAttach,
     customerDetach,
+    promoCodeAdd,
+    promoCodeRemove,
+    storeCreditSet,
     adminGet,
   };
 }
