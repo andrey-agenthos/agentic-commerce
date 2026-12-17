@@ -229,6 +229,17 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
             : null,
       });
       await deps.payments.reassignToOrder(current.id, order.id);
+      // 7. F14 address book (customer checkouts, the shopper's save flags).
+      if (current.customer_id !== null) {
+        await deps.customers.saveAddresses(
+          current.customer_id,
+          {
+            shipping: current.save_shipping_address ? current.shipping_address : null,
+            billing: current.save_billing_address ? current.billing_address : null,
+          },
+          context,
+        );
+      }
       const now = deps.now();
       const [completed] = await db
         .update(schema.checkout)

@@ -245,6 +245,13 @@ describe('checkout.complete (§8.8)', () => {
       charge_basis: '0.00',
       amount_due: '0.00',
     });
+    // §8.8 step 7: the shipping address went into the customer's book as the default.
+    const book = ok<{ items: { street_address_1: string; is_default_shipping: boolean }[] }>(
+      await t.call('GET', `/customer/${me.id}/addresses`),
+    );
+    expect(book.items).toEqual([
+      expect.objectContaining({ street_address_1: 'Kralja Petra I 12', is_default_shipping: true }),
+    ]);
     // F13 debited the account: a second checkout finds 44.00 left.
     const next = await ready(1, me.token);
     const rest = ok(
