@@ -1,5 +1,6 @@
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { NoCheckoutStock } from '../src/checkout/ports.js';
 import { generateToken } from '../src/api-keys/token.js';
 import {
   errorOf,
@@ -177,7 +178,10 @@ async function settings(values: Partial<typeof schema.channelCheckoutSettings.$i
 }
 
 beforeAll(async () => {
-  app = await startCatalogApp({ slug: 'checkout-customer' });
+  app = await startCatalogApp({
+    slug: 'checkout-customer',
+    checkout: { stock: new NoCheckoutStock() },
+  });
   ba = await app.seedChannel('BA', 'BAM');
   await app.inEnvironment(async () => {
     await db

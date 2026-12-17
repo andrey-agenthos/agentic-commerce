@@ -110,6 +110,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     steps: deps.steps,
     now: deps.now,
     checkoutProblems: addressProblems(deps.customers),
+    stock: deps.stock,
   };
 
   const lineContext = (
@@ -310,7 +311,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         row,
         context.customer.customerId,
         settings,
-        { customers: deps.customers, catalog: deps.catalog, now },
+        { customers: deps.customers, catalog: deps.catalog, stock: deps.stock, now },
         noLineChanges(),
       );
       const [updated] = await db
@@ -392,10 +393,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       })
       .where(eq(schema.checkout.id, row.id))
       .returning({ last_activity_at: schema.checkout.last_activity_at });
+    // §8.5: a touch keeps the F10 reservations alive.
+    const reservedUntil = await deps.stock.refresh(row.id);
     return {
       last_activity_at: (updated?.last_activity_at ?? now).toISOString(),
-      // F10 reservations join with F15.7.
-      reservation_expires_at: null,
+      reservation_expires_at: reservedUntil?.toISOString() ?? null,
     };
   };
 
@@ -606,7 +608,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         row,
         shopper.customerId,
         settings,
-        { customers: deps.customers, catalog: deps.catalog, now: deps.now() },
+        { customers: deps.customers, catalog: deps.catalog, stock: deps.stock, now: deps.now() },
         changed,
       );
       state.merge = outcome.merge;

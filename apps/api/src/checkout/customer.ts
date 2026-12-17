@@ -9,7 +9,7 @@ import { db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import { inputOfAccountAddress, validateAddress, type CheckoutAddress } from './addresses.js';
 import { canonical, type LinesChanged } from './lines.js';
-import type { CheckoutCatalog, CheckoutCustomers } from './ports.js';
+import type { CheckoutCatalog, CheckoutCustomers, CheckoutStock } from './ports.js';
 import { linesOf } from './pricing/pipeline.js';
 import type { CheckoutSettings } from './settings.js';
 import { actorColumns, emitCheckoutEvent, type CheckoutRow, type LineRow } from './store.js';
@@ -34,6 +34,8 @@ export type AttachOutcome = {
 export type AttachDeps = {
   customers: CheckoutCustomers;
   catalog: CheckoutCatalog;
+  /** F10: the merged cart's reservations are given back (F15.7). */
+  stock?: Pick<CheckoutStock, 'release'>;
   now: Date;
 };
 
@@ -260,7 +262,9 @@ export async function attachCustomer(
         ...actorColumns(context, 'updated'),
       })
       .where(eq(schema.checkout.id, previous.id));
-    // F10 reservations and F13/F20 holds of P are released with F15.7 / F15.5.
+    // F10 reservations of P are given back; F13 discount reservations only exist from
+    // `prepare_for_payment` on (F15.9) and lapse with their TTL; F20 holds with F20.
+    await deps.stock?.release(previous.id);
     await emitCheckoutEvent(context, 'checkout.expired', previous, {
       checkout_id: encodePublicId('chk', previous.id),
       channel_id: encodePublicId('chn', previous.channel_id),

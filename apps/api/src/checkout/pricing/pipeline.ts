@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { db, eq, schema, sql } from '@commerce/db';
 import { formatDecimal, roundCurrency } from '../../taxes/engine/money.js';
 import { selectionOf } from '../delivery.js';
-import type { CheckoutCatalog, CheckoutVariant } from '../ports.js';
+import type { CheckoutCatalog, CheckoutStock, CheckoutVariant } from '../ports.js';
 import { carrySince, makeProblem, type StoredProblem } from '../problems.js';
 import { loadCheckoutSettings, type CheckoutSettings } from '../settings.js';
 import type { CheckoutRow, LineRow } from '../store.js';
@@ -34,6 +34,8 @@ export type PipelineDeps = {
     facts: { requiresShipping: boolean; collect?: boolean },
     now: Date,
   ) => Promise<StoredProblem[]>;
+  /** F10 reservations (§8.5): re-synced on every run; none in unit-level tests. */
+  stock?: CheckoutStock;
 };
 
 export type RecalcOutcome = {
@@ -324,6 +326,54 @@ export async function pricingContextOf(
 }
 
 /**
+ * §8.5 the F10 re-sync: every line with a variant (bundle components carry their parent), the
+ * shipping destination or the click & collect warehouse. F10 problems become line problems 1:1.
+ */
+async function reserveStock(
+  stock: CheckoutStock,
+  row: CheckoutRow,
+  ctx: PricingContext,
+  priced: readonly PricedLine[],
+): Promise<StoredProblem[]> {
+  const ship = row.shipping_address;
+  const outcome = await stock.reserve({
+    checkoutId: row.id,
+    channelId: row.channel_id,
+    destination: ship
+      ? {
+          country: ship.country,
+          ...(ship.country_area ? { country_area: ship.country_area } : {}),
+          ...(ship.postal_code ? { postal_code: ship.postal_code } : {}),
+        }
+      : null,
+    pickupWarehouseId: ctx.delivery?.pickupWarehouseId ?? null,
+    authenticated: row.customer_id !== null,
+    hasEmail: row.email !== null,
+    lines: priced.flatMap((line) =>
+      line.row.variant_id
+        ? [
+            {
+              lineId: line.row.id,
+              variantId: line.row.variant_id,
+              quantity: line.row.quantity,
+              parentLineId: line.row.bundle_parent_line_id,
+            },
+          ]
+        : [],
+    ),
+  });
+  return outcome.problems.flatMap((problem) =>
+    problem.lineIds.map((lineId) =>
+      makeProblem(problem.code, ctx.now, {
+        lineId,
+        variantId: problem.variantId,
+        details: { required_quantity: problem.required, available_quantity: problem.available },
+      }),
+    ),
+  );
+}
+
+/**
  * §8.1 `recalculate`. The caller holds the checkout row lock (mutations) or accepts a read of the
  * stored values. `force` bypasses the hash (completion, admin `checkout.recalculate`).
  */
@@ -555,6 +605,13 @@ export async function recalculate(
         ? shippingPrice
         : shippingDiscount.amount;
   const shippingAfter = shippingPrice - shippingDiscountAmount;
+
+  // ---- Reservations (F10, §8.5) -------------------------------------------------------------
+  if (deps.stock) {
+    for (const problem of await reserveStock(deps.stock, row, ctx, priced)) {
+      byId.get(problem.line_id ?? '')?.problems.push(problem);
+    }
+  }
 
   // ---- Step 6: taxes (F12) ----------------------------------------------------------------
   const taxable = priced.filter((line) => line.row.line_kind !== 'bundle_parent');

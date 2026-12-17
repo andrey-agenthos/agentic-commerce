@@ -34,6 +34,7 @@ export async function selectionOf(row: CheckoutRow): Promise<PricingContext['del
     pickupPointId: delivery.pickup_point_id,
     quotedPrice: unitsOf(delivery.quoted_price_amount),
     taxClassId: delivery.tax_class_id,
+    pickupWarehouseId: delivery.pickup_warehouse_id,
     pickupAddress: delivery.kind === 'click_and_collect' ? pickupAddressOf(delivery) : null,
   };
 }

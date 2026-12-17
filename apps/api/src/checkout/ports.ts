@@ -8,6 +8,7 @@ import {
   type CheckoutDiscountServices,
 } from '../discounts/checkout-discounts.js';
 import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
+import { F10CheckoutStock } from '../inventory/checkout-stock.js';
 import { DbCheckoutCatalog } from '../products/checkout-catalog.js';
 import {
   F17CheckoutDelivery,
@@ -104,6 +105,55 @@ export interface CheckoutCustomers {
   address(customerId: string, addressId: string): Promise<CheckoutAccountAddress | null>;
 }
 
+/** F10 facts of a checkout (§8.5): raw uuids; `parentLineId` marks bundle components. */
+export type CheckoutStockFacts = {
+  checkoutId: string;
+  channelId: string;
+  destination: { country: string; country_area?: string; postal_code?: string } | null;
+  pickupWarehouseId: string | null;
+  authenticated: boolean;
+  hasEmail: boolean;
+  lines: readonly {
+    lineId: string;
+    variantId: string;
+    quantity: number;
+    parentLineId?: string | null;
+  }[];
+};
+
+/** F10 stock problems (`INSUFFICIENT_STOCK`, `PREORDER_LIMIT_REACHED`, `NOT_DELIVERABLE`). */
+export type CheckoutStockProblem = {
+  code: 'INSUFFICIENT_STOCK' | 'PREORDER_LIMIT_REACHED' | 'NOT_DELIVERABLE';
+  variantId: string;
+  required: number;
+  available: number;
+  lineIds: readonly string[];
+};
+
+/** F10 reservations of a checkout (implemented by F10 in `inventory/checkout-stock.ts`). */
+export interface CheckoutStock {
+  /** Idempotent re-sync with the lines; only checks when the checkout may not reserve. */
+  reserve(
+    facts: CheckoutStockFacts,
+  ): Promise<{ problems: CheckoutStockProblem[]; expiresAt: Date | null }>;
+  /** Extends live reservations by their TTL; the latest expiry, null without any. */
+  refresh(checkoutId: string): Promise<Date | null>;
+  release(checkoutId: string): Promise<void>;
+}
+
+/** No stock checks (tests of other parts of the checkout). */
+export class NoCheckoutStock implements CheckoutStock {
+  reserve() {
+    return Promise.resolve({ problems: [], expiresAt: null });
+  }
+  refresh() {
+    return Promise.resolve(null);
+  }
+  release() {
+    return Promise.resolve();
+  }
+}
+
 export type CheckoutDependencies = {
   audit: AuditWriter;
   catalog: CheckoutCatalog;
@@ -114,6 +164,8 @@ export type CheckoutDependencies = {
   discounts: CheckoutDiscountServices;
   /** F17 delivery options, quotes and selection (§8.4); also the pipeline's step 5. */
   delivery: CheckoutDeliveryOptions;
+  /** F10 stock reservations (§8.5). */
+  stock: CheckoutStock;
   now: () => Date;
 };
 
@@ -139,6 +191,7 @@ export function resolveCheckoutDependencies(
     }),
     discounts: options.discounts ?? new F13CheckoutDiscountServices(),
     delivery,
+    stock: options.stock ?? new F10CheckoutStock(),
     now: options.now ?? (() => new Date()),
   };
 }

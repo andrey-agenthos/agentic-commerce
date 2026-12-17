@@ -1,5 +1,6 @@
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { NoCheckoutStock } from '../src/checkout/ports.js';
 import type { TaxResult } from '@commerce/contracts';
 import { generateToken } from '../src/api-keys/token.js';
 import { CheckoutTaxes, type CheckoutTaxApp } from '../src/taxes/checkout-taxes.js';
@@ -155,7 +156,7 @@ async function taxConfig(values: Partial<typeof schema.channelTaxConfig.$inferIn
 beforeAll(async () => {
   app = await startCatalogApp({
     slug: 'checkout-taxes',
-    checkout: { steps: { taxes: new CheckoutTaxes(taxApp) } },
+    checkout: { steps: { taxes: new CheckoutTaxes(taxApp) }, stock: new NoCheckoutStock() },
   });
   pl = await app.seedChannel('PL', 'PLN');
   await app.inEnvironment(async () => {

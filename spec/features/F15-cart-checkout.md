@@ -1625,6 +1625,12 @@ Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in 
 - **Click & collect (BR-F15-33):** with a `click_and_collect` selection a missing shipping address is not a problem; the pickup warehouse address is the tax address when there is no billing address (BR-F12-43, one-line change in `taxes/checkout-taxes.ts`).
 - **Representation:** `delivery {kind, option_id, name, carrier, price, estimated_delivery, pickup_point, is_valid, invalid_reason}`; the taxed price stays in `totals.shipping`.
 - **Later:** F17 app filter webhooks and app methods flow through `list`/`quote` unchanged (F17.6); `available_delivery_methods` expansion; the shipping address clearing a `shipping` selection (§7.4) is covered by re-quote invalidation instead of deletion.
+
+**Build notes (implementation, F15.7)**
+
+- **F10 port** `CheckoutStock` (`checkout/ports.ts`; implemented by F10 in `inventory/checkout-stock.ts` over `reservationService`): `reserve` (`reserve_checkout`, idempotent re-sync), `refresh` (`refresh_reservations`), `release` (`release_checkout`). The pipeline re-syncs on every run (lines with a variant, bundle components with their parent, the shipping destination or the click & collect warehouse, `authenticated` = customer attached, `has_email`); F10 decides per channel whether guests and signed-in shoppers reserve and only checks otherwise. Its problems become line problems 1:1 (`INSUFFICIENT_STOCK`, `PREORDER_LIMIT_REACHED`, `NOT_DELIVERABLE`, blocking, `details {required_quantity, available_quantity}`).
+- `checkout.touch` (outside its 60 s throttle) extends the reservations and returns `reservation_expires_at`; the merged cart of §8.10 gives its units back. There is no `reservation_expires_at` column: the expiry is F10's.
+- **Not built yet:** volatile problem refresh on reads with fresh prices (stock problems change only on recalculation: mutations, the hourly hash bucket and the price TTL), `checkout.acknowledge_price_changes` and `PRICE_CHANGED` acknowledgement, release on expiry (F15.10 job). Tests of other slices inject `NoCheckoutStock`.
 ---
 
 ## 17. Open questions

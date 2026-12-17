@@ -37,7 +37,8 @@ export type PricingContext = {
     pickupPointId: string | null;
     quotedPrice: bigint;
     taxClassId: string | null;
-    /** Click & collect: the pickup warehouse address (F12 BR-F12-43 tax address fallback). */
+    /** Click & collect: the pickup warehouse (raw id) and its address (BR-F12-43 tax address). */
+    pickupWarehouseId: string | null;
     pickupAddress: CheckoutAddressSnapshot | null;
   } | null;
   now: Date;
