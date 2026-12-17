@@ -18,6 +18,14 @@ import {
   type MessagingProviders,
   type SenderAlertSink,
 } from './messaging-ports.js';
+import {
+  DbStaffMemberDirectory,
+  LateBoundOrders,
+  NoStaffInbox,
+  type OrderSource,
+  type StaffInbox,
+  type StaffMemberDirectory,
+} from './notification-ports.js';
 
 // Ports of the automation module (F19). F14 owns `customer`: F19 reads a customer through this
 // port (F14's lookup code) and never joins the table in its own queries.
@@ -159,6 +167,12 @@ export type AutomationsModuleOptions = {
   staff?: StaffDirectory;
   /** F19.11: confirms an SNS subscription of the SES event webhook. Tests pass a fake. */
   confirmSubscription?: (url: string) => Promise<void>;
+  /** F19.12: F18 `order.get` for order notifications; bound in-process when omitted. */
+  orders?: OrderSource;
+  /** F19.12: staff members and their F05 alert preferences (BR-F19-102). */
+  staffMembers?: StaffMemberDirectory;
+  /** F19.12: the F25 staff inbox and Slack delivery (not built: dropped by default). */
+  staffInbox?: StaffInbox;
 };
 
 /** F19.9 the `store` Liquid object (§8.12.1) of the current environment. */
@@ -215,8 +229,8 @@ export type ConsentConfirmationRequest = {
 };
 
 /**
- * Sends `consent.double_opt_in_confirmation` (transactional). The notification pipeline is F19.12;
- * until it exists the default drops the request, so DOI subscriptions stay pending.
+ * Sends `consent.double_opt_in_confirmation` (transactional). The module binds it to the F19.12
+ * notifications (`NotificationConsentSender`); the drop-everything default is for unit setups.
  */
 export interface ConsentNotifications {
   sendConfirmation(request: ConsentConfirmationRequest): Promise<void>;
@@ -241,6 +255,9 @@ export type AutomationDependencies = {
   storeInfo: StoreInfoSource;
   staff: StaffDirectory;
   confirmSubscription: (url: string) => Promise<void>;
+  orders: OrderSource;
+  staffMembers: StaffMemberDirectory;
+  staffInbox: StaffInbox;
 };
 
 export function resolveAutomationDependencies(
@@ -264,5 +281,8 @@ export function resolveAutomationDependencies(
     storeInfo: options.storeInfo ?? new LateBoundStoreInfo(),
     staff: options.staff ?? new F01StaffDirectory(),
     confirmSubscription: options.confirmSubscription ?? confirmSnsSubscription,
+    orders: options.orders ?? new LateBoundOrders(),
+    staffMembers: options.staffMembers ?? new DbStaffMemberDirectory(),
+    staffInbox: options.staffInbox ?? new NoStaffInbox(),
   };
 }

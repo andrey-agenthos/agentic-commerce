@@ -63,4 +63,6 @@ export const jobs: ScheduledJob[] = [
   // F19.11 §8.13: dispatches due queued and scheduled messages; §5.1 purges rendered bodies past their retention. Processed by the API (`AutomationsModule`).
   { name: 'automations.message_dispatch', everyMs: 5 * 1000 },
   { name: 'automations.message_content_purge', everyMs: HOUR_MS },
+  // F19.12 §8.16: turns the domain events stored by the automation consumer into notifications. Processed by the API (`AutomationsModule`).
+  { name: 'automations.notification_dispatch', everyMs: 5 * 1000 },
 ];

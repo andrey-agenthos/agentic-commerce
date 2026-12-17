@@ -181,3 +181,5 @@ import './message-templates.js';
 export * from './message-templates.js';
 import './messages.js';
 export * from './messages.js';
+import './notifications.js';
+export * from './notifications.js';

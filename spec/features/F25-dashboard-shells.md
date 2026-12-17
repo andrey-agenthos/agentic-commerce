@@ -933,7 +933,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Payments | `/settings/payments` | F16 | `payments:read` | — |
 | | Hosted checkout (v1.1) | `/settings/checkout/hosted` | F30 | `checkouts:read` | warning icon if a channel fails a blocking readiness check (03 C-26 j) |
 | | Orders & fulfillment (all channels on one page; per-channel detail under Channels) | `/settings/orders` | F18 §12.9a (+F10, F15) | `channels:read` | — |
-| | Notifications (customer emails/SMS) | `/settings/notifications` | F19 | `templates:read` | — |
+| | Notifications (customer emails/SMS) | `/settings/notifications` | F19 | `messages:read` | — |
 | | Messaging channels & senders | `/settings/messaging` | F19 | `messages:read` | — |
 | | Search settings | `/settings/search` | F22 | `search_settings:read` | — |
 | | Developers › API keys | `/settings/developers/api-keys` | F04 | `api_keys:read` | — |

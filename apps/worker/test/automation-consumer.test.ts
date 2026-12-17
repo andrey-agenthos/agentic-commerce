@@ -5,7 +5,10 @@ import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { automationProfileConsumer } from '../src/consumers/automation.js';
 
-/** F19.1 §5.3: `customer.created` gives the customer its F19 profile, once. */
+/**
+ * F19.1 §5.3: `customer.created` gives the customer its F19 profile, once. F19.12 §8.16: events a
+ * notification listens to are stored once as pending `notification_trigger` rows.
+ */
 
 const orgId = newId();
 const envId = newId();
@@ -100,5 +103,34 @@ describe('automation profile consumer', () => {
     expect(new Date(rows.rows[0]?.first_seen_at ?? 0).toISOString()).toBe(
       '2026-12-01T08:00:00.000Z',
     );
+  });
+});
+
+describe('notification triggers', () => {
+  it('stores a notification event once, with its raw sales channel', async () => {
+    const channelId = newId();
+    const event: EventEnvelope = {
+      ...created(newId()),
+      type: 'order.cancelled',
+      subject: { type: 'order', id: encodePublicId('ord', newId()) },
+      channel_id: encodePublicId('chn', channelId),
+      data: { number: '1001' },
+    };
+    expect(automationProfileConsumer.types).toContain('order.cancelled');
+    await automationProfileConsumer.handle(event, { attempt: 1, scope });
+    await automationProfileConsumer.handle(event, { attempt: 2, scope });
+    const rows = await inEnv(() =>
+      db
+        .select()
+        .from(schema.notificationTrigger)
+        .where(sql`event_id = ${event.id}`),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      event_type: 'order.cancelled',
+      channel_id: channelId,
+      status: 'pending',
+      data: { number: '1001' },
+    });
   });
 });

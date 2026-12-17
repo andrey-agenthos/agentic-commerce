@@ -70,6 +70,11 @@ import {
   messageList,
   messageResend,
   messageSendTransactional,
+  notificationSendManual,
+  notificationSettingList,
+  notificationSettingUpdate,
+  templateResetToDefault,
+  type Order,
   type StoreSettings,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
@@ -91,6 +96,13 @@ import { consentHandlers } from './consent.handlers.js';
 import { MessagingDelivery } from './delivery.js';
 import { eventHandlers } from './event.handlers.js';
 import { messageHandlers } from './message.handlers.js';
+import {
+  NotificationConsentSender,
+  notificationHandlers,
+  NotificationSenderAlerts,
+} from './notification.handlers.js';
+import { LateBoundOrders } from './notification-ports.js';
+import { NOTIFICATION_JOB, notificationTick } from './notifications.js';
 import {
   CONTENT_PURGE_JOB,
   contentPurgeTick,
@@ -125,7 +137,9 @@ const AUTOMATION_OPTIONS = Symbol('AUTOMATION_OPTIONS');
  * suppression and SMS keywords. F19.9: message templates, layouts and snippets, the Liquid
  * sandbox, lint, preview and test sends. F19.11: the send pipeline (queue, eligibility, frequency
  * caps, quiet hours, routing, retries), delivery webhooks, open and click tracking, the message
- * log and the messaging analytics.
+ * log and the messaging analytics. F19.12: transactional notifications (catalog, seeded system
+ * templates, settings, the dispatch of domain events stored by the worker's consumer, staff
+ * recipients, the double opt-in confirmation and sender alerts).
  */
 @Module({})
 export class AutomationsModule
@@ -244,8 +258,45 @@ export class AutomationsModule
     this.handlers.implement(frequencyCapPolicyDelete, ms.capDelete);
     this.handlers.implement(analyticsMessagingOverview, ms.overview);
     this.handlers.implement(analyticsDeliverability, ms.deliverability);
+    const n = notificationHandlers(this.deps, this.dispatcher);
+    this.handlers.implement(notificationSettingList, n.list);
+    this.handlers.implement(notificationSettingUpdate, n.update);
+    this.handlers.implement(notificationSendManual, n.sendManual);
+    this.handlers.implement(templateResetToDefault, n.resetToDefault);
+    // F19.8 / F19.7 ports delivered by the notifications (unless a test passes its own).
+    if (!this.options.consentNotifications) {
+      this.deps.consentNotifications = new NotificationConsentSender(
+        () => this.deps,
+        () => this.dispatcher,
+      );
+    }
+    if (!this.options.senderAlerts) {
+      this.deps.senderAlerts = new NotificationSenderAlerts(
+        () => this.deps,
+        () => this.dispatcher,
+      );
+    }
     this.bindProviders();
     this.bindStoreInfo();
+    this.bindOrders();
+  }
+
+  /** F18 `order.get`, called in-process, for order notifications and manual resends. */
+  private bindOrders(): void {
+    const orders = this.deps.orders;
+    if (!(orders instanceof LateBoundOrders) || orders.bound) return;
+    const handlers = this.handlers;
+    orders.bind({
+      get: async (context, orderId) => {
+        const handler = handlers.get('order.get');
+        if (!handler) return null;
+        try {
+          return (await handler({ id: orderId }, context)) as Order;
+        } catch {
+          return null;
+        }
+      },
+    });
   }
 
   /** The `store` Liquid object from F05 `store_settings.get`, called in-process. */
@@ -344,6 +395,13 @@ export class AutomationsModule
     // F19 §8.13: the message dispatcher (due queued and scheduled messages).
     this.#jobs.push(
       startJobProcessor(DISPATCH_JOB, () => dispatchTick(this.dispatcher, this.deps.now()), {
+        connection,
+        onError,
+      }),
+    );
+    // F19 §8.16: domain events stored by the worker's automation consumer → notifications.
+    this.#jobs.push(
+      startJobProcessor(NOTIFICATION_JOB, () => notificationTick(this.deps, this.dispatcher), {
         connection,
         onError,
       }),
