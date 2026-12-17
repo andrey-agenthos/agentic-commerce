@@ -79,8 +79,11 @@ export const ExternalShippingMethodSchema = z.object({
   max_delivery_days: z.number().int().min(0).nullish(),
   requires_pickup_point: z.boolean().optional(),
   description: z.string().max(2000).nullish(),
+  /** `txc_…`; an unknown tax class drops the method (F17 BR-F17-26). */
+  tax_class_id: z.string().max(300).nullish(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
+export type ExternalShippingMethod = z.infer<typeof ExternalShippingMethodSchema>;
 
 export const shippingListMethodsForCheckout = extensionPointRegistry.define({
   key: 'shipping.list_methods_for_checkout',

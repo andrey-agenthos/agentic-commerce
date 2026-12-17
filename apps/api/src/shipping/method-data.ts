@@ -188,7 +188,8 @@ export async function presentMethods(rows: readonly MethodRow[]): Promise<Shippi
       carrier_service_code: row.carrier_service_code,
       pickup_point_provider: row.pickup_point_provider,
       pickup_point_types: row.pickup_point_types,
-      external_app_id: row.external_app_id,
+      external_app_id:
+        row.external_app_id === null ? null : encodePublicId('app', row.external_app_id),
       min_weight_grams: row.min_weight_grams,
       max_weight_grams: row.max_weight_grams,
       max_parcel: {
@@ -337,6 +338,7 @@ export async function loadMethodConfigs(
       dim_divisor: row.dim_divisor,
       carrier_dim_divisor:
         row.carrier_account_id === null ? null : (divisorOf.get(row.carrier_account_id) ?? null),
+      external_app_id: row.external_app_id,
       carrier: (() => {
         const account =
           row.carrier_account_id === null ? undefined : accountOf.get(row.carrier_account_id);

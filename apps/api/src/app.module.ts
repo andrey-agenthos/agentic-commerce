@@ -22,6 +22,7 @@ import type { AutomationsModuleOptions } from './automations/ports.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import { AppCarrierExtensions } from './extensions/carriers.js';
+import { AppShippingExtensions } from './extensions/shipping-methods.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
 import { PaymentsModule, type PaymentsModuleConfig } from './payments/payments.module.js';
 import { resolvePaymentsDependencies } from './payments/ports.js';
@@ -284,6 +285,7 @@ export class AppModule implements OnApplicationShutdown {
               WarehousesModule.forRoot(warehouses),
               ShippingModule.forRoot({
                 appCarriers: new AppCarrierExtensions(extensionClient),
+                appMethods: new AppShippingExtensions(extensionClient),
                 ...shipping,
               }),
               ExtensionsModule.forRoot(extensionClient),

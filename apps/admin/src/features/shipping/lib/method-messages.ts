@@ -172,6 +172,20 @@ export const methodMessages = {
     rangeInvalid: m('live.range_invalid', 'Enter a whole number from {min} to {max}.'),
     carrierEstimate: m('live.carrier_estimate', 'Use the carrier’s delivery estimate'),
   },
+  app: {
+    title: m('app.title', 'App delivery methods'),
+    description: m(
+      'app.description',
+      'The app lists its own delivery methods and prices at checkout while this method is eligible; channel listings and restrictions still apply.',
+    ),
+    appId: m('app.app_id', 'App id'),
+    appRequired: m('app.app_required', 'Enter the id of the app, such as app_….'),
+    cacheTtl: m('app.cache_ttl', 'Keep the last answer for (seconds)'),
+    cacheHint: m(
+      'app.cache_hint',
+      'Used when the app does not answer. Empty uses the default (300).',
+    ),
+  },
   fields: {
     name: m('fields.name', 'Name'),
     internalName: m('fields.internal_name', 'Internal name'),
@@ -183,6 +197,7 @@ export const methodMessages = {
     restrictions: m('fields.restrictions', 'Restrictions'),
     postalRules: m('fields.postal_rules', 'Postal code rules'),
     translations: m('fields.translations', 'Translations'),
+    appMethods: m('fields.app_methods', 'App delivery methods'),
     liveRates: m('fields.live_rates', 'Live carrier rates'),
   },
   actions: {
@@ -315,6 +330,7 @@ export const methodMessages = {
         'test.reason.carrier_unavailable',
         'The carrier account is unavailable and the method has no fallback price.',
       ),
+      FILTERED_BY_APP: m('test.reason.filtered_by_app', 'An app removed this method.'),
     },
   },
 } as const;

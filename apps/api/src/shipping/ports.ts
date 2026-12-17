@@ -1,3 +1,4 @@
+import type { ExternalShippingMethod } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
@@ -205,6 +206,37 @@ export interface PickupPointDirectory {
   validate(id: string, requirement: PickupPointRequirement): Promise<Record<string, unknown>>;
 }
 
+/** One endpoint's answer to a chain extension point (`appId` null: an endpoint of no app). */
+export type ShippingAppAnswer<T> =
+  | { ok: true; appId: string | null; value: T }
+  | { ok: false; appId: string | null; reason: string };
+
+/**
+ * F17.6 the shipping sync extension points (§9.9) over F04.11: every subscribed app answers
+ * `shipping.list_methods_for_checkout`; the filter points may only remove options.
+ */
+export interface ShippingAppExtensions {
+  listMethods(
+    data: Record<string, unknown>,
+  ): Promise<ShippingAppAnswer<ExternalShippingMethod[]>[]>;
+  filterMethods(
+    purpose: 'checkout' | 'order',
+    data: Record<string, unknown>,
+  ): Promise<ShippingAppAnswer<{ excluded: { id: string; reason?: string | undefined }[] }>[]>;
+}
+
+/** Without the extension client no app answers. */
+export class NoShippingAppExtensions implements ShippingAppExtensions {
+  listMethods(): Promise<ShippingAppAnswer<ExternalShippingMethod[]>[]> {
+    return Promise.resolve([]);
+  }
+  filterMethods(): Promise<
+    ShippingAppAnswer<{ excluded: { id: string; reason?: string | undefined }[] }>[]
+  > {
+    return Promise.resolve([]);
+  }
+}
+
 export type ShippingDependencies = {
   audit: AuditWriter;
   references: ShippingReferences;
@@ -219,6 +251,8 @@ export type ShippingDependencies = {
   rates: LiveRates;
   /** F05 exchange rates for carrier quotes in another currency (BR-F17-25). */
   exchangeRates: ExchangeRateLookup;
+  /** F17.6 app delivery methods and the filter webhooks. */
+  appMethods: ShippingAppExtensions;
   now: () => Date;
 };
 
@@ -251,6 +285,7 @@ export function resolveShippingDependencies(
     carriers,
     rates: new LiveRates(carriers, exchangeRates),
     exchangeRates,
+    appMethods: options.appMethods ?? new NoShippingAppExtensions(),
     now,
   };
 }

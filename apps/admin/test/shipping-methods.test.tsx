@@ -434,6 +434,32 @@ describe('live carrier rates (F17.8)', () => {
   });
 });
 
+describe('app delivery methods (F17.6)', () => {
+  it('creates an external_app method with its app and cache', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/zones/shz_1/methods/new`, WRITE);
+    await user.type(await screen.findByLabelText('Method name'), 'Same-day');
+    await user.click(screen.getByRole('combobox', { name: 'Rate type' }));
+    await user.click(await screen.findByRole('option', { name: 'App' }));
+    expect(await screen.findByRole('region', { name: 'App delivery methods' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect((await screen.findAllByText(/Enter the id of the app/)).length).toBeGreaterThan(0);
+    expect(sent).toHaveLength(0);
+    await user.type(screen.getByLabelText('App id'), 'app_42');
+    await user.type(screen.getByLabelText('Keep the last answer for (seconds)'), '120');
+    await user.click(screen.getByRole('switch', { name: 'Offer in Poland' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.body).toMatchObject({
+      rate_type: 'external_app',
+      external_app_id: 'app_42',
+      rate_config: { cache_ttl_seconds: 120 },
+    });
+  });
+});
+
 describe('zone methods card', () => {
   it('links to the editor, offers Add method and reorders with the arrows', async () => {
     const user = userEvent.setup();

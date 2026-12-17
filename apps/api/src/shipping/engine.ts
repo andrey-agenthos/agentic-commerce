@@ -111,6 +111,8 @@ export type MethodCfg = {
   dim_divisor: number | null;
   /** The carrier account's divisor, used when the method has none (§8.6). */
   carrier_dim_divisor?: number | null | undefined;
+  /** The app of an `external_app` method (F17.6), raw uuid. */
+  external_app_id?: string | null | undefined;
   /** The method's carrier account (F17.8): active, and able to quote rates. */
   carrier?: { active: boolean; rates: boolean } | null | undefined;
   excluded_product_ids: ReadonlySet<string>;
@@ -305,8 +307,13 @@ export function eligibility(
       if (!method.carrier)
         return { code: 'MISCONFIGURED', details: { missing: 'carrier_account' } };
       break;
+    case 'external_app':
+      // The app prices its own methods (§8.4 C); the method gates and configures them.
+      if (!method.external_app_id) {
+        return { code: 'MISCONFIGURED', details: { missing: 'external_app_id' } };
+      }
+      break;
     default:
-      // external_app arrives with F17.6
       return { code: 'MISCONFIGURED', details: { missing: 'rate_type_not_available' } };
   }
   // 3 (BR-F17-17): excludes win; include rules need a matching postal code

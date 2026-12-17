@@ -12,7 +12,14 @@ import { shippingMessages as m } from './messages';
 import { patternProblem } from './zone-form';
 
 export type RateType =
-  'flat' | 'per_item' | 'weight_based' | 'price_based' | 'table' | 'free' | 'carrier_calculated';
+  | 'flat'
+  | 'per_item'
+  | 'weight_based'
+  | 'price_based'
+  | 'table'
+  | 'free'
+  | 'carrier_calculated'
+  | 'external_app';
 export type Rounding = (typeof RATE_ROUNDINGS)[number];
 export type OnFailure = 'fallback_price' | 'hide_method';
 export type Fulfillment = 'ship_to_address' | 'pickup_point';
@@ -26,6 +33,7 @@ export const RATE_TYPES: readonly RateType[] = [
   'table',
   'free',
   'carrier_calculated',
+  'external_app',
 ];
 export const FULFILLMENT_TYPES: readonly Fulfillment[] = ['ship_to_address', 'pickup_point'];
 export const TIER_DIMENSIONS: readonly TierDimension[] = ['weight', 'price', 'quantity'];
@@ -96,7 +104,11 @@ export type MethodValues = {
   cache_ttl_seconds: string;
   timeout_ms: string;
   use_carrier_estimate: boolean;
+  /** App methods (F17.6): the app (`app_…`); its cache is `cache_ttl_seconds`. */
+  external_app_id: string;
 };
+
+export const APP_METHOD_FIELDS = ['external_app_id', 'cache_ttl_seconds'] as const;
 
 export const LIVE_RATE_FIELDS = [
   'carrier_account_id',
@@ -190,7 +202,7 @@ export function methodToValues(
     fulfillment_type:
       method.fulfillment_type === 'pickup_point' ? 'pickup_point' : 'ship_to_address',
     rate_type: (RATE_TYPES as readonly string[]).includes(method.rate_type)
-      ? (method.rate_type as RateType)
+      ? method.rate_type
       : 'flat',
     is_active: method.is_active,
     table_dimension: dimensionOf(method),
@@ -254,6 +266,7 @@ export function methodToValues(
     cache_ttl_seconds: configString(method.rate_config, 'cache_ttl_seconds'),
     timeout_ms: configString(method.rate_config, 'timeout_ms'),
     use_carrier_estimate: method.use_carrier_estimate,
+    external_app_id: text(method.external_app_id),
   };
 }
 
@@ -392,6 +405,8 @@ export function methodBody(
 ) {
   const take = (...fields: string[]) => changed === null || fields.some((f) => changed.has(f));
   const live = values.rate_type === 'carrier_calculated';
+  const appRate = values.rate_type === 'external_app';
+  const ttl = values.cache_ttl_seconds.trim();
   return {
     ...(take('name') ? { name: values.name.trim() } : {}),
     ...(take('internal_name') ? { internal_name: nullable(values.internal_name) } : {}),
@@ -414,6 +429,12 @@ export function methodBody(
       : {}),
     ...(live && take('rate_type', ...LIVE_RATE_FIELDS)
       ? { rate_config: liveRateConfig(values) }
+      : {}),
+    ...(take('rate_type', 'external_app_id') && appRate
+      ? { external_app_id: nullable(values.external_app_id) }
+      : {}),
+    ...(appRate && take('rate_type', 'cache_ttl_seconds')
+      ? { rate_config: ttl === '' ? {} : { cache_ttl_seconds: Number(ttl) } }
       : {}),
   };
 }
@@ -520,6 +541,16 @@ export function methodIssues(
     };
     integer('cache_ttl_seconds', 0, 86_400);
     integer('timeout_ms', 100, 8000);
+  }
+  if (values.rate_type === 'external_app') {
+    if (!/^app_\w+$/.test(values.external_app_id.trim())) {
+      add('external_app_id', t(mm.app.appRequired));
+    }
+    const raw = values.cache_ttl_seconds.trim();
+    const ttl = Number(raw);
+    if (raw !== '' && (!Number.isInteger(ttl) || ttl < 0 || ttl > 86_400)) {
+      add('cache_ttl_seconds', t(mm.live.rangeInvalid, { min: 0, max: 86_400 }));
+    }
   }
   values.listings.forEach((listing, index) => {
     if (!listing.listed) return;

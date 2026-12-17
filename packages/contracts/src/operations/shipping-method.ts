@@ -8,7 +8,7 @@ import { registry } from './registry.js';
 import { PackingSchema } from './shipping-package.js';
 
 export const FULFILLMENT_TYPES = ['ship_to_address', 'pickup_point', 'local_delivery'] as const;
-/** Rate types F17.2 builds; `carrier_calculated` is F17.8, `external_app` follows in F17.6. */
+/** Rate types F17.2 builds; `carrier_calculated` is F17.8, `external_app` F17.6. */
 export const SIMPLE_RATE_TYPES = [
   'flat',
   'price_based',
@@ -17,8 +17,12 @@ export const SIMPLE_RATE_TYPES = [
   'table',
   'free',
 ] as const;
-/** The rate types a method can be created with today. */
-export const BUILT_RATE_TYPES = [...SIMPLE_RATE_TYPES, 'carrier_calculated'] as const;
+/** The rate types a method can be created with. */
+export const BUILT_RATE_TYPES = [
+  ...SIMPLE_RATE_TYPES,
+  'carrier_calculated',
+  'external_app',
+] as const;
 export const RATE_TYPES = [...SIMPLE_RATE_TYPES, 'carrier_calculated', 'external_app'] as const;
 
 /** §5.5.1 `rate_config.rounding` of live carrier rates (§8.5 `apply_markup_rounding`). */
@@ -93,6 +97,8 @@ export const DELIVERY_REASON_CODES = [
   'OUTSIDE_DELIVERY_AREA',
   'GEOCODE_FAILED',
   'CARRIER_UNAVAILABLE',
+  /** §8.4 D: an app's `checkout.filter_shipping_methods` / `order.filter_shipping_methods` removed it. */
+  'FILTERED_BY_APP',
 ] as const;
 
 const Json = z.record(z.string(), z.unknown());

@@ -191,6 +191,17 @@ function tierBasis(
 }
 
 function checkRateConfig(rateType: string, config: Record<string, unknown>): void {
+  if (rateType === 'external_app') {
+    const keys = Object.keys(config).filter((key) => key !== 'cache_ttl_seconds');
+    const ttl = config['cache_ttl_seconds'];
+    if (keys.length > 0) throw invalid(`rate_config.${keys[0]}`, 'invalid_rate_config');
+    if (
+      ttl !== undefined &&
+      (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 0 || ttl > 86_400)
+    ) {
+      throw invalid('rate_config.cache_ttl_seconds', 'invalid_rate_config');
+    }
+  }
   if (rateType === 'carrier_calculated') {
     const parsed = CarrierRateConfigSchema.safeParse(config);
     if (!parsed.success) {
@@ -598,7 +609,15 @@ export function methodHandlers(deps: ShippingDependencies) {
         out.carrier_account_id = id;
       }
     }
-    if (has(input.external_app_id)) throw invalid('external_app_id', 'not_available');
+    if (input.external_app_id !== undefined) {
+      if (input.external_app_id === null) out.external_app_id = null;
+      else {
+        // F04 apps have no table yet (§5.5): any well-formed app id is accepted.
+        const id = decodePublicId('app', input.external_app_id);
+        if (id === undefined) throw notFound('external_app_id');
+        out.external_app_id = id;
+      }
+    }
     if (input.carrier_service_code !== undefined)
       out.carrier_service_code = input.carrier_service_code;
     if (input.pickup_point_provider !== undefined)
@@ -692,7 +711,16 @@ export function methodHandlers(deps: ShippingDependencies) {
   async function checkCarrierRates(row: {
     rate_type: string;
     carrier_account_id: string | null;
+    external_app_id?: string | null | undefined;
   }): Promise<void> {
+    // §5.5: `external_app_id` is required iff the rate type is `external_app` (F17.6).
+    const appId = row.external_app_id ?? null;
+    if (row.rate_type === 'external_app' && appId === null) {
+      throw invalid('external_app_id', 'required_for_external_app');
+    }
+    if (row.rate_type !== 'external_app' && appId !== null) {
+      throw invalid('external_app_id', 'only_for_external_app');
+    }
     if (row.rate_type !== 'carrier_calculated') return;
     if (row.carrier_account_id === null) {
       throw invalid('carrier_account_id', 'required_for_carrier_calculated');
@@ -766,6 +794,7 @@ export function methodHandlers(deps: ShippingDependencies) {
       await checkCarrierRates({
         rate_type: values.rate_type ?? 'flat',
         carrier_account_id: values.carrier_account_id ?? null,
+        external_app_id: values.external_app_id ?? null,
       });
       if (
         (values.rate_type ?? 'flat') === 'carrier_calculated' &&
@@ -836,6 +865,14 @@ export function methodHandlers(deps: ShippingDependencies) {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- both are handled before
       const { id: _id, expected_version: _v, ...fields } = input;
       const values = await fieldValues(fields as FieldInput, current);
+      // Leaving `external_app` drops its app unless the input names one (F17.6).
+      if (
+        values.rate_type !== undefined &&
+        values.rate_type !== 'external_app' &&
+        values.external_app_id === undefined
+      ) {
+        values.external_app_id = null;
+      }
       const next = { ...current, ...values } as MethodRow;
       checkMerged(next);
       await checkCarrierService(next);

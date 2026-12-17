@@ -114,6 +114,8 @@ export function deliveryOptionHandlers(deps: ShippingDependencies) {
         locale: channel.locale,
         now: new Date(),
         collectionPoints: false,
+        // The cached estimator leaves app methods and filters to the checkout (F17.6).
+        appMethods: false,
         eventContext: context,
       });
       context.cache

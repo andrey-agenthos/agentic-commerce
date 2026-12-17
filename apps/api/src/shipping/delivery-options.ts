@@ -2,6 +2,7 @@ import {
   decodePublicId,
   encodePublicId,
   shippingError,
+  type ExternalShippingMethod,
   type DeliveryOption,
   type DeliverySnapshot,
 } from '@commerce/contracts';
@@ -29,7 +30,9 @@ import {
 } from './engine.js';
 import type { LiveRate } from './carriers/rates.js';
 import { idList, loadMethodConfigs, shmId, type MethodRow } from './method-data.js';
-import { formatDecimal, roundCurrency } from './money.js';
+import { formatDecimal, ONE, roundCurrency } from './money.js';
+import { convertAmount } from './carriers/rates.js';
+import { createHash } from 'node:crypto';
 import { pack, volumeOf, type Sides } from './packing.js';
 import { loadPackages } from './packages/package-data.js';
 import type { PickupPointRequirement, ShippingDependencies } from './ports.js';
@@ -56,7 +59,25 @@ export type DeliveryContext = {
   collectionPoints?: boolean;
   /** Who asks (carrier health events of live rates); a system actor when absent. */
   eventContext?: EventContext | undefined;
+  /** §8.4 C/D: app methods and the filter webhook (the Storefront estimator leaves them out). */
+  appMethods?: boolean;
+  /** `checkout` (default) asks `checkout.filter_shipping_methods`, the others `order.filter_shipping_methods`. */
+  purpose?: 'checkout' | 'draft_order' | 'order_edit';
 };
+
+/** §5.5.1 `external_app.cache_ttl_seconds` default: the fallback cache of an app's last answer. */
+const APP_CACHE_TTL_SECONDS = 300;
+const APP_CACHE_LIMIT = 5000;
+const appCaches = new WeakMap<
+  ShippingDependencies,
+  Map<string, { methods: ExternalShippingMethod[]; expiresAt: number }>
+>();
+
+/** `app:<app public id>:<method id>` → its parts. */
+export function parseAppOptionId(id: string): { appId: string; methodId: string } | null {
+  const match = /^app:([^:]+):(.+)$/.exec(id);
+  return match ? { appId: match[1] as string, methodId: match[2] as string } : null;
+}
 
 type AccountRow = schema.CarrierAccountRow;
 
@@ -336,7 +357,10 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     const { zones, methods } = await methodsFor(ctx.channelId, ctx.destination, ctx.locale);
     if (zones.length === 0)
       out.explanations.push({ method_id: null, code: 'NO_ZONE', details: null });
-    const source = methods.length > 0 ? await sourceOf(ctx, shippable) : undefined;
+    const appsOn = ctx.appMethods !== false;
+    let source = methods.length > 0 || appsOn ? await sourceOf(ctx, shippable) : undefined;
+    /** Apps with `external_app` methods in the matched zones: offered when one of them is eligible. */
+    const gates = new Map<string, { eligible: boolean; ttl: number }>();
     // Sequential: live rates share the request's transaction (one query at a time).
     for (const method of methods) {
       const option = await evaluate(ctx, method, profile, source);
@@ -347,7 +371,26 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
           details: option.metadata['reason_details'] as Record<string, unknown> | null,
         });
       }
+      if (method.row.rate_type === 'external_app') {
+        const appId = method.row.external_app_id;
+        if (appId === null) continue;
+        const ttl = method.row.rate_config['cache_ttl_seconds'];
+        const gate = gates.get(appId) ?? {
+          eligible: false,
+          ttl: typeof ttl === 'number' ? ttl : APP_CACHE_TTL_SECONDS,
+        };
+        gate.eligible ||= option.is_available;
+        gates.set(appId, gate);
+        continue; // the app's own methods stand in for it (§8.4 C)
+      }
       out.options.push(option);
+    }
+
+    if (appsOn) {
+      source ??= await sourceOf(ctx, shippable);
+      const payload = appPayload(ctx, profile, zones);
+      out.options.push(...(await appOptions(ctx, payload, gates, source)));
+      await filterOptions(ctx, payload, out);
     }
 
     // E. Order: available first; type, price, method sort, name; collection points last.
@@ -364,6 +407,174 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     );
     out.free_shipping = await freeShippingProgress(ctx, { profile, shippable, methods, source });
     return out;
+  }
+
+  /** §9.9 the checkout part of the app payloads (public ids, grams, mm, channel amounts). */
+  function appPayload(
+    ctx: DeliveryContext,
+    profile: Profile,
+    zones: readonly { id: string; name: string }[],
+  ): Record<string, unknown> {
+    const grams = (units: bigint) => Number(units) / Number(ONE);
+    return {
+      checkout: {
+        id: ctx.checkoutId ? encodePublicId('chk', ctx.checkoutId) : null,
+        channel: encodePublicId('chn', ctx.channelId),
+        currency: ctx.currency,
+        destination: ctx.destination,
+        lines: profile.items.map((item) => ({
+          variant_id: encodePublicId('var', item.variant_id),
+          quantity: item.quantity,
+          weight_g: grams(item.weight),
+          dims: item.dims ? item.dims.map(grams) : null,
+        })),
+        subtotal: formatDecimal(roundCurrency(ctx.subtotal, ctx.decimals), ctx.decimals),
+        total_weight_g: grams(profile.actual_weight),
+      },
+      zones: zones.map((zone) => ({ id: encodePublicId('shz', zone.id), name: zone.name })),
+      purpose: ctx.purpose ?? 'checkout',
+    };
+  }
+
+  /**
+   * §8.4 C, BR-F17-26: every subscribed app's methods as `external` options, validated (channel
+   * currency, amount, tax class); an app that fails answers its last response for the same
+   * checkout within the TTL (fail-open), else nothing.
+   */
+  async function appOptions(
+    ctx: DeliveryContext,
+    payload: Record<string, unknown>,
+    gates: ReadonlyMap<string, { eligible: boolean; ttl: number }>,
+    source: Source,
+  ): Promise<DeliveryOption[]> {
+    const answers = await deps.appMethods.listMethods(payload);
+    if (answers.length === 0) return [];
+    let cache = appCaches.get(deps);
+    if (!cache) {
+      cache = new Map();
+      appCaches.set(deps, cache);
+    }
+    const checkoutKey =
+      ctx.checkoutId ?? createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const now = deps.now().getTime();
+    const out: DeliveryOption[] = [];
+    for (const answer of answers) {
+      if (answer.appId === null) continue;
+      const gate = gates.get(answer.appId);
+      if (gate && !gate.eligible) continue;
+      const ttl = gate?.ttl ?? APP_CACHE_TTL_SECONDS;
+      const key = `${answer.appId}|${ctx.channelId}|${checkoutKey}`;
+      let entries: ExternalShippingMethod[] | null = null;
+      if (answer.ok) {
+        entries = answer.value;
+        if (ttl > 0) {
+          if (cache.size >= APP_CACHE_LIMIT) cache.clear();
+          cache.set(key, { methods: entries, expiresAt: now + ttl * 1000 });
+        }
+      } else {
+        const hit = cache.get(key);
+        if (hit && hit.expiresAt > now) entries = hit.methods;
+      }
+      if (!entries) continue;
+      const seen = new Set<string>();
+      for (const entry of entries) {
+        const option = await appOption(ctx, answer.appId, entry, source);
+        if (!option || seen.has(option.id)) continue;
+        seen.add(option.id);
+        out.push(option);
+      }
+    }
+    return out;
+  }
+
+  /** One app method as an option, or null when BR-F17-26 drops it (E12: another currency). */
+  async function appOption(
+    ctx: DeliveryContext,
+    appId: string,
+    entry: ExternalShippingMethod,
+    source: Source,
+  ): Promise<DeliveryOption | null> {
+    if (entry.currency.toUpperCase() !== ctx.currency) return null;
+    if (!/^\d+(\.\d+)?$/.test(entry.amount)) return null;
+    let taxClass: string | null = null;
+    if (entry.tax_class_id) {
+      const id = decodePublicId('txc', entry.tax_class_id);
+      if (id === undefined || !(await deps.catalog.taxClassExists(id))) return null;
+      taxClass = entry.tax_class_id;
+    }
+    const amount = roundCurrency(convertAmount(ONE, entry.amount), ctx.decimals);
+    const min = entry.min_delivery_days ?? null;
+    let estimate: DeliveryEstimate | null = null;
+    if (min !== null) {
+      for (const calendar of source?.calendars ?? []) {
+        const next = estimateDelivery(
+          {
+            processingDaysOverride: null,
+            cutoffOverride: null,
+            transitDaysMin: min,
+            transitDaysMax: Math.max(entry.max_delivery_days ?? min, min),
+            deliveryWeekdays: [1, 2, 3, 4, 5],
+          },
+          calendar,
+          ctx.now,
+        );
+        if (next) estimate = estimate === null ? next : slowest(estimate, next);
+      }
+    }
+    return {
+      ...blankOption(),
+      id: `app:${encodePublicId('app', appId)}:${entry.id}`,
+      type: 'external',
+      name: entry.name,
+      price: { amount: formatDecimal(amount, ctx.decimals), currency: ctx.currency },
+      tax_class_id: taxClass,
+      requires_pickup_point: entry.requires_pickup_point ?? false,
+      estimate: presentEstimate(estimate),
+      metadata: {
+        ...(entry.metadata ?? {}),
+        ...(entry.description ? { description: entry.description } : {}),
+      },
+    };
+  }
+
+  /**
+   * §8.4 D, BR-F17-27: the filter webhook may only remove options; a failing app filters nothing
+   * (fail-open; the extension framework logs the call).
+   */
+  async function filterOptions(
+    ctx: DeliveryContext,
+    payload: Record<string, unknown>,
+    out: DeliveryOptions,
+  ): Promise<void> {
+    const offered = out.options.filter((option) => option.is_available);
+    if (offered.length === 0) return;
+    const purpose = (ctx.purpose ?? 'checkout') === 'checkout' ? 'checkout' : 'order';
+    const answers = await deps.appMethods.filterMethods(purpose, {
+      [purpose]: payload['checkout'],
+      options: offered.map((option) => ({
+        id: option.id,
+        type: option.type,
+        name: option.name,
+        price: option.price,
+      })),
+    });
+    for (const answer of answers) {
+      if (!answer.ok) continue;
+      for (const excluded of answer.value.excluded) {
+        const option = out.options.find(
+          (candidate) => candidate.id === excluded.id && candidate.is_available,
+        );
+        if (!option) continue;
+        const details = {
+          reason: excluded.reason ?? null,
+          app_id: answer.appId === null ? null : encodePublicId('app', answer.appId),
+        };
+        option.is_available = false;
+        option.unavailable_reason = 'FILTERED_BY_APP';
+        option.metadata = { ...option.metadata, reason_details: details };
+        out.explanations.push({ method_id: option.id, code: 'FILTERED_BY_APP', details });
+      }
+    }
   }
 
   type Method = Awaited<ReturnType<typeof methodsFor>>['methods'][number];
@@ -486,6 +697,7 @@ export function deliveryOptionsService(deps: ShippingDependencies) {
     if (reason) return refused(reason);
     // 8: some warehouse of a covering zone can ship (untracked and preorder carts need none).
     if (source && !source.canShip) return refused({ code: 'NO_WAREHOUSE_CAN_SHIP' });
+    if (row.rate_type === 'external_app') return base; // a gate for the app's methods (§8.4 C)
     const priced = await priceMethod(ctx, method, ctx.destination, profile, source);
     if (!priced.ok) return refused(priced.reason);
     return {
@@ -678,7 +890,8 @@ export function snapshot(
     shipping_method_id: option.id.startsWith('shm_') ? option.id : null,
     pickup_warehouse_id: option.type === 'collection_point' ? option.id : null,
     external_method_id: option.type === 'external' ? option.id : null,
-    external_app_id: null,
+    external_app_id:
+      option.type === 'external' ? (parseAppOptionId(option.id)?.appId ?? null) : null,
     name: option.name,
     carrier: option.carrier,
     service_code: option.service_code,
