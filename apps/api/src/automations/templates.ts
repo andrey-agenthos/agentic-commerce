@@ -387,6 +387,25 @@ export function contentIn(
   };
 }
 
+/** The `{% snippet %}` source loader of one render: published email snippets, cached per key. */
+export function snippetResolver(locale: string): (key: string) => Promise<string | null> {
+  const cache = new Map<string, string | null>();
+  return async (key) => {
+    if (cache.has(key)) return cache.get(key) ?? null;
+    const [snippet] = await db
+      .select()
+      .from(schema.messageTemplate)
+      .where(and(eq(schema.messageTemplate.key, key), eq(schema.messageTemplate.kind, 'snippet')))
+      .limit(1);
+    const published = snippet ? await publishedVersionOf(snippet) : null;
+    const content = published ? contentIn(published, locale).content : null;
+    const body = content ? (content['body'] as { html?: string } | undefined)?.html : undefined;
+    const source = typeof body === 'string' ? body : null;
+    cache.set(key, source);
+    return source;
+  };
+}
+
 /** The published layout HTML of a template (default locale), for lint. */
 export async function layoutHtmlOf(layoutId: string | null): Promise<string | null> {
   if (!layoutId) return null;

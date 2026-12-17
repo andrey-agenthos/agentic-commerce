@@ -28,7 +28,6 @@ import type { AutomationDependencies } from './ports.js';
 import { ensureSettings, findProfile } from './store.js';
 import { baseScope, fixtureScope, type FixtureKey, type RenderScope } from './template-context.js';
 import {
-  contentIn,
   emptyContent,
   findTemplate,
   layoutHtmlOf,
@@ -43,6 +42,7 @@ import {
   renderError,
   renderVersion,
   sanitizeImportedHtml,
+  snippetResolver,
   TemplateRenderFailure,
   versionsById,
   type TemplateRow,
@@ -349,7 +349,6 @@ export function templateHandlers(deps: AutomationDependencies) {
         )[0]
       : undefined;
     const layout = layoutRow ? await publishedVersionOf(layoutRow) : null;
-    const snippetCache = new Map<string, string | null>();
     try {
       const rendered = await renderVersion({
         template: row,
@@ -362,28 +361,7 @@ export function templateHandlers(deps: AutomationDependencies) {
           currency: built.currency,
           now: deps.now(),
           recommendations: deps.recommendations,
-          snippet: async (key) => {
-            const cacheKey = `${key}\u0000${locale}`;
-            if (snippetCache.has(cacheKey)) return snippetCache.get(cacheKey) ?? null;
-            const [snippet] = await db
-              .select()
-              .from(schema.messageTemplate)
-              .where(
-                and(
-                  eq(schema.messageTemplate.key, key),
-                  eq(schema.messageTemplate.kind, 'snippet'),
-                ),
-              )
-              .limit(1);
-            const published = snippet ? await publishedVersionOf(snippet) : null;
-            const content = published ? contentIn(published, locale).content : null;
-            const body = content
-              ? (content['body'] as { html?: string } | undefined)?.html
-              : undefined;
-            const source = typeof body === 'string' ? body : null;
-            snippetCache.set(cacheKey, source);
-            return source;
-          },
+          snippet: snippetResolver(locale),
         },
       });
       return { rendered, version };

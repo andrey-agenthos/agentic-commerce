@@ -7,6 +7,7 @@ import { findCustomer } from '../customers/lookup.js';
 import { DbCustomerReferences, type CustomerDependencies } from '../customers/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import { DEVELOPMENT_MESSAGING_TOKEN_KEY } from './consent-tokens.js';
+import { confirmSnsSubscription } from './sns.js';
 import { NoRecommendations, type RecommendationSource } from './liquid.js';
 import { SAMPLE_STORE, type StoreObject } from './template-context.js';
 import {
@@ -156,6 +157,8 @@ export type AutomationsModuleOptions = {
   storeInfo?: StoreInfoSource;
   /** F19.9: whether a test-send recipient is a staff member of the organization. */
   staff?: StaffDirectory;
+  /** F19.11: confirms an SNS subscription of the SES event webhook. Tests pass a fake. */
+  confirmSubscription?: (url: string) => Promise<void>;
 };
 
 /** F19.9 the `store` Liquid object (§8.12.1) of the current environment. */
@@ -237,6 +240,7 @@ export type AutomationDependencies = {
   recommendations: RecommendationSource;
   storeInfo: StoreInfoSource;
   staff: StaffDirectory;
+  confirmSubscription: (url: string) => Promise<void>;
 };
 
 export function resolveAutomationDependencies(
@@ -259,5 +263,6 @@ export function resolveAutomationDependencies(
     recommendations: options.recommendations ?? new NoRecommendations(),
     storeInfo: options.storeInfo ?? new LateBoundStoreInfo(),
     staff: options.staff ?? new F01StaffDirectory(),
+    confirmSubscription: options.confirmSubscription ?? confirmSnsSubscription,
   };
 }

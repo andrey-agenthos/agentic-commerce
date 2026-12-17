@@ -107,6 +107,12 @@ export const CROSS_ENV_REASONS = {
     "F18.14: the 1-minute unpaid order job lists the environments with orders whose payment reminder, due date, draft expiry or expired-order cleanup is due (§8.14), then handles each order inside its environment's scope.",
   order_risk_scan:
     "F18.15: the risk job lists the environments with orders placed in the last day that were not assessed yet (§8.15), then assesses each order inside its environment's scope.",
+  message_dispatch:
+    "F19.11: the message dispatcher lists the environments with queued or scheduled messages that are due, then checks, renders and sends each message inside its environment's scope (§8.13).",
+  message_content_purge:
+    "F19.11: the body purge lists the environments with rendered message bodies older than the shortest retention, then deletes the bodies past that environment's message_body_retention_days inside its scope (§5.1).",
+  messaging_webhook_lookup:
+    "F19.11: the provider webhook endpoint /hooks/messaging/{mcc} maps the channel config to its environment before any scope exists; the lookup reads that one messaging_channel_config row and its environment, and the webhook is then handled inside the environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

@@ -60,4 +60,7 @@ export const jobs: ScheduledJob[] = [
   { name: 'orders.unpaid', everyMs: MINUTE_MS },
   // F18.15 §8.15, BR-F18-18: risk assessment of new orders (≤ 30 s after placement); processed by the API (`OrdersModule`).
   { name: 'orders.risk', everyMs: 15 * 1000 },
+  // F19.11 §8.13: dispatches due queued and scheduled messages; §5.1 purges rendered bodies past their retention. Processed by the API (`AutomationsModule`).
+  { name: 'automations.message_dispatch', everyMs: 5 * 1000 },
+  { name: 'automations.message_content_purge', everyMs: HOUR_MS },
 ];

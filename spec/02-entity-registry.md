@@ -362,12 +362,13 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `message_template_version` | E | — | |
 | `messaging_channel_config` | E | `mcc` | Email/SMS/push provider configuration (→ F24 connection), sender identities |
 | `sender_identity` | E | `sid` | From-addresses / SMS sender IDs, domain verification (SPF/DKIM/DMARC) |
-| `message` | E | `msg` | One sent message (recipient, channel, template version, journey/broadcast/transactional source, status) — partitioned |
+| `message` | E | `msg` | One sent message (recipient, channel, template version, journey/broadcast/transactional source, status) — partitioned (F19.11 ships it unpartitioned) |
+| `message_content` | E | — | Rendered body of a message (HTML/text/content) until `message_body_retention_days` |
 | `message_event` | E | — | delivered, opened, clicked, bounced, complained, unsubscribed, failed — partitioned |
 | `subscription_topic` | E | `stp` | Preference-center topics (newsletter, promotions, product updates, back-in-stock) |
 | `messaging_consent` | E | — | Per customer × channel (email/sms/push/whatsapp/viber) × topic: status, source, timestamp, IP, double-opt-in proof |
 | `suppression_entry` | E | — | Hard bounces, complaints, manual suppressions |
-| `frequency_cap_policy` | E | — | Max messages per person per window per channel |
+| `frequency_cap_policy` | E | `fcp` | Max messages per person per window per channel |
 | `notification_setting` | E | — | Transactional notifications: system event → template, enabled, channel, recipients (customer/staff) |
 | `conversion_attribution` | E | — | Order ↔ message/journey/broadcast attribution (window, model) |
 

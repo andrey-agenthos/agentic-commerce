@@ -53,6 +53,7 @@ import type { IntegrationsModuleConfig } from './integrations/integrations.modul
 import type { OrdersModuleOptions } from './orders/ports.js';
 import type { PaymentsModuleConfig } from './payments/payments.module.js';
 import { PaymentWebhooks, registerPaymentWebhookRoute } from './payments/webhooks.js';
+import { MessagingDelivery } from './automations/delivery.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { CustomersModuleOptions } from './customers/ports.js';
 import type { AutomationsModuleOptions } from './automations/ports.js';
@@ -361,6 +362,7 @@ export async function createApp(
   if (platform) app.get(McpEndpoint).register(adapter.getInstance());
   const paymentWebhooks = optional(app, PaymentWebhooks);
   if (paymentWebhooks) registerPaymentWebhookRoute(adapter.getInstance(), paymentWebhooks);
+  optional(app, MessagingDelivery)?.register(adapter.getInstance());
   if (redis)
     app
       .getHttpAdapter()

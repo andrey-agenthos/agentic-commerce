@@ -3681,7 +3681,7 @@ Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F
 - `resolveSender(channel, class, id)` (`apps/api/src/automations/messaging.ts`) is the AC-F19-52 rule for F19.11: marketing needs `verified`, else the default verified identity, else `sender_unverified`; transactional may still use a `degraded` one.
 - The tracking host a tracking domain must CNAME to is `TRACKING_HOST` (default `t.commerce.example`).
 - The F24 `email` and `sms` method contracts (§9.6.5) are registered by `apps/api/src/integrations/messaging-contract.ts`.
-- **Not yet:** F19 does not register a `ConnectionReferences` source with F24, so deleting a connection used by a config is not blocked (BR-F24-07); `webhook_signing_secret_ref` is not set (F24.13 / F19.11 webhooks). Admin screen `/settings/messaging` (Providers, Sender identities & domains tabs; nav node `messaging`).
+- **Not yet:** F19 does not register a `ConnectionReferences` source with F24, so deleting a connection used by a config is not blocked (BR-F24-07); `webhook_signing_secret_ref` is not set (F24.13; F19.11 webhooks verify through the connector). Admin screen `/settings/messaging` (Providers, Sender identities & domains tabs; nav node `messaging`).
 
 **F19.8 (consent, topics, suppression)**
 
@@ -3692,17 +3692,51 @@ Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F
 - Tracking host (§9.11): `POST /u/{token}` (RFC 8058 one-click, 200 with no body, source `list_unsubscribe`), `GET /u/{token}` (unsubscribes, source `unsubscribe_link`, then the hosted page or a 302 to the headless URL with a fresh preferences token), `GET /confirm/{token}` and `GET /preferences/{token}` are served by `TrackingHostController` (not operations, like the media host). The hosted preference page is read-only (statuses per topic and "Unsubscribe from all marketing" links) and unbranded; toggling topics on the hosted page, the 30-minute "Undo" and branding (logo, accent colour) are **not yet**. Page texts are F26 messages `automation.consent_page.*`.
 - Capture (§8.11.1, `captureConsent`): `consent.subscribe` finds the customer by email or creates a guest profile through F14 `customer.resolve_for_order` (so the guest's `source` is `checkout_guest` until F14 offers a sign-up source); an SMS sign-up needs an existing customer with that phone. Double opt-in applies by `automation_settings.double_opt_in[channel]` and the request's `country` (no country: only `always` rules apply) or the topic flag. The confirmation goes to the `ConsentNotifications` port, which drops it until F19.12 sends `consent.double_opt_in_confirmation`; at most one per customer, channel and 24 h. Job `automations.consent_expiry` (hourly, cross-environment reason `consent_double_opt_in_expiry`) resets pending consents after 7 days.
 - `marketingConsentGiven(customer, channel, topic)` is the BR-F19-72/73 consent check for the F19.11 eligibility pipeline; `activeSuppression(channel, hash)` the suppression check. `handleSmsKeyword` implements BR-F19-79 (STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, NIE, STOPP / START, UNSTOP; not yet configurable per store) for the F19.11 inbound SMS webhook.
-- **Not yet:** BR-F19-75 (consent reset when F14 changes the email or phone), F14 `customer.register` `accepts_marketing` → `consent.capture` (F14 has to call it), bounce/complaint suppressions (F19.11 webhooks), erasure/merge handling (F19.24). Admin screen: Settings › Messaging › *Topics & preference center* tab (topic list with reorder, archive, create/edit dialog; preference center mode, headless URL, global unsubscribe, one-click scope). Topic translations are API-only for now.
+- **Not yet:** BR-F19-75 (consent reset when F14 changes the email or phone), F14 `customer.register` `accepts_marketing` → `consent.capture` (F14 has to call it), erasure/merge handling (F19.24). Admin screen: Settings › Messaging › *Topics & preference center* tab (topic list with reorder, archive, create/edit dialog; preference center mode, headless URL, global unsubscribe, one-click scope). Topic translations are API-only for now.
 
 
 **F19.9 (templates & Liquid rendering)**
 
 - Tables `message_template` (`tpl_`) and `message_template_version` live in `packages/db/src/schema/message-templates.ts`. `published_by` is `published_by_type`/`published_by_id`; `compiled` stays null until F19.10 (MJML). Lint findings carry `message_key` (F26 `automation.template_lint.<code>`) next to the English `message`.
-- Rendering (`apps/api/src/automations/liquid.ts`, LiquidJS 10.31.0, 04 §9): strict filters, own-property access, 500 ms render limit, no filesystem (`include`/`render`/`layout`/`block` are refused, snippets come from published snippet templates through `{% snippet 'key' %}`, depth ≤ 5), `for` loops ≤ 500 iterations per render, output ≤ 512 KB, `{% abort_message %}` and `{% recommendations %}…{% empty %}…{% endrecommendations %}`. Filters of §8.7 are built except `replenishment_due_at`; `short_link` returns the URL unchanged until F19.11 tracking. Store data comes from F07 `store_settings.get` (sample store when not configured); recommendations go through the `RecommendationSource` port (F11 stub: none).
+- Rendering (`apps/api/src/automations/liquid.ts`, LiquidJS 10.31.0, 04 §9): strict filters, own-property access, 500 ms render limit, no filesystem (`include`/`render`/`layout`/`block` are refused, snippets come from published snippet templates through `{% snippet 'key' %}`, depth ≤ 5), `for` loops ≤ 500 iterations per render, output ≤ 512 KB, `{% abort_message %}` and `{% recommendations %}…{% empty %}…{% endrecommendations %}`. Filters of §8.7 are built except `replenishment_due_at`; `short_link` returns the URL unchanged (SMS short links are not yet built, see F19.11). Store data comes from F07 `store_settings.get` (sample store when not configured); recommendations go through the `RecommendationSource` port (F11 stub: none).
 - Editor: only `editor: code` (HTML with Liquid). `visual` is refused with INVALID `editor` until F19.10, as is MJML (lint `mjml_unsupported`). Layouts and snippets are email only. `template.update` (above) edits the template's name and settings; `template.preview` is `POST /template/{id}/preview`, `template.versions` is `GET /template/{id}/versions`.
 - Lint: `liquid_syntax`, `missing_subject`, `missing_unsubscribe` and `missing_address` (BR-F19-77, body or layout), `layout_missing_content`, `default_locale_missing`, `snippet_unknown`, `mjml_unsupported` are errors; `missing_alt`, `insecure_link`, `gmail_clipping`, `sms_opt_out_missing` warnings. Spam-word and image-ratio checks are **not yet**.
 - `template.test_send` sends email and SMS only, through the F24 connector of the default channel config (`send_email`/`send_sms`) with a `[TEST]` subject prefix, and returns per-recipient results instead of message rows (F19.11 adds `message`). Allowed recipients: the environment's sandbox allowlist (emails, domains, phones) or active staff of the organization (`StaffDirectory` stand-in until F01 offers an operation).
 - **Not yet:** `template.reset_to_default` (system templates are seeded by F19.12), persistent variables (F19.25), usage checks when a snippet is deleted, device previews (`device` is accepted and ignored). Admin: Messaging › Templates list (channel tabs, Layouts & snippets) and the code editor (per-language fields, checks panel, preview with sample data in a sandboxed frame, save draft, publish, send test, archive).
+
+**F19.11 (send pipeline & tracking)**
+
+- Tables `message` (`msg_`), `message_content`, `message_event`, `frequency_cap_policy` (`fcp_`) and `message_daily_stat` live in `packages/db/src/schema/messages.ts`. They differ from §5.21–5.30 in these ways:
+  - The tables are **not partitioned yet**.
+  - The rendered body is kept in `message_content` (deleted after `message_body_retention_days` by job `automations.message_content_purge`, hourly). `body_storage_key` is not used.
+  - `to_address` is sealed per environment (AES-256-GCM, key derived from `MESSAGING_TOKEN_KEY`), and `to_address_hash` is used for lookups.
+  - There are added columns: `render_data` (the trigger payload, used for resend), `send_options` (track_opens/track_clicks/ignore_quiet_hours/bypass_frequency_caps/bcc/reply_to) and `recipient_domain_group` (gmail/outlook/yahoo/other, for deliverability).
+  - `message_daily_stat` also keys on `template_id`. Its day is the environment's `default_timezone_fallback`, else UTC.
+- Pipeline (`apps/api/src/automations/sending.ts`):
+  - `enqueueMessage` is idempotent on `idempotency_key`. `MessageDispatcher.dispatchOne` applies §8.13 in this order: sandbox (BR-F19-130; the rendered body is still stored for preview) → marketing paused → deleted person → address → suppression → consent → sunset → caps → quiet hours → channel/sender → render → rate limit → send.
+  - Job `automations.message_dispatch` (worker schedule every 5 s, cross-environment reason `message_dispatch`) sends due queued and scheduled messages.
+  - Transactional messages ignore quiet hours unless `send_options.ignore_quiet_hours === false` (BR-F19-71 wins over the §8.13 pseudo-code).
+  - Caps count `sent`/`delivered`/opened… messages in the window, plus messages queued earlier for the same person and channel.
+  - Retries use a backoff of 30 s, 2 m, 10 m, 1 h and 4 h. A permanent `RECIPIENT_INVALID`/`OPTED_OUT` adds a suppression.
+  - Rate limits are an in-memory token bucket per config and API instance.
+- Tracking:
+  - Tokens are a compact HMAC (kind `o` open, `c` click, `v` view-in-browser; environment, message and link index; `message-tokens.ts`).
+  - The tracking host serves `GET /o/{token}.gif` (always the GIF), `GET /c/{token}` (302 to the tracked link; an invalid token answers 404 rather than redirecting to the store) and `GET /v/{token}` (the stored body, 404 after retention).
+  - Links are rewritten per BR-F19-85: UTM parameters are added, at most 200 links are tracked, and `data-notrack`, non-http and tracking-host links are skipped. Marketing email gets `List-Unsubscribe` and `List-Unsubscribe-Post` with a per-message `u` token. An unsubscribe through a message token marks the message `unsubscribed_at`.
+  - Machine opens (BR-F19-86): Apple's 17.0.0.0/8 range, a bare `Mozilla/5.0` UA, image proxies, or an empty UA within 2 s of delivery. Bot clicks (BR-F19-87): scanner UAs, under 2 s after delivery, or every link clicked within 1 s.
+- Delivery webhooks are `POST /hooks/messaging/{mcc_id}`, a raw Fastify route like the F16 payment webhook, because F24.5 is not built. They go through the config's F24 connector `verify_webhook` (401 when invalid) and `parse_webhook`, and SNS subscriptions are confirmed (`sns.*.amazonaws.com` only).
+  - Event effects: bounces (hard/provider_global suppress at once; 3 soft bounces in 7 days → `soft_bounce_repeated` for 7 days), complaints (marketing suppression plus channel and topic unsubscribe, source `complaint`), failures, and inbound SMS keywords (`handleSmsKeyword`).
+  - SMS sends pass `status_callback_url` to that route.
+- Operations: `message.list/get/resend`, `message.send_transactional` (`POST /message/send-transactional`; `RECIPIENT_NOT_REACHABLE` when the customer has no address on the template's channel), `frequency_cap_policy.*` (the three §5.27 defaults are seeded inactive on first use, at most 20), `analytics.messaging_overview` and `analytics.deliverability` (GET). `message.list` filters on the messaging `channel`, which replaces the list's sales-channel field.
+  - Addresses are masked without `customers:read`. Subject and body need `messages:read_content`.
+- **Not yet:**
+  - the `mtk` identify parameter on clicks;
+  - SMS short links;
+  - provider `daily_quota` and failover to a second config;
+  - the journey `not_sent` notification (F19.14);
+  - push/in-app/WhatsApp/Viber delivery (dropped `channel_not_configured` until F19.23);
+  - `template.test_send` still creates no message rows;
+  - the Admin screens (message log list and detail, deliverability dashboard, frequency caps tab in Settings › Messaging); the operations are there for them.
 
 ---
 

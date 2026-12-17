@@ -49,3 +49,4 @@ export * from './checkout.js';
 export * from './automations.js';
 export * from './messaging.js';
 export * from './message-templates.js';
+export * from './messages.js';
