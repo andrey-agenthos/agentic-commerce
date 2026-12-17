@@ -23,6 +23,17 @@ import {
   giftCardTagList,
   giftCardUpdate,
   storefrontGiftCardCheckBalance,
+  storeCreditAccountAdjust,
+  storeCreditAccountClose,
+  storeCreditAccountFreeze,
+  storeCreditAccountGet,
+  storeCreditAccountList,
+  storeCreditAccountUnfreeze,
+  storeCreditConvertGiftCard,
+  storeCreditCredit,
+  storeCreditLiabilityReport,
+  storeCreditTransactionList,
+  storefrontCustomerStoreCredit,
   discountSettingsGet,
   discountSettingsUpdate,
   promotionActivate,
@@ -98,6 +109,8 @@ import { redemptionHandlers } from './redemption.handlers.js';
 import { DISCOUNTS_SWEEP_JOB, reservationSweeper } from './redemptions.js';
 import { promotionScheduler } from './scheduler.js';
 import { settingsHandlers } from './settings.js';
+import { storeCreditHandlers } from './store-credit.handlers.js';
+import { DISCOUNTS_STORE_CREDIT_JOB, storeCreditExpiry } from './store-credit.js';
 import { codeBatchJob, DISCOUNTS_CODES_JOB, voucherCodeHandlers } from './voucher-code.handlers.js';
 import { voucherHandlers } from './voucher.handlers.js';
 
@@ -115,7 +128,7 @@ export type DiscountsModuleConfig = DiscountsModuleOptions & {
 /**
  * Binds the discount operations of F13: settings (F13.1), promotions and predicates (F13.2, F13.3),
  * materialization, price caches and offers (F13.4), the engine (F13.5 – F13.8), vouchers and codes
- * (F13.9), code validation and redemptions (F13.10), gift cards (F13.12).
+ * (F13.9), code validation and redemptions (F13.10), gift cards (F13.12), store credit (F13.14).
  */
 @Module({})
 export class DiscountsModule
@@ -149,6 +162,7 @@ export class DiscountsModule
     const cache = catalogueCache(this.deps);
     const batches = codeBatchJob(this.deps);
     const sweeper = reservationSweeper();
+    const storeCredit = storeCreditExpiry(() => this.deps.now());
     const onError = (error: unknown) => {
       this.#log.error(error instanceof Error ? error.stack : String(error));
     };
@@ -181,6 +195,14 @@ export class DiscountsModule
         DISCOUNTS_SWEEP_JOB,
         async () => {
           await sweeper.tick();
+        },
+        { connection, onError },
+      ),
+      // F13.14 §8.15: store credit lots past their expiry.
+      startJobProcessor(
+        DISCOUNTS_STORE_CREDIT_JOB,
+        async () => {
+          await storeCredit.tick();
         },
         { connection, onError },
       ),
@@ -270,5 +292,17 @@ export class DiscountsModule
     this.handlers.implement(giftCardTagList, g.tags);
     this.handlers.implement(giftCardCurrencies, g.currencies);
     this.handlers.implement(storefrontGiftCardCheckBalance, g.checkBalance);
+    const sc = storeCreditHandlers(this.deps);
+    this.handlers.implement(storeCreditAccountList, sc.list);
+    this.handlers.implement(storeCreditAccountGet, sc.get);
+    this.handlers.implement(storeCreditTransactionList, sc.transactions);
+    this.handlers.implement(storeCreditCredit, sc.credit);
+    this.handlers.implement(storeCreditAccountAdjust, sc.adjust);
+    this.handlers.implement(storeCreditAccountFreeze, sc.freeze);
+    this.handlers.implement(storeCreditAccountUnfreeze, sc.unfreeze);
+    this.handlers.implement(storeCreditAccountClose, sc.close);
+    this.handlers.implement(storeCreditConvertGiftCard, sc.convertGiftCard);
+    this.handlers.implement(storeCreditLiabilityReport, sc.liability);
+    this.handlers.implement(storefrontCustomerStoreCredit, sc.mine);
   }
 }
