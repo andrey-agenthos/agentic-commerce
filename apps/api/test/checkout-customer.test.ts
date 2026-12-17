@@ -223,7 +223,12 @@ describe('addresses (BR-F15-13, BR-F15-14)', () => {
       email: 'addr@example.com',
       lines: [{ variant_id: variantOf(tee), quantity: 1 }],
     });
-    expect(codes(checkout)).toEqual(['BILLING_ADDRESS_REQUIRED', 'SHIPPING_ADDRESS_REQUIRED']);
+    // F15.6: no delivery method is chosen in these tests.
+    expect(codes(checkout)).toEqual([
+      'BILLING_ADDRESS_REQUIRED',
+      'DELIVERY_METHOD_REQUIRED',
+      'SHIPPING_ADDRESS_REQUIRED',
+    ]);
 
     const bad = await sf(`/checkout/${checkout.id}/shipping-address`, {
       address: { ...ADDRESS, postal_code: '78000!!' },
@@ -250,7 +255,7 @@ describe('addresses (BR-F15-13, BR-F15-14)', () => {
     });
     expect(set.billing_same_as_shipping).toBe(true);
     expect(set.billing_address).toEqual(set.shipping_address);
-    expect(codes(set)).toEqual([]);
+    expect(codes(set)).toEqual(['DELIVERY_METHOD_REQUIRED']);
 
     // Billing follows shipping until it is set on its own.
     const moved = ok(
@@ -301,7 +306,11 @@ describe('addresses (BR-F15-13, BR-F15-14)', () => {
         }),
       );
       expect(kept.shipping_address?.validation_status).toBe('invalid');
-      expect(codes(kept)).toEqual(['ADDRESS_INVALID', 'PHONE_REQUIRED']);
+      expect(codes(kept)).toEqual([
+        'ADDRESS_INVALID',
+        'DELIVERY_METHOD_REQUIRED',
+        'PHONE_REQUIRED',
+      ]);
       expect(kept.problems.find((p) => p.code === 'ADDRESS_INVALID')?.severity).toBe('warning');
       // The shopper may still ask for strict validation.
       const strict = await sf(`/checkout/${checkout.id}/shipping-address`, {
@@ -322,7 +331,7 @@ describe('addresses (BR-F15-13, BR-F15-14)', () => {
     });
     expect(checkout.shipping_address?.city).toBe('Banja Luka');
     expect(checkout.billing_address?.city).toBe('Banja Luka');
-    expect(codes(checkout)).toEqual(['EMAIL_REQUIRED']);
+    expect(codes(checkout)).toEqual(['DELIVERY_METHOD_REQUIRED', 'EMAIL_REQUIRED']);
     const bad = await sf('/checkout', {
       channel: ba.id,
       shipping_address: { ...ADDRESS, street_address_1: ' ' },
@@ -402,7 +411,7 @@ describe('customer attach and access (BR-F15-11, BR-F15-12)', () => {
     expect(checkout.email).toBe(me.email);
     expect(checkout.shipping_address).toMatchObject({ city: 'Banja Luka', country: 'BA' });
     expect(checkout.billing_address).toMatchObject({ city: 'Banja Luka' });
-    expect(codes(checkout)).toEqual([]);
+    expect(codes(checkout)).toEqual(['DELIVERY_METHOD_REQUIRED']);
   });
 
   it('copies an address of the account into the checkout', async () => {

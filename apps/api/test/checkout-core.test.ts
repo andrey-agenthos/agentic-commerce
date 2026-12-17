@@ -208,6 +208,7 @@ describe('AC-F15-01 without tax', () => {
       'EMAIL_REQUIRED',
       'SHIPPING_ADDRESS_REQUIRED',
       'BILLING_ADDRESS_REQUIRED',
+      'DELIVERY_METHOD_REQUIRED',
     ]);
     expect(added.problems[0]?.message_key).toBe('checkout.problem.EMAIL_REQUIRED');
     expect(added.prices_expire_at).not.toBeNull();

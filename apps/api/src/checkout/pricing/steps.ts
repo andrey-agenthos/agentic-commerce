@@ -29,8 +29,17 @@ export type PricingContext = {
   metadata: Readonly<Record<string, unknown>>;
   /** §5.1 `store_credit_requested(_amount)`; amount null = as much as possible. */
   storeCredit: { requested: boolean; amount: bigint | null };
-  /** The selected delivery (F15.6): the F17 option id, raw method id and kind. */
-  delivery: { optionId: string; methodId: string | null; kind: DeliveryKind } | null;
+  /** The selected delivery (F15.6): the F17 option id, raw method id, kind and last quote. */
+  delivery: {
+    optionId: string;
+    methodId: string | null;
+    kind: DeliveryKind;
+    pickupPointId: string | null;
+    quotedPrice: bigint;
+    taxClassId: string | null;
+    /** Click & collect: the pickup warehouse address (F12 BR-F12-43 tax address fallback). */
+    pickupAddress: CheckoutAddressSnapshot | null;
+  } | null;
   now: Date;
 };
 
@@ -132,12 +141,25 @@ export interface DiscountEngine {
   version(ctx: PricingContext): Promise<string>;
 }
 
+/** Step 5 output: the undiscounted price of the selection and whether it is still offered. */
+export type DeliveryQuote = {
+  price: bigint;
+  taxClassId: string | null;
+  valid: boolean;
+  /** §5.4 `invalid_reason` (F17 reason code) when not valid. */
+  invalidReason: string | null;
+};
+
 /** Step 5: the undiscounted price of the selected delivery method (F17). */
 export interface DeliveryQuotes {
   quote(
     ctx: PricingContext,
-    facts: { discountedSubtotal: bigint; weightGrams: number },
-  ): Promise<{ price: bigint; taxClassId: string | null } | null>;
+    facts: {
+      discountedSubtotal: bigint;
+      weightGrams: number;
+      lines: readonly { variantId: string; quantity: number }[];
+    },
+  ): Promise<DeliveryQuote | null>;
   version(ctx: PricingContext): Promise<string>;
 }
 
@@ -236,9 +258,19 @@ export class NoDiscounts implements DiscountEngine {
   }
 }
 
+/** No delivery engine: the stored selection keeps its last quote. */
 export class NoDelivery implements DeliveryQuotes {
-  quote(): Promise<null> {
-    return Promise.resolve(null);
+  quote(ctx: PricingContext): Promise<DeliveryQuote | null> {
+    return Promise.resolve(
+      ctx.delivery === null
+        ? null
+        : {
+            price: ctx.delivery.quotedPrice,
+            taxClassId: ctx.delivery.taxClassId,
+            valid: true,
+            invalidReason: null,
+          },
+    );
   }
   version(): Promise<string> {
     return Promise.resolve('none');

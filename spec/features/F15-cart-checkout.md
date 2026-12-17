@@ -1,3 +1,8 @@
+| `checkout.delivery_options` (F17 contract name; was `delivery_methods`) | `id`, `locale?` | `{requires_shipping, needs_address, currency, options: F17 DeliveryOption[] + is_selected, free_shipping}` (available options only) | |
+| `checkout.collection_points` | `id` | F10 `PickupPoint[]` (click & collect warehouses) | |
+| `checkout.pickup_points_search` | `id`, `method_id`, `near`, `radius_km`, `limit` | F17 pickup points | METHOD_NOT_PICKUP |
+| `checkout.set_delivery` (F17 contract name; was `delivery_method_update`) | `id`, `option_id` (`shm_…` method, `wh_…` collection point, `app:…` app method), `pickup_point_id?`, `phone?` | Checkout | SHIPPING_NOT_REQUIRED, OPTION_NO_LONGER_AVAILABLE, PICKUP_POINT_REQUIRED, PICKUP_POINT_INCOMPATIBLE, PHONE_REQUIRED (F17 codes) |
+| `checkout.delivery_clear` (was `delivery_method_clear`) | `id` | Checkout | |
 # F15 — Cart & Checkout
 
 > **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-01, C-02, C-17, R-04, R-05, C-26**. Where they conflict with this doc, 03 wins.
@@ -386,6 +391,8 @@ Index: `ix_checkout_discount (environment_id, checkout_id, sort)`.
 | `updated_at` | timestamptz | N | now() | | |
 
 Check: exactly one of (`shipping_method_id`, `external_method_id`) when kind = shipping; `pickup_warehouse_id` when click_and_collect; `pickup_point_snapshot` + (`shipping_method_id` or `external_method_id`) when pickup_point.
+
+As built (F15.6, F17 open question 1): the row also keeps the F17 option it came from — `delivery_type` (F17 `DeliveryOption.type`), `option_id` (`shm_…`, `wh_…`, `app:<app>:<method>`), `phone` (BR-F17-18) and `snapshot` (the full F17 `DeliverySnapshot`, jsonb, handed to F18 at completion: quote reference and expiry, original price, estimate, ready time). `external_method_id`/`external_app_id`/`pickup_point_id` are text (F17 ids, no FK: the selection is re-validated through F17 on every recalculation and outlives a deleted method); `shipping_method_id` and `pickup_warehouse_id` are plain uuids for the same reason. `method_description` is the F17 rich-text JSON. For click & collect `pickup_point_snapshot` holds the F10 pickup warehouse (address, hours), the tax address fallback of BR-F12-43. `invalid_reason` is the F17 reason code. `min_delivery_days`/`max_delivery_days` are not stored (the snapshot's estimate has them).
 
 ### 5.5 `checkout_gift_card`
 
@@ -1610,6 +1617,14 @@ Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in 
 - **Representation:** `promo_codes[] {code, status, error_code, discount_amount}` (no `message`/hint until F13 hints and the F26 renderer) and `store_credit {requested, requested_amount, applied}` (no `available` yet).
 - **Code states (§7.3):** `promo_codes` stores raw `voucher_code_id`/`voucher_id`. Each recalculation takes the engine's code states: `invalid` (expired, used up, voucher paused) removes the code, `applied → inactive` keeps it; both raise `VOUCHER_INVALIDATED` (warning, `details {code, error_code, removed}`). Requested store credit that pays nothing for another reason than no balance raises `STORE_CREDIT_UNAVAILABLE` (warning, `details.reason` = the F13 inactive reason).
 - **Stubs / later:** gift card tenders (`checkout_gift_card`, `checkout.gift_card_add/remove`; the `validate_code` legacy path answers VOUCHER_NOT_FOUND) are deferred to a later phase (low priority); gift reward lines (`checkout.gift_select/decline/restore`; the engine's gift-reward discounts are left out until gift lines exist); the F12 `report_as_discount` price-list AppliedDiscount (the price list provenance is not passed to the engine yet); F20 loyalty; F13 near-miss hints; the promo attempt counter for risk-based captcha; carrying the merged cart's codes over (F15.3 note).
+
+**Build notes (implementation, F15.6)**
+
+- **Operations** use the F17 contract names (F17 §16 "Contract names for F15"): `checkout.delivery_options` (`GET /checkout/{id}/delivery-options`), `checkout.set_delivery` (`POST /checkout/{id}/delivery`), `checkout.delivery_clear` (`POST /checkout/{id}/delivery/clear`). `checkout.collection_points` and `checkout.pickup_points_search` are not built (collection points are options of `delivery_options`; F17 `pickup_point.search` serves the map).
+- **F17 adapter** `apps/api/src/shipping/checkout-delivery.ts` (`F17CheckoutDelivery`, bound in `checkout/ports.ts` as `deps.delivery` and as pipeline step 5): §8.4 context from the checkout (shipping address as destination, shippable lines, subtotal after discounts); `list`, `validate` (`validateSelection` + `snapshot`) and `quote`. Step 5 re-quotes the selection on every recalculation; an option F17 no longer offers keeps its last price, is stored `is_valid = false` with F17's reason and raises `DELIVERY_METHOD_INVALID` (blocking). No selection on a cart that ships raises `DELIVERY_METHOD_REQUIRED` (blocking); a selection on a cart with nothing to ship is deleted (§7.4 valid → none). Hash input: the selection (option, pickup point) and the last change of zones, methods and listings.
+- **Click & collect (BR-F15-33):** with a `click_and_collect` selection a missing shipping address is not a problem; the pickup warehouse address is the tax address when there is no billing address (BR-F12-43, one-line change in `taxes/checkout-taxes.ts`).
+- **Representation:** `delivery {kind, option_id, name, carrier, price, estimated_delivery, pickup_point, is_valid, invalid_reason}`; the taxed price stays in `totals.shipping`.
+- **Later:** F17 app filter webhooks and app methods flow through `list`/`quote` unchanged (F17.6); `available_delivery_methods` expansion; the shipping address clearing a `shipping` selection (§7.4) is covered by re-quote invalidation instead of deletion.
 ---
 
 ## 17. Open questions

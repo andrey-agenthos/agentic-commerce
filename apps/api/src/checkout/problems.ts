@@ -214,6 +214,28 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  DELIVERY_METHOD_REQUIRED: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.DELIVERY_METHOD_REQUIRED',
+      source: 'Choose a delivery method.',
+      description:
+        'Checkout problem DELIVERY_METHOD_REQUIRED: the cart has products to ship and no delivery method is selected.',
+      ui_element: 'message',
+    }),
+  ),
+  DELIVERY_METHOD_INVALID: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.DELIVERY_METHOD_INVALID',
+      source: 'The chosen delivery method is no longer available. Please choose another one.',
+      description:
+        'Checkout problem DELIVERY_METHOD_INVALID: the selected delivery method is no longer offered for this cart or address.',
+      ui_element: 'message',
+    }),
+  ),
 } as const satisfies Record<string, ProblemDefinition>;
 
 export type ProblemCode = keyof typeof PROBLEMS;

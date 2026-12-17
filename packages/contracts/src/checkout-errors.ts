@@ -105,6 +105,16 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  SHIPPING_NOT_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.SHIPPING_NOT_REQUIRED',
+      source: 'Nothing in this cart needs to be delivered.',
+      description:
+        'Message of the checkout error code SHIPPING_NOT_REQUIRED, shown to shoppers and developers when a delivery method is chosen for a cart without products to ship.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;

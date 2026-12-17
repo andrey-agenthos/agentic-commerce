@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema } from '../list.js';
+import { DeliveryOptionSchema, FreeShippingProgressSchema } from './delivery-options.js';
 import { registry } from './registry.js';
 
 export const CHECKOUT_STATUS_VALUES = ['active', 'completing', 'completed', 'expired'] as const;
@@ -208,6 +209,20 @@ export const CheckoutPromoCodeSchema = z.object({
   discount_amount: Amount,
 });
 
+/** §5.4 the selected delivery; `price` is the undiscounted quote (the taxed price is in `totals.shipping`). */
+export const CheckoutDeliverySchema = z.object({
+  kind: z.enum(['shipping', 'click_and_collect', 'pickup_point']),
+  option_id: z.string(),
+  name: z.string(),
+  carrier: z.string().nullable(),
+  price: Amount,
+  estimated_delivery: z.object({ from: z.iso.date(), to: z.iso.date() }).nullable(),
+  pickup_point: Json.nullable(),
+  is_valid: z.boolean(),
+  invalid_reason: z.string().nullable(),
+});
+export type CheckoutDelivery = z.infer<typeof CheckoutDeliverySchema>;
+
 export const CheckoutSchema = z.object({
   id: z.string(),
   status: z.enum(CHECKOUT_STATUS_VALUES),
@@ -221,6 +236,7 @@ export const CheckoutSchema = z.object({
   billing_address: CheckoutAddressSchema.nullable(),
   billing_same_as_shipping: z.boolean(),
   requires_shipping: z.boolean(),
+  delivery: CheckoutDeliverySchema.nullable(),
   promo_codes: z.array(CheckoutPromoCodeSchema),
   store_credit: z.object({
     requested: z.boolean(),
@@ -580,6 +596,55 @@ export const checkoutStoreCreditSet = registry.define({
   supportsExpectedVersion: true,
 });
 
+export const checkoutDeliveryOptions = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.delivery_options',
+  kind: 'get',
+  http: { method: 'GET', path: '/checkout/{id}/delivery-options' },
+  title: 'List delivery options of a checkout',
+  summary:
+    'The delivery options available for the checkout now (F17 resolver, unavailable options left out): click & collect points of the channel, then the methods of the zones covering the shipping address with price, promised delivery range and free-shipping state, plus the nearest free-shipping threshold. Without a shipping address only collection points are listed (`needs_address`). `is_selected` marks the current choice.',
+  input: z.object({ ...Id, locale: z.string().max(35).optional() }),
+  output: z.object({
+    requires_shipping: z.boolean(),
+    needs_address: z.boolean(),
+    currency: z.string(),
+    options: z.array(DeliveryOptionSchema.extend({ is_selected: z.boolean() })),
+    free_shipping: FreeShippingProgressSchema.nullable(),
+  }),
+});
+
+export const checkoutSetDelivery = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.set_delivery',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/delivery' },
+  title: 'Choose a delivery option',
+  summary:
+    'Selects a delivery option from `checkout.delivery_options` (`shm_…` method, `wh_…` collection point for click & collect, `app:…` app method); a pickup-point method needs `pickup_point_id`, a method that requires a phone `phone`. The option is re-quoted and its price, carrier and estimate stored; the checkout is recalculated. Errors: SHIPPING_NOT_REQUIRED, OPTION_NO_LONGER_AVAILABLE, PICKUP_POINT_REQUIRED, PICKUP_POINT_INCOMPATIBLE, PHONE_REQUIRED.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    option_id: Reference,
+    pickup_point_id: Reference.optional(),
+    phone: z.string().min(1).max(40).optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutDeliveryClear = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.delivery_clear',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/delivery/clear' },
+  title: 'Clear the delivery option',
+  summary: 'Removes the selected delivery option; the checkout is recalculated without shipping.',
+  input: z.object({ ...Id, ...Version }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
 // ---------------------------------------------------------------------------------------------
 // Admin operations (§9.4; the rest arrive with F15.13)
 
@@ -664,6 +729,7 @@ const sampleCheckout: AdminCheckout = {
   billing_address: null,
   billing_same_as_shipping: false,
   requires_shipping: true,
+  delivery: null,
   promo_codes: [],
   store_credit: { requested: false, requested_amount: null, applied: '0.00' },
   discounts: [],

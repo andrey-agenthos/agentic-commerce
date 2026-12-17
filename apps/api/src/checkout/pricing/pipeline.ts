@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { db, eq, schema, sql } from '@commerce/db';
 import { formatDecimal, roundCurrency } from '../../taxes/engine/money.js';
+import { selectionOf } from '../delivery.js';
 import type { CheckoutCatalog, CheckoutVariant } from '../ports.js';
 import { carrySince, makeProblem, type StoredProblem } from '../problems.js';
 import { loadCheckoutSettings, type CheckoutSettings } from '../settings.js';
@@ -8,6 +9,7 @@ import type { CheckoutRow, LineRow } from '../store.js';
 import {
   unitsOf,
   type AppliedDiscountInput,
+  type DeliveryQuote,
   type DiscountResult,
   type PricingContext,
   type PricingSteps,
@@ -26,12 +28,10 @@ export type PipelineDeps = {
    * Extra checkout-level problems computed from the stored checkout (addresses, identity).
    * Problems that depend only on hashed inputs belong here.
    */
-  /** The stored delivery selection (F15.6); none without it. */
-  delivery?: (row: CheckoutRow) => Promise<PricingContext['delivery']>;
   checkoutProblems?: (
     row: CheckoutRow,
     settings: CheckoutSettings,
-    facts: { requiresShipping: boolean },
+    facts: { requiresShipping: boolean; collect?: boolean },
     now: Date,
   ) => Promise<StoredProblem[]>;
 };
@@ -292,7 +292,6 @@ function fingerprint(
 
 /** §8.1 the context every pipeline step sees, from the stored checkout. */
 export async function pricingContextOf(
-  deps: Pick<PipelineDeps, 'delivery'>,
   row: CheckoutRow,
   decimals: number,
   now: Date,
@@ -319,7 +318,7 @@ export async function pricingContextOf(
           ? null
           : unitsOf(row.store_credit_requested_amount),
     },
-    delivery: deps.delivery ? await deps.delivery(row) : null,
+    delivery: await selectionOf(row),
     now,
   };
 }
@@ -341,13 +340,17 @@ export async function recalculate(
     ...new Set(lines.flatMap((line) => (line.variant_id ? [line.variant_id] : []))),
   ];
   const variants = await deps.catalog.variants(row.channel_id, variantIds, now);
-  const ctx = await pricingContextOf(deps, row, decimals, now);
+  const ctx = await pricingContextOf(row, decimals, now);
   const steps = deps.steps;
   const versions = await Promise.all([
     steps.basePrices.version(ctx),
     steps.discounts.version(ctx),
     steps.delivery.version(ctx),
     steps.taxes.version(ctx),
+    // §8.2 the selected delivery (whatever the adapter's own version says).
+    Promise.resolve(
+      ctx.delivery ? `delivery:${ctx.delivery.optionId}:${ctx.delivery.pickupPointId ?? ''}` : '',
+    ),
   ]);
   const hash = priceHash({ row, settings, lines, variants, versions, now });
   if (
@@ -503,9 +506,43 @@ export async function recalculate(
       (line.variant?.weightGrams ? Number(line.variant.weightGrams) : 0) * line.row.quantity,
     0,
   );
-  const quote = requiresShipping
-    ? await steps.delivery.quote(ctx, { discountedSubtotal, weightGrams })
-    : null;
+  const deliveryProblems: StoredProblem[] = [];
+  let quote: DeliveryQuote | null = null;
+  if (ctx.delivery !== null && !requiresShipping) {
+    // §7.4 valid → none: nothing left to ship.
+    await db.delete(schema.checkoutDelivery).where(eq(schema.checkoutDelivery.checkout_id, row.id));
+    ctx.delivery = null;
+  } else if (ctx.delivery !== null) {
+    quote = await steps.delivery.quote(ctx, {
+      discountedSubtotal,
+      weightGrams,
+      lines: priced.flatMap((line) =>
+        line.row.variant_id && line.row.is_shipping_required
+          ? [{ variantId: line.row.variant_id, quantity: line.row.quantity }]
+          : [],
+      ),
+    });
+    if (quote) {
+      await db
+        .update(schema.checkoutDelivery)
+        .set({
+          quoted_price_amount: numeric(quote.price),
+          is_valid: quote.valid,
+          invalid_reason: quote.valid ? null : quote.invalidReason,
+          quoted_at: now,
+        })
+        .where(eq(schema.checkoutDelivery.checkout_id, row.id));
+      if (!quote.valid) {
+        deliveryProblems.push(
+          makeProblem('DELIVERY_METHOD_INVALID', now, {
+            details: { reason: quote.invalidReason },
+          }),
+        );
+      }
+    }
+  } else if (requiresShipping) {
+    deliveryProblems.push(makeProblem('DELIVERY_METHOD_REQUIRED', now));
+  }
   const shippingPrice = roundMinor(quote?.price ?? ZERO, decimals);
   const shippingDiscount = quote
     ? await steps.discounts.evaluateShipping(ctx, r1, shippingPrice)
@@ -603,9 +640,15 @@ export async function recalculate(
   }
   if (deps.checkoutProblems) {
     checkoutProblems.push(
-      ...(await deps.checkoutProblems(row, settings, { requiresShipping }, now)),
+      ...(await deps.checkoutProblems(
+        row,
+        settings,
+        { requiresShipping, collect: ctx.delivery?.kind === 'click_and_collect' },
+        now,
+      )),
     );
   }
+  checkoutProblems.push(...deliveryProblems);
   const problems = carrySince(row.problems, [
     ...priced.flatMap((line) => line.problems),
     ...checkoutProblems,

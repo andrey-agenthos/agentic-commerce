@@ -15,6 +15,8 @@ import {
   type TaxedAmount,
   type Tenders,
 } from '../src/checkout/pricing/steps.js';
+import type { DeliveryOption, DeliverySnapshot } from '@commerce/contracts';
+import type { CheckoutDeliveryOptions } from '../src/shipping/checkout-delivery.js';
 import { roundCurrency } from '../src/taxes/engine/money.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -227,18 +229,41 @@ async function variant(productType: string, categoryId: string, price: string): 
   return made.variants[0]?.id as string;
 }
 
+/** One flat 15.00 method (F17 is not under test here). */
+const flatOption = {
+  id: 'shm_flat',
+  type: 'shipping',
+  name: 'Flat',
+  description: null,
+  price: { amount: '15.00', currency: 'PLN' },
+  tax_class_id: null,
+  carrier: null,
+  service_code: null,
+  requires_pickup_point: false,
+  estimate: null,
+  metadata: {},
+} as unknown as DeliveryOption;
+const flatDelivery: CheckoutDeliveryOptions = {
+  list: () => Promise.reject(new Error('not used')),
+  validate: () =>
+    Promise.resolve({
+      option: flatOption,
+      snapshot: { pickup_point_snapshot: null } as unknown as DeliverySnapshot,
+    }),
+  quote: () =>
+    Promise.resolve({ price: 150_000n, taxClassId: null, valid: true, invalidReason: null }),
+  version: () => Promise.resolve('flat'),
+};
+
 beforeAll(async () => {
   app = await startCatalogApp({
     slug: 'checkout-pricing',
     checkout: {
       now: () => clock,
+      delivery: flatDelivery,
       steps: {
         basePrices: base,
         discounts: new TenPercentOff(),
-        delivery: {
-          quote: () => Promise.resolve({ price: 150_000n, taxClassId: null }),
-          version: () => Promise.resolve('flat'),
-        },
         taxes: new Vat23(),
         tenders: new GiftCard20(),
       },
@@ -279,7 +304,7 @@ const units = (value: string) => unitsOf(value);
 
 describe('AC-F15-25 totals invariants (stub steps)', () => {
   it('holds every invariant and persists the order discount with its allocations', async () => {
-    const c = ok(
+    const created = ok(
       await sf('/checkout', {
         channel: pl.id,
         lines: [
@@ -289,6 +314,7 @@ describe('AC-F15-25 totals invariants (stub steps)', () => {
       }),
       201,
     );
+    const c = ok(await sf(`/checkout/${created.id}/delivery`, { option_id: 'shm_flat' }));
     const t = c.totals;
     expect(t.tax_status).toBe('calculated');
     expect(units(t.total.gross)).toBe(units(t.subtotal.gross) + units(t.shipping.gross));

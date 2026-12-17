@@ -12,6 +12,9 @@ import {
   checkoutPromoCodeAdd,
   checkoutPromoCodeRemove,
   checkoutStoreCreditSet,
+  checkoutDeliveryClear,
+  checkoutDeliveryOptions,
+  checkoutSetDelivery,
   checkoutTouch,
   storefrontCheckoutCreate,
   storefrontCheckoutGet,
@@ -63,6 +66,9 @@ export class CheckoutModule implements OnModuleInit {
     this.handlers.implement(checkoutPromoCodeAdd, h.promoCodeAdd);
     this.handlers.implement(checkoutPromoCodeRemove, h.promoCodeRemove);
     this.handlers.implement(checkoutStoreCreditSet, h.storeCreditSet);
+    this.handlers.implement(checkoutDeliveryOptions, h.deliveryOptions);
+    this.handlers.implement(checkoutSetDelivery, h.setDelivery);
+    this.handlers.implement(checkoutDeliveryClear, h.deliveryClear);
     this.handlers.implement(checkoutGet, h.adminGet);
   }
 }

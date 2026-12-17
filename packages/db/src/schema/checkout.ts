@@ -4,6 +4,7 @@ import {
   boolean,
   char,
   check,
+  date,
   index,
   inet,
   integer,
@@ -35,8 +36,8 @@ import { taxClass } from './taxes.js';
 import { environment } from './tenancy.js';
 
 // F15 cart & checkout (slices F15.1, F15.2): `checkout` (chk), `checkout_line` (chl),
-// `channel_checkout_settings` and `checkout_discount`. `checkout_delivery` and
-// `checkout_gift_card` arrive with F15.6 and F15.5. Ids of modules that are not built yet
+// `channel_checkout_settings` and `checkout_discount`; `checkout_delivery` (F15.6).
+// `checkout_gift_card` arrives with the gift card tenders. Ids of modules that are not built yet
 // (`sales_order`, `visitor`, `tax_exemption`, `promotion_rule`, `recommendation_placement`) are
 // plain uuids until their owners add the foreign keys.
 
@@ -616,3 +617,74 @@ export const channelCheckoutSettings = pgTable(
   ],
 );
 export type ChannelCheckoutSettingsRow = typeof channelCheckoutSettings.$inferSelect;
+
+export const CHECKOUT_DELIVERY_KINDS = ['shipping', 'click_and_collect', 'pickup_point'] as const;
+
+/** The F17 snapshot (`delivery-options.ts` `snapshot`) as F15 keeps it for F18. */
+export type CheckoutDeliverySnapshot = Record<string, unknown>;
+
+/**
+ * F15 §5.4 `checkout_delivery`: the selected delivery option, 1:1 with its checkout (deleted when
+ * cleared). Method, warehouse and pickup point ids are plain uuids/text: the selection is
+ * revalidated through F17 on every recalculation and the snapshot outlives a deleted method.
+ */
+export const checkoutDelivery = pgTable(
+  'checkout_delivery',
+  {
+    checkout_id: uuid('checkout_id')
+      .primaryKey()
+      .references(() => checkout.id, { onDelete: 'cascade' }),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<(typeof CHECKOUT_DELIVERY_KINDS)[number]>().notNull(),
+    /** F17 `DeliveryOption.type` and `id` (`shm_…`, `wh_…`, `app:<app>:<method>`). */
+    delivery_type: text('delivery_type').notNull(),
+    option_id: text('option_id').notNull(),
+    shipping_method_id: uuid('shipping_method_id'),
+    external_method_id: text('external_method_id'),
+    external_app_id: text('external_app_id'),
+    pickup_warehouse_id: uuid('pickup_warehouse_id'),
+    /** F17 pickup point id (`<provider>:<external id>` until F17.9). */
+    pickup_point_id: text('pickup_point_id'),
+    pickup_point_snapshot: jsonb('pickup_point_snapshot').$type<Record<string, unknown>>(),
+    method_name: text('method_name').notNull(),
+    method_description: jsonb('method_description').$type<Record<string, unknown>>(),
+    carrier_key: text('carrier_key'),
+    carrier_service: text('carrier_service'),
+    quoted_price_amount: amount('quoted_price_amount'),
+    currency: char('currency', { length: 3 })
+      .notNull()
+      .references(() => currency.code),
+    tax_class_id: uuid('tax_class_id').references(() => taxClass.id, { onDelete: 'set null' }),
+    estimated_delivery_from: date('estimated_delivery_from'),
+    estimated_delivery_to: date('estimated_delivery_to'),
+    phone: text('phone'),
+    external_metadata: jsonb('external_metadata')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    snapshot: jsonb('snapshot').$type<CheckoutDeliverySnapshot>().notNull(),
+    quoted_at: timestamptz('quoted_at').notNull().defaultNow(),
+    is_valid: boolean('is_valid').notNull().default(true),
+    invalid_reason: text('invalid_reason'),
+    selected_at: timestamptz('selected_at').notNull().defaultNow(),
+    updated_at: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdateFn(() => new Date()),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'checkout_delivery_kind',
+      sql`${t.kind} IN ('shipping', 'click_and_collect', 'pickup_point')`,
+    ),
+    check(
+      'checkout_delivery_target',
+      sql`(${t.kind} <> 'click_and_collect' OR ${t.pickup_warehouse_id} IS NOT NULL)
+        AND (${t.kind} <> 'pickup_point' OR ${t.pickup_point_id} IS NOT NULL)`,
+    ),
+    check('checkout_delivery_price', sql`${t.quoted_price_amount} >= 0`),
+    index('ix_checkout_delivery_env').on(t.environment_id),
+  ],
+);
+export type CheckoutDeliveryRow = typeof checkoutDelivery.$inferSelect;

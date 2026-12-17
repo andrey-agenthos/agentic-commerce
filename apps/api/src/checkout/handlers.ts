@@ -5,6 +5,9 @@ import {
   customerError,
   discountError,
   type DiscountErrorCode,
+  type checkoutDeliveryClear,
+  type checkoutDeliveryOptions,
+  type checkoutSetDelivery,
   type checkoutPromoCodeAdd,
   type checkoutPromoCodeRemove,
   type checkoutStoreCreditSet,
@@ -38,6 +41,7 @@ import {
   type CheckoutAddress,
 } from './addresses.js';
 import { attachCustomer, detachPatch, type MergeResult } from './customer.js';
+import { clearDelivery, deliveryFactsOf, loadDelivery, storeDelivery } from './delivery.js';
 import {
   addLines,
   deleteLines,
@@ -660,7 +664,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         });
       }
       const now = deps.now();
-      const ctx = await pricingContextOf(pipeline, row, await currencyDecimals(row.currency), now);
+      const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
       const result = await deps.discounts.validateCode(
         context,
         ctx,
@@ -741,6 +745,63 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     return presentCheckout(priced.row, priced.lines);
   };
 
+  // ---- Delivery (F15.6, §8.4) --------------------------------------------------------------
+
+  const deliveryOptions: OperationHandler<typeof checkoutDeliveryOptions> = async (
+    input,
+    context,
+  ) => {
+    const row = await loadStorefrontCheckout(context, input.id);
+    context.cache?.private();
+    const now = deps.now();
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
+    if (input.locale) ctx.locale = input.locale;
+    const listed = await deps.delivery.list(ctx, deliveryFactsOf(await linesOf(row.id)));
+    const selected = ctx.delivery?.optionId ?? null;
+    return {
+      requires_shipping: listed.requires_shipping,
+      needs_address: listed.needs_address,
+      currency: listed.currency,
+      options: listed.options
+        .filter((option) => option.is_available)
+        .map((option) => ({ ...option, is_selected: option.id === selected })),
+      free_shipping: listed.free_shipping,
+    };
+  };
+
+  const setDelivery: OperationHandler<typeof checkoutSetDelivery> = async (input, context) => {
+    const priced = await mutate(context, input, async ({ row, lines }) => {
+      const facts = deliveryFactsOf(lines);
+      if (facts.lines.length === 0) throw checkoutError('SHIPPING_NOT_REQUIRED', 'option_id');
+      const now = deps.now();
+      const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
+      const before = ctx.delivery?.optionId ?? null;
+      const { option, snapshot } = await deps.delivery.validate(ctx, facts, {
+        optionId: input.option_id,
+        pickupPointId: input.pickup_point_id,
+        phone: input.phone,
+      });
+      await storeDelivery(
+        row,
+        option,
+        snapshot,
+        { pickupPointId: input.pickup_point_id ?? null, phone: input.phone ?? null },
+        now,
+      );
+      return { changes: { delivery: [before, option.id] } };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const deliveryClear: OperationHandler<typeof checkoutDeliveryClear> = async (input, context) => {
+    const priced = await mutate(context, input, async ({ row }) => {
+      const before = await loadDelivery(row.id);
+      if (!(await clearDelivery(row.id))) return { silent: true };
+      return { changes: { delivery: [before?.option_id ?? null, null] } };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
   /** Admin read: the stored values, no recalculation. */
   const adminGet: OperationHandler<typeof checkoutGet> = async (input, context) => {
     const row = await loadAdminCheckout(context, input.id);
@@ -768,6 +829,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     promoCodeAdd,
     promoCodeRemove,
     storeCreditSet,
+    deliveryOptions,
+    setDelivery,
+    deliveryClear,
     adminGet,
   };
 }

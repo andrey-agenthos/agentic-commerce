@@ -232,7 +232,7 @@ describe('AC-F15-01 with tax', () => {
       }),
     );
     expect(addressed.totals).toMatchObject({ tax_total: '37.02', tax_status: 'calculated' });
-    expect(codes(addressed)).toEqual(['EMAIL_REQUIRED']);
+    expect(codes(addressed)).toEqual(['DELIVERY_METHOD_REQUIRED', 'EMAIL_REQUIRED']);
   });
 });
 
@@ -301,7 +301,7 @@ describe('AC-F15-21 tax app failure', () => {
         }),
       );
       expect(fallback.totals).toMatchObject({ tax_status: 'estimated', tax_total: '55.54' });
-      expect(codes(fallback)).toEqual(['TAX_ESTIMATED']);
+      expect(codes(fallback)).toEqual(['DELIVERY_METHOD_REQUIRED', 'TAX_ESTIMATED']);
     } finally {
       taxApp.failing = false;
       await taxConfig({ strategy: 'flat_rates', tax_app_id: null, tax_app_failure_policy: null });

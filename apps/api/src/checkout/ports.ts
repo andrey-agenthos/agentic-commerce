@@ -9,6 +9,10 @@ import {
 } from '../discounts/checkout-discounts.js';
 import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
 import { DbCheckoutCatalog } from '../products/checkout-catalog.js';
+import {
+  F17CheckoutDelivery,
+  type CheckoutDeliveryOptions,
+} from '../shipping/checkout-delivery.js';
 import { CheckoutTaxes } from '../taxes/checkout-taxes.js';
 import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
 
@@ -17,7 +21,8 @@ import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
 // customers and their address book (`CheckoutCustomers`, implemented by F14 in
 // `customers/checkout-customers.ts`); the pricing steps of F12/F13/F17 (`pricing/steps.ts`): F12
 // binds step 1 (`price-lists/checkout-prices.ts`) and step 6 (`taxes/checkout-taxes.ts`), F13
-// steps 2–5 and 8 plus code entry and redemptions (`discounts/checkout-discounts.ts`).
+// steps 2–4 and 8 plus code entry and redemptions (`discounts/checkout-discounts.ts`), F17 step 5
+// and delivery selection (`shipping/checkout-delivery.ts`).
 
 /** Why a variant cannot be bought in a channel (BR-F15-04). */
 export type UnpurchasableReason =
@@ -107,6 +112,8 @@ export type CheckoutDependencies = {
   steps: PricingSteps;
   /** F13 code entry and redemptions (§8.7, §8.8). */
   discounts: CheckoutDiscountServices;
+  /** F17 delivery options, quotes and selection (§8.4); also the pipeline's step 5. */
+  delivery: CheckoutDeliveryOptions;
   now: () => Date;
 };
 
@@ -117,6 +124,7 @@ export type CheckoutModuleOptions = Partial<Omit<CheckoutDependencies, 'steps'>>
 export function resolveCheckoutDependencies(
   options: CheckoutModuleOptions = {},
 ): CheckoutDependencies {
+  const delivery = options.delivery ?? new F17CheckoutDelivery();
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbCheckoutCatalog(),
@@ -126,9 +134,11 @@ export function resolveCheckoutDependencies(
       discounts: new EngineCheckoutDiscounts(),
       taxes: new CheckoutTaxes(),
       tenders: new StoreCreditTenders(),
+      delivery,
       ...options.steps,
     }),
     discounts: options.discounts ?? new F13CheckoutDiscountServices(),
+    delivery,
     now: options.now ?? (() => new Date()),
   };
 }
