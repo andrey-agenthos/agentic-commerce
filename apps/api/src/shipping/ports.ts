@@ -1,3 +1,4 @@
+import type { ExternalShippingMethod } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
@@ -13,7 +14,10 @@ import {
   type AppCarriers,
   type CarrierConnectors,
 } from './carriers/runtime.js';
+import { LiveRates } from './carriers/rates.js';
 import { parseDecimal } from './money.js';
+import type { ExchangeRateLookup } from '../price-lists/ports.js';
+import { StoreExchangeRates } from '../exchange-rates/rule-rates.js';
 import { CachedPickupPoints } from './pickup-points/directory.js';
 
 // Ports of the shipping module (F17). Modules that do not exist yet plug in through them.
@@ -202,6 +206,37 @@ export interface PickupPointDirectory {
   validate(id: string, requirement: PickupPointRequirement): Promise<Record<string, unknown>>;
 }
 
+/** One endpoint's answer to a chain extension point (`appId` null: an endpoint of no app). */
+export type ShippingAppAnswer<T> =
+  | { ok: true; appId: string | null; value: T }
+  | { ok: false; appId: string | null; reason: string };
+
+/**
+ * F17.6 the shipping sync extension points (§9.9) over F04.11: every subscribed app answers
+ * `shipping.list_methods_for_checkout`; the filter points may only remove options.
+ */
+export interface ShippingAppExtensions {
+  listMethods(
+    data: Record<string, unknown>,
+  ): Promise<ShippingAppAnswer<ExternalShippingMethod[]>[]>;
+  filterMethods(
+    purpose: 'checkout' | 'order',
+    data: Record<string, unknown>,
+  ): Promise<ShippingAppAnswer<{ excluded: { id: string; reason?: string | undefined }[] }>[]>;
+}
+
+/** Without the extension client no app answers. */
+export class NoShippingAppExtensions implements ShippingAppExtensions {
+  listMethods(): Promise<ShippingAppAnswer<ExternalShippingMethod[]>[]> {
+    return Promise.resolve([]);
+  }
+  filterMethods(): Promise<
+    ShippingAppAnswer<{ excluded: { id: string; reason?: string | undefined }[] }>[]
+  > {
+    return Promise.resolve([]);
+  }
+}
+
 export type ShippingDependencies = {
   audit: AuditWriter;
   references: ShippingReferences;
@@ -212,10 +247,16 @@ export type ShippingDependencies = {
   pickupPoints: PickupPointDirectory;
   /** F17.7: the carrier adapter facade (F24 connections, app carriers, breaker, health). */
   carriers: CarrierRuntime;
+  /** F17.8: live carrier rates and their cache. */
+  rates: LiveRates;
+  /** F05 exchange rates for carrier quotes in another currency (BR-F17-25). */
+  exchangeRates: ExchangeRateLookup;
+  /** F17.6 app delivery methods and the filter webhooks. */
+  appMethods: ShippingAppExtensions;
   now: () => Date;
 };
 
-export type ShippingModuleOptions = Partial<Omit<ShippingDependencies, 'carriers'>> & {
+export type ShippingModuleOptions = Partial<Omit<ShippingDependencies, 'carriers' | 'rates'>> & {
   /** F24 `IntegrationService` for connection-bound carriers; bound at startup when omitted. */
   carrierConnectors?: CarrierConnectors;
   /** The `carrier.*` sync extension points of app carriers (F04.11). */
@@ -226,6 +267,13 @@ export function resolveShippingDependencies(
   options: ShippingModuleOptions = {},
 ): ShippingDependencies {
   const now = options.now ?? (() => new Date());
+  const carriers = new CarrierRuntime({
+    connectors: options.carrierConnectors ?? new LateBoundCarrierConnectors(),
+    apps: options.appCarriers ?? new NoAppCarriers(),
+    breakers: new CarrierBreakers(() => now().getTime()),
+    now,
+  });
+  const exchangeRates = options.exchangeRates ?? new StoreExchangeRates();
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     references: options.references ?? new DbShippingReferences(),
@@ -234,12 +282,10 @@ export function resolveShippingDependencies(
     catalog: options.catalog ?? new DbShippingCatalog(),
     inventory: options.inventory ?? new F10ShippingInventory(),
     pickupPoints: options.pickupPoints ?? new CachedPickupPoints(),
-    carriers: new CarrierRuntime({
-      connectors: options.carrierConnectors ?? new LateBoundCarrierConnectors(),
-      apps: options.appCarriers ?? new NoAppCarriers(),
-      breakers: new CarrierBreakers(() => now().getTime()),
-      now,
-    }),
+    carriers,
+    rates: new LiveRates(carriers, exchangeRates),
+    exchangeRates,
+    appMethods: options.appMethods ?? new NoShippingAppExtensions(),
     now,
   };
 }

@@ -6,7 +6,6 @@ import { zonesForMethods } from './coverage.js';
 import {
   buildProfile,
   billableWeight,
-  computePrice,
   eligibility,
   type MethodCfg,
   type ProfileItem,
@@ -22,10 +21,10 @@ import {
   shzId,
   type MethodRow,
 } from './method-data.js';
-import { formatDecimal, roundCurrency } from './money.js';
+import { formatDecimal } from './money.js';
 import type { ShippingDependencies } from './ports.js';
 import { loadPackages, presentPacking } from './packages/package-data.js';
-import { deliveryOptionsService, presentEstimate } from './delivery-options.js';
+import { deliveryOptionsService, loadAccounts, presentEstimate } from './delivery-options.js';
 
 // F17 §8.4–8.6, §9.5 `delivery.simulate` (slice F17.2): which methods a cart can use for a
 // destination, why the others are not offered, and what each costs. Read-only. Estimates, pickup
@@ -94,18 +93,17 @@ export function deliveryHandlers(deps: ShippingDependencies) {
       const zoneName = new Map(zones.map((zone) => [zone.id, zone.name]));
       // §8.9 (F17.4): the source warehouse calendar decides the promised dates, at `at` or now.
       const now = input.at ? new Date(input.at) : new Date();
-      const source = await options.sourceOf(
-        {
-          channelId: channel.id,
-          currency: channel.currency,
-          decimals,
-          destination,
-          lines: items.map((item) => ({ variantId: item.variant_id, quantity: item.quantity })),
-          subtotal,
-          now,
-        },
-        items.map((item) => ({ variantId: item.variant_id, quantity: item.quantity })),
-      );
+      const ctx = {
+        channelId: channel.id,
+        currency: channel.currency,
+        decimals,
+        destination,
+        lines: items.map((item) => ({ variantId: item.variant_id, quantity: item.quantity })),
+        subtotal,
+        now,
+        eventContext: context,
+      };
+      const source = await options.sourceOf(ctx, ctx.lines);
       const rows = await db
         .select()
         .from(schema.shippingMethod)
@@ -117,12 +115,13 @@ export function deliveryHandlers(deps: ShippingDependencies) {
       const configs = new Map(
         (await loadMethodConfigs(rows, channel.id)).map((config) => [config.id, config]),
       );
+      const accounts = await loadAccounts(rows);
 
       const money = (units: bigint) => ({
         amount: formatDecimal(units, decimals),
         currency: channel.currency,
       });
-      const evaluate = (row: MethodRow, cfg: MethodCfg): SimulatedMethod => {
+      const evaluate = async (row: MethodRow, cfg: MethodCfg): Promise<SimulatedMethod> => {
         const base = {
           method_id: shmId(row.id),
           zone_id: shzId(row.shipping_zone_id),
@@ -141,26 +140,21 @@ export function deliveryHandlers(deps: ShippingDependencies) {
           price: null,
           original_price: null,
           is_free_by_threshold: false,
+          is_estimated_price: false,
         });
         if (!row.is_active) return refused({ code: 'METHOD_INACTIVE' });
         const reason = eligibility(cfg, destination, profile);
         if (reason) return refused(reason);
-        const estimate = presentEstimate(options.estimateFor(row, source.calendars, now));
-        const priced = computePrice(cfg, destination, profile, decimals);
-        if (!priced.ok) {
-          const fallback = cfg.listing?.fallback_price ?? null;
-          if (fallback === null) return refused({ code: priced.code });
-          return {
-            ...base,
-            offered: true,
-            reason_code: null,
-            reason_details: null,
-            price: money(roundCurrency(fallback, decimals)),
-            original_price: null,
-            is_free_by_threshold: false,
-            estimate,
-          };
-        }
+        const account =
+          row.carrier_account_id === null ? null : (accounts.get(row.carrier_account_id) ?? null);
+        const priced = await options.priceMethod(
+          ctx,
+          { row, cfg, account },
+          destination,
+          profile,
+          source,
+        );
+        if (!priced.ok) return refused(priced.reason);
         return {
           ...base,
           offered: true,
@@ -169,7 +163,8 @@ export function deliveryHandlers(deps: ShippingDependencies) {
           price: money(priced.amount),
           original_price: priced.free_applied ? money(priced.amount_before_free) : null,
           is_free_by_threshold: priced.free_applied,
-          estimate,
+          is_estimated_price: priced.estimated,
+          estimate: presentEstimate(priced.estimate),
         };
       };
 
@@ -178,7 +173,8 @@ export function deliveryHandlers(deps: ShippingDependencies) {
       for (const row of rows) {
         const cfg = configs.get(row.id);
         if (!cfg) continue;
-        const evaluated = evaluate(row, cfg);
+        // Sequential: live rates share the request's transaction.
+        const evaluated = await evaluate(row, cfg);
         if (evaluated.offered && cfg.use_dimensional_weight) {
           const weight = billableWeight(cfg, profile);
           if (weight > billable) billable = weight;

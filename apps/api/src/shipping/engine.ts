@@ -5,7 +5,7 @@ import {
   parsePostalPattern,
   type DELIVERY_REASON_CODES,
 } from '@commerce/contracts';
-import { ceilDiv, mul, ONE, roundCurrency } from './money.js';
+import { ceilDiv, divRoundHalfUp, mul, ONE, parseDecimal, roundCurrency } from './money.js';
 import { pack, volumeOf, volumetricGrams, type PackageCfg, type PackResult } from './packing.js';
 
 // F17 §8.3–8.6 as pure functions: the shipment profile of a cart, the eligibility checks 1–7 of
@@ -111,6 +111,10 @@ export type MethodCfg = {
   dim_divisor: number | null;
   /** The carrier account's divisor, used when the method has none (§8.6). */
   carrier_dim_divisor?: number | null | undefined;
+  /** The app of an `external_app` method (F17.6), raw uuid. */
+  external_app_id?: string | null | undefined;
+  /** The method's carrier account (F17.8): active, and able to quote rates. */
+  carrier?: { active: boolean; rates: boolean } | null | undefined;
   excluded_product_ids: ReadonlySet<string>;
   postal_rules: PostalRuleCfg[];
   /** The channel's listing, tiers of this channel. */
@@ -298,8 +302,18 @@ export function eligibility(
     }
     case 'free':
       break;
+    case 'carrier_calculated':
+      // An inactive account or one without rates is check 10 (the fallback price may stand in).
+      if (!method.carrier)
+        return { code: 'MISCONFIGURED', details: { missing: 'carrier_account' } };
+      break;
+    case 'external_app':
+      // The app prices its own methods (§8.4 C); the method gates and configures them.
+      if (!method.external_app_id) {
+        return { code: 'MISCONFIGURED', details: { missing: 'external_app_id' } };
+      }
+      break;
     default:
-      // carrier_calculated and external_app arrive with F17.8 and F17.6
       return { code: 'MISCONFIGURED', details: { missing: 'rate_type_not_available' } };
   }
   // 3 (BR-F17-17): excludes win; include rules need a matching postal code
@@ -369,23 +383,92 @@ export type PriceResult =
       amount: bigint;
       amount_before_free: bigint;
       free_applied: boolean;
+      /** The fallback price stood in for a live carrier rate (BR-F17-24). */
+      estimated: boolean;
     }
-  | { ok: false; code: 'NO_TIER' };
+  | { ok: false; code: 'NO_TIER' | 'CARRIER_UNAVAILABLE' };
 
-/** §8.5 for the simple rate types, in the channel currency's `decimals`. */
+const configText = (config: Record<string, unknown>, key: string, fallback: string) => {
+  const value = config[key];
+  return typeof value === 'string' && /^\d+(\.\d{1,4})?$/.test(value) ? value : fallback;
+};
+
+/**
+ * §8.5 `apply_markup_rounding`: `a × (1 + markup_percent / 100) + markup_fixed`, then the rounding
+ * policy (4-decimal units in, out). `up_to_99` is `⌈a + 0.01⌉ − 0.01`; currencies without minor
+ * units round `up_to_99` and `up_to_49_99` up to whole.
+ */
+export function applyMarkupRounding(
+  carrierAmount: bigint,
+  config: Record<string, unknown>,
+  decimals: number,
+): bigint {
+  const percent = parseDecimal(configText(config, 'markup_percent', '0'));
+  const fixed = parseDecimal(configText(config, 'markup_fixed', '0'));
+  let a = carrierAmount + divRoundHalfUp(carrierAmount * percent, 100n * ONE) + fixed;
+  if (a < 0n) a = 0n;
+  const whole = (units: bigint) => ceilDiv(units, ONE) * ONE;
+  const cent = ONE / 100n;
+  switch (config['rounding']) {
+    case 'up_to_whole':
+      return whole(a);
+    case 'up_to_99':
+      return decimals === 0 ? whole(a) : whole(a + cent) - cent;
+    case 'up_to_49_99': {
+      if (decimals === 0) return whole(a);
+      const base = (a / ONE) * ONE;
+      const half = base + ONE / 2n - cent;
+      if (a <= half) return half;
+      if (a <= base + ONE - cent) return base + ONE - cent;
+      return base + ONE + ONE / 2n - cent;
+    }
+    case 'nearest_whole':
+      return divRoundHalfUp(a, ONE) * ONE;
+    case 'nearest_0_10':
+      return divRoundHalfUp(a, ONE / 10n) * (ONE / 10n);
+    default:
+      return roundCurrency(a, decimals);
+  }
+}
+
+/**
+ * §8.5 per rate type, in the channel currency's `decimals`. `carrierRate` is the live rate of a
+ * `carrier_calculated` method in the channel currency (null when the carrier did not answer).
+ */
 export function computePrice(
   method: MethodCfg,
   destination: Destination,
   profile: Profile,
   decimals: number,
+  carrierRate: bigint | null = null,
 ): PriceResult {
   const listing = method.listing;
   if (!listing) return { ok: false, code: 'NO_TIER' };
   const weight = billableWeight(method, profile);
   let base: bigint;
+  let estimated = false;
   switch (method.rate_type) {
     case 'free':
-      return { ok: true, amount: 0n, amount_before_free: 0n, free_applied: false };
+      return {
+        ok: true,
+        amount: 0n,
+        amount_before_free: 0n,
+        free_applied: false,
+        estimated: false,
+      };
+    case 'carrier_calculated': {
+      if (carrierRate !== null) {
+        base = applyMarkupRounding(carrierRate, method.rate_config, decimals);
+        break;
+      }
+      const onFailure = method.rate_config['on_failure'] ?? 'fallback_price';
+      if (onFailure !== 'fallback_price' || listing.fallback_price === null) {
+        return { ok: false, code: 'CARRIER_UNAVAILABLE' };
+      }
+      base = listing.fallback_price;
+      estimated = true;
+      break;
+    }
     case 'flat':
       base = listing.price ?? 0n;
       break;
@@ -433,6 +516,7 @@ export function computePrice(
     amount: free ? 0n : before,
     amount_before_free: before,
     free_applied: free,
+    estimated,
   };
 }
 

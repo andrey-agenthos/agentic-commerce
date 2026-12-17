@@ -1,6 +1,7 @@
 import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import {
   carrierAccountGet,
+  carrierAccountList,
   countryList,
   integrationConnectionList,
   pickupPointSearch,
@@ -111,5 +112,12 @@ export function pickupPointSearchQuery(
 export function packagesQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, shippingPackageList, { first: 100 }),
+  );
+}
+
+/** The first 50 active carrier accounts, for the live-rate method editor (F17 §12.4). */
+export function carrierAccountsQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, carrierAccountList, { first: 50 }),
   );
 }

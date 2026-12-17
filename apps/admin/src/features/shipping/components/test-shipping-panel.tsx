@@ -280,7 +280,9 @@ export function TestShippingPanel({ open, onOpenChange }: TestShippingPanelProps
                           ? t(mm.test.reasonText[method.reason_code])
                           : method.is_free_by_threshold
                             ? t(mm.test.freeByThreshold)
-                            : null}
+                            : method.is_estimated_price
+                              ? t(mm.test.estimatedPrice)
+                              : null}
                       </td>
                       <td className="py-1.5 text-xs">
                         {method.packing && method.packing.error === null ? (

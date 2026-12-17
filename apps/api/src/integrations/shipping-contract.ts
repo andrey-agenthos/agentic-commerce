@@ -1,5 +1,6 @@
 import {
   CarrierAdapterPickupPointSchema,
+  CarrierAdapterRatesSchema,
   CarrierAdapterServiceSchema,
   CarrierPickupPointPageSchema,
 } from '@commerce/contracts';
@@ -16,7 +17,14 @@ export const ListServicesOutput = z.object({
 
 export const SHIPPING_METHOD_CONTRACTS: Record<string, MethodContract> = {
   list_services: { timeoutMs: 10_000, effect: 'read', output: ListServicesOutput },
-  get_rates: { capability: 'rates.quote', timeoutMs: 8_000, effect: 'read', syncPath: true },
+  /** F17.8: live rates on the checkout path (`{ship_from, ship_to, packages, declared_value, services?, ship_date?}`). */
+  get_rates: {
+    capability: 'rates.quote',
+    timeoutMs: 8_000,
+    effect: 'read',
+    syncPath: true,
+    output: CarrierAdapterRatesSchema,
+  },
   search_pickup_points: {
     capability: 'pickup_points.search',
     timeoutMs: 5_000,

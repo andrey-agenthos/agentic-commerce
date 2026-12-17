@@ -1,5 +1,6 @@
 import { ApiRequestError } from '@commerce/api-client';
 import {
+  RATE_ROUNDINGS,
   shippingMethodCreate,
   shippingMethodUpdate,
   type ErrorBody,
@@ -10,7 +11,17 @@ import { methodMessages as mm } from './method-messages';
 import { shippingMessages as m } from './messages';
 import { patternProblem } from './zone-form';
 
-export type RateType = 'flat' | 'per_item' | 'weight_based' | 'price_based' | 'table' | 'free';
+export type RateType =
+  | 'flat'
+  | 'per_item'
+  | 'weight_based'
+  | 'price_based'
+  | 'table'
+  | 'free'
+  | 'carrier_calculated'
+  | 'external_app';
+export type Rounding = (typeof RATE_ROUNDINGS)[number];
+export type OnFailure = 'fallback_price' | 'hide_method';
 export type Fulfillment = 'ship_to_address' | 'pickup_point';
 export type TierDimension = 'weight' | 'price' | 'quantity';
 
@@ -21,6 +32,8 @@ export const RATE_TYPES: readonly RateType[] = [
   'price_based',
   'table',
   'free',
+  'carrier_calculated',
+  'external_app',
 ];
 export const FULFILLMENT_TYPES: readonly Fulfillment[] = ['ship_to_address', 'pickup_point'];
 export const TIER_DIMENSIONS: readonly TierDimension[] = ['weight', 'price', 'quantity'];
@@ -81,6 +94,37 @@ export type MethodValues = {
   translations: TranslationValues[];
   exclude_ids: string;
   include_ids: string;
+  /** Live carrier rates (F17.8, §5.5.1). */
+  carrier_account_id: string;
+  carrier_service_code: string;
+  markup_percent: string;
+  markup_fixed: string;
+  rounding: Rounding;
+  on_failure: OnFailure;
+  cache_ttl_seconds: string;
+  timeout_ms: string;
+  use_carrier_estimate: boolean;
+  /** App methods (F17.6): the app (`app_…`); its cache is `cache_ttl_seconds`. */
+  external_app_id: string;
+};
+
+export const APP_METHOD_FIELDS = ['external_app_id', 'cache_ttl_seconds'] as const;
+
+export const LIVE_RATE_FIELDS = [
+  'carrier_account_id',
+  'carrier_service_code',
+  'markup_percent',
+  'markup_fixed',
+  'rounding',
+  'on_failure',
+  'cache_ttl_seconds',
+  'timeout_ms',
+  'use_carrier_estimate',
+] as const;
+
+const configString = (config: Record<string, unknown>, key: string) => {
+  const value = config[key];
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 };
 
 const text = (value: string | null | undefined) => value ?? '';
@@ -158,7 +202,7 @@ export function methodToValues(
     fulfillment_type:
       method.fulfillment_type === 'pickup_point' ? 'pickup_point' : 'ship_to_address',
     rate_type: (RATE_TYPES as readonly string[]).includes(method.rate_type)
-      ? (method.rate_type as RateType)
+      ? method.rate_type
       : 'flat',
     is_active: method.is_active,
     table_dimension: dimensionOf(method),
@@ -208,7 +252,38 @@ export function methodToValues(
     })),
     exclude_ids: '',
     include_ids: '',
+    carrier_account_id: text(method.carrier_account_id),
+    carrier_service_code: text(method.carrier_service_code),
+    markup_percent: configString(method.rate_config, 'markup_percent'),
+    markup_fixed: configString(method.rate_config, 'markup_fixed'),
+    rounding: (RATE_ROUNDINGS as readonly string[]).includes(
+      configString(method.rate_config, 'rounding'),
+    )
+      ? (configString(method.rate_config, 'rounding') as Rounding)
+      : 'none',
+    on_failure:
+      method.rate_config['on_failure'] === 'hide_method' ? 'hide_method' : 'fallback_price',
+    cache_ttl_seconds: configString(method.rate_config, 'cache_ttl_seconds'),
+    timeout_ms: configString(method.rate_config, 'timeout_ms'),
+    use_carrier_estimate: method.use_carrier_estimate,
+    external_app_id: text(method.external_app_id),
   };
+}
+
+/** §5.5.1 `rate_config` of a live-rate method from the editor's fields (empty = default). */
+export function liveRateConfig(values: MethodValues): Record<string, unknown> {
+  const whole = (value: string) => (value.trim() === '' ? undefined : Number(value.trim()));
+  const config: Record<string, unknown> = {
+    rounding: values.rounding,
+    on_failure: values.on_failure,
+  };
+  if (values.markup_percent.trim() !== '') config['markup_percent'] = values.markup_percent.trim();
+  if (values.markup_fixed.trim() !== '') config['markup_fixed'] = values.markup_fixed.trim();
+  const ttl = whole(values.cache_ttl_seconds);
+  if (ttl !== undefined) config['cache_ttl_seconds'] = ttl;
+  const timeout = whole(values.timeout_ms);
+  if (timeout !== undefined) config['timeout_ms'] = timeout;
+  return config;
 }
 
 /** An unsaved method (version 0) the create page edits. */
@@ -329,6 +404,9 @@ export function methodBody(
   rateConfig: Record<string, unknown>,
 ) {
   const take = (...fields: string[]) => changed === null || fields.some((f) => changed.has(f));
+  const live = values.rate_type === 'carrier_calculated';
+  const appRate = values.rate_type === 'external_app';
+  const ttl = values.cache_ttl_seconds.trim();
   return {
     ...(take('name') ? { name: values.name.trim() } : {}),
     ...(take('internal_name') ? { internal_name: nullable(values.internal_name) } : {}),
@@ -340,6 +418,24 @@ export function methodBody(
     ...(take('min_weight_grams') ? { min_weight_grams: nullable(values.min_weight_grams) } : {}),
     ...(take('max_weight_grams') ? { max_weight_grams: nullable(values.max_weight_grams) } : {}),
     ...(take(...PARCEL_FIELDS) ? { max_parcel: parcelPayload(values) } : {}),
+    ...(take('carrier_account_id') && live
+      ? { carrier_account_id: nullable(values.carrier_account_id) }
+      : {}),
+    ...(take('carrier_service_code') && live
+      ? { carrier_service_code: nullable(values.carrier_service_code) }
+      : {}),
+    ...(take('use_carrier_estimate') && live
+      ? { use_carrier_estimate: values.use_carrier_estimate }
+      : {}),
+    ...(live && take('rate_type', ...LIVE_RATE_FIELDS)
+      ? { rate_config: liveRateConfig(values) }
+      : {}),
+    ...(take('rate_type', 'external_app_id') && appRate
+      ? { external_app_id: nullable(values.external_app_id) }
+      : {}),
+    ...(appRate && take('rate_type', 'cache_ttl_seconds')
+      ? { rate_config: ttl === '' ? {} : { cache_ttl_seconds: Number(ttl) } }
+      : {}),
   };
 }
 
@@ -424,11 +520,47 @@ export function methodIssues(
   for (const name of ['max_length_mm', 'max_width_mm', 'max_height_mm'] as const) {
     amount(name, values[name]);
   }
+  const live = values.rate_type === 'carrier_calculated';
+  if (live) {
+    if (values.carrier_account_id === '') add('carrier_account_id', t(mm.live.accountRequired));
+    if (
+      values.markup_percent.trim() !== '' &&
+      (!/^\d{1,3}(\.\d{1,2})?$/.test(values.markup_percent.trim()) ||
+        Number(values.markup_percent) > 500)
+    ) {
+      add('markup_percent', t(mm.live.markupInvalid));
+    }
+    amount('markup_fixed', values.markup_fixed);
+    const integer = (name: 'cache_ttl_seconds' | 'timeout_ms', min: number, max: number) => {
+      const raw = values[name].trim();
+      if (raw === '') return;
+      const value = Number(raw);
+      if (!Number.isInteger(value) || value < min || value > max) {
+        add(name, t(mm.live.rangeInvalid, { min, max }));
+      }
+    };
+    integer('cache_ttl_seconds', 0, 86_400);
+    integer('timeout_ms', 100, 8000);
+  }
+  if (values.rate_type === 'external_app') {
+    if (!/^app_\w+$/.test(values.external_app_id.trim())) {
+      add('external_app_id', t(mm.app.appRequired));
+    }
+    const raw = values.cache_ttl_seconds.trim();
+    const ttl = Number(raw);
+    if (raw !== '' && (!Number.isInteger(ttl) || ttl < 0 || ttl > 86_400)) {
+      add('cache_ttl_seconds', t(mm.live.rangeInvalid, { min: 0, max: 86_400 }));
+    }
+  }
   values.listings.forEach((listing, index) => {
     if (!listing.listed) return;
     const at = (field: string) => `listings.${String(index)}.${field}`;
     const priced = values.rate_type === 'flat' || values.rate_type === 'per_item';
     amount(at('price'), listing.price, priced);
+    if (live && values.on_failure === 'fallback_price' && listing.enabled) {
+      if (listing.fallback_price.trim() === '')
+        add(at('fallback_price'), t(mm.live.fallbackRequired));
+    }
     for (const field of [
       'additional_item',
       'min_order_value',

@@ -3,7 +3,8 @@ import {
   MAX_EXCLUDED_PRODUCTS_PER_METHOD,
   MAX_METHODS_PER_ZONE,
   MAX_POSTAL_RULES_PER_METHOD,
-  SIMPLE_RATE_TYPES,
+  BUILT_RATE_TYPES,
+  CarrierRateConfigSchema,
   assertExpectedVersion,
   decodePublicId,
   resolveList,
@@ -190,6 +191,25 @@ function tierBasis(
 }
 
 function checkRateConfig(rateType: string, config: Record<string, unknown>): void {
+  if (rateType === 'external_app') {
+    const keys = Object.keys(config).filter((key) => key !== 'cache_ttl_seconds');
+    const ttl = config['cache_ttl_seconds'];
+    if (keys.length > 0) throw invalid(`rate_config.${keys[0]}`, 'invalid_rate_config');
+    if (
+      ttl !== undefined &&
+      (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 0 || ttl > 86_400)
+    ) {
+      throw invalid('rate_config.cache_ttl_seconds', 'invalid_rate_config');
+    }
+  }
+  if (rateType === 'carrier_calculated') {
+    const parsed = CarrierRateConfigSchema.safeParse(config);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const path = issue?.path.map(String).join('.') ?? '';
+      throw invalid(path === '' ? 'rate_config' : `rate_config.${path}`, 'invalid_rate_config');
+    }
+  }
   if (rateType === 'table') {
     const dimension = config['dimension'];
     if (
@@ -314,6 +334,15 @@ export function methodHandlers(deps: ShippingDependencies) {
     const price = (merged['price_amount'] as string | null | undefined) ?? null;
     if (enabled && PRICE_FROM_LISTING.has(method.rate_type) && price === null) {
       throw invalid(`${field}.price`, 'price_required', { rate_type: method.rate_type });
+    }
+    // §5.7: a live-rate method that falls back to a price needs that price (BR-F17-24).
+    if (
+      enabled &&
+      method.rate_type === 'carrier_calculated' &&
+      (method.rate_config['on_failure'] ?? 'fallback_price') === 'fallback_price' &&
+      ((merged['fallback_price_amount'] as string | null | undefined) ?? null) === null
+    ) {
+      throw invalid(`${field}.fallback_price`, 'fallback_price_required');
     }
     const min = merged['min_order_value_amount'] as string | null | undefined;
     const max = merged['max_order_value_amount'] as string | null | undefined;
@@ -559,7 +588,7 @@ export function methodHandlers(deps: ShippingDependencies) {
     }
     const rateType = input.rate_type ?? base.rate_type;
     if (input.rate_type !== undefined) {
-      if (!(SIMPLE_RATE_TYPES as readonly string[]).includes(input.rate_type)) {
+      if (!(BUILT_RATE_TYPES as readonly string[]).includes(input.rate_type)) {
         throw invalid('rate_type', 'rate_type_not_available');
       }
       out.rate_type = input.rate_type;
@@ -580,7 +609,15 @@ export function methodHandlers(deps: ShippingDependencies) {
         out.carrier_account_id = id;
       }
     }
-    if (has(input.external_app_id)) throw invalid('external_app_id', 'not_available');
+    if (input.external_app_id !== undefined) {
+      if (input.external_app_id === null) out.external_app_id = null;
+      else {
+        // F04 apps have no table yet (§5.5): any well-formed app id is accepted.
+        const id = decodePublicId('app', input.external_app_id);
+        if (id === undefined) throw notFound('external_app_id');
+        out.external_app_id = id;
+      }
+    }
     if (input.carrier_service_code !== undefined)
       out.carrier_service_code = input.carrier_service_code;
     if (input.pickup_point_provider !== undefined)
@@ -670,6 +707,29 @@ export function methodHandlers(deps: ShippingDependencies) {
     }
   }
 
+  /** BR-F17-10: a live-rate method needs a carrier account that quotes rates (F17.8). */
+  async function checkCarrierRates(row: {
+    rate_type: string;
+    carrier_account_id: string | null;
+    external_app_id?: string | null | undefined;
+  }): Promise<void> {
+    // §5.5: `external_app_id` is required iff the rate type is `external_app` (F17.6).
+    const appId = row.external_app_id ?? null;
+    if (row.rate_type === 'external_app' && appId === null) {
+      throw invalid('external_app_id', 'required_for_external_app');
+    }
+    if (row.rate_type !== 'external_app' && appId !== null) {
+      throw invalid('external_app_id', 'only_for_external_app');
+    }
+    if (row.rate_type !== 'carrier_calculated') return;
+    if (row.carrier_account_id === null) {
+      throw invalid('carrier_account_id', 'required_for_carrier_calculated');
+    }
+    const found = await db.execute(sql`select 1 from carrier_account
+      where id = ${row.carrier_account_id}::uuid and (capabilities->>'rates')::boolean limit 1`);
+    if (found.rows.length === 0) throw invalid('carrier_account_id', 'rates_not_supported');
+  }
+
   /** An enabled service of the method's carrier account (§9.3 CARRIER_SERVICE_UNKNOWN, F17.7). */
   async function checkCarrierService(row: {
     carrier_account_id: string | null;
@@ -731,6 +791,17 @@ export function methodHandlers(deps: ShippingDependencies) {
         carrier_account_id: values.carrier_account_id ?? null,
         carrier_service_code: values.carrier_service_code ?? null,
       });
+      await checkCarrierRates({
+        rate_type: values.rate_type ?? 'flat',
+        carrier_account_id: values.carrier_account_id ?? null,
+        external_app_id: values.external_app_id ?? null,
+      });
+      if (
+        (values.rate_type ?? 'flat') === 'carrier_calculated' &&
+        values.rate_config === undefined
+      ) {
+        values.rate_config = {};
+      }
       let row: MethodRow | undefined;
       try {
         [row] = await db
@@ -794,9 +865,26 @@ export function methodHandlers(deps: ShippingDependencies) {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- both are handled before
       const { id: _id, expected_version: _v, ...fields } = input;
       const values = await fieldValues(fields as FieldInput, current);
+      // Leaving `external_app` drops its app unless the input names one (F17.6).
+      if (
+        values.rate_type !== undefined &&
+        values.rate_type !== 'external_app' &&
+        values.external_app_id === undefined
+      ) {
+        values.external_app_id = null;
+      }
       const next = { ...current, ...values } as MethodRow;
       checkMerged(next);
       await checkCarrierService(next);
+      await checkCarrierRates(next);
+      if (
+        values.rate_type === 'carrier_calculated' &&
+        current.rate_type !== 'carrier_calculated' &&
+        values.rate_config === undefined
+      ) {
+        // The settings of the previous rate type do not carry over.
+        values.rate_config = {};
+      }
       if (values.rate_type !== undefined && values.rate_type !== current.rate_type) {
         // The tiers of a method belong to its rate type; a change starts them over.
         await db.execute(

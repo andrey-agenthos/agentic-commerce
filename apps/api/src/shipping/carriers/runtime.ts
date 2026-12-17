@@ -38,7 +38,7 @@ export interface CarrierConnectors {
     connectionId: string,
     method: string,
     input: unknown,
-    options?: { idempotencyKey?: string; background?: boolean },
+    options?: { idempotencyKey?: string; background?: boolean; deadlineMs?: number },
   ): Promise<ConnectorResult>;
 }
 
@@ -469,12 +469,49 @@ export class CarrierRuntime {
       appPoint?: ExtensionPoint;
       idempotencyKey?: string;
       background?: boolean;
+      /** Gives up after this many ms (a live rate's `timeout_ms`); a timeout is an outage. */
+      deadlineMs?: number;
+      /** A throw (e.g. the connection is no longer active) answers unavailable instead (checkout path). */
+      failOpen?: boolean;
     } = {},
   ): Promise<CarrierResult> {
     const breakers = this.deps.breakers;
     if (!breakers.admit(account.id)) {
       return unavailable('circuit_open');
     }
+    let result: CarrierResult;
+    try {
+      result = await this.#dispatch(account, method, input, options);
+    } catch (error) {
+      if (!options.failOpen) throw error;
+      // A connection that is no longer active (F24 throws) or an unexpected failure: unavailable.
+      result = unavailable(error instanceof Error ? error.message.slice(0, 200) : 'error');
+    }
+    const outage = !result.ok && isOutage(result.error);
+    const outcome = breakers.record(account.id, !outage);
+    let signal: HealthSignal;
+    if (result.ok) signal = { kind: 'success' };
+    else if (result.error.code === 'CARRIER_AUTH_FAILED')
+      signal = { kind: 'auth_error', error: result.error.message };
+    else if (outcome.opened) signal = { kind: 'breaker_open', error: result.error.message };
+    else if (outage)
+      signal = { kind: 'failure', error: result.error.message, failingForMs: outcome.failingForMs };
+    else signal = { kind: 'success' };
+    await this.applyHealth(account, signal, context);
+    return result;
+  }
+
+  async #dispatch(
+    account: AccountRow,
+    method: string,
+    input: unknown,
+    options: {
+      appPoint?: ExtensionPoint;
+      idempotencyKey?: string;
+      background?: boolean;
+      deadlineMs?: number;
+    },
+  ): Promise<CarrierResult> {
     let result: CarrierResult;
     if (account.app_id !== null) {
       if (!options.appPoint) {
@@ -500,23 +537,13 @@ export class CarrierRuntime {
         {
           ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
           ...(options.background ? { background: true } : {}),
+          ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
         },
       );
       result = answer.ok
         ? { ok: true, output: answer.output }
         : { ok: false, error: normalizeAdapterError(answer.error) };
     }
-    const outage = !result.ok && isOutage(result.error);
-    const outcome = breakers.record(account.id, !outage);
-    let signal: HealthSignal;
-    if (result.ok) signal = { kind: 'success' };
-    else if (result.error.code === 'CARRIER_AUTH_FAILED')
-      signal = { kind: 'auth_error', error: result.error.message };
-    else if (outcome.opened) signal = { kind: 'breaker_open', error: result.error.message };
-    else if (outage)
-      signal = { kind: 'failure', error: result.error.message, failingForMs: outcome.failingForMs };
-    else signal = { kind: 'success' };
-    await this.applyHealth(account, signal, context);
     return result;
   }
 

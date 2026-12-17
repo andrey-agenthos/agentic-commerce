@@ -14,6 +14,8 @@ export type WarehouseCalendar = {
   processingDays: number;
   businessDays: readonly number[];
   holidays: readonly Holiday[];
+  /** The ship-from address (01 §5.1), the origin of live carrier rates (F17.8). */
+  address?: Record<string, unknown> | null | undefined;
 };
 
 /** The shipping facts of a method that §8.9 reads (overrides of the warehouse calendar). */

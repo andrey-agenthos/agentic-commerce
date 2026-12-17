@@ -188,7 +188,8 @@ export async function presentMethods(rows: readonly MethodRow[]): Promise<Shippi
       carrier_service_code: row.carrier_service_code,
       pickup_point_provider: row.pickup_point_provider,
       pickup_point_types: row.pickup_point_types,
-      external_app_id: row.external_app_id,
+      external_app_id:
+        row.external_app_id === null ? null : encodePublicId('app', row.external_app_id),
       min_weight_grams: row.min_weight_grams,
       max_weight_grams: row.max_weight_grams,
       max_parcel: {
@@ -308,10 +309,12 @@ export async function loadMethodConfigs(
   const divisors =
     accountIds.length === 0
       ? { rows: [] }
-      : await db.execute<{ id: string; dim_divisor: number }>(
-          sql`select id, dim_divisor from carrier_account where id in (${idList(accountIds)})`,
+      : await db.execute<{ id: string; dim_divisor: number; is_active: boolean; rates: boolean }>(
+          sql`select id, dim_divisor, is_active, coalesce((capabilities->>'rates')::boolean, false) as rates
+            from carrier_account where id in (${idList(accountIds)})`,
         );
   const divisorOf = new Map(divisors.rows.map((row) => [row.id, row.dim_divisor]));
+  const accountOf = new Map(divisors.rows.map((row) => [row.id, row]));
   const listingOf = new Map(listings.rows.map((row) => [row.shipping_method_id, row]));
   const tiersOf = groupBy(tiers.rows, (row) => row.shipping_method_id);
   const rulesOf = groupBy(rules.rows, (row) => row.shipping_method_id);
@@ -335,6 +338,12 @@ export async function loadMethodConfigs(
       dim_divisor: row.dim_divisor,
       carrier_dim_divisor:
         row.carrier_account_id === null ? null : (divisorOf.get(row.carrier_account_id) ?? null),
+      external_app_id: row.external_app_id,
+      carrier: (() => {
+        const account =
+          row.carrier_account_id === null ? undefined : accountOf.get(row.carrier_account_id);
+        return account ? { active: account.is_active, rates: account.rates } : null;
+      })(),
       excluded_product_ids: new Set(
         (excludedOf.get(row.id) ?? []).map((entry) => entry.product_id),
       ),

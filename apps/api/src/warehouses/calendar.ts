@@ -11,6 +11,7 @@ type CalendarRow = {
   processing_days: number;
   business_days: number[];
   holidays: Record<string, unknown>[] | null;
+  address: Record<string, unknown> | null;
 };
 
 /** A stored holiday entry; the legacy `recurring` key counts as `month_day`. */
@@ -31,7 +32,7 @@ export async function warehouseCalendars(
   if (ids.length === 0) return out;
   const found = await db.execute<CalendarRow>(sql`
     select id, timezone, fulfillment_cutoff_time::text as fulfillment_cutoff_time, processing_days,
-      business_days, holidays
+      business_days, holidays, address
     from warehouse
     where deleted_at is null and id in (${sql.join(
       [...new Set(ids)].map((id) => sql`${id}::uuid`),
@@ -45,6 +46,7 @@ export async function warehouseCalendars(
       processingDays: row.processing_days,
       businessDays: row.business_days.map(Number),
       holidays: (row.holidays ?? []).map(holidayOf),
+      address: row.address,
     });
   }
   return out;

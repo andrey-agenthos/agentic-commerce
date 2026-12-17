@@ -12,7 +12,9 @@ import { useMethodEditor } from '../hooks/use-method-editor';
 import { methodMessages as mm } from '../lib/method-messages';
 import { shippingMessages as m } from '../lib/messages';
 import { MethodGeneralCard } from './method-general-card';
+import { MethodAppCard } from './method-app-card';
 import { MethodListingsCard } from './method-listings-card';
+import { MethodLiveRatesCard } from './method-live-rates-card';
 import { MethodRestrictionsCard } from './method-restrictions-card';
 import { MethodTiersCard } from './method-tiers-card';
 import { MethodTranslationsCard } from './method-translations-card';
@@ -27,6 +29,16 @@ const FIELD_LABEL: Record<string, MessageDescriptor> = {
   tiers: mm.fields.tiers,
   postal_rules: mm.fields.postalRules,
   translations: mm.fields.translations,
+  carrier_account_id: mm.fields.liveRates,
+  carrier_service_code: mm.fields.liveRates,
+  markup_percent: mm.fields.liveRates,
+  markup_fixed: mm.fields.liveRates,
+  rounding: mm.fields.liveRates,
+  on_failure: mm.fields.liveRates,
+  cache_ttl_seconds: mm.fields.liveRates,
+  timeout_ms: mm.fields.liveRates,
+  use_carrier_estimate: mm.fields.liveRates,
+  external_app_id: mm.fields.appMethods,
 };
 
 type MethodEditorProps = { method: ShippingMethod; zone: ShippingZone };
@@ -122,6 +134,8 @@ export function MethodEditor({ method, zone }: MethodEditorProps) {
         main={
           <>
             <MethodGeneralCard creating={creating} />
+            <MethodLiveRatesCard />
+            <MethodAppCard />
             <MethodListingsCard />
             <MethodTiersCard />
             <MethodRestrictionsCard
