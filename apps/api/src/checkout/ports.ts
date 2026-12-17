@@ -18,6 +18,7 @@ import {
   type CheckoutDeliveryOptions,
 } from '../shipping/checkout-delivery.js';
 import { CheckoutTaxes } from '../taxes/checkout-taxes.js';
+import type { PipelineDeps } from './pricing/pipeline.js';
 import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
 
 // Ports of the checkout module (F15). F15 reads other modules only through these: F07 variants and
@@ -303,6 +304,8 @@ export type CheckoutDependencies = {
 
 export type CheckoutModuleOptions = Partial<Omit<CheckoutDependencies, 'steps'>> & {
   steps?: Partial<PricingSteps>;
+  /** F16's view of checkouts (§9.3), bound to these dependencies at start-up (F15.9). */
+  paymentBridge?: { bind(deps: CheckoutDependencies, pipeline: PipelineDeps): void };
 };
 
 export function resolveCheckoutDependencies(

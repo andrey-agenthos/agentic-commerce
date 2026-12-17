@@ -105,14 +105,19 @@ type MutationResult = {
   silent?: boolean;
 };
 
-export function checkoutHandlers(deps: CheckoutDependencies) {
-  const pipeline: PipelineDeps = {
+/** The pricing pipeline of the checkout module's dependencies. */
+export function pipelineOf(deps: CheckoutDependencies): PipelineDeps {
+  return {
     catalog: deps.catalog,
     steps: deps.steps,
     now: deps.now,
     checkoutProblems: addressProblems(deps.customers),
     stock: deps.stock,
   };
+}
+
+export function checkoutHandlers(deps: CheckoutDependencies) {
+  const pipeline = pipelineOf(deps);
 
   const lineContext = (
     context: OperationContext,

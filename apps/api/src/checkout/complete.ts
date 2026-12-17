@@ -103,30 +103,31 @@ async function snapshotOf(
   };
 }
 
-export function completionHandler(deps: CheckoutDependencies, pipeline: PipelineDeps) {
-  async function redemptionFacts(row: CheckoutRow) {
-    const applied = await discountsOf(row.id);
-    return {
-      checkoutId: row.id,
-      channelId: row.channel_id,
-      currency: row.currency,
-      customerId: row.customer_id,
-      email: row.email,
-      applied: applied.map((d) => ({
-        source: d.source,
-        source_id: d.source_id,
-        promotion_rule_id: d.promotion_rule_id,
-        voucher_code_id: d.voucher_code_id,
-        amount: unitsOf(d.amount),
-        application_count: d.application_count,
-      })),
-      codeIds: row.promo_codes.flatMap((code) =>
-        code.status === 'applied' && code.voucher_code_id ? [code.voucher_code_id] : [],
-      ),
-      now: deps.now(),
-    };
-  }
+/** F13 redemption facts of a priced checkout (stored discounts, applied codes). */
+export async function redemptionFactsOf(row: CheckoutRow, now: Date) {
+  const applied = await discountsOf(row.id);
+  return {
+    checkoutId: row.id,
+    channelId: row.channel_id,
+    currency: row.currency,
+    customerId: row.customer_id,
+    email: row.email,
+    applied: applied.map((d) => ({
+      source: d.source,
+      source_id: d.source_id,
+      promotion_rule_id: d.promotion_rule_id,
+      voucher_code_id: d.voucher_code_id,
+      amount: unitsOf(d.amount),
+      application_count: d.application_count,
+    })),
+    codeIds: row.promo_codes.flatMap((code) =>
+      code.status === 'applied' && code.voucher_code_id ? [code.voucher_code_id] : [],
+    ),
+    now,
+  };
+}
 
+export function completionHandler(deps: CheckoutDependencies, pipeline: PipelineDeps) {
   async function finished(row: CheckoutRow, alreadyCompleted: boolean) {
     const order = row.order_id ? await deps.orders.find(row.order_id) : null;
     if (!order) throw checkoutError('CHECKOUT_NOT_ACTIVE', 'id');
@@ -205,7 +206,7 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
     await assertPaid(current, decimals);
 
     // 6.–7. F13 reserve, F18 order, F13 commit, F16 reassignment, status.
-    const facts = await redemptionFacts(current);
+    const facts = await redemptionFactsOf(current, deps.now());
     try {
       await deps.discounts.reserve(facts);
       const order = await deps.orders.create(context, await snapshotOf(current, priced.lines));

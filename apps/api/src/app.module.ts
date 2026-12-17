@@ -50,6 +50,11 @@ import { DiscountRefundCredits } from './discounts/refund-credits.js';
 import { resolveDiscountDependencies } from './discounts/ports.js';
 import { PriceListsModule, type PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import { CheckoutModule } from './checkout/checkout.module.js';
+import {
+  CheckoutAndOrderStatuses,
+  CheckoutAndOrderTargets,
+  CheckoutPaymentBridge,
+} from './checkout/payment-bridge.js';
 import type { CheckoutModuleOptions } from './checkout/ports.js';
 import { ChannelCheckoutSettingsProvider } from './checkout/settings.js';
 import {
@@ -212,6 +217,8 @@ export class AppModule implements OnApplicationShutdown {
     // payment-status callback F16 calls after every transaction recompute.
     // F13.14: store credit and gift card refund destinations come from the discounts module.
     const orderDeps = resolveOrderDependencies({ credits: new DiscountRefundCredits(), ...orders });
+    // F15.9: the checkout side of the F16 contracts, bound by CheckoutModule at start-up.
+    const checkoutPayments = new CheckoutPaymentBridge();
     // F04.11: one client per process, so the circuit breakers and the response cache are shared.
     const extensionClient = new SyncExtensionClient({
       vault: resolveWebhookDependencies(webhooks).vault,
@@ -302,8 +309,12 @@ export class AppModule implements OnApplicationShutdown {
               PaymentsModule.forRoot({
                 platformDomain: config.platformDomain,
                 extensions: new AppPaymentExtensions(extensionClient),
-                targets: new OrderPaymentTargets(),
-                statuses: new OrderPaymentStatuses(orderDeps),
+                // F15 answers for checkouts, F18 for orders (F15.9).
+                targets: new CheckoutAndOrderTargets(checkoutPayments, new OrderPaymentTargets()),
+                statuses: new CheckoutAndOrderStatuses(
+                  checkoutPayments,
+                  new OrderPaymentStatuses(orderDeps),
+                ),
                 orderRefunds: new OrderGrantedRefunds(orderDeps),
                 ...payments,
               }),
@@ -313,7 +324,11 @@ export class AppModule implements OnApplicationShutdown {
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),
               OrdersModule.forRoot(orderDeps),
-              CheckoutModule.forRoot({ orders: new OrderFromCheckout(orderDeps), ...checkout }),
+              CheckoutModule.forRoot({
+                orders: new OrderFromCheckout(orderDeps),
+                paymentBridge: checkoutPayments,
+                ...checkout,
+              }),
               IntegrationsModule.forRoot({
                 references: new CarrierConnectionReferences(),
                 ...integrations,

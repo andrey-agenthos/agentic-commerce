@@ -1639,6 +1639,11 @@ Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in 
 - **Ports:** `CheckoutOrders` (F18, `orders/from-checkout.ts`, bound in `app.module.ts`; fails closed with SERVICE_UNAVAILABLE when absent), `CheckoutPayments` (F16 `payments/checkout-payments.ts` `CheckoutPaymentService`, bound by `CheckoutModule` through `ModuleRef`): `summary` (authorized, charged, pending, offline pending — an offline transaction covering the due amount allows completion) and `reassignToOrder`. Requirement `none` and `amount_due = 0` skip the check.
 - **Order snapshot** (`CheckoutOrderSnapshot` in `checkout/ports.ts`): raw ids, lines with their final unit prices and totals, delivery (kind, method name, warehouse, shipping net/gross, F17 snapshot), totals, metadata. `prices_entered_with_tax` is inferred from the lines (base = undiscounted gross) until F12 exposes the channel basis to F15.
 - **Not built yet:** `checkout.validate` hook, captcha, terms, F14 `resolve_for_order` and address saving, F20 loyalty commit, gift card tenders, idempotency records (the repeat call returns the order instead), recovery fields.
+
+**Build notes (implementation, F15.9 — partial)**
+
+- **Built:** F15's side of the F16 contracts in `apps/api/src/checkout/payment-bridge.ts`, composed with F18's order side in `app.module.ts` (`CheckoutAndOrderTargets`, `CheckoutAndOrderStatuses`); `CheckoutModule` binds it to its dependencies at start-up. `PaymentTargets.checkout` = the checkout row (`entitled` = `amount_due`, status, countries, delivery kind). `checkout.prepare_for_payment` locks the checkout, forces a recalculation (which re-syncs the F10 reservations), returns `amount_due` and the blocking problems except the payment ones (F16 maps them to CHECKOUT_NOT_READY_FOR_PAYMENT) and, when there are none, F13 `reserve`s the discounts. `checkout.on_payment_status_changed` caches `authorized`/`charged`/`authorize_status`/`charge_status` on the checkout.
+- **Not yet:** reservation TTL extended to the payment session TTL (F10 `hold_for_payment` is only used at completion), the `amount` argument, `reservation_expires_at` in the result, `checkout.fully_authorized`/`checkout.fully_paid` events, the auto-complete job (§8.9) and paid-not-completed alerts (AC-F15-12).
 ---
 
 ## 17. Open questions

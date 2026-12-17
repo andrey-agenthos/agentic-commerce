@@ -25,7 +25,7 @@ import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/c
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { CheckoutPaymentService } from '../payments/checkout-payments.js';
-import { checkoutHandlers } from './handlers.js';
+import { checkoutHandlers, pipelineOf } from './handlers.js';
 import {
   LateBoundCheckoutPayments,
   resolveCheckoutDependencies,
@@ -34,6 +34,7 @@ import {
 } from './ports.js';
 
 const CHECKOUT_DEPENDENCIES = Symbol('CHECKOUT_DEPENDENCIES');
+const CHECKOUT_PAYMENT_BRIDGE = Symbol('CHECKOUT_PAYMENT_BRIDGE');
 
 /** Binds the cart & checkout operations of F15. */
 @Module({})
@@ -42,6 +43,8 @@ export class CheckoutModule implements OnModuleInit {
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CHECKOUT_DEPENDENCIES) private readonly deps: CheckoutDependencies,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(CHECKOUT_PAYMENT_BRIDGE)
+    private readonly paymentBridge: CheckoutModuleOptions['paymentBridge'] | null,
   ) {}
 
   /** Binds F16's checkout payment service when the payments module is loaded (F15.8). */
@@ -59,12 +62,14 @@ export class CheckoutModule implements OnModuleInit {
       module: CheckoutModule,
       providers: [
         { provide: CHECKOUT_DEPENDENCIES, useValue: resolveCheckoutDependencies(options) },
+        { provide: CHECKOUT_PAYMENT_BRIDGE, useValue: options.paymentBridge ?? null },
       ],
     };
   }
 
   onModuleInit(): void {
     this.bindPayments();
+    this.paymentBridge?.bind(this.deps, pipelineOf(this.deps));
     const h = checkoutHandlers(this.deps);
     this.handlers.implement(storefrontCheckoutCreate, h.create);
     this.handlers.implement(storefrontCheckoutGet, h.get);
