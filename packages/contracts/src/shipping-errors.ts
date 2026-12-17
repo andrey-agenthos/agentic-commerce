@@ -172,6 +172,70 @@ export const SHIPPING_ERRORS = {
       ui_element: 'message',
     }),
   },
+  LABEL_ALREADY_EXISTS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.LABEL_ALREADY_EXISTS',
+      source:
+        'This fulfillment already has a shipping label. Void it first, or buy an additional label on purpose.',
+      description:
+        'Message of the shipping error code LABEL_ALREADY_EXISTS, shown when a label is bought for a fulfillment that already has a purchased label and no additional label was asked for.',
+      ui_element: 'message',
+    }),
+  },
+  FULFILLMENT_STATE_INVALID: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.FULFILLMENT_STATE_INVALID',
+      source: 'A shipping label cannot be bought for this fulfillment in its current status.',
+      description:
+        'Message of the shipping error code FULFILLMENT_STATE_INVALID, shown when a label is bought for a fulfillment that is cancelled, delivered or waiting for approval.',
+      ui_element: 'message',
+    }),
+  },
+  CARRIER_VALIDATION: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CARRIER_VALIDATION',
+      source:
+        'The carrier rejected the shipment details. Check the addresses, phone number and parcels, then try again.',
+      description:
+        'Message of the shipping error code CARRIER_VALIDATION, shown when the carrier refuses a label because of the address, phone, parcel size or other shipment data.',
+      ui_element: 'message',
+    }),
+  },
+  LABEL_PURCHASE_FAILED: {
+    status: 502,
+    message: defineMessage({
+      key: 'errors.LABEL_PURCHASE_FAILED',
+      source:
+        'The carrier could not create the label. Check the carrier portal before trying again, so the parcel is not paid twice.',
+      description:
+        'Message of the shipping error code LABEL_PURCHASE_FAILED, shown when a label purchase fails at the carrier (outage, timeout or an unexpected answer).',
+      ui_element: 'message',
+    }),
+  },
+  VOID_NOT_ALLOWED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.VOID_NOT_ALLOWED',
+      source:
+        'This label can no longer be voided: the parcel is already moving, the label is not purchased or the carrier refused.',
+      description:
+        'Message of the shipping error code VOID_NOT_ALLOWED, shown when a label is voided after the carrier scanned the parcel, outside the void window or in a status that cannot be voided.',
+      ui_element: 'message',
+    }),
+  },
+  LABEL_FILE_UNAVAILABLE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.LABEL_FILE_UNAVAILABLE',
+      source: 'No label file is stored for this label. Download it from the carrier portal.',
+      description:
+        'Message of the shipping error code LABEL_FILE_UNAVAILABLE, shown when a label is downloaded that has no stored file (not purchased, or the file storage is not available).',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type ShippingErrorCode = keyof typeof SHIPPING_ERRORS;

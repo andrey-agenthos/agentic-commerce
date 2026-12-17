@@ -898,9 +898,9 @@ export const fulfillmentConfirmPacked = fulfillmentAction(
 export const fulfillmentSetTracking = fulfillmentAction(
   'fulfillment.set_tracking',
   'Set fulfillment tracking',
-  'Sets the tracking number, URL and carrier of a fulfillment that is not cancelled.',
+  'Sets the tracking number, URL and carrier of a fulfillment that is not cancelled. `tracking_number: null` clears it (F17 does so when the label that set it is voided).',
   {
-    tracking_number: z.string().min(1).max(100),
+    tracking_number: z.string().min(1).max(100).nullable(),
     tracking_url: z.url().max(2000).optional(),
     carrier: z.string().min(1).max(40).optional(),
     notify_customer: z.boolean().optional(),

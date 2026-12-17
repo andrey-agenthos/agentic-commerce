@@ -136,6 +136,8 @@ import './pickup-point.js';
 export * from './pickup-point.js';
 import './shipping-package.js';
 export * from './shipping-package.js';
+import './shipment-label.js';
+export * from './shipment-label.js';
 import './integrations.js';
 export * from './integrations.js';
 import './discounts.js';

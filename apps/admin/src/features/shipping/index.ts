@@ -24,3 +24,5 @@ export { carrierQuery } from './api/queries';
 export { PickupPointPicker } from './components/pickup-point-picker';
 export { PackagesPage } from './pages/packages-page';
 export { packageMessages } from './lib/package-messages';
+export { FulfillmentLabels } from './components/fulfillment-labels';
+export { labelMessages } from './lib/label-messages';

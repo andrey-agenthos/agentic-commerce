@@ -231,6 +231,84 @@ export const carrierQuoteRates = extensionPointRegistry.define({
   response: z.array(CarrierRateQuoteSchema).max(100),
 });
 
+/** A binary document of an adapter (F24 §9.6): inline base64 or a URL that expires. */
+export const CarrierDocumentSchema = z.union([
+  z.object({
+    content_type: z.string().min(1).max(100),
+    data_base64: z.string().min(1).max(14_000_000),
+  }),
+  z.object({
+    content_type: z.string().min(1).max(100),
+    url: z.url().max(2000),
+    expires_at: z.iso.datetime({ offset: true }).nullish(),
+  }),
+]);
+export type CarrierDocument = z.infer<typeof CarrierDocumentSchema>;
+
+const CarrierMoney = z.object({ amount: Decimal, currency: z.string().length(3) });
+
+/** F24 §9.6.3 `purchase_label` output (F17.10), the same for app carriers (`carrier.purchase_label`). */
+export const CarrierAdapterLabelSchema = z.object({
+  carrier_shipment_id: z.string().min(1).max(200),
+  tracking_numbers: z.array(z.string().min(1).max(100)).min(1).max(50),
+  tracking_url: z.url().max(2000).nullish(),
+  labels: z
+    .array(
+      z.object({ package_index: z.number().int().min(0).max(49), document: CarrierDocumentSchema }),
+    )
+    .max(50),
+  documents: z
+    .array(
+      z.object({
+        type: z.enum(['customs', 'commercial_invoice', 'return_instructions']),
+        document: CarrierDocumentSchema,
+      }),
+    )
+    .max(10)
+    .optional(),
+  cost: CarrierMoney.nullish(),
+  cost_breakdown: z
+    .array(z.object({ code: z.string().max(40), label: z.string().max(200), amount: Decimal }))
+    .max(20)
+    .optional(),
+  estimated_delivery: z.iso.date().nullish(),
+});
+export type CarrierAdapterLabel = z.infer<typeof CarrierAdapterLabelSchema>;
+
+/** F24 §9.6.3 `void_label` output; an app carrier may also answer `pending` or `rejected` (§9.8). */
+export const CarrierAdapterVoidSchema = z.object({
+  voided: z.boolean(),
+  status: z.enum(['voided', 'rejected', 'pending']).optional(),
+  refund_expected: CarrierMoney.nullish(),
+});
+
+export const carrierPurchaseLabel = extensionPointRegistry.define({
+  key: 'carrier.purchase_label',
+  ownerModule: 'F17',
+  description:
+    'Buys a shipping label from an app carrier (F17 §8.14); idempotent by `idempotency_key`.',
+  multiplicity: 'exclusive',
+  timeoutMs: 20_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_closed',
+  requiredPermission: 'shipping:labels',
+  request: Data,
+  response: CarrierAdapterLabelSchema,
+});
+
+export const carrierVoidLabel = extensionPointRegistry.define({
+  key: 'carrier.void_label',
+  ownerModule: 'F17',
+  description: 'Voids a label bought from an app carrier (F17 BR-F17-38).',
+  multiplicity: 'exclusive',
+  timeoutMs: 15_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_closed',
+  requiredPermission: 'shipping:labels',
+  request: Data,
+  response: CarrierAdapterVoidSchema,
+});
+
 /** A pickup point as adapters return it (F24 §9.6.3 `search_pickup_points`, `sync_pickup_points`). */
 export const CarrierAdapterPickupPointSchema = z.object({
   external_id: z.string().min(1).max(64),

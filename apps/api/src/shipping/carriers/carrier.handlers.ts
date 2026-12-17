@@ -544,6 +544,13 @@ export function carrierHandlers(deps: ShippingDependencies) {
           },
         });
       }
+      // F17.10: labels keep their account (a not-null reference); deactivate the account instead.
+      const labels = await db.execute<{ n: string }>(sql`
+        select count(*)::text as n from shipment_label where carrier_account_id = ${current.id}`);
+      const labelCount = Number(labels.rows[0]?.n ?? 0);
+      if (labelCount > 0) {
+        throw new ApiError({ code: 'DEPENDENCY', details: { labels: labelCount } });
+      }
       await db.delete(schema.carrierAccount).where(eq(schema.carrierAccount.id, current.id));
       runtime.breakers.reset(current.id);
       await writeAudit(deps.audit, context, {

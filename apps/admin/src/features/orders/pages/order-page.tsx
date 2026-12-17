@@ -120,6 +120,7 @@ export function OrderPage() {
             client={client}
             order={order}
             canFulfill={can(dashboard.permissions, 'orders:fulfill')}
+            canBuyLabels={can(dashboard.permissions, 'shipping:labels')}
           />
           <OrderTimeline client={client} orderId={order.id} canNote={canNote} />
         </div>

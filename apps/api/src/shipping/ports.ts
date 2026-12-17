@@ -19,6 +19,7 @@ import { parseDecimal } from './money.js';
 import type { ExchangeRateLookup } from '../price-lists/ports.js';
 import { StoreExchangeRates } from '../exchange-rates/rule-rates.js';
 import { CachedPickupPoints } from './pickup-points/directory.js';
+import type { LabelFiles, LabelOrders } from './labels/ports.js';
 
 // Ports of the shipping module (F17). Modules that do not exist yet plug in through them.
 
@@ -253,6 +254,10 @@ export type ShippingDependencies = {
   exchangeRates: ExchangeRateLookup;
   /** F17.6 app delivery methods and the filter webhooks. */
   appMethods: ShippingAppExtensions;
+  /** F17.10 label files (F09 private assets); bound to F09 at startup when omitted. */
+  labelFiles: LabelFiles | null;
+  /** F17.10 F18 orders and fulfillments; bound to the F18 operations at startup when omitted. */
+  labelOrders: LabelOrders | null;
   now: () => Date;
 };
 
@@ -286,6 +291,8 @@ export function resolveShippingDependencies(
     rates: new LiveRates(carriers, exchangeRates),
     exchangeRates,
     appMethods: options.appMethods ?? new NoShippingAppExtensions(),
+    labelFiles: options.labelFiles ?? null,
+    labelOrders: options.labelOrders ?? null,
     now,
   };
 }
