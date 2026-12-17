@@ -538,6 +538,7 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
     order: OrderRow,
     fulfillment: FulfillmentRow,
     at: Date,
+    source: 'manual' | 'carrier' = 'manual',
   ): Promise<FulfillmentRow> {
     const [row] = await db
       .update(schema.orderFulfillment)
@@ -552,7 +553,7 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
     await recordEvent(context, order, 'shipped', {
       fulfillment_id: fulfillment.id,
       is_customer_visible: true,
-      data: { fulfillment_id: fulId(fulfillment.id), source: 'manual' },
+      data: { fulfillment_id: fulId(fulfillment.id), source },
     });
     return row as FulfillmentRow;
   }
@@ -679,6 +680,7 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
       order,
       fulfillment,
       input.shipped_at ? new Date(input.shipped_at) : deps.now(),
+      input.source ?? 'manual',
     );
     const done = await finish(context, order, fulfillment.id, ['order.fulfillment.shipped']);
     await audit(
@@ -752,7 +754,7 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
       is_customer_visible: true,
       data: pickup
         ? { fulfillment_id: fulId(fulfillment.id), by: input.picked_up_by_name ?? null }
-        : { fulfillment_id: fulId(fulfillment.id), source: 'manual' },
+        : { fulfillment_id: fulId(fulfillment.id), source: input.source ?? 'manual' },
     });
     const done = await finish(context, order, fulfillment.id, ['order.fulfillment.delivered']);
     await audit(

@@ -909,8 +909,12 @@ export const fulfillmentSetTracking = fulfillmentAction(
 export const fulfillmentMarkShipped = fulfillmentAction(
   'fulfillment.mark_shipped',
   'Mark a fulfillment as shipped',
-  'A fulfilled fulfillment was handed to the carrier. STATE_TRANSITION from any other status.',
-  { shipped_at: z.iso.datetime().optional(), notify_customer: z.boolean().optional() },
+  'A fulfilled fulfillment was handed to the carrier. STATE_TRANSITION from any other status. `source: carrier` when carrier tracking reports it (F17).',
+  {
+    shipped_at: z.iso.datetime().optional(),
+    notify_customer: z.boolean().optional(),
+    source: z.enum(['manual', 'carrier']).optional(),
+  },
 );
 export const fulfillmentMarkReadyForPickup = fulfillmentAction(
   'fulfillment.mark_ready_for_pickup',
@@ -927,6 +931,8 @@ export const fulfillmentMarkDelivered = fulfillmentAction(
     delivered_at: z.iso.datetime().optional(),
     pickup_code: z.string().max(6).optional(),
     picked_up_by_name: z.string().min(1).max(200).optional(),
+    /** `carrier` when carrier tracking reports the delivery (F17 BR-F17-42). */
+    source: z.enum(['manual', 'carrier']).optional(),
   },
 );
 export const fulfillmentCancel = registry.define({

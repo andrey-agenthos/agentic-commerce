@@ -19,6 +19,8 @@ import { parseDecimal } from './money.js';
 import type { ExchangeRateLookup } from '../price-lists/ports.js';
 import { StoreExchangeRates } from '../exchange-rates/rule-rates.js';
 import { CachedPickupPoints } from './pickup-points/directory.js';
+import type { TrackingOrders } from './tracking/ports.js';
+import type { Redis } from 'ioredis';
 import type { LabelFiles, LabelOrders } from './labels/ports.js';
 
 // Ports of the shipping module (F17). Modules that do not exist yet plug in through them.
@@ -258,6 +260,8 @@ export type ShippingDependencies = {
   labelFiles: LabelFiles | null;
   /** F17.10 F18 orders and fulfillments; bound to the F18 operations at startup when omitted. */
   labelOrders: LabelOrders | null;
+  /** F17.11: F18 as tracking drives it; bound to the orders operations when null. */
+  trackingOrders: TrackingOrders | null;
   now: () => Date;
 };
 
@@ -266,6 +270,8 @@ export type ShippingModuleOptions = Partial<Omit<ShippingDependencies, 'carriers
   carrierConnectors?: CarrierConnectors;
   /** The `carrier.*` sync extension points of app carriers (F04.11). */
   appCarriers?: AppCarriers;
+  /** Redis of the worker's job queue: the API processes `shipping.tracking_poll` (F17.11). */
+  jobsConnection?: Redis;
 };
 
 export function resolveShippingDependencies(
@@ -293,6 +299,7 @@ export function resolveShippingDependencies(
     appMethods: options.appMethods ?? new NoShippingAppExtensions(),
     labelFiles: options.labelFiles ?? null,
     labelOrders: options.labelOrders ?? null,
+    trackingOrders: options.trackingOrders ?? null,
     now,
   };
 }

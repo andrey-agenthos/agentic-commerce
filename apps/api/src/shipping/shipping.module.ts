@@ -1,5 +1,9 @@
 import {
   shipmentLabelBulkPurchase,
+  shipmentTrackingAddEvent,
+  shipmentTrackingIngest,
+  shipmentTrackingListEvents,
+  shipmentTrackingRefresh,
   shipmentLabelDownload,
   shipmentLabelGet,
   shipmentLabelList,
@@ -54,13 +58,25 @@ import {
   shippingZoneUnassignWarehouses,
   shippingZoneUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import type { Redis } from 'ioredis';
 import { ModuleRef } from '@nestjs/core';
 import { IntegrationService } from '../integrations/service.js';
 import { carrierHandlers } from './carriers/carrier.handlers.js';
 import { pickupPointHandlers } from './pickup-points/pickup-point.handlers.js';
 import { labelHandlers } from './labels/label.handlers.js';
 import { F09LabelFiles, HandlerLabelOrders } from './labels/ports.js';
+import { HandlerTrackingOrders } from './tracking/ports.js';
+import { TRACKING_POLL_JOB, trackingService } from './tracking/tracking.js';
 import { packageHandlers } from './packages/package.handlers.js';
 import { LateBoundCarrierConnectors } from './carriers/runtime.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
@@ -76,14 +92,20 @@ import { methodHandlers } from './method.handlers.js';
 import { zoneHandlers } from './zone.handlers.js';
 
 const SHIPPING_DEPENDENCIES = Symbol('SHIPPING_DEPENDENCIES');
+const SHIPPING_JOBS = Symbol('SHIPPING_JOBS');
 
 /** Binds the `shipping_zone.*` operations of F17.1 (and the methods of F17.2). */
 @Module({})
-export class ShippingModule implements OnModuleInit {
+export class ShippingModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger(ShippingModule.name);
+  #tracking: ReturnType<typeof trackingService> | null = null;
+  #poll: RunningJobs | null = null;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(SHIPPING_DEPENDENCIES) private readonly deps: ShippingDependencies,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(SHIPPING_JOBS) private readonly jobs: { connection: Redis | undefined },
   ) {}
 
   /** Binds connection-bound carriers to the F24 runtime when the integrations module is loaded. */
@@ -108,11 +130,13 @@ export class ShippingModule implements OnModuleInit {
   }
 
   static forRoot(options: ShippingModuleOptions = {}): DynamicModule {
-    const deps = resolveShippingDependencies(options);
+    const { jobsConnection, ...rest } = options;
+    const deps = resolveShippingDependencies(rest);
     return {
       module: ShippingModule,
       providers: [
         { provide: SHIPPING_DEPENDENCIES, useValue: deps },
+        { provide: SHIPPING_JOBS, useValue: { connection: jobsConnection } },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
     };
@@ -144,6 +168,15 @@ export class ShippingModule implements OnModuleInit {
     this.handlers.implement(shipmentLabelGet, l.get);
     this.handlers.implement(shipmentLabelList, l.list);
     this.handlers.implement(shipmentLabelDownload, l.download);
+    const t = trackingService(
+      this.deps,
+      this.deps.trackingOrders ?? new HandlerTrackingOrders(this.handlers),
+    );
+    this.#tracking = t;
+    this.handlers.implement(shipmentTrackingListEvents, t.handlers.listEvents);
+    this.handlers.implement(shipmentTrackingAddEvent, t.handlers.addEvent);
+    this.handlers.implement(shipmentTrackingRefresh, t.handlers.refresh);
+    this.handlers.implement(shipmentTrackingIngest, t.handlers.ingest);
     const k = packageHandlers(this.deps);
     this.handlers.implement(shippingPackageList, k.list);
     this.handlers.implement(shippingPackageGet, k.get);
@@ -185,5 +218,28 @@ export class ShippingModule implements OnModuleInit {
     this.handlers.implement(deliveryValidateSelection, d.validateSelection);
     this.handlers.implement(shippingEstimate, d.estimate);
     this.handlers.implement(shippingFreeShippingThreshold, d.freeShippingThreshold);
+  }
+
+  /** F17.11 §8.11: the worker's `shipping.tracking_poll` tick. */
+  onApplicationBootstrap(): void {
+    const connection = this.jobs.connection;
+    const tracking = this.#tracking;
+    if (!connection || !tracking) return;
+    this.#poll = startJobProcessor(
+      TRACKING_POLL_JOB,
+      async () => {
+        await tracking.tick();
+      },
+      {
+        connection,
+        onError: (error: unknown) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      },
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#poll?.stop();
   }
 }

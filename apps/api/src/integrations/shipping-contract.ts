@@ -5,6 +5,7 @@ import {
   CarrierAdapterRatesSchema,
   CarrierAdapterServiceSchema,
   CarrierPickupPointPageSchema,
+  CarrierTrackingPageSchema,
 } from '@commerce/contracts';
 import { z } from 'zod';
 import type { AdapterContracts, MethodContract } from './adapters.js';
@@ -63,7 +64,13 @@ export const SHIPPING_METHOD_CONTRACTS: Record<string, MethodContract> = {
   schedule_pickup: { capability: 'pickups.schedule', timeoutMs: 15_000, effect: 'write' },
   close_manifest: { capability: 'manifest.close', timeoutMs: 30_000, effect: 'write' },
   subscribe_tracking: { timeoutMs: 10_000, effect: 'write' },
-  poll_tracking: { capability: 'tracking.poll', timeoutMs: 20_000, effect: 'read' },
+  /** F17.11: tracking of up to 50 numbers (`{tracking_numbers}`). */
+  poll_tracking: {
+    capability: 'tracking.poll',
+    timeoutMs: 20_000,
+    effect: 'read',
+    output: CarrierTrackingPageSchema,
+  },
 };
 
 /** Registers the shipping category's methods (F24 §9.6.3) on the runtime's contracts. */
