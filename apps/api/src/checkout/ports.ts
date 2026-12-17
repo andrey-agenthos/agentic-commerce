@@ -1,4 +1,6 @@
 import { ApiError } from '@commerce/contracts';
+import type { Redis } from 'ioredis';
+import type { CheckoutRow } from './store.js';
 import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
@@ -309,7 +311,15 @@ export type CheckoutDependencies = {
 export type CheckoutModuleOptions = Partial<Omit<CheckoutDependencies, 'steps'>> & {
   steps?: Partial<PricingSteps>;
   /** F16's view of checkouts (§9.3), bound to these dependencies at start-up (F15.9). */
-  paymentBridge?: { bind(deps: CheckoutDependencies, pipeline: PipelineDeps): void };
+  paymentBridge?: {
+    bind(
+      deps: CheckoutDependencies,
+      pipeline: PipelineDeps,
+      afterPaymentStatus?: (before: CheckoutRow, after: CheckoutRow) => Promise<void>,
+    ): void;
+  };
+  /** Redis of the worker's job queue: the API processes `checkout.auto_complete` (§8.9). */
+  jobsConnection?: Redis;
 };
 
 export function resolveCheckoutDependencies(

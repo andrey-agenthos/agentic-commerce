@@ -39,10 +39,18 @@ async function loadRow(id: string, lock = false): Promise<CheckoutRow | undefine
 }
 
 export class CheckoutPaymentBridge implements PaymentStatusListener {
-  #bound: { deps: CheckoutDependencies; pipeline: PipelineDeps } | null = null;
+  #bound: {
+    deps: CheckoutDependencies;
+    pipeline: PipelineDeps;
+    afterPaymentStatus: ((before: CheckoutRow, after: CheckoutRow) => Promise<void>) | null;
+  } | null = null;
 
-  bind(deps: CheckoutDependencies, pipeline: PipelineDeps): void {
-    this.#bound = { deps, pipeline };
+  bind(
+    deps: CheckoutDependencies,
+    pipeline: PipelineDeps,
+    afterPaymentStatus?: (before: CheckoutRow, after: CheckoutRow) => Promise<void>,
+  ): void {
+    this.#bound = { deps, pipeline, afterPaymentStatus: afterPaymentStatus ?? null };
   }
 
   /** `PaymentTargets.checkout` (§8.5 `entitled(checkout)` = amount due). */
@@ -94,7 +102,9 @@ export class CheckoutPaymentBridge implements PaymentStatusListener {
 
   /** `checkout.on_payment_status_changed`: the cached statuses of §5.1. */
   async checkoutStatusChanged(checkoutId: string, statuses: PaymentStatuses): Promise<void> {
-    await db
+    const before = await loadRow(checkoutId, true);
+    if (!before) return;
+    const [after] = await db
       .update(schema.checkout)
       .set({
         authorized_amount: four(statuses.authorized),
@@ -102,7 +112,12 @@ export class CheckoutPaymentBridge implements PaymentStatusListener {
         authorize_status: statuses.authorize_status,
         charge_status: statuses.charge_status,
       })
-      .where(eq(schema.checkout.id, checkoutId));
+      .where(eq(schema.checkout.id, checkoutId))
+      .returning();
+    // §8.9: `checkout.fully_*` on a crossing, and the automatic completion schedule.
+    if (after && this.#bound?.afterPaymentStatus) {
+      await this.#bound.afterPaymentStatus(before, after);
+    }
   }
 
   orderStatusChanged(): Promise<void> {

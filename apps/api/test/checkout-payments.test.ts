@@ -1,5 +1,6 @@
 import { newId } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CheckoutModule } from '../src/checkout/checkout.module.js';
 import { uniqueName, type Json } from './support/catalog-app.js';
 import {
   ADDRESS,
@@ -210,5 +211,53 @@ describe('payments and completion', () => {
     const next = await ready();
     const refused = await t.sf(`/checkout/${next.id}/promo-codes`, { code });
     expect(refused.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe('automatic completion (§8.9)', () => {
+  const tick = () => t.app.app.get(CheckoutModule).autoCompleteTick();
+  const charge = (checkoutId: string, amount: string) =>
+    t.call('POST', '/payment-transaction/create-manual', {
+      checkout_id: checkoutId,
+      method_type: 'cash_on_delivery',
+      amount,
+      reference: `CASH-${newId().slice(0, 6)}`,
+      reason: 'Paid by phone',
+    });
+  const eventsFor = async (type: string, checkoutId: string) =>
+    (await t.app.eventsOf(type)).filter((row) => (row.data as Json)['checkout_id'] === checkoutId);
+
+  it('AC-F15-12: a fully paid checkout the shopper left is completed by the job', async () => {
+    const checkout = await ready();
+    ok(await charge(checkout.id, '56.00'));
+    expect(await eventsFor('checkout.fully_paid', checkout.id)).toHaveLength(1);
+    await tick();
+    const read = ok(await t.call('GET', `/checkout/${checkout.id}`));
+    expect(read.status).toBe('completed');
+    const completed = await eventsFor('checkout.completed', checkout.id);
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.data).toMatchObject({ completed_by: 'auto' });
+    // Another tick does nothing more.
+    await tick();
+    expect(await eventsFor('checkout.completed', checkout.id)).toHaveLength(1);
+  });
+
+  it('a failed automatic completion stops retrying and emits checkout.completion_failed', async () => {
+    const checkout = await ready();
+    ok(await charge(checkout.id, '56.00'));
+    // The cart grows after the payment: the payment no longer covers it.
+    ok(
+      await t.sf(`/checkout/${checkout.id}/lines`, {
+        lines: [{ variant_id: variantOf(tee), quantity: 1 }],
+      }),
+    );
+    await tick();
+    const read = ok(await t.call('GET', `/checkout/${checkout.id}`));
+    expect(read.status).toBe('active');
+    const failed = await eventsFor('checkout.completion_failed', checkout.id);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.data).toMatchObject({ auto: true, code: 'CHECKOUT_NOT_FULLY_PAID' });
+    await tick();
+    expect(await eventsFor('checkout.completion_failed', checkout.id)).toHaveLength(1);
   });
 });
