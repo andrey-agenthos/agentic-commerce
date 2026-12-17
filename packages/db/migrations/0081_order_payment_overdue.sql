@@ -1,0 +1,1 @@
+ALTER TABLE "sales_order" ADD COLUMN "payment_overdue_at" timestamp with time zone;

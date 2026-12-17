@@ -215,6 +215,8 @@ export const salesOrder = pgTable(
     payment_method_summary: text('payment_method_summary'),
     payment_due_at: timestamptz('payment_due_at'),
     payment_reminders_sent: smallint('payment_reminders_sent').notNull().default(0),
+    /** §8.14: when the due date passed with a partial payment (`order.payment_overdue` once). */
+    payment_overdue_at: timestamptz('payment_overdue_at'),
     delivery_type: text('delivery_type').$type<OrderDeliveryType>().notNull().default('none'),
     shipping_method_id: uuid('shipping_method_id').references(() => shippingMethod.id, {
       onDelete: 'set null',

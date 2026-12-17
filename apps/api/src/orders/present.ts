@@ -155,6 +155,12 @@ const ACTIONS: readonly {
     when: (o) => o.is_on_hold,
   },
   {
+    action: 'reactivate',
+    operation: 'order.reactivate',
+    permission: 'orders:write',
+    when: (o) => o.status === 'expired',
+  },
+  {
     action: 'request_invoice',
     operation: 'order.request_invoice',
     permission: 'orders:write',
@@ -469,8 +475,10 @@ export function presentRefund(
       psp_reference: allocation.psp_reference ?? null,
       failure_reason: allocation.failure_reason ?? null,
     })),
-    gift_card_id: refund.gift_card_id ? encodePublicId('gcd', refund.gift_card_id) : null,
-    store_credit_transaction_id: refund.store_credit_transaction_id,
+    gift_card_id: refund.gift_card_id ? encodePublicId('gc', refund.gift_card_id) : null,
+    store_credit_transaction_id: refund.store_credit_transaction_id
+      ? encodePublicId('sct', refund.store_credit_transaction_id)
+      : null,
     manual_reference: refund.manual_reference,
     notify_customer: refund.notify_customer,
     requested_at: iso(refund.requested_at),
@@ -604,6 +612,8 @@ export async function presentOrder(
       amount_due: m(o.amount_due),
       payment_method_summary: o.payment_method_summary,
       payment_due_at: iso(o.payment_due_at),
+      payment_reminders_sent: o.payment_reminders_sent,
+      payment_overdue_at: iso(o.payment_overdue_at),
     },
     shipment_status: o.shipment_status,
     fulfillments: view.fulfillments,

@@ -88,6 +88,7 @@ export const ORDER_ACTION_VALUES = [
   'hold',
   'release_hold',
   'request_invoice',
+  'reactivate',
 ] as const;
 
 const Json = z.record(z.string(), z.unknown());
@@ -348,6 +349,10 @@ export const OrderPaymentSchema = z.object({
   amount_due: Decimal,
   payment_method_summary: z.string().nullable(),
   payment_due_at: z.string().nullable(),
+  /** §8.14 reminders sent for the current due date. */
+  payment_reminders_sent: z.number().int(),
+  /** §8.14 the due date passed with a partial payment (staff were alerted). */
+  payment_overdue_at: z.string().nullable(),
 });
 
 export const OrderSchema = z.object({
@@ -753,6 +758,65 @@ export const orderCancelLines = registry.define({
   moneyMoving: true,
   supportsExpectedVersion: true,
   http: { method: 'POST', path: '/order/{id}/cancel-lines' },
+});
+
+// ---------------------------------------------------------------------------------------------
+// §9.2 reactivation, §8.14 unpaid order lifecycle (slice F18.14)
+
+export const orderReactivate = registry.define({
+  name: 'order.reactivate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reactivate an expired order',
+  summary:
+    'Brings an expired order back after a late payment (bank transfer that arrived after the due date): stock is allocated again and the order continues as unfulfilled (or unconfirmed). STATE_TRANSITION when the order is not expired, ORDER_NOT_PAID when its payments do not cover the total, INSUFFICIENT_STOCK when a line cannot be allocated (refund the payment instead).',
+  input: z.object({ id: OrderReference, expected_version: ExpectedVersion }),
+  output: OrderSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+});
+
+// ---------------------------------------------------------------------------------------------
+// §9.2 holds, §8.15 risk (slice F18.15)
+
+export const orderPlaceHold = registry.define({
+  name: 'order.place_hold',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Put an order on hold',
+  summary:
+    'Puts the order on hold: it cannot be confirmed, fulfilled or captured until the hold is released (cancellation, refunds, edits and notes still work). STATE_TRANSITION when the order is already on hold or closed (cancelled, expired, returned).',
+  input: z.object({
+    id: OrderReference,
+    reason: z.enum(ORDER_HOLD_REASON_VALUES),
+    note: z.string().max(1000).optional(),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+  http: { method: 'POST', path: '/order/{id}/place-hold' },
+});
+
+export const orderReleaseHold = registry.define({
+  name: 'order.release_hold',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Release an order hold',
+  summary:
+    'Releases the hold of the order; automatic confirmation resumes. STATE_TRANSITION when the order is not on hold.',
+  input: z.object({
+    id: OrderReference,
+    note: z.string().max(1000).optional(),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:release_hold'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+  http: { method: 'POST', path: '/order/{id}/release-hold' },
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1340,6 +1404,8 @@ export const SAMPLE_ORDER_EVENT_DATA: z.input<typeof OrderEventDataSchema> = {
     amount_due: '123.00',
     payment_method_summary: null,
     payment_due_at: null,
+    payment_reminders_sent: 0,
+    payment_overdue_at: null,
   },
   shipment_status: 'none',
   fulfillments: [],
@@ -1403,6 +1469,130 @@ export const orderFulfilled = orderEvent(
   'order.fulfilled',
   'Every unit of an order that was not cancelled is fulfilled (status became fulfilled).',
 );
+
+export const orderExpired = orderEvent(
+  'order.expired',
+  'An unpaid order passed its payment due date and expired: stock and discounts were released (§8.14).',
+);
+export const orderReactivated = orderEvent(
+  'order.reactivated',
+  'An expired order was reactivated after a late payment; its stock is allocated again.',
+);
+export const orderPaymentOverdue = orderEvent(
+  'order.payment_overdue',
+  'The payment due date of a partially paid order passed (it does not expire); for staff alerts.',
+);
+export const orderPaidAfterExpiry = orderEvent(
+  'order.paid_after_expiry',
+  'A payment arrived for an expired order (late bank transfer); staff reactivate the order or refund the payment.',
+);
+
+export const orderHoldPlaced = orderEvent(
+  'order.hold_placed',
+  'An order was put on hold (`data.hold.reason`, `data.hold.note`): by staff or by the risk assessment.',
+);
+export const orderHoldReleased = orderEvent(
+  'order.hold_released',
+  'The hold of an order was released.',
+);
+
+export const orderRiskAssessed = eventRegistry.define({
+  type: 'order.risk_assessed',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'The fraud risk of a new order was assessed (§8.15) by the built-in scoring or the channel risk app.',
+  data: z.object({
+    order_id: z.string(),
+    number: z.string().nullable(),
+    level: z.enum(['low', 'medium', 'high']),
+    score: Decimal,
+    provider: z.string(),
+    recommendation: z.enum(['accept', 'review', 'cancel']).nullable(),
+    signals: z.array(
+      z.object({ code: z.string(), label: z.string(), severity: z.string(), source: z.string() }),
+    ),
+  }),
+  sample: {
+    order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    number: '1042',
+    level: 'medium',
+    score: '35.00',
+    provider: 'built_in',
+    recommendation: null,
+    signals: [
+      {
+        code: 'velocity_email',
+        label: 'More than 3 orders from this email address in the last hour.',
+        severity: 'high',
+        source: 'built_in',
+      },
+    ],
+  },
+  requiredPermission: 'orders:read',
+  channelScoped: true,
+});
+
+export const orderPaymentReminderDue = eventRegistry.define({
+  type: 'order.payment_reminder_due',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'A payment reminder of an unpaid order is due (§8.14, offsets of `unpaid_reminder_offsets_minutes` before `payment_due_at`); F19 sends the `order_payment_reminder` message. `payment_url` is null until order payment links exist.',
+  data: z.object({
+    order_id: z.string(),
+    number: z.string().nullable(),
+    customer_email: z.string().nullable(),
+    customer_locale: z.string(),
+    currency: z.string(),
+    reminder_index: z.number().int(),
+    payment_due_at: z.string(),
+    amount_due: Decimal,
+    payment_url: z.string().nullable(),
+  }),
+  sample: {
+    order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    number: '1042',
+    customer_email: 'ana@example.com',
+    customer_locale: 'bs',
+    currency: 'BAM',
+    reminder_index: 1,
+    payment_due_at: '2026-12-09T10:15:00.000Z',
+    amount_due: '123.00',
+    payment_url: null,
+  },
+  requiredPermission: 'orders:read',
+  containsPii: true,
+  channelScoped: true,
+});
+
+export const orderDeleted = eventRegistry.define({
+  type: 'order.deleted',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'An expired order without payments was deleted after `delete_expired_orders_after_days` (BR-F18-08).',
+  data: z.object({ id: z.string(), number: z.string().nullable() }),
+  sample: { id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE', number: '1042' },
+  requiredPermission: 'orders:read',
+  channelScoped: true,
+});
+
+export const draftOrderDeleted = eventRegistry.define({
+  type: 'draft_order.deleted',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'A draft order was deleted: by staff, or by the expiry job when `draft_expires_at` passed (`reason = expired`).',
+  data: z.object({
+    id: z.string(),
+    draft_number: z.string().nullable(),
+    reason: z.enum(['expired', 'deleted']),
+  }),
+  sample: { id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE', draft_number: 'D-17', reason: 'expired' },
+  requiredPermission: 'draft_orders:read',
+  channelScoped: true,
+});
 
 export const orderLinesCancelled = eventRegistry.define({
   type: 'order.lines_cancelled',

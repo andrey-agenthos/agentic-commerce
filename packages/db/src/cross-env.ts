@@ -103,6 +103,10 @@ export const CROSS_ENV_REASONS = {
     "F19.7: the sender verification job lists the email sender identities and tracking domains of all environments that are due for a DNS check (§7.6), then checks each inside its environment's scope.",
   consent_double_opt_in_expiry:
     "F19.8: the consent expiry job lists the environments with double opt-in confirmations pending for more than 7 days, then resets those consents to not_set inside each environment's scope (BR-F19-74).",
+  order_unpaid_scan:
+    "F18.14: the 1-minute unpaid order job lists the environments with orders whose payment reminder, due date, draft expiry or expired-order cleanup is due (§8.14), then handles each order inside its environment's scope.",
+  order_risk_scan:
+    "F18.15: the risk job lists the environments with orders placed in the last day that were not assessed yet (§8.15), then assesses each order inside its environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

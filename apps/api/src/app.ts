@@ -50,6 +50,7 @@ import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
 import { DerivedGiftCardKeys } from './discounts/gift-card-codes.js';
 import type { PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
+import type { OrdersModuleOptions } from './orders/ports.js';
 import type { PaymentsModuleConfig } from './payments/payments.module.js';
 import { PaymentWebhooks, registerPaymentWebhookRoute } from './payments/webhooks.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
@@ -130,6 +131,8 @@ export async function createApp(
     integrations?: IntegrationsModuleConfig;
     /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */
     payments?: PaymentsModuleConfig;
+    /** F18: the ports of the orders module and the Redis connection of its unpaid order job. */
+    orders?: OrdersModuleOptions;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
     /** F27: the ports of the layout module (references, assets, preview keys); tests inject fakes. */
@@ -240,6 +243,8 @@ export async function createApp(
     integrations?: IntegrationsModuleConfig;
     /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */
     payments?: PaymentsModuleConfig;
+    /** F18: the ports of the orders module and the Redis connection of its unpaid order job. */
+    orders?: OrdersModuleOptions;
     auditLog?: AuditLogModuleOptions;
     layouts?: Partial<LayoutsDependencies>;
     extensions?: Partial<SyncExtensionOptions>;
@@ -324,6 +329,7 @@ export async function createApp(
       media: { jobsConnection: jobsRedis, ...options.media },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
       automations: { jobsConnection: jobsRedis, ...options.automations },
+      orders: { jobsConnection: jobsRedis, ...options.orders },
     }),
   };
   const silent = config.logLevel === 'silent';

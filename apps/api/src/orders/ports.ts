@@ -1,4 +1,5 @@
 import { ApiError } from '@commerce/contracts';
+import type { Redis } from 'ioredis';
 import { db, schema } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
 import type { AuditWriter } from '../audit/ports.js';
@@ -231,12 +232,16 @@ export interface OrderStock {
     allowStockToBeExceeded: boolean,
   ): Promise<void>;
   restock(context: EventContext, items: readonly RestockItem[]): Promise<void>;
-  /** `allocate_lines`: allocates `extra` units per line again (BR-F10-41 after a fulfillment cancel). */
+  /**
+   * `allocate_lines`: allocates `extra` units per line again (BR-F10-41 after a fulfillment
+   * cancel). `strict` (reactivation, §7.1): no oversell; a shortage is INSUFFICIENT_STOCK.
+   */
   allocateLines(
     context: EventContext,
     order: OrderFacts,
     extra: ReadonlyMap<string, number>,
     preferWarehouseId?: string,
+    options?: { strict?: boolean },
   ): Promise<void>;
   allocations(lineIds: readonly string[]): Promise<LineAllocation[]>;
 }
@@ -270,10 +275,15 @@ export class InventoryOrderStock implements OrderStock {
     order: OrderFacts,
     extra: ReadonlyMap<string, number>,
     preferWarehouseId?: string,
+    options: { strict?: boolean } = {},
   ) {
-    await this.#allocations.allocate(ledgerContext(context), order, {
+    const strict = options.strict === true;
+    // F10 lets checkout orders oversell whatever the options; a strict allocation is a staff one.
+    const facts: OrderFacts =
+      strict && order.origin === 'checkout' ? { ...order, origin: 'api' } : order;
+    await this.#allocations.allocate(ledgerContext(context), facts, {
       source: 'manual',
-      allowOversell: true,
+      allowOversell: !strict,
       extra,
       preferWarehouseId,
     });
@@ -292,14 +302,14 @@ export class InventoryOrderStock implements OrderStock {
 /**
  * F13 `discount.release` (03 C-05, BR-F18-37) on a full cancellation. The default is F13.10
  * `releaseOrder` (redemptions.ts): promotion and voucher redemptions become `released` when the
- * discount settings say so, in the caller's transaction. Gift card credit-back and store credit
- * `reverse_debit` are not built in F13 yet.
+ * discount settings say so, in the caller's transaction. It also credits gift card tenders back
+ * (F13.12) and reverses the store credit tender to its lots (F13.14).
  */
 export interface OrderDiscountReleases {
   release(
     context: EventContext,
     order: schema.SalesOrderRow,
-    reason: 'order_cancelled',
+    reason: 'order_cancelled' | 'order_expired',
   ): Promise<void>;
 }
 
@@ -307,7 +317,7 @@ export class RedemptionReleases implements OrderDiscountReleases {
   async release(
     context: EventContext,
     order: schema.SalesOrderRow,
-    reason: 'order_cancelled',
+    reason: 'order_cancelled' | 'order_expired',
   ): Promise<void> {
     await releaseOrder(order.id, reason, context);
   }
@@ -406,6 +416,29 @@ export class PendingRefundCredits implements OrderRefundCredits {
   }
 }
 
+/** F18 §8.15 what the channel risk app answered (`order.assess_risk`). */
+export type RiskAppAssessment = {
+  level: 'low' | 'medium' | 'high';
+  score: number;
+  signals: { code: string; label: string; severity: string }[];
+  recommendation: 'accept' | 'review' | 'cancel';
+};
+
+/**
+ * The `order.assess_risk` sync extension (F04.11) of the channel's risk app. Fail-open: null when
+ * the app did not answer (timeout, error, unbound); the built-in score is used then.
+ */
+export interface OrderRiskApps {
+  assess(appId: string, request: Record<string, unknown>): Promise<RiskAppAssessment | null>;
+}
+
+/** No extension framework (narrow test apps): only the built-in score. */
+export class NoRiskApps implements OrderRiskApps {
+  assess(): Promise<RiskAppAssessment | null> {
+    return Promise.resolve(null);
+  }
+}
+
 export type OrderDependencies = {
   audit: AuditWriter;
   /** F16 payments as orders use them (§8.3, §9.2 payment operations). */
@@ -420,11 +453,16 @@ export type OrderDependencies = {
   credits: OrderRefundCredits;
   /** The channels the caller may see (API key `channel_ids`). */
   channels: ChannelAccess;
+  /** F18.15 the channel risk app (`order.assess_risk`). */
+  riskApps: OrderRiskApps;
   numbering: StoreNumberingSource;
   now: () => Date;
 };
 
-export type OrdersModuleOptions = Partial<OrderDependencies>;
+export type OrdersModuleOptions = Partial<OrderDependencies> & {
+  /** The Redis connection of the scheduled jobs (F18.14 `orders.unpaid`); without it they do not run. */
+  jobsConnection?: Redis;
+};
 
 export function resolveOrderDependencies(options: OrdersModuleOptions = {}): OrderDependencies {
   return {
@@ -435,6 +473,7 @@ export function resolveOrderDependencies(options: OrdersModuleOptions = {}): Ord
     refunds: options.refunds ?? new LateBoundOrderRefunds(),
     credits: options.credits ?? new PendingRefundCredits(),
     channels: options.channels ?? new KeyChannelAccess(),
+    riskApps: options.riskApps ?? new NoRiskApps(),
     numbering: options.numbering ?? new StoreSettingsNumbering(),
     now: options.now ?? (() => new Date()),
   };

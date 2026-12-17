@@ -9,6 +9,8 @@ import { OrderActions } from '../components/order-actions';
 import { OrderFulfillments } from '../components/order-fulfillments';
 import { OrderPaymentCard } from '../components/order-payment-card';
 import { OrderTimeline } from '../components/order-timeline';
+import { OrderHoldBanner, OrderRiskCard } from '../components/order-hold';
+import { OrderUnpaidBanner } from '../components/order-unpaid-banner';
 import { orderStatusTones } from '../lib/orders-list';
 import { orderMessages as m } from '../messages';
 
@@ -34,7 +36,7 @@ function AddressBlock({ address }: { address: Address }) {
   );
 }
 
-/** The order detail: cards, payment actions (F18.3), confirm and cancel (F18.5), the timeline and notes. */
+/** The order detail: cards, payment actions (F18.3), confirm and cancel (F18.5), unpaid banners (F18.14), holds and risk (F18.15), the timeline and notes. */
 export function OrderPage() {
   const t = useT();
   const format = useFormat();
@@ -72,6 +74,8 @@ export function OrderPage() {
             {order.is_on_hold ? <StatusBadge tone="bad">{t(m.detail.onHold)}</StatusBadge> : null}
             {order.is_test ? <StatusBadge tone="neutral">{t(m.detail.test)}</StatusBadge> : null}
           </div>
+          <OrderHoldBanner client={client} order={order} />
+          <OrderUnpaidBanner client={client} order={order} />
           <section className="border-border rounded-lg border">
             <h2 className="border-border border-b p-3 text-sm font-semibold">
               {t(m.detail.items)}
@@ -125,6 +129,7 @@ export function OrderPage() {
             order={order}
             canRefund={can(dashboard.permissions, 'orders:refund')}
           />
+          <OrderRiskCard order={order} />
           <section className="border-border rounded-lg border p-3 text-sm">
             <h2 className="mb-2 font-semibold">{t(m.detail.customer)}</h2>
             {order.customer ? (

@@ -185,6 +185,7 @@ export {
   type ExtensionPointView,
 } from './extension-points.js';
 export * from './extension-point-declarations/index.js';
+export * from './order-risk.js';
 export * from './operations/organization.js';
 export * from './operations/role.js';
 export * from './operations/member.js';

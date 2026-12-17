@@ -202,7 +202,9 @@ export async function recomputePayment(
     if (!same) changes[field] = [before, after];
   }
   const now = deps.now();
-  const firstPaid = figures.chargeStatus === 'full' && locked.paid_at === null;
+  // A cancelled or expired order has nothing to pay (basis 0): that is not a payment (§8.3).
+  const closed = locked.status === 'cancelled' || locked.status === 'expired';
+  const firstPaid = figures.chargeStatus === 'full' && locked.paid_at === null && !closed;
   let order = locked;
   if (Object.keys(changes).length > 0 || firstPaid) {
     const [row] = await db
@@ -226,6 +228,9 @@ export async function recomputePayment(
       });
     }
   }
+  // BR-F18-74: money arriving for an expired order (late bank transfer) keeps it expired.
+  const paidAfterExpiry =
+    locked.status === 'expired' && facts.charged > units(locked.total_charged_amount);
   const confirmed = await autoConfirm(deps, context, order);
   if (confirmed) order = confirmed;
   if (order !== locked) {
@@ -236,6 +241,9 @@ export async function recomputePayment(
     }
     if (firstPaid) await emitOrder(context, 'order.paid', order.id, view, options);
     if (confirmed) await emitOrder(context, 'order.confirmed', order.id, view, options);
+    if (paidAfterExpiry) {
+      await emitOrder(context, 'order.paid_after_expiry', order.id, view, options);
+    }
   }
   return { order, changed: order !== locked };
 }

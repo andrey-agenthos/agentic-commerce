@@ -3,7 +3,11 @@ import { decodePublicId, encodePublicId } from '@commerce/contracts';
 import { db, newId, sql } from '@commerce/db';
 import { expect } from 'vitest';
 import type { EventContext } from '../../src/attributes/support.js';
-import { insertOrder, type OrderLineSnapshot } from '../../src/orders/create.js';
+import {
+  insertOrder,
+  type OrderLineSnapshot,
+  type OrderSnapshot,
+} from '../../src/orders/create.js';
 import type {
   CancellationRefundLine,
   OrderDiscountReleases,
@@ -312,7 +316,12 @@ export function orderWorld(
     productName?: string;
   };
   /** Places an order (insertOrder) and allocates its stock lines through F10. */
-  const order = async (on: { uuid: string; code?: string }, lines: Line[], allocate = true) => {
+  const order = async (
+    on: { uuid: string; code?: string },
+    lines: Line[],
+    allocate = true,
+    extra: Partial<Omit<OrderSnapshot, 'lines'>> = {},
+  ) => {
     const placed = await app.inEnvironment(() =>
       insertOrder(
         deps,
@@ -327,6 +336,7 @@ export function orderWorld(
           channelCode: on.code ?? 'OR',
           currency: 'BAM',
           customerEmail: 'ana@example.com',
+          ...extra,
           lines: lines.map((line) => ({
             ...line,
             productName: line.productName ?? 'Linen shirt',

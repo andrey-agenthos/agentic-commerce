@@ -552,3 +552,34 @@ export const integrationInvoke = extensionPointRegistry.define({
   request: Data,
   response: z.record(z.string(), z.unknown()),
 });
+
+// -- Orders (F18 §9.10) -------------------------------------------------------------------------
+
+/** F18 §8.15: the answer of the channel's risk app (`channel_order_settings.risk_app_id`). */
+export const OrderRiskAssessmentSchema = z.object({
+  level: z.enum(['low', 'medium', 'high']),
+  score: z.number().min(0).max(100),
+  signals: z
+    .array(
+      z.object({
+        code: z.string().min(1).max(64),
+        label: z.string().max(200),
+        severity: z.enum(['info', 'low', 'medium', 'high']),
+      }),
+    )
+    .max(50),
+  recommendation: z.enum(['accept', 'review', 'cancel']),
+});
+
+export const orderAssessRisk = extensionPointRegistry.define({
+  key: 'order.assess_risk',
+  ownerModule: 'F18',
+  description:
+    'Assesses the fraud risk of a new order (async after creation); the order is put on hold for review when the level reaches the channel threshold or the app recommends a review.',
+  multiplicity: 'exclusive',
+  timeoutMs: 10_000,
+  failureMode: 'fail_open',
+  requiredPermission: 'orders:read',
+  request: Data,
+  response: OrderRiskAssessmentSchema,
+});
