@@ -3,6 +3,7 @@ import {
   assertExpectedVersion,
   checkoutError,
   decodePublicId,
+  encodePublicId,
   type EventActorType,
 } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
@@ -150,4 +151,22 @@ export function assertStorefrontMetadata(metadata: Record<string, unknown>, fiel
   if (keys.length > 20 || keys.some((key) => key.startsWith('_') || key.startsWith('app.'))) {
     throw checkoutError('METADATA_LIMIT', field, { max_keys: 20 });
   }
+}
+
+/**
+ * §8.12 touch: activity on an abandoned checkout ends the episode (`checkout.reactivated`, F19
+ * stops its recovery flow). Returns the columns to set with the activity.
+ */
+export async function reactivation(
+  context: OperationContext,
+  row: CheckoutRow,
+  now: Date,
+): Promise<{ abandoned_at?: null; reactivated_at?: Date }> {
+  if (row.abandoned_at === null) return {};
+  await emitCheckoutEvent(context, 'checkout.reactivated', row, {
+    checkout_id: encodePublicId('chk', row.id),
+    abandoned_at: row.abandoned_at.toISOString(),
+    reactivated_at: now.toISOString(),
+  });
+  return { abandoned_at: null, reactivated_at: now };
 }

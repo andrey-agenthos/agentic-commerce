@@ -262,6 +262,45 @@ describe('checkout.complete (§8.8)', () => {
   });
 });
 
+describe('abandonment (§8.12)', () => {
+  it('AC-F15-13: abandoned once per episode, reactivated by activity, cooldown respected', async () => {
+    const module = t.app.app.get(CheckoutModule);
+    const checkout = await ready(1);
+    const minute = 60 * 1000;
+    const episodes = async (type: string) =>
+      (await t.app.eventsOf(type)).filter(
+        (row) => (row.data as Json)['checkout_id'] === checkout.id,
+      );
+
+    await module.abandonTick(new Date(Date.now() + 59 * minute));
+    expect(await episodes('checkout.abandoned')).toHaveLength(0);
+    await module.abandonTick(new Date(Date.now() + 61 * minute));
+    await module.abandonTick(new Date(Date.now() + 62 * minute));
+    const abandoned = await episodes('checkout.abandoned');
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.data).toMatchObject({
+      email: 'complete@example.com',
+      episode: 1,
+      total_gross: '56.00',
+      lines: [expect.objectContaining({ quantity: 1, unit_price: '49.00', total: '49.00' })],
+    });
+    expect((abandoned[0]?.data as Json)['inactive_minutes']).toBeGreaterThanOrEqual(60);
+    expect(abandoned[0]?.data).toHaveProperty('recovery_url');
+
+    // Activity ends the episode.
+    ok(await t.sf(`/checkout/${checkout.id}/email`, { email: 'complete@example.com' }));
+    expect(await episodes('checkout.reactivated')).toHaveLength(1);
+
+    // Inactive again, but within the 24 h cooldown: no new episode; after it, episode 2.
+    await module.abandonTick(new Date(Date.now() + 120 * minute));
+    expect(await episodes('checkout.abandoned')).toHaveLength(1);
+    await module.abandonTick(new Date(Date.now() + 26 * 60 * minute));
+    const again = await episodes('checkout.abandoned');
+    expect(again).toHaveLength(2);
+    expect(again.map((row) => (row.data as Json)['episode']).sort()).toEqual([1, 2]);
+  });
+});
+
 describe('expiry and purge (§8.12)', () => {
   it('AC-F15-19: an inactive checkout expires, gives its stock back and is purged later', async () => {
     const module = t.app.app.get(CheckoutModule);

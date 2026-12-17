@@ -73,6 +73,7 @@ import {
   loadAdminCheckout,
   loadStorefrontCheckout,
   notFound,
+  reactivation,
   type CheckoutRow,
   type LineRow,
 } from './store.js';
@@ -172,6 +173,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       .update(schema.checkout)
       .set({
         ...patch,
+        ...(await reactivation(context, row, now)),
         last_activity_at: now,
         expires_at: expiresAt({ lineCount: count, customerId, email }, settings, now),
         version: sql`${schema.checkout.version} + 1`,
@@ -390,6 +392,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     const [updated] = await db
       .update(schema.checkout)
       .set({
+        ...(await reactivation(context, row, now)),
         last_activity_at: now,
         expires_at: expiresAt(
           { lineCount: row.line_count, customerId: row.customer_id, email: row.email },
