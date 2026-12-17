@@ -190,6 +190,10 @@ export type CheckoutOrderSnapshot = {
     snapshot: Record<string, unknown>;
   } | null;
   totals: { totalNet: string; totalGross: string; amountDue: string };
+  /** F18.2: the checkout's AppliedDiscounts (§5.3 `checkout_discount`), copied to `order_discount`. */
+  discounts: readonly schema.CheckoutDiscountRow[];
+  /** F13.14 store credit applied, numeric text ("0.0000" when none). */
+  storeCreditApplied: string;
   metadata: Record<string, unknown>;
 };
 
