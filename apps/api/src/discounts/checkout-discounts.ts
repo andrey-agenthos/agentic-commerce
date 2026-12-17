@@ -240,6 +240,8 @@ export interface CheckoutDiscountServices {
   ): Promise<ValidateCodeResult>;
   /** Releases the reservations of removed codes (`discount_removed`). */
   releaseCodes(checkoutId: string, codeIds: readonly string[]): Promise<void>;
+  /** §8.12 expiry: every reservation of the checkout (`checkout_expired`). */
+  releaseExpired?(checkoutId: string): Promise<void>;
   /** §8.16 `reserve`, soft check (payment initialization, completion). */
   reserve(facts: CheckoutRedemptionFacts): Promise<{ reservedUntil: Date }>;
   /** §8.16 `commit_discounts` inside order creation, with the store credit debit. */
@@ -307,6 +309,10 @@ export class F13CheckoutDiscountServices implements CheckoutDiscountServices {
   async releaseCodes(checkoutId: string, codeIds: readonly string[]): Promise<void> {
     if (codeIds.length === 0) return;
     await releaseCheckout(checkoutId, 'discount_removed', { codeIds });
+  }
+
+  async releaseExpired(checkoutId: string): Promise<void> {
+    await releaseCheckout(checkoutId, 'checkout_expired');
   }
 
   async reserve(facts: CheckoutRedemptionFacts): Promise<{ reservedUntil: Date }> {

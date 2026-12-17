@@ -1,4 +1,5 @@
 import { db, schema, sql } from '@commerce/db';
+import { CheckoutModule } from '../src/checkout/checkout.module.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uniqueName, type Json } from './support/catalog-app.js';
 import {
@@ -258,5 +259,46 @@ describe('checkout.complete (§8.8)', () => {
       await t.sf(`/checkout/${next.id}/store-credit`, { use: true }, { token: me.token }),
     );
     expect(rest.totals.store_credit_applied).toBe('44.00');
+  });
+});
+
+describe('expiry and purge (§8.12)', () => {
+  it('AC-F15-19: an inactive checkout expires, gives its stock back and is purged later', async () => {
+    const module = t.app.app.get(CheckoutModule);
+    const checkout = await ready(2);
+    const reservations = () =>
+      t.app.inEnvironment(() =>
+        db
+          .select()
+          .from(schema.stockReservation)
+          .where(sql`${schema.stockReservation.checkout_id} = ${raw('chk', checkout.id)}`),
+      );
+    expect(await reservations()).not.toEqual([]);
+
+    const day = 24 * 60 * 60 * 1000;
+    // Not yet: 59 days of inactivity (expire_with_email_after_days = 60).
+    await module.expireTick(new Date(Date.now() + 59 * day));
+    const alive = ok<{ status: string }>(await t.call('GET', `/checkout/${checkout.id}`));
+    expect(alive.status).toBe('active');
+
+    await module.expireTick(new Date(Date.now() + 61 * day));
+    const expired = ok<{ status: string }>(await t.call('GET', `/checkout/${checkout.id}`));
+    expect(expired.status).toBe('expired');
+    expect(await reservations()).toEqual([]);
+    const events = (await t.app.eventsOf('checkout.expired')).filter(
+      (row) => (row.data as Json)['checkout_id'] === checkout.id,
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]?.data).toMatchObject({ reason: 'inactivity', merged_into: null });
+    const closed = await t.sf(`/checkout/${checkout.id}/lines`, {
+      lines: [{ variant_id: variantOf(tee), quantity: 1 }],
+    });
+    expect(errorCode(closed)).toBe('CHECKOUT_NOT_ACTIVE');
+
+    // purge_expired_after_days = 30, counted from the expiry.
+    await module.purgeTick(new Date(Date.now() + 29 * day));
+    expect((await t.call('GET', `/checkout/${checkout.id}`)).status).toBe(200);
+    await module.purgeTick(new Date(Date.now() + 31 * day));
+    expect((await t.call('GET', `/checkout/${checkout.id}`)).status).toBe(404);
   });
 });

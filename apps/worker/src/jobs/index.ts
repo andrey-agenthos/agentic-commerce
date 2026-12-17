@@ -64,6 +64,9 @@ export const jobs: ScheduledJob[] = [
   { name: 'shipping.tracking_poll', everyMs: MINUTE_MS },
   // F15.9 §8.9: completes paid checkouts the shopper left (AC-F15-12); processed by the API (`CheckoutModule`).
   { name: 'checkout.auto_complete', everyMs: 30 * 1000 },
+  // F15.10 §8.12: expiry of inactive checkouts and the daily purge; processed by the API.
+  { name: 'checkout.expire', everyMs: 10 * MINUTE_MS },
+  { name: 'checkout.purge', everyMs: 24 * HOUR_MS },
   // F19.11 §8.13: dispatches due queued and scheduled messages; §5.1 purges rendered bodies past their retention. Processed by the API (`AutomationsModule`).
   { name: 'automations.message_dispatch', everyMs: 5 * 1000 },
   { name: 'automations.message_content_purge', everyMs: HOUR_MS },

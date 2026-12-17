@@ -1,3 +1,4 @@
+import { db, eq, schema } from '@commerce/db';
 import type { CheckoutStock, CheckoutStockFacts } from '../checkout/ports.js';
 import { resolveInventoryDependencies, type InventoryDependencies } from './ports.js';
 import { reservationService } from './reservations.js';
@@ -53,5 +54,14 @@ export class F10CheckoutStock implements CheckoutStock {
 
   async release(checkoutId: string): Promise<void> {
     await this.#service.releaseCheckout(checkoutId);
+  }
+
+  async holdsStock(checkoutId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: schema.stockReservation.id })
+      .from(schema.stockReservation)
+      .where(eq(schema.stockReservation.checkout_id, checkoutId))
+      .limit(1);
+    return row !== undefined;
   }
 }

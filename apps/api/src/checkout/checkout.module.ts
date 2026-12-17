@@ -35,6 +35,7 @@ import {
 import type { Redis } from 'ioredis';
 import { AUTO_COMPLETE_JOB, autoCompletion } from './auto-complete.js';
 import { completionHandler } from './complete.js';
+import { EXPIRE_JOB, PURGE_JOB, checkoutLifecycle } from './lifecycle.js';
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { CheckoutPaymentService } from '../payments/checkout-payments.js';
@@ -55,7 +56,8 @@ const CHECKOUT_JOBS = Symbol('CHECKOUT_JOBS');
 export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger(CheckoutModule.name);
   #auto: ReturnType<typeof autoCompletion> | null = null;
-  #job: RunningJobs | null = null;
+  #jobs: RunningJobs[] = [];
+  #lifecycle: ReturnType<typeof checkoutLifecycle> | null = null;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -94,30 +96,40 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     return this.#auto.tick(at);
   }
 
+  /** §8.12: one run of the expiry job. */
+  expireTick(at?: Date): Promise<number> {
+    return this.#lifecycle?.expireTick(at) ?? Promise.resolve(0);
+  }
+
+  /** §8.12: one run of the purge job. */
+  purgeTick(at?: Date): Promise<number> {
+    return this.#lifecycle?.purgeTick(at) ?? Promise.resolve(0);
+  }
+
   onApplicationBootstrap(): void {
     const connection = this.jobs.connection;
     if (!connection) return;
-    this.#job = startJobProcessor(
-      AUTO_COMPLETE_JOB,
-      async () => {
-        await this.autoCompleteTick();
-      },
-      {
-        connection,
-        onError: (error: unknown) => {
-          this.#log.error(error instanceof Error ? error.stack : String(error));
-        },
-      },
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? error.stack : String(error));
+    };
+    const processors: [string, () => Promise<number>][] = [
+      [AUTO_COMPLETE_JOB, () => this.autoCompleteTick()],
+      [EXPIRE_JOB, () => this.expireTick()],
+      [PURGE_JOB, () => this.purgeTick()],
+    ];
+    this.#jobs = processors.map(([name, run]) =>
+      startJobProcessor(name, run, { connection, onError }),
     );
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.#job?.stop();
+    await Promise.all(this.#jobs.map((job) => job.stop()));
   }
 
   onModuleInit(): void {
     this.bindPayments();
     const pipeline = pipelineOf(this.deps);
+    this.#lifecycle = checkoutLifecycle(this.deps);
     this.#auto = autoCompletion(completionHandler(this.deps, pipeline).complete, this.deps.now);
     this.paymentBridge?.bind(this.deps, pipeline, this.#auto.afterPaymentStatus);
     const h = checkoutHandlers(this.deps);
