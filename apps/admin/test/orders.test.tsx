@@ -367,6 +367,77 @@ describe('unpaid orders (F18.14, §12.2 banners)', () => {
   });
 });
 
+describe('holds and risk (F18.15, §12.2)', () => {
+  function renderHold(
+    order: unknown,
+    permissions: string[],
+    calls: { url: string; body?: string }[],
+  ) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions,
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (
+          url.startsWith('/env/api/order/ord_1/place-hold') ||
+          url.startsWith('/env/api/order/ord_1/release-hold')
+        )
+          return json(200, ORDER);
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, order);
+        return undefined;
+      },
+    });
+  }
+
+  it('puts the order on hold with a note', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderHold(
+      { ...ORDER, available_actions: ['add_note', 'hold'] },
+      ['orders:read', 'orders:write'],
+      calls,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Put on hold' }));
+    await userEvent.type(screen.getByLabelText('Note (optional)'), 'Check address');
+    const dialog = screen.getByRole('dialog');
+    const submit = [...dialog.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Put on hold',
+    );
+    await userEvent.click(submit as HTMLButtonElement);
+    const call = calls.find((entry) => entry.url === '/env/api/order/ord_1/place-hold');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      reason: 'manual',
+      note: 'Check address',
+    });
+  });
+
+  it('shows the hold and the risk signals, and releases the hold', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderHold(
+      {
+        ...ORDER,
+        is_on_hold: true,
+        hold: { reason: 'risk_review', note: null, held_at: null, held_by: null },
+        risk: {
+          level: 'medium',
+          score: '35.00',
+          signals: [{ code: 'velocity_email', label: 'x', severity: 'high', source: 'built_in' }],
+        },
+        available_actions: ['add_note', 'release_hold'],
+      },
+      ['orders:read', 'orders:write', 'orders:release_hold'],
+      calls,
+    );
+    expect(await screen.findByText(/On hold: Risk review/)).toBeTruthy();
+    expect(screen.getByText('Medium risk')).toBeTruthy();
+    expect(
+      screen.getByText('More than 3 orders from this email address in the last hour.'),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Release hold' }));
+    expect(calls.some((call) => call.url === '/env/api/order/ord_1/release-hold')).toBe(true);
+  });
+});
+
 describe('fulfillment (F18.6, §12.3)', () => {
   const FULFILLMENT = {
     id: 'ful_1',

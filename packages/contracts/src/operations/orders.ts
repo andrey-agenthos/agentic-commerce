@@ -778,6 +778,48 @@ export const orderReactivate = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// §9.2 holds, §8.15 risk (slice F18.15)
+
+export const orderPlaceHold = registry.define({
+  name: 'order.place_hold',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Put an order on hold',
+  summary:
+    'Puts the order on hold: it cannot be confirmed, fulfilled or captured until the hold is released (cancellation, refunds, edits and notes still work). STATE_TRANSITION when the order is already on hold or closed (cancelled, expired, returned).',
+  input: z.object({
+    id: OrderReference,
+    reason: z.enum(ORDER_HOLD_REASON_VALUES),
+    note: z.string().max(1000).optional(),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:write'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+  http: { method: 'POST', path: '/order/{id}/place-hold' },
+});
+
+export const orderReleaseHold = registry.define({
+  name: 'order.release_hold',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Release an order hold',
+  summary:
+    'Releases the hold of the order; automatic confirmation resumes. STATE_TRANSITION when the order is not on hold.',
+  input: z.object({
+    id: OrderReference,
+    note: z.string().max(1000).optional(),
+    expected_version: ExpectedVersion,
+  }),
+  output: OrderSchema,
+  permissions: ['orders:release_hold'],
+  channelScoped: true,
+  supportsExpectedVersion: true,
+  http: { method: 'POST', path: '/order/{id}/release-hold' },
+});
+
+// ---------------------------------------------------------------------------------------------
 // §9.5 fulfillment (slice F18.6)
 
 const FulfillLines = z
@@ -1444,6 +1486,52 @@ export const orderPaidAfterExpiry = orderEvent(
   'order.paid_after_expiry',
   'A payment arrived for an expired order (late bank transfer); staff reactivate the order or refund the payment.',
 );
+
+export const orderHoldPlaced = orderEvent(
+  'order.hold_placed',
+  'An order was put on hold (`data.hold.reason`, `data.hold.note`): by staff or by the risk assessment.',
+);
+export const orderHoldReleased = orderEvent(
+  'order.hold_released',
+  'The hold of an order was released.',
+);
+
+export const orderRiskAssessed = eventRegistry.define({
+  type: 'order.risk_assessed',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'The fraud risk of a new order was assessed (§8.15) by the built-in scoring or the channel risk app.',
+  data: z.object({
+    order_id: z.string(),
+    number: z.string().nullable(),
+    level: z.enum(['low', 'medium', 'high']),
+    score: Decimal,
+    provider: z.string(),
+    recommendation: z.enum(['accept', 'review', 'cancel']).nullable(),
+    signals: z.array(
+      z.object({ code: z.string(), label: z.string(), severity: z.string(), source: z.string() }),
+    ),
+  }),
+  sample: {
+    order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    number: '1042',
+    level: 'medium',
+    score: '35.00',
+    provider: 'built_in',
+    recommendation: null,
+    signals: [
+      {
+        code: 'velocity_email',
+        label: 'More than 3 orders from this email address in the last hour.',
+        severity: 'high',
+        source: 'built_in',
+      },
+    ],
+  },
+  requiredPermission: 'orders:read',
+  channelScoped: true,
+});
 
 export const orderPaymentReminderDue = eventRegistry.define({
   type: 'order.payment_reminder_due',

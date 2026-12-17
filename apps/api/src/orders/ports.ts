@@ -302,8 +302,8 @@ export class InventoryOrderStock implements OrderStock {
 /**
  * F13 `discount.release` (03 C-05, BR-F18-37) on a full cancellation. The default is F13.10
  * `releaseOrder` (redemptions.ts): promotion and voucher redemptions become `released` when the
- * discount settings say so, in the caller's transaction. Gift card credit-back and store credit
- * `reverse_debit` are not built in F13 yet.
+ * discount settings say so, in the caller's transaction. It also credits gift card tenders back
+ * (F13.12) and reverses the store credit tender to its lots (F13.14).
  */
 export interface OrderDiscountReleases {
   release(
@@ -416,6 +416,29 @@ export class PendingRefundCredits implements OrderRefundCredits {
   }
 }
 
+/** F18 §8.15 what the channel risk app answered (`order.assess_risk`). */
+export type RiskAppAssessment = {
+  level: 'low' | 'medium' | 'high';
+  score: number;
+  signals: { code: string; label: string; severity: string }[];
+  recommendation: 'accept' | 'review' | 'cancel';
+};
+
+/**
+ * The `order.assess_risk` sync extension (F04.11) of the channel's risk app. Fail-open: null when
+ * the app did not answer (timeout, error, unbound); the built-in score is used then.
+ */
+export interface OrderRiskApps {
+  assess(appId: string, request: Record<string, unknown>): Promise<RiskAppAssessment | null>;
+}
+
+/** No extension framework (narrow test apps): only the built-in score. */
+export class NoRiskApps implements OrderRiskApps {
+  assess(): Promise<RiskAppAssessment | null> {
+    return Promise.resolve(null);
+  }
+}
+
 export type OrderDependencies = {
   audit: AuditWriter;
   /** F16 payments as orders use them (§8.3, §9.2 payment operations). */
@@ -430,6 +453,8 @@ export type OrderDependencies = {
   credits: OrderRefundCredits;
   /** The channels the caller may see (API key `channel_ids`). */
   channels: ChannelAccess;
+  /** F18.15 the channel risk app (`order.assess_risk`). */
+  riskApps: OrderRiskApps;
   numbering: StoreNumberingSource;
   now: () => Date;
 };
@@ -448,6 +473,7 @@ export function resolveOrderDependencies(options: OrdersModuleOptions = {}): Ord
     refunds: options.refunds ?? new LateBoundOrderRefunds(),
     credits: options.credits ?? new PendingRefundCredits(),
     channels: options.channels ?? new KeyChannelAccess(),
+    riskApps: options.riskApps ?? new NoRiskApps(),
     numbering: options.numbering ?? new StoreSettingsNumbering(),
     now: options.now ?? (() => new Date()),
   };

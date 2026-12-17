@@ -23,6 +23,8 @@ import {
   orderRefundRetry,
   orderRefundUpdate,
   orderReactivate,
+  orderPlaceHold,
+  orderReleaseHold,
   orderVoid,
   orderDeleteNote,
   orderGet,
@@ -59,17 +61,19 @@ import {
   type OrdersModuleOptions,
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
+import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { settingsHandlers } from './settings.js';
 import { ORDERS_UNPAID_JOB, unpaidOrders } from './unpaid.js';
 
 const ORDER_DEPENDENCIES = Symbol('ORDER_DEPENDENCIES');
 const ORDER_JOBS = Symbol('ORDER_JOBS');
 
-/** Binds the order operations of F18: read & general, notes, metadata, settings (F18.1), payment (F18.3), confirmation and cancellation (F18.5), fulfillment (F18.6), refunds (F18.9), unpaid orders (F18.14). */
+/** Binds the order operations of F18: read & general, notes, metadata, settings (F18.1), payment (F18.3), confirmation and cancellation (F18.5), fulfillment (F18.6), refunds (F18.9), unpaid orders (F18.14), risk and holds (F18.15). */
 @Module({})
 export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger(OrdersModule.name);
   #unpaid: RunningJobs | undefined;
+  #risk: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -93,23 +97,31 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
   onApplicationBootstrap(): void {
     const connection = this.jobs.connection;
     if (!connection) return;
+    const onError = (error: unknown) => {
+      this.#log.error(error instanceof Error ? error.stack : String(error));
+    };
     const unpaid = unpaidOrders(this.deps);
     this.#unpaid = startJobProcessor(
       ORDERS_UNPAID_JOB,
       async () => {
         await unpaid.tick();
       },
-      {
-        connection,
-        onError: (error) => {
-          this.#log.error(error instanceof Error ? error.stack : String(error));
-        },
+      { connection, onError },
+    );
+    // F18.15 §8.15: risk assessment of new orders.
+    const risk = riskService(this.deps);
+    this.#risk = startJobProcessor(
+      ORDERS_RISK_JOB,
+      async () => {
+        await risk.tick();
       },
+      { connection, onError },
     );
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#unpaid?.stop();
+    await this.#risk?.stop();
   }
 
   /** Binds the F16 port to the payments module's services when it is loaded (F18.3, F16.6). */
@@ -159,6 +171,9 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(orderCancel, c.cancel);
     this.handlers.implement(orderCancelLines, c.cancelLines);
     this.handlers.implement(orderReactivate, unpaidOrders(this.deps).reactivate);
+    const h = riskService(this.deps).handlers;
+    this.handlers.implement(orderPlaceHold, h.placeHold);
+    this.handlers.implement(orderReleaseHold, h.releaseHold);
     const r = refundHandlers(this.deps);
     this.handlers.implement(orderRefundCalculate, r.calculate);
     this.handlers.implement(orderRefundCreate, r.create);

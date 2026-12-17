@@ -11,6 +11,7 @@ import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js'
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { AppRiskExtensions } from './extensions/order-risk.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrderHistoryOfF18 } from './orders/history.js';
 import { OrderNumberSequences } from './orders/numbering.js';
@@ -206,16 +207,21 @@ export class AppModule implements OnApplicationShutdown {
       ...gatewayOptions
     } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
-    // F18 ↔ F16 (F18.3): one set of order dependencies, shared by the orders module and the
-    // payment-status callback F16 calls after every transaction recompute.
-    // F13.14: store credit and gift card refund destinations come from the discounts module.
-    const orderDeps = resolveOrderDependencies({ credits: new DiscountRefundCredits(), ...orders });
     // F04.11: one client per process, so the circuit breakers and the response cache are shared.
     const extensionClient = new SyncExtensionClient({
       vault: resolveWebhookDependencies(webhooks).vault,
       ...(webhooks?.send ? { send: webhooks.send } : {}),
       ...(webhooks?.resolve ? { resolve: webhooks.resolve } : {}),
       ...extensions,
+    });
+    // F18 ↔ F16 (F18.3): one set of order dependencies, shared by the orders module and the
+    // payment-status callback F16 calls after every transaction recompute. F18.15: the channel
+    // risk app answers `order.assess_risk` through the extension framework.
+    const orderDeps = resolveOrderDependencies({
+      // F13.14: store credit and gift card refund destinations come from the discounts module.
+      credits: new DiscountRefundCredits(),
+      riskApps: new AppRiskExtensions(extensionClient),
+      ...orders,
     });
     return {
       module: AppModule,

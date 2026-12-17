@@ -475,8 +475,10 @@ export function presentRefund(
       psp_reference: allocation.psp_reference ?? null,
       failure_reason: allocation.failure_reason ?? null,
     })),
-    gift_card_id: refund.gift_card_id ? encodePublicId('gcd', refund.gift_card_id) : null,
-    store_credit_transaction_id: refund.store_credit_transaction_id,
+    gift_card_id: refund.gift_card_id ? encodePublicId('gc', refund.gift_card_id) : null,
+    store_credit_transaction_id: refund.store_credit_transaction_id
+      ? encodePublicId('sct', refund.store_credit_transaction_id)
+      : null,
     manual_reference: refund.manual_reference,
     notify_customer: refund.notify_customer,
     requested_at: iso(refund.requested_at),

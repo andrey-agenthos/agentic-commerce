@@ -487,7 +487,7 @@ describe('order_refund.create (§8.12, §8.12.4)', () => {
       201,
     );
     expect(card).toMatchObject({ status: 'succeeded', method: 'gift_card' });
-    expect(card.gift_card_id).toMatch(/^gcd_/);
+    expect(card.gift_card_id).toMatch(/^gc_/);
     expect(credits.calls.at(-1)).toMatchObject({
       kind: 'gift_card',
       amount: parseAmount('10'),

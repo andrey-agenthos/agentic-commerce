@@ -541,8 +541,57 @@ export const orderMessages = {
         source: 'Payment reminder sent',
       }),
       expired: defineMessage({ key: 'orders.event.expired', source: 'Order expired unpaid' }),
+      risk_assessed: defineMessage({ key: 'orders.event.risk_assessed', source: 'Risk assessed' }),
+      hold_placed: defineMessage({ key: 'orders.event.hold_placed', source: 'Put on hold' }),
+      hold_released: defineMessage({ key: 'orders.event.hold_released', source: 'Hold released' }),
       other: defineMessage({ key: 'orders.event.other', source: 'Order updated' }),
     },
+  },
+  hold: {
+    place: defineMessage({ key: 'orders.hold.place', source: 'Put on hold' }),
+    placeTitle: defineMessage({ key: 'orders.hold.place_title', source: 'Put the order on hold' }),
+    placeBody: defineMessage({
+      key: 'orders.hold.place_body',
+      source:
+        'A held order cannot be confirmed, fulfilled or captured until the hold is released. Cancelling, refunding and notes still work.',
+    }),
+    reason: defineMessage({ key: 'orders.hold.reason', source: 'Reason' }),
+    note: defineMessage({ key: 'orders.hold.note', source: 'Note (optional)' }),
+    submit: defineMessage({ key: 'orders.hold.submit', source: 'Put on hold' }),
+    release: defineMessage({ key: 'orders.hold.release', source: 'Release hold' }),
+    banner: defineMessage({
+      key: 'orders.hold.banner',
+      source: 'On hold: {reason}. Fulfillment, confirmation and capture wait until it is released.',
+    }),
+    failed: defineMessage({ key: 'orders.hold.failed', source: 'The hold could not be changed.' }),
+    reasons: {
+      risk_review: defineMessage({ key: 'orders.hold.reason.risk_review', source: 'Risk review' }),
+      payment_review: defineMessage({
+        key: 'orders.hold.reason.payment_review',
+        source: 'Payment review',
+      }),
+      address_verification: defineMessage({
+        key: 'orders.hold.reason.address_verification',
+        source: 'Address verification',
+      }),
+      customer_request: defineMessage({
+        key: 'orders.hold.reason.customer_request',
+        source: 'Customer request',
+      }),
+      stock_issue: defineMessage({ key: 'orders.hold.reason.stock_issue', source: 'Stock issue' }),
+      manual: defineMessage({ key: 'orders.hold.reason.manual', source: 'Other' }),
+    },
+  },
+  risk: {
+    title: defineMessage({ key: 'orders.risk.title', source: 'Risk' }),
+    level: {
+      unknown: defineMessage({ key: 'orders.risk.level.unknown', source: 'Not assessed' }),
+      low: defineMessage({ key: 'orders.risk.level.low', source: 'Low risk' }),
+      medium: defineMessage({ key: 'orders.risk.level.medium', source: 'Medium risk' }),
+      high: defineMessage({ key: 'orders.risk.level.high', source: 'High risk' }),
+    },
+    score: defineMessage({ key: 'orders.risk.score', source: 'Score {score} of 100' }),
+    noSignals: defineMessage({ key: 'orders.risk.no_signals', source: 'No risk signals.' }),
   },
   unpaid: {
     due: defineMessage({

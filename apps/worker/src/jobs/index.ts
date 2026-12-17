@@ -58,4 +58,6 @@ export const jobs: ScheduledJob[] = [
   { name: 'automations.consent_expiry', everyMs: HOUR_MS },
   // F18.14 §8.14: unpaid order reminders, expiry and overdue alerts, draft expiry, expired-order cleanup; processed by the API (`OrdersModule`).
   { name: 'orders.unpaid', everyMs: MINUTE_MS },
+  // F18.15 §8.15, BR-F18-18: risk assessment of new orders (≤ 30 s after placement); processed by the API (`OrdersModule`).
+  { name: 'orders.risk', everyMs: 15 * 1000 },
 ];
