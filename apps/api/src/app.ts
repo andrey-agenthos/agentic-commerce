@@ -51,6 +51,7 @@ import { DerivedGiftCardKeys } from './discounts/gift-card-codes.js';
 import type { PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
 import type { OrdersModuleOptions } from './orders/ports.js';
+import type { ShippingModuleOptions } from './shipping/ports.js';
 import type { PaymentsModuleConfig } from './payments/payments.module.js';
 import { PaymentWebhooks, registerPaymentWebhookRoute } from './payments/webhooks.js';
 import { MessagingDelivery } from './automations/delivery.js';
@@ -134,6 +135,8 @@ export async function createApp(
     payments?: PaymentsModuleConfig;
     /** F18: the ports of the orders module and the Redis connection of its unpaid order job. */
     orders?: OrdersModuleOptions;
+    /** F17: shipping ports; the Redis connection of the tracking poll job (F17.11). */
+    shipping?: ShippingModuleOptions;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
     /** F27: the ports of the layout module (references, assets, preview keys); tests inject fakes. */
@@ -246,6 +249,8 @@ export async function createApp(
     payments?: PaymentsModuleConfig;
     /** F18: the ports of the orders module and the Redis connection of its unpaid order job. */
     orders?: OrdersModuleOptions;
+    /** F17: shipping ports; the Redis connection of the tracking poll job (F17.11). */
+    shipping?: ShippingModuleOptions;
     auditLog?: AuditLogModuleOptions;
     layouts?: Partial<LayoutsDependencies>;
     extensions?: Partial<SyncExtensionOptions>;
@@ -331,6 +336,7 @@ export async function createApp(
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
       automations: { jobsConnection: jobsRedis, ...options.automations },
       orders: { jobsConnection: jobsRedis, ...options.orders },
+      shipping: { jobsConnection: jobsRedis, ...options.shipping },
     }),
   };
   const silent = config.logLevel === 'silent';

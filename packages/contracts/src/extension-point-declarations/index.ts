@@ -309,6 +309,59 @@ export const carrierVoidLabel = extensionPointRegistry.define({
   response: CarrierAdapterVoidSchema,
 });
 
+/**
+ * One carrier tracking event (F24 §9.6.3 `poll_tracking` / `parse_webhook` `tracking.updated`, F17
+ * §9.8 `track`). `status` is the adapter's normalized status (F24 `TrackingStatus` or the F17
+ * status of §8.11); without it F17 maps `carrier_status_code` through the carrier's map (§8.11).
+ */
+export const CarrierTrackingEventSchema = z.object({
+  status: z.string().min(1).max(40).nullish(),
+  exception_reason: z.string().min(1).max(40).nullish(),
+  carrier_status_code: z.string().min(1).max(100).nullish(),
+  carrier_status_text: z.string().max(500).nullish(),
+  description: z.string().max(1000).nullish(),
+  location: z
+    .object({
+      city: z.string().max(200).nullish(),
+      postal_code: z.string().max(20).nullish(),
+      country: z.string().max(2).nullish(),
+      facility: z.string().max(200).nullish(),
+      latitude: z.number().min(-90).max(90).nullish(),
+      longitude: z.number().min(-180).max(180).nullish(),
+    })
+    .nullish(),
+  occurred_at: z.iso.datetime({ offset: true }),
+});
+export type CarrierTrackingEvent = z.infer<typeof CarrierTrackingEventSchema>;
+
+/** The tracking of one number: its events and the carrier's delivery estimate. */
+export const CarrierTrackingResultSchema = z.object({
+  tracking_number: z.string().min(1).max(100),
+  status: z.string().min(1).max(40).nullish(),
+  events: z.array(CarrierTrackingEventSchema).max(500),
+  estimated_delivery: z.iso.date().nullish(),
+});
+export type CarrierTrackingResult = z.infer<typeof CarrierTrackingResultSchema>;
+
+/** F24 §9.6.3 `poll_tracking` output (≤ 50 numbers a call); the same for `carrier.track`. */
+export const CarrierTrackingPageSchema = z.object({
+  results: z.array(CarrierTrackingResultSchema).max(50),
+});
+
+export const carrierTrack = extensionPointRegistry.define({
+  key: 'carrier.track',
+  ownerModule: 'F17',
+  description:
+    'Tracking of up to 50 tracking numbers of an app carrier (F17 §8.11 polling scheduler).',
+  multiplicity: 'exclusive',
+  timeoutMs: 20_000,
+  cacheTtlSeconds: 0,
+  failureMode: 'fail_open',
+  requiredPermission: 'shipping:read',
+  request: Data,
+  response: CarrierTrackingPageSchema,
+});
+
 /** A pickup point as adapters return it (F24 §9.6.3 `search_pickup_points`, `sync_pickup_points`). */
 export const CarrierAdapterPickupPointSchema = z.object({
   external_id: z.string().min(1).max(64),

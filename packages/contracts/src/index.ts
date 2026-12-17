@@ -253,6 +253,7 @@ export * from './operations/carrier-account.js';
 export * from './operations/pickup-point.js';
 export * from './operations/shipping-package.js';
 export * from './operations/shipment-label.js';
+export * from './operations/shipment-tracking.js';
 export * from './shipping/index.js';
 export { SHIPPING_ERRORS, shippingError, type ShippingErrorCode } from './shipping-errors.js';
 export { PAYMENT_ERRORS, paymentError, type PaymentErrorCode } from './payment-errors.js';

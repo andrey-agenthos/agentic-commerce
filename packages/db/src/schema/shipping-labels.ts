@@ -183,3 +183,84 @@ export const shipmentLabel = pgTable(
   ],
 );
 export type ShipmentLabelRow = typeof shipmentLabel.$inferSelect;
+
+// F17.11 tracking (§5.14): one normalized carrier event per row, deduped by `dedupe_hash`.
+
+export const TRACKING_EXCEPTION_REASONS = [
+  'address_issue',
+  'recipient_unavailable',
+  'refused',
+  'damaged',
+  'lost',
+  'customs_hold',
+  'weather_delay',
+  'pickup_expired',
+  'other',
+] as const;
+export type TrackingExceptionReason = (typeof TRACKING_EXCEPTION_REASONS)[number];
+export const TRACKING_EVENT_SOURCES = ['webhook', 'poll', 'manual', 'app'] as const;
+export type TrackingEventSource = (typeof TRACKING_EVENT_SOURCES)[number];
+
+/** §5.14 `location` of a tracking event. */
+export type TrackingLocationValue = {
+  city?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  facility?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+};
+
+/** F17 §5.14 `shipment_tracking_event`. `return_id` stays a plain uuid until F18.11. */
+export const shipmentTrackingEvent = pgTable(
+  'shipment_tracking_event',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    shipment_label_id: uuid('shipment_label_id').references(() => shipmentLabel.id, {
+      onDelete: 'cascade',
+    }),
+    fulfillment_id: uuid('fulfillment_id').references(() => orderFulfillment.id),
+    return_id: uuid('return_id'),
+    order_id: uuid('order_id')
+      .notNull()
+      .references(() => salesOrder.id),
+    carrier: text('carrier').notNull(),
+    tracking_number: text('tracking_number').notNull(),
+    status: text('status').$type<TrackingStatus>().notNull(),
+    exception_reason: text('exception_reason').$type<TrackingExceptionReason>(),
+    raw_status_code: text('raw_status_code'),
+    raw_status_text: text('raw_status_text'),
+    description: text('description'),
+    location: jsonb('location').$type<TrackingLocationValue>(),
+    occurred_at: timestamptz('occurred_at').notNull(),
+    received_at: timestamptz('received_at').notNull().defaultNow(),
+    source: text('source').$type<TrackingEventSource>().notNull(),
+    dedupe_hash: text('dedupe_hash').notNull(),
+    is_latest: boolean('is_latest').notNull().default(false),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    oneOf('ste_status_enum', t.status, TRACKING_STATUSES),
+    oneOf('ste_source_enum', t.source, TRACKING_EVENT_SOURCES),
+    check(
+      'ste_exception_reason',
+      sql`(${t.exception_reason} IS NULL OR (${t.status} = 'exception' AND ${t.exception_reason} IN (${sql.raw(
+        TRACKING_EXCEPTION_REASONS.map((value) => `'${value}'`).join(', '),
+      )})))`,
+    ),
+    check('ste_tracking_number_length', sql`char_length(${t.tracking_number}) BETWEEN 1 AND 100`),
+    check('ste_raw_code_length', sql`char_length(${t.raw_status_code}) <= 100`),
+    check('ste_raw_text_length', sql`char_length(${t.raw_status_text}) <= 500`),
+    check('ste_description_length', sql`char_length(${t.description}) <= 1000`),
+    uniqueIndex('ux_ste_dedupe').on(t.environment_id, t.dedupe_hash),
+    index('ix_ste_label').on(t.environment_id, t.shipment_label_id, t.occurred_at),
+    index('ix_ste_fulfillment').on(t.environment_id, t.fulfillment_id, t.occurred_at),
+    index('ix_ste_number').on(t.environment_id, t.carrier, t.tracking_number),
+    index('ix_ste_exceptions')
+      .on(t.environment_id, t.status, t.occurred_at.desc())
+      .where(sql`${t.status} = 'exception'`),
+    index('ix_ste_order').on(t.environment_id, t.order_id),
+  ],
+);
+export type ShipmentTrackingEventRow = typeof shipmentTrackingEvent.$inferSelect;

@@ -138,6 +138,8 @@ import './shipping-package.js';
 export * from './shipping-package.js';
 import './shipment-label.js';
 export * from './shipment-label.js';
+import './shipment-tracking.js';
+export * from './shipment-tracking.js';
 import './integrations.js';
 export * from './integrations.js';
 import './discounts.js';
