@@ -2,6 +2,7 @@ import {
   ApiError,
   checkoutError,
   encodePublicId,
+  type checkoutComplete,
   type storefrontCheckoutComplete,
 } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
@@ -18,11 +19,12 @@ import {
   type PipelineDeps,
 } from './pricing/pipeline.js';
 import { unitsOf } from './pricing/steps.js';
-import { presentCheckout } from './present.js';
+import { presentAdminCheckout, presentCheckout } from './present.js';
 import { loadCheckoutSettings } from './settings.js';
 import {
   actorColumns,
   emitCheckoutEvent,
+  loadAdminCheckout,
   loadStorefrontCheckout,
   type CheckoutRow,
   type LineRow,
@@ -145,15 +147,14 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
   }
 
   /** §8.8 step 5: the channel's requirement against F16's fresh summary. */
-  async function assertPaid(row: CheckoutRow, decimals: number) {
+  async function assertPaid(row: CheckoutRow, decimals: number, override?: 'none') {
     const settings = await loadCheckoutSettings(row.channel_id);
     const due = unitsOf(row.amount_due_amount);
-    if (due === 0n || settings.completion_payment_requirement === 'none') return;
+    const requirement = override ?? settings.completion_payment_requirement;
+    if (due === 0n || requirement === 'none') return;
     const paid = await deps.payments.summary(row.id);
     const covered =
-      settings.completion_payment_requirement === 'full_charge'
-        ? paid.charged >= due
-        : paid.authorized + paid.charged >= due;
+      requirement === 'full_charge' ? paid.charged >= due : paid.authorized + paid.charged >= due;
     if (covered || paid.offlinePending >= due) return;
     const amounts = {
       amount_due: formatDecimal(due, decimals),
@@ -173,6 +174,8 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
     input: {
       expected_total_gross?: string | undefined;
       metadata?: Record<string, unknown> | undefined;
+      /** §8.8 step 5: staff with `checkouts:write` and `orders:write` only (checked by the caller). */
+      payment_requirement_override?: 'none' | undefined;
     },
     completedBy: 'shopper' | 'staff' | 'auto',
   ) {
@@ -209,7 +212,7 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
       });
     }
     // 5. Payment sufficiency.
-    await assertPaid(current, decimals);
+    await assertPaid(current, decimals, input.payment_requirement_override);
 
     // 6.–7. F13 reserve, F18 order, F13 commit, F16 reassignment, status.
     const facts = await redemptionFactsOf(current, deps.now());
@@ -278,5 +281,32 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
     return complete(context, row, input, 'shopper');
   };
 
-  return { complete, storefrontComplete };
+  /** §9.4 `checkout.complete` (admin): staff complete for the shopper (`completed_by: staff`). */
+  const adminComplete: OperationHandler<typeof checkoutComplete> = async (input, context) => {
+    if (
+      input.payment_requirement_override !== undefined &&
+      !context.principal.permissions.has('orders:write')
+    ) {
+      throw new ApiError({
+        code: 'PERMISSION_DENIED',
+        details: { missing_permissions: ['orders:write'], reason: 'missing_permissions' },
+      });
+    }
+    const found = await loadAdminCheckout(context, input.id);
+    const [row] = await db
+      .select()
+      .from(schema.checkout)
+      .where(eq(schema.checkout.id, found.id))
+      .for('update');
+    const result = await complete(context, row ?? found, input, 'staff');
+    const [done] = await db.select().from(schema.checkout).where(eq(schema.checkout.id, found.id));
+    const final = done ?? found;
+    return {
+      order: result.order,
+      checkout: await presentAdminCheckout(final, await linesOf(final.id)),
+      already_completed: result.already_completed,
+    };
+  };
+
+  return { complete, storefrontComplete, adminComplete };
 }

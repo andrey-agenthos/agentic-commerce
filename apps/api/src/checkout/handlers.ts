@@ -841,6 +841,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     setDelivery,
     deliveryClear,
     complete: completionHandler(deps, pipeline).storefrontComplete,
+    adminComplete: completionHandler(deps, pipeline).adminComplete,
     adminGet,
   };
 }

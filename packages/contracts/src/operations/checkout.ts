@@ -690,6 +690,31 @@ export const checkoutGet = registry.define({
   permissions: ['checkouts:read'],
 });
 
+export const checkoutComplete = registry.define({
+  name: 'checkout.complete',
+  surface: 'admin',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/complete' },
+  title: 'Complete a checkout for the shopper',
+  summary:
+    'Staff complete a checkout the shopper left (phone orders, a payment taken outside the storefront): the same recalculation and checks as the storefront completion, recorded as `completed_by: staff`. `payment_requirement_override: none` completes without a sufficient payment and needs `orders:write` as well; the order then waits for its payment. Errors as the storefront completion, and PERMISSION_DENIED for the override without `orders:write`.',
+  input: z.object({
+    ...Id,
+    expected_total_gross: z
+      .string()
+      .regex(/^\d{1,15}(\.\d{1,4})?$/)
+      .optional(),
+    payment_requirement_override: z.enum(['none']).optional(),
+    metadata: Metadata.optional(),
+  }),
+  output: z.object({
+    order: CheckoutOrderSchema,
+    checkout: AdminCheckoutSchema,
+    already_completed: z.boolean(),
+  }),
+  permissions: ['checkouts:write'],
+});
+
 // ---------------------------------------------------------------------------------------------
 // Events (§10.1)
 
