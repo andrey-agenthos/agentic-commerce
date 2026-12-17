@@ -155,6 +155,8 @@ export interface CheckoutStock {
   /** Extends live reservations by their TTL; the latest expiry, null without any. */
   refresh(checkoutId: string): Promise<Date | null>;
   release(checkoutId: string): Promise<void>;
+  /** §8.12 purge: whether F10 still holds stock for the checkout (`hold_for_payment`). */
+  holdsStock?(checkoutId: string): Promise<boolean>;
 }
 
 /**

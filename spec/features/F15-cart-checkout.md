@@ -1648,6 +1648,13 @@ Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in 
 - **Not yet:** reservation TTL extended to the payment session TTL (F10 `hold_for_payment` is only used at completion), the `amount` argument, `reservation_expires_at` in the result, the F25 dashboard alert itself (it consumes `checkout.completion_failed`), and F16's funds release after `checkout_ttl_before_releasing_funds_hours`.
 ---
 
+**Build notes (implementation, F15.10 — expiry and purge)**
+
+- **Jobs** (`checkout/lifecycle.ts`, processed by `CheckoutModule`; the worker schedules them): `checkout.expire` every 10 minutes (cross-env reason `checkout_expiry`) and `checkout.purge` daily (`checkout_purge`). Tests call `CheckoutModule.expireTick(at)` / `purgeTick(at)`.
+- **Expiry:** each active checkout past `expires_at` is locked (`SKIP LOCKED`), its F10 reservations released (`CheckoutStock.release`), its F13 reservations released with reason `checkout_expired` (`CheckoutDiscountServices.releaseExpired`), then it becomes `expired` (auto-complete schedule cleared) and emits `checkout.expired {reason: inactivity, merged_into: null}`. Storefront mutations then answer CHECKOUT_NOT_ACTIVE.
+- **Purge:** per channel, expired checkouts whose last change (the expiry) is older than `purge_expired_after_days` and that F16 reports without authorized or charged amounts, and completed checkouts older than `purge_completed_after_days` for which F10 holds no stock (`CheckoutStock.holdsStock`, `hold_for_payment`), are deleted with their lines and discounts (cascade). `payment_transaction.checkout_id` and `order.checkout_id` carry no foreign key, so they keep the old id.
+- **Not yet:** F16 `release_checkout_funds` on expiry (a paid expired checkout is kept instead of purged), F20 loyalty release, the abandonment job and reactivation (AC-F15-13), recovery tokens and `checkout.recover` (AC-F15-14/15).
+
 ## 17. Open questions
 
 1. **Registry deviation**: `abandoned` modelled as flag (`abandoned_at`) rather than status; `completing` status added. Registry text for `checkout.status` should be updated.

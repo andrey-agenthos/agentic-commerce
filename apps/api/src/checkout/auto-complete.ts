@@ -30,7 +30,7 @@ const callbackContext = (): OperationContext =>
   }) as unknown as OperationContext;
 
 /** The system context of the auto-complete job in one environment (order creation needs it). */
-function jobContext(environment: {
+export function jobContext(environment: {
   id: string;
   organization_id: string;
   store_id: string;

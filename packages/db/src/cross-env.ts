@@ -105,6 +105,10 @@ export const CROSS_ENV_REASONS = {
     "F19.8: the consent expiry job lists the environments with double opt-in confirmations pending for more than 7 days, then resets those consents to not_set inside each environment's scope (BR-F19-74).",
   order_unpaid_scan:
     "F18.14: the 1-minute unpaid order job lists the environments with orders whose payment reminder, due date, draft expiry or expired-order cleanup is due (§8.14), then handles each order inside its environment's scope.",
+  checkout_expiry:
+    'F15.10: the 10-minute expiry job lists the environments with active checkouts past expires_at (§8.12), then expires each inside its scope.',
+  checkout_purge:
+    'F15.10: the daily purge job lists the environments with expired or completed checkouts (§8.12), then deletes the old ones inside their scope.',
   checkout_auto_complete:
     "F15.9: the 30-second auto-complete job lists the environments with active checkouts whose auto_complete_at is due (§8.9), then completes each checkout inside its environment's scope.",
   shipment_tracking_poll:
