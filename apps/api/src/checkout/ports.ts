@@ -1,6 +1,7 @@
 import { ApiError } from '@commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { CheckoutRow } from './store.js';
+import { DEVELOPMENT_RECOVERY_KEY } from './recovery.js';
 import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
@@ -318,6 +319,8 @@ export type CheckoutDependencies = {
   /** F16 payment summary and reassignment (§8.8 steps 5 and 7). */
   payments: CheckoutPayments;
   now: () => Date;
+  /** §8.11: the platform key the per-environment recovery-token keys derive from. */
+  recoveryKey: string;
 };
 
 export type CheckoutModuleOptions = Partial<Omit<CheckoutDependencies, 'steps'>> & {
@@ -356,5 +359,7 @@ export function resolveCheckoutDependencies(
     orders: options.orders ?? new LateBoundCheckoutOrders(),
     payments: options.payments ?? new LateBoundCheckoutPayments(),
     now: options.now ?? (() => new Date()),
+    recoveryKey:
+      options.recoveryKey ?? process.env['CHECKOUT_RECOVERY_KEY'] ?? DEVELOPMENT_RECOVERY_KEY,
   };
 }

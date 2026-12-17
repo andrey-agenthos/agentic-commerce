@@ -930,6 +930,81 @@ export const checkoutExpiredEvent = eventRegistry.define({
   },
 });
 
+const AbandonedLineSchema = z.object({
+  line_id: z.string(),
+  variant_id: z.string().nullable(),
+  product_name: z.string().nullable(),
+  variant_name: z.string().nullable(),
+  sku: z.string().nullable(),
+  quantity: z.number().int(),
+  unit_price: z.string(),
+  total: z.string(),
+});
+
+export const checkoutAbandonedEvent = eventRegistry.define({
+  type: 'checkout.abandoned',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'A checkout with an email or customer was left inactive past the channel threshold (one event per abandonment episode). Carries the lines and a recovery link for F19 flows; `recovery_url` is null when the channel has no `cart_recovery` URL template.',
+  data: z.object({
+    checkout_id: z.string(),
+    channel_id: z.string(),
+    customer_id: z.string().nullable(),
+    email: z.string().nullable(),
+    locale: z.string().nullable(),
+    currency: z.string(),
+    lines: z.array(AbandonedLineSchema),
+    subtotal: z.string(),
+    total_gross: z.string(),
+    recovery_url: z.string().nullable(),
+    episode: z.number().int(),
+    inactive_minutes: z.number().int(),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    channel_id: sampleCheckout.channel.id,
+    customer_id: null,
+    email: 'anna@example.com',
+    locale: 'bs',
+    currency: 'BAM',
+    lines: [
+      {
+        line_id: 'chl_0F1x7nA2b3C4d5E6f7G8h9',
+        variant_id: 'var_0F1x7nA2b3C4d5E6f7G8h9',
+        product_name: 'Tee',
+        variant_name: 'M',
+        sku: 'TEE-M',
+        quantity: 2,
+        unit_price: '49.00',
+        total: '98.00',
+      },
+    ],
+    subtotal: '98.00',
+    total_gross: '105.00',
+    recovery_url: 'https://shop.example.ba/cart/recover?token=rcv1.x.y',
+    episode: 1,
+    inactive_minutes: 61,
+  },
+});
+
+export const checkoutReactivatedEvent = eventRegistry.define({
+  type: 'checkout.reactivated',
+  ...EVENT,
+  subjectType: 'checkout',
+  description: 'An abandoned checkout saw activity again (F19 stops its recovery flow).',
+  data: z.object({
+    checkout_id: z.string(),
+    abandoned_at: z.string(),
+    reactivated_at: z.string(),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    abandoned_at: '2026-12-02T10:00:00.000Z',
+    reactivated_at: '2026-12-02T12:30:00.000Z',
+  },
+});
+
 export const checkoutFullyAuthorizedEvent = eventRegistry.define({
   type: 'checkout.fully_authorized',
   ...EVENT,

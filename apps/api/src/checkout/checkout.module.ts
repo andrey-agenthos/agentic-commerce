@@ -35,7 +35,7 @@ import {
 import type { Redis } from 'ioredis';
 import { AUTO_COMPLETE_JOB, autoCompletion } from './auto-complete.js';
 import { completionHandler } from './complete.js';
-import { EXPIRE_JOB, PURGE_JOB, checkoutLifecycle } from './lifecycle.js';
+import { ABANDON_JOB, EXPIRE_JOB, PURGE_JOB, checkoutLifecycle } from './lifecycle.js';
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { CheckoutPaymentService } from '../payments/checkout-payments.js';
@@ -101,6 +101,11 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     return this.#lifecycle?.expireTick(at) ?? Promise.resolve(0);
   }
 
+  /** §8.12: one run of the abandonment job. */
+  abandonTick(at?: Date): Promise<number> {
+    return this.#lifecycle?.abandonTick(at) ?? Promise.resolve(0);
+  }
+
   /** §8.12: one run of the purge job. */
   purgeTick(at?: Date): Promise<number> {
     return this.#lifecycle?.purgeTick(at) ?? Promise.resolve(0);
@@ -116,6 +121,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
       [AUTO_COMPLETE_JOB, () => this.autoCompleteTick()],
       [EXPIRE_JOB, () => this.expireTick()],
       [PURGE_JOB, () => this.purgeTick()],
+      [ABANDON_JOB, () => this.abandonTick()],
     ];
     this.#jobs = processors.map(([name, run]) =>
       startJobProcessor(name, run, { connection, onError }),

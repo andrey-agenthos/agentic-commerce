@@ -4,7 +4,11 @@ import type { OperationContext } from '../gateway/handlers.js';
 import { jobContext } from './auto-complete.js';
 import type { CheckoutDependencies } from './ports.js';
 import { loadCheckoutSettings, type CheckoutSettings } from './settings.js';
-import { emitCheckoutEvent } from './store.js';
+import { currencyDecimals } from './pricing/pipeline.js';
+import { unitsOf } from './pricing/steps.js';
+import { recoveryLink } from './recovery.js';
+import { emitCheckoutEvent, type CheckoutRow } from './store.js';
+import { formatDecimal } from '../taxes/engine/money.js';
 
 // F15 §8.12 expiry and purge (slice F15.10). The worker schedules `checkout.expire` (every 10
 // minutes) and `checkout.purge` (daily); the API processes both in `CheckoutModule`.
@@ -20,13 +24,15 @@ import { emitCheckoutEvent } from './store.js';
 
 export const EXPIRE_JOB = 'checkout.expire';
 export const PURGE_JOB = 'checkout.purge';
+export const ABANDON_JOB = 'checkout.abandon';
+const HOUR_MS = 60 * 60 * 1000;
 const BATCH = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Environment = { id: string; organization_id: string; store_id: string; type: string };
 
 async function environmentsWith(
-  reason: 'checkout_expiry' | 'checkout_purge',
+  reason: 'checkout_expiry' | 'checkout_purge' | 'checkout_abandonment',
   where: ReturnType<typeof sql>,
 ) {
   return runCrossEnv(reason, async () => {
@@ -169,5 +175,125 @@ export function checkoutLifecycle(deps: CheckoutDependencies) {
     return total;
   }
 
-  return { expireTick, purgeTick };
+  /** §8.12 `checkout.abandoned`: one episode of an inactive checkout. */
+  async function abandon(context: OperationContext, row: CheckoutRow, at: Date, ttlDays: number) {
+    const decimals = await currencyDecimals(row.currency);
+    const money = (value: string) => formatDecimal(unitsOf(value), decimals);
+    const lines = await db
+      .select()
+      .from(schema.checkoutLine)
+      .where(
+        and(eq(schema.checkoutLine.checkout_id, row.id), eq(schema.checkoutLine.is_gift, false)),
+      )
+      .orderBy(schema.checkoutLine.sort_index);
+    const link = await recoveryLink(row, 'email', {
+      master: deps.recoveryKey,
+      ttlDays,
+      now: at,
+      production: context.environment?.kind === 'production',
+    });
+    const [updated] = await db
+      .update(schema.checkout)
+      .set({
+        abandoned_at: at,
+        last_abandoned_at: at,
+        abandoned_count: sql`${schema.checkout.abandoned_count} + 1`,
+      })
+      .where(eq(schema.checkout.id, row.id))
+      .returning();
+    const current = updated ?? row;
+    await emitCheckoutEvent(context, 'checkout.abandoned', current, {
+      checkout_id: encodePublicId('chk', current.id),
+      channel_id: encodePublicId('chn', current.channel_id),
+      customer_id: current.customer_id === null ? null : encodePublicId('cus', current.customer_id),
+      email: current.email,
+      locale: current.locale,
+      currency: current.currency,
+      lines: lines.map((line) => ({
+        line_id: encodePublicId('chl', line.id),
+        variant_id: line.variant_id === null ? null : encodePublicId('var', line.variant_id),
+        product_name: line.product_name,
+        variant_name: line.variant_name,
+        sku: line.sku,
+        quantity: line.quantity,
+        unit_price: money(line.unit_price_gross_amount),
+        total: money(line.total_gross_amount),
+      })),
+      subtotal: money(current.subtotal_gross_amount),
+      total_gross: money(current.total_gross_amount),
+      recovery_url: link.url,
+      episode: current.abandoned_count,
+      inactive_minutes: Math.floor((at.getTime() - current.last_activity_at.getTime()) / 60_000),
+    });
+  }
+
+  /** The abandonment candidates of the environment in scope, per channel settings. */
+  async function abandonEnvironment(context: OperationContext, at: Date): Promise<number> {
+    const channels = await db
+      .selectDistinct({ id: schema.checkout.channel_id })
+      .from(schema.checkout)
+      .where(
+        and(eq(schema.checkout.status, 'active'), sql`${schema.checkout.abandoned_at} is null`),
+      );
+    let count = 0;
+    for (const channel of channels) {
+      const settings = await loadCheckoutSettings(channel.id);
+      if (!settings.abandonment_enabled) continue;
+      const inactiveSince = new Date(
+        at.getTime() - settings.abandonment_threshold_minutes * 60_000,
+      );
+      const cooldownSince = new Date(
+        at.getTime() - settings.abandonment_reemit_cooldown_hours * HOUR_MS,
+      );
+      const due = await db
+        .select({ id: schema.checkout.id })
+        .from(schema.checkout)
+        .where(
+          and(
+            eq(schema.checkout.channel_id, channel.id),
+            eq(schema.checkout.status, 'active'),
+            sql`${schema.checkout.abandoned_at} is null`,
+            sql`${schema.checkout.last_activity_at} < ${inactiveSince.toISOString()}::timestamptz`,
+            sql`(${schema.checkout.email} is not null or ${schema.checkout.customer_id} is not null)`,
+            sql`${schema.checkout.total_gross_amount} >= ${settings.abandonment_min_value_amount}`,
+            sql`${schema.checkout.abandoned_count} < ${settings.abandonment_max_episodes}`,
+            sql`(${schema.checkout.last_abandoned_at} is null
+                 or ${schema.checkout.last_abandoned_at} <= ${cooldownSince.toISOString()}::timestamptz)`,
+            sql`exists (select 1 from checkout_line l where l.checkout_id = ${schema.checkout.id}
+                 and not l.is_gift)`,
+          ),
+        )
+        .orderBy(schema.checkout.last_activity_at)
+        .limit(BATCH);
+      for (const { id } of due) {
+        const done = await db.transaction(async () => {
+          const [row] = await db
+            .select()
+            .from(schema.checkout)
+            .where(eq(schema.checkout.id, id))
+            .for('update', { skipLocked: true });
+          if (!row || row.status !== 'active' || row.abandoned_at !== null) return false;
+          await abandon(context, row, at, settings.recovery_token_ttl_days);
+          return true;
+        });
+        if (done) count += 1;
+      }
+    }
+    return count;
+  }
+
+  /** One run of `checkout.abandon`. */
+  async function abandonTick(at: Date = deps.now()): Promise<number> {
+    const environments = await environmentsWith(
+      'checkout_abandonment',
+      sql`c.status = 'active' and c.abandoned_at is null`,
+    );
+    let total = 0;
+    for (const environment of environments) {
+      total += await inScope(environment, (context) => abandonEnvironment(context, at));
+    }
+    return total;
+  }
+
+  return { expireTick, purgeTick, abandonTick };
 }

@@ -107,6 +107,8 @@ export const CROSS_ENV_REASONS = {
     "F18.14: the 1-minute unpaid order job lists the environments with orders whose payment reminder, due date, draft expiry or expired-order cleanup is due (§8.14), then handles each order inside its environment's scope.",
   checkout_expiry:
     'F15.10: the 10-minute expiry job lists the environments with active checkouts past expires_at (§8.12), then expires each inside its scope.',
+  checkout_abandonment:
+    'F15.10: the 5-minute abandonment job lists the environments with active, not yet abandoned checkouts (§8.12), then applies the channel thresholds inside each scope.',
   checkout_purge:
     'F15.10: the daily purge job lists the environments with expired or completed checkouts (§8.12), then deletes the old ones inside their scope.',
   checkout_auto_complete:
