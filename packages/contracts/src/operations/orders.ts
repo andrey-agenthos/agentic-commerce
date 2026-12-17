@@ -1452,6 +1452,11 @@ export const orderUpdated = orderEvent(
   'An order changed (status, addresses, tags, metadata, customer link, payment status); `changes` lists the changed fields.',
 );
 
+export const orderCreated = orderEvent(
+  'order.created',
+  'An order was placed (checkout completion, draft completion or import); the snapshot of the new order.',
+);
+
 export const orderConfirmed = orderEvent(
   'order.confirmed',
   'An order was confirmed, manually or automatically (auto-confirmation, payment received).',

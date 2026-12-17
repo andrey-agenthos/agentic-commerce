@@ -101,7 +101,7 @@ export const DeliveryContextInput = z.object({
   at: z.iso.datetime().optional(),
 });
 
-const DeliveryOptionsOutput = z.object({
+export const DeliveryOptionsOutput = z.object({
   requires_shipping: z.boolean(),
   needs_address: z.boolean(),
   currency: z.string(),

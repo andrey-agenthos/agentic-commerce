@@ -58,6 +58,7 @@ import { gatewayHandlers } from './gateway.handlers.js';
 import { methodHandlers } from './method.handlers.js';
 import { OrderPaymentService } from './order-payments.js';
 import { OfflinePayments } from './offline.js';
+import { CheckoutPaymentService } from './checkout-payments.js';
 import { offlineHandlers } from './offline.handlers.js';
 import {
   LateBoundConnectors,
@@ -104,6 +105,8 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
     // F16 §9.7 contracts toward F18 (order summary, capture, void, mark as paid).
     const orders = new OrderPaymentService(deps, new PaymentLedger(deps));
     const offline = new OfflinePayments(deps, new PaymentLedger(deps));
+    // F15 completion: checkout summary and reassignment (F15.8).
+    const checkouts = new CheckoutPaymentService(new PaymentLedger(deps));
     return {
       module: PaymentsModule,
       providers: [
@@ -113,9 +116,16 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
         { provide: CapturePolicies, useValue: capture },
         { provide: OrderPaymentService, useValue: orders },
         { provide: OfflinePayments, useValue: offline },
+        { provide: CheckoutPaymentService, useValue: checkouts },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
-      exports: [PaymentWebhooks, CapturePolicies, OrderPaymentService, OfflinePayments],
+      exports: [
+        PaymentWebhooks,
+        CapturePolicies,
+        OrderPaymentService,
+        OfflinePayments,
+        CheckoutPaymentService,
+      ],
     };
   }
 

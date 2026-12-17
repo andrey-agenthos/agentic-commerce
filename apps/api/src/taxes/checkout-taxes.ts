@@ -81,7 +81,10 @@ const untaxed = (amount: bigint, undiscounted: bigint): TaxedAmount => ({
   undiscountedGross: undiscounted,
 });
 
-/** F12 §8.5 `tax_address`: shipping for shippable carts, else billing, else an estimate. */
+/**
+ * F12 §8.5 `tax_address` (BR-F12-43): shipping for shippable carts, else billing, else the pickup
+ * warehouse of click & collect, else an estimate.
+ */
 function taxAddress(
   ctx: PricingContext,
   lines: readonly TaxLineInput[],
@@ -89,7 +92,7 @@ function taxAddress(
   if (lines.some((line) => line.isShippingRequired) && ctx.shippingAddress) {
     return ctx.shippingAddress;
   }
-  return ctx.billingAddress;
+  return ctx.billingAddress ?? ctx.delivery?.pickupAddress ?? null;
 }
 
 export class CheckoutTaxes implements TaxCalculator {

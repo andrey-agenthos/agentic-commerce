@@ -1,0 +1,246 @@
+import { db, schema, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { uniqueName, type Json } from './support/catalog-app.js';
+import {
+  ADDRESS,
+  errorCode,
+  ok,
+  raw,
+  startCheckoutApp,
+  variantOf,
+  type CheckoutBody,
+  type CheckoutTestApp,
+  type Made,
+} from './support/checkout-app.js';
+
+/**
+ * F15.8 completion: blocking problems, the expected total, payment sufficiency per channel
+ * requirement, F18 order creation from the snapshot (allocation of the reservations,
+ * `order.created`), F13 redemption with store credit, idempotent repeat (AC-F15-09 shape),
+ * `checkout.completed`.
+ */
+
+type Completed = {
+  order: { id: string; number: string; token: string; status: string };
+  checkout: CheckoutBody;
+  already_completed: boolean;
+};
+
+let t: CheckoutTestApp;
+let tee: Made;
+let warehouseId: string;
+let courier: string;
+
+const errorDetails = (result: { body: Json }) =>
+  (result.body['errors'] as { details?: Json }[] | undefined)?.[0]?.details;
+
+/** A checkout ready to complete: email, address, courier (7.00), `qty` tees at 49.00. */
+async function ready(quantity = 1, token?: string): Promise<CheckoutBody> {
+  const checkout = await t.create(
+    {
+      ...(token ? {} : { email: 'complete@example.com' }),
+      shipping_address: ADDRESS,
+      lines: [{ variant_id: variantOf(tee), quantity }],
+    },
+    token,
+  );
+  return ok(
+    await t.sf(`/checkout/${checkout.id}/delivery`, { option_id: courier }, token ? { token } : {}),
+  );
+}
+
+beforeAll(async () => {
+  t = await startCheckoutApp('checkout-complete', {}, [
+    'shipping:read',
+    'shipping:write',
+    'channels:read',
+    'channels:write',
+    'warehouses:read',
+    'warehouses:write',
+    'inventory:read',
+    'inventory:adjust',
+    'inventory:settings',
+    'orders:read',
+    'store_credit:read',
+    'store_credit:write',
+    'store_credit:approve',
+  ]);
+  warehouseId = ok<{ id: string }>(
+    await t.call('POST', '/warehouse', {
+      name: uniqueName('Banja Luka'),
+      address: {
+        street_address_1: 'Kralja Petra I 1',
+        city: 'Banja Luka',
+        postal_code: '78000',
+        country: 'BA',
+      },
+    }),
+    201,
+  ).id;
+  ok(
+    await t.call('POST', '/channel-warehouse/assign', {
+      channel_id: t.ba.id,
+      warehouse_ids: [warehouseId],
+    }),
+  );
+  const zone = ok<{ id: string }>(
+    await t.call('POST', '/shipping-zone', {
+      name: uniqueName('Bosnia and Herzegovina'),
+      countries: [{ country: 'BA' }],
+      channel_ids: [t.ba.id],
+      warehouse_ids: [warehouseId],
+    }),
+    201,
+  ).id;
+  courier = ok<{ id: string }>(
+    await t.call('POST', '/shipping-method', {
+      shipping_zone_id: zone,
+      name: 'Courier',
+      rate_type: 'flat',
+      channel_listings: [{ channel_id: t.ba.id, price: '7.00' }],
+    }),
+    201,
+  ).id;
+  ok(
+    await t.call('PATCH', `/channel-inventory-settings/${t.ba.id}`, {
+      reservation_enabled: true,
+      reservation_authenticated_enabled: true,
+    }),
+  );
+  await t.settings({ require_billing_address: 'never' });
+  tee = await t.product('Tee', '49.00');
+  ok(
+    await t.call('POST', '/inventory/adjust', {
+      items: [
+        {
+          variant_id: variantOf(tee),
+          warehouse_id: warehouseId,
+          set_quantity: 20,
+          reason_code: 'count_correction',
+        },
+      ],
+    }),
+  );
+}, 240_000);
+afterAll(() => t.app.stop());
+
+describe('checkout.complete (§8.8)', () => {
+  it('refuses a checkout with blocking problems', async () => {
+    const checkout = await t.create({ lines: [{ variant_id: variantOf(tee), quantity: 1 }] });
+    const refused = await t.sf(`/checkout/${checkout.id}/complete`, {});
+    expect(errorCode(refused)).toBe('CHECKOUT_HAS_PROBLEMS');
+    expect(errorDetails(refused)?.['problems']).toEqual(
+      expect.arrayContaining(['EMAIL_REQUIRED', 'DELIVERY_METHOD_REQUIRED']),
+    );
+  });
+
+  it('needs the payment the channel requires', async () => {
+    const checkout = await ready();
+    const unpaid = await t.sf(`/checkout/${checkout.id}/complete`, {});
+    expect(errorCode(unpaid)).toBe('CHECKOUT_NOT_FULLY_PAID');
+    expect(errorDetails(unpaid)).toMatchObject({
+      amount_due: '56.00',
+      authorized: '0.00',
+      charged: '0.00',
+    });
+    const read = ok(await t.sf(`/checkout/${checkout.id}`));
+    expect(read.status).toBe('active');
+  });
+
+  it('places the order once and returns it again on repeat (AC-F15-09)', async () => {
+    await t.settings({ completion_payment_requirement: 'none' });
+    try {
+      const checkout = await ready(2);
+      const changed = await t.sf(`/checkout/${checkout.id}/complete`, {
+        expected_total_gross: '100.00',
+      });
+      expect(errorCode(changed)).toBe('CHECKOUT_PRICE_CHANGED');
+      expect(errorDetails(changed)).toMatchObject({ old: '100.00', new: '105.00' });
+
+      const done = ok<Completed>(
+        await t.sf(`/checkout/${checkout.id}/complete`, { expected_total_gross: '105.00' }),
+      );
+      expect(done.already_completed).toBe(false);
+      expect(done.order.number).not.toBe('');
+      expect(done.checkout.status).toBe('completed');
+
+      const order = ok<{
+        number: string;
+        status: string;
+        lines: { quantity: number; product_name: string }[];
+        totals?: Json;
+      }>(await t.call('GET', `/order/${done.order.id}`));
+      expect(order.number).toBe(done.order.number);
+      expect(order.lines.map((line) => line.quantity)).toEqual([2]);
+      expect(JSON.stringify(order)).toContain('105.00');
+
+      // The reservations became allocations (F10 §8.7).
+      const held = await t.app.inEnvironment(() =>
+        db
+          .select()
+          .from(schema.stockReservation)
+          .where(sql`${schema.stockReservation.checkout_id} = ${raw('chk', checkout.id)}`),
+      );
+      expect(held).toEqual([]);
+      const allocated = await t.app.inEnvironment(() =>
+        db
+          .select({ quantity: schema.stockAllocation.quantity })
+          .from(schema.stockAllocation)
+          .where(sql`${schema.stockAllocation.order_id} = ${raw('ord', done.order.id)}`),
+      );
+      expect(allocated).toEqual([{ quantity: 2 }]);
+
+      const again = ok<Completed>(await t.sf(`/checkout/${checkout.id}/complete`, {}));
+      expect(again.already_completed).toBe(true);
+      expect(again.order.id).toBe(done.order.id);
+
+      const completedEvents = (await t.app.eventsOf('checkout.completed')).filter(
+        (row) => (row.data as Json)['checkout_id'] === checkout.id,
+      );
+      expect(completedEvents).toHaveLength(1);
+      expect(completedEvents[0]?.data).toMatchObject({
+        order_id: done.order.id,
+        total_gross: '105.00',
+        completed_by: 'shopper',
+      });
+      const created = (await t.app.eventsOf('order.created')).filter(
+        (row) => (row.data as Json)['id'] === done.order.id,
+      );
+      expect(created).toHaveLength(1);
+
+      const closed = await t.sf(`/checkout/${checkout.id}/lines`, {
+        lines: [{ variant_id: variantOf(tee), quantity: 1 }],
+      });
+      expect(errorCode(closed)).toBe('CHECKOUT_NOT_ACTIVE');
+    } finally {
+      await t.settings({ completion_payment_requirement: 'full_authorization' });
+    }
+  });
+
+  it('completes without a transaction when store credit pays everything (AC-F15-11 shape)', async () => {
+    const me = await t.shopper();
+    ok(
+      await t.call('POST', '/store-credit/credit', {
+        customer_id: me.id,
+        currency: 'BAM',
+        amount: '100.00',
+        reason_code: 'service_recovery',
+      }),
+    );
+    const checkout = await ready(1, me.token);
+    const credited = ok(
+      await t.sf(`/checkout/${checkout.id}/store-credit`, { use: true }, { token: me.token }),
+    );
+    expect(credited.totals.amount_due).toBe('0.00');
+    const done = ok<Completed>(
+      await t.sf(`/checkout/${checkout.id}/complete`, {}, { token: me.token }),
+    );
+    expect(done.checkout.status).toBe('completed');
+    // F13 debited the account: a second checkout finds 44.00 left.
+    const next = await ready(1, me.token);
+    const rest = ok(
+      await t.sf(`/checkout/${next.id}/store-credit`, { use: true }, { token: me.token }),
+    );
+    expect(rest.totals.store_credit_applied).toBe('44.00');
+  });
+});

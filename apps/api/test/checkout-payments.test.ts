@@ -1,0 +1,169 @@
+import { newId } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { uniqueName, type Json } from './support/catalog-app.js';
+import {
+  ADDRESS,
+  ok,
+  startCheckoutApp,
+  variantOf,
+  type CheckoutBody,
+  type CheckoutTestApp,
+  type Made,
+} from './support/checkout-app.js';
+
+/**
+ * F15.9 payments coupling with the real F16 module: the checkout as a payment target,
+ * `prepare_for_payment` refusing a checkout with blocking problems, the cached payment statuses
+ * (`on_payment_status_changed`), completion against a charge recorded on the checkout and an
+ * offline bank transfer whose reference names the order after completion.
+ */
+
+type Completed = { order: { id: string; number: string }; checkout: CheckoutBody };
+type Payment = { authorize_status: string; charge_status: string; charged: string };
+type Transaction = {
+  id: string;
+  order_id?: string | null;
+  payment_reference: string | null;
+  amounts: Record<string, string>;
+};
+
+let t: CheckoutTestApp;
+let tee: Made;
+let courier: string;
+let transfer: string;
+
+const errorOf = (result: { body: Json }) =>
+  (result.body['errors'] as { code: string; details?: Json }[] | undefined)?.[0];
+
+async function ready(): Promise<CheckoutBody> {
+  const checkout = await t.create({
+    email: 'pay@example.com',
+    shipping_address: ADDRESS,
+    lines: [{ variant_id: variantOf(tee), quantity: 1 }],
+  });
+  return ok(await t.sf(`/checkout/${checkout.id}/delivery`, { option_id: courier }));
+}
+
+const initialize = (checkoutId: string) =>
+  t.sf('/payment/transaction-initialize', {
+    checkout_id: checkoutId,
+    payment_method_id: transfer,
+    idempotency_key: newId(),
+  });
+
+beforeAll(async () => {
+  t = await startCheckoutApp('checkout-payments', {}, [
+    'shipping:read',
+    'shipping:write',
+    'channels:read',
+    'channels:write',
+    'payments:read',
+    'payments:write',
+    'payments:mark_as_paid',
+    'orders:read',
+  ]);
+  const zone = ok<{ id: string }>(
+    await t.call('POST', '/shipping-zone', {
+      name: uniqueName('Bosnia and Herzegovina'),
+      countries: [{ country: 'BA' }],
+      channel_ids: [t.ba.id],
+    }),
+    201,
+  ).id;
+  courier = ok<{ id: string }>(
+    await t.call('POST', '/shipping-method', {
+      shipping_zone_id: zone,
+      name: 'Courier',
+      rate_type: 'flat',
+      channel_listings: [{ channel_id: t.ba.id, price: '7.00' }],
+    }),
+    201,
+  ).id;
+  const bank = ok<{ id: string }>(
+    await t.call('POST', '/payment-gateway', {
+      name: 'Bank transfer',
+      kind: 'manual',
+      manual_settings: {
+        method_type: 'bank_transfer',
+        instructions_markdown: 'Transfer {{amount}} {{currency}} quoting {{payment_reference}}.',
+        bank_account: {
+          account_holder: 'ACME d.o.o.',
+          iban: 'BA391290079401028494',
+          bic: 'UNCRBA22',
+        },
+        payment_reference_template: 'ORDER-{order_number}',
+        due_days: 7,
+      },
+    }),
+    201,
+  ).id;
+  transfer = ok<{ id: string }>(
+    await t.call('POST', '/channel-payment-method', {
+      channel_id: t.ba.id,
+      gateway_id: bank,
+      method_type: 'bank_transfer',
+      display_name: 'Bank transfer',
+    }),
+    201,
+  ).id;
+  await t.settings({ require_billing_address: 'never' });
+  // Stock is not under test here: an untracked product never blocks.
+  tee = await t.product('Tee', '49.00', {
+    variants: [
+      {
+        sku: `PAY-${newId().slice(0, 8)}`,
+        track_inventory: false,
+        channel_listings: [{ channel: t.ba.id, price: '49.00' }],
+      },
+    ],
+  });
+}, 240_000);
+afterAll(() => t.app.stop());
+
+describe('prepare_for_payment (§9.3)', () => {
+  it('refuses a checkout with blocking problems', async () => {
+    const checkout = await t.create({ lines: [{ variant_id: variantOf(tee), quantity: 1 }] });
+    const refused = await initialize(checkout.id);
+    expect(errorOf(refused)?.code).toBe('CHECKOUT_NOT_READY_FOR_PAYMENT');
+    expect(JSON.stringify(errorOf(refused)?.details)).toContain('EMAIL_REQUIRED');
+  });
+});
+
+describe('payments and completion', () => {
+  it('caches the statuses of a charge on the checkout and completes against it', async () => {
+    const checkout = await ready();
+    const charged = ok<Transaction>(
+      await t.call('POST', '/payment-transaction/create-manual', {
+        checkout_id: checkout.id,
+        method_type: 'cash_on_delivery',
+        amount: '56.00',
+        reference: 'CASH-1',
+        reason: 'Paid in the shop',
+      }),
+    );
+    const read = ok<CheckoutBody & { payment: Payment }>(await t.sf(`/checkout/${checkout.id}`));
+    expect(read.payment).toMatchObject({ charge_status: 'full', charged: '56.00' });
+
+    const done = ok<Completed>(await t.sf(`/checkout/${checkout.id}/complete`, {}));
+    const moved = ok<Transaction & { order_id: string | null }>(
+      await t.call('GET', `/payment-transaction/${charged.id}`),
+    );
+    expect(moved.order_id).toBe(done.order.id);
+    const order = ok<{ payment?: { charge_status?: string }; charge_status?: string }>(
+      await t.call('GET', `/order/${done.order.id}`),
+    );
+    expect(JSON.stringify(order)).toContain('"charge_status":"full"');
+  });
+
+  it('completes on an offline bank transfer and names the order in its reference', async () => {
+    const checkout = await ready();
+    const outcome = ok<{ transaction: Transaction }>(await initialize(checkout.id));
+    expect(outcome.transaction.amounts['charge_pending']).toBe('56.00');
+
+    const done = ok<Completed>(await t.sf(`/checkout/${checkout.id}/complete`, {}));
+    const moved = ok<Transaction>(
+      await t.call('GET', `/payment-transaction/${outcome.transaction.id}`),
+    );
+    expect(moved.payment_reference).toBe(`ORDER-${done.order.number.replace(/^#/, '')}`);
+  });
+});

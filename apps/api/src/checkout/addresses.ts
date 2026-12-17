@@ -146,13 +146,14 @@ export function addressProblems(customers: CheckoutCustomers) {
   return async (
     row: CheckoutRow,
     settings: CheckoutSettings,
-    facts: { requiresShipping: boolean },
+    facts: { requiresShipping: boolean; collect?: boolean },
     now: Date,
   ): Promise<StoredProblem[]> => {
     const problems: StoredProblem[] = [];
     const ship = row.shipping_address;
     const bill = row.billing_address;
-    if (facts.requiresShipping) {
+    // BR-F15-33: click & collect needs no shipping address.
+    if (facts.requiresShipping && !(facts.collect === true && ship === null)) {
       if (ship === null) {
         problems.push(makeProblem('SHIPPING_ADDRESS_REQUIRED', now));
       } else {

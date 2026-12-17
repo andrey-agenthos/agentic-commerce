@@ -192,6 +192,83 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  VOUCHER_INVALIDATED: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.VOUCHER_INVALIDATED',
+      source: 'A discount code no longer applies to your cart.',
+      description:
+        'Checkout problem VOUCHER_INVALIDATED: an attached promo code stopped applying (cart condition) or was removed (expired, used up).',
+      ui_element: 'message',
+    }),
+  ),
+  STORE_CREDIT_UNAVAILABLE: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.STORE_CREDIT_UNAVAILABLE',
+      source: 'Your store credit cannot be used right now.',
+      description:
+        'Checkout problem STORE_CREDIT_UNAVAILABLE: store credit was requested but the account is frozen, closed or store credit is off.',
+      ui_element: 'message',
+    }),
+  ),
+  DELIVERY_METHOD_REQUIRED: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.DELIVERY_METHOD_REQUIRED',
+      source: 'Choose a delivery method.',
+      description:
+        'Checkout problem DELIVERY_METHOD_REQUIRED: the cart has products to ship and no delivery method is selected.',
+      ui_element: 'message',
+    }),
+  ),
+  DELIVERY_METHOD_INVALID: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.DELIVERY_METHOD_INVALID',
+      source: 'The chosen delivery method is no longer available. Please choose another one.',
+      description:
+        'Checkout problem DELIVERY_METHOD_INVALID: the selected delivery method is no longer offered for this cart or address.',
+      ui_element: 'message',
+    }),
+  ),
+  INSUFFICIENT_STOCK: problem(
+    'blocking',
+    'line',
+    defineMessage({
+      key: 'checkout.problem.INSUFFICIENT_STOCK',
+      source: 'Not enough in stock for this quantity.',
+      description:
+        'Checkout problem INSUFFICIENT_STOCK: fewer units are available than the line asks for (details carry required_quantity and available_quantity).',
+      ui_element: 'message',
+    }),
+  ),
+  PREORDER_LIMIT_REACHED: problem(
+    'blocking',
+    'line',
+    defineMessage({
+      key: 'checkout.problem.PREORDER_LIMIT_REACHED',
+      source: 'Not enough left to pre-order for this quantity.',
+      description:
+        'Checkout problem PREORDER_LIMIT_REACHED: the pre-order allowance of the product is smaller than the line quantity.',
+      ui_element: 'message',
+    }),
+  ),
+  NOT_DELIVERABLE: problem(
+    'blocking',
+    'line',
+    defineMessage({
+      key: 'checkout.problem.NOT_DELIVERABLE',
+      source: 'This product cannot be delivered to this address.',
+      description:
+        'Checkout problem NOT_DELIVERABLE: no warehouse that serves the delivery address or pickup location holds the product.',
+      ui_element: 'message',
+    }),
+  ),
 } as const satisfies Record<string, ProblemDefinition>;
 
 export type ProblemCode = keyof typeof PROBLEMS;

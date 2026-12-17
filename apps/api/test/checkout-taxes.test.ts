@@ -1,5 +1,6 @@
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { NoCheckoutStock } from '../src/checkout/ports.js';
 import type { TaxResult } from '@commerce/contracts';
 import { generateToken } from '../src/api-keys/token.js';
 import { CheckoutTaxes, type CheckoutTaxApp } from '../src/taxes/checkout-taxes.js';
@@ -155,7 +156,7 @@ async function taxConfig(values: Partial<typeof schema.channelTaxConfig.$inferIn
 beforeAll(async () => {
   app = await startCatalogApp({
     slug: 'checkout-taxes',
-    checkout: { steps: { taxes: new CheckoutTaxes(taxApp) } },
+    checkout: { steps: { taxes: new CheckoutTaxes(taxApp) }, stock: new NoCheckoutStock() },
   });
   pl = await app.seedChannel('PL', 'PLN');
   await app.inEnvironment(async () => {
@@ -232,7 +233,7 @@ describe('AC-F15-01 with tax', () => {
       }),
     );
     expect(addressed.totals).toMatchObject({ tax_total: '37.02', tax_status: 'calculated' });
-    expect(codes(addressed)).toEqual(['EMAIL_REQUIRED']);
+    expect(codes(addressed)).toEqual(['DELIVERY_METHOD_REQUIRED', 'EMAIL_REQUIRED']);
   });
 });
 
@@ -301,7 +302,7 @@ describe('AC-F15-21 tax app failure', () => {
         }),
       );
       expect(fallback.totals).toMatchObject({ tax_status: 'estimated', tax_total: '55.54' });
-      expect(codes(fallback)).toEqual(['TAX_ESTIMATED']);
+      expect(codes(fallback)).toEqual(['DELIVERY_METHOD_REQUIRED', 'TAX_ESTIMATED']);
     } finally {
       taxApp.failing = false;
       await taxConfig({ strategy: 'flat_rates', tax_app_id: null, tax_app_failure_policy: null });

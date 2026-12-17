@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema } from '../list.js';
+import { DeliveryOptionSchema, FreeShippingProgressSchema } from './delivery-options.js';
 import { registry } from './registry.js';
 
 export const CHECKOUT_STATUS_VALUES = ['active', 'completing', 'completed', 'expired'] as const;
@@ -200,6 +201,28 @@ export const CheckoutTotalsSchema = z.object({
   tax_status: z.enum(CHECKOUT_TAX_STATUS_VALUES),
 });
 
+/** §5.1.1 an attached promo code; `error_code` says why an `inactive` code does not apply (F13 §8.8.2). */
+export const CheckoutPromoCodeSchema = z.object({
+  code: z.string(),
+  status: z.enum(['applied', 'inactive']),
+  error_code: z.string().nullable(),
+  discount_amount: Amount,
+});
+
+/** §5.4 the selected delivery; `price` is the undiscounted quote (the taxed price is in `totals.shipping`). */
+export const CheckoutDeliverySchema = z.object({
+  kind: z.enum(['shipping', 'click_and_collect', 'pickup_point']),
+  option_id: z.string(),
+  name: z.string(),
+  carrier: z.string().nullable(),
+  price: Amount,
+  estimated_delivery: z.object({ from: z.iso.date(), to: z.iso.date() }).nullable(),
+  pickup_point: Json.nullable(),
+  is_valid: z.boolean(),
+  invalid_reason: z.string().nullable(),
+});
+export type CheckoutDelivery = z.infer<typeof CheckoutDeliverySchema>;
+
 export const CheckoutSchema = z.object({
   id: z.string(),
   status: z.enum(CHECKOUT_STATUS_VALUES),
@@ -213,6 +236,13 @@ export const CheckoutSchema = z.object({
   billing_address: CheckoutAddressSchema.nullable(),
   billing_same_as_shipping: z.boolean(),
   requires_shipping: z.boolean(),
+  delivery: CheckoutDeliverySchema.nullable(),
+  promo_codes: z.array(CheckoutPromoCodeSchema),
+  store_credit: z.object({
+    requested: z.boolean(),
+    requested_amount: Amount.nullable(),
+    applied: Amount,
+  }),
   discounts: z.array(CheckoutDiscountSchema),
   totals: CheckoutTotalsSchema,
   payment: z.object({
@@ -517,6 +547,135 @@ export const checkoutCustomerDetach = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// Codes and store credit (§9.2, §8.7, slice F15.5)
+
+export const checkoutPromoCodeAdd = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.promo_code_add',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/promo-codes' },
+  title: 'Add a promo code to a checkout',
+  summary:
+    'Validates the code with the cart (F13 `discount.validate_code`): a code that applies is attached `applied`; a valid code waiting for a cart condition (minimum spend, delivery, eligible items) is attached `inactive` with its `error_code`. A static failure rejects the request with the F13 code (VOUCHER_NOT_FOUND, VOUCHER_EXPIRED, VOUCHER_USAGE_LIMIT_REACHED, VOUCHER_MAX_CODES_REACHED, VOUCHER_REQUIRES_LOGIN, …); VOUCHER_RATE_LIMITED after too many attempts.',
+  input: z.object({ ...Id, ...Version, code: z.string().min(1).max(100) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutPromoCodeRemove = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.promo_code_remove',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/promo-codes/remove' },
+  title: 'Remove a promo code from a checkout',
+  summary:
+    'Detaches an attached code and releases what it held. Errors: NOT_FOUND (the code is not attached).',
+  input: z.object({ ...Id, ...Version, code: z.string().min(1).max(100) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutStoreCreditSet = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.store_credit_set',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/store-credit' },
+  title: 'Use store credit on a checkout',
+  summary:
+    'Turns paying with the signed-in shopper’s store credit on or off, optionally up to `amount` (default: as much as possible, never more than the total). Store credit is applied after gift cards and lowers `amount_due`; it is debited when the order is placed. Errors: UNAUTHENTICATED (no X-Customer-Token), STORE_CREDIT_UNAVAILABLE (store credit off in the channel or the environment).',
+  input: z.object({
+    ...Id,
+    ...Version,
+    use: z.boolean(),
+    amount: z
+      .string()
+      .regex(/^\d{1,15}(\.\d{1,4})?$/)
+      .optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutDeliveryOptions = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.delivery_options',
+  kind: 'get',
+  http: { method: 'GET', path: '/checkout/{id}/delivery-options' },
+  title: 'List delivery options of a checkout',
+  summary:
+    'The delivery options available for the checkout now (F17 resolver, unavailable options left out): click & collect points of the channel, then the methods of the zones covering the shipping address with price, promised delivery range and free-shipping state, plus the nearest free-shipping threshold. Without a shipping address only collection points are listed (`needs_address`). `is_selected` marks the current choice.',
+  input: z.object({ ...Id, locale: z.string().max(35).optional() }),
+  output: z.object({
+    requires_shipping: z.boolean(),
+    needs_address: z.boolean(),
+    currency: z.string(),
+    options: z.array(DeliveryOptionSchema.extend({ is_selected: z.boolean() })),
+    free_shipping: FreeShippingProgressSchema.nullable(),
+  }),
+});
+
+export const checkoutSetDelivery = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.set_delivery',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/delivery' },
+  title: 'Choose a delivery option',
+  summary:
+    'Selects a delivery option from `checkout.delivery_options` (`shm_…` method, `wh_…` collection point for click & collect, `app:…` app method); a pickup-point method needs `pickup_point_id`, a method that requires a phone `phone`. The option is re-quoted and its price, carrier and estimate stored; the checkout is recalculated. Errors: SHIPPING_NOT_REQUIRED, OPTION_NO_LONGER_AVAILABLE, PICKUP_POINT_REQUIRED, PICKUP_POINT_INCOMPATIBLE, PHONE_REQUIRED.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    option_id: Reference,
+    pickup_point_id: Reference.optional(),
+    phone: z.string().min(1).max(40).optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutDeliveryClear = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.delivery_clear',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/delivery/clear' },
+  title: 'Clear the delivery option',
+  summary: 'Removes the selected delivery option; the checkout is recalculated without shipping.',
+  input: z.object({ ...Id, ...Version }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const CheckoutOrderSchema = z.object({
+  id: z.string(),
+  number: z.string(),
+  token: z.string(),
+  status: z.string(),
+});
+
+export const storefrontCheckoutComplete = registry.define({
+  ...STOREFRONT,
+  name: 'storefront_checkout.complete',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/complete' },
+  title: 'Place the order',
+  summary:
+    'Completes the checkout: recalculates it, checks the expected total, the blocking problems and the payments against the channel’s completion requirement, then creates the order, redeems discounts and store credit and moves the payments to the order. Completing a completed checkout returns its order with `already_completed: true`. Errors: CHECKOUT_PRICE_CHANGED {old, new}, CHECKOUT_HAS_PROBLEMS {problems}, CHECKOUT_NOT_FULLY_PAID {amount_due, authorized, charged, pending}, PAYMENT_PENDING, CHECKOUT_EXPIRED.',
+  input: z.object({
+    ...Id,
+    expected_total_gross: z
+      .string()
+      .regex(/^\d{1,15}(\.\d{1,4})?$/)
+      .optional(),
+    metadata: Metadata.optional(),
+  }),
+  output: z.object({
+    order: CheckoutOrderSchema,
+    checkout: CheckoutSchema,
+    already_completed: z.boolean(),
+  }),
+});
+
+// ---------------------------------------------------------------------------------------------
 // Admin operations (§9.4; the rest arrive with F15.13)
 
 export const checkoutGet = registry.define({
@@ -600,6 +759,9 @@ const sampleCheckout: AdminCheckout = {
   billing_address: null,
   billing_same_as_shipping: false,
   requires_shipping: true,
+  delivery: null,
+  promo_codes: [],
+  store_credit: { requested: false, requested_amount: null, applied: '0.00' },
   discounts: [],
   totals: {
     subtotal: { net: '160.98', gross: '198.00' },
@@ -740,6 +902,34 @@ export const checkoutExpiredEvent = eventRegistry.define({
     channel_id: sampleCheckout.channel.id,
     reason: 'merged',
     merged_into: 'chk_0F1x7nA2b3C4d5E6f7G8h8',
+  },
+});
+
+export const checkoutCompletedEvent = eventRegistry.define({
+  type: 'checkout.completed',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'A checkout became an order (`completed_by`: the shopper, staff, or the auto-complete job after a payment).',
+  data: z.object({
+    checkout_id: z.string(),
+    order_id: z.string(),
+    channel_id: z.string(),
+    customer_id: z.string().nullable(),
+    email: z.string().nullable(),
+    total_gross: z.string(),
+    currency: z.string(),
+    completed_by: z.enum(['shopper', 'staff', 'auto']),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    order_id: 'ord_0F1x7nA2b3C4d5E6f7G8h9',
+    channel_id: sampleCheckout.channel.id,
+    customer_id: null,
+    email: 'anna@example.com',
+    total_gross: '198.00',
+    currency: 'PLN',
+    completed_by: 'shopper',
   },
 });
 

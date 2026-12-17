@@ -28,6 +28,12 @@ export type OrderLineSnapshot = {
   undiscountedUnitPriceGross?: string;
   taxRate?: string;
   checkoutLineId?: string | null;
+  /**
+   * Line totals when they are not unit × quantity (F18.2: a checkout's order discount allocated
+   * across units leaves remainders); default unit × quantity.
+   */
+  totalNet?: string;
+  totalGross?: string;
 };
 
 export type OrderSnapshot = {
@@ -108,7 +114,13 @@ export async function insertOrder(
     const net = parseAmount(line.unitPriceNet);
     const gross = parseAmount(line.unitPriceGross);
     const quantity = BigInt(line.quantity);
-    return { line, net, gross, totalNet: net * quantity, totalGross: gross * quantity };
+    return {
+      line,
+      net,
+      gross,
+      totalNet: line.totalNet === undefined ? net * quantity : parseAmount(line.totalNet),
+      totalGross: line.totalGross === undefined ? gross * quantity : parseAmount(line.totalGross),
+    };
   });
   const subtotalNet = sum(lines.map((l) => l.totalNet));
   const subtotalGross = sum(lines.map((l) => l.totalGross));

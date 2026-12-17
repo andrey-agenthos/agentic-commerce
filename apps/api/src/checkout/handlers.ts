@@ -1,6 +1,16 @@
 import {
+  ApiError,
+  DISCOUNT_ERRORS,
   checkoutError,
   customerError,
+  discountError,
+  type DiscountErrorCode,
+  type checkoutDeliveryClear,
+  type checkoutDeliveryOptions,
+  type checkoutSetDelivery,
+  type checkoutPromoCodeAdd,
+  type checkoutPromoCodeRemove,
+  type checkoutStoreCreditSet,
   decodePublicId,
   encodePublicId,
   type CheckoutAddressInput,
@@ -31,6 +41,8 @@ import {
   type CheckoutAddress,
 } from './addresses.js';
 import { attachCustomer, detachPatch, type MergeResult } from './customer.js';
+import { completionHandler } from './complete.js';
+import { clearDelivery, deliveryFactsOf, loadDelivery, storeDelivery } from './delivery.js';
 import {
   addLines,
   deleteLines,
@@ -41,7 +53,15 @@ import {
   type LinesChanged,
 } from './lines.js';
 import type { CheckoutDependencies } from './ports.js';
-import { linesOf, recalculate, type PipelineDeps } from './pricing/pipeline.js';
+import { normalizeCode } from '../discounts/codes.js';
+import {
+  currencyDecimals,
+  linesOf,
+  pricingContextOf,
+  recalculate,
+  type PipelineDeps,
+} from './pricing/pipeline.js';
+import { unitsOf, type DiscountLine } from './pricing/steps.js';
 import { presentAdminCheckout, presentCheckout } from './present.js';
 import { loadCheckoutSettings, type CheckoutSettings } from './settings.js';
 import {
@@ -85,13 +105,19 @@ type MutationResult = {
   silent?: boolean;
 };
 
-export function checkoutHandlers(deps: CheckoutDependencies) {
-  const pipeline: PipelineDeps = {
+/** The pricing pipeline of the checkout module's dependencies. */
+export function pipelineOf(deps: CheckoutDependencies): PipelineDeps {
+  return {
     catalog: deps.catalog,
     steps: deps.steps,
     now: deps.now,
     checkoutProblems: addressProblems(deps.customers),
+    stock: deps.stock,
   };
+}
+
+export function checkoutHandlers(deps: CheckoutDependencies) {
+  const pipeline = pipelineOf(deps);
 
   const lineContext = (
     context: OperationContext,
@@ -291,7 +317,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         row,
         context.customer.customerId,
         settings,
-        { customers: deps.customers, catalog: deps.catalog, now },
+        { customers: deps.customers, catalog: deps.catalog, stock: deps.stock, now },
         noLineChanges(),
       );
       const [updated] = await db
@@ -373,10 +399,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       })
       .where(eq(schema.checkout.id, row.id))
       .returning({ last_activity_at: schema.checkout.last_activity_at });
+    // §8.5: a touch keeps the F10 reservations alive.
+    const reservedUntil = await deps.stock.refresh(row.id);
     return {
       last_activity_at: (updated?.last_activity_at ?? now).toISOString(),
-      // F10 reservations join with F15.7.
-      reservation_expires_at: null,
+      reservation_expires_at: reservedUntil?.toISOString() ?? null,
     };
   };
 
@@ -587,7 +614,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         row,
         shopper.customerId,
         settings,
-        { customers: deps.customers, catalog: deps.catalog, now: deps.now() },
+        { customers: deps.customers, catalog: deps.catalog, stock: deps.stock, now: deps.now() },
         changed,
       );
       state.merge = outcome.merge;
@@ -608,6 +635,178 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     context,
   ) => {
     const priced = await mutate(context, input, ({ row }) => Promise.resolve(detachPatch(row)));
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  // ---- Promo codes and store credit (§8.7, BR-F15-35, BR-F15-37) ----------------------------
+
+  /** The lines F13 prices, from the stored line prices. */
+  const discountLinesOf = (lines: readonly LineRow[]): DiscountLine[] =>
+    lines.flatMap((line) =>
+      line.variant_id === null || line.is_gift || line.line_kind === 'bundle_component'
+        ? []
+        : [
+            {
+              lineId: line.id,
+              variantId: line.variant_id,
+              productId: line.product_id,
+              quantity: line.quantity,
+              baseUnit: unitsOf(line.base_unit_price_amount),
+              hasOverride: line.price_override_amount !== null,
+            },
+          ],
+    );
+
+  const rejectCode = (code: string | null, params: Record<string, string>) =>
+    discountError(
+      code !== null && code in DISCOUNT_ERRORS ? (code as DiscountErrorCode) : 'VOUCHER_NOT_FOUND',
+      'code',
+      params,
+    );
+
+  const promoCodeAdd: OperationHandler<typeof checkoutPromoCodeAdd> = async (input, context) => {
+    const priced = await mutate(context, input, async ({ row, lines, settings }) => {
+      if (row.promo_codes.length >= settings.max_promo_codes) {
+        throw discountError('VOUCHER_MAX_CODES_REACHED', 'code', {
+          max: String(settings.max_promo_codes),
+        });
+      }
+      const now = deps.now();
+      const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
+      const result = await deps.discounts.validateCode(
+        context,
+        ctx,
+        discountLinesOf(lines),
+        input.code,
+      );
+      // §8.7 legacy path: gift card tenders are not wired yet (F15 §16), so a gift card code is
+      // answered like an unknown code.
+      if (result.outcome === 'rejected' || result.outcome === 'gift_card') {
+        throw rejectCode(result.outcome === 'gift_card' ? null : result.error_code, result.params);
+      }
+      const promoCodes = [
+        ...row.promo_codes,
+        {
+          code: result.code,
+          voucher_code_id:
+            result.voucher_code_id === null
+              ? null
+              : (decodePublicId('vcc', result.voucher_code_id) ?? null),
+          voucher_id:
+            result.voucher_id === null ? null : (decodePublicId('vch', result.voucher_id) ?? null),
+          status: result.outcome,
+          error_code: result.error_code,
+          hint_id: null,
+          attached_at: now.toISOString(),
+          discount_amount: '0',
+        },
+      ];
+      return {
+        patch: { promo_codes: promoCodes },
+        changes: {
+          promo_codes: [row.promo_codes.map((c) => c.code), promoCodes.map((c) => c.code)],
+        },
+      };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const promoCodeRemove: OperationHandler<typeof checkoutPromoCodeRemove> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ row }) => {
+      const wanted = normalizeCode(input.code);
+      const found = row.promo_codes.find((c) => c.code === wanted);
+      if (!found) throw notFound('code');
+      const promoCodes = row.promo_codes.filter((c) => c !== found);
+      if (found.voucher_code_id !== null) {
+        await deps.discounts.releaseCodes(row.id, [found.voucher_code_id]);
+      }
+      return {
+        patch: { promo_codes: promoCodes },
+        changes: {
+          promo_codes: [row.promo_codes.map((c) => c.code), promoCodes.map((c) => c.code)],
+        },
+      };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const storeCreditSet: OperationHandler<typeof checkoutStoreCreditSet> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw new ApiError({ code: 'UNAUTHENTICATED' });
+    const priced = await mutate(context, input, ({ row, settings }) => {
+      if (row.customer_id !== shopper.customerId) throw new ApiError({ code: 'UNAUTHENTICATED' });
+      if (input.use && !settings.allow_store_credit) {
+        throw discountError('STORE_CREDIT_UNAVAILABLE', 'use');
+      }
+      const amount = input.use ? (input.amount ?? null) : null;
+      return Promise.resolve({
+        patch: { store_credit_requested: input.use, store_credit_requested_amount: amount },
+        changes: { store_credit_requested: [row.store_credit_requested, input.use] },
+      });
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  // ---- Delivery (F15.6, §8.4) --------------------------------------------------------------
+
+  const deliveryOptions: OperationHandler<typeof checkoutDeliveryOptions> = async (
+    input,
+    context,
+  ) => {
+    const row = await loadStorefrontCheckout(context, input.id);
+    context.cache?.private();
+    const now = deps.now();
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
+    if (input.locale) ctx.locale = input.locale;
+    const listed = await deps.delivery.list(ctx, deliveryFactsOf(await linesOf(row.id)));
+    const selected = ctx.delivery?.optionId ?? null;
+    return {
+      requires_shipping: listed.requires_shipping,
+      needs_address: listed.needs_address,
+      currency: listed.currency,
+      options: listed.options
+        .filter((option) => option.is_available)
+        .map((option) => ({ ...option, is_selected: option.id === selected })),
+      free_shipping: listed.free_shipping,
+    };
+  };
+
+  const setDelivery: OperationHandler<typeof checkoutSetDelivery> = async (input, context) => {
+    const priced = await mutate(context, input, async ({ row, lines }) => {
+      const facts = deliveryFactsOf(lines);
+      if (facts.lines.length === 0) throw checkoutError('SHIPPING_NOT_REQUIRED', 'option_id');
+      const now = deps.now();
+      const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
+      const before = ctx.delivery?.optionId ?? null;
+      const { option, snapshot } = await deps.delivery.validate(ctx, facts, {
+        optionId: input.option_id,
+        pickupPointId: input.pickup_point_id,
+        phone: input.phone,
+      });
+      await storeDelivery(
+        row,
+        option,
+        snapshot,
+        { pickupPointId: input.pickup_point_id ?? null, phone: input.phone ?? null },
+        now,
+      );
+      return { changes: { delivery: [before, option.id] } };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const deliveryClear: OperationHandler<typeof checkoutDeliveryClear> = async (input, context) => {
+    const priced = await mutate(context, input, async ({ row }) => {
+      const before = await loadDelivery(row.id);
+      if (!(await clearDelivery(row.id))) return { silent: true };
+      return { changes: { delivery: [before?.option_id ?? null, null] } };
+    });
     return presentCheckout(priced.row, priced.lines);
   };
 
@@ -635,6 +834,13 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     addressFromAccount,
     customerAttach,
     customerDetach,
+    promoCodeAdd,
+    promoCodeRemove,
+    storeCreditSet,
+    deliveryOptions,
+    setDelivery,
+    deliveryClear,
+    complete: completionHandler(deps, pipeline).storefrontComplete,
     adminGet,
   };
 }

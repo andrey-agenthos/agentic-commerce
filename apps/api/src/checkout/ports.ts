@@ -1,16 +1,33 @@
+import { ApiError } from '@commerce/contracts';
+import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
+import type { OperationContext } from '../gateway/handlers.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DbCheckoutCustomers } from '../customers/checkout-customers.js';
+import {
+  EngineCheckoutDiscounts,
+  F13CheckoutDiscountServices,
+  StoreCreditTenders,
+  type CheckoutDiscountServices,
+} from '../discounts/checkout-discounts.js';
 import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
+import { F10CheckoutStock } from '../inventory/checkout-stock.js';
 import { DbCheckoutCatalog } from '../products/checkout-catalog.js';
+import {
+  F17CheckoutDelivery,
+  type CheckoutDeliveryOptions,
+} from '../shipping/checkout-delivery.js';
 import { CheckoutTaxes } from '../taxes/checkout-taxes.js';
+import type { PipelineDeps } from './pricing/pipeline.js';
 import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
 
 // Ports of the checkout module (F15). F15 reads other modules only through these: F07 variants and
 // listings (`CheckoutCatalog`, implemented by F07 in `products/checkout-catalog.ts`); F14
 // customers and their address book (`CheckoutCustomers`, implemented by F14 in
 // `customers/checkout-customers.ts`); the pricing steps of F12/F13/F17 (`pricing/steps.ts`): F12
-// binds step 1 (`price-lists/checkout-prices.ts`) and step 6 (`taxes/checkout-taxes.ts`).
+// binds step 1 (`price-lists/checkout-prices.ts`) and step 6 (`taxes/checkout-taxes.ts`), F13
+// steps 2–4 and 8 plus code entry and redemptions (`discounts/checkout-discounts.ts`), F17 step 5
+// and delivery selection (`shipping/checkout-delivery.ts`).
 
 /** Why a variant cannot be bought in a channel (BR-F15-04). */
 export type UnpurchasableReason =
@@ -92,31 +109,226 @@ export interface CheckoutCustomers {
   address(customerId: string, addressId: string): Promise<CheckoutAccountAddress | null>;
 }
 
+/** F10 facts of a checkout (§8.5): raw uuids; `parentLineId` marks bundle components. */
+export type CheckoutStockFacts = {
+  checkoutId: string;
+  channelId: string;
+  destination: { country: string; country_area?: string; postal_code?: string } | null;
+  pickupWarehouseId: string | null;
+  authenticated: boolean;
+  hasEmail: boolean;
+  lines: readonly {
+    lineId: string;
+    variantId: string;
+    quantity: number;
+    parentLineId?: string | null;
+  }[];
+};
+
+/** F10 stock problems (`INSUFFICIENT_STOCK`, `PREORDER_LIMIT_REACHED`, `NOT_DELIVERABLE`). */
+export type CheckoutStockProblem = {
+  code: 'INSUFFICIENT_STOCK' | 'PREORDER_LIMIT_REACHED' | 'NOT_DELIVERABLE';
+  variantId: string;
+  required: number;
+  available: number;
+  lineIds: readonly string[];
+};
+
+/** F10 reservations of a checkout (implemented by F10 in `inventory/checkout-stock.ts`). */
+export interface CheckoutStock {
+  /** Idempotent re-sync with the lines; only checks when the checkout may not reserve. */
+  reserve(
+    facts: CheckoutStockFacts,
+  ): Promise<{ problems: CheckoutStockProblem[]; expiresAt: Date | null }>;
+  /** Extends live reservations by their TTL; the latest expiry, null without any. */
+  refresh(checkoutId: string): Promise<Date | null>;
+  release(checkoutId: string): Promise<void>;
+}
+
+/**
+ * §8.8.2 the order snapshot F15 hands to F18 (raw uuids, numeric text at 4 decimals). Lines carry
+ * their final totals; F18 copies them (no re-pricing).
+ */
+export type CheckoutOrderSnapshot = {
+  checkoutId: string;
+  channelId: string;
+  currency: string;
+  locale: string | null;
+  customerId: string | null;
+  email: string | null;
+  shippingAddress: schema.CheckoutAddress | null;
+  billingAddress: schema.CheckoutAddress | null;
+  customerNote: string | null;
+  pricesEnteredWithTax: boolean;
+  lines: readonly {
+    checkoutLineId: string;
+    lineKind: string;
+    variantId: string | null;
+    productId: string | null;
+    productName: string;
+    variantName: string;
+    sku: string | null;
+    quantity: number;
+    isShippingRequired: boolean;
+    parentLineId: string | null;
+    undiscountedUnitPriceNet: string;
+    undiscountedUnitPriceGross: string;
+    unitPriceNet: string;
+    unitPriceGross: string;
+    totalNet: string;
+    totalGross: string;
+    taxRate: string;
+  }[];
+  delivery: {
+    kind: 'shipping' | 'click_and_collect' | 'pickup_point';
+    methodName: string;
+    shippingMethodId: string | null;
+    pickupWarehouseId: string | null;
+    priceNet: string;
+    priceGross: string;
+    /** F17 `DeliverySnapshot`. */
+    snapshot: Record<string, unknown>;
+  } | null;
+  totals: { totalNet: string; totalGross: string; amountDue: string };
+  metadata: Record<string, unknown>;
+};
+
+export type CheckoutOrderRef = { id: string; number: string; token: string; status: string };
+
+/** F18 `order.create_from_checkout` (implemented by F18 in `orders/from-checkout.ts`). */
+export interface CheckoutOrders {
+  /** Creates the order in the caller's transaction, allocates or holds stock, emits `order.created`. */
+  create(context: OperationContext, snapshot: CheckoutOrderSnapshot): Promise<CheckoutOrderRef>;
+  find(orderId: string): Promise<CheckoutOrderRef | null>;
+}
+
+/** F18 is not bound: completion fails closed. */
+export class NoCheckoutOrders implements CheckoutOrders {
+  create(): Promise<CheckoutOrderRef> {
+    return Promise.reject(
+      new ApiError({ code: 'SERVICE_UNAVAILABLE', details: { module: 'F18' } }),
+    );
+  }
+  find(): Promise<CheckoutOrderRef | null> {
+    return Promise.resolve(null);
+  }
+}
+
+/** §8.8 step 5: what F16 holds for the checkout (4-decimal units). */
+export type CheckoutPaymentSummary = {
+  authorized: bigint;
+  charged: bigint;
+  pending: bigint;
+  /** Offline transactions (bank transfer, cash on delivery) that allow unpaid completion. */
+  offlinePending: bigint;
+};
+
+/** F16 as completion needs it (implemented by F16 in `payments/checkout-payments.ts`). */
+export interface CheckoutPayments {
+  summary(checkoutId: string): Promise<CheckoutPaymentSummary>;
+  /** `transactions_reassign_to_order` inside the order-creation transaction. */
+  reassignToOrder(checkoutId: string, orderId: string): Promise<void>;
+}
+
+/** F16 not bound: no payments. */
+export class NoCheckoutPayments implements CheckoutPayments {
+  summary(): Promise<CheckoutPaymentSummary> {
+    return Promise.resolve({ authorized: 0n, charged: 0n, pending: 0n, offlinePending: 0n });
+  }
+  reassignToOrder(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+/** No stock checks (tests of other parts of the checkout). */
+export class NoCheckoutStock implements CheckoutStock {
+  reserve() {
+    return Promise.resolve({ problems: [], expiresAt: null });
+  }
+  refresh() {
+    return Promise.resolve(null);
+  }
+  release() {
+    return Promise.resolve();
+  }
+}
+
+/**
+ * F18 and F16 live in other Nest modules: `CheckoutModule` binds their services at start-up
+ * (`bind`); until then (and in unit tests without them) the fail-closed defaults answer.
+ */
+export class LateBoundCheckoutOrders implements CheckoutOrders {
+  #target: CheckoutOrders = new NoCheckoutOrders();
+  bind(target: CheckoutOrders) {
+    this.#target = target;
+  }
+  create(context: OperationContext, snapshot: CheckoutOrderSnapshot) {
+    return this.#target.create(context, snapshot);
+  }
+  find(orderId: string) {
+    return this.#target.find(orderId);
+  }
+}
+
+export class LateBoundCheckoutPayments implements CheckoutPayments {
+  #target: CheckoutPayments = new NoCheckoutPayments();
+  bind(target: CheckoutPayments) {
+    this.#target = target;
+  }
+  summary(checkoutId: string) {
+    return this.#target.summary(checkoutId);
+  }
+  reassignToOrder(checkoutId: string, orderId: string) {
+    return this.#target.reassignToOrder(checkoutId, orderId);
+  }
+}
+
 export type CheckoutDependencies = {
   audit: AuditWriter;
   catalog: CheckoutCatalog;
   customers: CheckoutCustomers;
   /** The pricing pipeline steps (§8.1); identity adapters until F12/F13/F17 bind theirs. */
   steps: PricingSteps;
+  /** F13 code entry and redemptions (§8.7, §8.8). */
+  discounts: CheckoutDiscountServices;
+  /** F17 delivery options, quotes and selection (§8.4); also the pipeline's step 5. */
+  delivery: CheckoutDeliveryOptions;
+  /** F10 stock reservations (§8.5). */
+  stock: CheckoutStock;
+  /** F18 order creation (§8.8 step 7). */
+  orders: CheckoutOrders;
+  /** F16 payment summary and reassignment (§8.8 steps 5 and 7). */
+  payments: CheckoutPayments;
   now: () => Date;
 };
 
 export type CheckoutModuleOptions = Partial<Omit<CheckoutDependencies, 'steps'>> & {
   steps?: Partial<PricingSteps>;
+  /** F16's view of checkouts (§9.3), bound to these dependencies at start-up (F15.9). */
+  paymentBridge?: { bind(deps: CheckoutDependencies, pipeline: PipelineDeps): void };
 };
 
 export function resolveCheckoutDependencies(
   options: CheckoutModuleOptions = {},
 ): CheckoutDependencies {
+  const delivery = options.delivery ?? new F17CheckoutDelivery();
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbCheckoutCatalog(),
     customers: options.customers ?? new DbCheckoutCustomers(),
     steps: defaultPricingSteps({
       basePrices: new PriceListCheckoutPrices(),
+      discounts: new EngineCheckoutDiscounts(),
       taxes: new CheckoutTaxes(),
+      tenders: new StoreCreditTenders(),
+      delivery,
       ...options.steps,
     }),
+    discounts: options.discounts ?? new F13CheckoutDiscountServices(),
+    delivery,
+    stock: options.stock ?? new F10CheckoutStock(),
+    orders: options.orders ?? new LateBoundCheckoutOrders(),
+    payments: options.payments ?? new LateBoundCheckoutPayments(),
     now: options.now ?? (() => new Date()),
   };
 }

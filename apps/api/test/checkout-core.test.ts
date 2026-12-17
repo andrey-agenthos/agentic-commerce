@@ -1,5 +1,6 @@
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { NoCheckoutStock } from '../src/checkout/ports.js';
 import { generateToken } from '../src/api-keys/token.js';
 import { NoTaxes } from '../src/checkout/pricing/steps.js';
 import {
@@ -140,7 +141,7 @@ beforeAll(async () => {
   // AC-F15-01 without tax: the identity tax step (F15.4 binds F12 taxes; checkout-taxes.test.ts).
   app = await startCatalogApp({
     slug: 'checkout-core',
-    checkout: { steps: { taxes: new NoTaxes() } },
+    checkout: { steps: { taxes: new NoTaxes() }, stock: new NoCheckoutStock() },
   });
   pl = await app.seedChannel('PL', 'PLN');
   await app.inEnvironment(() =>
@@ -208,6 +209,7 @@ describe('AC-F15-01 without tax', () => {
       'EMAIL_REQUIRED',
       'SHIPPING_ADDRESS_REQUIRED',
       'BILLING_ADDRESS_REQUIRED',
+      'DELIVERY_METHOD_REQUIRED',
     ]);
     expect(added.problems[0]?.message_key).toBe('checkout.problem.EMAIL_REQUIRED');
     expect(added.prices_expire_at).not.toBeNull();
