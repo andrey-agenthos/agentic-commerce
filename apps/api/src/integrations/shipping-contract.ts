@@ -1,5 +1,7 @@
 import {
+  CarrierAdapterLabelSchema,
   CarrierAdapterPickupPointSchema,
+  CarrierAdapterVoidSchema,
   CarrierAdapterRatesSchema,
   CarrierAdapterServiceSchema,
   CarrierPickupPointPageSchema,
@@ -44,8 +46,19 @@ export const SHIPPING_METHOD_CONTRACTS: Record<string, MethodContract> = {
     effect: 'read',
     output: CarrierPickupPointPageSchema,
   },
-  purchase_label: { capability: 'labels.purchase', timeoutMs: 30_000, effect: 'write' },
-  void_label: { capability: 'labels.void', timeoutMs: 15_000, effect: 'write' },
+  /** F17.10: a label (§8.14); idempotent by the call's idempotency key. */
+  purchase_label: {
+    capability: 'labels.purchase',
+    timeoutMs: 30_000,
+    effect: 'write',
+    output: CarrierAdapterLabelSchema,
+  },
+  void_label: {
+    capability: 'labels.void',
+    timeoutMs: 15_000,
+    effect: 'write',
+    output: CarrierAdapterVoidSchema,
+  },
   create_return_label: { capability: 'labels.return', timeoutMs: 30_000, effect: 'write' },
   schedule_pickup: { capability: 'pickups.schedule', timeoutMs: 15_000, effect: 'write' },
   close_manifest: { capability: 'manifest.close', timeoutMs: 30_000, effect: 'write' },

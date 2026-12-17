@@ -13,6 +13,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../../shared/i18n';
+import { FulfillmentLabels } from '../../shipping';
 import { Button, Checkbox, Dialog, Input, StatusBadge, type StatusTone } from '../../../shared/ui';
 import { orderMessages as m } from '../messages';
 
@@ -202,11 +203,13 @@ function FulfillmentCard({
   order,
   fulfillment,
   canFulfill,
+  canBuyLabels,
 }: {
   client: Client;
   order: Order;
   fulfillment: Fulfillment;
   canFulfill: boolean;
+  canBuyLabels: boolean;
 }) {
   const t = useT();
   const { busy, problem, setProblem, run } = useRun(t(m.fulfillment.failed));
@@ -324,6 +327,14 @@ function FulfillmentCard({
           </Button>
         </div>
       ) : null}
+      {order.requires_shipping && fulfillment.delivery_type !== 'collection_point' ? (
+        <FulfillmentLabels
+          client={client}
+          fulfillmentId={id}
+          status={status}
+          canBuy={canFulfill ? canBuyLabels : false}
+        />
+      ) : null}
       {problem && dialog === null ? (
         <p role="alert" className="text-bad-fg mt-2">
           {problem}
@@ -425,10 +436,13 @@ export function OrderFulfillments({
   client,
   order,
   canFulfill,
+  canBuyLabels = false,
 }: {
   client: Client;
   order: Order;
   canFulfill: boolean;
+  /** `shipping:labels`: buy and void labels (F17.10). */
+  canBuyLabels?: boolean;
 }) {
   if (order.fulfillments.length === 0) return null;
   return (
@@ -440,6 +454,7 @@ export function OrderFulfillments({
           order={order}
           fulfillment={fulfillment}
           canFulfill={canFulfill}
+          canBuyLabels={canBuyLabels}
         />
       ))}
     </>

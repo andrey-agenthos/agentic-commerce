@@ -157,6 +157,11 @@ function fromApp(output: unknown): Quote[] | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** The quotes of a `get_rates` answer (connector) or `carrier.quote_rates` answer (app); null when invalid. */
+export function quotesOf(account: Pick<AccountRow, 'app_id'>, output: unknown): Quote[] | null {
+  return account.app_id === null ? fromAdapter(output) : fromApp(output);
+}
+
 /** The quote of the method's service, or the cheapest when the method names none. */
 function pick(quotes: readonly Quote[], serviceCode: string | null): Quote | undefined {
   if (serviceCode !== null) return quotes.find((quote) => quote.service_code === serviceCode);

@@ -589,6 +589,13 @@
       "when": 1797486411341,
       "tag": "0083_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797486528249,
+      "tag": "0084_shipment_labels",
+      "breakpoints": true
     }
   ]
 }

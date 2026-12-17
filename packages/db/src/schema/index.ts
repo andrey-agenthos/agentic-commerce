@@ -38,6 +38,7 @@ export * from './shipping.js';
 export * from './integrations.js';
 export * from './shipping-carriers.js';
 export * from './shipping-packages.js';
+export * from './shipping-labels.js';
 export * from './discounts.js';
 export * from './price-lists.js';
 export * from './channel-price-rules.js';

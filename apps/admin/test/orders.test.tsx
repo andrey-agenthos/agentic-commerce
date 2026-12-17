@@ -651,3 +651,165 @@ describe('refunds (F18.9, §12.4)', () => {
     expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull();
   });
 });
+
+describe('shipping labels on a fulfillment (F17.10, §12.7)', () => {
+  const FULFILLED = {
+    id: 'ful_2',
+    order_id: 'ord_1',
+    number: '1042-1',
+    sequence: 1,
+    status: 'fulfilled',
+    warehouse: { id: 'wh_1', name: 'Banja Luka' },
+    delivery_type: 'shipping',
+    source: 'manual',
+    lines: [{ order_line_id: 'orl_1', quantity: 2, quantity_returned: 0 }],
+    carrier: null,
+    tracking_number: null,
+    tracking_url: null,
+    shipping_method_name: 'Courier',
+    pickup_code_hint: null,
+    picked_up_by_name: null,
+    notify_customer: true,
+    stock_exceeded: false,
+    approved_at: null,
+    fulfilled_at: '2026-12-02T10:15:00.000Z',
+    shipped_at: null,
+    ready_for_pickup_at: null,
+    delivered_at: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    external_reference: null,
+    created_at: '2026-12-02T10:15:00.000Z',
+    version: 1,
+  };
+  const PARCEL = {
+    index: 1,
+    tracking_number: '620012345678',
+    package_id: null,
+    carrier_package_code: null,
+    length_mm: null,
+    width_mm: null,
+    height_mm: null,
+    weight_grams: 500,
+    billable_weight_grams: null,
+    reference: '#1042-1/1',
+    items: [{ order_line_id: 'orl_1', quantity: 2 }],
+    label_page: 1,
+  };
+  const LABEL = {
+    id: 'lbl_1',
+    order_id: 'ord_1',
+    fulfillment_id: 'ful_2',
+    return_id: null,
+    is_return: false,
+    carrier_account: { id: 'cra_1', name: 'InPost' },
+    carrier: 'inpost',
+    service_code: 'courier',
+    service_name: 'Kurier',
+    status: 'purchased',
+    tracking_number: '620012345678',
+    tracking_url: null,
+    parcels: [PARCEL],
+    label_format: 'pdf',
+    label_size: 'a6',
+    has_label_file: true,
+    return_code: null,
+    pickup_point: null,
+    sender_address: {},
+    recipient_address: {},
+    recipient_email: null,
+    recipient_phone: null,
+    declared_value_amount: null,
+    insurance_amount: null,
+    cod_amount: null,
+    cost: { amount: '14.50', currency: 'BAM' },
+    cost_breakdown: [],
+    rate_reference: null,
+    external_shipment_id: 'shp-1',
+    idempotency_key: 'k',
+    purchased_at: '2026-12-02T10:15:00.000Z',
+    voided_at: null,
+    void_refund_status: 'not_applicable',
+    error: null,
+    tracking_status: 'label_created',
+    tracking_status_at: null,
+    estimated_delivery_on: null,
+    delivered_at: null,
+    metadata: {},
+    version: 1,
+    created_at: '2026-12-02T10:15:00.000Z',
+    updated_at: '2026-12-02T10:15:00.000Z',
+  };
+  const QUOTE = {
+    carrier_account: { id: 'cra_1', name: 'InPost', carrier: 'inpost' },
+    service_code: 'courier',
+    service_name: 'Kurier',
+    amount: '14.50',
+    currency: 'BAM',
+    transit_days_min: 1,
+    transit_days_max: 2,
+    estimated_delivery_on: null,
+    rate_reference: 'rate-1',
+  };
+  const order = {
+    ...ORDER,
+    status: 'fulfilled',
+    available_actions: ['add_note'],
+    fulfillments: [FULFILLED],
+  };
+  function renderLabels(labels: unknown[], calls: { url: string; body?: string }[]) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'orders:fulfill', 'shipping:labels'],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, order);
+        if (url.startsWith('/env/api/shipment-label/quote'))
+          return json(200, {
+            quotes: [QUOTE],
+            failures: [],
+            parcels: [PARCEL],
+            suggested: null,
+            customer_paid: { amount: '10.00', currency: 'BAM' },
+          });
+        if (url.startsWith('/env/api/shipment-label/purchase')) return json(200, LABEL);
+        if (url.startsWith('/env/api/shipment-label/lbl_1/void'))
+          return json(200, { ...LABEL, status: 'voided' });
+        if (url.startsWith('/env/api/shipment-label'))
+          return json(200, { items: labels, ...PAGE, total_count: labels.length });
+        return undefined;
+      },
+    });
+  }
+
+  it('quotes the services and buys the chosen label', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderLabels([], calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Buy shipping label' }));
+    expect(await screen.findByText('InPost · Kurier')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /^Buy label for/ }));
+    const call = calls.find((entry) => entry.url === '/env/api/shipment-label/purchase');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      fulfillment_id: 'ful_2',
+      carrier_account_id: 'cra_1',
+      service_code: 'courier',
+      rate_reference: 'rate-1',
+      mark_as_shipped: true,
+    });
+  });
+
+  it('lists a purchased label and voids it after confirmation', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderLabels([LABEL], calls);
+    expect(await screen.findByText('Tracking 620012345678')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Buy another label' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Void label' }));
+    const dialog = await screen.findByRole('dialog');
+    const buttons = Array.from(dialog.querySelectorAll('button')).filter(
+      (button) => button.textContent === 'Void label',
+    );
+    await userEvent.click(buttons[0] as HTMLElement);
+    expect(calls.some((entry) => entry.url === '/env/api/shipment-label/lbl_1/void')).toBe(true);
+  });
+});

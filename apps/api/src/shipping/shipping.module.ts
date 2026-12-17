@@ -1,4 +1,11 @@
 import {
+  shipmentLabelBulkPurchase,
+  shipmentLabelDownload,
+  shipmentLabelGet,
+  shipmentLabelList,
+  shipmentLabelPurchase,
+  shipmentLabelQuote,
+  shipmentLabelVoid,
   carrierAccountCreate,
   carrierAccountDelete,
   carrierAccountSyncPickupPoints,
@@ -52,6 +59,8 @@ import { ModuleRef } from '@nestjs/core';
 import { IntegrationService } from '../integrations/service.js';
 import { carrierHandlers } from './carriers/carrier.handlers.js';
 import { pickupPointHandlers } from './pickup-points/pickup-point.handlers.js';
+import { labelHandlers } from './labels/label.handlers.js';
+import { F09LabelFiles, HandlerLabelOrders } from './labels/ports.js';
 import { packageHandlers } from './packages/package.handlers.js';
 import { LateBoundCarrierConnectors } from './carriers/runtime.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
@@ -123,6 +132,18 @@ export class ShippingModule implements OnModuleInit {
     this.handlers.implement(pickupPointsGet, p.get);
     this.handlers.implement(pickupPointSearch, p.adminSearch);
     this.handlers.implement(carrierAccountSyncPickupPoints, p.sync);
+    const l = labelHandlers(
+      this.deps,
+      this.deps.labelOrders ?? new HandlerLabelOrders(this.handlers),
+      this.deps.labelFiles ?? new F09LabelFiles(this.handlers),
+    );
+    this.handlers.implement(shipmentLabelQuote, l.quote);
+    this.handlers.implement(shipmentLabelPurchase, l.purchaseHandler);
+    this.handlers.implement(shipmentLabelBulkPurchase, l.bulkPurchase);
+    this.handlers.implement(shipmentLabelVoid, l.void);
+    this.handlers.implement(shipmentLabelGet, l.get);
+    this.handlers.implement(shipmentLabelList, l.list);
+    this.handlers.implement(shipmentLabelDownload, l.download);
     const k = packageHandlers(this.deps);
     this.handlers.implement(shippingPackageList, k.list);
     this.handlers.implement(shippingPackageGet, k.get);
