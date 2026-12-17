@@ -6,6 +6,7 @@ import {
 } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import { channelPricesEnteredWithTax } from '../taxes/channel-tax.js';
 import { formatDecimal } from '../taxes/engine/money.js';
 import { loadDelivery } from './delivery.js';
 import type { CheckoutDependencies, CheckoutOrderSnapshot } from './ports.js';
@@ -48,11 +49,14 @@ async function snapshotOf(
   lines: readonly LineRow[],
 ): Promise<CheckoutOrderSnapshot> {
   const delivery = await loadDelivery(row.id);
-  // The entered basis: listing prices are gross when the base equals the undiscounted gross.
+  // F18.2: the entered basis is the channel's tax setting (F12 `channel_tax_config`); a channel
+  // without a tax configuration falls back to the lines (gross when the base is the gross).
   const sample = lines.find((line) => line.line_kind !== 'bundle_component');
-  const pricesEnteredWithTax =
+  const inferred =
     !sample ||
     unitsOf(sample.base_unit_price_amount) === unitsOf(sample.undiscounted_unit_price_gross_amount);
+  const pricesEnteredWithTax = (await channelPricesEnteredWithTax(row.channel_id)) ?? inferred;
+  const discounts = await discountsOf(row.id);
   return {
     checkoutId: row.id,
     channelId: row.channel_id,
@@ -99,6 +103,8 @@ async function snapshotOf(
       totalGross: four(row.total_gross_amount),
       amountDue: four(row.amount_due_amount),
     },
+    discounts,
+    storeCreditApplied: four(row.store_credit_applied_amount),
     metadata: row.metadata,
   };
 }

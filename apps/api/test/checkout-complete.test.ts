@@ -236,6 +236,15 @@ describe('checkout.complete (§8.8)', () => {
       await t.sf(`/checkout/${checkout.id}/complete`, {}, { token: me.token }),
     );
     expect(done.checkout.status).toBe('completed');
+    // F18.2: the order records the tender; nothing is left to charge.
+    const order = ok<{
+      payment: { store_credit_tender: string; charge_basis: string; amount_due: string };
+    }>(await t.call('GET', `/order/${done.order.id}`));
+    expect(order.payment).toMatchObject({
+      store_credit_tender: '56.00',
+      charge_basis: '0.00',
+      amount_due: '0.00',
+    });
     // F13 debited the account: a second checkout finds 44.00 left.
     const next = await ready(1, me.token);
     const rest = ok(

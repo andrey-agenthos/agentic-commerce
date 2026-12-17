@@ -61,6 +61,8 @@ export type OrderSnapshot = {
   awaitingPayment?: boolean;
   /** BR-F18-72: a deferred method (cash on delivery, F16 `is_deferred`) never expires. */
   deferredPayment?: boolean;
+  /** F18.2: store credit the checkout applied (F13.14), numeric text; lowers the charge basis. */
+  storeCreditTender?: string;
   lines: OrderLineSnapshot[];
 };
 
@@ -128,6 +130,9 @@ export async function insertOrder(
   const shippingGross = parseAmount(snapshot.shippingGross ?? '0');
   const totalNet = subtotalNet + shippingNet;
   const totalGross = subtotalGross + shippingGross;
+  // F18.2: a store credit tender is paid already; the rest is what payments must cover.
+  const tender = snapshot.storeCreditTender ? parseAmount(snapshot.storeCreditTender) : 0n;
+  const chargeBasis = totalGross > tender ? totalGross - tender : 0n;
   const autoConfirm = settings.auto_confirm_orders && !settings.auto_confirm_requires_payment;
   const requiresShipping = snapshot.lines.some((line) => line.isShippingRequired ?? true);
 
@@ -165,8 +170,9 @@ export async function insertOrder(
       total_tax_amount: num(totalGross - totalNet),
       undiscounted_total_net_amount: num(totalNet),
       undiscounted_total_gross_amount: num(totalGross),
-      charge_basis_amount: num(totalGross),
-      amount_due: num(totalGross),
+      store_credit_tender_amount: num(tender),
+      charge_basis_amount: num(chargeBasis),
+      amount_due: num(chargeBasis),
       shipment_status: requiresShipping ? 'none' : 'not_applicable',
       delivery_type: snapshot.deliveryType ?? (requiresShipping ? 'shipping' : 'none'),
       shipping_method_name: snapshot.shippingMethodName ?? null,

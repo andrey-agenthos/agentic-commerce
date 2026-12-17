@@ -61,6 +61,9 @@ beforeAll(async () => {
     'payments:write',
     'payments:mark_as_paid',
     'orders:read',
+    'discounts:read',
+    'discounts:write',
+    'discounts:publish',
   ]);
   const zone = ok<{ id: string }>(
     await t.call('POST', '/shipping-zone', {
@@ -165,5 +168,47 @@ describe('payments and completion', () => {
       await t.call('GET', `/payment-transaction/${outcome.transaction.id}`),
     );
     expect(moved.payment_reference).toBe(`ORDER-${done.order.number.replace(/^#/, '')}`);
+  });
+
+  it('F18.2: a single-use voucher reserved at payment start and completion lands on the order', async () => {
+    const code = `ONCE${newId().slice(0, 6)}`.toUpperCase();
+    const voucher = ok<{ id: string }>(
+      await t.call('POST', '/voucher', {
+        name: uniqueName('Once'),
+        type: 'entire_order',
+        reward_value_type: 'percentage',
+        reward_value: '10',
+        usage_limit: 1,
+        channel_listings: [{ channel_id: t.ba.id }],
+        code,
+      }),
+      201,
+    );
+    ok(await t.call('POST', `/voucher/${voucher.id}/activate`));
+    const checkout = await ready();
+    const applied = ok(await t.sf(`/checkout/${checkout.id}/promo-codes`, { code }));
+    expect(applied.totals.order_discount).toBe('4.90');
+    // Payment start reserves the code (F13 §8.16); completion reserves it again, then commits.
+    ok<{ transaction: Transaction }>(await initialize(checkout.id));
+    const done = ok<Completed>(await t.sf(`/checkout/${checkout.id}/complete`, {}));
+    const order = ok<{
+      discounts: { source: string; voucher_code: string | null; amount: string; scope: string }[];
+      totals: { total: { gross: string } };
+      payment: { charge_basis: string; store_credit_tender: string };
+    }>(await t.call('GET', `/order/${done.order.id}`));
+    expect(order.discounts).toEqual([
+      expect.objectContaining({
+        source: 'voucher',
+        voucher_code: code,
+        amount: '4.90',
+        scope: 'order',
+      }),
+    ]);
+    expect(order.totals.total.gross).toBe('51.10');
+    expect(order.payment).toMatchObject({ charge_basis: '51.10', store_credit_tender: '0.00' });
+    // The single use is spent: another checkout cannot apply it.
+    const next = await ready();
+    const refused = await t.sf(`/checkout/${next.id}/promo-codes`, { code });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
   });
 });

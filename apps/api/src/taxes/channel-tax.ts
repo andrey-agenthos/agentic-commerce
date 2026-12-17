@@ -424,6 +424,19 @@ export async function channelConfigOf(channel: ChannelRow, lock = false): Promis
   return row ?? insertDefaults(channel);
 }
 
+/**
+ * F12 `prices_entered_with_tax` of a channel (raw uuid), or null when the channel has no tax
+ * configuration yet: for modules that snapshot prices (F15 → F18 order creation).
+ */
+export async function channelPricesEnteredWithTax(channelId: string): Promise<boolean | null> {
+  const [row] = await db
+    .select({ prices_entered_with_tax: schema.channelTaxConfig.prices_entered_with_tax })
+    .from(schema.channelTaxConfig)
+    .where(sql`${schema.channelTaxConfig.channel_id} = ${channelId}`)
+    .limit(1);
+  return row?.prices_entered_with_tax ?? null;
+}
+
 export function channelTaxHandlers(deps: TaxesDependencies) {
   async function effective(row: Row, channel: ChannelRow) {
     const env = await taxConfiguration();

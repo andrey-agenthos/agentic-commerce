@@ -43,6 +43,63 @@ function orderAddress(address: schema.CheckoutAddress | null): schema.OrderAddre
   };
 }
 
+/**
+ * Copies the checkout's discounts to `order_discount` (F18 §5.3): checkout line ids become order
+ * line ids; a discount of a line that is not an order line (bundle components) keeps the order
+ * scope without a line. Immutable facts of the placed order.
+ */
+async function copyDiscounts(
+  order: OrderRow,
+  lines: readonly { id: string; checkout_line_id: string | null }[],
+  discounts: CheckoutOrderSnapshot['discounts'],
+): Promise<void> {
+  if (discounts.length === 0) return;
+  const byCheckoutLine = new Map(
+    lines.flatMap((line) => (line.checkout_line_id ? [[line.checkout_line_id, line.id]] : [])),
+  );
+  const orderLine = (lineId: string | null) =>
+    lineId === null ? null : (byCheckoutLine.get(lineId) ?? null);
+  await db.insert(schema.orderDiscount).values(
+    discounts.map((discount) => {
+      const lineId = orderLine(discount.line_id);
+      return {
+        environment_id: order.environment_id,
+        order_id: order.id,
+        scope: discount.scope === 'line' && lineId === null ? 'order' : discount.scope,
+        order_line_id: discount.scope === 'line' ? lineId : null,
+        source: discount.source,
+        source_id: discount.source_id,
+        promotion_rule_id: discount.promotion_rule_id,
+        voucher_code: discount.voucher_code,
+        voucher_code_id: discount.voucher_code_id,
+        discount_class:
+          discount.discount_class ?? (discount.scope === 'shipping' ? 'shipping' : discount.scope),
+        promotion_type: discount.promotion_type,
+        name: discount.name,
+        reason: discount.reason,
+        value_type: discount.value_type,
+        value: discount.value,
+        amount: discount.amount,
+        currency: discount.currency,
+        allocations: discount.allocations.flatMap((entry) => {
+          const id = orderLine(entry.line_id);
+          return id === null ? [] : [{ order_line_id: id, amount: entry.amount }];
+        }),
+        unit_amounts:
+          discount.unit_amounts?.flatMap((entry) => {
+            const id = orderLine(entry.line_id);
+            return id === null
+              ? []
+              : [{ order_line_id: id, units: entry.units, unit_discount: entry.unit_discount }];
+          }) ?? null,
+        quantity_affected: discount.quantity_affected,
+        application_count: discount.application_count,
+        is_gift_reward: discount.is_gift_reward,
+      };
+    }),
+  );
+}
+
 const ref = (order: OrderRow): CheckoutOrderRef => ({
   id: order.id,
   number: order.number ?? '',
@@ -123,7 +180,22 @@ export class OrderFromCheckout implements CheckoutOrders {
           totalNet: line.totalNet,
           totalGross: line.totalGross,
         })),
+      ...(Number(snapshot.storeCreditApplied) > 0
+        ? { storeCreditTender: snapshot.storeCreditApplied }
+        : {}),
     });
+
+    // F18 §5.3: the checkout's AppliedDiscounts as order discounts, lines mapped to order lines.
+    const orderLines = await db
+      .select({
+        id: schema.orderLine.id,
+        variant_id: schema.orderLine.variant_id,
+        quantity: schema.orderLine.quantity,
+        checkout_line_id: schema.orderLine.checkout_line_id,
+      })
+      .from(schema.orderLine)
+      .where(eq(schema.orderLine.order_id, order.id));
+    await copyDiscounts(order, orderLines, snapshot.discounts);
 
     // F10 §8.7: the checkout's reservations become allocations (or wait for the payment).
     const policy = await loadPolicy(snapshot.channelId);
@@ -133,15 +205,7 @@ export class OrderFromCheckout implements CheckoutOrders {
         new Date(this.deps.now().getTime() + 24 * 3_600_000),
       );
     } else {
-      const lines = await db
-        .select({
-          id: schema.orderLine.id,
-          variant_id: schema.orderLine.variant_id,
-          quantity: schema.orderLine.quantity,
-          checkout_line_id: schema.orderLine.checkout_line_id,
-        })
-        .from(schema.orderLine)
-        .where(eq(schema.orderLine.order_id, order.id));
+      const lines = orderLines;
       const ship = snapshot.shippingAddress;
       await this.#allocator.allocate(
         eventContext,
