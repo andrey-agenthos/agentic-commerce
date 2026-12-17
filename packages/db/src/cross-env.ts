@@ -111,6 +111,8 @@ export const CROSS_ENV_REASONS = {
     "F19.11: the message dispatcher lists the environments with queued or scheduled messages that are due, then checks, renders and sends each message inside its environment's scope (§8.13).",
   message_content_purge:
     "F19.11: the body purge lists the environments with rendered message bodies older than the shortest retention, then deletes the bodies past that environment's message_body_retention_days inside its scope (§5.1).",
+  notification_dispatch:
+    "F19.12: the notification job lists the environments with pending notification triggers (domain events stored by the worker's automation consumer), then turns each into messages inside its environment's scope (§8.16).",
   messaging_webhook_lookup:
     "F19.11: the provider webhook endpoint /hooks/messaging/{mcc} maps the channel config to its environment before any scope exists; the lookup reads that one messaging_channel_config row and its environment, and the webhook is then handled inside the environment's scope.",
 } as const satisfies Record<string, string>;

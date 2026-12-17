@@ -32,6 +32,6 @@ export const consumers: ConsumerDefinition[] = [
   discountCatalogConsumer,
   // F12.10: price changes and rate updates queue channel price rule signals.
   channelPriceRuleConsumer,
-  // F19.1: a new customer gets its F19 profile.
+  // F19.1: a new customer gets its F19 profile; F19.12: notification triggers.
   automationProfileConsumer,
 ];

@@ -69,58 +69,65 @@ export function presentCap(row: CapRow): FrequencyCapPolicy {
   };
 }
 
+/** BR-F19-131: addresses masked without `customers:read`, subjects need `read_content`. */
+export function presentMessage(
+  tokenKey: string,
+  row: MessageRow,
+  context: OperationContext,
+): Message {
+  const permissions = context.principal.permissions;
+  const address = openAddress(tokenKey, row.environment_id, row.to_address);
+  return {
+    id: messageId(row.id),
+    channel: row.channel,
+    message_class: row.message_class,
+    audience: row.audience,
+    customer_id: ref('cus', row.customer_id),
+    to_address: address
+      ? permissions.has('customers:read')
+        ? address
+        : maskAddress(row.channel, address)
+      : null,
+    source_type: row.source_type,
+    journey_id: ref('jrn', row.journey_id),
+    node_id: row.node_id,
+    broadcast_id: ref('bct', row.broadcast_id),
+    notification_key: row.notification_key,
+    ab_variant_key: row.ab_variant_key,
+    template_id: ref('tpl', row.template_id),
+    locale: row.locale,
+    sender_identity_id: ref('sid', row.sender_identity_id),
+    channel_config_id: ref('mcc', row.channel_config_id),
+    topic_id: ref('stp', row.topic_id),
+    subject: permissions.has('messages:read_content') ? row.subject : null,
+    status: row.status,
+    drop_reason: row.drop_reason,
+    scheduled_for: iso(row.scheduled_for),
+    queued_at: row.queued_at.toISOString(),
+    sent_at: iso(row.sent_at),
+    delivered_at: iso(row.delivered_at),
+    first_opened_at: iso(row.first_opened_at),
+    first_human_opened_at: iso(row.first_human_opened_at),
+    first_clicked_at: iso(row.first_clicked_at),
+    open_count: row.open_count,
+    click_count: row.click_count,
+    unsubscribed_at: iso(row.unsubscribed_at),
+    complained_at: iso(row.complained_at),
+    bounced_at: iso(row.bounced_at),
+    converted_at: iso(row.converted_at),
+    provider_message_id: row.provider_message_id,
+    sms_segments: row.sms_segments,
+    attempts: row.attempts,
+    error_code: row.error_code,
+    error_message: row.error_message,
+    is_test: row.is_test,
+    created_at: row.created_at.toISOString(),
+  };
+}
+
 export function messageHandlers(deps: AutomationDependencies, dispatcher: MessageDispatcher) {
-  /** BR-F19-131: addresses masked without `customers:read`, subjects need `read_content`. */
-  function present(row: MessageRow, context: OperationContext): Message {
-    const permissions = context.principal.permissions;
-    const address = openAddress(deps.messagingTokenKey, row.environment_id, row.to_address);
-    return {
-      id: messageId(row.id),
-      channel: row.channel,
-      message_class: row.message_class,
-      audience: row.audience,
-      customer_id: ref('cus', row.customer_id),
-      to_address: address
-        ? permissions.has('customers:read')
-          ? address
-          : maskAddress(row.channel, address)
-        : null,
-      source_type: row.source_type,
-      journey_id: ref('jrn', row.journey_id),
-      node_id: row.node_id,
-      broadcast_id: ref('bct', row.broadcast_id),
-      notification_key: row.notification_key,
-      ab_variant_key: row.ab_variant_key,
-      template_id: ref('tpl', row.template_id),
-      locale: row.locale,
-      sender_identity_id: ref('sid', row.sender_identity_id),
-      channel_config_id: ref('mcc', row.channel_config_id),
-      topic_id: ref('stp', row.topic_id),
-      subject: permissions.has('messages:read_content') ? row.subject : null,
-      status: row.status,
-      drop_reason: row.drop_reason,
-      scheduled_for: iso(row.scheduled_for),
-      queued_at: row.queued_at.toISOString(),
-      sent_at: iso(row.sent_at),
-      delivered_at: iso(row.delivered_at),
-      first_opened_at: iso(row.first_opened_at),
-      first_human_opened_at: iso(row.first_human_opened_at),
-      first_clicked_at: iso(row.first_clicked_at),
-      open_count: row.open_count,
-      click_count: row.click_count,
-      unsubscribed_at: iso(row.unsubscribed_at),
-      complained_at: iso(row.complained_at),
-      bounced_at: iso(row.bounced_at),
-      converted_at: iso(row.converted_at),
-      provider_message_id: row.provider_message_id,
-      sms_segments: row.sms_segments,
-      attempts: row.attempts,
-      error_code: row.error_code,
-      error_message: row.error_message,
-      is_test: row.is_test,
-      created_at: row.created_at.toISOString(),
-    };
-  }
+  const present = (row: MessageRow, context: OperationContext): Message =>
+    presentMessage(deps.messagingTokenKey, row, context);
 
   async function findMessage(id: string): Promise<MessageRow> {
     const raw = decodeRef('msg', id, 'id');
