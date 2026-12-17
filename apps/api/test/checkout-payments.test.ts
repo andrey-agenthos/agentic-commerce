@@ -65,6 +65,7 @@ beforeAll(async () => {
     'discounts:read',
     'discounts:write',
     'discounts:publish',
+    'orders:write',
   ]);
   const zone = ok<{ id: string }>(
     await t.call('POST', '/shipping-zone', {
@@ -259,5 +260,43 @@ describe('automatic completion (§8.9)', () => {
     expect(failed[0]?.data).toMatchObject({ auto: true, code: 'CHECKOUT_NOT_FULLY_PAID' });
     await tick();
     expect(await eventsFor('checkout.completion_failed', checkout.id)).toHaveLength(1);
+  });
+});
+
+describe('checkout.complete (admin, §9.4)', () => {
+  it('staff complete an unpaid checkout only with the override and orders:write', async () => {
+    const checkout = await ready();
+    const unpaid = await t.call('POST', `/checkout/${checkout.id}/complete`, {});
+    expect(errorOf(unpaid)?.code).toBe('CHECKOUT_NOT_FULLY_PAID');
+
+    // A key with checkouts:write but without orders:write may not override.
+    const clerk = await t.app.seedKey(['checkouts:read', 'checkouts:write']);
+    const denied = await t.app.call(clerk, 'POST', `/checkout/${checkout.id}/complete`, {
+      payment_requirement_override: 'none',
+    });
+    expect(denied.status).toBe(403);
+    expect(errorOf(denied)?.code).toBe('PERMISSION_DENIED');
+
+    const done = ok<Completed & { checkout: { status: string } }>(
+      await t.call('POST', `/checkout/${checkout.id}/complete`, {
+        payment_requirement_override: 'none',
+        expected_total_gross: '56.00',
+      }),
+    );
+    expect(done.checkout.status).toBe('completed');
+    const completed = (await t.app.eventsOf('checkout.completed')).filter(
+      (row) => (row.data as Json)['checkout_id'] === checkout.id,
+    );
+    expect(completed[0]?.data).toMatchObject({ completed_by: 'staff' });
+    const order = ok<{ payment: { charge_status: string; amount_due: string } }>(
+      await t.call('GET', `/order/${done.order.id}`),
+    );
+    expect(order.payment).toMatchObject({ charge_status: 'none', amount_due: '56.00' });
+
+    const again = ok<Completed & { already_completed: boolean }>(
+      await t.call('POST', `/checkout/${checkout.id}/complete`, {}),
+    );
+    expect(again.already_completed).toBe(true);
+    expect(again.order.id).toBe(done.order.id);
   });
 });
