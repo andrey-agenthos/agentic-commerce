@@ -21,7 +21,19 @@ import {
   storefrontCheckoutGet,
   storefrontCheckoutMetadataUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import type { Redis } from 'ioredis';
+import { AUTO_COMPLETE_JOB, autoCompletion } from './auto-complete.js';
+import { completionHandler } from './complete.js';
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { CheckoutPaymentService } from '../payments/checkout-payments.js';
@@ -35,16 +47,22 @@ import {
 
 const CHECKOUT_DEPENDENCIES = Symbol('CHECKOUT_DEPENDENCIES');
 const CHECKOUT_PAYMENT_BRIDGE = Symbol('CHECKOUT_PAYMENT_BRIDGE');
+const CHECKOUT_JOBS = Symbol('CHECKOUT_JOBS');
 
 /** Binds the cart & checkout operations of F15. */
 @Module({})
-export class CheckoutModule implements OnModuleInit {
+export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger(CheckoutModule.name);
+  #auto: ReturnType<typeof autoCompletion> | null = null;
+  #job: RunningJobs | null = null;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CHECKOUT_DEPENDENCIES) private readonly deps: CheckoutDependencies,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
     @Inject(CHECKOUT_PAYMENT_BRIDGE)
     private readonly paymentBridge: CheckoutModuleOptions['paymentBridge'] | null,
+    @Inject(CHECKOUT_JOBS) private readonly jobs: { connection: Redis | undefined },
   ) {}
 
   /** Binds F16's checkout payment service when the payments module is loaded (F15.8). */
@@ -58,18 +76,49 @@ export class CheckoutModule implements OnModuleInit {
   }
 
   static forRoot(options: CheckoutModuleOptions = {}): DynamicModule {
+    const { jobsConnection, ...rest } = options;
     return {
       module: CheckoutModule,
       providers: [
-        { provide: CHECKOUT_DEPENDENCIES, useValue: resolveCheckoutDependencies(options) },
-        { provide: CHECKOUT_PAYMENT_BRIDGE, useValue: options.paymentBridge ?? null },
+        { provide: CHECKOUT_DEPENDENCIES, useValue: resolveCheckoutDependencies(rest) },
+        { provide: CHECKOUT_PAYMENT_BRIDGE, useValue: rest.paymentBridge ?? null },
+        { provide: CHECKOUT_JOBS, useValue: { connection: jobsConnection } },
       ],
     };
   }
 
+  /** §8.9: one run of the auto-complete job (the worker's tick; tests call it directly). */
+  autoCompleteTick(at?: Date): Promise<number> {
+    if (!this.#auto) return Promise.resolve(0);
+    return this.#auto.tick(at);
+  }
+
+  onApplicationBootstrap(): void {
+    const connection = this.jobs.connection;
+    if (!connection) return;
+    this.#job = startJobProcessor(
+      AUTO_COMPLETE_JOB,
+      async () => {
+        await this.autoCompleteTick();
+      },
+      {
+        connection,
+        onError: (error: unknown) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      },
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#job?.stop();
+  }
+
   onModuleInit(): void {
     this.bindPayments();
-    this.paymentBridge?.bind(this.deps, pipelineOf(this.deps));
+    const pipeline = pipelineOf(this.deps);
+    this.#auto = autoCompletion(completionHandler(this.deps, pipeline).complete, this.deps.now);
+    this.paymentBridge?.bind(this.deps, pipeline, this.#auto.afterPaymentStatus);
     const h = checkoutHandlers(this.deps);
     this.handlers.implement(storefrontCheckoutCreate, h.create);
     this.handlers.implement(storefrontCheckoutGet, h.get);

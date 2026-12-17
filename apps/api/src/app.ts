@@ -337,6 +337,7 @@ export async function createApp(
       automations: { jobsConnection: jobsRedis, ...options.automations },
       orders: { jobsConnection: jobsRedis, ...options.orders },
       shipping: { jobsConnection: jobsRedis, ...options.shipping },
+      checkout: { jobsConnection: jobsRedis, ...options.checkout },
     }),
   };
   const silent = config.logLevel === 'silent';

@@ -905,6 +905,48 @@ export const checkoutExpiredEvent = eventRegistry.define({
   },
 });
 
+export const checkoutFullyAuthorizedEvent = eventRegistry.define({
+  type: 'checkout.fully_authorized',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'The authorizations of a checkout now cover its amount due (F16 recompute; once per crossing).',
+  data: z.object({ checkout_id: z.string(), amount_due: z.string(), authorized: z.string() }),
+  sample: { checkout_id: sampleCheckout.id, amount_due: '198.00', authorized: '198.00' },
+});
+
+export const checkoutFullyPaidEvent = eventRegistry.define({
+  type: 'checkout.fully_paid',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'The charges of a checkout now cover its amount due (F16 recompute; once per crossing).',
+  data: z.object({ checkout_id: z.string(), amount_due: z.string(), charged: z.string() }),
+  sample: { checkout_id: sampleCheckout.id, amount_due: '198.00', charged: '198.00' },
+});
+
+export const checkoutCompletionFailedEvent = eventRegistry.define({
+  type: 'checkout.completion_failed',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'An automatic completion of a paid checkout failed (`code`: the completion error); staff should look at it, F16 releases the funds after the channel’s grace period.',
+  data: z.object({
+    checkout_id: z.string(),
+    channel_id: z.string(),
+    auto: z.boolean(),
+    code: z.string(),
+    amount_due: z.string(),
+  }),
+  sample: {
+    checkout_id: sampleCheckout.id,
+    channel_id: sampleCheckout.channel.id,
+    auto: true,
+    code: 'CHECKOUT_HAS_PROBLEMS',
+    amount_due: '198.00',
+  },
+});
+
 export const checkoutCompletedEvent = eventRegistry.define({
   type: 'checkout.completed',
   ...EVENT,
