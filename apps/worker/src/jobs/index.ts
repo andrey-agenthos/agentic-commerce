@@ -54,4 +54,7 @@ export const jobs: ScheduledJob[] = [
   { name: 'automations.sender_verification', everyMs: 15 * MINUTE_MS },
   // F19.8 BR-F19-74: double opt-in consents unconfirmed after 7 days go back to not_set; processed by the API (`AutomationsModule`).
   { name: 'automations.consent_expiry', everyMs: HOUR_MS },
+  // F19.11 §8.13: dispatches due queued and scheduled messages; §5.1 purges rendered bodies past their retention. Processed by the API (`AutomationsModule`).
+  { name: 'automations.message_dispatch', everyMs: 5 * 1000 },
+  { name: 'automations.message_content_purge', everyMs: HOUR_MS },
 ];

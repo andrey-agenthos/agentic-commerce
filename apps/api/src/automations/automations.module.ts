@@ -60,6 +60,16 @@ import {
   templateUpdate,
   templateVersions,
   trackingDomainVerify,
+  analyticsDeliverability,
+  analyticsMessagingOverview,
+  frequencyCapPolicyCreate,
+  frequencyCapPolicyDelete,
+  frequencyCapPolicyList,
+  frequencyCapPolicyUpdate,
+  messageGet,
+  messageList,
+  messageResend,
+  messageSendTransactional,
   type StoreSettings,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
@@ -78,7 +88,16 @@ import { IntegrationService } from '../integrations/service.js';
 import { attributeHandlers } from './attribute.handlers.js';
 import { CONSENT_EXPIRY_JOB, consentExpiryTick } from './consent.js';
 import { consentHandlers } from './consent.handlers.js';
+import { MessagingDelivery } from './delivery.js';
 import { eventHandlers } from './event.handlers.js';
+import { messageHandlers } from './message.handlers.js';
+import {
+  CONTENT_PURGE_JOB,
+  contentPurgeTick,
+  DISPATCH_JOB,
+  dispatchTick,
+  MessageDispatcher,
+} from './sending.js';
 import { VERIFICATION_JOB, verificationTick } from './messaging.js';
 import { messagingHandlers } from './messaging.handlers.js';
 import { LateBoundProviders } from './messaging-ports.js';
@@ -104,7 +123,9 @@ const AUTOMATION_OPTIONS = Symbol('AUTOMATION_OPTIONS');
  * identities and their DNS verification job. F19.8: subscription topics, consent and its
  * history, double opt-in, unsubscribe (with the tracking host endpoints), the preference center,
  * suppression and SMS keywords. F19.9: message templates, layouts and snippets, the Liquid
- * sandbox, lint, preview and test sends.
+ * sandbox, lint, preview and test sends. F19.11: the send pipeline (queue, eligibility, frequency
+ * caps, quiet hours, routing, retries), delivery webhooks, open and click tracking, the message
+ * log and the messaging analytics.
  */
 @Module({})
 export class AutomationsModule
@@ -118,6 +139,7 @@ export class AutomationsModule
     @Inject(AUTOMATION_DEPENDENCIES) private readonly deps: AutomationDependencies,
     @Inject(AUTOMATION_OPTIONS) private readonly options: AutomationsModuleOptions,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    @Inject(MessageDispatcher) private readonly dispatcher: MessageDispatcher,
   ) {}
 
   static forRoot(options: AutomationsModuleOptions = {}): DynamicModule {
@@ -127,7 +149,18 @@ export class AutomationsModule
       providers: [
         { provide: AUTOMATION_DEPENDENCIES, useValue: resolveAutomationDependencies(options) },
         { provide: AUTOMATION_OPTIONS, useValue: options },
+        {
+          provide: MessageDispatcher,
+          useFactory: (deps: AutomationDependencies) => new MessageDispatcher(deps),
+          inject: [AUTOMATION_DEPENDENCIES],
+        },
+        {
+          provide: MessagingDelivery,
+          useFactory: (deps: AutomationDependencies) => new MessagingDelivery(deps),
+          inject: [AUTOMATION_DEPENDENCIES],
+        },
       ],
+      exports: [MessageDispatcher, MessagingDelivery],
     };
   }
 
@@ -200,6 +233,17 @@ export class AutomationsModule
     this.handlers.implement(templateArchive, t.archive);
     this.handlers.implement(templateDelete, t.delete);
     this.handlers.implement(templateRenderHtmlImport, t.renderHtmlImport);
+    const ms = messageHandlers(this.deps, this.dispatcher);
+    this.handlers.implement(messageList, ms.list);
+    this.handlers.implement(messageGet, ms.get);
+    this.handlers.implement(messageResend, ms.resend);
+    this.handlers.implement(messageSendTransactional, ms.sendTransactional);
+    this.handlers.implement(frequencyCapPolicyList, ms.capList);
+    this.handlers.implement(frequencyCapPolicyCreate, ms.capCreate);
+    this.handlers.implement(frequencyCapPolicyUpdate, ms.capUpdate);
+    this.handlers.implement(frequencyCapPolicyDelete, ms.capDelete);
+    this.handlers.implement(analyticsMessagingOverview, ms.overview);
+    this.handlers.implement(analyticsDeliverability, ms.deliverability);
     this.bindProviders();
     this.bindStoreInfo();
   }
@@ -293,6 +337,20 @@ export class AutomationsModule
     // F19 BR-F19-74: unconfirmed double opt-ins back to not_set after 7 days.
     this.#jobs.push(
       startJobProcessor(CONSENT_EXPIRY_JOB, () => consentExpiryTick(this.deps), {
+        connection,
+        onError,
+      }),
+    );
+    // F19 §8.13: the message dispatcher (due queued and scheduled messages).
+    this.#jobs.push(
+      startJobProcessor(DISPATCH_JOB, () => dispatchTick(this.dispatcher, this.deps.now()), {
+        connection,
+        onError,
+      }),
+    );
+    // F19 §5.1: rendered bodies past message_body_retention_days.
+    this.#jobs.push(
+      startJobProcessor(CONTENT_PURGE_JOB, () => contentPurgeTick(this.deps.now()), {
         connection,
         onError,
       }),

@@ -1,5 +1,5 @@
 import { newRequestId } from '@commerce/contracts';
-import { runInScope } from '@commerce/db';
+import { db, eq, runInScope, schema } from '@commerce/db';
 import type { MessageDescriptor } from '@commerce/messages';
 import { Controller, Get, Inject, Optional, Post, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -17,6 +17,12 @@ import {
   type ConsentTokenPayload,
   type TokenKind,
 } from './consent-tokens.js';
+import { recordClick, recordOpen, recordUnsubscribe } from './delivery.js';
+import {
+  verifyMessageToken,
+  type MessageTokenKind,
+  type MessageTokenPayload,
+} from './message-tokens.js';
 import type { AutomationDependencies } from './ports.js';
 import { ensureSettings } from './store.js';
 import { AUTOMATION_DEPENDENCIES } from './tokens.js';
@@ -35,6 +41,9 @@ const TOKEN_SHAPE = /^[A-Za-z0-9._-]{20,1024}$/;
 const tokenOf = (request: FastifyRequest) => (request.params as { '*'?: string })['*'] ?? '';
 
 type Html = { status: number; title: string; body: string };
+
+/** A transparent 1×1 GIF. */
+const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 const escape = (text: string) =>
   text.replace(
@@ -55,6 +64,7 @@ export class TrackingHostController {
   async oneClick(@Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
     const done = await this.#inScope(request, 'u', async (payload, actor) => {
       await unsubscribe(this.deps, payload.e, actor, payload, { source: 'list_unsubscribe' });
+      if (payload.m) await recordUnsubscribe(this.deps, payload.m, actor);
       return true;
     });
     void reply
@@ -71,6 +81,7 @@ export class TrackingHostController {
       const [done] = await unsubscribe(this.deps, payload.e, actor, payload, {
         source: 'unsubscribe_link',
       });
+      if (payload.m) await recordUnsubscribe(this.deps, payload.m, actor);
       const settings = await ensureSettings(payload.e);
       const prefToken = this.#preferenceToken(payload);
       const center = settings.preference_center as { mode: string; headless_url: string | null };
@@ -182,6 +193,103 @@ export class TrackingHostController {
       };
     });
     await this.#answer(reply, result, language);
+  }
+
+  /** §8.12.3 open pixel: always the 1×1 GIF, the open is recorded when the token is valid. */
+  @Get(`/o/${TOKEN}`)
+  async openPixel(@Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
+    const token = tokenOf(request).replace(/\.gif$/, '');
+    await this.#inMessageScope(token, 'o', async (_payload, row) => {
+      await recordOpen(this.deps, row, {
+        at: this.deps.now(),
+        userAgent: request.headers['user-agent'] ?? null,
+        ip: request.ip,
+      });
+    });
+    void reply
+      .status(200)
+      .header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
+      .type('image/gif');
+    await reply.send(PIXEL);
+  }
+
+  /** §8.12.4 click redirect: records the click (bot detection BR-F19-87) and redirects. */
+  @Get(`/c/${TOKEN}`)
+  async click(@Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
+    const target = await this.#inMessageScope(tokenOf(request), 'c', async (payload, row) => {
+      const link = row.tracked_links.find((item) => item.i === payload.index);
+      if (!link) return null;
+      await recordClick(this.deps, row, {
+        at: this.deps.now(),
+        index: link.i,
+        url: link.url,
+        userAgent: request.headers['user-agent'] ?? null,
+        ip: request.ip,
+      });
+      return link.url;
+    });
+    void reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex');
+    if (target) {
+      await reply.redirect(target, 302);
+      return;
+    }
+    const language = await this.#language(request);
+    await this.#answer(reply, null, language);
+  }
+
+  /** §9.11 view in browser: the stored body while it is retained, else 404. */
+  @Get(`/v/${TOKEN}`)
+  async viewInBrowser(@Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
+    const html = await this.#inMessageScope(tokenOf(request), 'v', async (_payload, row) => {
+      const [content] = await db
+        .select()
+        .from(schema.messageContent)
+        .where(eq(schema.messageContent.message_id, row.id))
+        .limit(1);
+      return content?.html ?? null;
+    });
+    if (!html) {
+      const language = await this.#language(request);
+      await this.#answer(reply, null, language);
+      return;
+    }
+    void reply
+      .status(200)
+      .header('Cache-Control', 'no-store')
+      .header('X-Robots-Tag', 'noindex')
+      .header(
+        'Content-Security-Policy',
+        "default-src 'none'; img-src * data:; style-src 'unsafe-inline'",
+      )
+      .type('text/html; charset=utf-8');
+    await reply.send(html);
+  }
+
+  /** Verifies a message token and runs `work` with its message in its environment. */
+  async #inMessageScope<T>(
+    token: string,
+    kind: MessageTokenKind,
+    work: (payload: MessageTokenPayload, row: schema.MessageRow) => Promise<T>,
+  ): Promise<T | null> {
+    const payload = verifyMessageToken(this.deps.messagingTokenKey, token, kind);
+    if (!payload) return null;
+    const environment = await this.environments.byId(payload.environmentId);
+    if (!environment || environment.status !== 'active') return null;
+    return runInScope(
+      {
+        kind: 'environment',
+        organizationId: environment.organizationId,
+        environmentId: environment.id,
+      },
+      async () => {
+        const [row] = await db
+          .select()
+          .from(schema.message)
+          .where(eq(schema.message.id, payload.messageId))
+          .limit(1);
+        return row ? work(payload, row) : null;
+      },
+    );
   }
 
   /** Verifies the token and runs `work` in its environment; null for an invalid token. */

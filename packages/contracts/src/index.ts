@@ -291,6 +291,7 @@ export * from './operations/automations.js';
 export * from './operations/messaging.js';
 export * from './operations/messaging-consent.js';
 export * from './operations/message-templates.js';
+export * from './operations/messages.js';
 export {
   AUTOMATION_ERRORS,
   automationError,

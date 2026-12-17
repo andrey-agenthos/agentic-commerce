@@ -212,6 +212,16 @@ export const AUTOMATION_ERRORS = {
       ui_element: 'message',
     }),
   },
+  RECIPIENT_NOT_REACHABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RECIPIENT_NOT_REACHABLE',
+      source: 'The recipient has no address on this channel.',
+      description:
+        'Message of the campaigns and messaging error code RECIPIENT_NOT_REACHABLE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type AutomationErrorCode = keyof typeof AUTOMATION_ERRORS;
