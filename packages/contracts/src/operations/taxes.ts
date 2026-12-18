@@ -672,6 +672,8 @@ const TaxCalculationFields = {
   tax_point_date: IsoDate.optional(),
   /** F12.5: the customer whose exemptions (own and their groups') apply (BR-F12-30). */
   customer_id: Id.optional(),
+  /** F12.4: the buyer's VAT ID; a valid one for the destination allows reverse charge (BR-F12-21). */
+  vat_id: z.string().min(3).max(32).optional(),
   purpose: z.enum(TAX_PURPOSES).default('calculation'),
   trace: z.boolean().optional(),
 };

@@ -27,6 +27,10 @@ import {
   taxExemptionRevoke,
   taxExemptionSubmit,
   taxExemptionUpdate,
+  vatCheckNumber,
+  vatOverride,
+  vatValidate,
+  vatValidationHistory,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -60,6 +64,7 @@ import {
 } from './exemptions.js';
 import { ListingTaxModeConversion } from './mode-conversion.js';
 import { taxesHandlers } from './taxes.handlers.js';
+import { vatHandlers, VatValidator, ViesRestRegistry, type VatRegistry } from './vat.js';
 
 const TAXES_DEPENDENCIES = Symbol('TAXES_DEPENDENCIES');
 const TAXES_CONFIG = Symbol('TAXES_CONFIG');
@@ -67,6 +72,8 @@ const TAXES_CONFIG = Symbol('TAXES_CONFIG');
 export type TaxesModuleConfig = {
   /** BullMQ connection of the exemption expiry job (F12.5); no processor without it. */
   jobsConnection?: Redis | undefined;
+  /** F12.4: the VAT registry (VIES by default); tests inject a fake. */
+  vat?: VatRegistry | undefined;
 };
 
 /** Binds the `tax_class.*`, `tax_rate.*` and `tax_configuration.*` operations (F12.1). */
@@ -96,6 +103,7 @@ export class TaxesModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
         new ListingTaxModeConversion(new NoChannelPriceBulk(), new NoOpenCheckoutPrices()),
       classes: deps.classes ?? new NoTaxClassResolver(),
       customers: deps.customers ?? new CustomerGroupPricingContext(),
+      vat: deps.vat ?? config.vat ?? new ViesRestRegistry(),
     };
     return {
       module: TaxesModule,
@@ -139,6 +147,11 @@ export class TaxesModule implements OnModuleInit, OnApplicationBootstrap, OnAppl
     this.handlers.implement(taxExemptionRevoke, x.revoke);
     this.handlers.implement(taxExemptionSubmit, x.submit);
     this.handlers.implement(taxExemptionListMine, x.listMine);
+    const v = vatHandlers(new VatValidator(this.deps.vat ?? new ViesRestRegistry()));
+    this.handlers.implement(vatValidate, v.validate);
+    this.handlers.implement(vatOverride, v.override);
+    this.handlers.implement(vatValidationHistory, v.history);
+    this.handlers.implement(vatCheckNumber, v.check);
   }
 
   onApplicationBootstrap(): void {

@@ -24,6 +24,7 @@ import { parseDecimal } from './engine/money.js';
 import { invalid } from './errors.js';
 import { CustomerGroupPricingContext } from '../customers/groups.js';
 import { exemptionMatcher } from './exemptions.js';
+import { buyerVat, VatValidator, ViesRestRegistry } from './vat.js';
 import type { TaxesDependencies } from './ports.js';
 
 type ChannelConfigRow = Awaited<ReturnType<typeof channelConfigOf>>;
@@ -249,6 +250,7 @@ export async function estimateDisplayPrices(
 }
 
 export function calculationHandlers(deps: TaxesDependencies) {
+  const validator = new VatValidator(deps.vat ?? new ViesRestRegistry());
   type Calculation = Parameters<OperationHandler<typeof taxCalculate>>[0];
 
   async function run(input: Calculation, trace: boolean) {
@@ -269,6 +271,10 @@ export function calculationHandlers(deps: TaxesDependencies) {
       prepared.engine.address,
       input.tax_point_date ?? new Date().toISOString().slice(0, 10),
     );
+    // F12.4 BR-F12-21: a valid buyer VAT ID of the destination allows reverse charge.
+    const vat = await buyerVat(validator, input.vat_id, prepared.engine, {
+      subject: 'calculation',
+    });
     // F12.6 adds the tax app path; until then a channel set to `tax_app` falls back to flat rates.
     const usesApp = prepared.strategy === 'tax_app';
     const result = calculateFlatRates({
@@ -287,6 +293,8 @@ export function calculationHandlers(deps: TaxesDependencies) {
           }
         : null,
       exemptionFor: exemptions.exemptionFor,
+      buyerVatValidFor: vat.validFor,
+      buyerVatEvidence: vat.evidence,
       isEstimate,
       source: usesApp ? 'fallback_flat_rates' : 'flat_rates',
       trace,

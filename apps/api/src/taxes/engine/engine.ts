@@ -86,6 +86,8 @@ export type EngineInput = {
   shipping: { total: bigint; taxClass: ClassInfo } | null;
   /** From F12.4 and F12.5; absent until those slices. */
   buyerVatValidFor?: (country: string) => boolean;
+  /** F12.4: the evidence of the buyer's VAT ID check (vat_id, consultation number) for the breakdown. */
+  buyerVatEvidence?: Record<string, unknown> | null;
   exemption?: Exemption | null;
   /**
    * F12.5 BR-F12-30: the customer's exemption matching a line's tax class (or the shipping), when
@@ -246,7 +248,11 @@ function determineScheme(ctx: Context, taxClass: ClassInfo, shipping = false): D
       if (D !== O) {
         const buyerValid = ctx.input.buyerVatValidFor?.(D) === true;
         if (config.reverse_charge && (buyerValid || exemption?.kind === 'reverse_charge')) {
-          return make('reverse_charge', 0n, D, null, null, exemption);
+          const evidence =
+            buyerValid && exemption?.kind !== 'reverse_charge'
+              ? { kind: 'reverse_charge' as const, detail: ctx.input.buyerVatEvidence ?? {} }
+              : exemption;
+          return make('reverse_charge', 0n, D, null, null, evidence);
         }
         if (env.eu_rate_basis === 'destination') {
           const found = priced(D, S);
