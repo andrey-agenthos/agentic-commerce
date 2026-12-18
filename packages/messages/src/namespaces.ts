@@ -66,6 +66,7 @@ export const NAMESPACES: readonly NamespaceDefinition[] = [
   ns('assistant', 'F25', 'dashboard'),
   ns('storefront', 'F26', 'storefront_messages'),
   ns('console', 'F26', 'platform_console'),
+  ns('hosted_checkout', 'F30', 'storefront_messages'),
 ];
 
 const namespaceKeys = new Set(NAMESPACES.map((n) => n.key));

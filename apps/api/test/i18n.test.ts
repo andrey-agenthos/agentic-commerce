@@ -118,7 +118,8 @@ describe('catalog build and publish (F26.2)', () => {
   it('builds en and the pseudo-locales for the namespaces each covers, without publishing', async () => {
     const report = await service.build({ version: VERSION });
     const locales = new Set(report.entries.map((e) => e.locale));
-    expect(locales).toEqual(new Set(['en', 'en-XA', 'ar-XB'])); // planned locales are skipped
+    // planned locales are skipped; the beta storefront locales of Bosnia and Herzegovina are built
+    expect(locales).toEqual(new Set(['en', 'en-XA', 'ar-XB', 'bs', 'hr', 'sr']));
     const en = report.entries.filter((e) => e.locale === 'en').map((e) => e.namespace);
     // en covers every surface; the pseudo-locales have no storefront_messages surface.
     expect(en).toContain('storefront');
@@ -171,7 +172,7 @@ describe('catalog build and publish (F26.2)', () => {
   it('publishes: manifest with the latest build per namespace, supersedes nothing yet', async () => {
     const pending = (await builds()).filter((b) => b.status === 'building').map((b) => b.id);
     const result = await service.publish(pending);
-    expect(new Set(result.locales)).toEqual(new Set(['en', 'en-XA', 'ar-XB']));
+    expect(new Set(result.locales)).toEqual(new Set(['en', 'en-XA', 'ar-XB', 'bs', 'hr', 'sr']));
     const manifest = await manifestOf(VERSION, 'en');
     expect(manifest).toMatchObject({
       version: VERSION,
@@ -401,6 +402,9 @@ describe('ui_i18n.locales', () => {
     expect((await locales('?surface=storefront_messages')).body.items.map((l) => l.code)).toEqual([
       'en',
       'pl',
+      'hr',
+      'bs',
+      'sr',
     ]);
     expect((await locales('?surface=platform_console')).body.items.map((l) => l.code)).toEqual([
       'en',

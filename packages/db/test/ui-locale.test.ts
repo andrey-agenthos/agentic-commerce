@@ -46,7 +46,7 @@ describe('F26 ui_locale, ui_translation, ui_catalog_build (F26.2)', () => {
     await withClient(database.appUrl, async (client) => {
       const rows = await locales(client);
       const byCode = new Map(rows.map((r) => [r.code, r]));
-      expect(rows).toHaveLength(28);
+      expect(rows).toHaveLength(30);
       expect(byCode.get('en')).toMatchObject({ status: 'ga', visibility: 'everyone' });
       for (const code of ['pl', 'de', 'fr', 'es', 'it', 'nl', 'pt-BR', 'ja']) {
         expect(byCode.get(code)).toMatchObject({ status: 'planned', is_pseudo: false });
@@ -64,6 +64,13 @@ describe('F26 ui_locale, ui_translation, ui_catalog_build (F26.2)', () => {
       });
       expect(byCode.get('cs')?.surfaces).toEqual(['storefront_messages']);
       expect(byCode.get('hr')).toBeDefined();
+      // The shopper languages of Bosnia and Herzegovina are served (hand-written F30 SQL).
+      for (const code of ['bs', 'hr', 'sr']) {
+        expect(byCode.get(code), code).toMatchObject({
+          status: 'beta',
+          surfaces: ['storefront_messages'],
+        });
+      }
     });
   });
 

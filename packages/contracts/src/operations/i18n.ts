@@ -109,3 +109,38 @@ export const uiI18nBootstrap = registry.define({
   access: 'authenticated',
   permissions: [],
 });
+
+/**
+ * F26 §9.2: the namespaces a storefront client may load: its own texts, the hosted checkout's
+ * (F30 §8.9) and the shared error messages, to show error codes and checkout problems in the
+ * shopper's language.
+ */
+export const STOREFRONT_MESSAGE_NAMESPACES = ['storefront', 'hosted_checkout', 'errors'] as const;
+
+export const StorefrontMessagesOutputSchema = z.object({
+  /** The requested locale when it is usable for storefront messages, else `en`. */
+  locale_resolved: z.string(),
+  namespace: z.enum(STOREFRONT_MESSAGE_NAMESPACES),
+  /** ICU texts of the published catalog, fallback chain already applied; empty while none is published. */
+  messages: z.record(z.string(), z.string()),
+  plural_rules: z.object({ cardinal: z.array(z.string()), ordinal: z.array(z.string()) }),
+});
+export type StorefrontMessages = z.infer<typeof StorefrontMessagesOutputSchema>;
+
+export const storefrontMessagesGet = registry.define({
+  name: 'storefront_messages.get',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Get storefront messages',
+  summary:
+    'The UI texts of a storefront namespace in a locale, so headless storefronts and the hosted checkout render the platform texts client-side (F26 §9.2). An unknown or unusable locale resolves to `en`. Cacheable for 5 minutes.',
+  input: z.object({
+    locale: z.string().min(2).max(35),
+    namespace: z.enum(STOREFRONT_MESSAGE_NAMESPACES).default('storefront'),
+    keys: z.array(z.string().min(1).max(200)).max(500).optional(),
+  }),
+  output: StorefrontMessagesOutputSchema,
+  http: { method: 'POST', path: '/storefront-messages/get' },
+  permissions: [],
+  mcp: { exclude: true },
+});
