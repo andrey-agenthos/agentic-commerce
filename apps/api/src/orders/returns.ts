@@ -227,7 +227,7 @@ async function presentReturns(rows: readonly ReturnRow[]): Promise<Return[]> {
   return out;
 }
 
-async function presentReturn(row: ReturnRow): Promise<Return> {
+export async function presentReturn(row: ReturnRow): Promise<Return> {
   return (await presentReturns([row]))[0] as Return;
 }
 

@@ -13,6 +13,12 @@ import {
   returnReceive,
   returnComplete,
   returnCancel,
+  storefrontReturnCancelMine,
+  storefrontReturnEligibilityMine,
+  storefrontReturnGetLabel,
+  storefrontReturnGetMine,
+  storefrontReturnListMine,
+  storefrontReturnRequestMine,
   orderAnonymize,
   orderCreate,
   orderImport,
@@ -125,6 +131,7 @@ import { privacyHandlers } from './privacy.handlers.js';
 import { invoiceHandlers } from './invoice.handlers.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { returnHandlers } from './returns.js';
+import { storefrontReturnHandlers } from './return-storefront.handlers.js';
 import { ORDERS_AUTO_FULFILL_JOB, autoFulfillment } from './auto-fulfill.js';
 import { settingsHandlers } from './settings.js';
 import { ORDERS_UNPAID_JOB, unpaidOrders } from './unpaid.js';
@@ -269,6 +276,13 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(returnReceive, rt.receive);
     this.handlers.implement(returnComplete, rt.complete);
     this.handlers.implement(returnCancel, rt.cancel);
+    const sr = storefrontReturnHandlers(this.deps, this.handlers);
+    this.handlers.implement(storefrontReturnEligibilityMine, sr.eligibilityMine);
+    this.handlers.implement(storefrontReturnRequestMine, sr.requestMine);
+    this.handlers.implement(storefrontReturnListMine, sr.listMine);
+    this.handlers.implement(storefrontReturnGetMine, sr.getMine);
+    this.handlers.implement(storefrontReturnCancelMine, sr.returnCancelMine);
+    this.handlers.implement(storefrontReturnGetLabel, sr.getLabel);
     const r = refundHandlers(this.deps);
     this.handlers.implement(orderRefundCalculate, r.calculate);
     this.handlers.implement(orderRefundCreate, r.create);

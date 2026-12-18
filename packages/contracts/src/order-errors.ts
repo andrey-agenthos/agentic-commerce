@@ -255,6 +255,16 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  LABEL_NOT_AVAILABLE: {
+    status: 404,
+    message: defineMessage({
+      key: 'errors.LABEL_NOT_AVAILABLE',
+      source: 'The return label is not ready yet.',
+      description:
+        'Message of the order error code LABEL_NOT_AVAILABLE (a shopper asks for the label of a return that has none yet), shown to shoppers in the storefront.',
+      ui_element: 'message',
+    }),
+  },
   INVOICE_ALREADY_EXISTS: {
     status: 409,
     message: defineMessage({
