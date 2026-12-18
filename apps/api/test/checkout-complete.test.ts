@@ -54,6 +54,8 @@ async function ready(quantity = 1, token?: string): Promise<CheckoutBody> {
 beforeAll(async () => {
   t = await startCheckoutApp('checkout-complete', {}, [
     'checkouts:configure',
+    'checkouts:recover',
+    'checkouts:delete',
     'shipping:read',
     'shipping:write',
     'channels:read',
@@ -487,6 +489,48 @@ describe('recovery (§8.11)', () => {
 
     const forged = await t.sf('/checkout/recover', { token: `${token.slice(0, -2)}xx` });
     expect(errorCode(forged)).toBe('INVALID_TOKEN');
+  });
+
+  it('staff recovery links work until revoked; staff expire checkouts by hand', async () => {
+    const checkout = await ready(1);
+    const link = ok<{ url: string | null; token: string; expires_at: string }>(
+      await t.call('POST', `/checkout/${checkout.id}/recovery-link`, {}),
+    );
+    expect(new Date(link.expires_at).getTime()).toBeGreaterThan(Date.now());
+    const back = ok<Recovered>(await t.sf('/checkout/recover', { token: link.token }));
+    expect(back.checkout?.id).toBe(checkout.id);
+    const recovered = (await t.app.eventsOf('checkout.recovered')).filter(
+      (row) => (row.data as Json)['checkout_id'] === checkout.id,
+    );
+    expect(recovered[0]?.data).toMatchObject({ source: 'staff_link' });
+
+    ok(await t.call('POST', `/checkout/${checkout.id}/recovery-links/revoke`, {}));
+    const revoked = await t.sf('/checkout/recover', { token: link.token });
+    expect(errorCode(revoked)).toBe('INVALID_TOKEN');
+    const fresh = ok<{ token: string }>(
+      await t.call('POST', `/checkout/${checkout.id}/recovery-link`, {}),
+    );
+    expect(
+      ok<Recovered>(await t.sf('/checkout/recover', { token: fresh.token })).checkout?.id,
+    ).toBe(checkout.id);
+
+    const result = ok<{ expired: number; skipped: { id: string; reason: string }[] }>(
+      await t.call('POST', '/checkout/expire', {
+        ids: [checkout.id, checkout.id, 'chk_unknown'],
+        reason: 'Duplicate cart',
+      }),
+    );
+    expect(result).toEqual({ expired: 1, skipped: [{ id: 'chk_unknown', reason: 'not_found' }] });
+    const again = ok<{ skipped: { reason: string }[] }>(
+      await t.call('POST', '/checkout/expire', { ids: [checkout.id], reason: 'Again' }),
+    );
+    expect(again.skipped).toEqual([{ id: checkout.id, reason: 'not_active' }]);
+    const expiredEvents = (await t.app.eventsOf('checkout.expired')).filter(
+      (row) => (row.data as Json)['checkout_id'] === checkout.id,
+    );
+    expect(expiredEvents.map((row) => (row.data as Json)['reason'])).toEqual(['admin']);
+    const gone = await t.call('POST', `/checkout/${checkout.id}/recovery-link`, {});
+    expect(errorCode(gone)).toBe('CHECKOUT_NOT_ACTIVE');
   });
 
   it('AC-F15-15: a customer checkout opened signed out is copied without email or address', async () => {

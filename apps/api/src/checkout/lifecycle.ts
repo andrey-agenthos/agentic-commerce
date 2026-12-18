@@ -55,6 +55,37 @@ function inScope<T>(environment: Environment, fn: (context: OperationContext) =>
   );
 }
 
+/**
+ * Expires one locked, active checkout: F10 reservations and F13 discount reservations go back, the
+ * status becomes `expired` and `checkout.expired` is emitted (the job and `checkout.expire`).
+ */
+export async function expireRow(
+  deps: Pick<CheckoutDependencies, 'stock' | 'discounts'>,
+  context: OperationContext,
+  row: CheckoutRow,
+  reason: 'inactivity' | 'admin',
+): Promise<CheckoutRow> {
+  await deps.stock.release(row.id);
+  await deps.discounts.releaseExpired?.(row.id);
+  const [updated] = await db
+    .update(schema.checkout)
+    .set({
+      status: 'expired',
+      auto_complete_at: null,
+      version: sql`${schema.checkout.version} + 1`,
+    })
+    .where(eq(schema.checkout.id, row.id))
+    .returning();
+  const current = updated ?? row;
+  await emitCheckoutEvent(context, 'checkout.expired', current, {
+    checkout_id: encodePublicId('chk', current.id),
+    channel_id: encodePublicId('chn', current.channel_id),
+    reason,
+    merged_into: null,
+  });
+  return current;
+}
+
 export function checkoutLifecycle(deps: CheckoutDependencies) {
   /** Expires the due checkouts of the environment in scope. */
   async function expireEnvironment(context: OperationContext, at: Date): Promise<number> {
@@ -80,24 +111,7 @@ export function checkoutLifecycle(deps: CheckoutDependencies) {
         if (!row || row.status !== 'active' || row.expires_at.getTime() >= at.getTime()) {
           return false;
         }
-        await deps.stock.release(row.id);
-        await deps.discounts.releaseExpired?.(row.id);
-        const [updated] = await db
-          .update(schema.checkout)
-          .set({
-            status: 'expired',
-            auto_complete_at: null,
-            version: sql`${schema.checkout.version} + 1`,
-          })
-          .where(eq(schema.checkout.id, row.id))
-          .returning();
-        const current = updated ?? row;
-        await emitCheckoutEvent(context, 'checkout.expired', current, {
-          checkout_id: encodePublicId('chk', current.id),
-          channel_id: encodePublicId('chn', current.channel_id),
-          reason: 'inactivity',
-          merged_into: null,
-        });
+        await expireRow(deps, context, row, 'inactivity');
         return true;
       });
       if (done) expired += 1;
