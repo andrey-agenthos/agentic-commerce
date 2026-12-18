@@ -63,6 +63,8 @@ export type RichTextInput = {
   canWriteHtml: boolean;
   /** The entity check of the owning module; defaults to accepting every reference until F07/F08/F21 exist. */
   entities?: ReferenceLookup['entities'];
+  /** Narrows the field policy further: F21 `page_type.allowed_blocks` (null there = all but `html`). */
+  allowedBlocks?: readonly string[];
 };
 
 /**
@@ -79,8 +81,13 @@ export async function normalizeRichText(input: RichTextInput): Promise<
 > {
   let result: NormalizeResult;
   try {
+    const base = FIELD_POLICIES[input.policy];
+    const allowed = input.allowedBlocks;
     result = normalizeDocument(input.document, {
-      policy: FIELD_POLICIES[input.policy],
+      policy:
+        allowed === undefined
+          ? base
+          : { ...base, allowed: base.allowed.filter((type) => allowed.includes(type)) },
       canWriteHtml: input.canWriteHtml,
     });
   } catch (error) {

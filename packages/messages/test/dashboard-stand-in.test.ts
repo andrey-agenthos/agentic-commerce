@@ -137,16 +137,26 @@ export const a = defineMessage({ key: 'orders.list.title', source: 'Orders' });`
   });
 });
 
+// Parses every source file of the repository (about 2 300 messages in apps/admin alone), the
+// same work as `pnpm messages:check`. It is CPU-bound: about 5 s alone, 15-35 s while turbo runs
+// the other packages' tests and builds beside it, so the default 5 s limit failed `pnpm check`
+// under load without anything being wrong. The limit below bounds a hang, not the speed.
+const REPOSITORY_SCAN_TIMEOUT_MS = 120_000;
+
 describe('this repository', () => {
-  it('declares every dashboard message the app renders, with no errors', () => {
-    const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-    const extraction = extractFromRepo(root);
-    // The checker once missed every message of apps/admin (161 found, about 2 300 declared).
-    expect(extraction.messages.filter((m) => m.legacy).length).toBeGreaterThan(1000);
-    expect(
-      extraction.messages.filter((m) => m.file.startsWith('apps/admin/')).length,
-    ).toBeGreaterThan(1000);
-    const errors = checkExtraction(extraction).filter((d) => d.severity === 'error');
-    expect(errors).toEqual([]);
-  });
+  it(
+    'declares every dashboard message the app renders, with no errors',
+    { timeout: REPOSITORY_SCAN_TIMEOUT_MS },
+    () => {
+      const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+      const extraction = extractFromRepo(root);
+      // The checker once missed every message of apps/admin (161 found, about 2 300 declared).
+      expect(extraction.messages.filter((m) => m.legacy).length).toBeGreaterThan(1000);
+      expect(
+        extraction.messages.filter((m) => m.file.startsWith('apps/admin/')).length,
+      ).toBeGreaterThan(1000);
+      const errors = checkExtraction(extraction).filter((d) => d.severity === 'error');
+      expect(errors).toEqual([]);
+    },
+  );
 });

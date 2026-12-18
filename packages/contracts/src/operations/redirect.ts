@@ -1,0 +1,285 @@
+// F21 §9.4, §9.6 URL redirects (slice F21.5, MVP part) and their events (§10.1). Handlers:
+// apps/api/src/content. Bulk operations, import/export (F23), purge and hit flushing come with
+// the rest of F21.5; route resolution with live entities (`route.resolve`) with F21.6.
+import { z } from 'zod';
+import { eventRegistry } from '../events.js';
+import { listInput, listOutput } from '../list.js';
+import { registry } from './registry.js';
+
+export const REDIRECT_MATCH_TYPE_VALUES = ['exact', 'prefix', 'pattern'] as const;
+export const REDIRECT_TARGET_TYPE_VALUES = ['path', 'url', 'entity', 'none'] as const;
+export const REDIRECT_ENTITY_TYPE_VALUES = [
+  'product',
+  'category',
+  'collection',
+  'brand',
+  'page',
+  'home',
+] as const;
+export const REDIRECT_STATUS_VALUES = [301, 302, 307, 308, 410] as const;
+export const REDIRECT_ORIGIN_VALUES = [
+  'manual',
+  'auto_slug_change',
+  'auto_path_change',
+  'auto_delete',
+  'import',
+  'app',
+  'migration',
+] as const;
+export const REDIRECT_DISABLED_REASON_VALUES = [
+  'manual',
+  'reclaimed',
+  'target_deleted',
+  'loop_detected',
+  'expired',
+] as const;
+
+const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
+const Reference = z.string().min(1).max(300);
+const ExpectedVersion = z.number().int().min(1).optional();
+const Status = z.union([
+  z.literal(301),
+  z.literal(302),
+  z.literal(307),
+  z.literal(308),
+  z.literal(410),
+]);
+
+export const UrlRedirectSchema = z.object({
+  id: z.string(),
+  match_type: z.enum(REDIRECT_MATCH_TYPE_VALUES),
+  source_path: z.string(),
+  source_path_normalized: z.string(),
+  match_query: z.boolean(),
+  case_sensitive: z.boolean(),
+  channel_id: z.string().nullable(),
+  locale: z.string().nullable(),
+  apply_to_locale_variants: z.boolean(),
+  target_type: z.enum(REDIRECT_TARGET_TYPE_VALUES),
+  target_path: z.string().nullable(),
+  target_url: z.string().nullable(),
+  target_entity: z
+    .object({ type: z.enum(REDIRECT_ENTITY_TYPE_VALUES), id: z.string().nullable() })
+    .nullable(),
+  status_code: z.number().int(),
+  preserve_query: z.boolean(),
+  preserve_suffix: z.boolean(),
+  is_forced: z.boolean(),
+  is_enabled: z.boolean(),
+  disabled_reason: z.enum(REDIRECT_DISABLED_REASON_VALUES).nullable(),
+  priority: z.number().int(),
+  origin: z.enum(REDIRECT_ORIGIN_VALUES),
+  origin_entity: z.object({ type: z.string(), id: z.string() }).nullable(),
+  starts_at: z.iso.datetime().nullable(),
+  expires_at: z.iso.datetime().nullable(),
+  note: z.string().nullable(),
+  hit_count: z.number().int(),
+  last_hit_at: z.iso.datetime().nullable(),
+  version: z.number().int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type UrlRedirect = z.infer<typeof UrlRedirectSchema>;
+
+const TargetEntityInput = z.object({
+  type: z.enum(REDIRECT_ENTITY_TYPE_VALUES),
+  /** Public id of the product, category, collection, brand or page; none for `home`. */
+  id: z.string().min(1).max(100).optional(),
+});
+
+const RedirectWritable = {
+  match_query: z.boolean().optional(),
+  case_sensitive: z.boolean().optional(),
+  channel_id: Nullable(z.string().min(1).max(100)),
+  locale: Nullable(z.string().min(2).max(35)),
+  apply_to_locale_variants: z.boolean().optional(),
+  target_path: Nullable(z.string().min(1).max(2048)),
+  target_url: Nullable(z.string().min(1).max(2048)),
+  target_entity: Nullable(TargetEntityInput),
+  preserve_query: z.boolean().optional(),
+  preserve_suffix: z.boolean().optional(),
+  is_forced: z.boolean().optional(),
+  priority: z.number().int().min(0).max(1000).optional(),
+  starts_at: Nullable(z.iso.datetime()),
+  expires_at: Nullable(z.iso.datetime()),
+  note: Nullable(z.string().max(500)),
+};
+
+export const urlRedirectCreate = registry.define({
+  name: 'url_redirect.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a redirect',
+  summary:
+    'Adds a redirect from a storefront path (exact, prefix `/old/` or pattern with `:name` and `*`) to a path, an external URL, an entity or 410 Gone. Chains are collapsed on write (BR-F21-42); loops are REDIRECT_LOOP; reserved system paths SOURCE_RESERVED.',
+  input: z.object({
+    match_type: z.enum(REDIRECT_MATCH_TYPE_VALUES).optional(),
+    source_path: z.string().min(1).max(2048),
+    target_type: z.enum(REDIRECT_TARGET_TYPE_VALUES),
+    status_code: Status.optional(),
+    ...RedirectWritable,
+  }),
+  output: UrlRedirectSchema.extend({
+    collapsed_from: z.string().nullable(),
+    rewritten_redirects: z.number().int(),
+  }),
+  permissions: ['seo:write'],
+});
+
+export const urlRedirectUpdate = registry.define({
+  name: 'url_redirect.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a redirect',
+  summary:
+    'Changes a redirect; enabling it again re-checks uniqueness and loops. Changing the target type needs the matching target field.',
+  input: z.object({
+    id: Reference,
+    expected_version: ExpectedVersion,
+    match_type: z.enum(REDIRECT_MATCH_TYPE_VALUES).optional(),
+    source_path: z.string().min(1).max(2048).optional(),
+    target_type: z.enum(REDIRECT_TARGET_TYPE_VALUES).optional(),
+    status_code: Status.optional(),
+    is_enabled: z.boolean().optional(),
+    ...RedirectWritable,
+  }),
+  output: UrlRedirectSchema,
+  permissions: ['seo:write'],
+});
+
+export const urlRedirectGet = registry.define({
+  name: 'url_redirect.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a redirect',
+  summary: 'One redirect by id.',
+  input: z.object({ id: Reference }),
+  output: UrlRedirectSchema,
+  permissions: ['seo:read'],
+});
+
+export const urlRedirectList = registry.define({
+  name: 'url_redirect.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List redirects',
+  summary:
+    'Redirects of the environment; `search` finds source and target substrings. Filters: match_type, status_code, origin, is_enabled, target_type.',
+  input: listInput(),
+  output: listOutput(UrlRedirectSchema),
+  permissions: ['seo:read'],
+});
+
+export const urlRedirectDelete = registry.define({
+  name: 'url_redirect.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Delete a redirect',
+  summary: 'Deletes a redirect.',
+  input: z.object({ id: Reference }),
+  output: z.object({ deleted: z.literal(true) }),
+  permissions: ['seo:write'],
+  destructive: true,
+});
+
+export const RedirectResultSchema = z.object({
+  status: z.number().int(),
+  /** Relative path or absolute URL; null for 410. */
+  location: z.string().nullable(),
+  redirect_id: z.string(),
+});
+export type RedirectResult = z.infer<typeof RedirectResultSchema>;
+
+export const urlRedirectTest = registry.define({
+  name: 'url_redirect.test',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Test a path against the redirects',
+  summary:
+    'What a storefront request for `path` would get from the redirect rules (forced, exact, pattern, prefix), with the steps tried. Live entities are not resolved yet (F21.6).',
+  input: z.object({
+    path: z.string().min(1).max(2048),
+    channel_id: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: z.object({
+    result: RedirectResultSchema.nullable(),
+    trace: z.array(
+      z.object({ step: z.string(), rule_id: z.string().nullable(), matched: z.boolean() }),
+    ),
+  }),
+  permissions: ['seo:read'],
+  http: { method: 'POST', path: '/url-redirect/test' },
+});
+
+export const storefrontRedirectLookup = registry.define({
+  name: 'storefront_redirect.lookup',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Look up a redirect',
+  summary:
+    'The redirect for a storefront path, for edge middleware that checks redirects before rendering (§9.6): `{status, location, redirect_id}` or `redirect: null`. Entity targets resolve to their current path when visible in the channel.',
+  input: z.object({
+    path: z.string().min(1).max(2048),
+    channel: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: z.object({ redirect: RedirectResultSchema.nullable() }),
+  http: { method: 'GET', path: '/redirect' },
+  channelScoped: true,
+  permissions: [],
+  mcp: { exclude: true },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Events (§10.1)
+
+const SAMPLE_REDIRECT = {
+  id: 'rdr_2KqX7mQ2nWc9RtYb1KzLpE',
+  match_type: 'exact' as const,
+  source_path: '/old-shoes',
+  source_path_normalized: '/old-shoes',
+  match_query: false,
+  case_sensitive: false,
+  channel_id: null,
+  locale: null,
+  apply_to_locale_variants: true,
+  target_type: 'path' as const,
+  target_path: '/c/shoes',
+  target_url: null,
+  target_entity: null,
+  status_code: 301,
+  preserve_query: true,
+  preserve_suffix: true,
+  is_forced: false,
+  is_enabled: true,
+  disabled_reason: null,
+  priority: 100,
+  origin: 'manual' as const,
+  origin_entity: null,
+  starts_at: null,
+  expires_at: null,
+  note: null,
+  hit_count: 0,
+  last_hit_at: null,
+  version: 1,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+
+const redirectEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F21',
+    subjectType: 'url_redirect',
+    description,
+    data: UrlRedirectSchema,
+    sample: SAMPLE_REDIRECT,
+    requiredPermission: 'seo:read',
+  });
+export const urlRedirectCreated = redirectEvent('url_redirect.created', 'A redirect was created.');
+export const urlRedirectUpdated = redirectEvent(
+  'url_redirect.updated',
+  'A redirect changed (also when a chain was collapsed onto it).',
+);
+export const urlRedirectDeleted = redirectEvent('url_redirect.deleted', 'A redirect was deleted.');

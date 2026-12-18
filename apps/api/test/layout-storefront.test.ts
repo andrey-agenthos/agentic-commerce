@@ -80,6 +80,16 @@ const definitions = (): Json =>
     ),
   ) as Json;
 
+/**
+ * The promo strip hides when empty here: the notices zone's strip has only fields, so it lost no
+ * blocks and is still returned (BR-F27-31).
+ */
+function withFieldsOnlyHiding(defs: Json): Json {
+  const sections = defs['sections'] as Record<string, Json>;
+  (sections['promo_strip'] as Json)['hide_when_empty'] = true;
+  return defs;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body shape
 function ok<T>(result: ApiResult, status = 200): T {
   if (result.status !== status) {
@@ -244,7 +254,7 @@ beforeAll(async () => {
     ok(
       await app.call(developer, 'POST', '/layout-definition/push', {
         client_key: key,
-        definitions: definitions(),
+        definitions: withFieldsOnlyHiding(definitions()),
         sdk_name: '@commerce/storefront-sdk',
         sdk_version: '1.0.0',
       }),
@@ -322,6 +332,7 @@ describe('home: reference filtering and hide_when_empty (AC-F27-12)', () => {
     expect(inPl.layout?.zones['top']).toEqual([]);
     // The fixed zone is never returned; the content_only zone is.
     expect(Object.keys(inPl.layout?.zones ?? {}).sort()).toEqual(['body', 'notices', 'top']);
+    // A hide_when_empty section without blocks (only fields) lost nothing and stays.
     expect(inPl.layout?.zones['notices']?.[0]?.fields['message']).toBe('Welcome');
 
     const inDe = await read({ target_type: 'home', channel: 'de' });

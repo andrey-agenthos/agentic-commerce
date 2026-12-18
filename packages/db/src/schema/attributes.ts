@@ -202,6 +202,8 @@ export const attribute = pgTable(
     value_required: boolean('value_required').notNull().default(false),
     visible_in_storefront: boolean('visible_in_storefront').notNull().default(true),
     filterable_in_storefront: boolean('filterable_in_storefront').notNull().default(false),
+    /** B1A.4: shown as a chip or flag on product cards and the product page. */
+    badge_in_storefront: boolean('badge_in_storefront').notNull().default(false),
     filterable_in_dashboard: boolean('filterable_in_dashboard').notNull().default(true),
     available_in_grid: boolean('available_in_grid').notNull().default(true),
     storefront_search_weight: text('storefront_search_weight', { enum: SEARCH_WEIGHTS })
@@ -630,6 +632,8 @@ export const productTypeAttribute = pgTable(
       onDelete: 'set null',
     }),
     value_required_override: boolean('value_required_override'),
+    /** B1A.4: a key specification of the type (≤ 6 per type across both levels). */
+    is_key_spec: boolean('is_key_spec').notNull().default(false),
     created_at: timestamptz('created_at').notNull().defaultNow(),
     created_by_type: text('created_by_type').$type<ActorType>(),
     created_by_id: uuid('created_by_id'),
@@ -663,6 +667,8 @@ export const productTypeVariantAttribute = pgTable(
       onDelete: 'set null',
     }),
     value_required_override: boolean('value_required_override'),
+    /** B1A.4: a key specification of the type (≤ 6 per type across both levels). */
+    is_key_spec: boolean('is_key_spec').notNull().default(false),
     created_at: timestamptz('created_at').notNull().defaultNow(),
     created_by_type: text('created_by_type').$type<ActorType>(),
     created_by_id: uuid('created_by_id'),

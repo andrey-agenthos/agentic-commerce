@@ -319,6 +319,42 @@ describe('facets', () => {
     expect(facetOf(result, 'organic')).toMatchObject({ kind: 'boolean', true_count: 1 });
   });
 
+  it('adds the price, on_sale and in_stock system facets when asked, each disjunctive (B1A.2)', async () => {
+    const system = (result: Facets, key: string) =>
+      result.facets.find((facet) => facet.key === key);
+    const sum = (facet: Facet | undefined) =>
+      (facet?.buckets ?? []).reduce((total, bucket) => total + bucket.count, 0);
+    const all = await facets({ facets: ['price', 'on_sale', 'in_stock'] });
+    expect(all.facets.map((facet) => facet.key)).toEqual(['price', 'on_sale', 'in_stock']);
+    const total = all.total_count;
+    expect(total).toBeGreaterThan(1);
+    const price = system(all, 'price');
+    expect(price).toMatchObject({ kind: 'range', attribute: null, min: '10', max: '900' });
+    expect(sum(price)).toBe(total);
+    const stock = system(all, 'in_stock');
+    expect((stock?.true_count ?? 0) + (stock?.false_count ?? 0)).toBe(total);
+    const sale = system(all, 'on_sale');
+    expect((sale?.true_count ?? 0) + (sale?.false_count ?? 0)).toBe(total);
+
+    // A price filter narrows the total and the other facets, but not the price facet itself.
+    const cheap = await facets({
+      facets: ['price', 'in_stock'],
+      filter: { price: { lte: '100' } },
+    });
+    expect(cheap.total_count).toBeLessThan(total);
+    expect(sum(system(cheap, 'price'))).toBe(total);
+    expect(system(cheap, 'price')).toMatchObject({ selected: { lte: '100' } });
+    const cheapStock = system(cheap, 'in_stock');
+    expect((cheapStock?.true_count ?? 0) + (cheapStock?.false_count ?? 0)).toBe(cheap.total_count);
+
+    // The in_stock filter selects what the facet counted.
+    const inStock = await facets({ facets: ['in_stock'], filter: { in_stock: true } });
+    expect(inStock.total_count).toBe(stock?.true_count);
+    expect(system(inStock, 'in_stock')).toMatchObject({ true_count: stock?.true_count });
+    // Without `facets`, the attribute facets come alone, as before.
+    expect((await facets()).facets.every((facet) => facet.key.startsWith('attr:'))).toBe(true);
+  });
+
   it('never shows an attribute that is hidden from the storefront (AC-F06-49)', async () => {
     const result = await facets({ facets: ['internal-grade'] });
     expect(result.facets).toEqual([]);
@@ -432,5 +468,24 @@ describe('attributes of a product', () => {
     expect(groups.map((entry) => entry.group)).toEqual([null]);
     expect(groups[0]?.attributes.map((entry) => entry.attribute.slug)).toEqual(['organic']);
     expect(decodePublicId('prd', p1.id)).toBeTruthy();
+  });
+
+  it('flags key specifications and badges of the product attributes (B1A.4)', async () => {
+    const marked = await post(`/product-type/${apparel}/update-attribute-assignment`, {
+      attribute: organicId,
+      is_key_spec: true,
+    });
+    expect(marked.status, JSON.stringify(marked.body)).toBe(200);
+    const badge = await app.call(writer, 'PATCH', `/attribute/${organicId}`, {
+      badge_in_storefront: true,
+    });
+    expect(badge.status, JSON.stringify(badge.body)).toBe(200);
+    const got = await store(`/product/${encodeURIComponent(p1.id)}?${query({ channel: 'pl' })}`);
+    const attributes = got.body['attributes'] as { attribute: Record<string, unknown> }[];
+    expect(attributes[0]?.attribute).toMatchObject({
+      slug: 'organic',
+      key_spec: true,
+      badge: true,
+    });
   });
 });

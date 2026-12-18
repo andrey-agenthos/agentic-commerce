@@ -1,0 +1,256 @@
+import {
+  ApiError,
+  decodePublicId,
+  encodePublicId,
+  type StorefrontPage,
+  type storefrontPageGet,
+  type storefrontPageList,
+} from '@commerce/contracts';
+import { and, db, eq, inArray, schema, sql } from '@commerce/db';
+import { environmentOf } from '../attributes/support.js';
+import type { OperationHandler } from '../gateway/handlers.js';
+import { resolveStorefrontChannel } from '../storefront/channel.js';
+import { pag, pagePath } from './pages.js';
+
+// F21 §9.6 Storefront `page.get` / `page.list` (slice F21.3): only pages visible in the channel
+// at request time exist (BR-F21-07); everything else is NOT_FOUND. Translation drafts fall back
+// to the default-locale content.
+
+type PageRow = schema.PageRow;
+type PageTypeRow = schema.PageTypeRow;
+type TranslationRow = schema.PageTranslationRow;
+
+const notFound = () => new ApiError({ code: 'NOT_FOUND' });
+const ast = (id: string | null) => (id === null ? null : encodePublicId('ast', id));
+
+/** BR-F21-07 as SQL over `page p` for the channel at `now()`. */
+const VISIBLE = (channelId: string) => sql`p.deleted_at is null and p.status = 'published'
+  and p.published_at <= now() and (p.unpublish_at is null or p.unpublish_at > now())
+  and (p.channel_visibility = 'all' or ${channelId}::uuid = any(p.channel_ids))`;
+
+async function publishedTranslations(pageIds: readonly string[]) {
+  if (pageIds.length === 0) return new Map<string, TranslationRow[]>();
+  const rows = await db
+    .select()
+    .from(schema.pageTranslation)
+    .where(
+      and(
+        inArray(schema.pageTranslation.page_id, [...pageIds]),
+        eq(schema.pageTranslation.status, 'published'),
+      ),
+    );
+  const out = new Map<string, TranslationRow[]>();
+  for (const row of rows) out.set(row.page_id, [...(out.get(row.page_id) ?? []), row]);
+  return out;
+}
+
+/** The public shape in a locale; `withContent` false for list summaries. */
+async function present(
+  rows: readonly PageRow[],
+  locale: string,
+  defaultLocale: string,
+  channelId: string,
+): Promise<StorefrontPage[]> {
+  if (rows.length === 0) return [];
+  const types = await db
+    .select()
+    .from(schema.pageType)
+    .where(inArray(schema.pageType.id, [...new Set(rows.map((row) => row.page_type_id))]));
+  const typeById = new Map(types.map((type) => [type.id, type]));
+  const ancestors = [...new Set(rows.flatMap((row) => row.path_ids))];
+  const parents: PageRow[] =
+    ancestors.length === 0
+      ? []
+      : (
+          await db.execute<PageRow>(sql`select p.* from page p
+            where p.id in (${sql.join(
+              ancestors.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )}) and ${VISIBLE(channelId)}`)
+        ).rows;
+  const parentById = new Map<string, PageRow>(parents.map((row) => [row.id, row]));
+  const translations = await publishedTranslations([
+    ...rows.map((row) => row.id),
+    ...parentById.keys(),
+  ]);
+  const inLocale = (row: PageRow, wanted: string) =>
+    wanted === defaultLocale
+      ? undefined
+      : (translations.get(row.id) ?? []).find((t) => t.locale === wanted);
+  const slugsOf = (row: PageRow, wanted: string): string[] => [
+    ...row.path_ids.map((id) => {
+      const parent = parentById.get(id);
+      return parent ? (inLocale(parent, wanted)?.slug ?? parent.slug) : '';
+    }),
+    inLocale(row, wanted)?.slug ?? row.slug,
+  ];
+  return rows.map((row) => {
+    const type = typeById.get(row.page_type_id) as PageTypeRow;
+    const t = inLocale(row, locale);
+    const parent = row.parent_page_id === null ? undefined : parentById.get(row.parent_page_id);
+    const alternateLocales = [
+      defaultLocale,
+      ...(translations.get(row.id) ?? [])
+        .map((entry) => entry.locale)
+        .filter((entry) => entry !== defaultLocale)
+        .sort(),
+    ];
+    return {
+      id: pag(row.id),
+      page_type: { slug: type.slug, name: type.name },
+      title: t?.title ?? row.title,
+      slug: t?.slug ?? row.slug,
+      path: pagePath(type, slugsOf(row, locale), locale),
+      content: t?.content ?? row.content,
+      excerpt: t?.excerpt ?? row.excerpt,
+      locale,
+      published_at: row.published_at === null ? null : new Date(row.published_at).toISOString(),
+      updated_at: new Date(row.updated_at).toISOString(),
+      parent: parent
+        ? {
+            id: pag(parent.id),
+            title: inLocale(parent, locale)?.title ?? parent.title,
+            slug: inLocale(parent, locale)?.slug ?? parent.slug,
+          }
+        : null,
+      template: row.template ?? type.template_hint,
+      seo: {
+        title: t?.seo_title ?? row.seo_title,
+        description: t?.seo_description ?? row.seo_description,
+        keywords: row.seo_keywords,
+        og_image_asset_id: ast(row.og_image_asset_id),
+        canonical_url: row.canonical_url,
+        noindex: row.noindex,
+      },
+      alternates: alternateLocales.map((entry) => ({
+        locale: entry,
+        slug: inLocale(row, entry)?.slug ?? row.slug,
+        path: pagePath(type, slugsOf(row, entry), entry),
+      })),
+      metadata: row.metadata,
+    };
+  });
+}
+
+const dated = (row: PageRow): PageRow => ({
+  ...row,
+  created_at: new Date(row.created_at),
+  updated_at: new Date(row.updated_at),
+  published_at: row.published_at === null ? null : new Date(row.published_at),
+  unpublish_at: row.unpublish_at === null ? null : new Date(row.unpublish_at),
+});
+
+/** Pages visible in the channel now, by raw id, as the public shape in the locale (F21.7 menus). */
+export async function visiblePages(
+  environmentId: string,
+  ids: readonly string[],
+  channel: { id: string; locale: string; defaultLocale: string },
+): Promise<Map<string, StorefrontPage>> {
+  if (ids.length === 0) return new Map();
+  const found = await db.execute<PageRow>(sql`select p.* from page p
+    where p.environment_id = ${environmentId} and p.id in (${sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )}) and ${VISIBLE(channel.id)}`);
+  const rows = found.rows.map(dated);
+  const pages = await present(rows, channel.locale, channel.defaultLocale, channel.id);
+  return new Map(rows.map((row, index) => [row.id, pages[index] as StorefrontPage]));
+}
+
+/**
+ * The ids of pages that belong in the channel's sitemap (F21.9): visible, of a routable page type
+ * with `include_in_sitemap`, not `noindex`; by id, so sitemap files keep their content.
+ */
+export async function sitemapPageIds(environmentId: string, channelId: string): Promise<string[]> {
+  const found = await db.execute<{ id: string }>(sql`select p.id from page p
+    join page_type pt on pt.id = p.page_type_id
+    where p.environment_id = ${environmentId} and ${VISIBLE(channelId)}
+      and pt.is_routable and pt.include_in_sitemap and not p.noindex
+    order by p.id`);
+  return found.rows.map((row) => row.id);
+}
+
+export function storefrontPageHandlers() {
+  async function typeFilter(environmentId: string, slug: string | undefined) {
+    if (slug === undefined) return sql`true`;
+    const [type] = await db
+      .select({ id: schema.pageType.id })
+      .from(schema.pageType)
+      .where(and(eq(schema.pageType.environment_id, environmentId), eq(schema.pageType.slug, slug)))
+      .limit(1);
+    if (!type) throw notFound();
+    return sql`p.page_type_id = ${type.id}`;
+  }
+
+  const get: OperationHandler<typeof storefrontPageGet> = async (input, context) => {
+    const environment = environmentOf(context);
+    const channel = await resolveStorefrontChannel(context, input);
+    const byType = await typeFilter(environment.id, input.page_type);
+    let row: PageRow | undefined;
+    if (input.id !== undefined) {
+      const id = decodePublicId('pag', input.id);
+      if (id === undefined) throw notFound();
+      const found = await db.execute<PageRow>(sql`select p.* from page p
+        where p.environment_id = ${environment.id} and p.id = ${id} and ${byType}
+          and ${VISIBLE(channel.id)}`);
+      row = found.rows[0];
+    } else {
+      const slug = input.slug as string;
+      const translated =
+        channel.locale === channel.defaultLocale
+          ? sql`false`
+          : sql`exists (select 1 from page_translation t where t.page_id = p.id
+              and t.locale = ${channel.locale} and t.slug = ${slug} and t.status = 'published')`;
+      const found = await db.execute<PageRow>(sql`select p.* from page p
+        where p.environment_id = ${environment.id} and ${byType} and ${VISIBLE(channel.id)}
+          and (${translated} or p.slug = ${slug})
+        order by (p.slug = ${slug}) asc limit 1`);
+      row = found.rows[0];
+    }
+    if (!row) throw notFound();
+    const [page] = await present([dated(row)], channel.locale, channel.defaultLocale, channel.id);
+    if (!page) throw notFound();
+    return page;
+  };
+
+  const list: OperationHandler<typeof storefrontPageList> = async (input, context) => {
+    const environment = environmentOf(context);
+    const channel = await resolveStorefrontChannel(context, input);
+    const byType = await typeFilter(environment.id, input.page_type);
+    const sort = input.sort ?? 'published_at';
+    const cursorQuery = {
+      op: 'storefront_page.list',
+      filter: { channel: channel.id, page_type: input.page_type, locale: channel.locale },
+      sort: [{ field: sort, direction: 'asc' as const, nulls: 'last' as const }],
+    };
+    const offset = input.after
+      ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0)
+      : 0;
+    const order =
+      sort === 'title'
+        ? sql`lower(p.title), p.id`
+        : sort === 'sort'
+          ? sql`p.sort, p.id`
+          : sql`p.published_at desc, p.id`;
+    const rows = await db.execute<PageRow>(sql`select p.* from page p
+      where p.environment_id = ${environment.id} and ${byType} and ${VISIBLE(channel.id)}
+      order by ${order} limit ${input.first + 1} offset ${offset}`);
+    const pageRows = rows.rows.slice(0, input.first).map(dated);
+    const items = (await present(pageRows, channel.locale, channel.defaultLocale, channel.id)).map(
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- summaries carry no content
+      ({ content: _content, ...summary }) => summary,
+    );
+    const sign = (position: number) => context.cursors.sign(cursorQuery, [position]);
+    return {
+      items,
+      page_info: {
+        has_next_page: rows.rows.length > input.first,
+        has_previous_page: offset > 0,
+        start_cursor: items.length > 0 ? sign(offset) : null,
+        end_cursor: items.length > 0 ? sign(offset + items.length) : null,
+      },
+    };
+  };
+
+  return { get, list };
+}

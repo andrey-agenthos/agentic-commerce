@@ -214,6 +214,7 @@ Purpose: definition of one typed field.
 | `value_required` | boolean | N | false | | Required by the publish gate (overridable per type) |
 | `visible_in_storefront` | boolean | N | true | | If false, never returned by the storefront API (internal attributes such as "Supplier code") |
 | `filterable_in_storefront` | boolean | N | false | true only for facetable input types (dropdown, multiselect, swatch, boolean, numeric, date, date_time, reference, multi_reference) and only if `visible_in_storefront` | Exposed as storefront filter and facet |
+| `badge_in_storefront` | boolean | N | false | only if `visible_in_storefront` (INVALID `requires_visible_in_storefront`); hiding the attribute clears it | Shown as a chip or flag on product cards and the product page (B1A.4) |
 | `filterable_in_dashboard` | boolean | N | true | facetable input types + plain_text (exact/contains) | Appears as a filter in dashboard product, variant and page lists |
 | `available_in_grid` | boolean | N | true | | Can be added as a column to dashboard datagrids (product list, variants grid) |
 | `storefront_search_weight` | enum(none\|low\|medium\|high) | N | type default (§5.13) | `none` forced for file | Contribution of values to storefront full-text search (mapped by F22 to engine weights) |
@@ -419,6 +420,7 @@ Indexes: `UNIQUE (environment_id, slug)`, `UNIQUE (environment_id, lower(name))`
 | `sort_order` | integer | N | 0 | dense 0..n−1 per type | Editor and storefront order |
 | `attribute_group_id` | uuid | Y | NULL | FK → attribute_group.id ON DELETE SET NULL | Group override. NULL → attribute.attribute_group_id |
 | `value_required_override` | boolean | Y | NULL | | NULL → attribute.value_required |
+| `is_key_spec` | boolean | N | false | ≤ 6 per type across both levels (`KEY_SPEC_LIMIT_EXCEEDED`) | Key specification, shown first on the product page in type order (B1A.4) |
 | `created_at` | timestamptz | N | now() | | |
 | `created_by` | actor_ref | Y | | | |
 
@@ -437,6 +439,7 @@ Constraint: `(product_type_id, attribute_id)` must not exist in `product_type_va
 | `selection_display` | enum(auto\|dropdown\|buttons\|swatch\|image) | N | `auto` | `swatch` only for swatch attributes; `image` = use variant media thumbnails | Storefront picker hint. `auto` = swatch→swatch, boolean→buttons, ≤ 8 values→buttons, else dropdown |
 | `attribute_group_id` | uuid | Y | NULL | FK → attribute_group.id ON DELETE SET NULL | |
 | `value_required_override` | boolean | Y | NULL | ignored for selection attributes (always required on save) | |
+| `is_key_spec` | boolean | N | false | as §5.8 | Key specification (B1A.4) |
 | `created_at` | timestamptz | N | now() | | |
 | `created_by` | actor_ref | Y | | | |
 
@@ -2399,6 +2402,10 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 
 ---
 
+> **B1A.3 as built (2026-12-17).** Storefront attribute info (`storefront_attribute.list`, `storefront_attribute.get`) carries the public `id` (`atr_…`), and the list filter takes `ids`, so a storefront can match F08 category facet configurations, which name attributes by id.
+
+> **B1A.4 as built (2026-12-17).** `attribute.badge_in_storefront` (§5.1) and `is_key_spec` on both assignment tables (§5.8, §5.9), migration with defaults false. `attribute.create`/`attribute.update` take `badge_in_storefront`; `product_type.update_attribute_assignment` takes `is_key_spec` (at most six per type across both levels, `KEY_SPEC_LIMIT_EXCEEDED`); `product_type.duplicate` and `move_attribute_level` keep the flag. The storefront attribute projection (`storefront_product.get`, variants) adds `key_spec` and `badge` to each attribute; a storefront shows the key specifications in the order of the type. Dashboard: a "Shown as a badge in storefront" switch on the attribute's Storefront card and a "Key spec" column with a switch on the product type's assignment tables.
+
 ## 16. Build slices
 
 | Slice | Scope | Depends on | ACs |
@@ -2465,9 +2472,9 @@ Parallelization: F06.1 → (F06.2, F06.4, F06.5 in parallel) → F06.3 & F06.6 �
 
 - **Operation names** follow the F07 storefront convention (`storefront_<resource>.<verb>`, GET): `storefront_attribute.list` (`/attribute`), `storefront_attribute.get` (`/attribute/get?slug=`), `storefront_attribute_value.list` (`/attribute/values?attribute=`) and `storefront_product.facets` (`/product/facets`). They are the §9.3 `attributes.list`, `attribute.get`, `attribute_values.list` and `products.facets`. `filter`, `context`, `facets` and `units` of `facets` may be JSON text in the query.
 - **Filter input.** `products.facets` takes `filter.attributes[]` with `slug` (§8.12.1); F07 `storefront_product.list` keeps `attribute` (a slug, `slug:x`, `ext:x` or `atr_…`) and now resolves bare slugs, evaluates a variant-level attribute through a variant, and requires all variant-level filters of a request to hold on the same variant. `match: all` is supported on both. `ignored_filters[]` entries are `{slug, reason: unknown_attribute | not_filterable | unknown_value | unknown_unit, value?}`; the list operation does not report them.
-- **Facets** are computed in the database (§8.12.4): products visible and listed in the channel, `context.category` (with descendants by path), `product_types`, `search` (name) and the `price` and `on_sale` filters; counts are products, a facet ignores its own filter, variant-level counts consider purchasable variants that also satisfy the other variant-level filters. More than 10 000 candidates are counted on a sample and flagged `approximate`. Term facets for dropdown, multiselect, swatch; `boolean` with `true_count`/`false_count`; `range` for numeric (min, max, buckets of §8.12.3 or `range_buckets`, shown in `units[system]`, or the `unit_system` default, or the attribute unit) and for date and date_time (span only). Responses carry `Cache-Control: s-maxage=60`.
+- **Facets** are computed in the database (§8.12.4): products visible and listed in the channel, `context.category` (with descendants by path), `product_types`, `search` (name) and the `price`, `on_sale` and `in_stock` filters (B1A.2; the system facets `price`, `on_sale` and `in_stock` come when `facets` names them, see F22 "B1A.2 as built"); counts are products, a facet ignores its own filter, variant-level counts consider purchasable variants that also satisfy the other variant-level filters. More than 10 000 candidates are counted on a sample and flagged `approximate`. Term facets for dropdown, multiselect, swatch; `boolean` with `true_count`/`false_count`; `range` for numeric (min, max, buckets of §8.12.3 or `range_buckets`, shown in `units[system]`, or the `unit_system` default, or the attribute unit) and for date and date_time (span only). Responses carry `Cache-Control: s-maxage=60`.
 - **Projections.** The `AttributeAssignments` port gets `options {locale, channelId, unitSystem, units, onlySelection}` on `storefrontAttributes` and `storefrontSelection`; F07 passes the channel and locale. Values follow the §9.1 table, add `display_value`, and numeric values carry `converted` when units are asked; reference targets are hidden unless visible in the channel. `storefront_product.get` takes `group_by: attribute_group` (returns `attribute_groups`) and `unit_system`.
-- **Open:** collection and brand `context`, the `in_stock` filter and category facet configuration (F08/F22), date buckets, reference-type facets, `include_value_metadata` (OQ-F06-12), per-variant `variant_ids` in the picker projection, and the F22 index projection (§8.12.4) which replaces the DB fallback when search is enabled.
+- **Open:** collection and brand `context` and category facet configuration (F08/F22), date buckets, reference-type facets, `include_value_metadata` (OQ-F06-12), per-variant `variant_ids` in the picker projection, and the F22 index projection (§8.12.4) which replaces the DB fallback when search is enabled.
 
 **Built in F06.11 (attribute field renderer).** Decided while building:
 

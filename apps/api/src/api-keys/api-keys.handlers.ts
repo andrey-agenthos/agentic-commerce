@@ -71,6 +71,7 @@ export function presentKey(row: Row): ApiKey {
       : null,
     allowed_origins: row.allowed_origins,
     ip_allowlist: row.ip_allowlist,
+    server_rate_per_second: row.server_rate_per_second,
     api_version: row.api_version,
     status: row.status,
     expires_at: iso(row.expires_at),
@@ -147,6 +148,7 @@ type Config = {
   default_channel_id?: string | undefined;
   allowed_origins?: readonly string[] | undefined;
   ip_allowlist?: readonly string[] | undefined;
+  server_rate_per_second?: number | null | undefined;
 };
 
 /** The validated form of the configuration fields, for a key of the given kind. */
@@ -194,7 +196,18 @@ function validateConfig(
     if (kind === 'publishable') throw invalid('ip_allowlist', 'not_for_publishable_keys');
     cidrs = checkCidrs(config.ip_allowlist);
   }
-  return { permissions, channelIds, defaultChannel, origins, cidrs };
+  // BR-F04-10b: only a key a server holds calls without a shopper address.
+  if (config.server_rate_per_second !== undefined && kind === 'publishable') {
+    throw invalid('server_rate_per_second', 'not_for_publishable_keys');
+  }
+  return {
+    permissions,
+    channelIds,
+    defaultChannel,
+    origins,
+    cidrs,
+    serverRate: config.server_rate_per_second,
+  };
 }
 
 export type ApiKeyHandlerDeps = {
@@ -318,6 +331,7 @@ export function apiKeyHandlers(deps: ApiKeyHandlerDeps) {
           default_channel_id: config.defaultChannel,
           allowed_origins: config.origins,
           ip_allowlist: config.cidrs,
+          server_rate_per_second: config.serverRate ?? null,
           api_version: input.api_version ?? null,
           expires_at: expiresAt,
           created_by_type: context.principal.actor.type,
@@ -383,6 +397,7 @@ export function apiKeyHandlers(deps: ApiKeyHandlerDeps) {
         ...(config.defaultChannel && { default_channel_id: config.defaultChannel }),
         ...(config.origins && { allowed_origins: config.origins }),
         ...(config.cidrs && { ip_allowlist: config.cidrs }),
+        ...(config.serverRate !== undefined && { server_rate_per_second: config.serverRate }),
       };
       const rows = await db
         .update(schema.apiKey)
@@ -488,6 +503,7 @@ export function apiKeyHandlers(deps: ApiKeyHandlerDeps) {
           default_channel_id: current.default_channel_id,
           allowed_origins: current.allowed_origins,
           ip_allowlist: current.ip_allowlist,
+          server_rate_per_second: current.server_rate_per_second,
           api_version: current.api_version,
           expires_at: current.expires_at,
           rotated_from_id: current.id,

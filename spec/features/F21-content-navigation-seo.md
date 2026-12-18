@@ -481,7 +481,7 @@ erDiagram
 - **BR-F21-07** A page is **visible** in channel C and locale L at time t iff: `deleted_at IS NULL` ∧ `status = published` ∧ `published_at ≤ t` ∧ (`unpublish_at IS NULL` ∨ `unpublish_at > t`) ∧ (`channel_visibility = all` ∨ C ∈ `channel_ids`) ∧ L ∈ `channel_locale(C)`. Translation drafts fall back to default-locale content.
 - **BR-F21-08** Publishing (`status → published`) requires `pages:publish`, all required attributes filled (F06 validation), title non-empty, and (if routable) a slug. Saving a published page with invalid content is rejected (no partial publish).
 - **BR-F21-09** Scheduled publish: `published_at` in the future keeps `status=published` but invisible; the scheduler emits `page.published` when `published_at` passes (± 60 s). When `unpublish_at` passes, `status` stays `published` (no write), visibility ends, and the scheduler emits `page.unpublished`; the dashboard shows the computed state "Expired". (Computed states: Draft, Scheduled, Published, Expired, Archived.)
-- **BR-F21-10** Hierarchy: `parent_page_id` must reference a page of the same type; depth ≤ 5; no cycles (`PAGE_CYCLE`). When `nested_urls`, the path is `/{prefix}/{parent slugs…}/{slug}`; moving a published page creates an auto redirect.
+- **BR-F21-10** Hierarchy: `parent_page_id` must reference a page of the same type (`PAGE_TYPE_MISMATCH`); depth ≤ 5 (`PAGE_DEPTH_EXCEEDED`); no cycles (`PAGE_CYCLE`). When `nested_urls`, the path is `/{prefix}/{parent slugs…}/{slug}`; moving a published page creates an auto redirect.
 - **BR-F21-11** Content validation per §8.1: unknown block types rejected unless `custom:` app blocks; `html` block requires `pages:write_html` and `page_type.allowed_blocks` including `html`; all `asset_id` references must exist, not be private, not trashed; product/collection/category/page references must exist (may be unpublished — audit flags).
 - **BR-F21-12** On every page write, F21 calls F09 `asset_usage.sync` for fields `content` (per locale), `seo.og_image`, and F06 handles `attribute:<slug>` file values.
 - **BR-F21-13** Deleting a page referenced by: menu items → those items are deleted (cascade) and listed in the delete confirmation; F06 reference attribute values (e.g. product size guide) → values removed (F06 cascade); rich-text internal links → left in place, reported by audit as `BROKEN_INTERNAL_LINK`. Delete requires `pages:delete`; API returns `details.affected` counts unless `confirm: true`.
@@ -675,7 +675,7 @@ Drafts may be saved with missing required attributes (warnings returned).
 {
   "home": "/",
   "product": "/products/{slug}",
-  "category": "/categories/{path}",
+  "category": "/c/{path}",
   "collection": "/collections/{slug}",
   "brand": "/brands/{slug}",
   "page": "/{page_type.url_prefix}/{slug}",
@@ -1124,7 +1124,7 @@ Starter templates (created attributes, all `attribute_type=page_type`):
 |---|---|---|---|---|---|
 | `page.list` | `filter {page_type_ids, status (draft\|scheduled\|published\|expired\|archived), channel_id, parent_page_id, attributes: [{slug, values\|range}], published_at range, updated_at range, has_translation_locale, missing_translation_locale, noindex, ids, external_reference, include_trashed}`, `search` (title/content), `sort (title, published_at, updated_at, created_at, sort, word_count)` | connection | `pages:read` | | |
 | `page.get` | `id`\|`slug`\|`ext:`, `locale?`, `content_format?` | Page (+ attributes, translations summary, computed_state, url per channel) | `pages:read` | | |
-| `page.create` | `page_type_id`, `title`, `slug?` (auto from title), `content?`, `excerpt?`, `attributes?: [{slug, values}]`, `parent_page_id?`, `channel_visibility`, `channel_ids`, SEO block fields, `template?`, `external_reference?`, `metadata?`, `status? (draft\|published requires pages:publish)`, `published_at?`, `unpublish_at?` | Page + `warnings[]` | `pages:write` | `page.created` (+ `page.published`) | `UNIQUE`, `SLUG_RESERVED`, `REQUIRED`, `BLOCK_TYPE_UNKNOWN`, `ASSET_PRIVATE` |
+| `page.create` | `page_type_id`, `title`, `slug?` (auto from title), `content?`, `excerpt?`, `attributes?: [{slug, values}]`, `parent_page_id?`, `channel_visibility`, `channel_ids`, SEO block fields, `template?`, `external_reference?`, `metadata?`, `status? (draft\|published requires pages:publish)`, `published_at?`, `unpublish_at?` | Page + `warnings[]` | `pages:write` | `page.created` (+ `page.published`) | `UNIQUE`, `SLUG_RESERVED`, `REQUIRED`, `BLOCK_TYPE_UNKNOWN`, `ASSET_PRIVATE`, `PAGE_DEPTH_EXCEEDED`, `PAGE_TYPE_MISMATCH` |
 | `page.update` | `id`, fields, `expected_version` | Page + warnings | `pages:write` (status/published_at changes: `pages:publish`) | `page.updated` (+ auto redirects) | `CONFLICT`, as above, `PAGE_CYCLE` |
 | `page.publish` | `id`, `published_at?` (default now), `unpublish_at?`, `channel_ids?` | Page | `pages:publish` | `page.published` (immediately or by scheduler) | `REQUIRED` (attribute/title), `STATE_TRANSITION` |
 | `page.unpublish` | `id` | Page | `pages:publish` | `page.unpublished` | |
@@ -1287,14 +1287,14 @@ All require publishable key + `channel`; `locale` optional (default channel defa
 
 Navigation (F25): **Content** section → *Pages*, *Content models* (page types), *Menus*; **Marketing → SEO** → *Redirects*, *SEO audit*, *SEO settings* (also under **Settings → SEO**).
 
-### 12.1 Content models list (`/content/models`)
+### 12.1 Content models list (`/page-types`, F25 nav "Page types (models)")
 - Columns: Icon + Name, Slug, URL prefix (or "Not routable"), Structured data type, Attributes (count), Pages (count, link), Updated.
 - Filters: Routable yes/no. Sort: name, updated. Search by name/slug.
 - Actions: **New model**, **Install starter models** (modal: checkbox cards with description & attribute preview; existing slugs shown as "Installed").
 - Bulk: Delete (blocked when pages exist unless "also delete pages" checked with typed confirmation of count).
 - Empty state: "Model your content — blog posts, size guides, store locations…" + [Install starter models] [Create from scratch].
 
-### 12.2 Content model editor (`/content/models/{id}`)
+### 12.2 Content model editor (`/page-types`, create/edit dialog in the MVP; a full editor route comes with F21.12)
 Two columns:
 - **General card:** Name (text, required), Slug (text, auto), Description (textarea), Icon (icon picker).
 - **Routing card:** Has storefront URLs (toggle); URL prefix (text with live preview `https://shop…/blog/{slug}`; per-locale prefixes table when locale strategy is path_prefix); Hierarchical pages (toggle) → Nested URLs (toggle); Include in sitemap (toggle), priority (0–1 slider), change frequency (select).
@@ -1304,7 +1304,7 @@ Two columns:
 - Validation: "URL prefix is already used by 'Store location'", "Prefix may contain lowercase letters, digits, hyphens and slashes", "Max 10 filterable attributes".
 - Danger zone: Delete model (modal with page count, option to trash pages, typed confirmation).
 
-### 12.3 Pages list (`/content/pages`)
+### 12.3 Pages list (`/pages`)
 - Top: model tabs (All, Blog post, Landing page, …) with counts; **New page** split button listing models.
 - Columns: Title (+ slug secondary), Model, Status pill (Draft / Scheduled (date) / Published / Expired / Archived), Channels (chips or "All"), Locales (translated/total, e.g. `3/4`), Author (if role mapped), Published at, Updated (relative + avatar), SEO score indicator (dot: green/amber/red from open audit issues), plus model-specific **list column** attributes when a single model tab is selected.
 - Filters: Status, Channel, Published date range, Updated range, Missing translation (locale select), Has audit issues, Parent page, attribute filters (for the selected model's filterable attributes), Noindex.
@@ -1313,7 +1313,7 @@ Two columns:
 - Saved views (F25).
 - Empty state per model: "No blog posts yet" + [Write the first post].
 
-### 12.4 Page editor (`/content/pages/{id}`)
+### 12.4 Page editor (`/pages/{id}`, `new` creates)
 Layout: main column (editor) + right sidebar (settings), sticky top bar with locale switcher, status pill, **Preview** (opens storefront preview URL with token; copy link), **Save draft**, **Publish** (split: Publish now / Schedule… / Unpublish / Archive), autosave indicator ("Saved 10 s ago" — autosave of drafts every 10 s to `page.update` only when status is draft; published pages require explicit save).
 - **Main column:**
   - Title (large text input; required; counter ≤ 255).
@@ -1330,10 +1330,10 @@ Layout: main column (editor) + right sidebar (settings), sticky top bar with loc
 - Validation messages: "Title is required", "Slug 'about' is already used by page 'About us'", "Slug 'products' is reserved by the URL structure", "Required attribute 'Author' is missing — required to publish", "Unpublish date must be after publish date", "Image block requires a public image".
 - Unsaved changes guard on navigation.
 
-### 12.5 Menus list (`/content/menus`)
+### 12.5 Menus list (`/menus`)
 Columns: Name, Slug (copy), Placement, Items (count), Channels, Updated. Actions: New menu, Duplicate, Delete. Empty state: "Create your header and footer navigation" + [Create header menu] (prefills placement header, slug header).
 
-### 12.6 Menu editor (`/content/menus/{id}`)
+### 12.6 Menu editor (`/menus/{id}`)
 - Header: Name, Slug, Placement, Max depth (select 1–5), Channels, "Hide items whose target is unavailable" toggle, locale switcher.
 - **Tree editor** (left 60 %): nested draggable list (drag handle, expand/collapse, indentation guides; drop targets disabled beyond max depth with tooltip "Maximum depth is 3"); each row shows icon by link type, label (or target name when `use_target_name`), target summary (e.g. "Category › Men › Suits"), status warnings (target unpublished in channel X — amber; target deleted — red), visibility indicators (hidden eye-slash, schedule clock, channel chips). Row actions: Add child, Edit, Duplicate, Delete (confirm when has children: "Delete item and its 6 children?"). Keyboard: Tab/Shift+Tab indent/outdent, Alt+↑/↓ move.
 - **Item editor panel** (right 40%, appears on select / add):
@@ -1347,7 +1347,7 @@ Columns: Name, Slug (copy), Placement, Items (count), Channels, Updated. Actions
 - **Preview** pane toggle: renders resolved storefront tree for a selected channel & locale (what `menu.get` returns).
 - Save model: changes buffered locally and saved with `menu.replace_tree` (optimistic version); conflict dialog shows other editor's changes.
 
-### 12.7 Redirects (`/marketing/seo/redirects`)
+### 12.7 Redirects (`/marketing/seo`, Redirects tab; F25)
 - Toolbar: search (source/target), **New redirect**, **Import CSV** (F23 import wizard preset `redirects`), **Export**, **Test URL** (modal), **Clean up unused** (modal with days threshold & dry-run count).
 - Columns: Source (monospace; match-type badge Exact/Prefix/Pattern), Target (path/URL/entity chip e.g. "Product: Navy wool suit"), Status code, Channel, Locale, Origin (Manual / Auto: slug change / Auto: deleted / Import / App), Hits (number), Last hit (relative), Enabled (toggle inline), Created.
 - Filters: Match type, Status code, Origin, Channel, Locale, Enabled/Disabled reason, Target type, Hits = 0, Last hit before date, Created range.
@@ -1481,6 +1481,30 @@ Tabs:
 **Scheduling note:** F21.1 (block model library) is consumed by F07/F08 descriptions, so it must be built in Layer 1–2 (right after F09.1) even though the rest of F21 is Layer 6.
 
 Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after F21.4; UI slices after their API slices.
+
+**F21.3 as built, MVP part (phase 1B, B1A.16).** One branch carries the minimal parts of F21.2, F21.3, F21.11 and F21.12 the first shop needs:
+- *Page types:* `page_type` with every §5.1 column; `page_type.create/update/get/list/delete`. Prefix rules §8.3.1 (`SLUG_RESERVED`, `URL_PREFIX_CONFLICT`); routable → not routable with published pages asks `CONFIRMATION_REQUIRED`. `page_type.delete` with pages needs `delete_pages: true` and `pages:delete` (`DEPENDENCY` otherwise) and then hard-deletes the type and its pages: a page cannot outlive its type (`page.page_type_id` is not null), so the trash does not apply here. Deferred: `page_type_attribute` and F06 attribute values, the starter templates installer.
+- *Pages:* `page` and `page_translation` with every §5.3/§5.4 column; `page.create/update/get/list/publish/unpublish/delete/restore/translate`. Content goes through the F21.1 normalizer with `allowed_blocks` of the type (default every block but `html`), stripped markup is a `warnings` entry. Publishing (create or update with `status: published`, publish, unpublish) needs `pages:publish`. Hierarchy with `path_ids`, depth 5, `PAGE_CYCLE`, `PAGE_TYPE_MISMATCH`; delete with children asks `CONFIRMATION_REQUIRED`; trash and restore (restored pages come back as drafts). Scheduled and expired are derived from the dates at read time (§7.1), so no scheduler job is needed for visibility; the `page.published` event of a scheduled page is emitted when it is published, not when the date passes (deferred with the F04 scheduler). Deferred: preview tokens, asset usage sync (S-06), structured data validation, `page.duplicate`, bulk operations, translation memory.
+- *Storefront:* `storefront_page.get` (`GET /page`, id or slug in the request locale, translated slug first, optional `page_type`) and `storefront_page.list` (`GET /pages`, `page_type` required, offset cursor). Visibility is BR-F21-07 at request time; everything else is `NOT_FOUND`. The response carries `alternates` (one entry per published translation plus the default locale) for hreflang. Content is the block JSON; `content_format: html`, attribute filters and `expand` wait for F21.11.
+- *Dashboard:* Pages list (`/pages`), page editor (`/pages/$pageId`, `new` creates) with the shared rich-text editor, publish, unpublish and trash; Content models list with a create/edit dialog (`/page-types`). Translation mode, snippet preview and attribute editors wait for F21.12.
+
+**F21.7 as built, MVP part (phase 1B).** Menus without F21.4:
+- *Tables:* `menu`, `menu_item`, `menu_item_translation` with every §5.5–5.7 column and the one-target CHECK; target columns reference their owners' tables with `ON DELETE CASCADE`, so a deleted target removes its items (BR-F21-41 events-based cleanup and the `menu.updated` it emits wait for the full slice).
+- *Admin:* `menu.create` (with `items`), `menu.update`, `menu.get` (tree with hidden items and translations; `target {type, id}`), `menu.list`, `menu.delete`, `menu.replace_tree` (ids kept, new items created, missing ones deleted after the upserts so kept children of removed parents survive), `menu_item.translate`. BR-F21-30 (depth, 500 items as `TOO_MANY_ITEMS`, 50 menus), BR-F21-31 (`URL_SCHEME_FORBIDDEN`; other malformed URLs `INVALID_FORMAT`), a missing target is `NOT_FOUND` (foreign key). Deferred: `menu_item.create/update/delete/move`, `menu.duplicate`, the 2 s coalescing of `menu.updated`, the `menu_item.translation.updated` event, admin target status per channel.
+- *Storefront:* `storefront_menu.get` (`GET /menu?slug=`) applies BR-F21-32 at request time. Linked targets are checked through their owners' Storefront operations (categories, collections, brands, products; the same reader as F27 layouts, 03 C-24 b), pages through F21's own visibility. URLs follow the §8.3.1 default patterns (`/c/{path}`, `/products/{slug}`, `/collections/{slug}`, `/brands/{slug}`, page paths) until F21.4 stores `url_patterns`; a target that is not visible keeps its label without URL when `hide_unavailable_targets` is false.
+- *Dashboard:* Menus list (`/menus`) and a menu editor (`/menus/$menuId`) with an indented item list (move, indent within `max_depth`, outdent, remove, add), entity pickers per link type, saved with `menu.update` then `menu.replace_tree`. Drag and drop, preview, translations and per-item channels/schedule wait for F21.13.
+
+**F21.5 as built, MVP part (phase 1B).** Redirects without F21.4 settings and without the hit pipeline:
+- *Table:* `url_redirect` with every §5.8 column, the CHECKs and indexes; `import_job_id` gets its F23 foreign key with F23.
+- *Engine (§8.4):* normalization (§8.4.1; absolute URLs are refused as `INVALID_FORMAT`, the storefront host list comes with F21.4), patterns with `*`/`:name` (`PATTERN_INVALID`), reserved sources (`SOURCE_RESERVED`), forward and backward chain collapse over exact path redirects of the same scope, loops to the own source (`REDIRECT_LOOP`, also for an entity whose path is the source), unique enabled exact sources (`UNIQUE`). Lookup order: forced exact, exact, pattern (priority, longest literal), prefix (longest source), each with and without a locale prefix; entity targets resolve to their current default-pattern path, a target not visible in the channel to home with 302; a target equal to the requested path is no redirect.
+- *Operations:* `url_redirect.create/update/get/list/delete`, `url_redirect.test` (rules only, trace of steps; live entities with F21.6) and Storefront `storefront_redirect.lookup` (`GET /redirect?path=`, §9.6). Deferred: bulk operations, import/export (F23), `purge_unused`, hit counting (`hit_count` stays 0), expiry job, `LIMIT_EXCEEDED`, BR-F21-45 retargeting, BR-F21-47 origin check for external targets, route cache.
+- *F08 port:* F21 implements the categories `RedirectService` (BR-F08-12, BR-F21-44): a moved or renamed visible category gets an exact 301 entity redirect from each old path (origin `auto_path_change`/`auto_slug_change`, updated instead of duplicated), the new path is reclaimed first (BR-F21-43); a deleted category redirects by path to the target the categories module chose. Category paths use the F08 route prefix `/c/` (§8.3.1 default corrected to `/c/{path}`; `c` is a reserved root segment for pages).
+- *Dashboard:* `/marketing/seo` lists redirects (§12.7 columns without channel, locale and last hit; filters match type and origin) with a create/edit dialog (match type, source, target type with path, URL or entity picker, status code, query and suffix preservation, forced, enabled, note, delete) and the Test URL modal with the trace. Tabs for SEO audit and settings, bulk actions, import and the clean-up modal wait for F21.14.
+
+**F21.9 as built, MVP part (phase 1B).** Sitemaps and robots.txt without `seo_settings` (F21.4) and without generation caching:
+- *Storefront:* `storefront_sitemap.index` (`GET /sitemap`), `storefront_sitemap.entries` (`GET /sitemap/entries?type=&page=`) and `storefront_seo.robots_txt` (`GET /robots`, `{text}`), the §9.6 `sitemap.index`, `sitemap.entries` and `seo.robots_txt`. Types: product, category, collection, brand, page and `custom` (the home page). The §8.6.1 defaults apply (10 000 URLs per file, priorities and change frequencies); locales are the channel's, with the path-prefix strategy (default locale without prefix); `loc` is absolute when the channel has `storefront_base_url`, else the path. Entities come from their owners' Storefront lists (`storefront_product.list`, `storefront_category.tree`, `storefront_collection.list`, `storefront_brand.list`, 03 C-24 b) ordered by id; pages are the visible ones of routable page types with `include_in_sitemap`, without `noindex`. `lastmod` is the product or page `updated_at` (null for the rest until owners expose it). BR-F21-50: empty index and entries and `Disallow: /` outside production.
+- *Entity URLs until F21.4 `url_patterns`:* menus, redirects and sitemaps render product, category and collection URLs through the channel's F05 URL templates (`effective_url_templates`, read with `channel.get`), else the §8.3.1 defaults; the path-prefix locale strategy applies to defaults and to templates without `{locale}` / `{locale_short}`. Redirect rules, automatic ones included, are stored against the default form (`/c/{path}`); `storefront_redirect.lookup` first matches the requested path as given, then its default form (`/kategorija/a` → `/c/a` for a channel with `{base_url}/kategorija/{category_path}`), and entity targets answer in the channel's form (`/sr/kategorija/a`).
+- *Deferred:* hosted XML (the storefront renders XML from `entries`, US-F21-32; a hand-written route would bypass the operation registry), `sitemap_config` with exclusions and custom URLs, alternates and images, cached files with the 15-minute generation bump and `sitemap.updated`, robots text per channel and its validation, the dashboard.
 
 ---
 

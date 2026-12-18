@@ -615,6 +615,7 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `seo_audit_run` | F21 | E | `sar` | |
 | `seo_audit_issue` | F21 | E | `sai` | |
 | `search_index`, `search_index_task` | F22 | E | `sxi` | Index versions (blue/green) & tasks |
+| `search_engine_index`, `search_engine_alias`, `search_engine_document` | F22 | E | — | Engine-internal rows of the built-in Postgres search engine (F22.2): physical indexes with their settings, alias → index, and one document per index × entity (weighted `tsvector`s, trigram autocomplete text, identifiers, the JSON document). Written and read only through `SearchEngine` (F22 §8.12); an external engine (F22.12) keeps none of them |
 | `analytics_settings`, `analytics_order_fact`, `analytics_sales_ledger`, `analytics_daily_inventory`, `analytics_daily_search` | F22 | E | — | |
 | `analytics_job` | F22 | E | `anj` | |
 | `report_schedule_run` | F22 | E | `rsr` | |

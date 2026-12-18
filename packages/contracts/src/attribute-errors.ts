@@ -366,6 +366,16 @@ export const ATTRIBUTE_ERRORS = {
       ui_element: 'message',
     }),
   },
+  KEY_SPEC_LIMIT_EXCEEDED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.KEY_SPEC_LIMIT_EXCEEDED',
+      source: 'A product type can have at most six key specifications.',
+      description:
+        'Message of the attributes and product types error code KEY_SPEC_LIMIT_EXCEEDED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
   SELECTION_LIMIT_EXCEEDED: {
     status: 422,
     message: defineMessage({

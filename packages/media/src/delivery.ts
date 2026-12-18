@@ -50,6 +50,7 @@ export function verifySignature(
 // ─── Paths (§8.5.1) ───────────────────────────────────────────────────────────────────────
 
 export interface TransformUrlInput {
+  /** The media host (`media.example.com`), or a full origin in local development. */
   host: string;
   token: string;
   assetId: string;
@@ -61,9 +62,17 @@ export interface TransformUrlInput {
   signature?: string;
 }
 
+/**
+ * The origin of the media host: a bare host is served over HTTPS; a full origin
+ * (`http://localhost:4100`, local development without TLS) is kept as given.
+ */
+export function mediaOrigin(host: string): string {
+  return /^https?:\/\//.test(host) ? host.replace(/\/+$/, '') : `https://${host}`;
+}
+
 export function transformUrl(input: TransformUrlInput): string {
   const path = `/${input.token}/i/${input.assetId}/r${input.rev}/${input.transform}/${input.filename}.${input.extension}`;
-  return `https://${input.host}${path}${input.signature ? `?s=${input.signature}` : ''}`;
+  return `${mediaOrigin(input.host)}${path}${input.signature ? `?s=${input.signature}` : ''}`;
 }
 
 export interface ParsedDeliveryPath {

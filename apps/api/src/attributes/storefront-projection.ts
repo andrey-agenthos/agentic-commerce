@@ -394,6 +394,8 @@ export async function storefrontAttributesOf(
           ? { isVariantSelection: entry.selection, selectionDisplay: null }
           : {}),
         required: entry.override ?? attribute.value_required,
+        keySpec: entry.keySpec,
+        badge: attribute.badge_in_storefront,
       },
       values: isMultiValued(attribute.input_type) ? values : values.slice(0, 1),
       displayValue: displayOf(attribute, values),

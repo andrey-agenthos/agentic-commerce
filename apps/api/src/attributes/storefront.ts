@@ -2,6 +2,7 @@ import {
   ApiError,
   StorefrontFacetsInputSchema,
   decodePublicId,
+  encodePublicId,
   type storefrontAttributeGet,
   type storefrontAttributeList,
   type storefrontAttributeValueList,
@@ -17,12 +18,17 @@ import { orderValues, type Translated } from './storefront-order.js';
 import { attributeTexts, groupsOf, valueNames } from './storefront-projection.js';
 import {
   SAMPLE_SIZE,
+  SYSTEM_FACETS,
   booleanFacet,
+  buyableSql,
+  isSystemFacet,
   rangeFacet,
   resolveFilters,
+  systemFacet,
   termFacet,
   visibleAttributes,
   type FacetContext,
+  type SystemFacet,
 } from './storefront-facets.js';
 import { productListTag, resolveStorefrontChannel } from '../storefront/channel.js';
 import { environmentOf } from './support.js';
@@ -107,8 +113,13 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
   }
 
   /** `select p.id …` of the products visible and listed in the channel (F07 definition). */
-  function visibleProducts(environmentId: string, channelId: string, extra: SQL[] = []): SQL {
-    return sql`select p.id from product p
+  function visibleProducts(
+    environmentId: string,
+    channelId: string,
+    extra: SQL[] = [],
+    columns: SQL = sql`p.id`,
+  ): SQL {
+    return sql`select ${columns} from product p
       join product_channel_listing c on c.product_id = p.id and c.channel_id = ${channelId}::uuid
       join product_type pt on pt.id = p.product_type_id
       where p.environment_id = ${environmentId}::uuid and p.deleted_at is null and p.status = 'active'
@@ -121,6 +132,7 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
     text: { name: string | null; helpText: string | null } | undefined,
     group: { slug: string; name: string } | undefined,
   ) => ({
+    id: encodePublicId('atr', row.id),
     slug: row.slug,
     name: text?.name ?? row.name,
     input_type: row.input_type,
@@ -149,6 +161,7 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
       const value = raw as Record<string, unknown>;
       return {
         slugs: Array.isArray(value['slugs']) ? (value['slugs'] as string[]) : undefined,
+        ids: Array.isArray(value['ids']) ? (value['ids'] as unknown[]) : undefined,
         filterable: typeof value['filterable'] === 'boolean' ? value['filterable'] : undefined,
         in_category: typeof value['in_category'] === 'string' ? value['in_category'] : undefined,
         product_type: typeof value['product_type'] === 'string' ? value['product_type'] : undefined,
@@ -165,6 +178,21 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
           filter.slugs.map((slug) => sql`${slug}`),
           sql`, `,
         )}]::text[]`})`,
+      );
+    }
+    if (filter?.ids) {
+      // B1A.3: public ids (`atr_…`); an id that does not decode matches nothing.
+      const ids = filter.ids.flatMap((id) => {
+        const raw = typeof id === 'string' ? decodePublicId('atr', id) : undefined;
+        return raw === undefined ? [] : [raw];
+      });
+      conditions.push(
+        ids.length === 0
+          ? sql`false`
+          : sql`a.id = any(${sql`array[${sql.join(
+              ids.map((id) => sql`${id}`),
+              sql`, `,
+            )}]::uuid[]`})`,
       );
     }
     if (filter?.filterable !== undefined) {
@@ -390,12 +418,25 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
     if (ctx?.search) {
       extra.push(sql`p.name ilike ${`%${ctx.search.replace(/[\\%_]/g, '\\$&')}%`}`);
     }
+    // System filters, kept apart so that each system facet leaves out its own (disjunctive).
+    const system: Partial<Record<SystemFacet, SQL[]>> = {};
     const price = parsed.filter?.price;
-    if (price?.gte !== undefined) extra.push(sql`c.discounted_price_max_amount >= ${price.gte}`);
-    if (price?.lte !== undefined) extra.push(sql`c.discounted_price_min_amount <= ${price.lte}`);
-    if (parsed.filter?.on_sale !== undefined) {
-      extra.push(sql`c.is_on_sale_cached = ${parsed.filter.on_sale}`);
+    if (price?.gte !== undefined || price?.lte !== undefined) {
+      system.price = [
+        ...(price.gte !== undefined ? [sql`c.discounted_price_max_amount >= ${price.gte}`] : []),
+        ...(price.lte !== undefined ? [sql`c.discounted_price_min_amount <= ${price.lte}`] : []),
+      ];
     }
+    if (parsed.filter?.on_sale !== undefined) {
+      system.on_sale = [sql`c.is_on_sale_cached = ${parsed.filter.on_sale}`];
+    }
+    if (parsed.filter?.in_stock !== undefined) {
+      system.in_stock = [parsed.filter.in_stock ? buyableSql(at) : sql`not ${buyableSql(at)}`];
+    }
+    const systemExcept = (skip?: SystemFacet): SQL[] =>
+      SYSTEM_FACETS.filter((key) => key !== skip).flatMap((key) => system[key] ?? []);
+    const contextExtra = [...extra];
+    extra.push(...systemExcept());
     let candidates = visibleProducts(environment.id, channel.id, extra);
     const candidateCount =
       (await db.execute<{ n: number }>(sql`select count(*)::int as n from (${candidates}) k`))
@@ -433,12 +474,33 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
         )
       ).rows[0]?.n ?? 0;
 
+    // System facets (B1A.2): only when asked for by key in `facets`.
+    const asked = (parsed.facets ?? []).filter(isSystemFacet);
+    const systemOut: unknown[] = [];
+    const allAttributes = matching ?? sql`false`;
+    for (const key of asked) {
+      const rows = visibleProducts(
+        environment.id,
+        channel.id,
+        [...contextExtra, ...systemExcept(key)],
+        sql`p.id, c.id as listing_id`,
+      );
+      const facet = await systemFacet(
+        key,
+        sql`select s.id, s.listing_id from (${rows}) s where ${allAttributes}`,
+        at,
+        key === 'price' && price ? price : null,
+      );
+      if (facet) systemOut.push(facet);
+    }
+
     // Which attributes get a facet.
     let attributes: AttributeRow[];
     if (parsed.facets) {
-      const found = await visibleAttributes(environment.id, parsed.facets);
+      const slugs = parsed.facets.filter((slug) => !isSystemFacet(slug));
+      const found = await visibleAttributes(environment.id, slugs);
       attributes = [];
-      for (const slug of parsed.facets) {
+      for (const slug of slugs) {
         const row = found.get(slug);
         if (!row) ignored.push({ slug, reason: 'unknown_attribute' });
         else if (!row.filterable_in_storefront) ignored.push({ slug, reason: 'not_filterable' });
@@ -462,7 +524,7 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
       attributes.map((row) => row.id),
       channel.locale,
     );
-    const out: unknown[] = [];
+    const out: unknown[] = [...systemOut];
     for (const attribute of attributes) {
       const name = texts.get(attribute.id)?.name ?? attribute.name;
       let facet: unknown;

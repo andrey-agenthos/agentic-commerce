@@ -91,6 +91,7 @@ export function presentAttribute(
     value_required: row.value_required,
     visible_in_storefront: row.visible_in_storefront,
     filterable_in_storefront: row.filterable_in_storefront,
+    badge_in_storefront: row.badge_in_storefront,
     filterable_in_dashboard: row.filterable_in_dashboard,
     available_in_grid: row.available_in_grid,
     storefront_search_weight: row.storefront_search_weight,

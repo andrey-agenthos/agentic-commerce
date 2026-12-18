@@ -103,6 +103,7 @@ export function StorefrontCard({ type }: { type: InputType }) {
       fields={[
         'visible_in_storefront',
         'filterable_in_storefront',
+        'badge_in_storefront',
         'storefront_search_weight',
         'value_sort',
       ]}
@@ -112,6 +113,12 @@ export function StorefrontCard({ type }: { type: InputType }) {
         name="filterable_in_storefront"
         label={t(m.fields.filterable)}
         disabled={!visible || !isFacetable(type)}
+      />
+      <SwitchField
+        name="badge_in_storefront"
+        label={t(m.fields.badge)}
+        hint={t(m.fields.badgeHint)}
+        disabled={!visible}
       />
       <SelectField
         name="storefront_search_weight"

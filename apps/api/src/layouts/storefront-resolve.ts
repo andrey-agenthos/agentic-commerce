@@ -500,8 +500,11 @@ class Presenter {
       );
       if (presented) slots[slotKey] = presented;
     }
-    // BR-F27-31: a section that hides when empty and lost all its blocks is not returned.
-    if (definition?.hide_when_empty === true && Object.keys(slots).length === 0) return null;
+    // BR-F27-31: a section that hides when empty and lost all its blocks is not returned. A
+    // section without blocks (its content in fields) has nothing to lose and stays.
+    const hadBlocks = Object.keys(section.slots).length > 0;
+    if (definition?.hide_when_empty === true && hadBlocks && Object.keys(slots).length === 0)
+      return null;
     const option =
       active.sections[section.type]?.layouts[section.layout] ?? definition?.layouts[section.layout];
     const { fields } = await this.fields(definition?.fields, section.fields);

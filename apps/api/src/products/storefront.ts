@@ -29,6 +29,7 @@ import type {
   StorefrontAttribute,
 } from './ports.js';
 import { groupAttributes } from './ports.js';
+import { unitsSoldSql } from '../analytics/sales-rank.js';
 import { fromGrams } from './rules.js';
 import { environmentOf } from './support.js';
 import {
@@ -164,7 +165,37 @@ export function storefrontHandlers(deps: ProductDependencies) {
     return { url: asset.url, alt: chosen.alt ?? asset.alt };
   }
 
-  function rangeOf(listing: PcListing, decimals: number) {
+  /**
+   * B1A.20: per product channel listing, the compare-at price of its cheapest buyable variant
+   * (by effective price) when higher than that price.
+   */
+  async function compareAtOf(listingIds: readonly string[]): Promise<Map<string, string>> {
+    if (listingIds.length === 0) return new Map();
+    const rows = await db.execute<{
+      listing: string;
+      compare_at: string | null;
+      price: string;
+    }>(sql`
+      select distinct on (l.product_channel_listing_id)
+        l.product_channel_listing_id::text as listing, l.compare_at_amount::text as compare_at,
+        coalesce(l.discounted_price_amount, l.price_amount)::text as price
+      from variant_channel_listing l join product_variant v on v.id = l.variant_id
+      where l.product_channel_listing_id in (${sql.join(
+        listingIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+        and v.deleted_at is null and l.price_amount is not null and l.is_available_for_purchase
+      order by l.product_channel_listing_id, coalesce(l.discounted_price_amount, l.price_amount), v.id`);
+    const out = new Map<string, string>();
+    for (const row of rows.rows) {
+      if (row.compare_at !== null && Number(row.compare_at) > Number(row.price)) {
+        out.set(row.listing, row.compare_at);
+      }
+    }
+    return out;
+  }
+
+  function rangeOf(listing: PcListing, decimals: number, compareAt?: string) {
     const amount = (value: string | null) =>
       value === null
         ? null
@@ -174,6 +205,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
       max: amount(listing.price_max_amount),
       discounted_min: amount(listing.discounted_price_min_amount),
       discounted_max: amount(listing.discounted_price_max_amount),
+      compare_at_min: amount(compareAt ?? null),
       is_on_sale: listing.is_on_sale_cached,
     };
   }
@@ -211,6 +243,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
     const texts = await translations(list, channel.locale);
     const media = await mediaOf(list);
     const assets = await deps.delivery.deliver([...new Set(media.map((row) => row.asset_id))]);
+    const compareAt = await compareAtOf(found.map((row) => row.listing.id));
     const out: StorefrontProductSummary[] = [];
     for (const id of list) {
       const entry = byId.get(id);
@@ -228,6 +261,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
           ),
           channel,
           now,
+          compareAt.get(entry.listing.id),
         ),
       );
     }
@@ -242,6 +276,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
     thumbnail: { url: string; alt: string | null } | null,
     channel: StorefrontChannel,
     now: Date,
+    compareAt?: string,
   ): StorefrontProductSummary {
     return {
       id: encodePublicId('prd', product.id),
@@ -252,7 +287,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
       category: null,
       brand: null,
       thumbnail,
-      pricing_range: rangeOf(listing, channel.decimals),
+      pricing_range: rangeOf(listing, channel.decimals, compareAt),
       availability: availabilityOf(listing, now),
       available_for_purchase_at: listing.available_for_purchase_at
         ? iso(listing.available_for_purchase_at)
@@ -584,6 +619,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
       thumbnailOf(loaded.media, assets),
       channel,
       now,
+      (await compareAtOf([listing.id])).get(listing.id),
     );
     return {
       ...summary,
@@ -648,6 +684,8 @@ export function storefrontHandlers(deps: ProductDependencies) {
           }
         : {}),
       ...(value.attribute.required !== undefined ? { required: value.attribute.required } : {}),
+      ...(value.attribute.keySpec !== undefined ? { key_spec: value.attribute.keySpec } : {}),
+      ...(value.attribute.badge !== undefined ? { badge: value.attribute.badge } : {}),
     },
     values: value.values,
     ...(value.displayValue !== undefined ? { display_value: value.displayValue } : {}),
@@ -779,14 +817,26 @@ export function storefrontHandlers(deps: ProductDependencies) {
   // -------------------------------------------------------------------------------------------
   // List
 
-  const SORTABLE = ['name', 'price', 'newest', 'rating', 'rank'] as const;
+  const SORTABLE = [
+    'name',
+    'price',
+    'newest',
+    'rating',
+    'rank',
+    'best_selling',
+    'discount',
+  ] as const;
   const DEFAULT_DIRECTION = {
     name: 'asc',
     price: 'asc',
     newest: 'desc',
     rating: 'desc',
     rank: 'desc',
+    best_selling: 'desc',
+    discount: 'desc',
   } as const;
+  /** Sorts whose ties go to the newest product (F08 §8.11). */
+  const NEWEST_TIES: ReadonlySet<string> = new Set(['best_selling', 'discount']);
 
   const refusal = (field: string, reason: string) =>
     new ApiError({ code: 'INVALID', field, details: { reason } });
@@ -895,7 +945,10 @@ export function storefrontHandlers(deps: ProductDependencies) {
     })();
     const spec: Pick<ListSpec, 'sortable' | 'defaultSort'> = { sortable: SORTABLE };
     const sort = resolveSort(
-      [{ field, direction: input.direction ?? DEFAULT_DIRECTION[field] }],
+      [
+        { field, direction: input.direction ?? DEFAULT_DIRECTION[field] },
+        ...(NEWEST_TIES.has(field) ? [{ field: 'newest', direction: 'desc' as const }] : []),
+      ],
       spec,
     );
     const { conditions, listed } = filter
@@ -916,11 +969,13 @@ export function storefrontHandlers(deps: ProductDependencies) {
       where.push(
         sql`p.id in (
           select s.id from product s where s.name ilike ${`%${likeEscape(search)}%`}
+          union select s.id from product s
+            where unaccent(s.name) ilike unaccent(${`%${likeEscape(search)}%`})
           union select s.id from product s where s.name % ${search}
           union select s.id from product s where s.slug ilike ${prefix}
           union select t.product_id from product_translation t
             where lower(t.locale) = ${channel.locale.toLowerCase()} and t.status = 'published'
-              and t.name ilike ${`%${likeEscape(search)}%`}
+              and unaccent(t.name) ilike unaccent(${`%${likeEscape(search)}%`})
           union select sv.product_id from product_variant sv
             where sv.deleted_at is null and (sv.sku::text ilike ${prefix} or sv.gtin = ${exact})
         )`,
@@ -933,6 +988,16 @@ export function storefrontHandlers(deps: ProductDependencies) {
       newest: sql`p.first_published_at`,
       rating: sql`p.rating_average`,
       rank: input.search ? rankSql(input.search) : sql`null`,
+      best_selling: unitsSoldSql(sql`p.id`, channel.id),
+      // The largest percentage off of a variant: the shown price (discounted, else the price)
+      // against the higher of the price and the compare-at price; 0 when nothing is reduced.
+      discount: sql`coalesce((select max(round(
+          (greatest(vl.price_amount, coalesce(vl.compare_at_amount, 0))
+            - least(vl.price_amount, coalesce(vl.discounted_price_amount, vl.price_amount)))
+          * 100 / greatest(vl.price_amount, coalesce(vl.compare_at_amount, 0)), 4))
+        from variant_channel_listing vl join product_variant vv on vv.id = vl.variant_id
+        where vl.product_channel_listing_id = c.id and vv.deleted_at is null
+          and vl.price_amount > 0), 0)`,
     };
     const cursorQuery = {
       op: 'storefront_product.list',

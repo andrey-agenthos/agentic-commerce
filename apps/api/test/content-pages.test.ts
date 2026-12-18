@@ -1,0 +1,396 @@
+import { db, newId, runInScope, schema, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateToken } from '../src/api-keys/token.js';
+import { pagePath, pageState } from '../src/content/pages.js';
+import {
+  errorOf,
+  startCatalogApp,
+  uniqueName,
+  type CatalogApp,
+  type Json,
+} from './support/catalog-app.js';
+
+/** F21.3 pages (MVP part): page types, pages, publication, translations, Storefront page.get/list. */
+
+type PageBody = Json & {
+  id: string;
+  slug: string;
+  path: string | null;
+  state: string;
+  status: string;
+  warnings: { code: string; field?: string }[];
+  version: number;
+};
+
+let app: CatalogApp;
+let editor: string;
+let publisher: string;
+let pk: string;
+let pl: { uuid: string; id: string };
+let de: { uuid: string; id: string };
+let info: { id: string; slug: string };
+
+const hour = 3_600_000;
+const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+const paragraph = (text: string) => ({
+  blocks: [{ type: 'paragraph', data: { text } }],
+});
+const store = (url: string) => app.call(pk, 'GET', url, undefined, 'storefront');
+
+async function pageType(body: Json): Promise<{ id: string; slug: string }> {
+  const made = await app.call(publisher, 'POST', '/page-type', body);
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  return made.body as { id: string; slug: string };
+}
+async function page(body: Json, key = publisher): Promise<PageBody> {
+  const made = await app.call(key, 'POST', '/page', { page_type_id: info.id, ...body });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  return made.body as PageBody;
+}
+
+beforeAll(async () => {
+  app = await startCatalogApp({ slug: 'content-pages' });
+  pl = await app.seedChannel('PL', 'PLN');
+  de = await app.seedChannel('DE', 'EUR');
+  await app.inEnvironment(async () => {
+    await db
+      .update(schema.channel)
+      .set({ status: 'active' })
+      .where(sql`${schema.channel.id} in (${pl.uuid}, ${de.uuid})`);
+    await db
+      .insert(schema.environmentLocale)
+      .values([{ locale: 'sr', sort_order: 1 }])
+      .onConflictDoNothing();
+    for (const channel of [pl.uuid, de.uuid]) {
+      for (const locale of ['en', 'sr']) {
+        await db
+          .insert(schema.channelLocale)
+          .values({ environment_id: app.env.id, channel_id: channel, locale })
+          .onConflictDoNothing();
+      }
+    }
+  });
+  editor = await app.seedKey(['pages:read', 'pages:write', 'page_types:read']);
+  publisher = await app.seedKey([
+    'pages:read',
+    'pages:write',
+    'pages:publish',
+    'pages:delete',
+    'page_types:read',
+    'page_types:write',
+    'page_types:delete',
+    'translations:write',
+  ]);
+  const generated = generateToken('publishable', 'live');
+  await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
+    db.insert(schema.apiKey).values({
+      id: newId(),
+      organization_id: app.orgId,
+      store_id: app.env.storeId,
+      environment_id: app.env.id,
+      kind: 'publishable',
+      mode: 'live',
+      name: `storefront-${generated.hint}`,
+      token_prefix: generated.prefix as 'pk_live_',
+      token_hint: generated.hint,
+      secret_hash: null,
+      hash_key_id: null,
+      publishable_token: generated.token,
+      permissions: null,
+      status: 'active',
+    }),
+  );
+  pk = generated.token;
+  info = await pageType({ name: 'Information page', url_prefix: '' });
+}, 120_000);
+afterAll(() => app.stop());
+
+describe('page paths and states (§8.3.1, §7.1)', () => {
+  const type = {
+    is_routable: true,
+    url_prefix: 'help',
+    url_prefix_translations: { sr: 'pomoc' },
+    nested_urls: true,
+  } as unknown as Parameters<typeof pagePath>[0];
+
+  it('builds root, prefixed, localized and nested paths', () => {
+    expect(pagePath({ ...type, url_prefix: '', nested_urls: false }, ['about'])).toBe('/about');
+    expect(pagePath(type, ['faq', 'returns'])).toBe('/help/faq/returns');
+    expect(pagePath(type, ['faq'], 'sr')).toBe('/pomoc/faq');
+    expect(pagePath({ ...type, is_routable: false, url_prefix: null }, ['x'])).toBeNull();
+  });
+
+  it('derives scheduled and expired from the dates', () => {
+    const now = new Date();
+    const base = { status: 'published' as const, deleted_at: null, unpublish_at: null };
+    expect(pageState({ ...base, published_at: new Date(now.getTime() + hour) }, now)).toBe(
+      'scheduled',
+    );
+    expect(
+      pageState(
+        {
+          ...base,
+          published_at: new Date(now.getTime() - 2 * hour),
+          unpublish_at: new Date(now.getTime() - hour),
+        },
+        now,
+      ),
+    ).toBe('expired');
+    expect(pageState({ ...base, status: 'draft', published_at: null }, now)).toBe('draft');
+  });
+});
+
+describe('page types (F21 §9.1)', () => {
+  it('keeps routable prefixes unique and away from reserved segments', async () => {
+    await pageType({ name: uniqueName('Guides'), url_prefix: 'guides' });
+    const clash = await app.call(publisher, 'POST', '/page-type', {
+      name: uniqueName('Guides again'),
+      url_prefix: 'guides',
+    });
+    expect(clash.status).toBe(409);
+    expect(errorOf(clash)).toMatchObject({ code: 'URL_PREFIX_CONFLICT', field: 'url_prefix' });
+    const reserved = await app.call(publisher, 'POST', '/page-type', {
+      name: uniqueName('Products'),
+      url_prefix: 'products',
+    });
+    expect(errorOf(reserved)).toMatchObject({ code: 'SLUG_RESERVED', field: 'url_prefix' });
+    const unroutable = await app.call(publisher, 'POST', '/page-type', {
+      name: uniqueName('Size guide'),
+      is_routable: false,
+    });
+    expect(unroutable.status).toBe(201);
+    expect(unroutable.body).toMatchObject({ is_routable: false, url_prefix: null });
+    expect((await app.eventsOf('page_type.created')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('refuses to delete a type with pages unless delete_pages', async () => {
+    const type = await pageType({ name: uniqueName('Temporary'), url_prefix: 'temporary' });
+    await app.call(publisher, 'POST', '/page', { page_type_id: type.id, title: 'Old news' });
+    const refused = await app.call(publisher, 'DELETE', `/page-type/${type.id}`);
+    expect(refused.status).toBe(409);
+    expect(errorOf(refused)).toMatchObject({ code: 'DEPENDENCY', details: { pages: 1 } });
+    const deleted = await app.call(publisher, 'DELETE', `/page-type/${type.id}`, {
+      delete_pages: true,
+    });
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    expect(deleted.body).toMatchObject({ deleted: true, pages_trashed: 1 });
+  });
+});
+
+describe('pages (F21 §9.2)', () => {
+  it('AC-F21-06: strips scripts with a warning and rejects unknown and disallowed blocks', async () => {
+    const made = await page({
+      title: uniqueName('Delivery'),
+      content: paragraph('Fast <script>alert(1)</script>delivery'),
+    });
+    expect(made.warnings.map((w) => w.code)).toContain('CONTENT_STRIPPED');
+    expect(JSON.stringify(made['content'])).not.toContain('script');
+    expect(made.word_count).toBeGreaterThan(0);
+    const unknown = await app.call(publisher, 'POST', '/page', {
+      page_type_id: info.id,
+      title: uniqueName('Bad'),
+      content: { blocks: [{ type: 'hologram', data: {} }] },
+    });
+    expect(unknown.status).toBe(422);
+    expect(errorOf(unknown)).toMatchObject({
+      code: 'BLOCK_TYPE_UNKNOWN',
+      field: 'content.blocks[0].type',
+    });
+    const html = await app.call(publisher, 'POST', '/page', {
+      page_type_id: info.id,
+      title: uniqueName('Raw'),
+      content: { blocks: [{ type: 'html', data: { html: '<b>x</b>' } }] },
+    });
+    expect(html.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('derives the slug from the title and keeps root pages off reserved segments', async () => {
+    const made = await page({ title: 'O nama' });
+    expect(made).toMatchObject({ slug: 'o-nama', path: '/o-nama', state: 'draft' });
+    const reserved = await app.call(publisher, 'POST', '/page', {
+      page_type_id: info.id,
+      title: 'Products',
+      slug: 'products',
+    });
+    expect(errorOf(reserved)).toMatchObject({ code: 'SLUG_RESERVED', field: 'slug' });
+    const duplicate = await app.call(publisher, 'POST', '/page', {
+      page_type_id: info.id,
+      title: 'Again',
+      slug: 'o-nama',
+    });
+    expect(duplicate.status).toBe(409);
+    expect(errorOf(duplicate)).toMatchObject({ code: 'UNIQUE', field: 'slug' });
+  });
+
+  it('AC-F21-32: publishing needs pages:publish', async () => {
+    const draft = await page({ title: uniqueName('Draft') }, editor);
+    const refused = await app.call(editor, 'PATCH', `/page/${draft.id}`, { status: 'published' });
+    expect(refused.status).toBe(403);
+    expect(errorOf(refused)?.code).toBe('PERMISSION_DENIED');
+    const created = await app.call(editor, 'POST', '/page', {
+      page_type_id: info.id,
+      title: uniqueName('Live'),
+      status: 'published',
+    });
+    expect(created.status).toBe(403);
+    const edited = await app.call(editor, 'PATCH', `/page/${draft.id}`, { excerpt: 'Short' });
+    expect(edited.status).toBe(200);
+  });
+
+  it('publishes, schedules and expires; the Storefront sees only visible pages (AC-F21-03, 04)', async () => {
+    const live = await page({ title: uniqueName('Terms'), content: paragraph('Terms text') });
+    const published = await app.call(publisher, 'POST', `/page/${live.id}/publish`, {});
+    expect(published.status, JSON.stringify(published.body)).toBe(200);
+    expect(published.body).toMatchObject({ status: 'published', state: 'published' });
+    expect(published.body['first_published_at']).not.toBeNull();
+    const events = (await app.eventsOf('page.published')).filter(
+      (event) => (event.data as { page_id: string }).page_id === live.id,
+    );
+    expect(events).toHaveLength(1);
+    const seen = await store(`/page?slug=${live.slug}&channel=${pl.id}`);
+    expect(seen.status, JSON.stringify(seen.body)).toBe(200);
+    expect(seen.body).toMatchObject({ id: live.id, path: `/${live.slug}`, locale: 'en' });
+
+    const later = await page({ title: uniqueName('Black Friday') });
+    const scheduled = await app.call(publisher, 'POST', `/page/${later.id}/publish`, {
+      published_at: at(hour),
+    });
+    expect(scheduled.body['state']).toBe('scheduled');
+    expect((await store(`/page?slug=${later.slug}&channel=${pl.id}`)).status).toBe(404);
+
+    const gone = await page({ title: uniqueName('Old promo') });
+    await app.call(publisher, 'POST', `/page/${gone.id}/publish`, { published_at: at(-2 * hour) });
+    await app.inEnvironment(() =>
+      db
+        .update(schema.page)
+        .set({ unpublish_at: new Date(Date.now() - hour) })
+        .where(sql`${schema.page.slug} = ${gone.slug}`),
+    );
+    const expired = await app.call(publisher, 'GET', `/page/${gone.id}`);
+    expect(expired.body['state']).toBe('expired');
+    expect((await store(`/page?slug=${gone.slug}&channel=${pl.id}`)).status).toBe(404);
+
+    const back = await app.call(publisher, 'POST', `/page/${live.id}/unpublish`, {});
+    expect(back.body).toMatchObject({ status: 'draft', state: 'draft' });
+    expect((await store(`/page?slug=${live.slug}&channel=${pl.id}`)).status).toBe(404);
+    const unpublished = (await app.eventsOf('page.unpublished')).filter(
+      (event) => (event.data as { page_id: string }).page_id === live.id,
+    );
+    expect(unpublished[0]?.data).toMatchObject({ reason: 'unpublished' });
+  });
+
+  it('AC-F21-05: a page of selected channels is not found in another channel', async () => {
+    const only = await page({
+      title: uniqueName('Polish shipping'),
+      channel_visibility: 'selected',
+      channel_ids: [pl.id],
+      status: 'published',
+    });
+    expect((await store(`/page?id=${only.id}&channel=${pl.id}`)).status).toBe(200);
+    expect((await store(`/page?id=${only.id}&channel=${de.id}`)).status).toBe(404);
+    const missing = await app.call(publisher, 'POST', '/page', {
+      page_type_id: info.id,
+      title: uniqueName('No channel'),
+      channel_visibility: 'selected',
+    });
+    expect(errorOf(missing)).toMatchObject({ code: 'REQUIRED', field: 'channel_ids' });
+  });
+
+  it('translates a page; the Storefront resolves the translated slug and lists alternates', async () => {
+    const made = await page({
+      title: 'Payment',
+      slug: uniqueName('payment').replace(' ', '-'),
+      content: paragraph('How to pay'),
+      status: 'published',
+    });
+    const translated = await app.call(publisher, 'POST', `/page/${made.id}/translate`, {
+      locale: 'sr',
+      title: 'Plaćanje',
+      slug: `${made.slug}-sr`,
+      content: paragraph('Kako platiti'),
+    });
+    expect(translated.status, JSON.stringify(translated.body)).toBe(200);
+    expect(translated.body).toMatchObject({ locale: 'sr', title: 'Plaćanje', is_outdated: false });
+    const shown = await store(`/page?slug=${made.slug}-sr&locale=sr&channel=${pl.id}`);
+    expect(shown.status, JSON.stringify(shown.body)).toBe(200);
+    expect(shown.body).toMatchObject({ id: made.id, title: 'Plaćanje', locale: 'sr' });
+    expect(shown.body['alternates']).toEqual([
+      { locale: 'en', slug: made.slug, path: `/${made.slug}` },
+      { locale: 'sr', slug: `${made.slug}-sr`, path: `/${made.slug}-sr` },
+    ]);
+    const admin = await app.call(publisher, 'GET', `/page/${made.id}`);
+    expect((admin.body['translations'] as Json[])[0]).toMatchObject({ locale: 'sr' });
+    const notEnabled = await app.call(publisher, 'POST', `/page/${made.id}/translate`, {
+      locale: 'fr',
+      title: 'Paiement',
+    });
+    expect(errorOf(notEnabled)).toMatchObject({ field: 'locale' });
+  });
+
+  it('nests pages of a hierarchical type and refuses cycles', async () => {
+    const help = await pageType({
+      name: uniqueName('Help'),
+      url_prefix: 'help',
+      is_hierarchical: true,
+      nested_urls: true,
+    });
+    const parent = (
+      await app.call(publisher, 'POST', '/page', { page_type_id: help.id, title: 'Orders' })
+    ).body as PageBody;
+    const child = (
+      await app.call(publisher, 'POST', '/page', {
+        page_type_id: help.id,
+        title: 'Returns',
+        parent_page_id: parent.id,
+      })
+    ).body as PageBody;
+    expect(child.path).toBe('/help/orders/returns');
+    const cycle = await app.call(publisher, 'PATCH', `/page/${parent.id}`, {
+      parent_page_id: child.id,
+    });
+    expect(errorOf(cycle)).toMatchObject({ code: 'PAGE_CYCLE', field: 'parent_page_id' });
+    const otherType = await app.call(publisher, 'PATCH', `/page/${child.id}`, {
+      parent_page_id: (await page({ title: uniqueName('Root') })).id,
+    });
+    expect(errorOf(otherType)).toMatchObject({ field: 'parent_page_id' });
+    const deleting = await app.call(publisher, 'DELETE', `/page/${parent.id}`);
+    expect(errorOf(deleting)).toMatchObject({
+      code: 'CONFIRMATION_REQUIRED',
+      details: { affected: { child_pages: 1 } },
+    });
+  });
+
+  it('trashes and restores pages; lists by state and the Storefront lists a type', async () => {
+    const type = await pageType({ name: uniqueName('Stores'), url_prefix: 'stores' });
+    const a = (
+      await app.call(publisher, 'POST', '/page', {
+        page_type_id: type.id,
+        title: 'Sarajevo',
+        status: 'published',
+        published_at: at(-2 * hour),
+      })
+    ).body as PageBody;
+    await app.call(publisher, 'POST', '/page', {
+      page_type_id: type.id,
+      title: 'Banja Luka',
+      status: 'published',
+      published_at: at(-hour),
+    });
+    const listed = await store(`/pages?page_type=${type.slug}&channel=${pl.id}`);
+    expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+    const items = listed.body['items'] as { title: string; path: string; content?: unknown }[];
+    expect(items.map((item) => item.title)).toEqual(['Banja Luka', 'Sarajevo']);
+    expect(items[1]).toMatchObject({ path: '/stores/sarajevo' });
+    expect(items[0]).not.toHaveProperty('content');
+
+    const trashed = await app.call(publisher, 'DELETE', `/page/${a.id}`);
+    expect(trashed.body).toMatchObject({ trashed: true });
+    expect((await store(`/page?id=${a.id}&channel=${pl.id}`)).status).toBe(404);
+    const inTrash = await app.call(publisher, 'GET', '/page?state=trashed');
+    expect((inTrash.body['items'] as { id: string }[]).map((item) => item.id)).toContain(a.id);
+    expect((await app.eventsOf('page.deleted')).length).toBeGreaterThan(0);
+    const restored = await app.call(publisher, 'POST', `/page/${a.id}/restore`, {});
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(restored.body).toMatchObject({ status: 'draft', deleted_at: null });
+  });
+});

@@ -22,6 +22,11 @@ export const StorefrontPricingRangeSchema = z.object({
   max: StorefrontMoneySchema.nullable(),
   discounted_min: StorefrontMoneySchema.nullable(),
   discounted_max: StorefrontMoneySchema.nullable(),
+  /**
+   * The old price a list card strikes through (B1A.20): the compare-at price of the variant with
+   * the lowest effective price, when higher than that price; else null.
+   */
+  compare_at_min: StorefrontMoneySchema.nullable().optional(),
   is_on_sale: z.boolean(),
 });
 
@@ -118,6 +123,10 @@ export const StorefrontAttributeSchema = z.object({
     is_variant_selection: z.boolean().optional(),
     selection_display: z.string().nullable().optional(),
     required: z.boolean().optional(),
+    /** B1A.4: a key specification of the product type (at most six, in type order). */
+    key_spec: z.boolean().optional(),
+    /** B1A.4: shown as a chip or flag. */
+    badge: z.boolean().optional(),
   }),
   /** `slug` and `name`, plus the fields of the input type (F06 §9.1): `swatch`, `numeric`, `date`, … */
   values: z.array(
@@ -268,7 +277,15 @@ export const StorefrontProductFilterSchema = z
   .strict();
 export type StorefrontProductFilter = z.infer<typeof StorefrontProductFilterSchema>;
 
-export const STOREFRONT_PRODUCT_SORTS = ['relevance', 'name', 'price', 'newest', 'rating'] as const;
+export const STOREFRONT_PRODUCT_SORTS = [
+  'relevance',
+  'name',
+  'price',
+  'newest',
+  'rating',
+  'best_selling',
+  'discount',
+] as const;
 
 export const storefrontProductList = registry.define({
   name: 'storefront_product.list',
@@ -276,7 +293,7 @@ export const storefrontProductList = registry.define({
   kind: 'list',
   title: 'List products',
   summary:
-    'Products visible in a channel and shown in listings. `filter` (an object, or JSON text in a GET query) takes ids, slugs, categories, product_types, price, on_sale, in_stock, attributes, rating_gte and kinds; ids and slugs also return products hidden from listings. `sort` is relevance (with `search`), name, price, newest or rating; `direction` overrides the default of each.',
+    'Products visible in a channel and shown in listings. `filter` (an object, or JSON text in a GET query) takes ids, slugs, categories, product_types, price, on_sale, in_stock, attributes, rating_gte and kinds; ids and slugs also return products hidden from listings. `sort` is relevance (with `search`), name, price, newest, rating, best_selling (units sold in the channel in the last 30 days, then newest) or discount (the largest percentage off of a variant against its price or higher compare-at price, then newest); `direction` overrides the default of each.',
   input: z.object({
     channel: ChannelInput,
     locale: LocaleInput,

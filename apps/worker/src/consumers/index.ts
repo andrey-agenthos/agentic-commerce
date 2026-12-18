@@ -1,4 +1,5 @@
 import type { ConsumerDefinition } from '@commerce/events';
+import { analyticsSalesConsumer } from './analytics.js';
 import { storefrontCachePurgeConsumer } from './cache-purge.js';
 import { automationProfileConsumer } from './automation.js';
 import { catalogMembershipConsumer } from './categories.js';
@@ -7,6 +8,7 @@ import { discountCatalogConsumer } from './discounts.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
+import { searchIndexingConsumer } from './search.js';
 import { webhookConsumer } from './webhooks.js';
 import { wishlistPriceDropConsumer } from './wishlists.js';
 
@@ -37,4 +39,8 @@ export const consumers: ConsumerDefinition[] = [
   automationProfileConsumer,
   // F14.11: price drops of wished items.
   wishlistPriceDropConsumer,
+  // F22 (B1A.1): order events post the sales ledger and the daily product rollup.
+  analyticsSalesConsumer,
+  // F22.4 §8.11: catalogue changes become search index tasks.
+  searchIndexingConsumer,
 ];

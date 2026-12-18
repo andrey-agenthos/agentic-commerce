@@ -45,6 +45,7 @@ import type { AuditLogModuleOptions } from './audit-log/index.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import type { CategoriesModuleOptions } from './categories/categories.module.js';
 import type { CollectionsModuleConfig } from './collections/collections.module.js';
+import type { SearchModuleConfig } from './search/search.module.js';
 import type { InventoryModuleOptions } from './inventory/ports.js';
 import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
 import { DerivedGiftCardKeys } from './discounts/gift-card-codes.js';
@@ -122,6 +123,8 @@ export async function createApp(
     brands?: BrandsModuleOptions;
     /** F08: the ports of the collection module and the Redis connection of its scheduled jobs. */
     collections?: CollectionsModuleConfig;
+    /** F22.3: index build ports (engine, clock) and the jobs connection. */
+    search?: SearchModuleConfig;
     /** F10: the ports of the inventory module (zones, bundles, commitments) and its job connection. */
     inventory?: InventoryModuleOptions;
     /** F13: the ports of the discount module and the Redis connection of its scheduled jobs. */
@@ -239,6 +242,8 @@ export async function createApp(
     brands?: BrandsModuleOptions;
     /** F08: the ports of the collection module and the Redis connection of its scheduled jobs. */
     collections?: CollectionsModuleConfig;
+    /** F22.3: index build ports (engine, clock) and the jobs connection. */
+    search?: SearchModuleConfig;
     /** F13: the ports of the discount module and the Redis connection of its scheduled jobs. */
     discounts?: DiscountsModuleConfig;
     /** F12: the ports of the price list module and the Redis connection of its scheduler. */
@@ -319,6 +324,7 @@ export async function createApp(
       apiKeys: { jobsConnection: jobsRedis, ...options.apiKeys },
       members: { jobsConnection: jobsRedis, ...options.members },
       collections: { jobsConnection: jobsRedis, ...options.collections },
+      search: { jobsConnection: jobsRedis, ...options.search },
       discounts: {
         jobsConnection: jobsRedis,
         ...(config.giftCardSecretKey !== undefined && {

@@ -1001,7 +1001,7 @@ Public rendition:        https://{host}/{media_path_token}/v/{asset_public_id}/r
                                            captions/{locale}-{kind}.vtt | model/{name}.glb | model/{name}.usdz | audio/{name}.m4a
 Private (any of above):  https://{host}/{media_path_token}/x/{asset_public_id}/r{delivery_rev}/…?exp={unix}&kid={key_id}&s={sig}[&dl=1]
 ```
-- `{host}` = custom media domain if verified, else `media.{region}.{platform-domain}`.
+- `{host}` = custom media domain if verified, else `media.{region}.{platform-domain}`. Local development without TLS may configure a full origin instead (`MEDIA_HOST=http://localhost:4000`, the API answers media paths); the URL then keeps that scheme.
 - `{asset_public_id}` = prefixed ID (`ast_…`).
 - `{transform}` = canonical transform string, or `-` (no-op = original pixels re-encoded per `f_auto`), or `p_{slug}[,overrides]`.
 - `{ext}`: cosmetic; the edge picks format from params; mismatch tolerated.

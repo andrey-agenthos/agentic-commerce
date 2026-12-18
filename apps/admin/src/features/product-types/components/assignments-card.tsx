@@ -1,4 +1,5 @@
 import {
+  MAX_KEY_SPECS,
   MAX_PRODUCT_ATTRIBUTES,
   MAX_SELECTION_ATTRIBUTES,
   MAX_VARIANT_ATTRIBUTES,
@@ -74,6 +75,40 @@ function ValuesSummary({ definition }: { definition: Attribute | undefined }) {
     );
   }
   return <span>{t(attributesMessages.types[type])}</span>;
+}
+
+/** B1A.4: a key specification of the type, at most six across both levels. */
+function KeySpecSwitch({
+  entry,
+  type,
+  disabled,
+  onToggle,
+}: {
+  entry: Assignment;
+  type: ProductType;
+  disabled: boolean;
+  onToggle: (next: boolean) => void;
+}) {
+  const t = useT();
+  const used = [...type.product_attributes, ...type.variant_attributes].filter(
+    (row) => row.is_key_spec,
+  ).length;
+  const full = !entry.is_key_spec && used >= MAX_KEY_SPECS;
+  const control = (
+    <Switch
+      checked={entry.is_key_spec}
+      disabled={disabled || full}
+      aria-label={`${t(m.assignments.keySpec)}: ${entry.attribute.name}`}
+      onCheckedChange={onToggle}
+    />
+  );
+  return full ? (
+    <Tooltip content={t(m.assignments.keySpecLimit, { max: MAX_KEY_SPECS })}>
+      <span className="inline-flex">{control}</span>
+    </Tooltip>
+  ) : (
+    control
+  );
 }
 
 function OptionSwitch({
@@ -221,6 +256,16 @@ function Row({
           />
         ),
       )}
+      {cell(
+        <KeySpecSwitch
+          entry={entry}
+          type={type}
+          disabled={disabled}
+          onToggle={(next) => {
+            props.onUpdate(entry, { is_key_spec: next });
+          }}
+        />,
+      )}
       {cell(<ValuesSummary definition={definition} />)}
       {level === 'variant' && 'is_variant_selection' in entry ? (
         <>
@@ -325,6 +370,7 @@ export function AssignmentsCard(props: CardProps) {
     m.assignments.attribute,
     m.assignments.group,
     m.assignments.required,
+    m.assignments.keySpec,
     m.assignments.values,
     ...(level === 'variant' ? [m.assignments.option, m.assignments.displayColumn] : []),
     m.assignments.actions,

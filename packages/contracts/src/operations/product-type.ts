@@ -19,6 +19,8 @@ export const ATTRIBUTE_LEVEL_VALUES = ['product', 'variant'] as const;
 
 /** Limits of BR-F06-20 and §9.2.4. */
 export const MAX_PRODUCT_ATTRIBUTES = 200;
+/** B1A.4: key specifications per type, across both levels. */
+export const MAX_KEY_SPECS = 6;
 export const MAX_VARIANT_ATTRIBUTES = 50;
 export const MAX_SELECTION_ATTRIBUTES = 5;
 export const MAX_ASSIGN_ITEMS = 100;
@@ -49,6 +51,8 @@ const assignmentFields = {
   /** The override of the assignment, else the default group of the attribute. */
   group: GroupSummary.nullable(),
   value_required_override: z.boolean().nullable(),
+  /** A key specification of the type, shown first on the product page (B1A.4). */
+  is_key_spec: z.boolean(),
   /** `coalesce(value_required_override, attribute.value_required)`; selection attributes are always required. */
   effective_required: z.boolean(),
 };
@@ -266,12 +270,13 @@ export const productTypeUpdateAttributeAssignment = registry.define({
   kind: 'action',
   title: 'Change an attribute assignment',
   summary:
-    'Sets the group, the required override and, for variant attributes, whether it is an option and how the storefront shows it. Turning an option on needs `default_value_for_existing` when variants exist; turning it off is refused while it tells two variants apart.',
+    'Sets the group, the required override, whether it is a key specification (at most six per type) and, for variant attributes, whether it is an option and how the storefront shows it. Turning an option on needs `default_value_for_existing` when variants exist; turning it off is refused while it tells two variants apart.',
   input: z.object({
     id: Reference,
     attribute: AttributeReference,
     group_id: Nullable(GroupId),
     value_required_override: Nullable(z.boolean()),
+    is_key_spec: z.boolean().optional(),
     selection_display: z.enum(SELECTION_DISPLAY_VALUES).optional(),
     is_variant_selection: z.boolean().optional(),
     default_value_for_existing: z.record(z.string(), z.unknown()).optional(),

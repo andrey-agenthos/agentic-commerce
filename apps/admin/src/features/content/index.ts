@@ -1,0 +1,11 @@
+// The public surface of the content feature (FE-02): pages and content models (F21.3).
+export { PagesPage } from './pages/pages-page';
+export { PageEditorPage } from './pages/page-editor-page';
+export { PageTypesPage } from './pages/page-types-page';
+export { pageQuery, pageTypesQuery } from './api/queries';
+export { contentMessages } from './lib/messages';
+export { MenusPage } from './pages/menus-page';
+export { MenuEditorPage } from './pages/menu-editor-page';
+export { menuQuery } from './api/queries';
+export { indent, move, outdent, rowsFromTree, treeFromRows } from './lib/menu-tree';
+export { RedirectsPage } from './pages/redirects-page';

@@ -74,6 +74,7 @@ export type AttributeValues = {
   config: Record<string, string | boolean>;
   visible_in_storefront: boolean;
   filterable_in_storefront: boolean;
+  badge_in_storefront: boolean;
   storefront_search_weight: Attribute['storefront_search_weight'];
   value_sort: Attribute['value_sort'];
   filterable_in_dashboard: boolean;
@@ -113,6 +114,7 @@ export function toValues(attribute: Attribute): AttributeValues {
     config: configValues(attribute.input_type, attribute.input_config),
     visible_in_storefront: attribute.visible_in_storefront,
     filterable_in_storefront: attribute.filterable_in_storefront,
+    badge_in_storefront: attribute.badge_in_storefront,
     storefront_search_weight: attribute.storefront_search_weight,
     value_sort: attribute.value_sort,
     filterable_in_dashboard: attribute.filterable_in_dashboard,
@@ -162,6 +164,7 @@ export function updatePayload(
     input_config: configPayload(attribute.input_type, attribute.input_config, values.config),
     visible_in_storefront: values.visible_in_storefront,
     filterable_in_storefront: values.visible_in_storefront && values.filterable_in_storefront,
+    badge_in_storefront: values.visible_in_storefront && values.badge_in_storefront,
     storefront_search_weight: values.storefront_search_weight,
     value_sort: values.value_sort,
     filterable_in_dashboard: values.filterable_in_dashboard,

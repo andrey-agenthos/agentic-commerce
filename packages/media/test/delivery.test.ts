@@ -15,6 +15,7 @@ import {
   signatureInput,
   srcsetEntries,
   transformGeometry,
+  mediaOrigin,
   transformUrl,
   unsignedVerdict,
   verifySignature,
@@ -215,6 +216,22 @@ describe('signatures (§8.5.2)', () => {
 });
 
 describe('paths (§8.5.1)', () => {
+  it('serves a bare media host over HTTPS and keeps a local origin as given', () => {
+    expect(mediaOrigin('media.eu.example.com')).toBe('https://media.eu.example.com');
+    expect(mediaOrigin('http://localhost:4000/')).toBe('http://localhost:4000');
+    expect(
+      transformUrl({
+        host: 'http://localhost:4000',
+        token: 't0k',
+        assetId: 'ast_1',
+        rev: 1,
+        transform: '-',
+        filename: 'a',
+        extension: 'jpg',
+      }),
+    ).toBe('http://localhost:4000/t0k/i/ast_1/r1/-/a.jpg');
+  });
+
   it('builds and parses a transform URL', () => {
     const url = transformUrl({
       host: 'media.eu.example.com',

@@ -10,6 +10,10 @@ import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
+import { MerchandisingModule } from './merchandising/merchandising.module.js';
+import { ContentModule } from './content/content.module.js';
+import { ContentCategoryRedirects } from './content/category-redirects.js';
+import { resolveContentDependencies } from './content/ports.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { AppRiskExtensions } from './extensions/order-risk.js';
 import { OrderFromCheckout } from './orders/from-checkout.js';
@@ -32,6 +36,7 @@ import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import { AppCarrierExtensions } from './extensions/carriers.js';
 import { AppShippingExtensions } from './extensions/shipping-methods.js';
+import { F18ReviewPurchases } from './orders/review-purchases.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
 import { PaymentsModule, type PaymentsModuleConfig } from './payments/payments.module.js';
 import { resolvePaymentsDependencies } from './payments/ports.js';
@@ -73,6 +78,7 @@ import {
 } from './inventory/channel-inventory.js';
 import type { CustomersModuleOptions } from './customers/ports.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
+import type { MerchandisingModuleOptions } from './merchandising/ports.js';
 import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
 import {
   CollectionsModule,
@@ -104,6 +110,7 @@ import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
 import { TranslationsModule } from './translations/translations.module.js';
 import { DbChannelCodes, DbChannelCountries, DbEnvironmentLocales } from './channels/db-ports.js';
 import { ProductsModule, type ProductsModuleOptions } from './products/products.module.js';
+import { SearchModule, type SearchModuleConfig } from './search/search.module.js';
 import { MediaModule, type MediaModuleOptions } from './media/media.module.js';
 import { RichTextModule } from './rich-text/rich-text.module.js';
 import { I18nModule, type I18nModuleOptions } from './i18n/i18n.module.js';
@@ -153,6 +160,7 @@ export class AppModule implements OnApplicationShutdown {
       products?: ProductsModuleOptions;
       categories?: CategoriesModuleOptions;
       brands?: BrandsModuleOptions;
+      merchandising?: MerchandisingModuleOptions;
       customers?: CustomersModuleOptions;
       /** F19: the ports of the automation module (customer directory) and its job connection. */
       automations?: AutomationsModuleOptions;
@@ -168,6 +176,7 @@ export class AppModule implements OnApplicationShutdown {
       apiKeys?: Pick<ApiKeysModuleOptions, 'jobsConnection' | 'notifier' | 'events' | 'stepUp'>;
       inventory?: InventoryModuleOptions;
       collections?: CollectionsModuleConfig;
+      search?: SearchModuleConfig;
       discounts?: DiscountsModuleConfig;
       priceLists?: PriceListsModuleConfig;
       /** F12.5: the jobs connection of the exemption expiry job. */
@@ -201,6 +210,7 @@ export class AppModule implements OnApplicationShutdown {
       products,
       categories,
       brands,
+      merchandising,
       customers,
       automations,
       warehouses,
@@ -212,6 +222,7 @@ export class AppModule implements OnApplicationShutdown {
       apiKeys,
       inventory,
       collections,
+      search,
       discounts,
       priceLists,
       taxes,
@@ -307,10 +318,28 @@ export class AppModule implements OnApplicationShutdown {
                 promotionPrices: new DiscountPriceGuard(resolveDiscountDependencies(discounts)),
                 ...products,
               }),
-              CategoriesModule.forRoot(categories),
+              // F21.5: category path changes become F21 redirects (BR-F08-12); tests may inject their own.
+              CategoriesModule.forRoot({
+                redirects: new ContentCategoryRedirects(resolveContentDependencies()),
+                ...categories,
+              }),
               BrandsModule.forRoot(brands),
-              CustomersModule.forRoot({ orders: new OrderHistoryOfF18(), ...customers }),
+              // F11.2/F11.7 (MVP): product relations and the recommendation read path.
+              MerchandisingModule.forRoot({
+                stock: new EngineStockAvailability(resolveInventoryDependencies(inventory)),
+                ...merchandising,
+              }),
+              ContentModule.forRoot(),
+              CustomersModule.forRoot({
+                orders: new OrderHistoryOfF18(),
+                ...customers,
+                // F14.12: verified purchases come from F18 order lines.
+                reviewPurchases: customers?.reviewPurchases ?? new F18ReviewPurchases(),
+              }),
               AutomationsModule.forRoot(automations),
+              // B1A.10 (F22 subset) suggestions; F22.1 settings, synonyms, redirects, rules.
+              // F22.3: index builds run on the worker's tick (jobs connection).
+              SearchModule.forRoot(search),
               WarehousesModule.forRoot(warehouses),
               ShippingModule.forRoot({
                 appCarriers: new AppCarrierExtensions(extensionClient),

@@ -145,6 +145,7 @@ const CHANGE_FIELDS = [
   'value_required',
   'visible_in_storefront',
   'filterable_in_storefront',
+  'badge_in_storefront',
   'filterable_in_dashboard',
   'available_in_grid',
   'storefront_search_weight',
@@ -159,6 +160,12 @@ const CHANGE_FIELDS = [
 ] as const;
 
 const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
+
+/** B1A.4: a badge is a storefront display, so the attribute must be visible there. */
+function badgeFor(badge: boolean, visible: boolean): boolean {
+  if (badge && !visible) throw invalid('badge_in_storefront', 'requires_visible_in_storefront');
+  return badge;
+}
 
 export function attributeHandlers(deps: AttributeDependencies) {
   // -------------------------------------------------------------------------------------------
@@ -506,6 +513,10 @@ export function attributeHandlers(deps: AttributeDependencies) {
         value_required: state.value_required,
         visible_in_storefront: state.visible_in_storefront,
         filterable_in_storefront: state.filterable_in_storefront,
+        badge_in_storefront: badgeFor(
+          input.badge_in_storefront ?? false,
+          state.visible_in_storefront,
+        ),
         filterable_in_dashboard: input.filterable_in_dashboard ?? true,
         available_in_grid: input.available_in_grid ?? true,
         storefront_search_weight: state.storefront_search_weight,
@@ -709,6 +720,12 @@ export function attributeHandlers(deps: AttributeDependencies) {
     if (input.visible_in_storefront !== undefined) changes.visible_in_storefront = visible;
     if (filterable !== current.filterable_in_storefront)
       changes.filterable_in_storefront = filterable;
+    // B1A.4: hiding the attribute also takes its badge away, like the filter (BR-F06-05).
+    const badge =
+      input.visible_in_storefront === false && input.badge_in_storefront === undefined
+        ? false
+        : badgeFor(input.badge_in_storefront ?? current.badge_in_storefront, visible);
+    if (badge !== current.badge_in_storefront) changes.badge_in_storefront = badge;
     if (input.filterable_in_dashboard !== undefined) {
       changes.filterable_in_dashboard = input.filterable_in_dashboard;
     }

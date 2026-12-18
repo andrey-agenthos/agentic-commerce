@@ -92,6 +92,10 @@ export type StorefrontAttribute = {
     isVariantSelection?: boolean;
     selectionDisplay?: string | null;
     required?: boolean;
+    /** F06 (B1A.4): a key specification of the product type. */
+    keySpec?: boolean;
+    /** F06 (B1A.4): shown as a chip or flag. */
+    badge?: boolean;
   };
   /** `slug` and `name` plus the fields of the input type (F06 §9.1 table). */
   values: ({ slug: string | null; name: string } & Record<string, unknown>)[];

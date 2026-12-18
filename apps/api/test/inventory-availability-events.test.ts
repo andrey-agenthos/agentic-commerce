@@ -86,10 +86,10 @@ const eventsFor = async (type: string, variantId: string, channelId: string) =>
     const data = event.data as { variant_id: string; channel_id: string };
     return data.variant_id === variantId && data.channel_id === channelId;
   });
-/** As if the crossing had started `seconds` ago. */
+/** As if the crossing had started `seconds` earlier (on the application clock that stamped it). */
 const age = (variantId: string, seconds: number) =>
   query(sql`update variant_channel_availability
-    set pending_state_since = now() - make_interval(secs => ${seconds})
+    set pending_state_since = pending_state_since - make_interval(secs => ${seconds})
     where variant_id = ${decodePublicId('var', variantId)}::uuid and pending_state_since is not null`);
 
 beforeAll(async () => {

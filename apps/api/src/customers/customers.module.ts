@@ -80,7 +80,31 @@ import {
   customerRestore,
   customerTimeline,
   customerUpdate,
+  productRatingSummaryGet,
+  productRatingSummaryRecompute,
+  reviewBulkModerate,
+  reviewCreate,
+  reviewDelete,
+  reviewGet,
+  reviewGetSummary,
+  reviewList,
+  reviewListForProduct,
+  reviewModerate,
+  reviewReplyDelete,
+  reviewReplyUpsert,
+  reviewReport,
+  reviewReportResolve,
+  reviewReportsList,
+  reviewSettingsGet,
+  reviewSettingsUpdate,
+  reviewSubmit,
+  reviewUpdate,
+  reviewVote,
+  storefrontReviewDelete,
+  storefrontReviewUpdate,
 } from '@commerce/contracts';
+import { reviewHandlers } from './review.handlers.js';
+import { reviewSettingsHandlers } from './review-settings.js';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
   Inject,
@@ -212,6 +236,31 @@ export class CustomersModule
     this.handlers.implement(storefrontWishlistGetShared, w.getShared);
     this.handlers.implement(wishlistList, w.adminList);
     this.handlers.implement(wishlistGet, w.adminGet);
+    // F14.12 reviews.
+    const r = reviewHandlers(this.deps);
+    this.handlers.implement(reviewListForProduct, r.listForProduct);
+    this.handlers.implement(reviewGetSummary, r.getSummary);
+    this.handlers.implement(reviewSubmit, r.submit);
+    this.handlers.implement(storefrontReviewUpdate, r.storefrontUpdate);
+    this.handlers.implement(storefrontReviewDelete, r.storefrontDelete);
+    this.handlers.implement(reviewVote, r.vote);
+    this.handlers.implement(reviewReport, r.report);
+    this.handlers.implement(reviewList, r.list);
+    this.handlers.implement(reviewGet, r.get);
+    this.handlers.implement(reviewCreate, r.create);
+    this.handlers.implement(reviewUpdate, r.update);
+    this.handlers.implement(reviewModerate, r.moderate);
+    this.handlers.implement(reviewBulkModerate, r.bulkModerate);
+    this.handlers.implement(reviewReplyUpsert, r.replyUpsert);
+    this.handlers.implement(reviewReplyDelete, r.replyDelete);
+    this.handlers.implement(reviewDelete, r.delete);
+    this.handlers.implement(reviewReportsList, r.reportsList);
+    this.handlers.implement(reviewReportResolve, r.reportResolve);
+    this.handlers.implement(productRatingSummaryGet, r.summaryGet);
+    this.handlers.implement(productRatingSummaryRecompute, r.summaryRecompute);
+    const rs = reviewSettingsHandlers(this.deps);
+    this.handlers.implement(reviewSettingsGet, rs.get);
+    this.handlers.implement(reviewSettingsUpdate, rs.update);
     const me = accountHandlers(this.deps);
     this.handlers.implement(customerMe, me.me);
     this.handlers.implement(customerMeUpdate, me.meUpdate);

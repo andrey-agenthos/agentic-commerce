@@ -426,6 +426,29 @@ describe('attribute.update, list and translate', () => {
     expect(result.body['version']).toBe(attribute.version + 1);
   });
 
+  it('shows an attribute as a storefront badge only while it is visible there (B1A.4)', async () => {
+    const hidden = await post('/attribute', {
+      name: uniqueName('Hidden badge'),
+      input_type: 'dropdown',
+      visible_in_storefront: false,
+      badge_in_storefront: true,
+    });
+    expect(hidden.status).toBe(422);
+    expect(errorOf(hidden)).toMatchObject({ code: 'INVALID', field: 'badge_in_storefront' });
+
+    const attribute = await createAttribute({
+      name: uniqueName('Badge condition'),
+      input_type: 'dropdown',
+      badge_in_storefront: true,
+    });
+    expect((attribute as unknown as Record<string, unknown>)['badge_in_storefront']).toBe(true);
+    const off = await patch(`/attribute/${attribute.id}`, { visible_in_storefront: false });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body['badge_in_storefront']).toBe(false);
+    const again = await patch(`/attribute/${attribute.id}`, { badge_in_storefront: true });
+    expect(again.status).toBe(422);
+  });
+
   it('lists with a filter, a sort and keyset pagination', async () => {
     for (const name of ['Zeta list', 'Alpha list', 'Mid list']) {
       await createAttribute({ name, input_type: 'dropdown' });

@@ -30,6 +30,7 @@ import {
   storefrontCacheHeaders,
   storefrontPreflightHeaders,
 } from '../storefront/cache.js';
+import { clientIp, isServerCall, SHOPPER_IP_HEADER } from './client-ip.js';
 import { classify, sendError, type ErrorLocalizer } from './errors.js';
 import {
   CommittedFailure,
@@ -348,6 +349,14 @@ export class Gateway implements OnApplicationBootstrap {
           });
 
     trace.principal = principal;
+    const shopperIp = headerValue(request, SHOPPER_IP_HEADER);
+    const ip = clientIp({
+      surface: operation.surface,
+      principal,
+      connectionIp: request.ip,
+      shopperIp,
+    });
+    const serverCall = isServerCall({ surface: operation.surface, principal, shopperIp });
 
     // §8.17: the credential accepted the origin (BR-F04-11), so the browser may read the answer.
     const origin = headerValue(request, 'Origin');
@@ -402,7 +411,7 @@ export class Gateway implements OnApplicationBootstrap {
     // 3b. The shopper of a Storefront request (F04 §8.2): F14 validates `X-Customer-Token` in the
     //     environment scope, in its own transaction, so an expired or revoked session is recorded
     //     even though the request fails.
-    const customer = await this.customerSession(operation, request, environment);
+    const customer = await this.customerSession(operation, request, environment, ip);
 
     // 4. API version (8.15).
     const version = resolveApiVersion({
@@ -431,7 +440,7 @@ export class Gateway implements OnApplicationBootstrap {
     // refused before anything is charged; the rest pays one request token and its estimated cost
     // up-front, and gets the difference back once the real cost is known.
     if (operation.ipRateLimitPerMinute > 0) {
-      await this.#limiter.admitIp(operation.name, request.ip, operation.ipRateLimitPerMinute);
+      await this.#limiter.admitIp(operation.name, ip, operation.ipRateLimitPerMinute);
     }
     const costed = operation.surface !== 'org';
     const estimatedCost = costed ? estimateQueryCost(operation, input) : null;
@@ -439,7 +448,8 @@ export class Gateway implements OnApplicationBootstrap {
       surface: operation.surface,
       principal,
       environment,
-      ip: request.ip,
+      ip,
+      serverCall,
     });
     if (admission) {
       void reply.headers(rateLimitHeaders(admission));
@@ -478,7 +488,7 @@ export class Gateway implements OnApplicationBootstrap {
       apiVersion: version.version,
       cursors: this.#cursors,
       request: {
-        ip: request.ip,
+        ip,
         userAgent: headerValue(request, 'User-Agent') ?? null,
         cookieHeader: headerValue(request, 'Cookie'),
         acceptLanguage: headerValue(request, 'Accept-Language'),
@@ -691,6 +701,7 @@ export class Gateway implements OnApplicationBootstrap {
     operation: Operation,
     request: FastifyRequest,
     environment: ResolvedEnvironment | null,
+    ip: string,
   ): Promise<CustomerSessionPrincipal | undefined> {
     if (operation.surface !== 'storefront' || !environment) return undefined;
     const token = headerValue(request, CUSTOMER_TOKEN_HEADER);
@@ -709,7 +720,7 @@ export class Gateway implements OnApplicationBootstrap {
       },
       () =>
         validator(token, {
-          ip: request.ip,
+          ip,
           userAgent: headerValue(request, 'User-Agent') ?? null,
         }),
     );

@@ -60,6 +60,12 @@ const PRINCIPALS: Record<string, Principal> = {
   'key-d': principal(),
   dashboard: principal({ actor: { type: 'user', id: newId() }, dashboardSession: true }),
   storefront: principal({ permissions: new Set() }),
+  server: principal({ permissions: new Set(), credentialType: 'restricted' }),
+  'server-slow': principal({
+    permissions: new Set(),
+    credentialType: 'restricted',
+    serverRatePerSecond: 5,
+  }),
 };
 const authenticator: Authenticator = {
   authenticate: (request) => {
@@ -189,11 +195,17 @@ afterAll(async () => {
   await database.stop();
 });
 
-async function call(url: string, token: string, host = 'acme-prod.eu.example.test', ip?: string) {
+async function call(
+  url: string,
+  token: string,
+  host = 'acme-prod.eu.example.test',
+  ip?: string,
+  extra: Record<string, string> = {},
+) {
   return app.inject({
     method: 'GET',
     url,
-    headers: { host, authorization: `Bearer ${token}` },
+    headers: { host, authorization: `Bearer ${token}`, ...extra },
     ...(ip ? { remoteAddress: ip } : {}),
   });
 }
@@ -373,6 +385,59 @@ describe('other buckets', () => {
     expect(
       (await call('/storefront/api/shop/s1', 'storefront', undefined, '10.0.0.8')).statusCode,
     ).toBe(200);
+  });
+});
+
+describe('BR-F04-10b: server bucket', () => {
+  const shop = (token: string, ip: string, extra: Record<string, string> = {}) =>
+    call('/storefront/api/shop/s1', token, undefined, ip, extra);
+
+  it("charges a server key's own calls to its server bucket, not to the server's address", async () => {
+    clock += 60_000;
+    // Growth Storefront plan: 250/s, burst 1 000; the per-IP bucket would stop at 60.
+    for (let sent = 0; sent < 200; sent += 1) {
+      expect((await shop('server', '10.0.1.1')).statusCode).toBe(200);
+    }
+    // The server's address keeps its whole per-IP bucket for other callers.
+    for (let sent = 0; sent < 60; sent += 1) {
+      expect((await shop('storefront', '10.0.1.1')).statusCode).toBe(200);
+    }
+    expect((await shop('storefront', '10.0.1.1')).statusCode).toBe(429);
+  });
+
+  it('charges a call that names a shopper to that shopper', async () => {
+    clock += 60_000;
+    const shopper = { 'x-shopper-ip': '192.0.2.44' };
+    for (let sent = 0; sent < 60; sent += 1) {
+      expect((await shop('server', '10.0.1.2', shopper)).statusCode).toBe(200);
+    }
+    const refused = await shop('server', '10.0.1.2', shopper);
+    expect(refused.statusCode).toBe(429);
+    expect(
+      refused.json<{ errors: { details: { bucket: string } }[] }>().errors[0]?.details.bucket,
+    ).toBe('requests');
+    // The server's own reads are still served.
+    expect((await shop('server', '10.0.1.2')).statusCode).toBe(200);
+  });
+
+  it("uses the key's server_rate_per_second with a burst of four times", async () => {
+    clock += 60_000;
+    for (let sent = 0; sent < 20; sent += 1) {
+      expect((await shop('server-slow', '10.0.1.3')).statusCode).toBe(200);
+    }
+    const refused = await shop('server-slow', '10.0.1.3');
+    expect(refused.statusCode).toBe(429);
+    expect(rateLimit(refused.headers).requests?.r).toBe(0);
+    clock += 1_000;
+    expect((await shop('server-slow', '10.0.1.3')).statusCode).toBe(200);
+  });
+
+  it('ignores the server bucket for a publishable key', async () => {
+    clock += 60_000;
+    for (let sent = 0; sent < 60; sent += 1) {
+      expect((await shop('storefront', '10.0.1.4')).statusCode).toBe(200);
+    }
+    expect((await shop('storefront', '10.0.1.4')).statusCode).toBe(429);
   });
 });
 

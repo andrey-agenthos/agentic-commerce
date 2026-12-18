@@ -122,6 +122,25 @@ The two MVP items from the same review have no slices of their own: they are par
 
 > **Ordering note:** F03 billing is not needed to *build* the product, but metering hooks (S-03 `usage.record`) are called from M0 onward against a no-op meter. Ship real billing before the first paying customer.
 
+## First storefront pull-ahead (Olymp Sport, web-shop-app)
+
+The first merchant's storefront (`web-shop-app`, a separate repository) is planned in its own phases (`B1A.n` = phase 1A items, `W0.n` = workspace setup). The parts of later slices it needs are built ahead, each as an MVP part recorded in the owning feature doc; the rest of the slice stays in its track above.
+
+| Item | Built ahead | Recorded in |
+|---|---|---|
+| B1A.1 | `best_selling` and `discount` sorts; first part of the sales ledger and `analytics_daily_product` | F07 "B1A.1 build note", F22 "B1A.1 as built" |
+| B1A.2 | System facets `price`, `on_sale`, `in_stock` in the DB facets | F06 "Built in F06.9" (Facets), F22 "B1A.2 as built" |
+| B1A.3 | Attribute public ids in storefront attribute reads; category facets with `attribute_slug` | F06 "B1A.3 as built", F08 "B1A.3 as built" |
+| B1A.4 | `badge_in_storefront`, `is_key_spec` | F06 "B1A.4 as built" |
+| B1A.7, B1A.9 | F11.1, F11.2 relations and the F11.7 `recommendations.get` MVP | F11 "Build status of F11.1, F11.2 and the F11.7 MVP" |
+| B1A.10, B1A.21 | `search.suggest` database fallback; list parameters as JSON text in GET queries | F22 "B1A.10 as built" |
+| B1A.13 | Sign-up consent through F19 `consent.subscribe` | F14 §9 `customer.register` |
+| B1A.16 | F21.3 pages, F21.5 redirects, F21.7 menus, F21.9 sitemaps (MVP parts) | F21 §16 "as built" notes |
+| B1A.20 | `compare_at_min` in the Storefront `pricing_range` | F07 "B1A.20 build note" |
+| — | F14.12 reviews, F22.1–F22.5 search, F04 `X-Shopper-IP` and server bucket, F09 local media origin, F27 `hide_when_empty` fix | F14 §16 "F14.12 build notes", F22 "F22.1"–"F22.5 as built", F04 BR-F04-10a/b, F09 §8.5.1, F27 §8.7 and §16 F27.6 notes |
+
+**W0.3 Olymp dev seed.** `pnpm db:seed:olymp` (`apps/api/src/seed/olymp.ts`, `olymp-seed.ts`) runs the `pnpm db:seed` dev user and demo organization, then creates the stores `fitnesoprema` and `proteini` in that organization through the store provisioning service (production environment only, no sandbox), waits for provisioning, and mints one live secret key named `olymp-seed` per environment (a rerun revokes the previous one). It writes `{ stores: [{ slug, api_url, secret_key }] }` to `OLYMP_SEED_OUT` (default `.local/olymp-seed.json`, git-ignored, mode 600), where web-shop-app's `seed:catalog` reads it and creates locales, channel, publishable key and catalog through the Admin API. It refuses to run with `NODE_ENV=production` or against a database host other than `localhost`, `127.0.0.1` or `::1`. Like the dev seed, it is local tooling that writes the platform's own provisioning and `api_key` rows directly; it is never part of a deployed app.
+
 ## Critical path
 
 ```

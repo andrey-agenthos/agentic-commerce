@@ -145,6 +145,8 @@ export const productTypesMessages = {
     valuesCount: m('assign.values_count', '{count, plural, one {# value} other {# values}}'),
     numeric: m('assign.numeric', 'Numeric · {unit}'),
     variantOption: m('assign.variant_option', 'Variant option'),
+    keySpec: m('assign.col.key_spec', 'Key spec'),
+    keySpecLimit: m('assign.key_spec_limit', 'Up to {max} key specs per product type.'),
     optionNotEligible: m(
       'assign.option_not_eligible',
       'Only dropdown, swatch, yes/no and number attributes can be options.',

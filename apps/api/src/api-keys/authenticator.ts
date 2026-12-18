@@ -154,6 +154,9 @@ export class ApiKeyAuthenticator implements Authenticator {
       environmentAccess: [key.environment_id],
       permissions,
       ...(key.api_version ? { pinnedApiVersion: key.api_version } : {}),
+      ...(key.server_rate_per_second !== null && {
+        serverRatePerSecond: key.server_rate_per_second,
+      }),
     };
   }
 

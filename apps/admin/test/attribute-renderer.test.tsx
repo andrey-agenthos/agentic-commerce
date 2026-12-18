@@ -50,6 +50,7 @@ export function attribute(overrides: Partial<Attribute>): Attribute {
     value_required: false,
     visible_in_storefront: true,
     filterable_in_storefront: false,
+    badge_in_storefront: false,
     filterable_in_dashboard: false,
     available_in_grid: false,
     storefront_search_weight: 'none',

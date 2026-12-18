@@ -1,0 +1,446 @@
+import { db, newId, runInScope, schema, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateToken } from '../src/api-keys/token.js';
+import { searchIndexBuilder } from '../src/search/index-builder.js';
+import { decimalOf, minorOf } from '../src/search/storefront-search.js';
+import { stopWordsFor } from '../src/search/stop-words.js';
+import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
+
+/**
+ * F22.5 storefront search and browse (§8.3–§8.6, §9.1.1, §9.1.2): accents and stemming
+ * (AC-F22-02), typos without identifier typos (AC-F22-03), exact identifiers first (AC-F22-04),
+ * the result window (AC-F22-08), redirects (AC-F22-11), out-of-stock ranking (AC-F22-15),
+ * synonyms, stop words, facets, filters, pins and the database fallback of browse.
+ */
+
+type Result = { status: number; body: Json };
+type Hit = {
+  id: string;
+  name: string;
+  position: number;
+  match_type: string;
+  pinned: boolean;
+  availability: string;
+  matched_variants: { id: string; sku: string | null }[];
+  price: { min: { amount: string; currency: string } | null };
+};
+type Facet = {
+  key: string;
+  type: string;
+  count_true?: number;
+  values?: { value: string; count: number; selected: boolean }[];
+  stats?: { min: string | null; max: string | null };
+};
+type Search = {
+  total: number;
+  page: number;
+  per_page: number;
+  next_cursor: string | null;
+  index_version: number | null;
+  hits: Hit[];
+  facets: Facet[];
+  redirect: { url: string; target_type: string } | null;
+  active_filters: { key: string; values: string[]; label: string }[];
+  sort: { applied: string; options: string[] };
+  flags: { degraded: boolean; locale_fallback: boolean };
+  query?: { normalized: string; query_truncated: boolean };
+  context?: { type: string; id: string | null; name: string | null };
+};
+type Product = { id: string; variants: { id: string }[] };
+
+let app: CatalogApp;
+let admin: string;
+let pk: string;
+let channel: { uuid: string; id: string };
+let other: { uuid: string; id: string };
+let category: { id: string };
+let bed: Product;
+let runner: Product;
+let walker: Product;
+let shirt: Product;
+const run = String(Date.now()).slice(-6);
+
+const post = (url: string, body: Json = {}) => app.call(admin, 'POST', url, body);
+const patch = (url: string, body: Json = {}) => app.call(admin, 'PATCH', url, body);
+const get = (url: string) => app.call(admin, 'GET', url);
+const store = (url: string) => app.call(pk, 'GET', url, undefined, 'storefront');
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body shape
+const ok = <T = Json>(result: Result, status = 200): T => {
+  expect(result.status, JSON.stringify(result.body)).toBe(status);
+  return result.body as unknown as T;
+};
+const errorCode = (result: Result) =>
+  (result.body as { errors?: { code: string; field?: string }[] }).errors?.[0];
+const query = (params: Record<string, unknown>) =>
+  Object.entries(params)
+    .map(
+      ([key, value]) =>
+        `${key}=${encodeURIComponent(typeof value === 'string' ? value : JSON.stringify(value))}`,
+    )
+    .join('&');
+const searchRaw = (params: Record<string, unknown>, target = channel) =>
+  store(`/search/products?${query({ channel: target.id, ...params })}`);
+const search = async (params: Record<string, unknown>) => ok<Search>(await searchRaw(params));
+const browse = async (params: Record<string, unknown>, target = channel) =>
+  ok<Search>(await store(`/search/browse?${query({ channel: target.id, ...params })}`));
+const names = (result: Search) => result.hits.map((hit) => hit.name);
+
+let settingsVersion = 0;
+async function ranking(outOfStock: 'keep' | 'demote' | 'bottom' | 'hide') {
+  const updated = ok<{ version: number }>(
+    await patch('/search-settings', {
+      ...(settingsVersion > 0 ? { expected_version: settingsVersion } : {}),
+      ranking: {
+        popularity_weight: 0,
+        out_of_stock: outOfStock,
+        out_of_stock_factor: 0.5,
+        personalization_weight: 0,
+        new_arrival_days: 30,
+        new_arrival_boost: 0,
+        exact_identifier_boost: true,
+      },
+    }),
+  );
+  settingsVersion = updated.version;
+}
+
+/** Runs the worker's jobs until no build is in progress and no task is due. */
+async function settle() {
+  const builder = searchIndexBuilder();
+  for (let round = 0; round < 30; round += 1) {
+    await builder.tasks();
+    await builder.tick();
+    const busy = await app.inEnvironment(() =>
+      db.execute(sql`
+        select 1 from search_index where status in ('building', 'catching_up', 'validating')
+        union all
+        select 1 from search_index_task where not_before <= now()`),
+    );
+    if (busy.rows.length === 0) return;
+  }
+  throw new Error('search indexing did not settle');
+}
+
+const activate = (target: { uuid: string }) =>
+  app.inEnvironment(() =>
+    db
+      .update(schema.channel)
+      .set({ status: 'active' })
+      .where(sql`${schema.channel.id} = ${target.uuid}`),
+  );
+
+beforeAll(async () => {
+  app = await startCatalogApp({ slug: 'f22-storefront-search' });
+  channel = await app.seedChannel('PL', 'PLN');
+  await activate(channel);
+  // AC-F22-02: a Polish channel (analyzer polish_morfologik).
+  await app.inEnvironment(async () => {
+    await db
+      .insert(schema.environmentLocale)
+      .values({ locale: 'pl', sort_order: 1 })
+      .onConflictDoNothing();
+    await db
+      .update(schema.channel)
+      .set({ default_locale: 'pl' })
+      .where(sql`${schema.channel.id} = ${channel.uuid}`);
+  });
+  admin = await app.seedKey([
+    'channels:read',
+    'categories:read',
+    'categories:write',
+    'products:read',
+    'products:write',
+    'products:publish',
+    'product_types:read',
+    'product_types:write',
+    'search_settings:read',
+    'search_settings:write',
+    'search_settings:reindex',
+  ]);
+  const generated = generateToken('publishable', 'live');
+  await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
+    db.insert(schema.apiKey).values({
+      id: newId(),
+      organization_id: app.orgId,
+      store_id: app.env.storeId,
+      environment_id: app.env.id,
+      kind: 'publishable',
+      mode: 'live',
+      name: `storefront-${generated.hint}`,
+      token_prefix: generated.prefix as 'pk_live_',
+      token_hint: generated.hint,
+      secret_hash: null,
+      hash_key_id: null,
+      publishable_token: generated.token,
+      permissions: null,
+      status: 'active',
+    }),
+  );
+  pk = generated.token;
+  const type = ok<{ id: string }>(
+    await post('/product-type', { name: uniqueName('Sklep'), has_variants: false }),
+    201,
+  );
+  category = ok<{ id: string }>(
+    await post('/category', { name: `Meble ${run}`, slug: `meble-${run}` }),
+    201,
+  );
+  const shoes = ok<{ id: string }>(
+    await post('/category', { name: `Obuwie ${run}`, slug: `obuwie-${run}` }),
+    201,
+  );
+  const make = async (name: string, variant: Json, extra: Json = {}): Promise<Product> =>
+    ok<Product>(
+      await post('/product', {
+        product_type: type.id,
+        name,
+        status: 'active',
+        primary_category: shoes.id,
+        channel_listings: [
+          {
+            channel: channel.id,
+            is_published: true,
+            published_at: new Date(Date.now() - 300_000).toISOString(),
+          },
+        ],
+        variants: [
+          {
+            sku: `SKU-${String(Math.random()).slice(2, 10)}`,
+            track_inventory: false,
+            channel_listings: [{ channel: channel.id, price: '100.00' }],
+            ...variant,
+          },
+        ],
+        ...extra,
+      }),
+      201,
+    );
+  bed = await make('Łóżko drewniane', {}, { primary_category: category.id });
+  runner = await make('Sneakers Run', { gtin: '5901234123457' });
+  // Tracked without stock: out of stock (F10).
+  walker = await make('Sneakers Walk', { track_inventory: true });
+  shirt = await make('Koszulka czarna', {
+    sku: 'TSH-BLK-M',
+    channel_listings: [{ channel: channel.id, price: '49.90' }],
+  });
+  await searchIndexBuilder().tick({ ensure: true });
+  await settle();
+  // A channel created after the build has no live index yet.
+  other = await app.seedChannel('CZ', 'CZK');
+  await activate(other);
+}, 180_000);
+
+afterAll(async () => {
+  await app.stop();
+});
+
+describe('F22.5 helpers', () => {
+  it('formats and parses amounts in minor units', () => {
+    expect(decimalOf(4990, 2)).toBe('49.90');
+    expect(decimalOf(5, 2)).toBe('0.05');
+    expect(decimalOf(1200, 0)).toBe('1200');
+    expect(minorOf('49.9', 2)).toBe(4990);
+    expect(minorOf('49.999', 2)).toBeNull();
+    expect(minorOf('abc', 2)).toBeNull();
+  });
+
+  it('builds the stop words of a locale (BR-F22-022)', () => {
+    expect(stopWordsFor('pl', {}).has('i')).toBe(true);
+    const own = stopWordsFor('pl', { pl: { use_default: false, add: ['Dla'], remove: [] } });
+    expect([...own]).toEqual(['dla']);
+    expect(
+      stopWordsFor('bs-BA', { bs: { use_default: true, add: [], remove: ['i'] } }).has('i'),
+    ).toBe(false);
+  });
+});
+
+describe('F22.5 products.search (§9.1.1)', () => {
+  it('finds a Polish name without its diacritics (AC-F22-02)', async () => {
+    const result = await search({ q: 'lozko' });
+    const [index] = await app
+      .inEnvironment(() =>
+        db.execute<{ locale: string }>(sql`select locale from search_index where status = 'live'`),
+      )
+      .then((found) => found.rows);
+    expect(index?.locale).toBe('pl');
+    expect(names(result).slice(0, 3)).toContain('Łóżko drewniane');
+    expect(result.query?.normalized).toBe('lozko');
+    expect(result.index_version).toBe(1);
+    const hit = result.hits.find((entry) => entry.id === bed.id);
+    expect(hit?.price.min).toEqual({ amount: '100.00', currency: 'PLN' });
+    expect(hit?.match_type).toBe('text');
+  });
+
+  it('tolerates a typo but never in identifiers (AC-F22-03)', async () => {
+    expect(names(await search({ q: 'sneakrs' }))).toEqual(
+      expect.arrayContaining(['Sneakers Run', 'Sneakers Walk']),
+    );
+    const sku = await search({ q: 'TSH-BLK-N' });
+    expect(sku.hits.some((hit) => hit.match_type === 'exact_identifier')).toBe(false);
+    const exact = await search({ q: 'tsh-blk-m' });
+    expect(exact.hits[0]).toMatchObject({ id: shirt.id, match_type: 'exact_identifier' });
+  });
+
+  it('puts the exact GTIN match first with its variant (AC-F22-04)', async () => {
+    const result = await search({ q: '5901234123457' });
+    expect(result.hits[0]).toMatchObject({
+      id: runner.id,
+      position: 1,
+      match_type: 'exact_identifier',
+    });
+    expect(result.hits[0]?.matched_variants.map((variant) => variant.id)).toEqual([
+      runner.variants[0]?.id,
+    ]);
+  });
+
+  it('refuses pages beyond the result window (AC-F22-08)', async () => {
+    const result = await searchRaw({ q: 'sneakers', page: 42, per_page: 24 });
+    expect(result.status).toBe(422);
+    expect(errorCode(result)?.code).toBe('SEARCH_RESULT_WINDOW_EXCEEDED');
+    const fine = await search({ q: 'sneakers', page: 1, per_page: 1 });
+    expect(fine.hits).toHaveLength(1);
+    expect(fine.total).toBe(2);
+    expect(fine.next_cursor).not.toBeNull();
+    const next = await search({ q: 'sneakers', per_page: 1, after: fine.next_cursor });
+    expect(next.page).toBe(2);
+    expect(next.hits[0]?.id).not.toBe(fine.hits[0]?.id);
+  });
+
+  it('answers a redirect without hits and counts it (AC-F22-11)', async () => {
+    const created = ok<{ id: string }>(
+      await post('/search-redirect', {
+        name: uniqueName('Zwroty'),
+        queries: [`returns ${run}`],
+        target_type: 'url',
+        target_url: '/pages/returns-policy',
+      }),
+      201,
+    );
+    const result = await search({ q: `Returns ${run} ` });
+    expect(result.redirect).toEqual({
+      url: '/pages/returns-policy',
+      target_type: 'url',
+      target_id: null,
+    });
+    expect(result.total).toBe(0);
+    expect(result.hits).toEqual([]);
+    const redirect = ok<{ hit_count: number; last_hit_at: string | null }>(
+      await get(`/search-redirect/${created.id}`),
+    );
+    expect(redirect.hit_count).toBe(1);
+    expect(redirect.last_hit_at).not.toBeNull();
+  });
+
+  it('demotes, sinks or hides out-of-stock products (AC-F22-15)', async () => {
+    await ranking('demote');
+    const demoted = await search({ q: 'sneakers', facets: 'in_stock' });
+    expect(names(demoted)).toEqual(['Sneakers Run', 'Sneakers Walk']);
+    expect(demoted.hits[1]).toMatchObject({ id: walker.id, availability: 'out_of_stock' });
+
+    await ranking('bottom');
+    expect(names(await search({ q: 'sneakers', sort: 'name_desc' }))).toEqual([
+      'Sneakers Run',
+      'Sneakers Walk',
+    ]);
+
+    await ranking('hide');
+    const hidden = await search({ q: 'sneakers', facets: 'in_stock,price' });
+    expect(names(hidden)).toEqual(['Sneakers Run']);
+    expect(hidden.facets.find((facet) => facet.key === 'in_stock')?.count_true).toBe(1);
+    await ranking('demote');
+  });
+
+  it('expands synonyms and drops stop words (BR-F22-021, BR-F22-022)', async () => {
+    ok(
+      await post('/search-synonym', {
+        type: 'one_way',
+        locale: 'pl',
+        input_terms: [`buty${run}`],
+        synonyms: ['sneakers'],
+      }),
+      201,
+    );
+    expect(names(await search({ q: `buty${run}` }))).toEqual(
+      expect.arrayContaining(['Sneakers Run']),
+    );
+    expect(names(await search({ q: 'łóżko i' }))).toContain('Łóżko drewniane');
+  });
+
+  it('filters by facets and explains unknown ones (§8.5, E-07)', async () => {
+    const cheap = await search({
+      q: '',
+      filters: { price: { max: '50.00' } },
+      facets: ['price', 'category'],
+    });
+    expect(names(cheap)).toEqual(['Koszulka czarna']);
+    expect(cheap.active_filters).toEqual([
+      expect.objectContaining({ key: 'price', values: ['50.00'] }),
+    ]);
+    const inCategory = await search({ filters: { category_ids: [category.id] } });
+    expect(names(inCategory)).toEqual(['Łóżko drewniane']);
+    const categories = (await search({ facets: 'category' })).facets.find(
+      (facet) => facet.key === 'category',
+    );
+    expect(categories?.values?.find((value) => value.value === category.id)?.count).toBe(1);
+
+    const unknown = await searchRaw({ filters: { colour: ['red'] } });
+    expect(errorCode(unknown)).toMatchObject({
+      code: 'SEARCH_INVALID_FILTER',
+      field: 'filters.colour',
+    });
+    const reversed = await searchRaw({ filters: { price: { min: '9', max: '1' } } });
+    expect(errorCode(reversed)?.code).toBe('SEARCH_INVALID_FILTER');
+  });
+
+  it('pins products of a live rule (§8.6)', async () => {
+    const rule = ok<{ id: string }>(
+      await post('/search-merchandising-rule', {
+        name: uniqueName('Pin'),
+        trigger_type: 'query',
+        query_match: 'exact',
+        queries: ['sneakers'],
+        actions: { pins: [{ product_id: bed.id, position: 1 }] },
+      }),
+      201,
+    );
+    ok(await post(`/search-merchandising-rule/${rule.id}/activate`));
+    const result = await search({ q: 'sneakers' });
+    expect(result.hits[0]).toMatchObject({ id: bed.id, pinned: true, match_type: 'pinned' });
+    expect(result.total).toBe(3);
+    // Pins must pass the shopper's filters (BR-F22-017).
+    const filtered = await search({ q: 'sneakers', filters: { price: { min: '60' } } });
+    expect(filtered.hits.some((hit) => hit.id === bed.id)).toBe(true);
+    const excluded = await search({ q: 'sneakers', filters: { ids: [runner.id] } });
+    expect(names(excluded)).toEqual(['Sneakers Run']);
+    ok(await post(`/search-merchandising-rule/${rule.id}/pause`));
+  });
+
+  it('browses with an empty query and answers SEARCH_UNAVAILABLE without an index (E-03)', async () => {
+    const all = await search({ q: '' });
+    expect(all.total).toBe(4);
+    expect(all.sort.applied).toBe('featured');
+    expect(all.hits.every((hit) => hit.match_type === 'browse')).toBe(true);
+    const none = await searchRaw({ q: 'x' }, other);
+    expect(none.status).toBe(503);
+    expect(errorCode(none)?.code).toBe('SEARCH_UNAVAILABLE');
+  });
+});
+
+describe('F22.5 products.list (§9.1.2)', () => {
+  it('lists a category with its context', async () => {
+    const result = await browse({ category: category.id });
+    expect(names(result)).toEqual(['Łóżko drewniane']);
+    expect(result.context).toMatchObject({ type: 'category', id: category.id });
+    expect(result.flags.degraded).toBe(false);
+    const missing = await store(
+      `/search/browse?${query({ channel: channel.id, category: 'nie-ma-takiej' })}`,
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it('falls back to the database listing without a live index (§8.12)', async () => {
+    const result = await browse({}, other);
+    expect(result.flags.degraded).toBe(true);
+    expect(result.facets).toEqual([]);
+  });
+});
