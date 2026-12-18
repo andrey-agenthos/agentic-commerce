@@ -207,7 +207,7 @@ export async function startCatalogApp(options: {
 
   async function call(
     token: string | undefined,
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
     url: string,
     body?: Json,
     surface: 'admin' | 'storefront' = 'admin',

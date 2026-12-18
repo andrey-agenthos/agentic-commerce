@@ -141,6 +141,17 @@ const publicIdOf = (reg: TranslatableEntity, uuid: string): string =>
 
 const toIso = (value: unknown): string => new Date(value as string | Date).toISOString();
 
+/** A Postgres unique violation (23505) of `constraint`, unwrapped from drizzle's query error. */
+function violates(error: unknown, constraint: string): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    const candidate = current as { code?: unknown; constraint?: unknown; cause?: unknown };
+    if (candidate.code === '23505') return candidate.constraint === constraint;
+    current = candidate.cause;
+  }
+  return false;
+}
+
 export async function writeTranslationRow(
   scope: { environmentId: string; actor: { type: string; id: string | null } },
   reg: TranslatableEntity,
@@ -379,6 +390,9 @@ export function translationsHandlers(deps: TranslationsDependencies) {
           details: { max_length: field.maxLength },
         });
       }
+      if (value !== null && field.pattern && !field.pattern.test(value)) {
+        throw new ApiError({ code: 'INVALID_FORMAT', field: `fields.${name}` });
+      }
       patch[name] = value;
     }
 
@@ -411,15 +425,23 @@ export function translationsHandlers(deps: TranslationsDependencies) {
         field.name in patch ? (patch[field.name] ?? null) : (existing?.values[field.name] ?? null);
     }
     const hash = sourceHash(source.values);
-    await writeTranslationRow(
-      { environmentId: environmentOf(context).id, actor: actorOf(context) },
-      reg,
-      uuid,
-      locale,
-      values,
-      status,
-      hash,
-    );
+    try {
+      await writeTranslationRow(
+        { environmentId: environmentOf(context).id, actor: actorOf(context) },
+        reg,
+        uuid,
+        locale,
+        values,
+        status,
+        hash,
+      );
+    } catch (error) {
+      const unique = reg.fields.find(
+        (field) => field.uniqueIndex !== undefined && violates(error, field.uniqueIndex),
+      );
+      if (unique) throw new ApiError({ code: 'UNIQUE', field: `fields.${unique.name}` });
+      throw error;
+    }
     invalidateCoverage(environmentOf(context).id);
 
     const changed = reg.fields
