@@ -120,6 +120,8 @@ import './inventory-events.js';
 export * from './inventory-events.js';
 import './inventory-pickup.js';
 export * from './inventory-pickup.js';
+import './inventory-transfers.js';
+export * from './inventory-transfers.js';
 import './delivery-options.js';
 export * from './delivery-options.js';
 import './attribute-assignment.js';
