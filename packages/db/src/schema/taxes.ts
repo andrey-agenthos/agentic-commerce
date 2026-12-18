@@ -24,6 +24,8 @@ import {
 } from '../columns.js';
 import { newId } from '../id.js';
 import { channel } from './channels.js';
+import { customerGroup } from './customer-groups.js';
+import { customer } from './customers.js';
 import { country, countrySubdivision } from './reference-data.js';
 import { environment } from './tenancy.js';
 
@@ -308,6 +310,98 @@ export const channelTaxConfig = pgTable(
     check(
       'channel_tax_config_exceptions_array',
       sql`jsonb_typeof(${t.country_exceptions}) = 'array'`,
+    ),
+  ],
+);
+
+// F12 §5.5, slice F12.5: customer and customer-group tax exemptions (BR-F12-30..33).
+export const TAX_EXEMPTION_SUBJECTS = ['customer', 'customer_group'] as const;
+export const TAX_EXEMPTION_KINDS = ['exempt', 'reverse_charge'] as const;
+export const TAX_EXEMPTION_REASONS = [
+  'resale',
+  'nonprofit',
+  'government',
+  'diplomatic',
+  'education',
+  'medical',
+  'agricultural',
+  'manufacturing',
+  'export',
+  'b2b_verified',
+  'other',
+] as const;
+export const TAX_EXEMPTION_STATUSES = [
+  'pending_review',
+  'active',
+  'rejected',
+  'revoked',
+  'expired',
+] as const;
+
+export const taxExemption = pgTable(
+  'tax_exemption',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    subject_type: text('subject_type', { enum: TAX_EXEMPTION_SUBJECTS }).notNull(),
+    customer_id: uuid('customer_id').references(() => customer.id, { onDelete: 'cascade' }),
+    customer_group_id: uuid('customer_group_id').references(() => customerGroup.id, {
+      onDelete: 'restrict',
+    }),
+    kind: text('kind', { enum: TAX_EXEMPTION_KINDS }).notNull().default('exempt'),
+    reason: text('reason', { enum: TAX_EXEMPTION_REASONS }).notNull(),
+    reason_note: text('reason_note'),
+    certificate_number: text('certificate_number'),
+    // F09 private asset; validated by F09 once its asset ops land (91 rule 3).
+    certificate_asset_id: uuid('certificate_asset_id'),
+    issuing_country: char('issuing_country', { length: 2 }).references(() => country.code),
+    issuing_subdivision: text('issuing_subdivision'),
+    countries: char('countries', { length: 2 })
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    subdivisions: text('subdivisions')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    tax_class_ids: uuid('tax_class_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    applies_to_shipping: boolean('applies_to_shipping').notNull().default(true),
+    valid_from: date('valid_from')
+      .notNull()
+      .default(sql`current_date`),
+    valid_until: date('valid_until'),
+    status: text('status', { enum: TAX_EXEMPTION_STATUSES }).notNull().default('active'),
+    tax_app_exemption_code: text('tax_app_exemption_code'),
+    reviewed_by_type: text('reviewed_by_type').$type<ActorType>(),
+    reviewed_by_id: uuid('reviewed_by_id'),
+    reviewed_at: timestamptz('reviewed_at'),
+    rejection_reason: text('rejection_reason'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('ix_txe_customer').on(t.environment_id, t.customer_id, t.status),
+    index('ix_txe_group').on(t.environment_id, t.customer_group_id, t.status),
+    index('ix_txe_expiry').on(t.environment_id, t.status, t.valid_until),
+    oneOf('tax_exemption_subject_enum', t.subject_type, TAX_EXEMPTION_SUBJECTS),
+    oneOf('tax_exemption_kind_enum', t.kind, TAX_EXEMPTION_KINDS),
+    oneOf('tax_exemption_reason_enum', t.reason, TAX_EXEMPTION_REASONS),
+    oneOf('tax_exemption_status_enum', t.status, TAX_EXEMPTION_STATUSES),
+    check(
+      'tax_exemption_subject',
+      sql`(${t.subject_type} = 'customer' and ${t.customer_id} is not null and ${t.customer_group_id} is null)
+        or (${t.subject_type} = 'customer_group' and ${t.customer_group_id} is not null and ${t.customer_id} is null)`,
+    ),
+    check('tax_exemption_reason_note', sql`${t.reason} <> 'other' or ${t.reason_note} is not null`),
+    check('tax_exemption_reason_note_length', sql`char_length(${t.reason_note}) <= 500`),
+    check('tax_exemption_certificate_length', sql`char_length(${t.certificate_number}) <= 64`),
+    check('tax_exemption_app_code_length', sql`char_length(${t.tax_app_exemption_code}) <= 32`),
+    check('tax_exemption_rejection_length', sql`char_length(${t.rejection_reason}) <= 500`),
+    check(
+      'tax_exemption_validity',
+      sql`${t.valid_until} is null or ${t.valid_until} >= ${t.valid_from}`,
     ),
   ],
 );

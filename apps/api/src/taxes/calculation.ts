@@ -22,6 +22,8 @@ import {
 } from './engine/engine.js';
 import { parseDecimal } from './engine/money.js';
 import { invalid } from './errors.js';
+import { CustomerGroupPricingContext } from '../customers/groups.js';
+import { exemptionMatcher } from './exemptions.js';
 import type { TaxesDependencies } from './ports.js';
 
 type ChannelConfigRow = Awaited<ReturnType<typeof channelConfigOf>>;
@@ -255,6 +257,18 @@ export function calculationHandlers(deps: TaxesDependencies) {
       shippingRef: input.shipping?.tax_class_id,
     });
     const isEstimate = input.purpose === 'estimate';
+    const customerId =
+      input.customer_id === undefined ? null : (decodePublicId('cus', input.customer_id) ?? null);
+    if (input.customer_id !== undefined && customerId === null) {
+      throw invalid('customer_id', 'Not a customer id.');
+    }
+    // F12.5 BR-F12-30: the customer's (and its groups') exemptions for the destination.
+    const exemptions = await exemptionMatcher(
+      customerId,
+      deps.customers ?? new CustomerGroupPricingContext(),
+      prepared.engine.address,
+      input.tax_point_date ?? new Date().toISOString().slice(0, 10),
+    );
     // F12.6 adds the tax app path; until then a channel set to `tax_app` falls back to flat rates.
     const usesApp = prepared.strategy === 'tax_app';
     const result = calculateFlatRates({
@@ -272,6 +286,7 @@ export function calculationHandlers(deps: TaxesDependencies) {
             taxClass: prepared.shippingClass(),
           }
         : null,
+      exemptionFor: exemptions.exemptionFor,
       isEstimate,
       source: usesApp ? 'fallback_flat_rates' : 'flat_rates',
       trace,

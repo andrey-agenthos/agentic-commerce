@@ -9,7 +9,9 @@ import type {
   TaxResult,
 } from '../checkout/pricing/steps.js';
 import { unitsOf } from '../checkout/pricing/steps.js';
+import { CustomerGroupPricingContext } from '../customers/groups.js';
 import { prepare } from './calculation.js';
+import { exemptionMatcher, type CustomerGroupsOf } from './exemptions.js';
 import { calculateFlatRates, type EngineLine } from './engine/engine.js';
 
 // F12 §8.5 `tax.calculate` for the F15 pricing pipeline (step 6, F15 §8.1): the tax address
@@ -96,7 +98,10 @@ function taxAddress(
 }
 
 export class CheckoutTaxes implements TaxCalculator {
-  constructor(private readonly app: CheckoutTaxApp = new NoCheckoutTaxApp()) {}
+  constructor(
+    private readonly app: CheckoutTaxApp = new NoCheckoutTaxApp(),
+    private readonly groups: CustomerGroupsOf = new CustomerGroupPricingContext(),
+  ) {}
 
   async calculate(
     ctx: PricingContext,
@@ -139,6 +144,13 @@ export class CheckoutTaxes implements TaxCalculator {
       taxExemptionId: null,
     });
 
+    // F12.5 BR-F12-30: the shopper's (and its groups') exemptions for the tax address.
+    const exemptions = await exemptionMatcher(
+      ctx.customerId,
+      this.groups,
+      prepared.engine.address,
+      ctx.now.toISOString().slice(0, 10),
+    );
     let result: TaxCalculation | null = null;
     let fellBack = false;
     const usesApp =
@@ -192,6 +204,7 @@ export class CheckoutTaxes implements TaxCalculator {
           shipping: shippingIn
             ? { total: shippingIn.amount, taxClass: prepared.shippingClass() }
             : null,
+          exemptionFor: exemptions.exemptionFor,
           isEstimate: isEstimate || fellBack,
           source: fellBack || usesApp ? 'fallback_flat_rates' : 'flat_rates',
           trace: false,
@@ -226,7 +239,7 @@ export class CheckoutTaxes implements TaxCalculator {
       lines,
       shipping,
       error: null,
-      taxExemptionId: null,
+      taxExemptionId: exemptions.used(),
     };
   }
 
@@ -236,7 +249,9 @@ export class CheckoutTaxes implements TaxCalculator {
       select concat_ws(':',
         (select version::text from channel_tax_config where channel_id = ${ctx.channelId}),
         (select version::text from tax_configuration limit 1),
-        (select max(updated_at)::text from ${schema.taxClassCountryRate})) as v`);
+        (select max(updated_at)::text from ${schema.taxClassCountryRate}),
+        (select max(updated_at)::text from ${schema.taxExemption}
+          where customer_id = ${ctx.customerId} or subject_type = 'customer_group')) as v`);
     return rows.rows[0]?.v ?? 'none';
   }
 }

@@ -86,7 +86,7 @@ import { LayoutsModule } from './layouts/layouts.module.js';
 import type { LayoutsDependencies } from './layouts/ports.js';
 import { LocalesModule } from './locales/locales.module.js';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module.js';
-import { TaxesModule } from './taxes/taxes.module.js';
+import { TaxesModule, type TaxesModuleConfig } from './taxes/taxes.module.js';
 import { ChannelSettingsRegistry } from './channels/providers.js';
 import { ChannelShippingProvider } from './shipping/channel-shipping.js';
 import { CarrierConnectionReferences } from './shipping/carriers/references.js';
@@ -165,6 +165,8 @@ export class AppModule implements OnApplicationShutdown {
       collections?: CollectionsModuleConfig;
       discounts?: DiscountsModuleConfig;
       priceLists?: PriceListsModuleConfig;
+      /** F12.5: the jobs connection of the exemption expiry job. */
+      taxes?: TaxesModuleConfig;
       /** Ports of orders (F18): channel restriction, store numbering, clock; tests inject fakes. */
       orders?: OrdersModuleOptions;
       /** F15: ports of the checkout module (catalog, pricing steps, clock); tests inject fakes. */
@@ -207,6 +209,7 @@ export class AppModule implements OnApplicationShutdown {
       collections,
       discounts,
       priceLists,
+      taxes,
       orders,
       checkout,
       integrations,
@@ -281,7 +284,7 @@ export class AppModule implements OnApplicationShutdown {
                 swap: new DbDefaultLocaleSwap({ audit: new DatabaseAuditWriter() }),
               }),
               ExchangeRatesModule.forRoot(),
-              TaxesModule.forRoot(),
+              TaxesModule.forRoot({}, taxes),
               TranslationsModule.forRoot(),
               StaffNotificationsModule.forRoot(),
               SavedViewsModule.forRoot(),

@@ -49,6 +49,7 @@ import type { InventoryModuleOptions } from './inventory/ports.js';
 import type { DiscountsModuleConfig } from './discounts/discounts.module.js';
 import { DerivedGiftCardKeys } from './discounts/gift-card-codes.js';
 import type { PriceListsModuleConfig } from './price-lists/price-lists.module.js';
+import type { TaxesModuleConfig } from './taxes/taxes.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
 import type { OrdersModuleOptions } from './orders/ports.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
@@ -127,6 +128,7 @@ export async function createApp(
     discounts?: DiscountsModuleConfig;
     /** F12: the ports of the price list module and the Redis connection of its scheduler. */
     priceLists?: PriceListsModuleConfig;
+    taxes?: TaxesModuleConfig;
     /** F15: the ports of the checkout module (catalog, pricing steps, clock); tests inject fakes. */
     checkout?: CheckoutModuleOptions;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
@@ -241,6 +243,7 @@ export async function createApp(
     discounts?: DiscountsModuleConfig;
     /** F12: the ports of the price list module and the Redis connection of its scheduler. */
     priceLists?: PriceListsModuleConfig;
+    taxes?: TaxesModuleConfig;
     /** F15: the ports of the checkout module (catalog, pricing steps, clock); tests inject fakes. */
     checkout?: CheckoutModuleOptions;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
@@ -330,6 +333,7 @@ export async function createApp(
         ...options.discounts,
       },
       priceLists: { jobsConnection: jobsRedis, ...options.priceLists },
+      taxes: { jobsConnection: jobsRedis, ...options.taxes },
       integrations: { jobsConnection: jobsRedis, ...options.integrations },
       payments: { jobsConnection: jobsRedis, ...options.payments },
       media: { jobsConnection: jobsRedis, ...options.media },
