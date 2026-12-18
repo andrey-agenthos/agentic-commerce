@@ -26,6 +26,7 @@ import {
   emitCheckoutEvent,
   loadAdminCheckout,
   loadStorefrontCheckout,
+  selectCheckout,
   type CheckoutRow,
   type LineRow,
 } from './store.js';
@@ -267,6 +268,11 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
         .where(eq(schema.checkout.id, current.id))
         .returning();
       const done = completed ?? current;
+      const original =
+        done.recovered_from_checkout_id === null
+          ? undefined
+          : await selectCheckout(done.recovered_from_checkout_id, false);
+      const recoverySource = done.recovery_source ?? original?.recovery_source ?? null;
       await emitCheckoutEvent(context, 'checkout.completed', done, {
         checkout_id: encodePublicId('chk', done.id),
         order_id: encodePublicId('ord', order.id),
@@ -276,6 +282,12 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
         total_gross: money(done.total_gross_amount, decimals),
         currency: done.currency,
         completed_by: completedBy,
+        recovered: done.recovered_at !== null || done.recovered_from_checkout_id !== null,
+        recovery_source: recoverySource,
+        recovered_from_checkout_id:
+          done.recovered_from_checkout_id === null
+            ? null
+            : encodePublicId('chk', done.recovered_from_checkout_id),
       });
       return {
         order: { ...order, id: encodePublicId('ord', order.id) },
