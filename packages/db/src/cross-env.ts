@@ -85,6 +85,8 @@ export const CROSS_ENV_REASONS = {
     "F10.11: the nightly reconciliation job lists the environments whose stock rows changed in the last 48 hours, then checks and corrects the cached quantities inside each environment's scope.",
   preorder_conversion_scan:
     "F10.8: the 1-minute preorder job lists the environments that have preorder allocations of variants no longer in preorder, then converts them inside each environment's scope.",
+  stock_notification_scan:
+    "F10.12: the 1-minute back-in-stock job lists the environments with pending notify-me requests, then expires old ones and dispatches waves inside each environment's scope.",
   reservation_sweep_claim:
     "F10.6: the 60-second reservation sweeper lists the environments that have expired checkout reservations, then deletes them and corrects the reserved quantities inside each environment's scope.",
   integration_definition_seed:

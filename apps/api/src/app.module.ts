@@ -24,7 +24,10 @@ import {
 import { resolveOrderDependencies, type OrdersModuleOptions } from './orders/ports.js';
 import { ChannelOrderSettingsProvider } from './orders/settings.js';
 import { AutomationsModule } from './automations/automations.module.js';
-import type { AutomationsModuleOptions } from './automations/ports.js';
+import {
+  resolveAutomationDependencies,
+  type AutomationsModuleOptions,
+} from './automations/ports.js';
 import { WarehousesModule } from './warehouses/warehouses.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import { AppCarrierExtensions } from './extensions/carriers.js';
@@ -43,6 +46,7 @@ import { DeveloperLogsModule } from './developer-logs/developer-logs.module.js';
 import type { CachePurger } from '@commerce/events';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
+import { F19BackInStockSender } from './inventory/back-in-stock.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
 import { EngineStockAvailability } from './inventory/storefront-availability.js';
 import { DiscountPriceGuard } from './discounts/catalogue-cache.js';
@@ -330,7 +334,11 @@ export class AppModule implements OnApplicationShutdown {
                 ...payments,
               }),
               WebhooksModule.forRoot(webhooks),
-              InventoryModule.forRoot(inventory),
+              InventoryModule.forRoot({
+                // F10.12: back-in-stock messages and consent go through F19.
+                backInStock: new F19BackInStockSender(resolveAutomationDependencies(automations)),
+                ...inventory,
+              }),
               CollectionsModule.forRoot(collections),
               DiscountsModule.forRoot(discounts),
               PriceListsModule.forRoot(priceLists),

@@ -26,6 +26,14 @@ import {
   inventorySetBySku,
   inventorySyncLevels,
   inventoryConvertPreorders,
+  stockNotificationListMine,
+  stockNotificationRequestCancel,
+  stockNotificationRequestCreate,
+  stockNotificationRequestDispatchNow,
+  stockNotificationRequestList,
+  stockNotificationRequestSummary,
+  stockNotificationSubscribe,
+  stockNotificationUnsubscribe,
   inventoryValuationSummary,
   inventoryCheckLines,
   inventoryExplainAvailability,
@@ -91,6 +99,7 @@ import { stocktakeHandlers } from './stocktakes.handlers.js';
 import { transferHandlers } from './transfers.handlers.js';
 import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
+import { notificationService, STOCK_NOTIFICATION_JOB } from './notifications.js';
 import { PREORDER_CONVERT_JOB, preorderConverter } from './preorders.js';
 import { RECONCILE_JOB, reconcileTick } from './reconciliation.js';
 import { reconciliationHandlers } from './reconciliation.handlers.js';
@@ -110,6 +119,7 @@ export class InventoryModule
   #sweep: RunningJobs | undefined;
   #reconcile: RunningJobs | undefined;
   #preorders: RunningJobs | undefined;
+  #notifications: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -144,6 +154,14 @@ export class InventoryModule
         this.#log.error(error instanceof Error ? error.stack : String(error));
       },
     });
+    // F10.12 §8.14: back-in-stock dispatch waves and the expiry of old requests.
+    const notifications = notificationService(this.deps);
+    this.#notifications = startJobProcessor(STOCK_NOTIFICATION_JOB, () => notifications.tick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
     this.#reconcile = startJobProcessor(RECONCILE_JOB, () => reconcileTick(), {
       connection,
       onError: (error) => {
@@ -157,6 +175,7 @@ export class InventoryModule
     await this.#sweep?.stop();
     await this.#reconcile?.stop();
     await this.#preorders?.stop();
+    await this.#notifications?.stop();
   }
 
   static forRoot(options: InventoryModuleOptions = {}): DynamicModule {
@@ -185,6 +204,15 @@ export class InventoryModule
     this.handlers.implement(inventoryAdjustmentReasonDelete, reasons.delete);
 
     this.handlers.implement(inventorySyncLevels, syncHandlers(this.deps).syncLevels);
+    const notify = notificationService(this.deps).handlers;
+    this.handlers.implement(stockNotificationSubscribe, notify.subscribe);
+    this.handlers.implement(stockNotificationUnsubscribe, notify.unsubscribe);
+    this.handlers.implement(stockNotificationListMine, notify.listMine);
+    this.handlers.implement(stockNotificationRequestList, notify.list);
+    this.handlers.implement(stockNotificationRequestSummary, notify.summary);
+    this.handlers.implement(stockNotificationRequestCreate, notify.create);
+    this.handlers.implement(stockNotificationRequestCancel, notify.cancelMany);
+    this.handlers.implement(stockNotificationRequestDispatchNow, notify.dispatchNow);
     this.handlers.implement(
       inventoryConvertPreorders,
       preorderConverter(this.deps).convertPreorders,

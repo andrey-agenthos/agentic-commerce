@@ -254,6 +254,64 @@ export class DbPreorderOrders implements PreorderOrders {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Notify-me (F10.12): F19 sends the back-in-stock message and records the shopper's consent.
+
+export type BackInStockMessage = {
+  requestId: string;
+  deliveryChannel: 'email' | 'sms' | 'push';
+  customerId: string | null;
+  email: string | null;
+  phone: string | null;
+  locale: string;
+  data: Record<string, unknown>;
+};
+
+export type BackInStockOutcome =
+  | { status: 'queued'; messageId: string }
+  /** No published `back_in_stock` template for the channel: the request stays pending. */
+  | { status: 'not_configured' }
+  /** The recipient can never be reached (invalid or suppressed address). */
+  | { status: 'failed'; error: string }
+  /** Try again in a later wave. */
+  | { status: 'retry'; error: string };
+
+export type BackInStockConsent = {
+  customerId: string | null;
+  deliveryChannel: 'email' | 'sms' | 'push';
+  marketing: boolean;
+  source: 'storefront' | 'admin';
+  consentTextVersion: string | null;
+  ip: string | null;
+  userAgent: string | null;
+};
+
+export interface BackInStockSender {
+  readonly configured: boolean;
+  send(
+    environmentId: string,
+    actor: { requestId: string; principal: { actor: { type: string; id: string | null } } },
+    message: BackInStockMessage,
+  ): Promise<BackInStockOutcome>;
+  /** The F19 consent record for topic `back_in_stock` (and `marketing`), or null when none is kept. */
+  recordConsent(
+    environmentId: string,
+    actor: { requestId: string; principal: { actor: { type: string; id: string | null } } },
+    consent: BackInStockConsent,
+  ): Promise<string | null>;
+}
+
+/** Without F19 wired in, requests are captured and stay pending (§8.14: the dashboard warns). */
+export class NoBackInStockSender implements BackInStockSender {
+  readonly configured = false;
+  send(): Promise<BackInStockOutcome> {
+    return Promise.resolve({ status: 'not_configured' });
+  }
+  recordConsent(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+}
+
 export type InventoryDependencies = {
   audit: AuditWriter;
   references: InventoryReferences;
@@ -262,6 +320,7 @@ export type InventoryDependencies = {
   commitments: StockCommitments;
   connections: InventoryConnections;
   orders: PreorderOrders;
+  backInStock: BackInStockSender;
 };
 
 export type InventoryModuleOptions = Partial<InventoryDependencies> & {
@@ -281,5 +340,6 @@ export function resolveInventoryDependencies(
     commitments: options.commitments ?? new DbStockCommitments(),
     connections: options.connections ?? new DbInventoryConnections(),
     orders: options.orders ?? new DbPreorderOrders(),
+    backInStock: options.backInStock ?? new NoBackInStockSender(),
   };
 }

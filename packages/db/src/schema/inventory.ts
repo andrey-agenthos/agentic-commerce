@@ -9,6 +9,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  smallint,
   text,
   uniqueIndex,
   uuid,
@@ -22,7 +23,9 @@ import {
 } from '../columns.js';
 import { newId } from '../id.js';
 import { channel } from './channels.js';
-import { productVariant } from './products.js';
+import { customer } from './customers.js';
+import { citext } from './identity.js';
+import { product, productVariant } from './products.js';
 import { environment } from './tenancy.js';
 import { warehouse } from './warehouses.js';
 
@@ -836,3 +839,78 @@ export const stocktakeLine = pgTable(
   ],
 );
 export type StocktakeLineRow = typeof stocktakeLine.$inferSelect;
+
+/** F10 §5.14 `stock_notification_request` (`snr`): "notify me when back in stock" (slice F10.12). */
+export const STOCK_NOTIFICATION_STATUSES = [
+  'pending',
+  'queued',
+  'notified',
+  'cancelled',
+  'expired',
+  'failed',
+] as const;
+export const STOCK_NOTIFICATION_SOURCES = [
+  'storefront',
+  'admin',
+  'api',
+  'import',
+  'automation',
+] as const;
+export const STOCK_NOTIFICATION_DELIVERY = ['email', 'sms', 'push'] as const;
+
+export const stockNotificationRequest = pgTable(
+  'stock_notification_request',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    product_id: uuid('product_id')
+      .notNull()
+      .references(() => product.id, { onDelete: 'cascade' }),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    customer_id: uuid('customer_id').references(() => customer.id, { onDelete: 'set null' }),
+    email: citext('email'),
+    phone: text('phone'),
+    delivery_channel: text('delivery_channel', { enum: STOCK_NOTIFICATION_DELIVERY })
+      .notNull()
+      .default('email'),
+    locale: text('locale').notNull(),
+    status: text('status', { enum: STOCK_NOTIFICATION_STATUSES }).notNull().default('pending'),
+    source: text('source', { enum: STOCK_NOTIFICATION_SOURCES }).notNull(),
+    marketing_opt_in: boolean('marketing_opt_in').notNull().default(false),
+    consent_reference: text('consent_reference'),
+    consent_text_version: text('consent_text_version'),
+    expires_at: timestamptz('expires_at').notNull(),
+    queued_at: timestamptz('queued_at'),
+    notified_at: timestamptz('notified_at'),
+    message_id: uuid('message_id'),
+    dispatch_wave_id: uuid('dispatch_wave_id'),
+    attempts: smallint('attempts').notNull().default(0),
+    last_error: text('last_error'),
+    cancel_token_hash: text('cancel_token_hash').notNull(),
+    request_ip_hash: text('request_ip_hash'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'snr_recipient',
+      sql`(${t.delivery_channel} <> 'email' OR ${t.email} IS NOT NULL) AND (${t.delivery_channel} <> 'sms' OR ${t.phone} IS NOT NULL) AND (${t.delivery_channel} <> 'push' OR ${t.customer_id} IS NOT NULL)`,
+    ),
+    check('snr_attempts', sql`${t.attempts} BETWEEN 0 AND 5`),
+    uniqueIndex('ux_snr_active_email')
+      .on(t.environment_id, t.variant_id, t.channel_id, t.email)
+      .where(sql`${t.status} IN ('pending','queued') AND ${t.email} IS NOT NULL`),
+    uniqueIndex('ux_snr_active_phone')
+      .on(t.environment_id, t.variant_id, t.channel_id, t.phone)
+      .where(sql`${t.status} IN ('pending','queued') AND ${t.phone} IS NOT NULL`),
+    index('ix_snr_fifo')
+      .on(t.environment_id, t.variant_id, t.channel_id, t.created_at)
+      .where(sql`${t.status} = 'pending'`),
+    index('ix_snr_customer').on(t.environment_id, t.customer_id),
+  ],
+);
+export type StockNotificationRequestRow = typeof stockNotificationRequest.$inferSelect;
