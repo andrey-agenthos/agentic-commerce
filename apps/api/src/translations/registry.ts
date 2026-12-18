@@ -4,7 +4,14 @@
  * adds an entity by adding one entry (never an endpoint). Every identifier below is a constant
  * of this file, never user input.
  */
-export type TranslatableField = { name: string; maxLength: number };
+export type TranslatableField = {
+  name: string;
+  maxLength: number;
+  /** A format the value must match (localized slugs); `INVALID_FORMAT` otherwise. */
+  pattern?: RegExp;
+  /** The unique index of the translation table on this field, reported as `UNIQUE`. */
+  uniqueIndex?: string;
+};
 
 export type TranslatableEntity = {
   entityType: string;
@@ -29,6 +36,7 @@ export type TranslatableEntity = {
 export const STORE_SETTINGS_ID = 'store_settings';
 
 const plain = (name: string, maxLength: number): TranslatableField => ({ name, maxLength });
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const TRANSLATABLE_ENTITIES: readonly TranslatableEntity[] = [
   {
@@ -119,6 +127,58 @@ export const TRANSLATABLE_ENTITIES: readonly TranslatableEntity[] = [
     displayField: 'store_name',
     hasUpdatedBy: true,
     adminUrl: () => '/settings/general',
+  },
+  // F07.17: products, variants and product media. The rich text `description` joins with the F21
+  // editor, like `attribute_value.rich_text`.
+  {
+    entityType: 'product',
+    prefix: 'prd',
+    sourceTable: 'product',
+    sourceId: 'id',
+    translationTable: 'product_translation',
+    translationId: 'product_id',
+    conflict: ['product_id', 'locale'],
+    fields: [
+      plain('name', 250),
+      { name: 'slug', maxLength: 255, pattern: SLUG, uniqueIndex: 'ux_product_translation_slug' },
+      plain('short_description', 500),
+      plain('seo_title', 70),
+      plain('seo_description', 300),
+    ],
+    readPermission: 'products:read',
+    displayField: 'name',
+    liveCondition: 's.deleted_at is null',
+    hasUpdatedBy: true,
+    adminUrl: (id) => `/products/${id}`,
+  },
+  {
+    entityType: 'product_variant',
+    prefix: 'var',
+    sourceTable: 'product_variant',
+    sourceId: 'id',
+    translationTable: 'product_variant_translation',
+    translationId: 'variant_id',
+    conflict: ['variant_id', 'locale'],
+    fields: [plain('name', 250)],
+    readPermission: 'products:read',
+    displayField: 'name',
+    liveCondition: 's.deleted_at is null',
+    hasUpdatedBy: true,
+    adminUrl: () => null,
+  },
+  {
+    entityType: 'product_media',
+    prefix: 'pmd',
+    sourceTable: 'product_media',
+    sourceId: 'id',
+    translationTable: 'product_media_translation',
+    translationId: 'product_media_id',
+    conflict: ['product_media_id', 'locale'],
+    fields: [plain('alt', 250), plain('caption', 500)],
+    readPermission: 'products:read',
+    displayField: 'alt',
+    hasUpdatedBy: true,
+    adminUrl: () => null,
   },
 ];
 
