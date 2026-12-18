@@ -108,19 +108,6 @@ export async function enqueueSearchTasks(
   return written.rowCount ?? unique.size;
 }
 
-/** Pending storefront tasks that are due: their number and the age of the oldest (§11 lag). */
-export async function searchTaskLag(now: Date): Promise<{ pending: number; lagSeconds: number }> {
-  const found = await db.execute<{ pending: number; oldest: Date | string | null }>(sql`
-    select count(*)::int as pending, min(enqueued_at) as oldest from search_index_task
-    where index_kind = 'storefront_products' and not_before <= ${now}`);
-  const row = found.rows[0];
-  const oldest = row?.oldest ? new Date(row.oldest).getTime() : null;
-  return {
-    pending: row?.pending ?? 0,
-    lagSeconds: oldest === null ? 0 : Math.max(0, Math.round((now.getTime() - oldest) / 1000)),
-  };
-}
-
 type Target = {
   channelId: string;
   locale: string;

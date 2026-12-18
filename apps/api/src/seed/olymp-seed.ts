@@ -10,7 +10,8 @@ import { createStore } from '../environments/service.js';
 // 91-delivery-plan W0.3): the stores `fitnesoprema` and `proteini` in the demo organization,
 // each with an active production environment and a secret key. Everything else (locales,
 // channel, publishable key, catalog) goes through the Admin API with that key, from
-// web-shop-app's `seed:catalog`, so the seed reaches into no module's tables.
+// web-shop-app's `seed:catalog`. Only the stores and their secret keys are written directly, like
+// `pnpm db:seed` (local tooling, 91 W0.3).
 
 export const OLYMP_STORES = [
   { name: 'Fitnesoprema', slug: 'fitnesoprema' },
