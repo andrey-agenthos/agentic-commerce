@@ -276,6 +276,36 @@ export const INVENTORY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  ALREADY_AVAILABLE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ALREADY_AVAILABLE',
+      source: 'This item can be bought now; add it to the cart instead.',
+      description:
+        'Message of the inventory error code ALREADY_AVAILABLE, shown to developers and in the dashboard when a back-in-stock request is made for a variant that is purchasable in the channel.',
+      ui_element: 'message',
+    }),
+  },
+  NOT_AVAILABLE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOT_AVAILABLE',
+      source: 'This item is not available in the channel yet, so nobody can be notified.',
+      description:
+        'Message of the inventory error code NOT_AVAILABLE, shown to developers and in the dashboard when a dispatch wave is started for a variant that is not purchasable in the channel.',
+      ui_element: 'message',
+    }),
+  },
+  NOTIFICATIONS_DISABLED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.NOTIFICATIONS_DISABLED',
+      source: 'Back-in-stock notifications are switched off for this channel.',
+      description:
+        'Message of the inventory error code NOTIFICATIONS_DISABLED, shown to developers and in the dashboard when a back-in-stock request is made in a channel that does not take them.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type InventoryErrorCode = keyof typeof INVENTORY_ERRORS;

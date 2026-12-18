@@ -645,6 +645,13 @@
       "when": 1797599804032,
       "tag": "0091_stocktakes",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1797601429653,
+      "tag": "0092_stock_notifications",
+      "breakpoints": true
     }
   ]
 }
