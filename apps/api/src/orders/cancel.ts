@@ -165,7 +165,123 @@ export function cancelHandlers(
     return refund?.refundId ?? null;
   };
 
+  /**
+   * The whole-order cancellation (§8 cancel): pending fulfillments, stock, discounts, payments,
+   * timeline, events and audit. The caller holds the order lock and checked who may cancel.
+   */
+  const cancelWhole = async (
+    context: OperationContext,
+    order: OrderRow,
+    input: {
+      reason: NonNullable<OrderRow['cancel_reason']>;
+      note?: string | undefined;
+      refund: RefundMode;
+      notify_customer: boolean;
+    },
+  ): Promise<OrderRow> => {
+    if (order.status === 'cancelled' || order.status === 'expired') {
+      throw stateTransition(order, 'cancelled');
+    }
+    // BR-F18-35: fulfilled units first need their fulfillments cancelled.
+    if (order.status !== 'unconfirmed' && order.status !== 'unfulfilled') {
+      throw orderError('ORDER_HAS_FULFILLMENTS', 'id');
+    }
+    const { blocking } = await fulfillments(context, order);
+    if (blocking > 0) throw orderError('ORDER_HAS_FULFILLMENTS', 'id', { count: blocking });
+
+    // Payment facts before the order stops counting (the charge basis of a cancelled order is 0).
+    const before = (await recomputePayment(deps, context, order.id))?.order ?? order;
+    const lines = await linesOf(order.id);
+    for (const line of lines) {
+      const cancelled = line.quantity - line.quantity_fulfilled;
+      if (cancelled !== line.quantity_cancelled) {
+        await db
+          .update(schema.orderLine)
+          .set({ quantity_cancelled: cancelled, updated_at: deps.now() })
+          .where(eq(schema.orderLine.id, line.id));
+      }
+      await deps.stock.deallocate(context, line.id, 'all');
+    }
+    // F13 release (promotion and voucher redemptions, per the discount settings).
+    await deps.discounts.release(context, before, 'order_cancelled');
+
+    const now = deps.now();
+    const [row] = await db
+      .update(schema.salesOrder)
+      .set({
+        status: 'cancelled',
+        cancelled_at: now,
+        cancel_reason: input.reason,
+        cancel_note: input.note ?? null,
+        items_quantity: 0,
+        version: sql`${schema.salesOrder.version} + 1`,
+        updated_at: now,
+      })
+      .where(eq(schema.salesOrder.id, order.id))
+      .returning();
+    let cancelled = row as OrderRow;
+
+    // Payments: awaited offline payments are cancelled (F16.6, BR-F16-32), authorizations
+    // voided, what was captured refunded.
+    await deps.payments.cancelOffline(context, order.id);
+    if (units(before.total_authorized_amount) > 0n) await voidRemaining(context, cancelled);
+    const charged = units(before.total_charged_amount);
+    const counted = countedLines(lines);
+    const refundId = await refundCancellation(
+      context,
+      cancelled,
+      input.refund,
+      charged,
+      counted.map((line) => ({
+        orderLineId: line.id,
+        quantity: line.quantity - line.quantity_fulfilled,
+        amount: units(line.total_price_gross_amount),
+        tax: units(line.tax_amount),
+      })),
+      false,
+    );
+
+    await recordEvent(context, cancelled, 'cancelled', {
+      message: input.note ?? null,
+      is_customer_visible: true,
+      ...(refundId ? { refund_id: refundId } : {}),
+      data: {
+        reason: input.reason,
+        ...(input.note ? { note: input.note } : {}),
+        refund: input.refund,
+        notify_customer: input.notify_customer,
+      },
+    });
+    await recordEvent(context, cancelled, 'status_changed', {
+      data: { from: order.status, to: 'cancelled' },
+      is_customer_visible: true,
+    });
+    cancelled =
+      (await recomputePayment(deps, context, order.id))?.order ?? (await reload(order.id));
+    const view = eventData(await presentOrder(await loadView(cancelled), new Set()));
+    const options = { channelId: cancelled.channel_id, isTest: cancelled.is_test };
+    await emitOrder(context, 'order.updated', cancelled.id, view, {
+      ...options,
+      changes: { status: [order.status, 'cancelled'] },
+    });
+    await emitOrder(context, 'order.cancelled', cancelled.id, view, options);
+    await writeAudit(deps.audit, context, {
+      operation: 'order.cancel',
+      action: 'update',
+      resource: { type: 'order', id: order.id, display: order.number ?? order.id },
+      before: { status: order.status },
+      after: { status: 'cancelled' },
+      context: {
+        reason: input.reason,
+        refund: input.refund,
+        ...(refundId ? { refund_id: refundId } : {}),
+      },
+    });
+    return cancelled;
+  };
+
   return {
+    cancelWhole,
     confirm: (async (input, context) => {
       const environment = environmentOf(context);
       const order = await findOrder(deps, context, environment.id, input.id, { lock: true });
@@ -194,105 +310,7 @@ export function cancelHandlers(
       const order = await findOrder(deps, context, environment.id, input.id, { lock: true });
       assertExpectedVersion(order.version, input.expected_version);
       requireRefundPermission(context, input.refund);
-      if (order.status === 'cancelled' || order.status === 'expired') {
-        throw stateTransition(order, 'cancelled');
-      }
-      // BR-F18-35: fulfilled units first need their fulfillments cancelled.
-      if (order.status !== 'unconfirmed' && order.status !== 'unfulfilled') {
-        throw orderError('ORDER_HAS_FULFILLMENTS', 'id');
-      }
-      const { blocking } = await fulfillments(context, order);
-      if (blocking > 0) throw orderError('ORDER_HAS_FULFILLMENTS', 'id', { count: blocking });
-
-      // Payment facts before the order stops counting (the charge basis of a cancelled order is 0).
-      const before = (await recomputePayment(deps, context, order.id))?.order ?? order;
-      const lines = await linesOf(order.id);
-      for (const line of lines) {
-        const cancelled = line.quantity - line.quantity_fulfilled;
-        if (cancelled !== line.quantity_cancelled) {
-          await db
-            .update(schema.orderLine)
-            .set({ quantity_cancelled: cancelled, updated_at: deps.now() })
-            .where(eq(schema.orderLine.id, line.id));
-        }
-        await deps.stock.deallocate(context, line.id, 'all');
-      }
-      // F13 release (promotion and voucher redemptions, per the discount settings).
-      await deps.discounts.release(context, before, 'order_cancelled');
-
-      const now = deps.now();
-      const [row] = await db
-        .update(schema.salesOrder)
-        .set({
-          status: 'cancelled',
-          cancelled_at: now,
-          cancel_reason: input.reason,
-          cancel_note: input.note ?? null,
-          items_quantity: 0,
-          version: sql`${schema.salesOrder.version} + 1`,
-          updated_at: now,
-        })
-        .where(eq(schema.salesOrder.id, order.id))
-        .returning();
-      let cancelled = row as OrderRow;
-
-      // Payments: awaited offline payments are cancelled (F16.6, BR-F16-32), authorizations
-      // voided, what was captured refunded.
-      await deps.payments.cancelOffline(context, order.id);
-      if (units(before.total_authorized_amount) > 0n) await voidRemaining(context, cancelled);
-      const charged = units(before.total_charged_amount);
-      const counted = countedLines(lines);
-      const refundId = await refundCancellation(
-        context,
-        cancelled,
-        input.refund,
-        charged,
-        counted.map((line) => ({
-          orderLineId: line.id,
-          quantity: line.quantity - line.quantity_fulfilled,
-          amount: units(line.total_price_gross_amount),
-          tax: units(line.tax_amount),
-        })),
-        false,
-      );
-
-      await recordEvent(context, cancelled, 'cancelled', {
-        message: input.note ?? null,
-        is_customer_visible: true,
-        ...(refundId ? { refund_id: refundId } : {}),
-        data: {
-          reason: input.reason,
-          ...(input.note ? { note: input.note } : {}),
-          refund: input.refund,
-          notify_customer: input.notify_customer,
-        },
-      });
-      await recordEvent(context, cancelled, 'status_changed', {
-        data: { from: order.status, to: 'cancelled' },
-        is_customer_visible: true,
-      });
-      cancelled =
-        (await recomputePayment(deps, context, order.id))?.order ?? (await reload(order.id));
-      const view = eventData(await presentOrder(await loadView(cancelled), new Set()));
-      const options = { channelId: cancelled.channel_id, isTest: cancelled.is_test };
-      await emitOrder(context, 'order.updated', cancelled.id, view, {
-        ...options,
-        changes: { status: [order.status, 'cancelled'] },
-      });
-      await emitOrder(context, 'order.cancelled', cancelled.id, view, options);
-      await writeAudit(deps.audit, context, {
-        operation: 'order.cancel',
-        action: 'update',
-        resource: { type: 'order', id: order.id, display: order.number ?? order.id },
-        before: { status: order.status },
-        after: { status: 'cancelled' },
-        context: {
-          reason: input.reason,
-          refund: input.refund,
-          ...(refundId ? { refund_id: refundId } : {}),
-        },
-      });
-      return present(cancelled, context);
+      return present(await cancelWhole(context, order, input), context);
     }) satisfies OperationHandler<typeof orderCancel>,
 
     cancelLines: (async (input, context) => {

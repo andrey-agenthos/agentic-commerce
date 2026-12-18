@@ -28,6 +28,9 @@ import {
   orderVoid,
   orderDeleteNote,
   orderGet,
+  orderCancelMine,
+  orderGetByToken,
+  orderGetMine,
   orderList,
   orderNumberSequenceGet,
   orderTimeline,
@@ -49,6 +52,7 @@ import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { OfflinePayments } from '../payments/offline.js';
 import { OrderPaymentService } from '../payments/order-payments.js';
+import { storefrontOrderHandlers } from './storefront.handlers.js';
 import { cancelHandlers } from './cancel.js';
 import { fulfillmentHandlers } from './fulfillments.js';
 import { orderHandlers } from './order.handlers.js';
@@ -167,6 +171,10 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(fulfillmentMarkDelivered, f.markDelivered);
     this.handlers.implement(fulfillmentCancel, f.cancel);
     const c = cancelHandlers(this.deps, f.cancelPending);
+    const sf = storefrontOrderHandlers(this.deps, c.cancelWhole);
+    this.handlers.implement(orderGetMine, sf.getMine);
+    this.handlers.implement(orderGetByToken, sf.getByToken);
+    this.handlers.implement(orderCancelMine, sf.cancelMine);
     this.handlers.implement(orderConfirm, c.confirm);
     this.handlers.implement(orderCancel, c.cancel);
     this.handlers.implement(orderCancelLines, c.cancelLines);
