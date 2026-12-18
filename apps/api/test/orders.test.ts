@@ -156,8 +156,8 @@ describe('F18.1 order read API', () => {
     expect(body.payment).toMatchObject({ amount_due: '110.00', charge_status: 'none' });
     expect(body.channel.code).toBe('PL');
     expect(body.customer).toMatchObject({ first_name: 'Ana', is_guest: true });
-    // Only actions whose operations exist (F18.1: notes).
-    expect(body.available_actions).toEqual(['add_note', 'hold']);
+    // Only actions whose operations exist (F18.1: notes; F18.13: invoices).
+    expect(body.available_actions).toEqual(['add_note', 'hold', 'request_invoice']);
 
     expect(errorOf(await get('/order/number:does-not-exist'))?.code).toBe('NOT_FOUND');
   });

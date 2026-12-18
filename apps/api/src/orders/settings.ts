@@ -1,6 +1,7 @@
 import {
   ApiError,
   assertExpectedVersion,
+  decodePublicId,
   encodePublicId,
   type ChannelOrderSettings,
   type channelOrderSettingsGet,
@@ -78,12 +79,39 @@ const NUMERIC_FIELDS = new Set<Field>([
 ]);
 
 const percent = (value: string) => Number(value).toFixed(4);
+const appId = (id: string) => encodePublicId('app', id);
+const conId = (id: string) => encodePublicId('con', id);
+
+/** F18.13: the invoice app (`app_…`) and F24 connection (`con_…`) as column values. */
+function providerColumns(input: Partial<UpdateInput>): Partial<Insert> {
+  const out: Partial<Insert> = {};
+  for (const [field, prefix] of [
+    ['invoice_app_id', 'app'],
+    ['invoice_integration_connection_id', 'con'],
+  ] as const) {
+    const value = input[field];
+    if (value === undefined) continue;
+    if (value === null) {
+      out[field] = null;
+      continue;
+    }
+    const raw = decodePublicId(prefix, value);
+    if (raw === undefined) throw invalid(field, 'invalid_reference');
+    out[field] = raw;
+  }
+  return out;
+}
 
 export function presentOrderSettings(row: Row): ChannelOrderSettings {
   const out: Record<string, unknown> = { channel_id: chnId(row.channel_id) };
   for (const field of ORDER_SETTINGS_FIELDS) out[field] = row[field];
   out['restocking_fee_percent'] = percent(row.restocking_fee_percent);
   out['store_credit_bonus_percent'] = percent(row.store_credit_bonus_percent);
+  out['invoice_app_id'] = row.invoice_app_id === null ? null : appId(row.invoice_app_id);
+  out['invoice_integration_connection_id'] =
+    row.invoice_integration_connection_id === null
+      ? null
+      : conId(row.invoice_integration_connection_id);
   out['version'] = row.version;
   out['updated_at'] = iso(row.updated_at);
   return out as ChannelOrderSettings;
@@ -132,6 +160,15 @@ function checkSettings(candidate: Row): void {
   if (candidate.allowed_return_resolutions.length === 0 && candidate.allow_customer_returns) {
     throw invalid('allowed_return_resolutions', 'at_least_one');
   }
+  if (candidate.invoice_provider === 'app' && candidate.invoice_app_id === null) {
+    throw invalid('invoice_app_id', 'required');
+  }
+  if (
+    candidate.invoice_provider === 'integration' &&
+    candidate.invoice_integration_connection_id === null
+  ) {
+    throw invalid('invoice_integration_connection_id', 'required');
+  }
 }
 
 function settingsColumns(input: Partial<UpdateInput>): Partial<Insert> {
@@ -150,8 +187,8 @@ function settingsColumns(input: Partial<UpdateInput>): Partial<Insert> {
   return out;
 }
 
-function sameValue(field: Field, before: unknown, after: unknown): boolean {
-  if (NUMERIC_FIELDS.has(field)) {
+function sameValue(field: string, before: unknown, after: unknown): boolean {
+  if (NUMERIC_FIELDS.has(field as Field)) {
     return (before === null ? null : Number(before)) === (after === null ? null : Number(after));
   }
   return JSON.stringify(before ?? null) === JSON.stringify(after ?? null);
@@ -249,11 +286,15 @@ export function settingsHandlers(deps: OrderDependencies) {
       const channel = await findChannel(input.channel_id);
       const current = await loadOrderSettings(channel.id, true);
       assertExpectedVersion(current.version, input.expected_version);
-      const changes = settingsColumns(input);
+      const changes = { ...settingsColumns(input), ...providerColumns(input) };
       const candidate = { ...current, ...changes } as Row;
       checkSettings(candidate);
       const diff: Record<string, [unknown, unknown]> = {};
-      for (const field of ORDER_SETTINGS_FIELDS) {
+      for (const field of [
+        ...ORDER_SETTINGS_FIELDS,
+        'invoice_app_id',
+        'invoice_integration_connection_id',
+      ] as const) {
         if (!sameValue(field, current[field], candidate[field])) {
           diff[field] = [current[field] ?? null, candidate[field] ?? null];
         }

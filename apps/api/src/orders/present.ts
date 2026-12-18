@@ -132,9 +132,12 @@ const ACTIONS: readonly {
   },
   {
     action: 'edit',
-    operation: 'order_edit.begin',
+    operation: 'order.edit_begin',
     permission: 'orders:edit',
-    when: (o) => ['unconfirmed', 'unfulfilled', 'partially_fulfilled'].includes(o.status),
+    // BR-F18-27; the window and payment rules are checked by `order.edit_begin` (F18.10).
+    when: (o) =>
+      ['unconfirmed', 'unfulfilled', 'partially_fulfilled'].includes(o.status) &&
+      !(o.is_on_hold && o.hold_reason === 'payment_review'),
   },
   {
     action: 'add_note',
@@ -162,7 +165,7 @@ const ACTIONS: readonly {
   },
   {
     action: 'request_invoice',
-    operation: 'order.request_invoice',
+    operation: 'order_invoice.request',
     permission: 'orders:write',
     when: (o) => o.status !== 'cancelled' && o.status !== 'expired',
   },
@@ -608,6 +611,7 @@ export async function presentOrder(
       total_granted_refund: m(o.total_granted_refund_amount),
       gift_card_tender: m(o.gift_card_tender_amount),
       store_credit_tender: m(o.store_credit_tender_amount),
+      exchange_credit_tender: m(o.exchange_credit_tender_amount),
       charge_basis: m(o.charge_basis_amount),
       amount_due: m(o.amount_due),
       payment_method_summary: o.payment_method_summary,

@@ -267,6 +267,14 @@ export type EngineContext = {
     name: string;
     combines_with_vouchers: boolean;
   }[];
+  /** F18 staff discounts (§8.6.4). */
+  manual_discounts?: {
+    scope: 'line' | 'order';
+    line_id: string | null;
+    value_type: 'fixed' | 'percentage';
+    value: string;
+    reason: string;
+  }[];
   declined_gift_rule_ids: string[];
   /** Rule id → chosen variant id. */
   selected_gift_variants: Record<string, string>;

@@ -17,6 +17,7 @@ import { and, db, eq, schema, sql } from '@commerce/db';
 import { environmentOf, writeAudit, type EventContext } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { currencyDecimals, formatAmount, parseAmount, toNumeric } from '../payments/money.js';
+import { autoCreditNote } from './invoices.js';
 import { recomputePayment, refundTotals } from './payment-status.js';
 import { presentRefund, rfdId } from './present.js';
 import type {
@@ -574,7 +575,7 @@ export function presentCalculation(order: OrderRow, refund: ComputedRefund): Ref
 // ---------------------------------------------------------------------------------------------
 // Persistence and lifecycle
 
-type RefundFields = {
+export type RefundFields = {
   method: Method;
   reason: string | null;
   reasonCode: schema.RefundReasonCode;
@@ -583,6 +584,10 @@ type RefundFields = {
   manualReference: string | null;
   idempotencyKey: string | null;
   settlement: boolean;
+  /** F18.11: the return the refund resolves (`reason_code = return`). */
+  returnId?: string | null;
+  /** F18.10: the order edit whose balance the refund gives back. */
+  editId?: string | null;
 };
 
 async function insertRefund(
@@ -612,6 +617,8 @@ async function insertRefund(
       reason: fields.reason,
       reason_code: fields.reasonCode,
       reason_customer_visible: fields.reasonCustomerVisible,
+      return_id: fields.returnId ?? null,
+      edit_id: fields.editId ?? null,
       transaction_id:
         computed.instruments.find((instrument) => instrument.transactionId)?.transactionId ?? null,
       // Planned split; replaced by what F16 holds once executed.
@@ -717,8 +724,8 @@ type LifecycleDeps = Pick<OrderDependencies, 'payments' | 'now'>;
 
 /**
  * §8.12.4 `on r → succeeded`: units counted as refunded, payment figures recomputed (§8.3), the
- * timeline entry and `order.refunded`. Credit notes (F18.13), notifications (F19), digital link
- * revocation (F07) and gift card deactivation (F13) follow with their slices.
+ * timeline entry, the automatic credit note (F18.13) and `order.refunded`. Notifications (F19),
+ * digital link revocation (F07) and gift card deactivation (F13) follow with their slices.
  */
 async function succeed(deps: LifecycleDeps, context: EventContext, refund: RefundRow) {
   const lines = await refundLines(refund.id);
@@ -739,6 +746,8 @@ async function succeed(deps: LifecycleDeps, context: EventContext, refund: Refun
     data: { amount: refund.amount, method: refund.method, reason_code: refund.reason_code },
   });
   const order = (await recomputePayment(deps, context, refund.order_id))?.order ?? before;
+  // BR-F18-69 `credit_note_on_refund = auto` (F18.13).
+  await autoCreditNote(deps, refund, order, context);
   const places = await currencyDecimals(refund.currency);
   const view = presentRefund(refund, lines, places);
   const totals = await refundTotals(order.id);
@@ -968,7 +977,7 @@ async function executeRefund(
 }
 
 /** Grants a refund (timeline, `order.refund.granted`) and executes it when asked. */
-async function grant(
+export async function grant(
   deps: ExecuteDeps,
   context: EventContext,
   order: OrderRow,
@@ -1011,6 +1020,8 @@ export class RefundService implements OrderRefunds {
       execute: boolean;
       lines: readonly CancellationRefundLine[];
       settlement?: boolean;
+      /** F18.10: an order edit's balance (`reason_code = order_edit`, `edit_id`). */
+      edit?: { id: string; reason: string | null; notifyCustomer: boolean };
     },
   ): Promise<{ refundId: string } | null> {
     if (refund.amount <= 0n) return null;
@@ -1019,13 +1030,14 @@ export class RefundService implements OrderRefunds {
     const toOriginal = refund.amount < online ? refund.amount : online;
     const fields: RefundFields = {
       method: 'original_payment',
-      reason: null,
-      reasonCode: 'cancellation',
+      reason: refund.edit?.reason ?? null,
+      reasonCode: refund.edit ? 'order_edit' : 'cancellation',
       reasonCustomerVisible: false,
-      notifyCustomer: true,
+      notifyCustomer: refund.edit?.notifyCustomer ?? true,
       manualReference: null,
       idempotencyKey: null,
       settlement: refund.settlement ?? false,
+      editId: refund.edit?.id ?? null,
     };
     const base: RefundRequestInput = {
       lines: [],

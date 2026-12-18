@@ -1,5 +1,6 @@
 import { db, eq, schema, sql } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
+import { autoIssueInvoice } from './invoices.js';
 import type { OrderDependencies } from './ports.js';
 import { eventData, loadView, presentOrder } from './present.js';
 import { emitOrder, recordEvent, type OrderRow } from './support.js';
@@ -138,6 +139,8 @@ export async function recomputeStatus(
   await emitOrder(context, 'order.updated', updated.id, view, { ...options, changes });
   if (changes.status && updated.status === 'fulfilled') {
     await emitOrder(context, 'order.fulfilled', updated.id, view, options);
+    // §5.14 `auto_issue_invoice_on = order_fulfilled` (F18.13).
+    await autoIssueInvoice(deps, updated, 'order_fulfilled', context);
   }
   if (changes.status && removedAll) {
     await emitOrder(context, 'order.cancelled', updated.id, view, options);

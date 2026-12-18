@@ -45,6 +45,23 @@ export type PricingContext = {
     pickupAddress: CheckoutAddressSnapshot | null;
   } | null;
   now: Date;
+  /**
+   * F15.15 documents of F18 (draft orders, order edits): the F13 sales surface and the staff
+   * discounts (F13 §8.6.4). A checkout leaves both out (`storefront`, none).
+   */
+  surface?: 'storefront' | 'draft_order' | 'order_edit';
+  manualDiscounts?: readonly ManualDiscountInput[];
+};
+
+/** A staff discount of a draft order or an order edit (F13 §8.6.4, F18 BR-F18-21). */
+export type ManualDiscountInput = {
+  scope: 'line' | 'order';
+  /** The document's line id (raw) for a line discount. */
+  lineId: string | null;
+  valueType: 'fixed' | 'percentage';
+  /** Decimal text: an amount or a percentage. */
+  value: string;
+  reason: string;
 };
 
 export type DeliveryKind = 'shipping' | 'click_and_collect' | 'pickup_point';

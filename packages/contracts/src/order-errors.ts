@@ -255,6 +255,136 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  LABEL_NOT_AVAILABLE: {
+    status: 404,
+    message: defineMessage({
+      key: 'errors.LABEL_NOT_AVAILABLE',
+      source: 'The return label is not ready yet.',
+      description:
+        'Message of the order error code LABEL_NOT_AVAILABLE (a shopper asks for the label of a return that has none yet), shown to shoppers in the storefront.',
+      ui_element: 'message',
+    }),
+  },
+  INVOICE_ALREADY_EXISTS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.INVOICE_ALREADY_EXISTS',
+      source: 'This order already has an invoice.',
+      description:
+        'Message of the order error code INVOICE_ALREADY_EXISTS (requesting an invoice for an order that has an issued invoice; void it first, BR-F18-68), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVOICE_PROVIDER_NOT_CONFIGURED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVOICE_PROVIDER_NOT_CONFIGURED',
+      source: 'No invoice provider is set up for this channel.',
+      description:
+        'Message of the order error code INVOICE_PROVIDER_NOT_CONFIGURED (requesting an invoice in a channel whose invoice provider is none), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NO_INVOICE_TO_CORRECT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.NO_INVOICE_TO_CORRECT',
+      source: 'There is no issued invoice to correct.',
+      description:
+        'Message of the order error code NO_INVOICE_TO_CORRECT (a credit note for an order without an issued invoice, BR-F18-69), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVOICE_NOT_ISSUED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVOICE_NOT_ISSUED',
+      source: 'The invoice has not been issued yet.',
+      description:
+        'Message of the order error code INVOICE_NOT_ISSUED (sending a document that is not issued), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  DRAFT_INCOMPLETE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.DRAFT_INCOMPLETE',
+      source: 'The draft order is not complete yet. Add what is missing before completing it.',
+      description:
+        'Message of the order error code DRAFT_INCOMPLETE (completing a draft order that misses an email, address, line, delivery or taxes; `details.missing` lists them), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRICE_OVERRIDE_REASON_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PRICE_OVERRIDE_REASON_REQUIRED',
+      source: 'Give a reason for the custom price.',
+      description:
+        'Message of the order error code PRICE_OVERRIDE_REASON_REQUIRED (a draft line or delivery gets a staff price without a reason, BR-F18-21), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VARIANT_NOT_IN_CHANNEL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VARIANT_NOT_IN_CHANNEL',
+      source: 'This product variant is not sold in the channel of the order.',
+      description:
+        'Message of the order error code VARIANT_NOT_IN_CHANNEL (adding a variant without a listing in the draft order channel, BR-F18-20), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NOT_APPLICABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NOT_APPLICABLE',
+      source: 'This code cannot be used on this order.',
+      description:
+        'Message of the order error code VOUCHER_NOT_APPLICABLE (a voucher code that is unknown or cannot apply to the draft order; `details.reason_codes` gives the discount engine reason), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EDIT_NOT_ALLOWED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EDIT_NOT_ALLOWED',
+      source: 'This order cannot be edited now.',
+      description:
+        'Message of the order error code EDIT_NOT_ALLOWED (starting an order edit on an order whose status, edit window, payment or hold does not allow it; `details.reason` says which), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EDIT_SESSION_EXISTS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EDIT_SESSION_EXISTS',
+      source: 'This order is already being edited. Finish or discard that edit first.',
+      description:
+        'Message of the order error code EDIT_SESSION_EXISTS (starting an order edit while another edit of the order is open; `details.edit_id` names it), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_EDIT_OPERATION: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVALID_EDIT_OPERATION',
+      source: 'One of the staged changes cannot be applied to this order.',
+      description:
+        'Message of the order error code INVALID_EDIT_OPERATION (staging an order edit operation that does not fit the order; `details.index` and `details.code` say which and why), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EDIT_EXPIRED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EDIT_EXPIRED',
+      source: 'This edit is closed. Start a new edit of the order.',
+      description:
+        'Message of the order error code EDIT_EXPIRED (staging, previewing or committing an order edit that was committed, discarded or expired), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type OrderErrorCode = keyof typeof ORDER_ERRORS;

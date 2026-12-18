@@ -1,6 +1,7 @@
 import { db, eq, schema, sql } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
 import { maxOf, parseAmount, toNumeric } from '../payments/money.js';
+import { autoIssueInvoice } from './invoices.js';
 import type { OrderDependencies, OrderPaymentFacts } from './ports.js';
 import { eventData, loadView, presentOrder } from './present.js';
 import { loadOrderSettings } from './settings.js';
@@ -81,7 +82,10 @@ const NO_REFUNDS: RefundTotals = {
  */
 export function chargeBasisOf(order: OrderRow, refundedToOriginal = 0n): bigint {
   if (order.status === 'cancelled' || order.status === 'expired') return 0n;
-  const tenders = units(order.gift_card_tender_amount) + units(order.store_credit_tender_amount);
+  const tenders =
+    units(order.gift_card_tender_amount) +
+    units(order.store_credit_tender_amount) +
+    units(order.exchange_credit_tender_amount);
   return maxOf(0n, units(order.total_gross_amount) - tenders - refundedToOriginal);
 }
 
@@ -239,7 +243,11 @@ export async function recomputePayment(
     if (Object.keys(changes).length > 0) {
       await emitOrder(context, 'order.updated', order.id, view, { ...options, changes });
     }
-    if (firstPaid) await emitOrder(context, 'order.paid', order.id, view, options);
+    if (firstPaid) {
+      await emitOrder(context, 'order.paid', order.id, view, options);
+      // §5.14 `auto_issue_invoice_on = order_paid` (F18.13).
+      await autoIssueInvoice(deps, order, 'order_paid', context);
+    }
     if (confirmed) await emitOrder(context, 'order.confirmed', order.id, view, options);
     if (paidAfterExpiry) {
       await emitOrder(context, 'order.paid_after_expiry', order.id, view, options);

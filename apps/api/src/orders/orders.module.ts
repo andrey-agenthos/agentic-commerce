@@ -13,6 +13,41 @@ import {
   returnReceive,
   returnComplete,
   returnCancel,
+  storefrontReturnCancelMine,
+  storefrontReturnEligibilityMine,
+  storefrontReturnGetLabel,
+  storefrontReturnGetMine,
+  storefrontReturnListMine,
+  storefrontReturnRequestMine,
+  orderAnonymize,
+  orderCreate,
+  orderImport,
+  orderReassignCustomer,
+  orderReissue,
+  orderEditBegin,
+  orderEditCommit,
+  orderEditDiscard,
+  orderEditGet,
+  orderEditPreview,
+  orderEditStage,
+  draftOrderApplyVoucher,
+  draftOrderBulkDelete,
+  draftOrderCalculate,
+  draftOrderComplete,
+  draftOrderCreate,
+  draftOrderDelete,
+  draftOrderDeliveryOptions,
+  draftOrderGet,
+  draftOrderLineRemove,
+  draftOrderLinesAdd,
+  draftOrderLineUpdate,
+  draftOrderList,
+  draftOrderRefreshPrices,
+  draftOrderRemoveManualDiscount,
+  draftOrderRemoveVoucher,
+  draftOrderSetDelivery,
+  draftOrderSetManualDiscount,
+  draftOrderUpdate,
   fulfillmentApprove,
   fulfillmentCancel,
   fulfillmentConfirmPacked,
@@ -50,6 +85,16 @@ import {
   orderTimeline,
   orderUpdateMeta,
   orderUpdateNote,
+  orderInvoiceCreateCreditNote,
+  orderInvoiceDownload,
+  orderInvoiceGet,
+  orderInvoiceList,
+  orderInvoiceRequest,
+  orderInvoiceRetry,
+  orderInvoiceSend,
+  orderInvoiceUpdate,
+  orderInvoiceUpload,
+  orderInvoiceVoid,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -79,8 +124,14 @@ import {
   type OrdersModuleOptions,
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
+import { draftHandlers } from './draft.handlers.js';
+import { editHandlers } from './edit.handlers.js';
+import { importHandlers } from './import.handlers.js';
+import { privacyHandlers } from './privacy.handlers.js';
+import { invoiceHandlers } from './invoice.handlers.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { returnHandlers } from './returns.js';
+import { storefrontReturnHandlers } from './return-storefront.handlers.js';
 import { ORDERS_AUTO_FULFILL_JOB, autoFulfillment } from './auto-fulfill.js';
 import { settingsHandlers } from './settings.js';
 import { ORDERS_UNPAID_JOB, unpaidOrders } from './unpaid.js';
@@ -225,6 +276,13 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(returnReceive, rt.receive);
     this.handlers.implement(returnComplete, rt.complete);
     this.handlers.implement(returnCancel, rt.cancel);
+    const sr = storefrontReturnHandlers(this.deps, this.handlers);
+    this.handlers.implement(storefrontReturnEligibilityMine, sr.eligibilityMine);
+    this.handlers.implement(storefrontReturnRequestMine, sr.requestMine);
+    this.handlers.implement(storefrontReturnListMine, sr.listMine);
+    this.handlers.implement(storefrontReturnGetMine, sr.getMine);
+    this.handlers.implement(storefrontReturnCancelMine, sr.returnCancelMine);
+    this.handlers.implement(storefrontReturnGetLabel, sr.getLabel);
     const r = refundHandlers(this.deps);
     this.handlers.implement(orderRefundCalculate, r.calculate);
     this.handlers.implement(orderRefundCreate, r.create);
@@ -233,6 +291,49 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(orderRefundRetry, r.retry);
     this.handlers.implement(orderRefundCancel, r.cancel);
     this.handlers.implement(orderRefundRecordManual, r.recordManual);
+    const iv = invoiceHandlers(this.deps, this.handlers);
+    this.handlers.implement(orderInvoiceList, iv.list);
+    this.handlers.implement(orderInvoiceGet, iv.get);
+    this.handlers.implement(orderInvoiceRequest, iv.request);
+    this.handlers.implement(orderInvoiceCreateCreditNote, iv.createCreditNote);
+    this.handlers.implement(orderInvoiceUpload, iv.upload);
+    this.handlers.implement(orderInvoiceUpdate, iv.update);
+    this.handlers.implement(orderInvoiceRetry, iv.retry);
+    this.handlers.implement(orderInvoiceSend, iv.send);
+    this.handlers.implement(orderInvoiceVoid, iv.void);
+    this.handlers.implement(orderInvoiceDownload, iv.download);
+    const dr = draftHandlers(this.deps);
+    this.handlers.implement(draftOrderList, dr.list);
+    this.handlers.implement(draftOrderGet, dr.get);
+    this.handlers.implement(draftOrderCreate, dr.create);
+    this.handlers.implement(draftOrderUpdate, dr.update);
+    this.handlers.implement(draftOrderLinesAdd, dr.linesAdd);
+    this.handlers.implement(draftOrderLineUpdate, dr.lineUpdate);
+    this.handlers.implement(draftOrderLineRemove, dr.lineRemove);
+    this.handlers.implement(draftOrderApplyVoucher, dr.applyVoucher);
+    this.handlers.implement(draftOrderRemoveVoucher, dr.removeVoucher);
+    this.handlers.implement(draftOrderSetManualDiscount, dr.setManualDiscount);
+    this.handlers.implement(draftOrderRemoveManualDiscount, dr.removeManualDiscount);
+    this.handlers.implement(draftOrderDeliveryOptions, dr.deliveryOptions);
+    this.handlers.implement(draftOrderSetDelivery, dr.setDelivery);
+    this.handlers.implement(draftOrderRefreshPrices, dr.refreshPrices);
+    this.handlers.implement(draftOrderCalculate, dr.calculate);
+    this.handlers.implement(draftOrderComplete, dr.complete);
+    this.handlers.implement(draftOrderDelete, dr.delete);
+    this.handlers.implement(draftOrderBulkDelete, dr.bulkDelete);
+    this.handlers.implement(orderCreate, dr.orderCreate);
+    this.handlers.implement(orderReissue, dr.orderReissue);
+    this.handlers.implement(orderImport, importHandlers(this.deps).import);
+    const ed = editHandlers(this.deps);
+    this.handlers.implement(orderEditBegin, ed.begin);
+    this.handlers.implement(orderEditGet, ed.get);
+    this.handlers.implement(orderEditStage, ed.stage);
+    this.handlers.implement(orderEditPreview, ed.preview);
+    this.handlers.implement(orderEditCommit, ed.commit);
+    this.handlers.implement(orderEditDiscard, ed.discard);
+    const pv = privacyHandlers(this.deps);
+    this.handlers.implement(orderReassignCustomer, pv.reassignCustomer);
+    this.handlers.implement(orderAnonymize, pv.anonymize);
     this.handlers.implement(channelOrderSettingsGet, s.get);
     this.handlers.implement(channelOrderSettingsUpdate, s.update);
   }

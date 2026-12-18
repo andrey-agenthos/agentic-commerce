@@ -29,6 +29,7 @@ import { newId } from '../id.js';
 import { channel } from './channels.js';
 import { customer } from './customers.js';
 import { citext } from './identity.js';
+import { integrationConnection } from './integrations.js';
 import { asset } from './media.js';
 import { paymentTransaction } from './payments.js';
 import { product, productVariant } from './products.js';
@@ -195,6 +196,8 @@ export const salesOrder = pgTable(
     total_discount_amount: moneyZero('total_discount_amount'),
     gift_card_tender_amount: moneyZero('gift_card_tender_amount'),
     store_credit_tender_amount: moneyZero('store_credit_tender_amount'),
+    /** F18.12: the returned value applied to an exchange order (§8.13), a tender like gift cards. */
+    exchange_credit_tender_amount: moneyZero('exchange_credit_tender_amount'),
     total_authorized_amount: moneyZero('total_authorized_amount'),
     total_charged_amount: moneyZero('total_charged_amount'),
     total_refunded_amount: moneyZero('total_refunded_amount'),
@@ -268,6 +271,8 @@ export const salesOrder = pgTable(
     draft_expires_at: timestamptz('draft_expires_at'),
     prices_frozen_until: timestamptz('prices_frozen_until'),
     draft_complete_on_payment: boolean('draft_complete_on_payment').notNull().default(false),
+    /** F18.4 draft inputs and the last pricing result (voucher codes, order manual discount, delivery, warnings). */
+    draft_state: jsonb('draft_state').$type<Record<string, unknown>>().notNull().default({}),
     payment_link_sent_at: timestamptz('payment_link_sent_at'),
     next_fulfillment_seq: integer('next_fulfillment_seq').notNull().default(1),
     edit_count: integer('edit_count').notNull().default(0),
@@ -308,6 +313,7 @@ export const salesOrder = pgTable(
     check(
       'ord_tender_non_negative',
       sql`${t.gift_card_tender_amount} >= 0 AND ${t.store_credit_tender_amount} >= 0
+        AND ${t.exchange_credit_tender_amount} >= 0
         AND ${t.order_discount_amount} >= 0 AND ${t.line_discount_amount} >= 0`,
     ),
     uniqueIndex('ux_order_number')
@@ -870,7 +876,7 @@ export const orderRefund = pgTable(
     reason_id: uuid('reason_id'),
     reason_customer_visible: boolean('reason_customer_visible').notNull().default(false),
     return_id: uuid('return_id'),
-    edit_id: uuid('edit_id'),
+    edit_id: uuid('edit_id').references((): AnyPgColumn => orderEdit.id, { onDelete: 'set null' }),
     transaction_id: uuid('transaction_id').references(() => paymentTransaction.id, {
       onDelete: 'set null',
     }),
@@ -913,6 +919,50 @@ export const orderRefund = pgTable(
   ],
 );
 export type OrderRefundRow = typeof orderRefund.$inferSelect;
+
+/** F18 §5.16 `order_edit`: a staged edit of a placed order (slice F18.10). */
+export const ORDER_EDIT_STATUSES = ['open', 'committed', 'discarded', 'expired'] as const;
+export const orderEdit = pgTable(
+  'order_edit',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id')
+      .notNull()
+      .references(() => salesOrder.id, { onDelete: 'cascade' }),
+    status: text('status').$type<(typeof ORDER_EDIT_STATUSES)[number]>().notNull().default('open'),
+    base_order_version: integer('base_order_version').notNull(),
+    operations: jsonb('operations')
+      .$type<Record<string, unknown>[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    reevaluate_discounts: boolean('reevaluate_discounts').notNull().default(false),
+    recompute_shipping: boolean('recompute_shipping').notNull().default(false),
+    preview: jsonb('preview').$type<Record<string, unknown>>(),
+    reason: text('reason'),
+    notify_customer: boolean('notify_customer').notNull().default(true),
+    balance_action: jsonb('balance_action').$type<{
+      type: string;
+      mode: string | null;
+      amount: string;
+    }>(),
+    expires_at: timestamptz('expires_at')
+      .notNull()
+      .default(sql`now() + interval '2 hours'`),
+    committed_at: timestamptz('committed_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    oneOf('order_edit_status_enum', t.status, ORDER_EDIT_STATUSES),
+    check('order_edit_operations_max', sql`jsonb_array_length(${t.operations}) <= 200`),
+    check('order_edit_reason_length', sql`${t.reason} IS NULL OR char_length(${t.reason}) <= 500`),
+    uniqueIndex('ux_oed_open')
+      .on(t.environment_id, t.order_id)
+      .where(sql`${t.status} = 'open'`),
+    index('ix_oed_order').on(t.environment_id, t.order_id, t.created_at),
+  ],
+);
+export type OrderEditRow = typeof orderEdit.$inferSelect;
 
 /** F18 §5.12 `order_refund_line`. */
 export const orderRefundLine = pgTable(
@@ -1148,3 +1198,119 @@ export const orderNumberSequence = pgTable(
   ],
 );
 export type OrderNumberSequenceRow = typeof orderNumberSequence.$inferSelect;
+
+// -------------------------------------------------------------------------------------------------
+// F18.13 invoices and credit notes (§5.13)
+
+export const INVOICE_KINDS = ['invoice', 'credit_note', 'proforma'] as const;
+export const INVOICE_STATUSES = ['requested', 'issued', 'failed', 'voided'] as const;
+/** Who produced one document (the channel setting `invoice_provider` adds `none`). */
+export const DOCUMENT_PROVIDERS = [
+  'internal',
+  'app',
+  'integration',
+  'manual_upload',
+  'external_url',
+] as const;
+
+/** One line of an invoice document (amounts as 4-decimal strings, negative on credit notes). */
+export type InvoiceContentLine = {
+  name: string;
+  sku: string | null;
+  quantity: number;
+  unit_net: string;
+  tax_rate: string;
+  net: string;
+  tax: string;
+  gross: string;
+};
+
+/** What an invoice document contains (§5.13 `content_snapshot`, BR-F18-70). */
+export type InvoiceContent = {
+  seller: Record<string, unknown>;
+  buyer: Record<string, unknown>;
+  lines: InvoiceContentLine[];
+  shipping: { name: string; net: string; tax: string; gross: string; tax_rate: string } | null;
+  discount_amount: string;
+  /** Credit notes: fees less the manual adjustment of the refund (0 on invoices). */
+  adjustment_amount: string;
+  tax_summary: { tax_rate: string; net: string; tax: string; gross: string }[];
+  totals: { net: string; tax: string; gross: string };
+  payment: { status: string; method: string | null; paid_at: string | null };
+  notes: string | null;
+};
+
+/** §5.13 `order_invoice` (prefix `oin`): invoices, proformas and credit notes of an order. */
+export const orderInvoice = pgTable(
+  'order_invoice',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id')
+      .notNull()
+      .references(() => salesOrder.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<(typeof INVOICE_KINDS)[number]>().notNull(),
+    number: text('number'),
+    status: text('status')
+      .$type<(typeof INVOICE_STATUSES)[number]>()
+      .notNull()
+      .default('requested'),
+    provider: text('provider').$type<(typeof DOCUMENT_PROVIDERS)[number]>().notNull(),
+    // F04 apps have no table yet: a plain uuid.
+    app_id: uuid('app_id'),
+    integration_connection_id: uuid('integration_connection_id').references(
+      () => integrationConnection.id,
+      { onDelete: 'set null' },
+    ),
+    refund_id: uuid('refund_id').references((): AnyPgColumn => orderRefund.id, {
+      onDelete: 'set null',
+    }),
+    corrects_invoice_id: uuid('corrects_invoice_id').references(
+      (): AnyPgColumn => orderInvoice.id,
+      { onDelete: 'set null' },
+    ),
+    issued_on: date('issued_on'),
+    sale_date: date('sale_date'),
+    due_on: date('due_on'),
+    currency: char('currency', { length: 3 }).notNull(),
+    total_net_amount: moneyZero('total_net_amount'),
+    total_tax_amount: moneyZero('total_tax_amount'),
+    total_gross_amount: moneyZero('total_gross_amount'),
+    content_snapshot: jsonb('content_snapshot').$type<InvoiceContent>(),
+    asset_id: uuid('asset_id').references(() => asset.id, { onDelete: 'set null' }),
+    external_url: text('external_url'),
+    external_id: text('external_id'),
+    error_message: text('error_message'),
+    attempts: integer('attempts').notNull().default(0),
+    sent_at: timestamptz('sent_at'),
+    sent_to: citext('sent_to'),
+    sent_count: integer('sent_count').notNull().default(0),
+    voided_at: timestamptz('voided_at'),
+    void_reason: text('void_reason'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    oneOf('oin_kind_enum', t.kind, INVOICE_KINDS),
+    oneOf('oin_status_enum', t.status, INVOICE_STATUSES),
+    oneOf('oin_provider_enum', t.provider, DOCUMENT_PROVIDERS),
+    check(
+      'oin_issued_number',
+      sql`${t.status} NOT IN ('issued', 'voided') OR ${t.number} IS NOT NULL`,
+    ),
+    check(
+      'oin_text_lengths',
+      sql`(${t.number} IS NULL OR char_length(${t.number}) <= 64)
+        AND (${t.external_url} IS NULL OR char_length(${t.external_url}) <= 2000)
+        AND (${t.external_id} IS NULL OR char_length(${t.external_id}) <= 200)
+        AND (${t.error_message} IS NULL OR char_length(${t.error_message}) <= 2000)
+        AND (${t.void_reason} IS NULL OR char_length(${t.void_reason}) <= 500)`,
+    ),
+    check('oin_counts', sql`${t.sent_count} >= 0 AND ${t.attempts} >= 0`),
+    uniqueIndex('ux_inv_number')
+      .on(t.environment_id, t.kind, t.number)
+      .where(sql`${t.number} IS NOT NULL`),
+    index('ix_inv_order').on(t.environment_id, t.order_id),
+    index('ix_inv_status').on(t.environment_id, t.status, t.created_at),
+  ],
+);
+export type OrderInvoiceRow = typeof orderInvoice.$inferSelect;

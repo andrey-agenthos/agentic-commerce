@@ -345,6 +345,8 @@ export const OrderPaymentSchema = z.object({
   total_granted_refund: Decimal,
   gift_card_tender: Decimal,
   store_credit_tender: Decimal,
+  /** F18.12: exchange credit applied to an exchange order (§8.13). */
+  exchange_credit_tender: Decimal.default('0'),
   charge_basis: Decimal,
   amount_due: Decimal,
   payment_method_summary: z.string().nullable(),
@@ -1211,6 +1213,9 @@ export const ChannelOrderSettingsSchema = z.object({
   return_ship_by_days: z.number().int(),
   store_credit_bonus_percent: Decimal,
   invoice_provider: z.enum(['none', 'internal', 'app', 'integration']),
+  /** F18.13: the invoice app (`app_…`) and the F24 connection (`con_…`) of the provider. */
+  invoice_app_id: z.string().nullable(),
+  invoice_integration_connection_id: z.string().nullable(),
   auto_issue_invoice_on: z.enum(['never', 'order_placed', 'order_paid', 'order_fulfilled']),
   auto_send_invoice: z.boolean(),
   credit_note_on_refund: z.enum(['never', 'auto', 'manual']),
@@ -1287,6 +1292,8 @@ export const channelOrderSettingsUpdate = registry.define({
     return_ship_by_days: Minutes(1, 90).optional(),
     store_credit_bonus_percent: Percent.optional(),
     invoice_provider: z.enum(['none', 'internal', 'app', 'integration']).optional(),
+    invoice_app_id: Reference.nullable().optional(),
+    invoice_integration_connection_id: Reference.nullable().optional(),
     auto_issue_invoice_on: z
       .enum(['never', 'order_placed', 'order_paid', 'order_fulfilled'])
       .optional(),
@@ -1406,6 +1413,7 @@ export const SAMPLE_ORDER_EVENT_DATA: z.input<typeof OrderEventDataSchema> = {
     total_granted_refund: '0.00',
     gift_card_tender: '0.00',
     store_credit_tender: '0.00',
+    exchange_credit_tender: '0.00',
     charge_basis: '123.00',
     amount_due: '123.00',
     payment_method_summary: null,
@@ -1902,6 +1910,8 @@ export const channelOrderSettingsUpdated = eventRegistry.define({
     return_ship_by_days: 14,
     store_credit_bonus_percent: '0.0000',
     invoice_provider: 'none',
+    invoice_app_id: null,
+    invoice_integration_connection_id: null,
     auto_issue_invoice_on: 'never',
     auto_send_invoice: true,
     credit_note_on_refund: 'auto',
@@ -1910,4 +1920,51 @@ export const channelOrderSettingsUpdated = eventRegistry.define({
     updated_at: null,
   },
   requiredPermission: 'channels:read',
+});
+
+// F18.17 §8.19: moving orders to a customer and removing the personal data of an order.
+
+export const orderReassignCustomer = registry.define({
+  name: 'order.reassign_customer',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Move orders to a customer',
+  summary:
+    'Links up to 100 orders to a customer (§8.19, BR-F18-05): a guest claim or a merge of customers. Each order records `customer_changed` and emits `order.updated` with `changes.customer_id`; per-item results, an unknown order gives NOT_FOUND for that item.',
+  input: z.object({
+    order_ids: z.array(OrderReference).min(1).max(100),
+    customer_id: OrderReference,
+  }),
+  output: z.object({
+    results: z.array(
+      z.object({ id: z.string(), ok: z.boolean(), error_code: z.string().nullable() }),
+    ),
+  }),
+  permissions: ['orders:write', 'customers:write'],
+  http: { method: 'POST', path: '/order/reassign-customer' },
+});
+
+export const orderAnonymize = registry.define({
+  name: 'order.anonymize',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Anonymize an order',
+  summary:
+    'Removes the personal data of an order (§8.19) for an erasure request or the retention setting: the email becomes `anon-<hash>@anonymized.invalid`, phone, IP and user agent are cleared, the addresses keep country, region, city and the first two characters of the postal code, note text is redacted. Amounts, lines and invoices stay. Emits `order.anonymized`; an anonymized order stays anonymized.',
+  input: z.object({ id: OrderReference }),
+  output: OrderSchema,
+  permissions: ['customers:erase'],
+  destructive: true,
+  http: { method: 'POST', path: '/order/{id}/anonymize' },
+});
+
+export const orderAnonymized = eventRegistry.define({
+  type: 'order.anonymized',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description: 'The personal data of an order was removed (§8.19); `data.id` is the order.',
+  data: z.object({ id: z.string() }),
+  sample: { id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE' },
+  requiredPermission: 'orders:read',
+  channelScoped: true,
 });

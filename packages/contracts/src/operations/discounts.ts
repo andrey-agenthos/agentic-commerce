@@ -1125,6 +1125,22 @@ export const DiscountContextSchema = z.object({
     )
     .max(5)
     .default([]),
+  /**
+   * F18 draft orders and order edits only (§8.6.4): staff discounts applied last in step 3 (line)
+   * and step 4 (order), ignoring combinability and still bounded by BR-F13-14.
+   */
+  manual_discounts: z
+    .array(
+      z.object({
+        scope: z.enum(['line', 'order']),
+        line_id: z.string().max(100).nullable().optional(),
+        value_type: z.enum(['fixed', 'percentage']),
+        value: Money,
+        reason: z.string().min(1).max(500),
+      }),
+    )
+    .max(50)
+    .optional(),
   declined_gift_rule_ids: Ids(20).default([]),
   /** Rule id (`prr_…`) → chosen variant id (`var_…`). */
   selected_gift_variants: z.record(z.string(), z.string()).default({}),
