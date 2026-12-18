@@ -1128,6 +1128,14 @@ Conventions per 01 §11 (cursor lists, `expected_version`, `Idempotency-Key`, st
 | `vat.override` | `vat_id`, `status: valid\|invalid`, `note` (required) | VatValidation (source manual) | `taxes:exempt` | `vat_number.validated` | |
 | `vat.validation_history` | `vat_id` | VatValidation[] | `taxes:read` | — | |
 
+**Build notes (implementation, F12.4)**
+
+- Operations: `vat.validate` (`POST /vat/validate`, `taxes:read`), `vat.override` (`POST /vat/override`, `taxes:exempt`, note required), `vat.validation_history` (`POST /vat/history`), and the storefront check `vat.check_number` (`POST /storefront/api/vat/validate`: status and, when valid, the registered name; named apart from the admin op). `tax.calculate` accepts `vat_id`.
+- Reuse window: any check other than `format_invalid`/`error` is reused until its `expires_at` (valid: `vat_validation_cache_days`, invalid: 7 days, unavailable: 1 hour), so a VIES outage is not asked again on every recalculation. `checked_by` is `checked_by_type` + `checked_by_id`. Public id prefix `vnv`.
+- Requester: the store's `vat_registrations` entry of the origin country (else any EU one) — F12 data, no F05 read. VIES is the `VatRegistry` port; the default client calls the VIES REST service (`check-vat-number`) and treats anything but a clear valid/invalid answer as `unavailable`. It is not exercised against the live service by tests (they inject a fake).
+- Calculation: the buyer VAT ID is checked only when reverse charge could apply (enabled, EU origin, destination ≠ origin). F15 passes the billing address `vat_id`. `vat_validation_mode = off` ignores buyer VAT IDs in calculations; `format_only` (and GB/CH numbers) count a well-formed ID as valid. `accept_format_valid` applies reverse charge while VIES is unavailable. The reverse-charge breakdown carries `{vat_id, validation_id, status, source, consultation_number, checked_at}`.
+- Not yet: the customer `vat_id` fallback and the `customer.updated` trigger (F14 port), `block_checkout` (`VAT_VALIDATION_UNAVAILABLE` at completion, F15), the 24 h async revalidation with `VAT_ID_INVALID_AFTER_ORDER`, HMRC/UID connectors (F24), the EU VAT & OSS tab, and the 10-year retention purge.
+
 **Build notes (implementation, F12.5)**
 
 - Also built: `tax_exemption.get` (admin, `GET /tax-exemption/{id}`) and storefront `tax_exemption.list_mine` (`GET /customer/me/tax-exemptions`, the shopper's certificates and their review state); `tax_exemption.submit` is `POST /customer/me/tax-exemptions`. `tax_exemption.list` is `POST /tax-exemption/list`.

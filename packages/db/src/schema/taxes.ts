@@ -405,3 +405,50 @@ export const taxExemption = pgTable(
     ),
   ],
 );
+
+// F12 §5.6, slice F12.4: VAT ID checks — the reuse cache and the legal evidence of reverse charge.
+export const VAT_VALIDATION_STATUSES = [
+  'valid',
+  'invalid',
+  'format_invalid',
+  'unavailable',
+  'error',
+] as const;
+export const VAT_VALIDATION_SOURCES = [
+  'vies',
+  'hmrc',
+  'ch_uid',
+  'tax_app',
+  'format_only',
+  'manual',
+] as const;
+
+export const vatNumberValidation = pgTable(
+  'vat_number_validation',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    vat_id: text('vat_id').notNull(),
+    country_prefix: char('country_prefix', { length: 2 }).notNull(),
+    status: text('status', { enum: VAT_VALIDATION_STATUSES }).notNull(),
+    registered_name: text('registered_name'),
+    registered_address: text('registered_address'),
+    consultation_number: text('consultation_number'),
+    requester_vat_id: text('requester_vat_id'),
+    source: text('source', { enum: VAT_VALIDATION_SOURCES }).notNull().default('vies'),
+    checked_at: timestamptz('checked_at').notNull().defaultNow(),
+    expires_at: timestamptz('expires_at').notNull(),
+    note: text('note'),
+    checked_by_type: text('checked_by_type').$type<ActorType>(),
+    checked_by_id: uuid('checked_by_id'),
+    context: jsonb('context').$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('ix_vnv_lookup').on(t.environment_id, t.vat_id, sql`${t.checked_at} desc`),
+    oneOf('vat_number_validation_status_enum', t.status, VAT_VALIDATION_STATUSES),
+    oneOf('vat_number_validation_source_enum', t.source, VAT_VALIDATION_SOURCES),
+    check('vat_number_validation_note_length', sql`char_length(${t.note}) <= 500`),
+    check('vat_number_validation_vat_id_length', sql`char_length(${t.vat_id}) between 3 and 20`),
+  ],
+);

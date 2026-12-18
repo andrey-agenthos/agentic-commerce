@@ -12,6 +12,7 @@ import { unitsOf } from '../checkout/pricing/steps.js';
 import { CustomerGroupPricingContext } from '../customers/groups.js';
 import { prepare } from './calculation.js';
 import { exemptionMatcher, type CustomerGroupsOf } from './exemptions.js';
+import { buyerVat, VatValidator, ViesRestRegistry, type VatRegistry } from './vat.js';
 import { calculateFlatRates, type EngineLine } from './engine/engine.js';
 
 // F12 §8.5 `tax.calculate` for the F15 pricing pipeline (step 6, F15 §8.1): the tax address
@@ -101,7 +102,12 @@ export class CheckoutTaxes implements TaxCalculator {
   constructor(
     private readonly app: CheckoutTaxApp = new NoCheckoutTaxApp(),
     private readonly groups: CustomerGroupsOf = new CustomerGroupPricingContext(),
-  ) {}
+    registry: VatRegistry = new ViesRestRegistry(),
+  ) {
+    this.#vat = new VatValidator(registry);
+  }
+
+  readonly #vat: VatValidator;
 
   async calculate(
     ctx: PricingContext,
@@ -151,6 +157,11 @@ export class CheckoutTaxes implements TaxCalculator {
       prepared.engine.address,
       ctx.now.toISOString().slice(0, 10),
     );
+    // F12.4 BR-F12-21: the buyer's VAT ID (billing address) for reverse charge.
+    const vat = await buyerVat(this.#vat, ctx.billingAddress?.vat_id ?? null, prepared.engine, {
+      subject: 'checkout',
+      subject_id: encodePublicId('chk', ctx.checkoutId),
+    });
     let result: TaxCalculation | null = null;
     let fellBack = false;
     const usesApp =
@@ -205,6 +216,8 @@ export class CheckoutTaxes implements TaxCalculator {
             ? { total: shippingIn.amount, taxClass: prepared.shippingClass() }
             : null,
           exemptionFor: exemptions.exemptionFor,
+          buyerVatValidFor: vat.validFor,
+          buyerVatEvidence: vat.evidence,
           isEstimate: isEstimate || fellBack,
           source: fellBack || usesApp ? 'fallback_flat_rates' : 'flat_rates',
           trace: false,

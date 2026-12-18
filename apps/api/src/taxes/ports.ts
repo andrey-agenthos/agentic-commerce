@@ -1,5 +1,6 @@
 import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
+import type { VatRegistry } from './vat.js';
 
 export type TaxClassReferenceCounts = {
   product_types: number;
@@ -139,6 +140,8 @@ export type TaxesDependencies = {
   classes: TaxClassResolver;
   /** F14 group membership for exemptions of customer groups (BR-F12-30). */
   customers?: { groupsOf(customerId: string): Promise<string[]> } | undefined;
+  /** F12.4: the VAT registry (VIES); tests inject a fake. */
+  vat?: VatRegistry | undefined;
 };
 
 export type TaxClassRow = typeof schema.taxClass.$inferSelect;

@@ -617,6 +617,13 @@
       "when": 1797595779803,
       "tag": "0087_tax_exemptions",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1797596526611,
+      "tag": "0088_vat_number_validation",
+      "breakpoints": true
     }
   ]
 }

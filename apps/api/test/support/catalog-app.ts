@@ -18,6 +18,7 @@ import type { WarehousesModuleOptions } from '../../src/warehouses/ports.js';
 import type { InventoryModuleOptions } from '../../src/inventory/ports.js';
 import type { ShippingModuleOptions } from '../../src/shipping/ports.js';
 import type { PaymentsModuleOptions } from '../../src/payments/ports.js';
+import type { TaxesModuleConfig } from '../../src/taxes/taxes.module.js';
 import type { PriceListsModuleConfig } from '../../src/price-lists/price-lists.module.js';
 import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
 import type { SyncExtensionOptions } from '../../src/extensions/client.js';
@@ -45,6 +46,7 @@ export async function startCatalogApp(options: {
   payments?: PaymentsModuleOptions;
   /** F12: ports of the price list module (catalogue promotions, Omnibus per audience). */
   priceLists?: PriceListsModuleConfig;
+  taxes?: TaxesModuleConfig;
   webhooks?: WebhooksModuleOptions;
   /** F04.11: the sync extension client's clock and transport. */
   extensions?: Partial<SyncExtensionOptions>;
@@ -133,6 +135,7 @@ export async function startCatalogApp(options: {
       ...(options.shipping ? { shipping: options.shipping } : {}),
       ...(options.payments ? { payments: options.payments } : {}),
       ...(options.priceLists ? { priceLists: options.priceLists } : {}),
+      ...(options.taxes ? { taxes: options.taxes } : {}),
       ...(options.webhooks ? { webhooks: options.webhooks } : {}),
       ...(options.extensions ? { extensions: options.extensions } : {}),
       ...(options.cachePurger ? { cachePurger: options.cachePurger } : {}),
