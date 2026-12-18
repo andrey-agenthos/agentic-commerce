@@ -600,3 +600,25 @@ export function digitalHandlers(deps: ProductDependencies, signAsset: () => Sign
 
   return { get, set, remove, list, reissue, revoke: revokeOne, resolve };
 }
+
+/** BR-F18-44: the variants among `variantIds` whose effective `automatic_fulfillment` is on. */
+export async function automaticDigitalVariants(
+  variantIds: readonly string[],
+): Promise<Set<string>> {
+  if (variantIds.length === 0) return new Set();
+  const defaults = await storeDefaults();
+  const rows = await db
+    .select()
+    .from(schema.digitalContent)
+    .where(
+      sql`${schema.digitalContent.variant_id} in (${sql.join(
+        variantIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})`,
+    );
+  return new Set(
+    rows
+      .filter((row) => effective(row, defaults).automatic_fulfillment)
+      .map((row) => row.variant_id),
+  );
+}

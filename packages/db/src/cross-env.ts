@@ -123,6 +123,8 @@ export const CROSS_ENV_REASONS = {
     "F15.9: the 30-second auto-complete job lists the environments with active checkouts whose auto_complete_at is due (§8.9), then completes each checkout inside its environment's scope.",
   shipment_tracking_poll:
     "F17.11: the 1-minute tracking poll lists the environments with purchased labels whose next poll is due (§8.11), then polls the carriers and ingests the events inside each environment's scope.",
+  order_auto_fulfill_scan:
+    "F18.7: the auto-fulfill job lists the environments with paid orders not on hold that still hold digital or service units to fulfil (§8.10), then fulfils each order inside its environment's scope.",
   order_risk_scan:
     "F18.15: the risk job lists the environments with orders placed in the last day that were not assessed yet (§8.15), then assesses each order inside its environment's scope.",
   message_dispatch:

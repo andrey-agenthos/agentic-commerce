@@ -66,6 +66,7 @@ import {
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
+import { ORDERS_AUTO_FULFILL_JOB, autoFulfillment } from './auto-fulfill.js';
 import { settingsHandlers } from './settings.js';
 import { ORDERS_UNPAID_JOB, unpaidOrders } from './unpaid.js';
 
@@ -78,6 +79,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
   readonly #log = new Logger(OrdersModule.name);
   #unpaid: RunningJobs | undefined;
   #risk: RunningJobs | undefined;
+  #autoFulfill: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -121,11 +123,21 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
       },
       { connection, onError },
     );
+    // F18.7 §8.10: automatic fulfillment of paid digital and service lines.
+    const auto = autoFulfillment(this.deps);
+    this.#autoFulfill = startJobProcessor(
+      ORDERS_AUTO_FULFILL_JOB,
+      async () => {
+        await auto.tick();
+      },
+      { connection, onError },
+    );
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#unpaid?.stop();
     await this.#risk?.stop();
+    await this.#autoFulfill?.stop();
   }
 
   /** Binds the F16 port to the payments module's services when it is loaded (F18.3, F16.6). */

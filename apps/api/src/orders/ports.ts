@@ -14,7 +14,11 @@ import {
 } from '../inventory/allocations.js';
 import type { LedgerContext } from '../inventory/ledger.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
-import { issueDownloadLinks, type IssueLine } from '../products/digital.js';
+import {
+  automaticDigitalVariants,
+  issueDownloadLinks,
+  type IssueLine,
+} from '../products/digital.js';
 import { KeyChannelAccess, type ChannelAccess } from '../products/ports.js';
 
 // Ports of the orders module (F18). What orders need of F05 (store numbering settings), F04
@@ -250,11 +254,16 @@ export interface OrderStock {
 /** F07.11 download links of fulfilled digital lines (BR-F18-44, F07 §8.14). */
 export interface OrderDigitalLinks {
   issue(context: EventContext, lines: readonly IssueLine[]): Promise<number>;
+  /** The variants whose content is fulfilled automatically on payment (§8.10). */
+  automatic(variantIds: readonly string[]): Promise<Set<string>>;
 }
 
 export class CatalogDigitalLinks implements OrderDigitalLinks {
   async issue(context: EventContext, lines: readonly IssueLine[]): Promise<number> {
     return (await issueDownloadLinks(context, lines)).length;
+  }
+  automatic(variantIds: readonly string[]): Promise<Set<string>> {
+    return automaticDigitalVariants(variantIds);
   }
 }
 
