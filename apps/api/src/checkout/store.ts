@@ -170,3 +170,12 @@ export async function reactivation(
   });
   return { abandoned_at: null, reactivated_at: now };
 }
+
+/** Whether the request's key may use the channel (key channel restrictions, BR-F15-12). */
+export async function keyAllowsChannel(
+  context: OperationContext,
+  channelId: string,
+): Promise<boolean> {
+  const restriction = await keyChannels.allowed(context);
+  return restriction === null || restriction.has(channelId);
+}

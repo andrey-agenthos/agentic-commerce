@@ -24,12 +24,13 @@ import {
   type checkoutLinesAdd,
   type checkoutLinesDelete,
   type checkoutLinesUpdate,
+  type checkoutRecover,
   type checkoutTouch,
   type storefrontCheckoutCreate,
   type storefrontCheckoutGet,
   type storefrontCheckoutMetadataUpdate,
 } from '@commerce/contracts';
-import { db, eq, schema, sql } from '@commerce/db';
+import { and, db, eq, schema, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
 import { normalizeEmail } from '../customers/rules.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
@@ -53,6 +54,7 @@ import {
   type LinesChanged,
 } from './lines.js';
 import type { CheckoutDependencies } from './ports.js';
+import { verifyRecoveryToken, type RecoverySource } from './recovery.js';
 import { normalizeCode } from '../discounts/codes.js';
 import {
   currencyDecimals,
@@ -72,11 +74,21 @@ import {
   expiresAt,
   loadAdminCheckout,
   loadStorefrontCheckout,
+  keyAllowsChannel,
   notFound,
   reactivation,
+  selectCheckout,
   type CheckoutRow,
   type LineRow,
 } from './store.js';
+
+/** `a***@example.com`: enough for the shopper to recognise the account. */
+function maskEmail(email: string | null): string | null {
+  if (email === null) return null;
+  const at = email.indexOf('@');
+  if (at < 1) return null;
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
+}
 
 // F15 §9.2 Storefront operations of F15.1 (create, get, touch, lines, email, metadata), F15.3
 // (addresses, customer attach/detach with the §8.10 cart merge) and the Admin `checkout.get`. Every mutation locks the checkout row, checks it is mutable, applies its
@@ -823,7 +835,114 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     });
   };
 
+  /** §8.11 `mark_recovered`: the first use of a recovery link. */
+  async function markRecovered(
+    context: OperationContext,
+    row: CheckoutRow,
+    source: string,
+    copyId: string | null,
+  ) {
+    if (row.recovered_at !== null) return;
+    await db
+      .update(schema.checkout)
+      .set({ recovered_at: deps.now(), recovery_source: source as RecoverySource })
+      .where(eq(schema.checkout.id, row.id));
+    await emitCheckoutEvent(context, 'checkout.recovered', row, {
+      checkout_id: encodePublicId('chk', row.id),
+      source,
+      copy_checkout_id: copyId === null ? null : encodePublicId('chk', copyId),
+    });
+  }
+
+  /** §8.11 `copy_lines`: a new cart with the shopper's own lines of `row` (no email or address). */
+  async function copyLines(context: OperationContext, row: CheckoutRow) {
+    const lines = await db
+      .select({ variantId: schema.checkoutLine.variant_id, quantity: schema.checkoutLine.quantity })
+      .from(schema.checkoutLine)
+      .where(
+        and(
+          eq(schema.checkoutLine.checkout_id, row.id),
+          eq(schema.checkoutLine.is_gift, false),
+          sql`${schema.checkoutLine.bundle_parent_line_id} is null`,
+          sql`${schema.checkoutLine.variant_id} is not null`,
+        ),
+      )
+      .orderBy(schema.checkoutLine.sort_index);
+    const made = await create(
+      {
+        channel: encodePublicId('chn', row.channel_id),
+        ...(row.locale === null ? {} : { locale: row.locale }),
+        lines: lines.map((line) => ({
+          variant_id: encodePublicId('var', line.variantId as string),
+          quantity: line.quantity,
+        })),
+      },
+      context,
+    );
+    const copyId = decodePublicId('chk', made.id) as string;
+    await db
+      .update(schema.checkout)
+      .set({ origin: 'recovery_copy', recovered_from_checkout_id: row.id })
+      .where(eq(schema.checkout.id, copyId));
+    return { made, copyId };
+  }
+
+  const recover: OperationHandler<typeof checkoutRecover> = async (input, context) => {
+    const environment = environmentOf(context);
+    context.cache?.private();
+    const verified = verifyRecoveryToken(deps.recoveryKey, environment.id, input.token, deps.now());
+    if (!verified) throw customerError('INVALID_TOKEN', 'token');
+    if (verified.expired) throw customerError('TOKEN_EXPIRED', 'token');
+    const { payload } = verified;
+    const row = await selectCheckout(payload.c, true);
+    if (
+      !row ||
+      row.recovery_token !== payload.n ||
+      !(await keyAllowsChannel(context, row.channel_id))
+    ) {
+      throw customerError('INVALID_TOKEN', 'token');
+    }
+    if (row.status === 'completed') throw checkoutError('ALREADY_COMPLETED', 'token');
+    const result = (
+      checkout: Awaited<ReturnType<typeof presentCheckout>> | null,
+      full = false,
+    ) => ({
+      checkout,
+      requires_sign_in: false,
+      requires_sign_in_for_full_restore: full,
+      email_hint: null,
+    });
+    if (row.status !== 'active') {
+      const { made, copyId } = await copyLines(context, row);
+      await markRecovered(context, row, payload.src, copyId);
+      return result(made);
+    }
+    const own = row.customer_id === null || context.customer?.customerId === row.customer_id;
+    if (own) {
+      await markRecovered(context, row, payload.src, null);
+      const settings = await loadCheckoutSettings(row.channel_id);
+      const touched = await touchAndBump(context, row, settings);
+      const priced = await recalculate(pipeline, touched);
+      return result(await presentCheckout(priced.row, priced.lines));
+    }
+    const settings = await loadCheckoutSettings(row.channel_id);
+    if (settings.recovery_restores_customer_checkout === 'require_sign_in') {
+      return {
+        checkout: null,
+        requires_sign_in: true,
+        requires_sign_in_for_full_restore: false,
+        email_hint: maskEmail(row.email),
+      };
+    }
+    const guest: OperationContext = { ...context };
+    delete guest.customer;
+    const { made, copyId } = await copyLines(guest, row);
+    await markRecovered(context, row, payload.src, copyId);
+    return result(made, true);
+  };
+
   return {
+    recover,
     create,
     get,
     touch,

@@ -675,6 +675,23 @@ export const storefrontCheckoutComplete = registry.define({
   }),
 });
 
+export const checkoutRecover = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.recover',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/recover' },
+  title: 'Restore a cart from a recovery link',
+  summary:
+    'Opens the checkout of a cart recovery link (`rcv1.` token). A guest checkout, or one of the signed-in shopper, is returned as it is. A checkout of another customer is either refused until sign-in (`requires_sign_in` with a masked `email_hint`) or copied into a new guest cart with the same lines (`requires_sign_in_for_full_restore`), per the channel setting; an expired checkout is copied. Errors: INVALID_TOKEN, TOKEN_EXPIRED, ALREADY_COMPLETED.',
+  input: z.object({ token: z.string().min(1).max(2048) }),
+  output: z.object({
+    checkout: CheckoutSchema.nullable(),
+    requires_sign_in: z.boolean(),
+    requires_sign_in_for_full_restore: z.boolean(),
+    email_hint: z.string().nullable(),
+  }),
+});
+
 // ---------------------------------------------------------------------------------------------
 // Admin operations (§9.4; the rest arrive with F15.13)
 
@@ -1003,6 +1020,20 @@ export const checkoutReactivatedEvent = eventRegistry.define({
     abandoned_at: '2026-12-02T10:00:00.000Z',
     reactivated_at: '2026-12-02T12:30:00.000Z',
   },
+});
+
+export const checkoutRecoveredEvent = eventRegistry.define({
+  type: 'checkout.recovered',
+  ...EVENT,
+  subjectType: 'checkout',
+  description:
+    'A cart recovery link was used for the first time (`copy_checkout_id`: the new cart when the lines were copied).',
+  data: z.object({
+    checkout_id: z.string(),
+    source: z.string(),
+    copy_checkout_id: z.string().nullable(),
+  }),
+  sample: { checkout_id: sampleCheckout.id, source: 'email', copy_checkout_id: null },
 });
 
 export const checkoutFullyAuthorizedEvent = eventRegistry.define({
