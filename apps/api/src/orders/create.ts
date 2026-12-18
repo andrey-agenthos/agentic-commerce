@@ -63,6 +63,8 @@ export type OrderSnapshot = {
   deferredPayment?: boolean;
   /** F18.2: store credit the checkout applied (F13.14), numeric text; lowers the charge basis. */
   storeCreditTender?: string;
+  /** F13.12 gift card tenders the checkout applied, numeric text; lower the charge basis. */
+  giftCardTender?: string;
   lines: OrderLineSnapshot[];
 };
 
@@ -130,9 +132,11 @@ export async function insertOrder(
   const shippingGross = parseAmount(snapshot.shippingGross ?? '0');
   const totalNet = subtotalNet + shippingNet;
   const totalGross = subtotalGross + shippingGross;
-  // F18.2: a store credit tender is paid already; the rest is what payments must cover.
+  // F18.2: store credit and gift card tenders are paid already; the rest is what payments cover.
   const tender = snapshot.storeCreditTender ? parseAmount(snapshot.storeCreditTender) : 0n;
-  const chargeBasis = totalGross > tender ? totalGross - tender : 0n;
+  const giftCardTender = snapshot.giftCardTender ? parseAmount(snapshot.giftCardTender) : 0n;
+  const tendered = tender + giftCardTender;
+  const chargeBasis = totalGross > tendered ? totalGross - tendered : 0n;
   const autoConfirm = settings.auto_confirm_orders && !settings.auto_confirm_requires_payment;
   const requiresShipping = snapshot.lines.some((line) => line.isShippingRequired ?? true);
 
@@ -170,6 +174,7 @@ export async function insertOrder(
       total_tax_amount: num(totalGross - totalNet),
       undiscounted_total_net_amount: num(totalNet),
       undiscounted_total_gross_amount: num(totalGross),
+      gift_card_tender_amount: num(giftCardTender),
       store_credit_tender_amount: num(tender),
       charge_basis_amount: num(chargeBasis),
       amount_due: num(chargeBasis),

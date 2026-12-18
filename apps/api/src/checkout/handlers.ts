@@ -14,6 +14,11 @@ import {
   type checkoutPromoCodeAdd,
   type checkoutPromoCodeRemove,
   type checkoutStoreCreditSet,
+  type checkoutGiftCardAdd,
+  type checkoutGiftCardRemove,
+  type checkoutGiftDecline,
+  type checkoutGiftRestore,
+  type checkoutGiftSelect,
   decodePublicId,
   encodePublicId,
   type CheckoutAddressInput,
@@ -65,6 +70,7 @@ import { verifyRecoveryToken, type RecoverySource } from './recovery.js';
 import { normalizeCode } from '../discounts/codes.js';
 import {
   currencyDecimals,
+  giftCardsOf,
   linesOf,
   pricingContextOf,
   recalculate,
@@ -757,6 +763,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
               quantity: line.quantity,
               baseUnit: unitsOf(line.base_unit_price_amount),
               hasOverride: line.price_override_amount !== null,
+              isGift: false,
             },
           ],
     );
@@ -783,11 +790,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         discountLinesOf(lines),
         input.code,
       );
-      // §8.7 legacy path: gift card tenders are not wired yet (F15 §16), so a gift card code is
-      // answered like an unknown code.
-      if (result.outcome === 'rejected' || result.outcome === 'gift_card') {
-        throw rejectCode(result.outcome === 'gift_card' ? null : result.error_code, result.params);
+      // §8.7 legacy single box: a gift card code typed as a promo code is attached as a card.
+      if (result.outcome === 'gift_card') {
+        return attachGiftCard(context, row, settings, input.code, undefined);
       }
+      if (result.outcome === 'rejected') throw rejectCode(result.error_code, result.params);
       const promoCodes = [
         ...row.promo_codes,
         {
@@ -834,6 +841,134 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         },
       };
     });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  /** §8.7 `gift_card_add`: F13 lookup (uniform GIFT_CARD_INVALID), then the next tender slot. */
+  async function attachGiftCard(
+    context: OperationContext,
+    row: CheckoutRow,
+    settings: CheckoutSettings,
+    code: string,
+    pin: string | undefined,
+  ): Promise<MutationResult> {
+    const attached = await giftCardsOf(row.id);
+    const now = deps.now();
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
+    const card = await deps.discounts.findGiftCard(context, ctx, code, pin);
+    if (attached.some((entry) => entry.gift_card_id === card.giftCardId)) return { silent: true };
+    if (attached.length >= settings.max_gift_cards) {
+      throw checkoutError('MAX_GIFT_CARDS_REACHED', 'code', { max: settings.max_gift_cards });
+    }
+    await db.insert(schema.checkoutGiftCard).values({
+      checkout_id: row.id,
+      gift_card_id: card.giftCardId,
+      sort: attached.reduce((max, entry) => Math.max(max, entry.sort + 1), 0),
+      last4: card.last4,
+      attached_at: now,
+    });
+    return {
+      changes: {
+        gift_cards: [
+          attached.map((entry) => entry.last4),
+          [...attached.map((entry) => entry.last4), card.last4],
+        ],
+      },
+    };
+  }
+
+  const giftCardAdd: OperationHandler<typeof checkoutGiftCardAdd> = async (input, context) => {
+    const priced = await mutate(context, input, ({ row, settings }) =>
+      attachGiftCard(context, row, settings, input.code, input.pin),
+    );
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const giftCardRemove: OperationHandler<typeof checkoutGiftCardRemove> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ row }) => {
+      const attached = await giftCardsOf(row.id);
+      const found = attached.find((entry) => entry.last4 === input.last4.toUpperCase());
+      if (!found) throw notFound('last4');
+      await db
+        .delete(schema.checkoutGiftCard)
+        .where(
+          and(
+            eq(schema.checkoutGiftCard.checkout_id, row.id),
+            eq(schema.checkoutGiftCard.gift_card_id, found.gift_card_id),
+          ),
+        );
+      return {
+        changes: {
+          gift_cards: [
+            attached.map((entry) => entry.last4),
+            attached.filter((entry) => entry !== found).map((entry) => entry.last4),
+          ],
+        },
+      };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  // ---- Gift lines (BR-F15-05) -------------------------------------------------------------
+
+  const ruleOf = (ref: string): string => {
+    const ruleId = decodePublicId('prr', ref);
+    if (ruleId === undefined) throw notFound('promotion_rule_id');
+    return ruleId;
+  };
+
+  const giftDecline: OperationHandler<typeof checkoutGiftDecline> = async (input, context) => {
+    const ruleId = ruleOf(input.promotion_rule_id);
+    const priced = await mutate(context, input, ({ row }) => {
+      const declined = row.declined_gift_rule_ids;
+      if (declined.includes(ruleId)) return Promise.resolve({ silent: true });
+      return Promise.resolve({
+        patch: { declined_gift_rule_ids: [...declined, ruleId] },
+        changes: { declined_gift_rule_ids: [declined.length, declined.length + 1] },
+      });
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const giftRestore: OperationHandler<typeof checkoutGiftRestore> = async (input, context) => {
+    const ruleId = ruleOf(input.promotion_rule_id);
+    const priced = await mutate(context, input, ({ row }) => {
+      const declined = row.declined_gift_rule_ids;
+      if (!declined.includes(ruleId)) return Promise.resolve({ silent: true });
+      return Promise.resolve({
+        patch: { declined_gift_rule_ids: declined.filter((id) => id !== ruleId) },
+        changes: { declined_gift_rule_ids: [declined.length, declined.length - 1] },
+      });
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const giftSelect: OperationHandler<typeof checkoutGiftSelect> = async (input, context) => {
+    const ruleId = decodePublicId('prr', input.promotion_rule_id);
+    const variantId = decodePublicId('var', input.variant_id);
+    if (ruleId === undefined || variantId === undefined) {
+      throw checkoutError('GIFT_NOT_SELECTABLE', 'variant_id');
+    }
+    const priced = await mutate(context, input, ({ row }) => {
+      const selected = row.selected_gift_variants;
+      return Promise.resolve({
+        patch: {
+          selected_gift_variants: { ...selected, [ruleId]: variantId },
+          declined_gift_rule_ids: row.declined_gift_rule_ids.filter((id) => id !== ruleId),
+        },
+        changes: { selected_gift_variants: [selected[ruleId] ?? null, variantId] },
+      });
+    });
+    // The engine keeps a choice only when the variant is one of the rule's gifts; the
+    // transaction rolls back otherwise.
+    const given = priced.lines.some(
+      (line) =>
+        line.is_gift && line.gift_promotion_rule_id === ruleId && line.variant_id === variantId,
+    );
+    if (!given) throw checkoutError('GIFT_NOT_SELECTABLE', 'variant_id');
     return presentCheckout(priced.row, priced.lines);
   };
 
@@ -905,6 +1040,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         quantity: line.quantity,
         baseUnit: unitsOf(line.base_unit_price_amount),
         hasOverride: line.price_override_amount !== null,
+        isGift: false,
       })),
       delivery === null ? null : unitsOf(delivery.quoted_price_amount),
     );
@@ -1171,6 +1307,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     customerDetach,
     promoCodeAdd,
     promoCodeRemove,
+    giftCardAdd,
+    giftCardRemove,
+    giftDecline,
+    giftRestore,
+    giftSelect,
     storeCreditSet,
     deliveryOptions,
     discountHints,

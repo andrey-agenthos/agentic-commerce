@@ -214,6 +214,17 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  GIFT_CARD_INVALIDATED: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.GIFT_CARD_INVALIDATED',
+      source: 'A gift card can no longer be used, so the amount to pay went up.',
+      description:
+        'Checkout problem GIFT_CARD_INVALIDATED: an attached gift card that paid part of the order pays nothing now (expired, deactivated, used up elsewhere).',
+      ui_element: 'message',
+    }),
+  ),
   STORE_CREDIT_UNAVAILABLE: problem(
     'warning',
     'checkout',

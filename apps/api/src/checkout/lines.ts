@@ -361,7 +361,8 @@ export async function deleteLines(
 ): Promise<void> {
   const ids = refs.map((ref, index) => {
     const line = decodeLine(existing, ref, `line_ids.${String(index)}`);
-    if (line.line_kind === 'bundle_component') {
+    // A voucher's gift goes with its code (`promo_code_remove`); only rule gifts can be declined.
+    if (line.line_kind === 'bundle_component' || line.gift_voucher_id !== null) {
       throw checkoutError('LINE_NOT_EDITABLE', `line_ids.${String(index)}`, {
         line_kind: line.line_kind,
       });

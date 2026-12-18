@@ -11,6 +11,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   smallint,
   text,
   uniqueIndex,
@@ -30,14 +31,14 @@ import { citext } from './identity.js';
 import { asset } from './media.js';
 import { priceList } from './price-lists.js';
 import { product, productVariant } from './products.js';
-import { promotionRule, voucherCode } from './discounts.js';
+import { giftCard, promotionRule, voucherCode } from './discounts.js';
 import { currency } from './reference-data.js';
 import { taxClass } from './taxes.js';
 import { environment } from './tenancy.js';
 
 // F15 cart & checkout (slices F15.1, F15.2): `checkout` (chk), `checkout_line` (chl),
-// `channel_checkout_settings` and `checkout_discount`; `checkout_delivery` (F15.6).
-// `checkout_gift_card` arrives with the gift card tenders. Ids of modules that are not built yet
+// `channel_checkout_settings` and `checkout_discount`; `checkout_delivery` (F15.6);
+// `checkout_gift_card` (gift card tenders, F15.5 port). Ids of modules that are not built yet
 // (`sales_order`, `visitor`, `tax_exemption`, `promotion_rule`, `recommendation_placement`) are
 // plain uuids until their owners add the foreign keys.
 
@@ -336,6 +337,8 @@ export const checkoutLine = pgTable(
     line_kind: text('line_kind').$type<CheckoutLineKind>().notNull().default('standard'),
     is_gift: boolean('is_gift').notNull().default(false),
     gift_promotion_rule_id: uuid('gift_promotion_rule_id'),
+    // A gift of a `free_gift` voucher (F13 §8.8) names the voucher instead of a rule.
+    gift_voucher_id: uuid('gift_voucher_id'),
     bundle_parent_line_id: uuid('bundle_parent_line_id').references(
       (): AnyPgColumn => checkoutLine.id,
       { onDelete: 'cascade' },
@@ -387,6 +390,11 @@ export const checkoutLine = pgTable(
     check('checkout_line_quantity', sql`${t.quantity} BETWEEN 1 AND 100000`),
     check('checkout_line_gift', sql`${t.is_gift} = (${t.line_kind} = 'gift')`),
     check(
+      'checkout_line_gift_source',
+      sql`(${t.gift_promotion_rule_id} IS NOT NULL OR ${t.gift_voucher_id} IS NOT NULL) = ${t.is_gift}
+        AND (${t.gift_promotion_rule_id} IS NULL OR ${t.gift_voucher_id} IS NULL)`,
+    ),
+    check(
       'checkout_line_bundle_parent',
       sql`(${t.line_kind} = 'bundle_component') = (${t.bundle_parent_line_id} IS NOT NULL)`,
     ),
@@ -402,7 +410,10 @@ export const checkoutLine = pgTable(
     index('ix_checkout_line_variant').on(t.environment_id, t.variant_id),
     uniqueIndex('ux_checkout_gift_line')
       .on(t.environment_id, t.checkout_id, t.gift_promotion_rule_id, t.variant_id)
-      .where(sql`${t.is_gift}`),
+      .where(sql`${t.is_gift} AND ${t.gift_promotion_rule_id} IS NOT NULL`),
+    uniqueIndex('ux_checkout_voucher_gift_line')
+      .on(t.environment_id, t.checkout_id, t.gift_voucher_id, t.variant_id)
+      .where(sql`${t.is_gift} AND ${t.gift_voucher_id} IS NOT NULL`),
   ],
 );
 export type CheckoutLineRow = typeof checkoutLine.$inferSelect;
@@ -688,3 +699,55 @@ export const checkoutDelivery = pgTable(
   ],
 );
 export type CheckoutDeliveryRow = typeof checkoutDelivery.$inferSelect;
+
+// §5.5 `checkout_gift_card`: F13 gift cards attached as tenders, applied in step 8 in attach
+// order (BR-F13-36). `applied_amount`/`status` are the last calculation's.
+export const CHECKOUT_GIFT_CARD_STATUSES = ['applied', 'inactive'] as const;
+export const CHECKOUT_GIFT_CARD_INACTIVE_REASONS = [
+  'expired',
+  'deactivated',
+  'zero_balance',
+  'currency_mismatch',
+  'channel_not_allowed',
+  'cannot_pay_for_gift_card',
+  'not_needed',
+] as const;
+export type CheckoutGiftCardInactiveReason = (typeof CHECKOUT_GIFT_CARD_INACTIVE_REASONS)[number];
+
+export const checkoutGiftCard = pgTable(
+  'checkout_gift_card',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    checkout_id: uuid('checkout_id')
+      .notNull()
+      .references(() => checkout.id, { onDelete: 'cascade' }),
+    gift_card_id: uuid('gift_card_id')
+      .notNull()
+      .references(() => giftCard.id, { onDelete: 'cascade' }),
+    sort: smallint('sort').notNull(),
+    last4: text('last4').notNull(),
+    status: text('status')
+      .$type<(typeof CHECKOUT_GIFT_CARD_STATUSES)[number]>()
+      .notNull()
+      .default('applied'),
+    inactive_reason: text('inactive_reason').$type<CheckoutGiftCardInactiveReason>(),
+    applied_amount: numeric('applied_amount', { precision: 19, scale: 4 }).notNull().default('0'),
+    balance_snapshot_amount: numeric('balance_snapshot_amount', { precision: 19, scale: 4 })
+      .notNull()
+      .default('0'),
+    attached_at: timestamptz('attached_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.checkout_id, t.gift_card_id] }),
+    tenantIsolation('environment'),
+    check('checkout_gift_card_status', sql`${t.status} IN ('applied', 'inactive')`),
+    check(
+      'checkout_gift_card_reason',
+      sql`${t.inactive_reason} IS NULL OR ${t.inactive_reason} IN ('expired', 'deactivated', 'zero_balance', 'currency_mismatch', 'channel_not_allowed', 'cannot_pay_for_gift_card', 'not_needed')`,
+    ),
+    check('checkout_gift_card_last4', sql`char_length(${t.last4}) = 4`),
+    check('checkout_gift_card_applied', sql`${t.applied_amount} >= 0`),
+    index('ix_checkout_gift_card').on(t.environment_id, t.checkout_id, t.sort),
+  ],
+);
+export type CheckoutGiftCardRow = typeof checkoutGiftCard.$inferSelect;

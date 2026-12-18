@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { db, eq, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import { formatDecimal, roundCurrency } from '../../taxes/engine/money.js';
 import { selectionOf } from '../delivery.js';
 import type { CheckoutCatalog, CheckoutStock, CheckoutVariant } from '../ports.js';
@@ -11,6 +11,7 @@ import {
   type AppliedDiscountInput,
   type DeliveryQuote,
   type DiscountResult,
+  type GiftLineWanted,
   type PricingContext,
   type PricingSteps,
   type TaxedAmount,
@@ -48,7 +49,7 @@ export type RecalcOutcome = {
 };
 
 /** §8.1 hash version: bump when the algorithm changes. */
-const PIPELINE_VERSION = 5;
+const PIPELINE_VERSION = 7;
 
 const ZERO = 0n;
 const sum = (values: Iterable<bigint>): bigint => {
@@ -74,6 +75,15 @@ export async function currencyDecimals(code: string): Promise<number> {
     .where(eq(schema.currency.code, code))
     .limit(1);
   return row?.decimals ?? 2;
+}
+
+/** §5.5 the attached gift cards in attach (tender) order. */
+export async function giftCardsOf(checkoutId: string): Promise<schema.CheckoutGiftCardRow[]> {
+  return db
+    .select()
+    .from(schema.checkoutGiftCard)
+    .where(eq(schema.checkoutGiftCard.checkout_id, checkoutId))
+    .orderBy(schema.checkoutGiftCard.sort);
 }
 
 export async function linesOf(checkoutId: string): Promise<LineRow[]> {
@@ -139,6 +149,7 @@ export function priceHash(input: {
           line.price_override_amount,
           line.bundle_parent_line_id,
           line.gift_promotion_rule_id,
+          line.gift_voucher_id,
         ]),
       addresses: [
         ship?.country ?? null,
@@ -338,6 +349,87 @@ function priceChanged(
     : problem;
 }
 
+/**
+ * BR-F15-05: makes the checkout's gift lines match F13's `gift_lines` (one line per source and
+ * variant, quantity from the reward; the source is the promotion rule, or the `free_gift` voucher).
+ * A gift variant the channel does not list gets no line. Returns whether anything changed.
+ */
+async function syncGiftLines(
+  deps: PipelineDeps,
+  row: CheckoutRow,
+  lines: readonly LineRow[],
+  wanted: readonly GiftLineWanted[],
+  now: Date,
+): Promise<boolean> {
+  const key = (ruleId: string | null, voucherId: string | null, variantId: string | null) =>
+    `${ruleId ?? ''}:${voucherId ?? ''}:${variantId ?? ''}`;
+  const lineKey = (line: LineRow) =>
+    key(line.gift_promotion_rule_id, line.gift_voucher_id, line.variant_id);
+  const want = new Map<string, GiftLineWanted>();
+  for (const gift of wanted) {
+    const voucherId = gift.promotionRuleId === null ? gift.voucherId : null;
+    if (gift.promotionRuleId === null && voucherId === null) continue;
+    want.set(key(gift.promotionRuleId, voucherId, gift.variantId), { ...gift, voucherId });
+  }
+  const gifts = lines.filter((line) => line.is_gift);
+  const unchanged =
+    gifts.length === want.size &&
+    gifts.every((line) => want.get(lineKey(line))?.quantity === line.quantity);
+  if (unchanged) return false;
+
+  const existing = new Map(gifts.map((line) => [lineKey(line), line]));
+  const stale = gifts.filter((line) => !want.has(lineKey(line))).map((line) => line.id);
+  if (stale.length > 0) {
+    await db.delete(schema.checkoutLine).where(inArray(schema.checkoutLine.id, stale));
+  }
+  const missing = [...want.entries()].filter(([giftKey]) => !existing.has(giftKey));
+  const facts = await deps.catalog.variants(
+    row.channel_id,
+    missing.map(([, gift]) => gift.variantId),
+    now,
+  );
+  let sort = lines.reduce((top, line) => Math.max(top, line.sort_index + 1), 0);
+  let changed = stale.length > 0;
+  for (const [giftKey, gift] of want) {
+    const current = existing.get(giftKey);
+    if (current) {
+      if (current.quantity === gift.quantity) continue;
+      await db
+        .update(schema.checkoutLine)
+        .set({ quantity: gift.quantity })
+        .where(eq(schema.checkoutLine.id, current.id));
+      changed = true;
+      continue;
+    }
+    const variant = facts.get(gift.variantId);
+    if (!variant) continue;
+    await db.insert(schema.checkoutLine).values({
+      environment_id: row.environment_id,
+      checkout_id: row.id,
+      line_kind: 'gift',
+      is_gift: true,
+      gift_promotion_rule_id: gift.promotionRuleId,
+      gift_voucher_id: gift.voucherId,
+      variant_id: variant.variantId,
+      product_id: variant.productId,
+      product_name: variant.productName,
+      variant_name: variant.variantName,
+      sku: variant.sku,
+      is_shipping_required: variant.isShippingRequired,
+      unit_weight_grams: variant.weightGrams,
+      tax_class_id: variant.taxClassId,
+      thumbnail_asset_id: variant.thumbnailAssetId,
+      compare_at_unit_price_amount: variant.compareAt,
+      base_unit_price_amount: variant.price ?? '0',
+      quantity: gift.quantity,
+      sort_index: sort++,
+      metadata: {},
+    });
+    changed = true;
+  }
+  return changed;
+}
+
 /** §8.1 the context every pipeline step sees, from the stored checkout. */
 export async function pricingContextOf(
   row: CheckoutRow,
@@ -359,6 +451,11 @@ export async function pricingContextOf(
     declinedGiftRuleIds: row.declined_gift_rule_ids,
     selectedGiftVariants: row.selected_gift_variants,
     metadata: row.metadata,
+    giftCards: (await giftCardsOf(row.id)).map((card) => ({
+      id: card.gift_card_id,
+      last4: card.last4,
+      status: card.status,
+    })),
     storeCredit: {
       requested: row.store_credit_requested,
       amount:
@@ -426,7 +523,7 @@ async function reserveStock(
 export async function recalculate(
   deps: PipelineDeps,
   row: CheckoutRow,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; giftLinesSynced?: boolean } = {},
 ): Promise<RecalcOutcome> {
   const now = deps.now();
   const settings = await loadCheckoutSettings(row.channel_id);
@@ -447,6 +544,8 @@ export async function recalculate(
     Promise.resolve(
       ctx.delivery ? `delivery:${ctx.delivery.optionId}:${ctx.delivery.pickupPointId ?? ''}` : '',
     ),
+    // §8.2 `gift_cards`: the attached cards in tender order.
+    Promise.resolve(`gift_cards:${ctx.giftCards.map((card) => card.id).join(',')}`),
   ]);
   const hash = priceHash({ row, settings, lines, variants, versions, now });
   if (
@@ -565,8 +664,16 @@ export async function recalculate(
       quantity: line.row.quantity,
       baseUnit: line.base,
       hasOverride: line.row.price_override_amount !== null,
+      isGift: line.row.is_gift,
     })),
   );
+  // BR-F15-05: gift lines follow F13's `gift_lines`; a changed set is priced once more.
+  if (
+    options.giftLinesSynced !== true &&
+    (await syncGiftLines(deps, row, lines, r1.giftLines ?? [], now))
+  ) {
+    return recalculate(deps, row, { ...options, force: true, giftLinesSynced: true });
+  }
   for (const line of discountable) {
     const result = r1.lines.get(line.row.id);
     if (!result) continue;
@@ -577,6 +684,12 @@ export async function recalculate(
   }
   const applied: AppliedDiscountInput[] = [...r1.applied];
   for (const discount of applied) {
+    // A gift reward is a line discount of its gift line: 100 % of what is left of it.
+    if (discount.isGiftReward && discount.lineId !== null) {
+      const gift = byId.get(discount.lineId);
+      if (gift) gift.lineDiscount += discount.amount;
+      continue;
+    }
     if (discount.scope !== 'order') continue;
     const allocated = sum(discount.allocations.map((a) => a.amount));
     if (allocated !== discount.amount) {
@@ -724,7 +837,26 @@ export async function recalculate(
   const orderDiscountTotal = sum(applied.filter((d) => d.scope === 'order').map((d) => d.amount));
 
   // ---- Step 8: tenders --------------------------------------------------------------------
-  const tenders = await steps.tenders.apply(ctx, totalGross);
+  const giftCardProductTotal = sum(
+    priced.filter((line) => line.variant?.productKind === 'gift_card').map((l) => l.taxed.gross),
+  );
+  const tenders = await steps.tenders.apply(ctx, totalGross, { giftCardProductTotal });
+  // §8.6 GIFT_CARD_INVALIDATED: a card that paid before pays nothing now (not just not needed).
+  const cardStates = tenders.giftCards ?? [];
+  for (const card of ctx.giftCards) {
+    const state = cardStates.find((entry) => entry.giftCardId === card.id);
+    if (
+      card.status === 'applied' &&
+      state?.status === 'inactive' &&
+      state.inactiveReason !== 'not_needed'
+    ) {
+      checkoutProblems.push(
+        makeProblem('GIFT_CARD_INVALIDATED', now, {
+          details: { last4: card.last4, reason: state.inactiveReason },
+        }),
+      );
+    }
+  }
   const tendered = tenders.giftCardApplied + tenders.storeCreditApplied;
   const amountDue = max0(totalGross - tendered);
   if (ctx.storeCredit.requested && tenders.storeCreditApplied === ZERO) {
@@ -743,10 +875,14 @@ export async function recalculate(
   if (row.email === null && row.customer_id === null) {
     checkoutProblems.push(makeProblem('EMAIL_REQUIRED', now));
   }
-  // §8.6 settings limits (F15.12): subtotal per `minimum_order_basis`, gross amounts.
+  // §8.6 settings limits (F15.12): subtotal per `minimum_order_basis`, gross amounts. A free gift
+  // line (BR-F15-05) is 0 after discounts; before discounts its list price does not count either.
+  const giftUndiscountedGross = sum(
+    leaves.filter((line) => line.row.is_gift).map((line) => line.taxed.undiscountedGross),
+  );
   const basis =
     settings.minimum_order_basis === 'subtotal_before_discounts'
-      ? subtotalUndiscountedGross
+      ? subtotalUndiscountedGross - giftUndiscountedGross
       : subtotalGross;
   if (nonGift.length > 0 && settings.minimum_order_amount !== null) {
     const minimum = unitsOf(settings.minimum_order_amount);
@@ -882,6 +1018,22 @@ export async function recalculate(
     is_gift_wrapped: lines.some((line) => line.line_kind === 'gift_wrap'),
     promo_codes: promoCodes,
   };
+  for (const card of cardStates) {
+    await db
+      .update(schema.checkoutGiftCard)
+      .set({
+        applied_amount: numeric(card.applied),
+        status: card.status,
+        inactive_reason: card.inactiveReason,
+        balance_snapshot_amount: numeric(card.balance),
+      })
+      .where(
+        and(
+          eq(schema.checkoutGiftCard.checkout_id, row.id),
+          eq(schema.checkoutGiftCard.gift_card_id, card.giftCardId),
+        ),
+      );
+  }
   const stored = await discountsOf(row.id);
   const before = fingerprint(row, lines, stored.map(storedKey));
   const after = fingerprint({ ...row, ...totals }, persistedLines, applied.map(appliedKey));

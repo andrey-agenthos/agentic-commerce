@@ -166,6 +166,8 @@ export const CheckoutLineSchema = z.object({
     })
     .nullable(),
   is_gift: z.boolean(),
+  /** The promotion rule of a gift line (for `checkout.gift_decline` / `gift_select`); null otherwise. */
+  gift_promotion_rule_id: z.string().nullable(),
   bundle_parent_line_id: z.string().nullable(),
   requires_shipping: z.boolean(),
   unit_price: z.object({ net: Amount, gross: Amount, tax: Amount, currency: z.string() }),
@@ -210,6 +212,25 @@ export const CheckoutPromoCodeSchema = z.object({
   discount_amount: Amount,
 });
 
+/** §5.5 an attached gift card (tender); `inactive_reason` says why it pays nothing now. */
+export const CheckoutGiftCardSchema = z.object({
+  last4: z.string(),
+  status: z.enum(['applied', 'inactive']),
+  inactive_reason: z
+    .enum([
+      'expired',
+      'deactivated',
+      'zero_balance',
+      'currency_mismatch',
+      'channel_not_allowed',
+      'cannot_pay_for_gift_card',
+      'not_needed',
+    ])
+    .nullable(),
+  applied_amount: Amount,
+});
+export type CheckoutGiftCard = z.infer<typeof CheckoutGiftCardSchema>;
+
 /** §5.4 the selected delivery; `price` is the undiscounted quote (the taxed price is in `totals.shipping`). */
 export const CheckoutDeliverySchema = z.object({
   kind: z.enum(['shipping', 'click_and_collect', 'pickup_point']),
@@ -239,6 +260,7 @@ export const CheckoutSchema = z.object({
   requires_shipping: z.boolean(),
   delivery: CheckoutDeliverySchema.nullable(),
   promo_codes: z.array(CheckoutPromoCodeSchema),
+  gift_cards: z.array(CheckoutGiftCardSchema),
   store_credit: z.object({
     requested: z.boolean(),
     requested_amount: Amount.nullable(),
@@ -424,7 +446,8 @@ export const checkoutLinesDelete = registry.define({
   kind: 'action',
   http: { method: 'POST', path: '/checkout/{id}/lines/delete' },
   title: 'Remove lines from a checkout',
-  summary: 'Removes lines by id. Errors: LINE_NOT_FOUND, LINE_NOT_EDITABLE.',
+  summary:
+    'Removes lines by id. Removing a gift line declines its promotion rule (`checkout.gift_restore` takes it back); the gift of a voucher goes with its code. Errors: LINE_NOT_FOUND, LINE_NOT_EDITABLE.',
   input: z.object({
     ...Id,
     ...Version,
@@ -629,6 +652,37 @@ export const checkoutPromoCodeRemove = registry.define({
   supportsExpectedVersion: true,
 });
 
+export const checkoutGiftCardAdd = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_card_add',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gift-cards' },
+  title: 'Add a gift card to a checkout',
+  summary:
+    'Attaches a gift card (code and, when the card has one, its PIN) as a tender: gift cards pay in the order they were added, before store credit, and lower `amount_due`; the balance is debited when the order is placed. Errors: GIFT_CARD_INVALID (the same answer for every code that cannot be used), GIFT_CARD_RATE_LIMITED, MAX_GIFT_CARDS_REACHED.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    code: z.string().min(1).max(100),
+    pin: z.string().min(1).max(20).optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutGiftCardRemove = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_card_remove',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gift-cards/remove' },
+  title: 'Remove a gift card from a checkout',
+  summary:
+    'Detaches an attached gift card by its last four characters. Errors: NOT_FOUND (no attached card ends with `last4`).',
+  input: z.object({ ...Id, ...Version, last4: z.string().length(4) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
 export const checkoutStoreCreditSet = registry.define({
   ...STOREFRONT,
   name: 'checkout.store_credit_set',
@@ -646,6 +700,47 @@ export const checkoutStoreCreditSet = registry.define({
       .regex(/^\d{1,15}(\.\d{1,4})?$/)
       .optional(),
   }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+const GiftRule = { promotion_rule_id: z.string().min(1).max(64) };
+
+export const checkoutGiftDecline = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_decline',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gifts/decline' },
+  title: 'Decline a free gift',
+  summary:
+    'Removes the gift line of a promotion rule and keeps that gift out of the checkout until `checkout.gift_restore` (BR-F15-05). Declining a rule that gives no gift is a no-op. Errors: NOT_FOUND (unknown `promotion_rule_id`).',
+  input: z.object({ ...Id, ...Version, ...GiftRule }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutGiftRestore = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_restore',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gifts/restore' },
+  title: 'Restore a declined gift',
+  summary:
+    'Takes back a decline: the gift of the promotion rule returns when the cart still qualifies. Restoring a rule that was not declined is a no-op. Errors: NOT_FOUND (unknown `promotion_rule_id`).',
+  input: z.object({ ...Id, ...Version, ...GiftRule }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutGiftSelect = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_select',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gifts/select' },
+  title: 'Choose a free gift',
+  summary:
+    'Chooses the variant of a `customer_choice` gift rule (and takes back a decline of that rule). GIFT_NOT_SELECTABLE when the rule gives no gift in this cart or the variant is not one of its gifts.',
+  input: z.object({ ...Id, ...Version, ...GiftRule, variant_id: z.string().min(1).max(64) }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
 });
@@ -1096,6 +1191,7 @@ const sampleCheckout: AdminCheckout = {
         product: { id: 'prd_0F1x7nA2b3C4d5E6f7G8h9', name: 'Classic Tee' },
       },
       is_gift: false,
+      gift_promotion_rule_id: null,
       bundle_parent_line_id: null,
       requires_shipping: true,
       unit_price: { net: '80.49', gross: '99.00', tax: '18.51', currency: 'PLN' },
@@ -1123,6 +1219,7 @@ const sampleCheckout: AdminCheckout = {
   requires_shipping: true,
   delivery: null,
   promo_codes: [],
+  gift_cards: [],
   store_credit: { requested: false, requested_amount: null, applied: '0.00' },
   discounts: [],
   totals: {

@@ -205,6 +205,26 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  MAX_GIFT_CARDS_REACHED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.MAX_GIFT_CARDS_REACHED',
+      source: 'No more gift cards can be added to this checkout.',
+      description:
+        'Message of the checkout error code MAX_GIFT_CARDS_REACHED, shown to shoppers when the checkout already has the most gift cards the channel allows.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_NOT_SELECTABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GIFT_NOT_SELECTABLE',
+      source: "This gift can't be chosen for your cart.",
+      description:
+        'Message of the checkout error code GIFT_NOT_SELECTABLE (the promotion rule gives no gift in this cart or the variant is not one of its gifts), shown to shoppers.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;
