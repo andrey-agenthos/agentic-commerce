@@ -1780,7 +1780,7 @@ After order promotions, vouchers in order `(voucher.priority DESC, attach order 
 #### 8.6.4 Loyalty rewards (F20) and manual discounts (F18)
 
 - Loyalty discounts (`source = loyalty`) run after vouchers, as `entire_order` fixed/percentage on all eligible lines (loyalty rewards of kind free shipping go to step 5, free product → gift line). Combinability: loyalty is treated as class `voucher` (promotions with `combines_with_voucher=false` block it; vouchers with `combines_with_other_vouchers=false` block it unless F20 reward option `combines_with_vouchers=true` — passed in context).
-- Manual discounts (F18 draft orders/order edits) are applied **last** in step 3 (manual line discounts, after line offers) and step 4 (manual order discount, after loyalty), ignore combinability (staff override), and still respect BR-F13-14.
+- Manual discounts (F18 draft orders/order edits) are applied **last** in step 3 (manual line discounts, after line offers) and step 4 (manual order discount, after loyalty), ignore combinability (staff override), and still respect BR-F13-14. As built (F15.15, 2026-12-18): `discount.evaluate` input `manual_discounts[{scope: line|order, line_id?, value_type: fixed|percentage, value, reason}]` (optional, ≤ 50); the AppliedDiscount has `source = manual`, `discount_class` line/order and the staff `reason` as name and reason; a line id not in the cart is ignored.
 
 #### 8.6.5 Allocation (01 §6.1)
 
