@@ -1,5 +1,6 @@
 import {
   ApiError,
+  assertExpectedVersion,
   DISCOUNT_ERRORS,
   checkoutError,
   customerError,
@@ -21,6 +22,8 @@ import {
   type checkoutShippingAddressUpdate,
   type checkoutEmailUpdate,
   type checkoutGet,
+  type checkoutMetadataUpdate,
+  type checkoutRecalculate,
   type checkoutLinesAdd,
   type checkoutLinesDelete,
   type checkoutLinesUpdate,
@@ -887,6 +890,87 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     });
   };
 
+  /** §9.4 `checkout.recalculate`: the pipeline under the row lock, forced on request. */
+  const adminRecalculate: OperationHandler<typeof checkoutRecalculate> = async (input, context) => {
+    const found = await loadAdminCheckout(context, input.id);
+    const row = await selectCheckout(found.id, true);
+    if (!row || row.status !== 'active') throw checkoutError('CHECKOUT_NOT_ACTIVE', 'id');
+    const priced = await recalculate(pipeline, row, { force: input.force === true });
+    if (priced.changed) {
+      await emitUpdated(context, priced.row, priced.lines, {
+        added: [],
+        removed: [],
+        quantity_changed: [],
+      });
+    }
+    return presentAdminCheckout(priced.row, priced.lines);
+  };
+
+  /** §9.4 `checkout.metadata_update`: staff metadata, any status, no recalculation. */
+  const adminMetadataUpdate: OperationHandler<typeof checkoutMetadataUpdate> = async (
+    input,
+    context,
+  ) => {
+    if (input.metadata === undefined && input.private_metadata === undefined) {
+      throw new ApiError({ code: 'INVALID', field: 'metadata', details: { reason: 'required' } });
+    }
+    const found = await loadAdminCheckout(context, input.id);
+    const row = await selectCheckout(found.id, true);
+    if (!row) throw notFound();
+    if (input.expected_version !== undefined) {
+      assertExpectedVersion(row.version, input.expected_version);
+    }
+    let lineId: string | null = null;
+    let published: Metadata = {};
+    if (input.line_id !== undefined) {
+      if (input.private_metadata !== undefined) {
+        throw new ApiError({
+          code: 'INVALID',
+          field: 'private_metadata',
+          details: { reason: 'not_on_lines' },
+        });
+      }
+      const lines = await linesOf(row.id);
+      const line = lines.find((l) => encodePublicId('chl', l.id) === input.line_id);
+      if (!line) throw checkoutError('LINE_NOT_FOUND', 'line_id');
+      published = patchMetadata(line.metadata, input.metadata ?? {});
+      lineId = line.id;
+      await db
+        .update(schema.checkoutLine)
+        .set({
+          metadata: published,
+          ...actorColumns(context, 'updated'),
+          version: sql`${schema.checkoutLine.version} + 1`,
+        })
+        .where(eq(schema.checkoutLine.id, line.id));
+    }
+    const patch: Partial<typeof schema.checkout.$inferInsert> = {};
+    if (lineId === null && input.metadata !== undefined) {
+      published = patchMetadata(row.metadata, input.metadata);
+      patch.metadata = published;
+    }
+    if (input.private_metadata !== undefined) {
+      patch.private_metadata = patchMetadata(row.private_metadata, input.private_metadata);
+    }
+    const [updated] = await db
+      .update(schema.checkout)
+      .set({
+        ...patch,
+        ...actorColumns(context, 'updated'),
+        version: sql`${schema.checkout.version} + 1`,
+      })
+      .where(eq(schema.checkout.id, row.id))
+      .returning();
+    const current = updated ?? row;
+    await emitCheckoutEvent(context, 'checkout.metadata_updated', current, {
+      checkout_id: encodePublicId('chk', current.id),
+      channel_id: encodePublicId('chn', current.channel_id),
+      line_id: lineId === null ? null : encodePublicId('chl', lineId),
+      metadata: lineId === null && input.metadata === undefined ? current.metadata : published,
+    });
+    return presentAdminCheckout(current, await linesOf(current.id));
+  };
+
   /** §8.11 `mark_recovered`: the first use of a recovery link. */
   async function markRecovered(
     context: OperationContext,
@@ -1018,5 +1102,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     complete: completionHandler(deps, pipeline).storefrontComplete,
     adminComplete: completionHandler(deps, pipeline).adminComplete,
     adminGet,
+    adminRecalculate,
+    adminMetadataUpdate,
   };
 }
