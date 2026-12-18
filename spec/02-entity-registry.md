@@ -336,8 +336,8 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `order_fulfillment` | E | `ful` | number per order, warehouse, status (pending, approved, fulfilled/shipped, delivered, cancelled, returned), tracking |
 | `order_fulfillment_line` | E | — | |
 | `order_return` | E | `ret` | RMA: status, reason, resolution (refund, exchange, store credit), return label |
-| `order_return_line` | E | — | |
-| `return_reason` | E | — | Configurable reasons |
+| `order_return_line` | E | `rtl` | (prefix added with F18.11) |
+| `return_reason` | E | `rrs` | Configurable reasons (prefix added with F18.11) |
 | `order_refund` | E | `rfd` | Granted refund (amount, reason, lines, shipping, status, `transaction_id`) |
 | `order_refund_line` | E | — | |
 | `order_invoice` | E | `oin` | Invoices/credit notes (number, file asset, external url, status) |
