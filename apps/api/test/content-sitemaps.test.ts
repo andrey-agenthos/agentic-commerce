@@ -1,0 +1,192 @@
+import { db, newId, runInScope, schema, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateToken } from '../src/api-keys/token.js';
+import { localized } from '../src/content/entity-urls.js';
+import { renderRobots } from '../src/content/sitemaps.js';
+import {
+  errorOf,
+  startCatalogApp,
+  uniqueName,
+  type CatalogApp,
+  type Json,
+} from './support/catalog-app.js';
+
+/** F21.9 sitemaps and robots.txt (MVP part): §8.6.2, §8.6.3, §8.7, BR-F21-50. */
+
+type File = { type: string; locale: string; page: number; path: string; count: number };
+type Entry = { loc: string; path: string; changefreq: string; priority: number };
+
+let app: CatalogApp;
+let editor: string;
+let pk: string;
+let pl: { uuid: string; id: string };
+
+const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+const post = (url: string, body: Json) => app.call(editor, 'POST', url, body);
+const store = (url: string) => app.call(pk, 'GET', url, undefined, 'storefront');
+
+beforeAll(async () => {
+  app = await startCatalogApp({ slug: 'content-sitemaps' });
+  pl = await app.seedChannel('PL', 'PLN');
+  await app.inEnvironment(async () => {
+    // F05 store settings exist in every provisioned environment (channel.get reads them).
+    await db
+      .insert(schema.storeSettings)
+      .values({
+        environment_id: app.env.id,
+        store_name: 'Shop',
+        default_country: 'PL',
+        timezone: 'Europe/Warsaw',
+      })
+      .onConflictDoNothing();
+    await db
+      .update(schema.channel)
+      .set({ status: 'active', storefront_base_url: 'https://shop.example.com' })
+      .where(sql`${schema.channel.id} = ${pl.uuid}`);
+    await db
+      .insert(schema.environmentLocale)
+      .values([{ locale: 'sr', sort_order: 1 }])
+      .onConflictDoNothing();
+    for (const locale of ['en', 'sr']) {
+      await db
+        .insert(schema.channelLocale)
+        .values({ environment_id: app.env.id, channel_id: pl.uuid, locale })
+        .onConflictDoNothing();
+    }
+  });
+  editor = await app.seedKey([
+    'categories:read',
+    'categories:write',
+    'products:read',
+    'products:write',
+    'products:publish',
+    'product_types:read',
+    'product_types:write',
+    'page_types:read',
+    'page_types:write',
+    'pages:read',
+    'pages:write',
+    'pages:publish',
+  ]);
+  const generated = generateToken('publishable', 'live');
+  await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
+    db.insert(schema.apiKey).values({
+      id: newId(),
+      organization_id: app.orgId,
+      store_id: app.env.storeId,
+      environment_id: app.env.id,
+      kind: 'publishable',
+      mode: 'live',
+      name: `storefront-${generated.hint}`,
+      token_prefix: generated.prefix as 'pk_live_',
+      token_hint: generated.hint,
+      secret_hash: null,
+      hash_key_id: null,
+      publishable_token: generated.token,
+      permissions: null,
+      status: 'active',
+    }),
+  );
+  pk = generated.token;
+
+  const shoes = (await post('/category', { name: 'Shoes', slug: 'shoes' })).body['id'] as string;
+  await post('/category', { name: 'Running', slug: 'running', parent_id: shoes });
+  await post('/category', { name: 'Hidden', slug: 'hidden', is_visible: false });
+  const type = (await post('/product-type', { name: uniqueName('Type'), has_variants: true })).body[
+    'id'
+  ] as string;
+  const made = await post('/product', {
+    product_type: type,
+    name: 'Runner',
+    slug: 'runner',
+    status: 'active',
+    primary_category: shoes,
+    channel_listings: [
+      {
+        channel: pl.id,
+        is_published: true,
+        published_at: at(-300_000),
+        available_for_purchase_at: at(-60_000),
+      },
+    ],
+    variants: [
+      {
+        sku: `SM-${String(Math.random()).slice(2, 10)}`,
+        channel_listings: [{ channel: pl.id, price: '10.00' }],
+      },
+    ],
+  });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  const info = (await post('/page-type', { name: 'Info', url_prefix: '' })).body['id'] as string;
+  await post('/page', { page_type_id: info, title: 'About', slug: 'about', status: 'published' });
+  await post('/page', {
+    page_type_id: info,
+    title: 'Private',
+    slug: 'private',
+    status: 'published',
+    noindex: true,
+  });
+  await post('/page', { page_type_id: info, title: 'Draft', slug: 'draft' });
+}, 120_000);
+afterAll(() => app.stop());
+
+describe('sitemap helpers', () => {
+  it('renders robots.txt and locale prefixes (§8.7, BR-F21-50)', () => {
+    expect(renderRobots(true, 'https://shop.example.com/sitemap.xml')).toContain(
+      'Sitemap: https://shop.example.com/sitemap.xml',
+    );
+    expect(renderRobots(true, '/sitemap.xml')).toContain('Disallow: /checkout');
+    expect(renderRobots(false, '/sitemap.xml')).toBe('User-agent: *\nDisallow: /\n');
+    expect(localized('/c/shoes', 'en', 'en')).toBe('/c/shoes');
+    expect(localized('/', 'sr', 'en')).toBe('/sr');
+    expect(localized('/products/x', 'sr', 'en')).toBe('/sr/products/x');
+  });
+});
+
+describe('sitemaps (F21 §9.6)', () => {
+  it('lists one file family per type and locale', async () => {
+    const found = await store(`/sitemap?channel=${pl.id}`);
+    expect(found.status, JSON.stringify(found.body)).toBe(200);
+    const files = found.body['files'] as File[];
+    const en = files.filter((file) => file.locale === 'en');
+    expect(en.map((file) => [file.type, file.count])).toEqual([
+      ['product', 1],
+      ['category', 2],
+      ['page', 1],
+      ['custom', 1],
+    ]);
+    expect(en[0]?.path).toBe('/sitemaps/pl/en/product-1.xml');
+    expect(files.filter((file) => file.locale === 'sr')).toHaveLength(4);
+  });
+
+  it('returns entries with absolute URLs, defaults and locale prefixes', async () => {
+    const categories = await store(`/sitemap/entries?channel=${pl.id}&type=category`);
+    expect(categories.status, JSON.stringify(categories.body)).toBe(200);
+    const entries = categories.body['entries'] as Entry[];
+    expect(entries.map((entry) => entry.loc).sort()).toEqual([
+      'https://shop.example.com/c/shoes',
+      'https://shop.example.com/c/shoes/running',
+    ]);
+    expect(entries[0]).toMatchObject({ changefreq: 'daily', priority: 0.7 });
+
+    const products = await store(`/sitemap/entries?channel=${pl.id}&type=product&locale=sr`);
+    expect((products.body['entries'] as Entry[]).map((entry) => entry.path)).toEqual([
+      '/sr/products/runner',
+    ]);
+    const pages = await store(`/sitemap/entries?channel=${pl.id}&type=page`);
+    expect((pages.body['entries'] as Entry[]).map((entry) => entry.path)).toEqual(['/about']);
+    const home = await store(`/sitemap/entries?channel=${pl.id}&type=custom`);
+    expect(home.body['entries']).toEqual([
+      expect.objectContaining({ loc: 'https://shop.example.com/', priority: 1 }),
+    ]);
+    expect(
+      errorOf(await store(`/sitemap/entries?channel=${pl.id}&type=page&locale=de`))?.code,
+    ).toBe('LOCALE_NOT_SUPPORTED');
+  });
+
+  it('serves robots.txt with the sitemap index URL', async () => {
+    const robots = await store(`/robots?channel=${pl.id}`);
+    expect(robots.status, JSON.stringify(robots.body)).toBe(200);
+    expect(robots.body['text']).toContain('Sitemap: https://shop.example.com/sitemap.xml');
+  });
+});

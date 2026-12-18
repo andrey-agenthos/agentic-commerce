@@ -10,6 +10,9 @@ import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
+import { ContentModule } from './content/content.module.js';
+import { ContentCategoryRedirects } from './content/category-redirects.js';
+import { resolveContentDependencies } from './content/ports.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { AppRiskExtensions } from './extensions/order-risk.js';
 import { OrderFromCheckout } from './orders/from-checkout.js';
@@ -307,8 +310,13 @@ export class AppModule implements OnApplicationShutdown {
                 promotionPrices: new DiscountPriceGuard(resolveDiscountDependencies(discounts)),
                 ...products,
               }),
-              CategoriesModule.forRoot(categories),
+              // F21.5: category path changes become F21 redirects (BR-F08-12); tests may inject their own.
+              CategoriesModule.forRoot({
+                redirects: new ContentCategoryRedirects(resolveContentDependencies()),
+                ...categories,
+              }),
               BrandsModule.forRoot(brands),
+              ContentModule.forRoot(),
               CustomersModule.forRoot({ orders: new OrderHistoryOfF18(), ...customers }),
               AutomationsModule.forRoot(automations),
               WarehousesModule.forRoot(warehouses),

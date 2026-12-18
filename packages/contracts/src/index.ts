@@ -260,6 +260,7 @@ export * from './operations/shipment-tracking.js';
 export * from './shipping/index.js';
 export { SHIPPING_ERRORS, shippingError, type ShippingErrorCode } from './shipping-errors.js';
 export { PAYMENT_ERRORS, paymentError, type PaymentErrorCode } from './payment-errors.js';
+export { CONTENT_ERRORS, contentError, type ContentErrorCode } from './content-errors.js';
 export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './warehouse-errors.js';
 export * from './operations/inventory.js';
 export * from './operations/inventory-availability.js';
@@ -315,3 +316,7 @@ export {
   automationError,
   type AutomationErrorCode,
 } from './automation-errors.js';
+export * from './operations/page.js';
+export * from './operations/menu.js';
+export * from './operations/redirect.js';
+export * from './operations/sitemap.js';

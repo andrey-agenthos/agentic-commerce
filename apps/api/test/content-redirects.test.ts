@@ -1,0 +1,422 @@
+import { db, newId, runInScope, schema, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateToken } from '../src/api-keys/token.js';
+import {
+  compilePattern,
+  isReservedSource,
+  matchRule,
+  mergeQuery,
+  normalizePath,
+} from '../src/content/redirects.js';
+import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
+
+/** F21.5 redirects (MVP part): §8.4 engine, BR-F21-40..43, 46, Storefront lookup, F08 port. */
+
+let app: CatalogApp;
+let editor: string;
+let reader: string;
+let pk: string;
+let pl: { uuid: string; id: string };
+let shoes: { id: string; slug: string };
+let hidden: { id: string };
+
+const post = (url: string, body: Json) => app.call(editor, 'POST', url, body);
+const patch = (url: string, body: Json) => app.call(editor, 'PATCH', url, body);
+const lookup = async (path: string) => {
+  const found = await app.call(
+    pk,
+    'GET',
+    `/redirect?path=${encodeURIComponent(path)}&channel=${pl.id}`,
+    undefined,
+    'storefront',
+  );
+  expect(found.status, JSON.stringify(found.body)).toBe(200);
+  return found.body['redirect'] as { status: number; location: string | null } | null;
+};
+
+beforeAll(async () => {
+  app = await startCatalogApp({ slug: 'content-redirects' });
+  pl = await app.seedChannel('PL', 'PLN');
+  await app.inEnvironment(async () => {
+    // F05 store settings exist in every provisioned environment (channel.get reads them).
+    await db
+      .insert(schema.storeSettings)
+      .values({
+        environment_id: app.env.id,
+        store_name: 'Shop',
+        default_country: 'PL',
+        timezone: 'Europe/Warsaw',
+      })
+      .onConflictDoNothing();
+    await db
+      .update(schema.channel)
+      .set({ status: 'active' })
+      .where(sql`${schema.channel.id} = ${pl.uuid}`);
+    await db
+      .insert(schema.environmentLocale)
+      .values([{ locale: 'sr', sort_order: 1 }])
+      .onConflictDoNothing();
+  });
+  editor = await app.seedKey([
+    'seo:read',
+    'seo:write',
+    'categories:read',
+    'categories:write',
+    'pages:read',
+  ]);
+  reader = await app.seedKey(['seo:read']);
+  const generated = generateToken('publishable', 'live');
+  await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
+    db.insert(schema.apiKey).values({
+      id: newId(),
+      organization_id: app.orgId,
+      store_id: app.env.storeId,
+      environment_id: app.env.id,
+      kind: 'publishable',
+      mode: 'live',
+      name: `storefront-${generated.hint}`,
+      token_prefix: generated.prefix as 'pk_live_',
+      token_hint: generated.hint,
+      secret_hash: null,
+      hash_key_id: null,
+      publishable_token: generated.token,
+      permissions: null,
+      status: 'active',
+    }),
+  );
+  pk = generated.token;
+  shoes = (await post('/category', { name: 'Shoes', slug: 'shoes' })).body as typeof shoes;
+  hidden = (await post('/category', { name: 'Hidden', slug: 'hidden', is_visible: false }))
+    .body as typeof hidden;
+}, 120_000);
+afterAll(() => app.stop());
+
+describe('redirect engine (§8.4.1, §8.4.2)', () => {
+  it('normalizes sources', () => {
+    expect(normalizePath('Old//Shoes/')).toBe('/old/shoes');
+    expect(normalizePath('/A%2Db?x=1#top')).toBe('/a-b');
+    expect(normalizePath('/s?b=2&a=1', { matchQuery: true })).toBe('/s?a=1&b=2');
+    expect(normalizePath('/Case', { caseSensitive: true })).toBe('/Case');
+    expect(() => normalizePath('https://other.example/x')).toThrow();
+  });
+
+  it('knows reserved system paths (BR-F21-46)', () => {
+    for (const path of [
+      '/robots.txt',
+      '/sitemap.xml',
+      '/sitemap-products-1.xml',
+      '/.well-known/x',
+    ]) {
+      expect(isReservedSource(path)).toBe(true);
+    }
+    expect(isReservedSource('/sitemap')).toBe(false);
+  });
+
+  it('matches patterns and prefixes with captures', () => {
+    const pattern = {
+      match_type: 'pattern' as const,
+      source_path_normalized: '/shop/:category/item-:id',
+      case_sensitive: false,
+    };
+    expect(matchRule(pattern, '/shop/men/item-42')?.named).toEqual({ category: 'men', id: '42' });
+    expect(matchRule(pattern, '/shop/men/x/item-42')).toBeNull();
+    expect(
+      matchRule({ ...pattern, source_path_normalized: '/old-blog/*' }, '/old-blog/a/b')?.positional,
+    ).toEqual(['a/b']);
+    expect(
+      matchRule(
+        { match_type: 'prefix', source_path_normalized: '/old', case_sensitive: false },
+        '/old/x/y',
+      )?.suffix,
+    ).toBe('x/y');
+    expect(() => compilePattern('/plain')).toThrow();
+    expect(() => compilePattern('/*/*/*/*')).toThrow();
+    expect(mergeQuery('/new?a=1', 'a=2&b=3')).toBe('/new?a=1&b=3');
+  });
+});
+
+describe('redirects (F21 §9.4, §9.6)', () => {
+  it('creates an exact redirect and the Storefront follows it with the query', async () => {
+    const made = await post('/url-redirect', {
+      source_path: '/Old-Shoes/',
+      target_type: 'path',
+      target_path: '/c/shoes',
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body).toMatchObject({
+      source_path_normalized: '/old-shoes',
+      status_code: 301,
+      origin: 'manual',
+      rewritten_redirects: 0,
+      collapsed_from: null,
+    });
+    expect((await app.eventsOf('url_redirect.created')).length).toBeGreaterThan(0);
+    expect(await lookup('/old-shoes?utm=1')).toMatchObject({
+      status: 301,
+      location: '/c/shoes?utm=1',
+    });
+    expect(await lookup('/sr/old-shoes')).toMatchObject({ location: '/sr/c/shoes' });
+    expect(await lookup('/nothing-here')).toBeNull();
+
+    const again = await post('/url-redirect', {
+      source_path: '/old-shoes',
+      target_type: 'path',
+      target_path: '/elsewhere',
+    });
+    expect(errorOf(again)?.code).toBe('UNIQUE');
+  });
+
+  it('refuses reserved sources, loops and bad patterns', async () => {
+    expect(
+      errorOf(
+        await post('/url-redirect', {
+          source_path: '/robots.txt',
+          target_type: 'path',
+          target_path: '/',
+        }),
+      )?.code,
+    ).toBe('SOURCE_RESERVED');
+    expect(
+      errorOf(
+        await post('/url-redirect', {
+          source_path: '/same',
+          target_type: 'path',
+          target_path: '/Same',
+        }),
+      )?.code,
+    ).toBe('REDIRECT_LOOP');
+    expect(
+      errorOf(
+        await post('/url-redirect', {
+          match_type: 'pattern',
+          source_path: '/no-wildcards',
+          target_type: 'path',
+          target_path: '/x',
+        }),
+      )?.code,
+    ).toBe('PATTERN_INVALID');
+    expect(
+      errorOf(
+        await post('/url-redirect', {
+          source_path: '/entity-loop',
+          target_type: 'entity',
+          target_entity: { type: 'category', id: shoes.id },
+          status_code: 301,
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      errorOf(
+        await post('/url-redirect', {
+          source_path: '/c/shoes',
+          target_type: 'entity',
+          target_entity: { type: 'category', id: shoes.id },
+        }),
+      )?.code,
+    ).toBe('REDIRECT_LOOP');
+  });
+
+  it('collapses chains both ways (BR-F21-42)', async () => {
+    const first = await post('/url-redirect', {
+      source_path: '/chain-a',
+      target_type: 'path',
+      target_path: '/chain-b',
+    });
+    const second = await post('/url-redirect', {
+      source_path: '/chain-b',
+      target_type: 'path',
+      target_path: '/chain-c',
+    });
+    expect(second.body).toMatchObject({ rewritten_redirects: 1 });
+    const rewritten = await app.call(editor, 'GET', `/url-redirect/${first.body['id'] as string}`);
+    expect(rewritten.body).toMatchObject({ target_path: '/chain-c', version: 2 });
+
+    const third = await post('/url-redirect', {
+      source_path: '/chain-z',
+      target_type: 'path',
+      target_path: '/chain-a',
+    });
+    expect(third.body).toMatchObject({ target_path: '/chain-c', collapsed_from: '/chain-a' });
+    expect(await lookup('/chain-z')).toMatchObject({ location: '/chain-c' });
+  });
+
+  it('follows prefix, pattern, gone and entity rules', async () => {
+    await post('/url-redirect', {
+      match_type: 'prefix',
+      source_path: '/old-blog',
+      target_type: 'path',
+      target_path: '/blog',
+    });
+    await post('/url-redirect', {
+      match_type: 'pattern',
+      source_path: '/shop/:category/item-:id',
+      target_type: 'path',
+      target_path: '/products/:id',
+      status_code: 302,
+    });
+    await post('/url-redirect', { source_path: '/discontinued', target_type: 'none' });
+    await post('/url-redirect', {
+      source_path: '/to-shoes',
+      target_type: 'entity',
+      target_entity: { type: 'category', id: shoes.id },
+    });
+    await post('/url-redirect', {
+      source_path: '/to-hidden',
+      target_type: 'entity',
+      target_entity: { type: 'category', id: hidden.id },
+    });
+    await post('/url-redirect', {
+      source_path: '/away',
+      target_type: 'url',
+      target_url: 'https://olymp.ba/akcija',
+      preserve_query: false,
+    });
+
+    expect(await lookup('/old-blog/2024/post')).toMatchObject({
+      status: 301,
+      location: '/blog/2024/post',
+    });
+    expect(await lookup('/shop/men/item-77')).toMatchObject({
+      status: 302,
+      location: '/products/77',
+    });
+    expect(await lookup('/discontinued')).toMatchObject({ status: 410, location: null });
+    expect(await lookup('/to-shoes')).toMatchObject({ status: 301, location: '/c/shoes' });
+    // Not visible in the channel: home, temporarily (§8.4.3).
+    expect(await lookup('/to-hidden')).toMatchObject({ status: 302, location: '/' });
+    expect(await lookup('/away?x=1')).toMatchObject({ location: 'https://olymp.ba/akcija' });
+
+    const tested = await post('/url-redirect/test', { path: '/old-blog/x', channel_id: pl.id });
+    expect(tested.status, JSON.stringify(tested.body)).toBe(200);
+    expect(tested.body).toMatchObject({ result: { location: '/blog/x' } });
+    expect((tested.body['trace'] as { step: string }[]).map((t) => t.step)).toContain('prefix');
+  });
+
+  it('turns category path changes into entity redirects and reclaims them (BR-F08-12, BR-F21-43)', async () => {
+    const boots = (await post('/category', { name: 'Boots', slug: 'boots' })).body as {
+      id: string;
+    };
+    const renamed = await patch(`/category/${boots.id}`, { slug: 'winter-boots' });
+    expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
+    expect(await lookup('/c/boots')).toMatchObject({ status: 301, location: '/c/winter-boots' });
+    const auto = await app.call(
+      editor,
+      'GET',
+      `/url-redirect?filter=${encodeURIComponent(JSON.stringify({ origin: { eq: 'auto_slug_change' } }))}`,
+    );
+    expect(auto.body['items']).toEqual([
+      expect.objectContaining({
+        source_path_normalized: '/c/boots',
+        target_entity: { type: 'category', id: boots.id },
+        origin_entity: { type: 'category', id: boots.id },
+      }),
+    ]);
+
+    // Back to the old slug: the old redirect is reclaimed, the new path redirects instead.
+    await patch(`/category/${boots.id}`, { slug: 'boots' });
+    expect(await lookup('/c/boots')).toBeNull();
+    expect(await lookup('/c/winter-boots')).toMatchObject({ location: '/c/boots' });
+    const all = await app.call(
+      editor,
+      'GET',
+      `/url-redirect?search=boots&sort=${encodeURIComponent(JSON.stringify([{ field: 'created_at', direction: 'asc' }]))}`,
+    );
+    expect(
+      (
+        all.body['items'] as {
+          source_path: string;
+          is_enabled: boolean;
+          disabled_reason: string | null;
+        }[]
+      ).map((r) => [r.source_path, r.is_enabled, r.disabled_reason]),
+    ).toEqual([
+      ['/c/boots', false, 'reclaimed'],
+      ['/c/winter-boots', true, null],
+    ]);
+  });
+
+  it('updates, lists, deletes and checks permissions', async () => {
+    const made = await post('/url-redirect', {
+      source_path: '/to-disable',
+      target_type: 'path',
+      target_path: '/somewhere',
+    });
+    const id = made.body['id'] as string;
+    const disabled = await patch(`/url-redirect/${id}`, { is_enabled: false, expected_version: 1 });
+    expect(disabled.status, JSON.stringify(disabled.body)).toBe(200);
+    expect(disabled.body).toMatchObject({
+      is_enabled: false,
+      disabled_reason: 'manual',
+      version: 2,
+    });
+    expect(await lookup('/to-disable')).toBeNull();
+    const stale = await patch(`/url-redirect/${id}`, { note: 'x', expected_version: 1 });
+    expect(stale.status).toBe(409);
+
+    const gone = await app.call(
+      editor,
+      'GET',
+      `/url-redirect?filter=${encodeURIComponent(JSON.stringify({ status_code: { eq: 410 } }))}`,
+    );
+    expect((gone.body['items'] as { source_path: string }[]).map((r) => r.source_path)).toEqual([
+      '/discontinued',
+    ]);
+
+    expect(
+      (await app.call(reader, 'POST', '/url-redirect', { source_path: '/r', target_type: 'none' }))
+        .status,
+    ).toBe(403);
+    expect((await app.call(reader, 'GET', `/url-redirect/${id}`)).status).toBe(200);
+
+    const deleted = await app.call(editor, 'DELETE', `/url-redirect/${id}`, {});
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    expect((await app.call(editor, 'GET', `/url-redirect/${id}`)).status).toBe(404);
+    expect((await app.eventsOf('url_redirect.deleted')).length).toBe(1);
+  });
+
+  it('follows the channel URL templates of the shop (/kategorija/…, locale prefixes)', async () => {
+    await app.inEnvironment(async () => {
+      for (const locale of ['en', 'sr']) {
+        await db
+          .insert(schema.channelLocale)
+          .values({ environment_id: app.env.id, channel_id: pl.uuid, locale })
+          .onConflictDoNothing();
+      }
+      await db
+        .update(schema.channel)
+        .set({
+          storefront_base_url: 'https://olymp.example.ba',
+          url_templates: {
+            category: '{base_url}/kategorija/{category_path}',
+            product: '{base_url}/proizvod/{product_slug}',
+          },
+        })
+        .where(sql`${schema.channel.id} = ${pl.uuid}`);
+    });
+    await post('/url-redirect', {
+      source_path: '/stara-obuca',
+      target_type: 'entity',
+      target_entity: { type: 'category', id: shoes.id },
+    });
+    expect(await lookup('/stara-obuca')).toMatchObject({
+      status: 301,
+      location: '/kategorija/shoes',
+    });
+    expect(await lookup('/sr/stara-obuca')).toMatchObject({ location: '/sr/kategorija/shoes' });
+
+    // Automatic redirects are stored in the default form and match the shop's own URLs.
+    const sandals = (await post('/category', { name: 'Sandals', slug: 'sandals' })).body as {
+      id: string;
+    };
+    await patch(`/category/${sandals.id}`, { slug: 'summer-sandals' });
+    expect(await lookup('/kategorija/sandals')).toMatchObject({
+      status: 301,
+      location: '/kategorija/summer-sandals',
+    });
+    expect(await lookup('/sr/kategorija/sandals')).toMatchObject({
+      location: '/sr/kategorija/summer-sandals',
+    });
+    // The current URL itself is no redirect.
+    expect(await lookup('/kategorija/summer-sandals')).toBeNull();
+  });
+});

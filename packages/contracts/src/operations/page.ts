@@ -1,0 +1,650 @@
+// F21 §9.1–9.2, §9.6 page types and pages (slice F21.3, MVP part) and their events (§10.1).
+// Handlers: apps/api/src/content. Attribute assignment (F06), starter templates, preview tokens,
+// duplicate, change of type, reorder and bulk operations come with the rest of F21.2/F21.3.
+import { z } from 'zod';
+import { eventRegistry } from '../events.js';
+import { listInput, listOutput } from '../list.js';
+import { registry } from './registry.js';
+
+export const STRUCTURED_DATA_TYPE_VALUES = [
+  'none',
+  'web_page',
+  'article',
+  'blog_posting',
+  'news_article',
+  'faq_page',
+  'about_page',
+  'contact_page',
+  'collection_page',
+  'local_business',
+  'store',
+  'person',
+  'how_to',
+] as const;
+export const PAGE_DEFAULT_SORT_VALUES = [
+  'published_at_desc',
+  'title_asc',
+  'sort_asc',
+  'updated_at_desc',
+] as const;
+export const SITEMAP_CHANGEFREQ_VALUES = [
+  'always',
+  'hourly',
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+  'never',
+] as const;
+/** Stored statuses (§5.3). */
+export const PAGE_STATUS_VALUES = ['draft', 'published', 'archived'] as const;
+/** Computed states (§7.1, BR-F21-09). */
+export const PAGE_STATE_VALUES = [
+  'draft',
+  'scheduled',
+  'published',
+  'expired',
+  'archived',
+  'trashed',
+] as const;
+export type PageState = (typeof PAGE_STATE_VALUES)[number];
+/** BR-F21-06: `url_prefix` format; empty string is the root prefix. */
+export const URL_PREFIX_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
+
+const Json = z.record(z.string(), z.unknown());
+const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
+/** `ptp_…`/`pag_…`, `slug:<slug>` or (pages) `ext:<external_reference>`. */
+const Reference = z.string().min(1).max(300);
+const Locale = z.string().min(2).max(35);
+const ExpectedVersion = z.number().int().min(1).optional();
+const UrlPrefix = z
+  .string()
+  .max(100)
+  .refine((v) => v === '' || URL_PREFIX_PATTERN.test(v), { error: 'Invalid URL prefix.' });
+
+export const PageTypeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  description: z.string().nullable(),
+  icon: z.string().nullable(),
+  is_routable: z.boolean(),
+  url_prefix: z.string().nullable(),
+  url_prefix_translations: z.record(z.string(), z.string()),
+  has_content: z.boolean(),
+  allowed_blocks: z.array(z.string()).nullable(),
+  is_hierarchical: z.boolean(),
+  nested_urls: z.boolean(),
+  structured_data_type: z.enum(STRUCTURED_DATA_TYPE_VALUES),
+  default_sort: z.enum(PAGE_DEFAULT_SORT_VALUES),
+  include_in_sitemap: z.boolean(),
+  sitemap_priority: z.string().nullable(),
+  sitemap_changefreq: z.enum(SITEMAP_CHANGEFREQ_VALUES).nullable(),
+  template_hint: z.string().nullable(),
+  sort: z.number().int(),
+  page_count: z.number().int(),
+  metadata: Json,
+  version: z.number().int(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type PageType = z.infer<typeof PageTypeSchema>;
+
+const pageTypeFields = {
+  description: Nullable(z.string().max(1000)),
+  icon: Nullable(z.string().min(1).max(64)),
+  url_prefix_translations: z.record(Locale, UrlPrefix).optional(),
+  has_content: z.boolean().optional(),
+  allowed_blocks: z.array(z.string().min(1).max(64)).max(100).nullable().optional(),
+  is_hierarchical: z.boolean().optional(),
+  nested_urls: z.boolean().optional(),
+  structured_data_type: z.enum(STRUCTURED_DATA_TYPE_VALUES).optional(),
+  default_sort: z.enum(PAGE_DEFAULT_SORT_VALUES).optional(),
+  include_in_sitemap: z.boolean().optional(),
+  sitemap_priority: Nullable(z.number().min(0).max(1)),
+  sitemap_changefreq: Nullable(z.enum(SITEMAP_CHANGEFREQ_VALUES)),
+  template_hint: Nullable(z.string().min(1).max(64)),
+  sort: z.number().int().min(0).max(1_000_000).optional(),
+  metadata: Json.optional(),
+};
+
+export const pageTypeCreate = registry.define({
+  name: 'page_type.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a page type',
+  summary:
+    'Adds a content model. The slug defaults to the name. A routable type needs a `url_prefix` (empty string for root pages such as `/about`), unique among routable types (URL_PREFIX_CONFLICT).',
+  input: z.object({
+    name: z.string().min(1).max(128),
+    slug: z.string().min(1).max(128).optional(),
+    is_routable: z.boolean().default(true),
+    url_prefix: Nullable(UrlPrefix),
+    ...pageTypeFields,
+  }),
+  output: PageTypeSchema,
+  permissions: ['page_types:write'],
+});
+
+export const pageTypeUpdate = registry.define({
+  name: 'page_type.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a page type',
+  summary:
+    'Changes a content model. Making a type with published pages not routable needs `confirm_url_loss` (CONFIRMATION_REQUIRED).',
+  input: z.object({
+    id: Reference,
+    name: z.string().min(1).max(128).optional(),
+    slug: z.string().min(1).max(128).optional(),
+    is_routable: z.boolean().optional(),
+    url_prefix: Nullable(UrlPrefix),
+    confirm_url_loss: z.boolean().optional(),
+    expected_version: ExpectedVersion,
+    ...pageTypeFields,
+  }),
+  output: PageTypeSchema,
+  permissions: ['page_types:write'],
+  supportsExpectedVersion: true,
+});
+
+export const pageTypeGet = registry.define({
+  name: 'page_type.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a page type',
+  summary: 'One content model by id or `slug:<slug>`.',
+  input: z.object({ id: Reference }),
+  output: PageTypeSchema,
+  permissions: ['page_types:read'],
+});
+
+export const pageTypeList = registry.define({
+  name: 'page_type.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List page types',
+  summary:
+    'Content models by `sort`, then name. Filter by is_routable, name and slug; `search` matches name and slug.',
+  input: listInput(),
+  output: listOutput(PageTypeSchema),
+  permissions: ['page_types:read'],
+});
+
+export const pageTypeDelete = registry.define({
+  name: 'page_type.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Delete a page type',
+  summary:
+    'Deletes a content model. A type with pages is refused (DEPENDENCY with the page count) unless `delete_pages`, which trashes them first (needs pages:delete).',
+  input: z.object({ id: Reference, delete_pages: z.boolean().optional() }),
+  output: z.object({ deleted: z.literal(true), pages_trashed: z.number().int() }),
+  permissions: ['page_types:delete'],
+  destructive: true,
+});
+
+export const PageTranslationSchema = z.object({
+  locale: z.string(),
+  title: z.string().nullable(),
+  slug: z.string().nullable(),
+  content: Json.nullable(),
+  excerpt: z.string().nullable(),
+  seo_title: z.string().nullable(),
+  seo_description: z.string().nullable(),
+  status: z.enum(['draft', 'published']),
+  translated_by: z.enum(['human', 'machine']),
+  is_outdated: z.boolean(),
+  updated_at: z.iso.datetime(),
+});
+export type PageTranslation = z.infer<typeof PageTranslationSchema>;
+
+const Warning = z.object({
+  code: z.string(),
+  field: z.string().optional(),
+  details: Json.optional(),
+});
+
+export const PageSchema = z.object({
+  id: z.string(),
+  page_type: z.object({ id: z.string(), slug: z.string(), name: z.string() }),
+  title: z.string(),
+  slug: z.string(),
+  /** Root-relative path from the page type prefix (§8.3.1 default pattern); null when not routable. */
+  path: z.string().nullable(),
+  content: Json.nullable(),
+  excerpt: z.string().nullable(),
+  word_count: z.number().int(),
+  status: z.enum(PAGE_STATUS_VALUES),
+  state: z.enum(PAGE_STATE_VALUES),
+  published_at: z.iso.datetime().nullable(),
+  unpublish_at: z.iso.datetime().nullable(),
+  first_published_at: z.iso.datetime().nullable(),
+  channel_visibility: z.enum(['all', 'selected']),
+  channel_ids: z.array(z.string()),
+  parent_page_id: z.string().nullable(),
+  sort: z.number().int(),
+  template: z.string().nullable(),
+  seo: z.object({
+    title: z.string().nullable(),
+    description: z.string().nullable(),
+    keywords: z.array(z.string()),
+    og_image_asset_id: z.string().nullable(),
+    canonical_url: z.string().nullable(),
+    noindex: z.boolean(),
+    structured_data_overrides: Json,
+  }),
+  external_reference: z.string().nullable(),
+  translations: z.array(PageTranslationSchema),
+  warnings: z.array(Warning),
+  metadata: Json,
+  private_metadata: Json,
+  version: z.number().int(),
+  deleted_at: z.iso.datetime().nullable(),
+  created_at: z.iso.datetime(),
+  updated_at: z.iso.datetime(),
+});
+export type Page = z.infer<typeof PageSchema>;
+
+const pageFields = {
+  content: Nullable(Json),
+  excerpt: Nullable(z.string().max(500)),
+  parent_page_id: Nullable(Reference),
+  channel_visibility: z.enum(['all', 'selected']).optional(),
+  channel_ids: z.array(z.string().min(1).max(100)).max(100).optional(),
+  sort: z.number().int().min(0).max(1_000_000).optional(),
+  template: Nullable(z.string().min(1).max(64)),
+  seo_title: Nullable(z.string().max(70)),
+  seo_description: Nullable(z.string().max(300)),
+  seo_keywords: z.array(z.string().min(1).max(64)).max(20).optional(),
+  og_image_asset_id: Nullable(z.string().min(1).max(100)),
+  canonical_url: Nullable(z.string().max(2048)),
+  noindex: z.boolean().optional(),
+  structured_data_overrides: Json.optional(),
+  external_reference: Nullable(z.string().min(1).max(255)),
+  metadata: Json.optional(),
+  private_metadata: Json.optional(),
+  /** `published` needs pages:publish (BR-F21-08, AC-F21-32). */
+  status: z.enum(PAGE_STATUS_VALUES).optional(),
+  published_at: Nullable(z.iso.datetime()),
+  unpublish_at: Nullable(z.iso.datetime()),
+};
+
+export const pageCreate = registry.define({
+  name: 'page.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a page',
+  summary:
+    'Adds a page of a page type. The slug defaults to the title (SLUG_RESERVED for a root page whose slug is a reserved first path segment). The rich-text `content` is normalized; stripped markup comes back in `warnings`. `status: published` needs pages:publish.',
+  input: z.object({
+    page_type_id: Reference,
+    title: z.string().min(1).max(255),
+    slug: z.string().min(1).max(255).optional(),
+    ...pageFields,
+  }),
+  output: PageSchema,
+  permissions: ['pages:write'],
+});
+
+export const pageUpdate = registry.define({
+  name: 'page.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a page',
+  summary:
+    'Changes a page. Changing `status`, `published_at` or `unpublish_at` needs pages:publish (PERMISSION_DENIED otherwise).',
+  input: z.object({
+    id: Reference,
+    title: z.string().min(1).max(255).optional(),
+    slug: z.string().min(1).max(255).optional(),
+    expected_version: ExpectedVersion,
+    ...pageFields,
+  }),
+  output: PageSchema,
+  permissions: ['pages:write'],
+  supportsExpectedVersion: true,
+});
+
+export const pageGet = registry.define({
+  name: 'page.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a page',
+  summary:
+    'One page by id, `slug:<slug>` or `ext:<external_reference>`, with its translations and computed state. Trashed pages are found by id.',
+  input: z.object({ id: Reference }),
+  output: PageSchema,
+  permissions: ['pages:read'],
+});
+
+export const pageList = registry.define({
+  name: 'page.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List pages',
+  summary:
+    'Pages, newest update first. Filter by page_type_id, status, title, slug and noindex; `state` narrows to a computed state; `include_trashed` shows trashed pages too; `search` matches title and slug.',
+  input: listInput({
+    state: z.enum(PAGE_STATE_VALUES).optional(),
+    include_trashed: z.boolean().optional(),
+  }),
+  output: listOutput(PageSchema),
+  permissions: ['pages:read'],
+});
+
+export const pagePublish = registry.define({
+  name: 'page.publish',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Publish a page',
+  summary:
+    'Publishes a draft or expired page now or at `published_at` (scheduled), optionally until `unpublish_at`. An archived page is unarchived first (STATE_TRANSITION).',
+  input: z.object({
+    id: Reference,
+    published_at: z.iso.datetime().optional(),
+    unpublish_at: Nullable(z.iso.datetime()),
+    expected_version: ExpectedVersion,
+  }),
+  output: PageSchema,
+  permissions: ['pages:publish'],
+  supportsExpectedVersion: true,
+});
+
+export const pageUnpublish = registry.define({
+  name: 'page.unpublish',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Unpublish a page',
+  summary: 'Turns a published or scheduled page back into a draft.',
+  input: z.object({ id: Reference, expected_version: ExpectedVersion }),
+  output: PageSchema,
+  permissions: ['pages:publish'],
+  supportsExpectedVersion: true,
+});
+
+export const pageDelete = registry.define({
+  name: 'page.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Move a page to the trash',
+  summary:
+    'Trashes a page (restorable for 30 days). Pages with child pages report them in `details.affected` (CONFIRMATION_REQUIRED) unless `confirm`.',
+  input: z.object({ id: Reference, confirm: z.boolean().optional() }),
+  output: z.object({ trashed: z.literal(true), affected: z.object({ child_pages: z.number() }) }),
+  permissions: ['pages:delete'],
+  destructive: true,
+});
+
+export const pageRestore = registry.define({
+  name: 'page.restore',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Restore a page from the trash',
+  summary:
+    'Brings a trashed page back as a draft. A slug taken in the meantime is UNIQUE; pass a new `slug`.',
+  input: z.object({ id: Reference, slug: z.string().min(1).max(255).optional() }),
+  output: PageSchema,
+  permissions: ['pages:delete'],
+});
+
+export const pageTranslate = registry.define({
+  name: 'page.translate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Translate a page',
+  summary:
+    'Sets the translation of a page in one locale (not the default locale). Null clears a field; a translated slug is unique per locale.',
+  input: z.object({
+    id: Reference,
+    locale: Locale,
+    title: Nullable(z.string().min(1).max(255)),
+    slug: Nullable(z.string().min(1).max(255)),
+    content: Nullable(Json),
+    excerpt: Nullable(z.string().max(500)),
+    seo_title: Nullable(z.string().max(70)),
+    seo_description: Nullable(z.string().max(300)),
+    status: z.enum(['draft', 'published']).optional(),
+    translated_by: z.enum(['human', 'machine']).optional(),
+  }),
+  output: PageTranslationSchema,
+  permissions: ['pages:write', 'translations:write'],
+  idempotent: true,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Storefront (§9.6)
+
+const STOREFRONT = { permissions: [] as const, mcp: { exclude: true } };
+
+export const StorefrontPageSchema = z.object({
+  id: z.string(),
+  page_type: z.object({ slug: z.string(), name: z.string() }),
+  title: z.string(),
+  slug: z.string(),
+  /** Root-relative path, locale prefix not included. */
+  path: z.string().nullable(),
+  content: Json.nullable(),
+  excerpt: z.string().nullable(),
+  locale: z.string(),
+  published_at: z.iso.datetime().nullable(),
+  updated_at: z.iso.datetime(),
+  parent: z.object({ id: z.string(), title: z.string(), slug: z.string() }).nullable(),
+  template: z.string().nullable(),
+  seo: z.object({
+    title: z.string().nullable(),
+    description: z.string().nullable(),
+    keywords: z.array(z.string()),
+    og_image_asset_id: z.string().nullable(),
+    canonical_url: z.string().nullable(),
+    noindex: z.boolean(),
+  }),
+  /** Slugs per locale of the channel, for hreflang alternates. */
+  alternates: z.array(
+    z.object({ locale: z.string(), slug: z.string(), path: z.string().nullable() }),
+  ),
+  metadata: Json,
+});
+export type StorefrontPage = z.infer<typeof StorefrontPageSchema>;
+
+export const StorefrontPageSummarySchema = StorefrontPageSchema.omit({ content: true });
+
+export const storefrontPageGet = registry.define({
+  name: 'storefront_page.get',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Get a page',
+  summary:
+    'One page visible in the channel and locale (BR-F21-07) by `id` or `slug` (a translated slug of the locale resolves too); NOT_FOUND otherwise.',
+  input: z
+    .object({
+      id: z.string().min(1).max(300).optional(),
+      slug: z.string().min(1).max(255).optional(),
+      page_type: z.string().min(1).max(128).optional(),
+      channel: z.string().min(1).max(100).optional(),
+      locale: Locale.optional(),
+    })
+    .refine((v) => (v.id === undefined) !== (v.slug === undefined), {
+      error: 'Exactly one of id and slug.',
+    }),
+  output: StorefrontPageSchema,
+  http: { method: 'GET', path: '/page' },
+  channelScoped: true,
+  ...STOREFRONT,
+});
+
+export const storefrontPageList = registry.define({
+  name: 'storefront_page.list',
+  surface: 'storefront',
+  kind: 'list',
+  title: 'List pages',
+  summary:
+    'Pages visible in the channel and locale, of one page type (slug), newest publication first or by title or manual sort.',
+  input: z.object({
+    page_type: z.string().min(1).max(128),
+    channel: z.string().min(1).max(100).optional(),
+    locale: Locale.optional(),
+    sort: z.enum(['published_at', 'title', 'sort']).optional(),
+    first: z.coerce.number().int().min(1).max(100).default(24),
+    after: z.string().min(1).max(2048).optional(),
+  }),
+  output: listOutput(StorefrontPageSummarySchema),
+  http: { method: 'GET', path: '/pages' },
+  channelScoped: true,
+  ...STOREFRONT,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Events (§10.1)
+
+const SAMPLE_PAGE_TYPE = {
+  id: 'ptp_2KqX7mQ2nWc9RtYb1KzLpE',
+  name: 'Information page',
+  slug: 'information-page',
+  description: null,
+  icon: null,
+  is_routable: true,
+  url_prefix: '',
+  url_prefix_translations: {},
+  has_content: true,
+  allowed_blocks: null,
+  is_hierarchical: false,
+  nested_urls: false,
+  structured_data_type: 'web_page' as const,
+  default_sort: 'published_at_desc' as const,
+  include_in_sitemap: true,
+  sitemap_priority: null,
+  sitemap_changefreq: null,
+  template_hint: null,
+  sort: 0,
+  page_count: 0,
+  metadata: {},
+  version: 1,
+  created_at: '2026-12-15T10:00:00.000Z',
+  updated_at: '2026-12-15T10:00:00.000Z',
+};
+const pageTypeEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F21',
+    subjectType: 'page_type',
+    description,
+    data: PageTypeSchema,
+    sample: SAMPLE_PAGE_TYPE,
+    requiredPermission: 'page_types:read',
+  });
+export const pageTypeCreated = pageTypeEvent('page_type.created', 'A page type was created.');
+export const pageTypeUpdated = pageTypeEvent('page_type.updated', 'A page type changed.');
+export const pageTypeDeleted = pageTypeEvent('page_type.deleted', 'A page type was deleted.');
+
+/** Page snapshot of events: the page without translations; content dropped above 256 KB. */
+export const PageEventSchema = PageSchema.omit({
+  translations: true,
+  warnings: true,
+  private_metadata: true,
+}).extend({
+  content_truncated: z.boolean().optional(),
+});
+const SAMPLE_PAGE = {
+  id: 'pag_2KqX7mQ2nWc9RtYb1KzLpE',
+  page_type: { id: SAMPLE_PAGE_TYPE.id, slug: SAMPLE_PAGE_TYPE.slug, name: SAMPLE_PAGE_TYPE.name },
+  title: 'Delivery and assembly',
+  slug: 'delivery',
+  path: '/delivery',
+  content: null,
+  excerpt: null,
+  word_count: 0,
+  status: 'published' as const,
+  state: 'published' as const,
+  published_at: '2026-12-15T10:00:00.000Z',
+  unpublish_at: null,
+  first_published_at: '2026-12-15T10:00:00.000Z',
+  channel_visibility: 'all' as const,
+  channel_ids: [],
+  parent_page_id: null,
+  sort: 0,
+  template: null,
+  seo: {
+    title: null,
+    description: null,
+    keywords: [],
+    og_image_asset_id: null,
+    canonical_url: null,
+    noindex: false,
+    structured_data_overrides: {},
+  },
+  external_reference: null,
+  metadata: {},
+  version: 1,
+  deleted_at: null,
+  created_at: '2026-12-15T10:00:00.000Z',
+  updated_at: '2026-12-15T10:00:00.000Z',
+};
+export const pageCreated = eventRegistry.define({
+  type: 'page.created',
+  emitterModule: 'F21',
+  subjectType: 'page',
+  description: 'A page was created.',
+  data: PageEventSchema,
+  sample: SAMPLE_PAGE,
+  requiredPermission: 'pages:read',
+});
+export const pageUpdated = eventRegistry.define({
+  type: 'page.updated',
+  emitterModule: 'F21',
+  subjectType: 'page',
+  description: 'A page changed; `changes` names the fields.',
+  data: PageEventSchema,
+  sample: SAMPLE_PAGE,
+  requiredPermission: 'pages:read',
+});
+export const pagePublished = eventRegistry.define({
+  type: 'page.published',
+  emitterModule: 'F21',
+  subjectType: 'page',
+  description:
+    'A page was published (or scheduled: `published_at` in the future). Scheduler-timed emission comes with the F21 scheduler job.',
+  data: z.object({
+    page_id: z.string(),
+    channel_ids: z.array(z.string()),
+    published_at: z.iso.datetime(),
+    path: z.string().nullable(),
+  }),
+  sample: {
+    page_id: SAMPLE_PAGE.id,
+    channel_ids: [],
+    published_at: '2026-12-15T10:00:00.000Z',
+    path: '/delivery',
+  },
+  requiredPermission: 'pages:read',
+});
+export const pageUnpublished = eventRegistry.define({
+  type: 'page.unpublished',
+  emitterModule: 'F21',
+  subjectType: 'page',
+  description: 'A page stopped being visible.',
+  data: z.object({
+    page_id: z.string(),
+    reason: z.enum(['unpublished', 'archived', 'expired', 'deleted']),
+  }),
+  sample: { page_id: SAMPLE_PAGE.id, reason: 'unpublished' as const },
+  requiredPermission: 'pages:read',
+});
+export const pageDeleted = eventRegistry.define({
+  type: 'page.deleted',
+  emitterModule: 'F21',
+  subjectType: 'page',
+  description: 'A page was moved to the trash.',
+  data: z.object({ page_id: z.string(), slug: z.string(), page_type_id: z.string() }),
+  sample: { page_id: SAMPLE_PAGE.id, slug: 'delivery', page_type_id: SAMPLE_PAGE_TYPE.id },
+  requiredPermission: 'pages:read',
+});
+export const pageTranslationUpdated = eventRegistry.define({
+  type: 'page.translation.updated',
+  emitterModule: 'F21',
+  subjectType: 'page',
+  description: 'The translation of a page in one locale changed.',
+  data: z.object({ page_id: z.string(), locale: z.string(), fields: z.array(z.string()) }),
+  sample: { page_id: SAMPLE_PAGE.id, locale: 'sr', fields: ['title', 'slug'] },
+  requiredPermission: 'pages:read',
+});

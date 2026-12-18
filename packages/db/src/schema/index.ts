@@ -55,3 +55,4 @@ export * from './messaging.js';
 export * from './message-templates.js';
 export * from './messages.js';
 export * from './notifications.js';
+export * from './content.js';
