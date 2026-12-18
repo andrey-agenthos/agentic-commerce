@@ -1412,8 +1412,8 @@ Legend: **B** = built-in, **A** = app-based (first-party marketplace app). Prior
 | `tpay` / `paynow` | Tpay / Paynow (mBank) | payment | api_key | PL | BLIK, pay-by-link | A | P2 |
 | `inpost` | InPost (Paczkomaty lockers + courier) | shipping | api_key (token + organization id) | PL | rates (contract table), lockers search, labels, return labels/codes, tracking webhooks, COD, pickups, manifests | B | P1 (90 §K) |
 | `dpd_pl` | DPD Polska | shipping | basic (login, password, FID) | PL | courier, Pickup points, labels, COD, tracking poll, protocols | B | P1 (90 §K) |
-| `bh_posta_express` | BH Pošta Express (BHPostExpress) | shipping | api_key (credentials issued after a BHPostExpress service agreement) | BA | courier, labels, COD, tracking (capabilities **(confirm)** from the API pack) | B | **P0 (BiH)** |
-| `bex_express` | BEX Express | shipping | api_key (API token + client id) | BA | courier, labels, COD, tracking **(confirm)** | B | **P0 (BiH)** |
+| `bh_posta_express` | BH Pošta Express (BHPostExpress) | shipping | api_key (credentials issued after a BHPostExpress service agreement) | BA | courier, contract-table rates, labels, COD, tracking (§9.9.2; capabilities **(confirm)** from the API pack) | B | **P0 (BiH)** |
+| `bex_express` | BEX Express | shipping | api_key (API token + client id) | BA | courier, contract-table rates, labels, COD, tracking (§9.9.2) **(confirm)** | B | **P0 (BiH)** |
 | `euro_express` | Euro Express | shipping | **(confirm)** | BA | courier, COD; public API not confirmed | B | P1 |
 | `x_express` | X Express | shipping | **(confirm)** | BA | courier, COD; public API not confirmed | B | P1 |
 | `dhl_pl` | DHL Parcel Polska | shipping | basic | PL | courier, POP points, labels, COD, tracking | B | P1 |
@@ -1519,6 +1519,22 @@ Decision 2026-12-03 (90 §C14): Monri is the only payment provider built for the
 | Callback | JSON body of the payment result, header `Authorization: WP3-callback {sha512(merchant_key + raw_body)}`; the callback URL (the gateway's `webhook_url`) is entered in the Monri merchant dashboard (no API). Dedupe id `{order_number}:{id}`; payments are matched by the order number (= `psp_reference` of authorization/charge events), so the callback and the `process` answer for the same payment dedupe in the ledger |
 | Mode check | `test_connection` probes the status call on the mode's host; 401 there but accepted by the other host → `MODE_MISMATCH` (F16 `CREDENTIALS_MODE_MISMATCH`), else `AUTH_FAILED` |
 | Capabilities | F16 gateway capabilities from the adapter (`MONRI_CAPABILITIES`): authorize, charge, refund, void, tokenization, webhooks, status_polling `true`; partial/multiple capture, partial/multiple refunds, partial void `false` until confirmed; authorization validity 168 h |
+
+#### 9.9.2 BiH couriers: `bh_posta_express`, `bex_express` (F24.12)
+
+Neither carrier publishes its API: BH Pošta hands the BHPostExpress API specification and credentials to merchants with a service agreement (the WooCommerce plugin that uses it names a user identifier, an API key and an endpoint URL), BEX Express on request. Until the packs are in, the adapters are built against §9.6.3 with the HTTP side behind a `CourierApi` port (`apps/api/src/integrations/connectors/bih-couriers.ts`); the deployed port is `pendingCourierApi`, which refuses every call with `UNAVAILABLE` / `provider_code: api_pack_missing`, so no connection can be created and nothing leaves the platform.
+
+| Topic | Rule |
+|---|---|
+| Services | One courier service each (`express` for BH Pošta Express, `standard` for BEX), COD supported; more services **(confirm)** from the packs |
+| Rates | From the connection's contract price table, setting `price_table` `{currency, bands: [{max_weight_grams, amount}], cod_fee?, estimated_days?}` (90 §K6 "manual rates"): each package takes the price of the first band it fits, plus `cod_fee` once when the request carries `cod` (§9.6.3 `get_rates`). F17's callers (live checkout rates F17.8, `shipment_label.quote` F17.10) do not send `cod`: the payment method is not known when delivery is priced, so `cod_fee` is not charged through them until F17 passes `cod` (open gap). No table → no rates (`test_connection` warns `price_table_missing`); a package above the last band → `WEIGHT_LIMIT_EXCEEDED`; destinations outside BA get no rate |
+| Labels | PDF only, one document with a page per package, returned as `labels[0]` (`package_index` is zero-based, F17.10); recipient phone required (`ADDRESS_INVALID`, field `recipient.phone`); recipient in BA only; COD in BAM only (`COD_NOT_SUPPORTED`); no insurance (`UNSUPPORTED`) |
+| Void | The carrier cancels until pickup; after it the carrier's refusal is passed through (BH Pošta answers code 1026 per the plugin docs) as `VOID_WINDOW_EXPIRED` **(confirm)** |
+| Tracking | `tracking.poll`; carrier status codes map to `TrackingStatus` from the packs, unmapped codes are `unknown` **(confirm)**; tracking page URL **(confirm)** |
+| Credentials | `bh_posta_express`: `api_key`, `client_id` (the user identifier); an endpoint URL setting is added if the pack confirms it per merchant. `bex_express`: `api_token`, `client_id` **(confirm)** |
+| Returns | `labels.return` not offered until the packs describe return shipments |
+| Errors | §9.6.1 codes; `message` is a machine reason (`weight_limit_exceeded`, `address_incomplete`, `recipient_phone_required`, `country_not_served`, `cod_currency_not_supported`, `insurance_not_supported`, `label_format_not_supported`, `service_unknown`, `api_pack_missing`), never English text; carrier errors pass `provider_code` and `field` through |
+| Dashboard | `price_table` is set through the connection's settings with `integration_connection.update` (API, MCP); the dashboard settings form (§12.2) does not edit object and array settings yet (an F24 dashboard change, left to the integrations screens) |
 
 P0 set (launch; first merchant in Bosnia and Herzegovina, 90 §K): `monri` (**MVP**, the only PSP until M3 ends), `bh_posta_express`, `bex_express`, `fiscal_ba` (after its design pass), `cbbh`/`ecb`, `amazon_ses`, `smtp`, `twilio_sms`, `google_merchant_center`. Moved to P1 on 2026-12-03: `stripe` (first after MVP), `payu`, `przelewy24`, `inpost`, `dpd_pl`, `fakturownia`, `vies`.
 
@@ -1798,7 +1814,7 @@ Read-only catalog browse (same as §12.1 without Connect) under Organization →
 | **F24.9** Feed engine | Feed stream settings, field rules & transforms (Liquid subset), destination specs (GMC, Meta, Ceneo, generic), validation, hosted files (F09 + CDN), feed editor UI | F24.7, F07, F09, F10, F13 | AC-F24-17, 18 |
 | **F24.10** Storefront address ops & address adapters | `address.autocomplete/resolve`, `address.validate` binding, Google Address Validation connector | F24.4, F05 | AC-F24-23 |
 | **F24.11** MVP payment connector | `monri` adapter + inbound callbacks (§9.9.1); built together with F16.4. `stripe`, `payu`, `przelewy24` follow after MVP as F16.12 slices (M5 T5-D) | F24.5, F16 core | F16 acceptance (AC-F16-25, 26) with the Monri test environment |
-| **F24.12** P0 shipping connectors (BiH) | `bh_posta_express`, `bex_express` adapters (rates or contract tables, labels, COD, returns, tracking). `inpost`, `dpd_pl` move to F24.17 (P1) | F24.5, F17 core | F17 acceptance with the carriers' test accounts |
+| **F24.12** P0 shipping connectors (BiH) | `bh_posta_express`, `bex_express` adapters (rates or contract tables, labels, COD, returns, tracking). Built against §9.9.2 with the carrier API pending the API packs; returns wait for them too. `inpost`, `dpd_pl` move to F24.17 (P1) | F24.5, F17 core | F17 acceptance with the carriers' test accounts |
 | **F24.13** P0 messaging connectors | `amazon_ses`, `smtp`, `twilio_sms` | F24.5, F19 core | F19 send/event tests |
 | **F24.14** P0 fiscalization (BiH) | `fiscal_ba` **Republika Srpska regime** per the design pass of 90 §B13/§K4 (FBiH and Brčko regimes as later slices in F24.17) (F18 trigger on payment and refund, receipt verification data on the order). `fakturownia` (incl. KSeF) and `vies` move to F24.17 (P1); AC-F24-25 applies there | F24.4, F18, F12, design pass | Acceptance criteria written in the design pass |
 | **F24.15** P0 feed connector | `google_merchant_center` (hosted + Merchant API push + statuses) | F24.9 | GMC sandbox accepts feed |
