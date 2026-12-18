@@ -179,7 +179,6 @@ async function charge(order: { id: string; uuid: string }, amount: string): Prom
       {
         payments,
         now: () => new Date(),
-        numbering: { numbering: () => Promise.resolve(numbering) },
       },
       SYSTEM,
       order.uuid,

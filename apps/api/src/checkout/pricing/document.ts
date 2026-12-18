@@ -172,6 +172,7 @@ export function documentContext(doc: PricingDocument): PricingContext {
     selectedGiftVariants: {},
     metadata: doc.metadata,
     storeCredit: { requested: false, amount: null },
+    giftCards: [],
     delivery: doc.delivery
       ? {
           optionId: doc.delivery.optionId,
@@ -307,6 +308,7 @@ export async function calculateDocument(
           quantity: quantityOf(line.lineId),
           baseUnit: line.baseUnit,
           hasOverride: line.priceSource === 'override',
+          isGift: false,
         })),
       )
     : { lines: new Map(), applied: [] };

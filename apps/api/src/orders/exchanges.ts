@@ -250,8 +250,6 @@ export async function createExchangeOrder(
         requestId: context.requestId,
         principal: context.principal,
         ...(context.via ? { via: context.via } : {}),
-        environmentId: environment.id,
-        environmentKind: environment.kind,
       },
       {
         id,
