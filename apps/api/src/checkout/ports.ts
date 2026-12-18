@@ -247,6 +247,8 @@ export interface CheckoutPayments {
   summary(checkoutId: string): Promise<CheckoutPaymentSummary>;
   /** `transactions_reassign_to_order` inside the order-creation transaction. */
   reassignToOrder(checkoutId: string, orderId: string): Promise<void>;
+  /** F16 `payment.release_checkout_funds` on expiry: immediate once the TTL has passed. */
+  releaseFunds?(context: OperationContext, checkoutId: string): Promise<void>;
 }
 
 /** F16 not bound: no payments. */
@@ -299,6 +301,9 @@ export class LateBoundCheckoutPayments implements CheckoutPayments {
   }
   reassignToOrder(checkoutId: string, orderId: string) {
     return this.#target.reassignToOrder(checkoutId, orderId);
+  }
+  async releaseFunds(context: OperationContext, checkoutId: string) {
+    await this.#target.releaseFunds?.(context, checkoutId);
   }
 }
 

@@ -60,7 +60,7 @@ function inScope<T>(environment: Environment, fn: (context: OperationContext) =>
  * status becomes `expired` and `checkout.expired` is emitted (the job and `checkout.expire`).
  */
 export async function expireRow(
-  deps: Pick<CheckoutDependencies, 'stock' | 'discounts'>,
+  deps: Pick<CheckoutDependencies, 'stock' | 'discounts' | 'payments'>,
   context: OperationContext,
   row: CheckoutRow,
   reason: 'inactivity' | 'admin',
@@ -83,6 +83,8 @@ export async function expireRow(
     reason,
     merged_into: null,
   });
+  // F16 §8.9: funds of an expired checkout are released now when its TTL already passed.
+  await deps.payments.releaseFunds?.(context, current.id);
   return current;
 }
 

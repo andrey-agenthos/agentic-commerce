@@ -73,6 +73,9 @@ export class CheckoutPaymentBridge implements PaymentStatusListener {
       isCancelled: row.status === 'expired',
       locale: row.locale,
       email: row.email,
+      orderId: row.order_id,
+      lastActivityAt: row.last_activity_at,
+      createdAt: row.created_at,
     };
   }
 
