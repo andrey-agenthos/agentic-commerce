@@ -970,6 +970,13 @@ job every 15 min (per env):
 ```
 `payment.release_checkout_funds(checkout_id)` (called by F15 on expiry) runs the same logic immediately if the TTL already elapsed; otherwise no-op (job handles later).
 
+**Build notes (implementation, F16.7)**
+
+- Job `payments.release_funds` every 15 minutes (cross-env reason `payment_release_funds`): candidates are checkouts with transactions not attached to an order, not manual, with no cancel or refund pending and an open authorization or an unrefunded charge. The checkout's facts (status, `order_id`, `last_activity_at`, `created_at`) come from F15 through `PaymentTargets.checkout` (new optional fields `orderId`, `lastActivityAt`, `createdAt`), so F16 does not read F15's tables.
+- Released when the checkout is `active` or `expired`, has no order, the channel has `release_funds_for_unfinished_checkouts`, `last_activity_at` is older than `checkout_ttl_before_releasing_funds_hours` and the checkout was created at or after `release_funds_cutoff_at`: authorizations get a `cancel` request, unrefunded charges a `refund` request with reason `checkout_not_completed`, as the system actor. A failure or a refused request flags the transaction (`release_failed`, `attention_required`). Manual transactions stay with F16.6.
+- F15's expiry (job and `checkout.expire`) calls `release_checkout_funds` through the `CheckoutPayments.releaseFunds` port; it acts only once the TTL has passed.
+- Not yet: the staff notification of a failed release (F25), and holding the F15 purge until released amounts settle (the purge already keeps checkouts with authorized or charged payments).
+
 ### 8.10 Saved methods, tokenization & off-session
 
 ```

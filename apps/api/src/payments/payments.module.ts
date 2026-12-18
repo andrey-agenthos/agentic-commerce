@@ -59,6 +59,7 @@ import { methodHandlers } from './method.handlers.js';
 import { OrderPaymentService } from './order-payments.js';
 import { OfflinePayments } from './offline.js';
 import { CheckoutPaymentService } from './checkout-payments.js';
+import { FundsRelease, PAYMENTS_RELEASE_FUNDS_JOB } from './funds-release.js';
 import { offlineHandlers } from './offline.handlers.js';
 import {
   LateBoundConnectors,
@@ -95,6 +96,7 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
     @Inject(PAYMENTS_DEPENDENCIES) private readonly deps: PaymentsDependencies,
     @Inject(PAYMENTS_CONFIG) private readonly config: PaymentsModuleConfig,
     @Inject(PaymentWebhooks) private readonly webhooks: PaymentWebhooks,
+    @Inject(FundsRelease) private readonly release: FundsRelease,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
   ) {}
 
@@ -106,7 +108,9 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
     const orders = new OrderPaymentService(deps, new PaymentLedger(deps));
     const offline = new OfflinePayments(deps, new PaymentLedger(deps));
     // F15 completion: checkout summary and reassignment (F15.8).
-    const checkouts = new CheckoutPaymentService(new PaymentLedger(deps));
+    // F16.7 funds release for unfinished checkouts (§8.9), also F15's expiry hook.
+    const release = new FundsRelease(deps, new PaymentLedger(deps));
+    const checkouts = new CheckoutPaymentService(new PaymentLedger(deps), release);
     return {
       module: PaymentsModule,
       providers: [
@@ -117,6 +121,7 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
         { provide: OrderPaymentService, useValue: orders },
         { provide: OfflinePayments, useValue: offline },
         { provide: CheckoutPaymentService, useValue: checkouts },
+        { provide: FundsRelease, useValue: release },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
       exports: [
@@ -125,6 +130,7 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
         OrderPaymentService,
         OfflinePayments,
         CheckoutPaymentService,
+        FundsRelease,
       ],
     };
   }
@@ -157,6 +163,13 @@ export class PaymentsModule implements OnModuleInit, OnApplicationBootstrap, OnA
         PAYMENTS_WEBHOOK_INBOX_JOB,
         async () => {
           await this.webhooks.inboxTick();
+        },
+        { connection, onError },
+      ),
+      startJobProcessor(
+        PAYMENTS_RELEASE_FUNDS_JOB,
+        async () => {
+          await this.release.tick();
         },
         { connection, onError },
       ),

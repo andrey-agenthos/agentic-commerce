@@ -38,6 +38,10 @@ export type PaymentTarget = {
   isCancelled: boolean;
   /** F18 `sales_order.is_test` (test transactions never mix with live orders, §8.5). */
   isTest?: boolean;
+  /** F15: the order the checkout became, its last activity and creation (F16.7 funds release). */
+  orderId?: string | null;
+  lastActivityAt?: Date | null;
+  createdAt?: Date | null;
   /** F18 order number, for references; null for checkouts. */
   number?: string | null;
   locale?: string | null;
