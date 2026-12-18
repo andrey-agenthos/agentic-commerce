@@ -1138,6 +1138,7 @@ normalize_phone(raw, default_country):
   return format_e164(p)
 ```
 
+_As built:_ there is no phone number library in `04-tech-stack.md`, so `normalize_phone` removes spaces, dots, dashes and brackets, turns a leading `00` into `+` and reads a number without `+` in `default_country`: the trunk `0` is dropped and the country's calling code (`country.phone_prefix`, F05) put in front (`061 123 456` in BA → `+38761123456`). The result must be E.164 (`+`, 7–15 digits); per-country validity waits for a library entry in §9 of the tech stack. Addresses (also the F15 checkout addresses) use their own country as `default_country`; a customer's own phone (no address) has none, so it needs `+` or `00`.
 
 ### 8.2 Address normalization & hash
 
