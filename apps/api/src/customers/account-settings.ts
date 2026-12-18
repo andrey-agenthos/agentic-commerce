@@ -34,6 +34,10 @@ export const DEFAULT_ACCOUNT_SETTINGS: Omit<
   allowed_redirect_urls: [],
   account_deletion_path: '/account/delete/confirm',
   account_deletion_grace_days: 14,
+  max_wishlists_per_customer: 20,
+  anonymous_wishlist_ttl_days: 90,
+  price_drop_threshold_percent: '5.0000',
+  price_drop_cooldown_days: 7,
   version: 0,
 };
 

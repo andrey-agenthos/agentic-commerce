@@ -247,6 +247,7 @@ export * from './operations/customer-auth.js';
 export * from './operations/customer-stats.js';
 export * from './operations/customer-groups.js';
 export * from './operations/customer-account.js';
+export * from './operations/wishlists.js';
 export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './customer-errors.js';
 export * from './operations/warehouse.js';
 export * from './operations/shipping-zone.js';

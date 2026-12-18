@@ -255,6 +255,46 @@ export const CUSTOMER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  WISHLIST_LIMIT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.WISHLIST_LIMIT',
+      source: 'The customer already has the most wishlists the store allows.',
+      description:
+        'Message of the customers error code WISHLIST_LIMIT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ITEM_LIMIT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.ITEM_LIMIT',
+      source: 'The wishlist already has the most items it can hold.',
+      description:
+        'Message of the customers error code ITEM_LIMIT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRODUCT_NOT_AVAILABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PRODUCT_NOT_AVAILABLE',
+      source: 'The product is not available in this channel.',
+      description:
+        'Message of the customers error code PRODUCT_NOT_AVAILABLE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_VARIANT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVALID_VARIANT',
+      source: 'The variant does not belong to the product.',
+      description:
+        'Message of the customers error code INVALID_VARIANT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;
