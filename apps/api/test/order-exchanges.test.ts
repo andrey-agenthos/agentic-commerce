@@ -347,6 +347,7 @@ beforeAll(async () => {
       name: uniqueName('Poland'),
       countries: [{ country: 'PL' }],
       channel_ids: [pl.id],
+      warehouse_ids: [warehouseId],
     }),
     201,
   );

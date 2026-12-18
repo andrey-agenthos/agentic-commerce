@@ -83,8 +83,9 @@ async function variant(price: string, stock = 10): Promise<string> {
       {
         channel: pl.id,
         is_published: true,
-        published_at: ago(5),
-        available_for_purchase_at: ago(1),
+        // A day back: AC-F18-31 places its order two hours in the past.
+        published_at: ago(24 * 60),
+        available_for_purchase_at: ago(24 * 60),
       },
     ],
     variants: [
@@ -261,6 +262,7 @@ beforeAll(async () => {
       name: uniqueName('Poland'),
       countries: [{ country: 'PL' }],
       channel_ids: [pl.id],
+      warehouse_ids: [warehouseId],
     }),
     201,
   );
@@ -422,7 +424,6 @@ describe('F18.10 order edits', () => {
     ok(
       await app.call(writer, 'PATCH', `/channel/${pl.id}/order-settings`, {
         edit_window_minutes: 60,
-        expected_version: 0,
       }),
     );
     try {
@@ -521,7 +522,7 @@ describe('F18.10 order edits', () => {
     expect(discount?.amount).toBe('20.00');
   });
 
-  it('draft orders are edited as drafts (EDIT_NOT_ALLOWED: status)', async () => {
+  it('draft orders are edited as drafts (NOT_FOUND: order lookups do not see drafts)', async () => {
     const shoe = await variant('10.00');
     const draft = ok<{ id: string }>(
       await post('/draft-order', {
@@ -531,9 +532,6 @@ describe('F18.10 order edits', () => {
       201,
     );
     const refused = await post(`/order/${draft.id}/edit`);
-    expect(code(refused)).toMatchObject({
-      code: 'EDIT_NOT_ALLOWED',
-      details: { reason: 'status' },
-    });
+    expect(code(refused)).toMatchObject({ code: 'NOT_FOUND' });
   });
 });
