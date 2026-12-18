@@ -166,6 +166,8 @@ export const CheckoutLineSchema = z.object({
     })
     .nullable(),
   is_gift: z.boolean(),
+  /** The promotion rule of a gift line (for `checkout.gift_decline` / `gift_select`); null otherwise. */
+  gift_promotion_rule_id: z.string().nullable(),
   bundle_parent_line_id: z.string().nullable(),
   requires_shipping: z.boolean(),
   unit_price: z.object({ net: Amount, gross: Amount, tax: Amount, currency: z.string() }),
@@ -444,7 +446,8 @@ export const checkoutLinesDelete = registry.define({
   kind: 'action',
   http: { method: 'POST', path: '/checkout/{id}/lines/delete' },
   title: 'Remove lines from a checkout',
-  summary: 'Removes lines by id. Errors: LINE_NOT_FOUND, LINE_NOT_EDITABLE.',
+  summary:
+    'Removes lines by id. Removing a gift line declines its promotion rule (`checkout.gift_restore` takes it back); the gift of a voucher goes with its code. Errors: LINE_NOT_FOUND, LINE_NOT_EDITABLE.',
   input: z.object({
     ...Id,
     ...Version,
@@ -697,6 +700,47 @@ export const checkoutStoreCreditSet = registry.define({
       .regex(/^\d{1,15}(\.\d{1,4})?$/)
       .optional(),
   }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+const GiftRule = { promotion_rule_id: z.string().min(1).max(64) };
+
+export const checkoutGiftDecline = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_decline',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gifts/decline' },
+  title: 'Decline a free gift',
+  summary:
+    'Removes the gift line of a promotion rule and keeps that gift out of the checkout until `checkout.gift_restore` (BR-F15-05). Declining a rule that gives no gift is a no-op. Errors: NOT_FOUND (unknown `promotion_rule_id`).',
+  input: z.object({ ...Id, ...Version, ...GiftRule }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutGiftRestore = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_restore',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gifts/restore' },
+  title: 'Restore a declined gift',
+  summary:
+    'Takes back a decline: the gift of the promotion rule returns when the cart still qualifies. Restoring a rule that was not declined is a no-op. Errors: NOT_FOUND (unknown `promotion_rule_id`).',
+  input: z.object({ ...Id, ...Version, ...GiftRule }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutGiftSelect = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_select',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gifts/select' },
+  title: 'Choose a free gift',
+  summary:
+    'Chooses the variant of a `customer_choice` gift rule (and takes back a decline of that rule). GIFT_NOT_SELECTABLE when the rule gives no gift in this cart or the variant is not one of its gifts.',
+  input: z.object({ ...Id, ...Version, ...GiftRule, variant_id: z.string().min(1).max(64) }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
 });
@@ -1147,6 +1191,7 @@ const sampleCheckout: AdminCheckout = {
         product: { id: 'prd_0F1x7nA2b3C4d5E6f7G8h9', name: 'Classic Tee' },
       },
       is_gift: false,
+      gift_promotion_rule_id: null,
       bundle_parent_line_id: null,
       requires_shipping: true,
       unit_price: { net: '80.49', gross: '99.00', tax: '18.51', currency: 'PLN' },

@@ -43,7 +43,7 @@ import { applyStoreCreditTender } from './store-credit.js';
 // (`applyGiftCardTenders`, `applyStoreCreditTender`), promo code and gift card entry
 // (`discount.validate_code`, the gift card lookup) and the redemption services (reserve at
 // payment, commit at order creation with the tender debits, release on code removal).
-// Gift reward lines are not wired yet (F15 §16 build notes).
+// Gift rewards come back as `giftLines`; the pipeline keeps the gift lines in step (BR-F15-05).
 
 const num4 = (units: bigint) => formatDecimal(units, 4);
 
@@ -117,7 +117,7 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
                   quantity: line.quantity,
                   base_unit_price: num4(line.baseUnit),
                   price_source: line.hasOverride ? 'override' : 'listing',
-                  is_gift: false,
+                  is_gift: line.isGift,
                 },
               ],
         ),
@@ -161,9 +161,17 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
           { catalogueUnit: line.catalogue_unit_price, lineOfferAmount: line.line_offer_amount },
         ]),
       ),
-      // Gift rewards need gift lines (not built yet): their discounts are left out.
-      applied: r1.applied_discounts.filter((d) => !d.is_gift_reward).map(appliedOf),
+      // A gift reward counts once its gift line exists (the pipeline adds it and runs again).
+      applied: r1.applied_discounts
+        .filter((d) => !d.is_gift_reward || d.line_id !== null)
+        .map(appliedOf),
       codeStates: codeStatesOf(r1),
+      giftLines: r1.gift_lines.map((gift) => ({
+        promotionRuleId: gift.promotion_rule_id,
+        voucherId: gift.source === 'voucher' ? gift.source_id : null,
+        variantId: gift.variant_id,
+        quantity: gift.quantity,
+      })),
       state,
     };
   }

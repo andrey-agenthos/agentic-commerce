@@ -337,6 +337,8 @@ export const checkoutLine = pgTable(
     line_kind: text('line_kind').$type<CheckoutLineKind>().notNull().default('standard'),
     is_gift: boolean('is_gift').notNull().default(false),
     gift_promotion_rule_id: uuid('gift_promotion_rule_id'),
+    // A gift of a `free_gift` voucher (F13 §8.8) names the voucher instead of a rule.
+    gift_voucher_id: uuid('gift_voucher_id'),
     bundle_parent_line_id: uuid('bundle_parent_line_id').references(
       (): AnyPgColumn => checkoutLine.id,
       { onDelete: 'cascade' },
@@ -388,6 +390,11 @@ export const checkoutLine = pgTable(
     check('checkout_line_quantity', sql`${t.quantity} BETWEEN 1 AND 100000`),
     check('checkout_line_gift', sql`${t.is_gift} = (${t.line_kind} = 'gift')`),
     check(
+      'checkout_line_gift_source',
+      sql`(${t.gift_promotion_rule_id} IS NOT NULL OR ${t.gift_voucher_id} IS NOT NULL) = ${t.is_gift}
+        AND (${t.gift_promotion_rule_id} IS NULL OR ${t.gift_voucher_id} IS NULL)`,
+    ),
+    check(
       'checkout_line_bundle_parent',
       sql`(${t.line_kind} = 'bundle_component') = (${t.bundle_parent_line_id} IS NOT NULL)`,
     ),
@@ -403,7 +410,10 @@ export const checkoutLine = pgTable(
     index('ix_checkout_line_variant').on(t.environment_id, t.variant_id),
     uniqueIndex('ux_checkout_gift_line')
       .on(t.environment_id, t.checkout_id, t.gift_promotion_rule_id, t.variant_id)
-      .where(sql`${t.is_gift}`),
+      .where(sql`${t.is_gift} AND ${t.gift_promotion_rule_id} IS NOT NULL`),
+    uniqueIndex('ux_checkout_voucher_gift_line')
+      .on(t.environment_id, t.checkout_id, t.gift_voucher_id, t.variant_id)
+      .where(sql`${t.is_gift} AND ${t.gift_voucher_id} IS NOT NULL`),
   ],
 );
 export type CheckoutLineRow = typeof checkoutLine.$inferSelect;

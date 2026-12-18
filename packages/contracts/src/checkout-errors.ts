@@ -215,6 +215,16 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  GIFT_NOT_SELECTABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GIFT_NOT_SELECTABLE',
+      source: "This gift can't be chosen for your cart.",
+      description:
+        'Message of the checkout error code GIFT_NOT_SELECTABLE (the promotion rule gives no gift in this cart or the variant is not one of its gifts), shown to shoppers.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;

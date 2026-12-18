@@ -16,6 +16,9 @@ import {
   type checkoutStoreCreditSet,
   type checkoutGiftCardAdd,
   type checkoutGiftCardRemove,
+  type checkoutGiftDecline,
+  type checkoutGiftRestore,
+  type checkoutGiftSelect,
   decodePublicId,
   encodePublicId,
   type CheckoutAddressInput,
@@ -760,6 +763,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
               quantity: line.quantity,
               baseUnit: unitsOf(line.base_unit_price_amount),
               hasOverride: line.price_override_amount !== null,
+              isGift: false,
             },
           ],
     );
@@ -908,6 +912,66 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     return presentCheckout(priced.row, priced.lines);
   };
 
+  // ---- Gift lines (BR-F15-05) -------------------------------------------------------------
+
+  const ruleOf = (ref: string): string => {
+    const ruleId = decodePublicId('prr', ref);
+    if (ruleId === undefined) throw notFound('promotion_rule_id');
+    return ruleId;
+  };
+
+  const giftDecline: OperationHandler<typeof checkoutGiftDecline> = async (input, context) => {
+    const ruleId = ruleOf(input.promotion_rule_id);
+    const priced = await mutate(context, input, ({ row }) => {
+      const declined = row.declined_gift_rule_ids;
+      if (declined.includes(ruleId)) return Promise.resolve({ silent: true });
+      return Promise.resolve({
+        patch: { declined_gift_rule_ids: [...declined, ruleId] },
+        changes: { declined_gift_rule_ids: [declined.length, declined.length + 1] },
+      });
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const giftRestore: OperationHandler<typeof checkoutGiftRestore> = async (input, context) => {
+    const ruleId = ruleOf(input.promotion_rule_id);
+    const priced = await mutate(context, input, ({ row }) => {
+      const declined = row.declined_gift_rule_ids;
+      if (!declined.includes(ruleId)) return Promise.resolve({ silent: true });
+      return Promise.resolve({
+        patch: { declined_gift_rule_ids: declined.filter((id) => id !== ruleId) },
+        changes: { declined_gift_rule_ids: [declined.length, declined.length - 1] },
+      });
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const giftSelect: OperationHandler<typeof checkoutGiftSelect> = async (input, context) => {
+    const ruleId = decodePublicId('prr', input.promotion_rule_id);
+    const variantId = decodePublicId('var', input.variant_id);
+    if (ruleId === undefined || variantId === undefined) {
+      throw checkoutError('GIFT_NOT_SELECTABLE', 'variant_id');
+    }
+    const priced = await mutate(context, input, ({ row }) => {
+      const selected = row.selected_gift_variants;
+      return Promise.resolve({
+        patch: {
+          selected_gift_variants: { ...selected, [ruleId]: variantId },
+          declined_gift_rule_ids: row.declined_gift_rule_ids.filter((id) => id !== ruleId),
+        },
+        changes: { selected_gift_variants: [selected[ruleId] ?? null, variantId] },
+      });
+    });
+    // The engine keeps a choice only when the variant is one of the rule's gifts; the
+    // transaction rolls back otherwise.
+    const given = priced.lines.some(
+      (line) =>
+        line.is_gift && line.gift_promotion_rule_id === ruleId && line.variant_id === variantId,
+    );
+    if (!given) throw checkoutError('GIFT_NOT_SELECTABLE', 'variant_id');
+    return presentCheckout(priced.row, priced.lines);
+  };
+
   const storeCreditSet: OperationHandler<typeof checkoutStoreCreditSet> = async (
     input,
     context,
@@ -976,6 +1040,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         quantity: line.quantity,
         baseUnit: unitsOf(line.base_unit_price_amount),
         hasOverride: line.price_override_amount !== null,
+        isGift: false,
       })),
       delivery === null ? null : unitsOf(delivery.quoted_price_amount),
     );
@@ -1244,6 +1309,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     promoCodeRemove,
     giftCardAdd,
     giftCardRemove,
+    giftDecline,
+    giftRestore,
+    giftSelect,
     storeCreditSet,
     deliveryOptions,
     discountHints,

@@ -89,6 +89,16 @@ export type DiscountLine = {
   baseUnit: bigint;
   /** Price overrides take no catalogue promotion (BR-F15-08). */
   hasOverride: boolean;
+  /** A gift line (BR-F15-05): the engine binds its gift reward to it. */
+  isGift: boolean;
+};
+
+/** A gift line the engine asks for (F13 `gift_lines`): from a promotion rule or a voucher. */
+export type GiftLineWanted = {
+  promotionRuleId: string | null;
+  voucherId: string | null;
+  variantId: string;
+  quantity: number;
 };
 
 /** An AppliedDiscount (F13 §8.1.3, 01 §6.3) with raw line ids and unit amounts. */
@@ -142,6 +152,8 @@ export type DiscountResult = {
   applied: AppliedDiscountInput[];
   /** The state of every attached code (F13 `voucher_code_states`); empty without codes. */
   codeStates?: CodeStateOutput[];
+  /** BR-F15-05: the gift lines the checkout should have; the pipeline syncs them. */
+  giftLines?: GiftLineWanted[];
   /** Opaque engine state the adapter needs again in `evaluateShipping`. */
   state?: unknown;
 };

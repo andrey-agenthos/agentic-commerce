@@ -126,6 +126,7 @@ function build(
               product: { id: pub('prd', line.product_id), name: line.product_name },
             },
       is_gift: line.is_gift,
+      gift_promotion_rule_id: pub('prr', line.gift_promotion_rule_id),
       bundle_parent_line_id: pub('chl', line.bundle_parent_line_id),
       requires_shipping: line.is_shipping_required,
       unit_price: {
