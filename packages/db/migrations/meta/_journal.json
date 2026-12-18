@@ -638,6 +638,13 @@
       "when": 1797599341810,
       "tag": "0090_stock_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1797599804032,
+      "tag": "0091_stocktakes",
+      "breakpoints": true
     }
   ]
 }

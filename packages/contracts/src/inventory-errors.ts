@@ -176,6 +176,66 @@ export const INVENTORY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  STOCKTAKE_SCOPE_CONFLICT: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.STOCKTAKE_SCOPE_CONFLICT',
+      source: 'Another open stocktake in this warehouse already counts some of these stock rows.',
+      description:
+        'Message of the inventory error code STOCKTAKE_SCOPE_CONFLICT, shown to developers and in the dashboard when a stocktake starts with stock rows another active stocktake counts.',
+      ui_element: 'message',
+    }),
+  },
+  STOCKTAKE_EMPTY: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.STOCKTAKE_EMPTY',
+      source: 'The scope of this stocktake contains no stock rows.',
+      description:
+        'Message of the inventory error code STOCKTAKE_EMPTY, shown to developers and in the dashboard when a stocktake starts with nothing to count.',
+      ui_element: 'message',
+    }),
+  },
+  STOCKTAKE_TOO_LARGE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.STOCKTAKE_TOO_LARGE',
+      source: 'This stocktake would have more than 50 000 lines; narrow its scope.',
+      description:
+        'Message of the inventory error code STOCKTAKE_TOO_LARGE, shown to developers and in the dashboard when the scope of a stocktake resolves to too many lines.',
+      ui_element: 'message',
+    }),
+  },
+  NOT_IN_SCOPE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.NOT_IN_SCOPE',
+      source: 'This variant is not part of the stocktake.',
+      description:
+        'Message of the inventory error code NOT_IN_SCOPE, shown to developers and in the dashboard when a count names a variant outside the stocktake without add_if_missing.',
+      ui_element: 'message',
+    }),
+  },
+  NOTHING_COUNTED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.NOTHING_COUNTED',
+      source: 'Count at least one line before submitting the stocktake.',
+      description:
+        'Message of the inventory error code NOTHING_COUNTED, shown to developers and in the dashboard when a stocktake is submitted without any counted line.',
+      ui_element: 'message',
+    }),
+  },
+  PENDING_LINES: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PENDING_LINES',
+      source: 'Some lines are not counted yet; skip them or count them as zero.',
+      description:
+        'Message of the inventory error code PENDING_LINES, shown to developers and in the dashboard when a stocktake is completed with pending lines and no uncounted policy.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type InventoryErrorCode = keyof typeof INVENTORY_ERRORS;
