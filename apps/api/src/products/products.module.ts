@@ -1,5 +1,13 @@
 import { DatabaseCategoryTree } from '../categories/category-tree.js';
+import { DigitalPublishChecks, digitalHandlers, type SignAsset } from './digital.js';
 import {
+  digitalContentGet,
+  digitalContentRemove,
+  digitalContentSet,
+  digitalDownloadLinkList,
+  digitalDownloadLinkReissue,
+  digitalDownloadLinkRevoke,
+  digitalDownloadResolve,
   productActivate,
   productAddMedia,
   productArchive,
@@ -52,7 +60,6 @@ import {
   NoAssetUsages,
   NoAttributeFilters,
   NoStockAvailability,
-  NoPublishChecks,
   PendingAttributeAssignments,
   UnavailableBulkOperations,
   UnavailableCatalogMemberships,
@@ -91,7 +98,7 @@ export function resolveProductDependencies(
     delivery: options.delivery ?? new DatabaseAssetDelivery(),
     availability: options.availability ?? new NoStockAvailability(),
     attributeFilters: options.attributeFilters ?? new NoAttributeFilters(),
-    checks: options.checks ?? new NoPublishChecks(),
+    checks: options.checks ?? new DigitalPublishChecks(),
     ...(options.promotionPrices ? { promotionPrices: options.promotionPrices } : {}),
     audit,
     now: options.now ?? (() => new Date()),
@@ -185,5 +192,17 @@ export class ProductsModule implements OnModuleInit {
     this.handlers.implement(storefrontProductList, sf.list);
     this.handlers.implement(storefrontVariantGet, sf.variantGet);
     this.handlers.implement(storefrontProductAvailability, sf.availability);
+    // F07.11 digital content; F09 signs the file (`asset.signed_url`), looked up at call time.
+    const dg = digitalHandlers(
+      this.deps,
+      () => this.handlers.get('asset.signed_url') as SignAsset | undefined,
+    );
+    this.handlers.implement(digitalContentGet, dg.get);
+    this.handlers.implement(digitalContentSet, dg.set);
+    this.handlers.implement(digitalContentRemove, dg.remove);
+    this.handlers.implement(digitalDownloadLinkList, dg.list);
+    this.handlers.implement(digitalDownloadLinkReissue, dg.reissue);
+    this.handlers.implement(digitalDownloadLinkRevoke, dg.revoke);
+    this.handlers.implement(digitalDownloadResolve, dg.resolve);
   }
 }

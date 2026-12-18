@@ -33,6 +33,7 @@ export * from './wishlists.js';
 export * from './customer-groups.js';
 export * from './warehouses.js';
 export * from './inventory.js';
+export * from './digital.js';
 export * from './webhooks.js';
 export * from './layouts.js';
 export * from './shipping.js';
