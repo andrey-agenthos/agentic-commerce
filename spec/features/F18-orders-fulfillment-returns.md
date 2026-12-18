@@ -1864,6 +1864,12 @@ Conventions per 01 §11. IDs: `ord_`, `orl_`, `ful_`, `ret_`, `rfd_`, `oin_`, `o
 
 Storefront order status labels (localized, F05 translations): `awaiting_payment`, `processing`, `partially_shipped`, `shipped`, `ready_for_pickup`, `delivered`, `cancelled`, `returned`, `partially_returned`, `refunded` — derived: cancelled/expired → cancelled; charge_status none & payment_due_at → awaiting_payment; else by shipment_status/status.
 
+**Build notes (implementation, F18.16 — partial)**
+
+- Built: `order.get_mine` (`GET /customer/me/orders/{id}`, `ord_…` or number; another customer's order is NOT_FOUND), `order.get_by_token` (`GET /orders/by-token/{token}?email=`; without the matching email the email shows as `g***@domain` and addresses as initials, city and country only, `full_details: false`), `order.cancel_mine` (`POST /orders/cancel` with the customer token and `id`, or `token` + `email`). The StorefrontOrder shape is lean: id, number, status label, dates, currency, email, addresses, lines (names, SKU, quantities, gross unit and total price), totals, payment (charge and refund status, charged, refunded, amount due, method summary, due date), delivery type and method name, shipment status, `available_actions {cancel, cancel_until}`.
+- Self-cancellation: allowed while the order is `unconfirmed`/`unfulfilled`, the channel sets `customer_cancel_window_minutes` (null = not offered → CANNOT_CANCEL) and `placed_at + window` has not passed (CANCEL_WINDOW_CLOSED). It runs the admin full cancellation with `reason = customer_request`, `refund = auto`, `notify_customer = true`; a fulfillment in progress answers CANNOT_CANCEL.
+- `order.list_mine` is F14's `customer.orders_list` for now. Not yet: customer-visible timeline, fulfillments with tracking, invoices, refunds summary, download links, `invoice_download`, `reorder`, `pay`, and the returns self-service operations (F18.11, F18.13, F15 reorder).
+
 ### 9.12 MCP specifics
 - All admin ops exposed; destructive annotations: `order_cancel`, `order_cancel_lines`, `order_refund_create`/`execute`, `draft_order_delete`, `fulfillment_cancel`, `order_invoice_void`, `order_bulk_action` (cancel/capture), `order_anonymize`.
 - Composite tools:

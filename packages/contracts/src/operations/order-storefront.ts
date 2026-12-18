@@ -1,0 +1,126 @@
+// F18 §9.11 storefront order API (slice F18.16, partial): the shopper's view of an order by the
+// customer token or the order's public token, and self-cancellation within the channel's
+// `customer_cancel_window_minutes`. The order history list is F14's `customer.orders_list`.
+// Invoices, reorder, pay and returns self-service wait for F18.13/F18.11/F15 reorder.
+// Handlers: apps/api/src/orders/storefront.handlers.ts.
+import { z } from 'zod';
+import {
+  ORDER_CHARGE_STATUS_VALUES,
+  ORDER_DELIVERY_TYPE_VALUES,
+  ORDER_REFUND_STATUS_VALUES,
+  ORDER_SHIPMENT_STATUS_VALUES,
+  OrderAddressSchema,
+  OrderTotalsSchema,
+} from './orders.js';
+import { registry } from './registry.js';
+
+const STOREFRONT = {
+  surface: 'storefront' as const,
+  permissions: [] as string[],
+  mcp: { exclude: true },
+};
+
+export const STOREFRONT_ORDER_STATUS_LABELS = [
+  'awaiting_payment',
+  'processing',
+  'partially_shipped',
+  'shipped',
+  'delivered',
+  'cancelled',
+  'refunded',
+] as const;
+
+const Decimal = z.string();
+
+export const StorefrontOrderSchema = z.object({
+  id: z.string(),
+  number: z.string().nullable(),
+  status_label: z.enum(STOREFRONT_ORDER_STATUS_LABELS),
+  placed_at: z.iso.datetime().nullable(),
+  cancelled_at: z.iso.datetime().nullable(),
+  currency: z.string(),
+  customer_email: z.string().nullable(),
+  billing_address: OrderAddressSchema.nullable(),
+  shipping_address: OrderAddressSchema.nullable(),
+  /** False when the addresses and email are masked (token without the matching email). */
+  full_details: z.boolean(),
+  lines: z.array(
+    z.object({
+      id: z.string(),
+      product_name: z.string(),
+      variant_name: z.string().nullable(),
+      sku: z.string().nullable(),
+      quantity: z.number().int(),
+      quantity_cancelled: z.number().int(),
+      quantity_fulfilled: z.number().int(),
+      unit_price: Decimal,
+      total_price: Decimal,
+    }),
+  ),
+  totals: OrderTotalsSchema,
+  payment: z.object({
+    charge_status: z.enum(ORDER_CHARGE_STATUS_VALUES),
+    refund_status: z.enum(ORDER_REFUND_STATUS_VALUES),
+    total_charged: Decimal,
+    total_refunded: Decimal,
+    amount_due: Decimal,
+    payment_method_summary: z.string().nullable(),
+    payment_due_at: z.string().nullable(),
+  }),
+  delivery: z.object({
+    type: z.enum(ORDER_DELIVERY_TYPE_VALUES),
+    method_name: z.string().nullable(),
+  }),
+  shipment_status: z.enum(ORDER_SHIPMENT_STATUS_VALUES),
+  available_actions: z.object({
+    cancel: z.boolean(),
+    cancel_until: z.iso.datetime().nullable(),
+  }),
+});
+export type StorefrontOrder = z.infer<typeof StorefrontOrderSchema>;
+
+export const orderGetMine = registry.define({
+  ...STOREFRONT,
+  name: 'order.get_mine',
+  kind: 'read_action',
+  http: { method: 'GET', path: '/customer/me/orders/{id}' },
+  title: 'Get one of my orders',
+  summary:
+    'An order of the signed-in shopper (X-Customer-Token) by `ord_…` id or number: lines, totals, payment and shipment state and the actions the shopper may take. No private metadata, costs, risk or internal notes. NOT_FOUND for an order of someone else.',
+  input: z.object({ id: z.string().min(1).max(100) }),
+  output: StorefrontOrderSchema,
+});
+
+export const orderGetByToken = registry.define({
+  ...STOREFRONT,
+  name: 'order.get_by_token',
+  kind: 'read_action',
+  http: { method: 'GET', path: '/orders/by-token/{token}' },
+  title: 'Get an order by its link',
+  summary:
+    'The order of a guest order link (`public_token`). Addresses and email are masked unless `email` matches the order’s email (`full_details`). NOT_FOUND for an unknown token.',
+  input: z.object({
+    token: z.string().min(16).max(200),
+    email: z.string().max(320).optional(),
+  }),
+  output: StorefrontOrderSchema,
+});
+
+export const orderCancelMine = registry.define({
+  ...STOREFRONT,
+  name: 'order.cancel_mine',
+  kind: 'action',
+  http: { method: 'POST', path: '/orders/cancel' },
+  title: 'Cancel my order',
+  summary:
+    'The shopper cancels an order within the channel’s `customer_cancel_window_minutes` while nothing is fulfilled: with the customer token and `id`, or with the order link `token` and the order’s `email`. Stock and discounts are released, authorizations voided and captured payments refunded; the reason recorded is `customer_request`. CANCEL_WINDOW_CLOSED after the window, CANNOT_CANCEL when the channel does not allow self-cancellation or the order is already being fulfilled, NOT_FOUND for an order of someone else.',
+  input: z.object({
+    id: z.string().min(1).max(100).optional(),
+    token: z.string().min(16).max(200).optional(),
+    email: z.string().max(320).optional(),
+    reason: z.string().max(1000).optional(),
+  }),
+  output: StorefrontOrderSchema,
+  externalEffects: true,
+  moneyMoving: true,
+});

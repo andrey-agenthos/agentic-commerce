@@ -25,6 +25,26 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  CANCEL_WINDOW_CLOSED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.CANCEL_WINDOW_CLOSED',
+      source: 'This order can no longer be cancelled online. Please contact the shop.',
+      description:
+        'Message of the orders error code CANCEL_WINDOW_CLOSED, shown to shoppers when they try to cancel an order after the cancellation window has passed.',
+      ui_element: 'message',
+    }),
+  },
+  CANNOT_CANCEL: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.CANNOT_CANCEL',
+      source: 'This order cannot be cancelled online. Please contact the shop.',
+      description:
+        'Message of the orders error code CANNOT_CANCEL, shown to shoppers when the shop does not allow online cancellation or the order is already being prepared.',
+      ui_element: 'message',
+    }),
+  },
   ORDER_ON_HOLD: {
     status: 409,
     message: defineMessage({

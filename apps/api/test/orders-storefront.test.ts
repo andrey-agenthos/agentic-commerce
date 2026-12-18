@@ -1,0 +1,198 @@
+import { db, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { uniqueName, type Json } from './support/catalog-app.js';
+import {
+  ADDRESS,
+  errorCode,
+  ok,
+  raw,
+  startCheckoutApp,
+  variantOf,
+  type CheckoutTestApp,
+  type Made,
+} from './support/checkout-app.js';
+
+/**
+ * F18.16 storefront order API: an order by its link with masked or full details (AC-F18-37), the
+ * signed-in shopper's order, and self-cancellation inside and after the window (AC-F18-38).
+ */
+
+type StorefrontOrder = {
+  id: string;
+  number: string;
+  status_label: string;
+  customer_email: string | null;
+  shipping_address: Json | null;
+  full_details: boolean;
+  lines: { quantity: number; quantity_cancelled: number }[];
+  available_actions: { cancel: boolean; cancel_until: string | null };
+};
+type Completed = { order: { id: string; number: string; token: string } };
+
+let t: CheckoutTestApp;
+let tee: Made;
+let courier: string;
+
+async function placed(token?: string): Promise<Completed['order']> {
+  const checkout = await t.create(
+    {
+      ...(token ? {} : { email: 'guest.order@example.com' }),
+      shipping_address: ADDRESS,
+      lines: [{ variant_id: variantOf(tee), quantity: 1 }],
+    },
+    token,
+  );
+  const options = token ? { token } : {};
+  ok(
+    await t.sf(`/checkout/${checkout.id}/delivery`, { option_id: courier }, options),
+  );
+  return ok<Completed>(await t.sf(`/checkout/${checkout.id}/complete`, {}, options)).order;
+}
+
+beforeAll(async () => {
+  t = await startCheckoutApp('orders-storefront', {}, [
+    'shipping:read',
+    'shipping:write',
+    'channels:read',
+    'channels:write',
+    'warehouses:read',
+    'warehouses:write',
+    'inventory:read',
+    'inventory:adjust',
+    'orders:read',
+    'orders:settings',
+  ]);
+  const warehouseId = ok<{ id: string }>(
+    await t.call('POST', '/warehouse', {
+      name: uniqueName('Banja Luka'),
+      address: {
+        street_address_1: 'Kralja Petra I 1',
+        city: 'Banja Luka',
+        postal_code: '78000',
+        country: 'BA',
+      },
+    }),
+    201,
+  ).id;
+  ok(
+    await t.call('POST', '/channel-warehouse/assign', {
+      channel_id: t.ba.id,
+      warehouse_ids: [warehouseId],
+    }),
+  );
+  const zone = ok<{ id: string }>(
+    await t.call('POST', '/shipping-zone', {
+      name: uniqueName('Bosnia and Herzegovina'),
+      countries: [{ country: 'BA' }],
+      channel_ids: [t.ba.id],
+      warehouse_ids: [warehouseId],
+    }),
+    201,
+  ).id;
+  courier = ok<{ id: string }>(
+    await t.call('POST', '/shipping-method', {
+      shipping_zone_id: zone,
+      name: 'Courier',
+      rate_type: 'flat',
+      channel_listings: [{ channel_id: t.ba.id, price: '7.00' }],
+    }),
+    201,
+  ).id;
+  await t.settings({ require_billing_address: 'never', completion_payment_requirement: 'none' });
+  ok(
+    await t.call('PATCH', `/channel/${t.ba.id}/order-settings`, {
+      customer_cancel_window_minutes: 30,
+    }),
+  );
+  tee = await t.product('Tee', '49.00');
+  ok(
+    await t.call('POST', '/inventory/adjust', {
+      items: [
+        {
+          variant_id: variantOf(tee),
+          warehouse_id: warehouseId,
+          set_quantity: 20,
+          reason_code: 'count_correction',
+        },
+      ],
+    }),
+  );
+}, 240_000);
+afterAll(() => t.app.stop());
+
+/** Moves the order's placed_at back by `minutes` (the clock of AC-F18-38). */
+async function placedAgo(orderId: string, minutes: number) {
+  await t.app.inEnvironment(() =>
+    db.execute(sql`update sales_order
+      set placed_at = now() - make_interval(mins => ${minutes})
+      where id = ${raw('ord', orderId)}::uuid`),
+  );
+}
+
+describe('order by link (AC-F18-37)', () => {
+  it('masks addresses unless the email matches', async () => {
+    const order = await placed();
+    const masked = ok<StorefrontOrder>(await t.sf(`/orders/by-token/${order.token}`));
+    expect(masked.id).toBe(order.id);
+    expect(masked.full_details).toBe(false);
+    expect(masked.customer_email).toBe('g***@example.com');
+    expect(masked.shipping_address?.['street_address_1']).toBe('***');
+    expect(masked.shipping_address?.['city']).toBe(ADDRESS.city);
+
+    const full = ok<StorefrontOrder>(
+      await t.sf(`/orders/by-token/${order.token}?email=Guest.Order%40example.com`),
+    );
+    expect(full.full_details).toBe(true);
+    expect(full.shipping_address?.['street_address_1']).toBe(ADDRESS.street_address_1);
+    expect(full.status_label).toBe('processing');
+
+    const unknown = await t.sf(`/orders/by-token/${'x'.repeat(32)}`);
+    expect(unknown.status).toBe(404);
+  });
+});
+
+describe('my orders and self-cancellation (AC-F18-38)', () => {
+  it('shows the signed-in shopper their own order only', async () => {
+    const me = await t.shopper();
+    const order = await placed(me.token);
+    const mine = ok<StorefrontOrder>(
+      await t.sf(`/customer/me/orders/${order.id}`, undefined, { token: me.token }),
+    );
+    expect(mine.full_details).toBe(true);
+    expect(mine.available_actions.cancel).toBe(true);
+    const other = await t.shopper();
+    const foreign = await t.sf(`/customer/me/orders/${order.id}`, undefined, {
+      token: other.token,
+    });
+    expect(foreign.status).toBe(404);
+  });
+
+  it('cancels 10 minutes after placing and refuses at 31 minutes', async () => {
+    const early = await placed();
+    await placedAgo(early.id, 10);
+    const wrongEmail = await t.sf('/orders/cancel', {
+      token: early.token,
+      email: 'someone@example.com',
+    });
+    expect(wrongEmail.status).toBe(404);
+    const cancelled = ok<StorefrontOrder>(
+      await t.sf('/orders/cancel', { token: early.token, email: 'guest.order@example.com' }),
+    );
+    expect(cancelled.status_label).toBe('cancelled');
+    expect(cancelled.lines[0]?.quantity_cancelled).toBe(1);
+    const admin = ok<{ status: string; cancel_reason: string }>(
+      await t.call('GET', `/order/${early.id}`),
+    );
+    expect(admin).toMatchObject({ status: 'cancelled', cancel_reason: 'customer_request' });
+
+    const late = await placed();
+    await placedAgo(late.id, 31);
+    const closed = await t.sf('/orders/cancel', {
+      token: late.token,
+      email: 'guest.order@example.com',
+    });
+    expect(errorCode(closed)).toBe('CANCEL_WINDOW_CLOSED');
+    const view = ok<StorefrontOrder>(await t.sf(`/orders/by-token/${late.token}`));
+    expect(view.available_actions.cancel).toBe(false);
+  });
+});
