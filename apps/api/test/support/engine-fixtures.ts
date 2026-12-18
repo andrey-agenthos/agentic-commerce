@@ -172,6 +172,7 @@ export function context(lines: EngineLine[], extra: Partial<EngineContext> = {})
     shipping: null,
     voucher_codes: [],
     loyalty_discounts: [],
+    manual_discounts: [],
     declined_gift_rule_ids: [],
     selected_gift_variants: {},
     checkout_metadata: {},

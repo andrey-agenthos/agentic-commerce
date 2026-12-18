@@ -1521,6 +1521,77 @@ function loyaltyStage(run: Run) {
   }
 }
 
+/** The record of a manual discount: the staff reason names it (§8.6.4). */
+const manualRecord = (
+  run: Run,
+  manual: NonNullable<EngineContext['manual_discounts']>[number],
+  discountClass: 'line' | 'order',
+) => ({
+  source: 'manual' as const,
+  source_id: null,
+  promotion_rule_id: null,
+  voucher_code: null,
+  voucher_code_id: null,
+  name: manual.reason,
+  reason: manual.reason,
+  value_type: manual.value_type,
+  value: manual.value,
+  currency: run.ctx.channel.currency,
+  discount_class: discountClass,
+  promotion_type: null,
+  quantity_affected: null,
+  application_count: null,
+  is_gift_reward: false,
+  unit_amounts: [],
+});
+
+/**
+ * §8.6.4 step 3: manual line discounts after line offers, on the line total after catalogue
+ * promotions and line offers (never below zero, BR-F13-14). They ignore combinability.
+ */
+function manualLineStage(run: Run) {
+  for (const manual of run.ctx.manual_discounts ?? []) {
+    if (manual.scope !== 'line') continue;
+    const state = run.lines.find((line) => line.active && line.line.line_id === manual.line_id);
+    if (!state) continue;
+    const base = state.catalogueUnit * BigInt(state.line.quantity) - state.lineOffer;
+    const amount = discountAmount(
+      manual.value_type,
+      parseDecimal(manual.value),
+      base,
+      run.decimals,
+    );
+    if (amount === 0n) continue;
+    state.lineOffer += amount;
+    run.applied.push({
+      ...manualRecord(run, manual, 'line'),
+      id: nextId(run),
+      scope: 'line',
+      line_id: state.line.line_id,
+      amount,
+      allocations: [{ line_id: state.line.line_id, amount }],
+      quantity_affected: state.line.quantity,
+    });
+  }
+}
+
+/** §8.6.4 step 4: the manual order discount last, over every active line (BR-F13-14). */
+function manualOrderStage(run: Run) {
+  for (const manual of run.ctx.manual_discounts ?? []) {
+    if (manual.scope !== 'order') continue;
+    const eligible = run.lines.filter((line) => line.active);
+    const base = sum(eligible.map((line) => line.remaining));
+    const amount = discountAmount(
+      manual.value_type,
+      parseDecimal(manual.value),
+      base,
+      run.decimals,
+    );
+    if (amount === 0n) continue;
+    applyOrderAmount(run, eligible, amount, manualRecord(run, manual, 'order'));
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Determinism (§8.1.4)
 
@@ -1605,6 +1676,7 @@ function pipeline(ctx: EngineContext, config: DiscountConfig, scope: Scope): Run
     gaps: [],
   };
   catalogueStage(run);
+  manualLineStage(run);
   for (const state of lines) {
     // Step 3 (line offers, F13.6) reduces `remaining` by `lineOffer`. Gift lines keep their price
     // here; their gift discount prices them at zero and they take no part in bases (BR-F13-11).
@@ -1614,6 +1686,7 @@ function pipeline(ctx: EngineContext, config: DiscountConfig, scope: Scope): Run
   orderStage(run);
   voucherStage(run);
   loyaltyStage(run);
+  manualOrderStage(run);
   return run;
 }
 

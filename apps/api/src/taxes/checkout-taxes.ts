@@ -157,11 +157,17 @@ export class CheckoutTaxes implements TaxCalculator {
       prepared.engine.address,
       ctx.now.toISOString().slice(0, 10),
     );
-    // F12.4 BR-F12-21: the buyer's VAT ID (billing address) for reverse charge.
-    const vat = await buyerVat(this.#vat, ctx.billingAddress?.vat_id ?? null, prepared.engine, {
-      subject: 'checkout',
-      subject_id: encodePublicId('chk', ctx.checkoutId),
-    });
+    // F12.4 BR-F12-21: the buyer's VAT ID (billing address) for reverse charge. An F18 document
+    // (F15.15 draft order / order edit) prices under its order id.
+    const isDocument = ctx.surface === 'draft_order' || ctx.surface === 'order_edit';
+    const vat = await buyerVat(
+      this.#vat,
+      ctx.billingAddress?.vat_id ?? null,
+      prepared.engine,
+      isDocument
+        ? { subject: 'order', subject_id: encodePublicId('ord', ctx.checkoutId) }
+        : { subject: 'checkout', subject_id: encodePublicId('chk', ctx.checkoutId) },
+    );
     let result: TaxCalculation | null = null;
     let fellBack = false;
     const usesApp =

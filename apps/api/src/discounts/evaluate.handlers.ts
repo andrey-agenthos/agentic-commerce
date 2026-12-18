@@ -135,6 +135,13 @@ export async function engineContextOf(
       : null,
     voucher_codes: input.voucher_codes,
     loyalty_discounts: input.loyalty_discounts,
+    manual_discounts: (input.manual_discounts ?? []).map((entry) => ({
+      scope: entry.scope,
+      line_id: entry.line_id ?? null,
+      value_type: entry.value_type,
+      value: entry.value,
+      reason: entry.reason,
+    })),
     declined_gift_rule_ids: input.declined_gift_rule_ids.map((id) => raw('prr', id)),
     selected_gift_variants: Object.fromEntries(
       Object.entries(input.selected_gift_variants).map(([rule, variant]) => [

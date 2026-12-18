@@ -100,7 +100,7 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
         channel: encodePublicId('chn', ctx.channelId),
         now: ctx.now.toISOString(),
         checkout_id: encodePublicId('chk', ctx.checkoutId),
-        surface: 'storefront',
+        surface: ctx.surface ?? 'storefront',
         ...(ctx.locale ? { locale: ctx.locale } : {}),
         customer: {
           id: ctx.customerId === null ? null : encodePublicId('cus', ctx.customerId),
@@ -128,6 +128,14 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
         },
         voucher_codes: [...ctx.promoCodes],
         loyalty_discounts: [],
+        // F15.15 (F13 §8.6.4): staff discounts of a draft order or an order edit.
+        manual_discounts: (ctx.manualDiscounts ?? []).map((entry) => ({
+          scope: entry.scope,
+          line_id: entry.lineId,
+          value_type: entry.valueType,
+          value: entry.value,
+          reason: entry.reason,
+        })),
         declined_gift_rule_ids: ctx.declinedGiftRuleIds.map((id) => encodePublicId('prr', id)),
         selected_gift_variants: Object.fromEntries(
           Object.entries(ctx.selectedGiftVariants).map(([rule, variant]) => [
