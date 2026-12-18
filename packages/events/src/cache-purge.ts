@@ -113,6 +113,8 @@ function publicId(prefix: string, value: unknown): string | null {
 const SUBJECTS: Record<string, { prefix: string; list?: string }> = {
   product: { prefix: 'prd', list: 'list:product' },
   product_variant: { prefix: 'var', list: 'list:product' },
+  // B1A.11: a product type's attributes shape every product of the type (detail and listings).
+  product_type: { prefix: 'pty', list: 'list:product' },
   category: { prefix: 'cat', list: 'list:category' },
   collection: { prefix: 'col', list: 'list:collection' },
   brand: { prefix: 'brd' },

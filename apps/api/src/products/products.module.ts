@@ -1,5 +1,6 @@
 import { DatabaseCategoryTree } from '../categories/category-tree.js';
 import { DigitalPublishChecks, digitalHandlers, type SignAsset } from './digital.js';
+import { DatabaseStorefrontCatalogRefs } from '../categories/storefront-refs.js';
 import {
   digitalContentGet,
   digitalContentRemove,
@@ -48,6 +49,8 @@ import {
   variantSetMedia,
   variantUpdate,
   variantUpdateChannelListings,
+  ApiError,
+  channelGet,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER, type AuditWriter } from '../audit/ports.js';
@@ -76,6 +79,7 @@ import { productListHandlers } from './product-list.js';
 import { storefrontHandlers } from './storefront.js';
 import { variantHandlers } from './variant.handlers.js';
 import { variantListHandlers } from './variant-list.js';
+import { channelUrls } from '../content/entity-urls.js';
 
 const PRODUCT_DEPENDENCIES = Symbol('PRODUCT_DEPENDENCIES');
 
@@ -95,6 +99,7 @@ export function resolveProductDependencies(
     channels: options.channels ?? new KeyChannelAccess(),
     assignments: options.assignments ?? new PendingAttributeAssignments(),
     categories: options.categories ?? new DatabaseCategoryTree(),
+    catalogRefs: options.catalogRefs ?? new DatabaseStorefrontCatalogRefs(),
     delivery: options.delivery ?? new DatabaseAssetDelivery(),
     availability: options.availability ?? new NoStockAvailability(),
     attributeFilters: options.attributeFilters ?? new NoAttributeFilters(),
@@ -140,6 +145,25 @@ export class ProductsModule implements OnModuleInit {
         this.deps.memberships instanceof UnavailableCatalogMemberships
           ? new OperationCatalogMemberships(this.handlers)
           : this.deps.memberships,
+      // B1A.15: the channel's URL templates come from F05 `channel.get`, like F21's URLs.
+      storefrontUrls: this.deps.storefrontUrls ?? {
+        forChannel: async (context, channelId) => {
+          // An app without F05 (some tests) has no channel URLs.
+          if (!this.handlers.get(channelGet.name)) return { locales: [], url: () => null };
+          // A channel F05 cannot describe (no store settings yet) has no storefront URLs.
+          const urls = await channelUrls(this.handlers, context, channelId).catch(
+            (error: unknown) => {
+              if (error instanceof ApiError && error.items[0]?.code === 'NOT_FOUND') return null;
+              throw error;
+            },
+          );
+          if (urls === null) return { locales: [], url: () => null };
+          return {
+            locales: urls.locales,
+            url: (locale, product) => urls.of('product', product, locale).url,
+          };
+        },
+      },
     };
     const p = productHandlers(deps);
     const v = variantHandlers(deps, p.service, p.listings, p.media);

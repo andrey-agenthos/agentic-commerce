@@ -467,6 +467,41 @@ export class FlatCategoryTree implements CategoryTree {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Storefront catalog references (F08): the primary category and brand of a product card
+
+/** A category or brand as the storefront product summary shows it, localized, with a public id. */
+export type StorefrontCategoryRef = { id: string; name: string; slug: string; url_path: string };
+export type StorefrontBrandRef = { id: string; name: string; slug: string };
+
+/**
+ * What the storefront product summary needs of F08: batch lookups by raw uuid, one query per page
+ * of products. Categories or brands that are not visible on the storefront (a hidden category or
+ * one in a hidden branch, a hidden brand) are left out of the result.
+ */
+export interface StorefrontCatalogRefs {
+  categories(
+    environmentId: string,
+    ids: readonly string[],
+    locale: string,
+  ): Promise<Map<string, StorefrontCategoryRef>>;
+  brands(
+    environmentId: string,
+    ids: readonly string[],
+    locale: string,
+  ): Promise<Map<string, StorefrontBrandRef>>;
+}
+
+/** Knows no categories or brands: every summary shows null. */
+export class NoStorefrontCatalogRefs implements StorefrontCatalogRefs {
+  categories(): Promise<Map<string, StorefrontCategoryRef>> {
+    return Promise.resolve(new Map<string, never>());
+  }
+  brands(): Promise<Map<string, StorefrontBrandRef>> {
+    return Promise.resolve(new Map<string, never>());
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Attribute filters (F06.6, not built)
 
 /** One entry of the `attributes` filter (§9.2.1); `attribute` and the values are as the caller sent them. */
@@ -710,13 +745,31 @@ export type ProductDependencies = {
   channels: ChannelAccess;
   assignments: AttributeAssignments;
   categories: CategoryTree;
+  /** F08: the primary category and brand of a storefront product summary. */
+  catalogRefs: StorefrontCatalogRefs;
   delivery: AssetDelivery;
   availability: StockAvailability;
   attributeFilters: AttributeFilters;
   checks: PublishChecks;
   /** F13.4: promotion prices at boundaries; optional. */
   promotionPrices?: PromotionPriceGuard;
+  /** B1A.15: the storefront URL of a product in each locale of a channel (F05 templates); optional. */
+  storefrontUrls?: StorefrontProductUrls;
   audit: AuditWriter;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
+
+/**
+ * B1A.15: the channel's storefront URLs of a product, one per channel locale, from the F05 URL
+ * templates (`seo.alternates`, hreflang). Null when the channel has no storefront base URL.
+ */
+export interface StorefrontProductUrls {
+  forChannel(
+    context: OperationContext,
+    channelId: string,
+  ): Promise<{
+    locales: readonly string[];
+    url(locale: string, product: { slug: string; id: string }): string | null;
+  }>;
+}

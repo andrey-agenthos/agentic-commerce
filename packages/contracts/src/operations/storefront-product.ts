@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { listOutput } from '../list.js';
 import { ProductCatalogFilterSchema } from './product-catalog.js';
 import { registry } from './registry.js';
+import { StorefrontBrandSummarySchema, StorefrontBreadcrumbSchema } from './storefront-refs.js';
 
 const STOREFRONT = { permissions: [] as const, mcp: { exclude: true } };
 
@@ -82,9 +83,13 @@ export const StorefrontProductSummarySchema = z.object({
   name: z.string(),
   short_description: z.string().nullable(),
   product_type: StorefrontProductTypeSchema,
-  /** F08 categories and brands are not built: null until they are. */
-  category: z.null(),
-  brand: z.null(),
+  /**
+   * The primary category in the request locale; null when the product has none or it is not
+   * visible on the storefront (hidden, or in a hidden branch).
+   */
+  category: StorefrontBreadcrumbSchema.nullable(),
+  /** The brand in the request locale; null when the product has none or it is hidden. */
+  brand: StorefrontBrandSummarySchema.nullable(),
   thumbnail: StorefrontImageSchema.nullable(),
   pricing_range: StorefrontPricingRangeSchema,
   availability: z.enum(STOREFRONT_AVAILABILITY),

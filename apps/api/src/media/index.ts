@@ -6,6 +6,7 @@ export { MediaModule, type MediaModuleOptions } from './media.module.js';
 export type { MediaDependencies, MediaLocales, MediaUsages } from './ports.js';
 export { expireUploadSessions } from './expiry.js';
 export { InMemoryMediaStorage } from './storage.memory.js';
+export { FileMediaStorage } from './storage.fs.js';
 export type { MediaEntitlements, MediaPipeline, MediaStorage } from './ports.js';
 export { MediaPipelineRunner } from './pipeline.js';
 export { ImportRunner } from './imports.js';

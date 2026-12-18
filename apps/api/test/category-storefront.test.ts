@@ -10,7 +10,10 @@ import {
   type Json,
 } from './support/catalog-app.js';
 
-/** F08.5 storefront categories: AC-F08-15, 16, 17, 19 and the pinned listing (AC-F08-13). */
+/**
+ * F08.5 storefront categories: AC-F08-15, 16, 17, 19 and the pinned listing (AC-F08-13); the
+ * primary category and brand of the storefront product summary.
+ */
 
 let app: CatalogApp;
 let admin: string;
@@ -27,12 +30,13 @@ async function category(name: string, extra: Json = {}): Promise<{ id: string; s
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   return made.body as unknown as { id: string; slug: string };
 }
-async function product(primary: string, name: string): Promise<string> {
+async function product(primary: string, name: string, extra: Json = {}): Promise<string> {
   const made = await post('/product', {
     product_type: type,
     name,
     status: 'active',
     primary_category: primary,
+    ...extra,
     channel_listings: [
       {
         channel: pl.id,
@@ -84,6 +88,8 @@ beforeAll(async () => {
     'product_types:write',
     'attributes:read',
     'attributes:write',
+    'brands:read',
+    'brands:write',
   ]);
   const generated = generateToken('publishable', 'live');
   await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
@@ -280,5 +286,100 @@ describe('storefront categories (F08.5)', () => {
       'price',
       flavour.slug,
     ]);
+  });
+});
+
+describe('category and brand of the storefront product summary', () => {
+  type Summary = {
+    id: string;
+    category: { id: string; name: string; slug: string; url_path: string } | null;
+    brand: { id: string; name: string; slug: string } | null;
+  };
+  const summary = async (id: string, locale?: string): Promise<Summary> => {
+    const filter = encodeURIComponent(JSON.stringify({ ids: [id] }));
+    const listed = await store(
+      `/product?channel=pl&filter=${filter}${locale ? `&locale=${locale}` : ''}`,
+    );
+    expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+    const items = listed.body['items'] as Summary[];
+    expect(items).toHaveLength(1);
+    return items[0] as Summary;
+  };
+  async function brand(name: string, extra: Json = {}): Promise<{ id: string; slug: string }> {
+    const made = await post('/brand', { name: uniqueName(name), ...extra });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    return made.body as unknown as { id: string; slug: string };
+  }
+
+  it('returns the primary category and brand in the locale, default texts otherwise', async () => {
+    const parent = await category('Sum parent', { slug: 'sum-parent' });
+    const child = await category('Sum child', {
+      slug: 'sum-child',
+      parent_id: parent.id,
+      translations: [{ locale: 'pl', name: 'Dziecko', slug: 'sum-dziecko' }],
+    });
+    const acme = await brand('Sum acme', {
+      slug: 'sum-acme',
+      translations: [{ locale: 'pl', name: 'Akme', slug: 'sum-akme' }],
+    });
+    const id = await product(child.id, 'Summary tee', { brand: acme.id });
+    const crumbs = await store(`/category/breadcrumbs?id=${child.id}&locale=pl`);
+    const last = (crumbs.body['items'] as { url_path: string }[]).at(-1);
+
+    const pl = await summary(id, 'pl');
+    expect(pl.category).toEqual({
+      id: child.id,
+      name: 'Dziecko',
+      slug: 'sum-dziecko',
+      url_path: last?.url_path,
+    });
+    expect(pl.brand).toEqual({ id: acme.id, name: 'Akme', slug: 'sum-akme' });
+
+    const plain = await summary(id);
+    expect(plain.category).toEqual({
+      id: child.id,
+      name: expect.stringContaining('Sum child') as string,
+      slug: 'sum-child',
+      url_path: '/c/sum-parent/sum-child',
+    });
+    expect(plain.brand).toMatchObject({ id: acme.id, slug: 'sum-acme' });
+
+    // The product page, the category listing and the brand listing carry the same summary.
+    const page = await store(`/product/${id}?channel=pl&locale=pl`);
+    expect(page.status, JSON.stringify(page.body)).toBe(200);
+    expect(page.body).toMatchObject({ category: pl.category, brand: pl.brand });
+    const inCategory = await store(`/category/${child.id}/products?channel=pl&locale=pl`);
+    expect(inCategory.body['items']).toEqual([
+      expect.objectContaining({ id, category: pl.category, brand: pl.brand }),
+    ]);
+    const inBrand = await store(`/brand/${acme.id}/products?channel=pl&locale=pl`);
+    expect(inBrand.body['items']).toEqual([
+      expect.objectContaining({ id, category: pl.category, brand: pl.brand }),
+    ]);
+  });
+
+  it('is null without a brand, and for a hidden brand or category', async () => {
+    const parent = await category('Sum hidden parent');
+    const child = await category('Sum hidden child', { parent_id: parent.id });
+    const visible = await category('Sum shown');
+    const hiddenBrand = await brand('Sum hidden brand');
+    const noBrand = await product(visible.id, 'No brand');
+    expect(await summary(noBrand)).toMatchObject({
+      category: { id: visible.id },
+      brand: null,
+    });
+    const id = await product(child.id, 'Hidden refs', { brand: hiddenBrand.id });
+    expect(await summary(id)).toMatchObject({
+      category: { id: child.id },
+      brand: { id: hiddenBrand.id },
+    });
+    expect((await patch(`/brand/${hiddenBrand.id}`, { is_visible: false })).status).toBe(200);
+    expect((await patch(`/category/${parent.id}`, { is_visible: false })).status).toBe(200);
+    expect(await summary(id)).toMatchObject({ category: null, brand: null });
+    const page = await store(`/product/${id}?channel=pl`);
+    expect(page.body).toMatchObject({ category: null, brand: null });
+    expect((await patch(`/category/${parent.id}`, { is_visible: true })).status).toBe(200);
+    expect((await patch(`/category/${child.id}`, { is_visible: false })).status).toBe(200);
+    expect((await summary(id)).category).toBeNull();
   });
 });

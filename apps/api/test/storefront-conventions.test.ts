@@ -1,6 +1,11 @@
 import { decodePublicId, encodePublicId, type EventEnvelope } from '@commerce/contracts';
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
-import { BatchingCachePurger, purgeTagsFor, RecordingCachePurger } from '@commerce/events';
+import {
+  BatchingCachePurger,
+  cachePurgeEventTypes,
+  purgeTagsFor,
+  RecordingCachePurger,
+} from '@commerce/events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
@@ -331,6 +336,33 @@ describe('caching (8.16)', () => {
     );
     // Every tag but the umbrella list tag names something a cached response carries.
     for (const tag of tags) expect(served.has(tag), tag).toBe(true);
+  });
+
+  it('purges the products of a product type when its attributes change (B1A.11)', async () => {
+    const detail = await store(`/product/${product.id}`);
+    const served = String(detail.headers['surrogate-key']).split(' ');
+    const typeTag = served.find((tag) => tag.startsWith('pty_'));
+    expect(typeTag, served.join(' ')).toBeDefined();
+    const envelope: EventEnvelope = {
+      id: 'evt_2',
+      type: 'product_type.attributes_changed',
+      schema_version: 1,
+      occurred_at: new Date().toISOString(),
+      organization_id: app.orgId,
+      environment_id: app.env.id,
+      actor: { type: 'user', id: null },
+      subject: { type: 'product_type', id: decodePublicId('pty', typeTag as string) as string },
+      sequence: 1,
+      subject_sequence: 1,
+      channel_id: null,
+      data: {},
+      changes: null,
+      correlation_id: null,
+      causation_id: null,
+      is_test: false,
+    };
+    expect(purgeTagsFor(envelope)).toEqual(expect.arrayContaining([typeTag, 'list:product']));
+    expect(cachePurgeEventTypes()).toContain('product_type.attributes_changed');
   });
 
   it('purges by hand, by tags or the whole environment', async () => {

@@ -772,7 +772,8 @@ describe('what the caller may see', () => {
   });
 
   it('never exposes cost in the product list', async () => {
-    const text = JSON.stringify((await list({})).body);
+    // The items only: the signed cursors of page_info are random text and may hold "21.50".
+    const text = JSON.stringify((await list({})).body.items);
     expect(text).not.toContain('cost');
     expect(text).not.toContain('21.50');
   });

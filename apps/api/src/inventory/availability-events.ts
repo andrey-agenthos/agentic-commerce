@@ -19,6 +19,10 @@ const SYSTEM = { type: 'system', id: null } as const;
 
 /** Publishes every due crossing of the environment in scope. Returns how many were published. */
 export async function publishDueTransitions(limit = 500): Promise<number> {
+  // The recompute job stamps `pending_state_since` with the application clock, so the debounce is
+  // measured on that clock too: comparing with the database clock fails whenever the two drift
+  // apart (a crossing with debounce 0 stayed unpublished while the database clock lagged).
+  const now = new Date();
   const due = await db.execute<{
     variant_id: string;
     channel_id: string;
@@ -35,11 +39,10 @@ export async function publishDueTransitions(limit = 500): Promise<number> {
     join channel_inventory_settings s on s.channel_id = a.channel_id
     left join product_variant v on v.id = a.variant_id
     where a.pending_state_since is not null
-      and a.pending_state_since + make_interval(secs => s.availability_event_debounce_seconds) <= clock_timestamp()
+      and a.pending_state_since + make_interval(secs => s.availability_event_debounce_seconds) <= ${now}
     order by a.pending_state_since
     limit ${limit}
     for update of a skip locked`);
-  const now = new Date();
   let published = 0;
   for (const row of due.rows) {
     await db
