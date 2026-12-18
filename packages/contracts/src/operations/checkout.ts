@@ -8,7 +8,7 @@
 // §9.2 names (`checkout.lines_add`, …).
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
-import { ExpectedVersionSchema } from '../list.js';
+import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { DeliveryOptionSchema, FreeShippingProgressSchema } from './delivery-options.js';
 import { registry } from './registry.js';
 
@@ -756,6 +756,51 @@ export const checkoutComplete = registry.define({
     already_completed: z.boolean(),
   }),
   permissions: ['checkouts:write'],
+});
+
+export const CheckoutSummarySchema = z.object({
+  id: z.string(),
+  status: z.enum(CHECKOUT_STATUS_VALUES),
+  origin: z.enum(CHECKOUT_ORIGIN_VALUES),
+  channel_id: z.string(),
+  currency: z.string(),
+  email: z.string().nullable(),
+  customer_id: z.string().nullable(),
+  line_count: z.number().int(),
+  quantity_total: z.number().int(),
+  total_gross: Amount,
+  authorize_status: z.string(),
+  charge_status: z.string(),
+  has_blocking_problems: z.boolean(),
+  abandoned_at: Iso.nullable(),
+  recovery_sent_count: z.number().int(),
+  recovered_at: Iso.nullable(),
+  order_id: z.string().nullable(),
+  last_activity_at: Iso,
+  created_at: Iso,
+});
+export type CheckoutSummary = z.infer<typeof CheckoutSummarySchema>;
+
+const queryList = <T extends z.ZodType>(items: T, max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' ? value.split(',') : value),
+    z.array(items).max(max),
+  );
+
+export const checkoutList = registry.define({
+  name: 'checkout.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List checkouts',
+  summary:
+    'Checkouts, most recently active first by default. `search` matches the email, the `chk_…` id and the name on the shipping or billing address. Filter (predicate) by status, origin, channel_id, customer_id, email, currency, charge_status, authorize_status, has_blocking_problems, total_gross, line_count, recovery_sent_count, last_activity_at, created_at, abandoned_at and recovered_at (`is_null` for “never recovered”); `status` and `channel_ids` are separate arguments too. Channel-restricted callers see only their channels. Sort by last_activity_at, created_at, total_gross, abandoned_at or line_count.',
+  input: listInput({
+    status: queryList(z.enum(CHECKOUT_STATUS_VALUES), CHECKOUT_STATUS_VALUES.length).optional(),
+    channel_ids: queryList(Reference, 50).optional(),
+  }),
+  output: listOutput(CheckoutSummarySchema),
+  permissions: ['checkouts:read'],
+  channelScoped: true,
 });
 
 export const checkoutRecoveryLink = registry.define({

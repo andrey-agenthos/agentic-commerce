@@ -334,6 +334,7 @@ describe('tool generation and filtering (R-02, AC-F04-33)', () => {
       'channel_get',
       'channel_list',
       'checkout_get',
+      'checkout_list',
       'collection_get',
       'collection_list',
       'customer_get',
