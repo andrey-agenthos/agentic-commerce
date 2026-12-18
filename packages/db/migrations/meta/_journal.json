@@ -624,6 +624,13 @@
       "when": 1797596526611,
       "tag": "0088_vat_number_validation",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797598488368,
+      "tag": "0089_wishlists",
+      "breakpoints": true
     }
   ]
 }

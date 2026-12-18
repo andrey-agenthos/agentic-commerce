@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  numeric,
   smallint,
   text,
   uniqueIndex,
@@ -298,6 +299,15 @@ export const customerAccountSettings = pgTable(
       .notNull()
       .default('/account/delete/confirm'),
     account_deletion_grace_days: smallint('account_deletion_grace_days').notNull().default(14),
+    max_wishlists_per_customer: smallint('max_wishlists_per_customer').notNull().default(20),
+    anonymous_wishlist_ttl_days: smallint('anonymous_wishlist_ttl_days').notNull().default(90),
+    price_drop_threshold_percent: numeric('price_drop_threshold_percent', {
+      precision: 7,
+      scale: 4,
+    })
+      .notNull()
+      .default('5.0000'),
+    price_drop_cooldown_days: smallint('price_drop_cooldown_days').notNull().default(7),
     updated_at: timestamptz('updated_at').notNull().defaultNow(),
     updated_by_type: text('updated_by_type'),
     updated_by_id: uuid('updated_by_id'),
@@ -311,6 +321,10 @@ export const customerAccountSettings = pgTable(
       sql`${t.guest_claim_mode} IN ('on_confirmation','disabled')`,
     ),
     check('cas_session_ttl_days', sql`${t.session_ttl_days} BETWEEN 1 AND 90`),
+    check('cas_max_wishlists', sql`${t.max_wishlists_per_customer} BETWEEN 1 AND 100`),
+    check('cas_anonymous_wishlist_ttl', sql`${t.anonymous_wishlist_ttl_days} BETWEEN 1 AND 365`),
+    check('cas_price_drop_threshold', sql`${t.price_drop_threshold_percent} BETWEEN 0.5 AND 90`),
+    check('cas_price_drop_cooldown', sql`${t.price_drop_cooldown_days} BETWEEN 1 AND 90`),
     check(
       'cas_session_absolute_days',
       sql`${t.session_absolute_days} >= ${t.session_ttl_days} AND ${t.session_absolute_days} <= 365`,

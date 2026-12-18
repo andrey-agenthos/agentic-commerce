@@ -8,6 +8,7 @@ import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
 import { webhookConsumer } from './webhooks.js';
+import { wishlistPriceDropConsumer } from './wishlists.js';
 
 /**
  * Every event consumer the worker runs. A module adds its own here (one line, additive):
@@ -34,4 +35,6 @@ export const consumers: ConsumerDefinition[] = [
   channelPriceRuleConsumer,
   // F19.1: a new customer gets its F19 profile; F19.12: notification triggers.
   automationProfileConsumer,
+  // F14.11: price drops of wished items.
+  wishlistPriceDropConsumer,
 ];

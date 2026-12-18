@@ -2301,6 +2301,8 @@ Sections: General (enabled, guest reviews, require verified purchase, verificati
 
 Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; F14.13–14 after F14.12; F14.9–10 after F14.7.
 
+**Build note F14.11 (first cut).** Built: `wishlist`/`wishlist_item`, the four wishlist settings on `customer_account_settings`, storefront ops `storefront_wishlist.list/get/create/create_anonymous/update/delete/item_add/item_update/item_remove/rotate_share_token/get_shared`, admin `wishlist.list/get`, the merge at sign-in (`customer.token_create` and `customer.confirm_account` take `anonymous_wishlist_token` and return `wishlist_merge`; overlapping items keep the larger quantity and the earlier add), and price-drop detection as the `wishlist_alerts` consumer of `variant.price_changed` (F04 §9.9.3), emitting `wishlist.item_price_dropped`. Deviations: the anonymous token travels in the request body (`anonymous_token`) rather than an `X-Wishlist-Token` header, because storefront handlers read no custom headers; the anonymous token is stored only as its SHA-256. Deferred to a follow-up: `item_move`, `items_add_to_checkout` (needs the F15 op), `copy_shared`, product demand reporting, back-in-stock detection (needs the F10 availability event), and the purge job for expired anonymous lists.
+
 ---
 
 ## 17. Open questions

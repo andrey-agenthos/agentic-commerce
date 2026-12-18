@@ -17,6 +17,19 @@ import {
   customerSessionsList,
   customerSessionsRevoke,
   customerTokenCreate,
+  storefrontWishlistCreate,
+  storefrontWishlistCreateAnonymous,
+  storefrontWishlistDelete,
+  storefrontWishlistGet,
+  storefrontWishlistGetShared,
+  storefrontWishlistItemAdd,
+  storefrontWishlistItemRemove,
+  storefrontWishlistItemUpdate,
+  storefrontWishlistList,
+  storefrontWishlistRotateShareToken,
+  storefrontWishlistUpdate,
+  wishlistGet,
+  wishlistList,
   customerTokenRevoke,
   customerTokenVerify,
   customerUnlock,
@@ -82,6 +95,7 @@ import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { accountAdminHandlers } from './account-admin.handlers.js';
 import { accountHandlers } from './account.handlers.js';
+import { wishlistHandlers } from './wishlists.js';
 import { accountSettingsHandlers } from './account-settings.js';
 import { addressHandlers } from './address.handlers.js';
 import { authHandlers } from './auth.handlers.js';
@@ -184,6 +198,20 @@ export class CustomersModule
     this.handlers.implement(customerUnlock, staff.unlock);
     this.handlers.useCustomerTokens(customerTokenValidator(this.deps));
     this.handlers.implement(customerStatsRecompute, statsHandlers(this.deps).recompute);
+    const w = wishlistHandlers(this.deps);
+    this.handlers.implement(storefrontWishlistList, w.list);
+    this.handlers.implement(storefrontWishlistGet, w.get);
+    this.handlers.implement(storefrontWishlistCreate, w.create);
+    this.handlers.implement(storefrontWishlistCreateAnonymous, w.createAnonymous);
+    this.handlers.implement(storefrontWishlistUpdate, w.update);
+    this.handlers.implement(storefrontWishlistDelete, w.remove);
+    this.handlers.implement(storefrontWishlistItemAdd, w.itemAdd);
+    this.handlers.implement(storefrontWishlistItemUpdate, w.itemUpdate);
+    this.handlers.implement(storefrontWishlistItemRemove, w.itemRemove);
+    this.handlers.implement(storefrontWishlistRotateShareToken, w.rotateShareToken);
+    this.handlers.implement(storefrontWishlistGetShared, w.getShared);
+    this.handlers.implement(wishlistList, w.adminList);
+    this.handlers.implement(wishlistGet, w.adminGet);
     const me = accountHandlers(this.deps);
     this.handlers.implement(customerMe, me.me);
     this.handlers.implement(customerMeUpdate, me.meUpdate);

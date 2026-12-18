@@ -27,6 +27,7 @@ import { loadAccountSettings, type AccountSettings } from './account-settings.js
 import { assignSignupGroups, refreshMemberships } from './groups.js';
 import { recordTimeline, uniqueViolation } from './lookup.js';
 import { consumeToken, issueToken, linkFor } from './one-time-tokens.js';
+import { wishlistHandlers } from './wishlists.js';
 import type { ChannelLinks, CustomerDependencies } from './ports.js';
 import { customerSnapshot, cus, presentStorefrontCustomer } from './present.js';
 import { checkBirthDate, normalizeEmail, normalizePhone, textOrNull } from './rules.js';
@@ -71,6 +72,7 @@ function signedInCustomer(context: OperationContext) {
 }
 
 export function authHandlers(deps: CustomerDependencies) {
+  const wishlists = wishlistHandlers(deps);
   const production = (context: OperationContext) => environmentOf(context).kind === 'production';
 
   async function sendConfirmation(
@@ -291,7 +293,12 @@ export function authHandlers(deps: CustomerDependencies) {
         channelId: token.channel_id,
       });
       const { customer: presented, ...tokens } = session;
-      return { customer: presented, tokens };
+      const merged = await wishlists.mergeAnonymous(
+        context,
+        customer.id,
+        input.anonymous_wishlist_token,
+      );
+      return { customer: presented, tokens, wishlist_merge: merged };
     }) satisfies OperationHandler<typeof customerConfirmAccount>,
 
     resendConfirmation: (async (input, context) => {
@@ -412,11 +419,17 @@ export function authHandlers(deps: CustomerDependencies) {
         .update(schema.customer)
         .set({ login_locked_until: null })
         .where(eq(schema.customer.id, customer.id));
-      return signedIn(actor, settings, customer, login.id, {
+      const session = await signedIn(actor, settings, customer, login.id, {
         method: 'password',
         rememberMe: input.remember_me ?? true,
         channelId: channel?.id ?? null,
       });
+      const merged = await wishlists.mergeAnonymous(
+        context,
+        customer.id,
+        input.anonymous_wishlist_token,
+      );
+      return { ...session, wishlist_merge: merged };
     }) satisfies OperationHandler<typeof customerTokenCreate>,
 
     tokenVerify: (async (input) => {

@@ -104,6 +104,8 @@ import './customer-groups.js';
 export * from './customer-groups.js';
 import './customer-account.js';
 export * from './customer-account.js';
+import './wishlists.js';
+export * from './wishlists.js';
 import './warehouse.js';
 export * from './warehouse.js';
 import './inventory.js';

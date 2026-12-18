@@ -52,7 +52,19 @@ export const SessionTokenSchema = z.object({
 });
 export type SessionToken = z.infer<typeof SessionTokenSchema>;
 
-const SignedIn = SessionTokenSchema.extend({ customer: StorefrontCustomerSchema });
+/** What the sign-in merged of the anonymous wishlist (F14 §8.10). */
+const WishlistMerge = z
+  .object({
+    wishlist_id: z.string(),
+    items_moved: z.number().int(),
+    items_dropped: z.number().int(),
+  })
+  .nullable()
+  .optional();
+const SignedIn = SessionTokenSchema.extend({
+  customer: StorefrontCustomerSchema,
+  wishlist_merge: WishlistMerge,
+});
 const Accepted = z.object({ accepted: z.literal(true) });
 
 export const customerRegister = registry.define({
@@ -97,7 +109,11 @@ export const customerConfirmAccount = registry.define({
     token: OneTimeToken,
     anonymous_wishlist_token: z.string().max(200).optional(),
   }),
-  output: z.object({ customer: StorefrontCustomerSchema, tokens: SessionTokenSchema }),
+  output: z.object({
+    customer: StorefrontCustomerSchema,
+    tokens: SessionTokenSchema,
+    wishlist_merge: WishlistMerge,
+  }),
   permissions: [],
 });
 
