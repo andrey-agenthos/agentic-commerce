@@ -2406,6 +2406,8 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 
 > **B1A.4 as built (2026-12-17).** `attribute.badge_in_storefront` (§5.1) and `is_key_spec` on both assignment tables (§5.8, §5.9), migration with defaults false. `attribute.create`/`attribute.update` take `badge_in_storefront`; `product_type.update_attribute_assignment` takes `is_key_spec` (at most six per type across both levels, `KEY_SPEC_LIMIT_EXCEEDED`); `product_type.duplicate` and `move_attribute_level` keep the flag. The storefront attribute projection (`storefront_product.get`, variants) adds `key_spec` and `badge` to each attribute; a storefront shows the key specifications in the order of the type. Dashboard: a "Shown as a badge in storefront" switch on the attribute's Storefront card and a "Key spec" column with a switch on the product type's assignment tables.
 
+> **Storefront attribute groups (fix, 2026-12-18).** The storefront projection groups an attribute by the assignment's `attribute_group_id` override, else the attribute's own default `attribute_group_id` (§5.1, §5.4). An override to a hidden group hides it; an attribute whose effective group is hidden or unset lands in the ungrouped bucket.
+
 ## 16. Build slices
 
 | Slice | Scope | Depends on | ACs |

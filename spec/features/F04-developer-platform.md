@@ -1424,7 +1424,7 @@ response headers:
     Vary: Accept-Language, X-Channel, X-Locale, API-Version
 ```
 
-Surrogate tags emitted by resolvers: `env:<env>`, `<prefix>_<id>` for every entity rendered (e.g. `prd_…`, `var_…`, `cat_…`, `col_…`, `pag_…`, `mnu_…`, `lay_…`), list tags `list:product:<channel>`, `list:category`, `chn:<channel_id>`, `settings`.
+Surrogate tags emitted by resolvers: `env:<env>`, `<prefix>_<id>` for every entity rendered (e.g. `prd_…`, `var_…`, `pty_…` (the product's type), `cat_…`, `col_…`, `pag_…`, `mnu_…`, `lay_…`), list tags `list:product:<channel>`, `list:category`, `chn:<channel_id>`, `settings`.
 
 Purge consumer (`cache_purge`) mapping (soft purge = mark stale; serves stale-while-revalidate):
 
@@ -1434,6 +1434,7 @@ Purge consumer (`cache_purge`) mapping (soft purge = mark stale; serves stale-wh
 | `product.published/unpublished` | `prd_<id>`, `list:product:<channel_id>` |
 | `stock.updated`, `variant.out_of_stock/back_in_stock` | `var_<id>`, `prd_<product_id>` (availability flags only; coalesced 5 s) |
 | `category.*`, `collection.*`, `brand.*` | `<prefix>_<id>`, `list:<entity>` |
+| F06 `product_type.*` (attributes assigned, removed, reordered; scalar changes) | `pty_<id>` (every product response carries its type's tag), `list:product` |
 | `promotion.started/ended`, `promotion.*` | `list:product:<channel>` for affected channels (catalogue promotions change displayed prices) |
 | F21 `page.*`, `menu.*`, `url_redirect.*` | entity tag |
 | F27 `storefront_layout.published`, `storefront_layout.deleted` | `lay_<id>` and the target tag `layoutTargetTag(client_key, target, channel_id)` from `@commerce/layouts` built from the payload (03 C-24, F27.6 notes) |
