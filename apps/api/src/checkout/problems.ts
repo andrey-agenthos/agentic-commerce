@@ -269,6 +269,50 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  MINIMUM_ORDER_AMOUNT_NOT_REACHED: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.MINIMUM_ORDER_AMOUNT_NOT_REACHED',
+      source: 'Add more items to reach the minimum order amount.',
+      description:
+        'Checkout problem MINIMUM_ORDER_AMOUNT_NOT_REACHED: the subtotal is below the channel minimum (details: minimum, missing).',
+      ui_element: 'message',
+    }),
+  ),
+  MAXIMUM_ORDER_AMOUNT_EXCEEDED: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.MAXIMUM_ORDER_AMOUNT_EXCEEDED',
+      source: 'Your order is above the maximum order amount. Remove some items.',
+      description:
+        'Checkout problem MAXIMUM_ORDER_AMOUNT_EXCEEDED: the subtotal is above the channel maximum (details: maximum).',
+      ui_element: 'message',
+    }),
+  ),
+  TERMS_NOT_ACCEPTED: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.TERMS_NOT_ACCEPTED',
+      source: 'Please accept the terms and conditions.',
+      description:
+        'Checkout problem TERMS_NOT_ACCEPTED: the channel requires accepting its terms and they were not accepted, or a newer version was published since.',
+      ui_element: 'message',
+    }),
+  ),
+  PO_NUMBER_REQUIRED: problem(
+    'blocking',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.PO_NUMBER_REQUIRED',
+      source: 'Enter your purchase order number.',
+      description:
+        'Checkout problem PO_NUMBER_REQUIRED: the channel requires a purchase order number.',
+      ui_element: 'message',
+    }),
+  ),
 } as const satisfies Record<string, ProblemDefinition>;
 
 export type ProblemCode = keyof typeof PROBLEMS;

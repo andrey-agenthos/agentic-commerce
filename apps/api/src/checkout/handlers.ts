@@ -24,6 +24,7 @@ import {
   type checkoutLinesAdd,
   type checkoutLinesDelete,
   type checkoutLinesUpdate,
+  type checkoutDetailsUpdate,
   type checkoutRecover,
   type checkoutTouch,
   type storefrontCheckoutCreate,
@@ -465,6 +466,57 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       });
     });
     if (state.captured) await emitEmailCaptured(context, priced.row);
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  /** §9.2 `checkout.details_update` (F15.12): note, purchase order number, gift message. */
+  const detailsUpdate: OperationHandler<typeof checkoutDetailsUpdate> = async (input, context) => {
+    const priced = await mutate(context, input, ({ row, settings }) => {
+      const patch: Partial<typeof schema.checkout.$inferInsert> = {};
+      const changes: Record<string, [unknown, unknown]> = {};
+      const text = (value: string | null) => {
+        const trimmed = value?.trim() ?? '';
+        return trimmed === '' ? null : trimmed;
+      };
+      if (input.customer_note !== undefined) {
+        const note = text(input.customer_note);
+        if (note !== row.customer_note) {
+          patch.customer_note = note;
+          changes['customer_note'] = [row.customer_note, note];
+        }
+      }
+      if (input.purchase_order_number !== undefined) {
+        const po = text(input.purchase_order_number);
+        if (po !== null && (settings.po_number_mode === 'hidden' || po.length > 64)) {
+          throw checkoutError('PO_NUMBER_INVALID', 'purchase_order_number');
+        }
+        if (po !== row.purchase_order_number) {
+          patch.purchase_order_number = po;
+          changes['purchase_order_number'] = [row.purchase_order_number, po];
+        }
+      }
+      if (input.gift_message !== undefined) {
+        const message = text(input.gift_message);
+        if (message !== null && !settings.gift_message_enabled) {
+          throw checkoutError('GIFT_MESSAGE_DISABLED', 'gift_message');
+        }
+        if (message !== null && message.length > settings.gift_message_max_length) {
+          throw checkoutError('TOO_LONG', 'gift_message', {
+            max_length: settings.gift_message_max_length,
+          });
+        }
+        if (message !== row.gift_message) {
+          patch.gift_message = message;
+          changes['gift_message'] = [row.gift_message, message];
+        }
+      }
+      if (input.accept_terms === true) {
+        patch.terms_accepted_at = deps.now();
+        patch.terms_version = settings.terms_version;
+        changes['terms_version'] = [row.terms_version, settings.terms_version];
+      }
+      return Promise.resolve({ patch, changes });
+    });
     return presentCheckout(priced.row, priced.lines);
   };
 
@@ -942,6 +994,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
   };
 
   return {
+    detailsUpdate,
     recover,
     create,
     get,

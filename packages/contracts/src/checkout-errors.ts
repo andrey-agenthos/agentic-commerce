@@ -165,6 +165,36 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  PO_NUMBER_INVALID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PO_NUMBER_INVALID',
+      source: 'This purchase order number cannot be used.',
+      description:
+        'Message of the checkout error code PO_NUMBER_INVALID: the channel does not ask for a purchase order number, or it is longer than 64 characters.',
+      ui_element: 'message',
+    }),
+  },
+  GIFT_MESSAGE_DISABLED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.GIFT_MESSAGE_DISABLED',
+      source: 'Gift messages are not available in this store.',
+      description:
+        'Message of the checkout error code GIFT_MESSAGE_DISABLED: a gift message was sent to a channel that does not offer them.',
+      ui_element: 'message',
+    }),
+  },
+  TOO_LONG: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_TOO_LONG',
+      source: 'This text is too long.',
+      description:
+        'Message of the checkout error code TOO_LONG: a gift message longer than the channel allows (details: max_length).',
+      ui_element: 'message',
+    }),
+  },
   ALREADY_COMPLETED: {
     status: 409,
     message: defineMessage({

@@ -48,7 +48,7 @@ export type RecalcOutcome = {
 };
 
 /** §8.1 hash version: bump when the algorithm changes. */
-const PIPELINE_VERSION = 4;
+const PIPELINE_VERSION = 5;
 
 const ZERO = 0n;
 const sum = (values: Iterable<bigint>): bigint => {
@@ -123,6 +123,11 @@ export function priceHash(input: {
       channel: [row.channel_id, settings.version],
       now_bucket: bucket.toISOString(),
       customer: [row.customer_id, row.email, row.tax_exemption_id],
+      extras: [
+        row.terms_accepted_at?.toISOString() ?? null,
+        row.terms_version,
+        row.purchase_order_number,
+      ],
       lines: [...lines]
         .sort((a, b) => a.sort_index - b.sort_index || (a.id < b.id ? -1 : 1))
         .map((line) => [
@@ -694,6 +699,47 @@ export async function recalculate(
   if (nonGift.length === 0) checkoutProblems.push(makeProblem('EMPTY_CHECKOUT', now));
   if (row.email === null && row.customer_id === null) {
     checkoutProblems.push(makeProblem('EMAIL_REQUIRED', now));
+  }
+  // §8.6 settings limits (F15.12): subtotal per `minimum_order_basis`, gross amounts.
+  const basis =
+    settings.minimum_order_basis === 'subtotal_before_discounts'
+      ? subtotalUndiscountedGross
+      : subtotalGross;
+  if (nonGift.length > 0 && settings.minimum_order_amount !== null) {
+    const minimum = unitsOf(settings.minimum_order_amount);
+    if (basis < minimum) {
+      checkoutProblems.push(
+        makeProblem('MINIMUM_ORDER_AMOUNT_NOT_REACHED', now, {
+          details: {
+            minimum: formatDecimal(minimum, decimals),
+            missing: formatDecimal(minimum - basis, decimals),
+          },
+        }),
+      );
+    }
+  }
+  if (settings.maximum_order_amount !== null) {
+    const maximum = unitsOf(settings.maximum_order_amount);
+    if (subtotalGross > maximum) {
+      checkoutProblems.push(
+        makeProblem('MAXIMUM_ORDER_AMOUNT_EXCEEDED', now, {
+          details: { maximum: formatDecimal(maximum, decimals) },
+        }),
+      );
+    }
+  }
+  if (
+    settings.terms_mode === 'checkbox_required' &&
+    (row.terms_accepted_at === null || row.terms_version !== settings.terms_version)
+  ) {
+    checkoutProblems.push(
+      makeProblem('TERMS_NOT_ACCEPTED', now, {
+        details: { terms_url: settings.terms_url, terms_version: settings.terms_version },
+      }),
+    );
+  }
+  if (settings.po_number_mode === 'required' && (row.purchase_order_number ?? '') === '') {
+    checkoutProblems.push(makeProblem('PO_NUMBER_REQUIRED', now));
   }
   if (deps.checkoutProblems) {
     checkoutProblems.push(

@@ -263,6 +263,96 @@ describe('checkout.complete (§8.8)', () => {
   });
 });
 
+describe('extras (F15.12)', () => {
+  const codes = (body: { problems: { code: string }[] }) => body.problems.map((p) => p.code);
+  /** Settings apply at the next recalculation: a mutation recalculates (a read only when stale). */
+  const nudge = (id: string) =>
+    t.sf(`/checkout/${id}/details`, { customer_note: `n${Date.now()}` });
+  type WithProblems = CheckoutBody & { problems: { code: string; details: Json }[] };
+
+  it('reports the minimum and maximum order amounts', async () => {
+    try {
+      await t.settings({ minimum_order_amount: '60.0000' });
+      const small = ok<WithProblems>(await t.sf(`/checkout/${(await ready(1)).id}`));
+      const minimum = small.problems.find((p) => p.code === 'MINIMUM_ORDER_AMOUNT_NOT_REACHED');
+      expect(minimum?.details).toEqual({ minimum: '60.00', missing: '11.00' });
+      await t.settings({ minimum_order_amount: null, maximum_order_amount: '40.0000' });
+      const big = ok<WithProblems>(await t.sf(`/checkout/${(await ready(1)).id}`));
+      expect(codes(big)).toContain('MAXIMUM_ORDER_AMOUNT_EXCEEDED');
+    } finally {
+      await t.settings({ minimum_order_amount: null, maximum_order_amount: null });
+    }
+  });
+
+  it('AC-F15-20: terms must be accepted again after a new version', async () => {
+    await t.settings({
+      terms_mode: 'checkbox_required',
+      terms_version: 'v1',
+      completion_payment_requirement: 'none',
+    });
+    try {
+      const checkout = await ready(1);
+      const fresh = ok<WithProblems>(await t.sf(`/checkout/${checkout.id}`));
+      expect(codes(fresh)).toContain('TERMS_NOT_ACCEPTED');
+      const accepted = ok<WithProblems>(
+        await t.sf(`/checkout/${checkout.id}/details`, { accept_terms: true }),
+      );
+      expect(codes(accepted)).not.toContain('TERMS_NOT_ACCEPTED');
+
+      await t.settings({ terms_version: 'v2' });
+      const bumped = ok<WithProblems>(await nudge(checkout.id));
+      expect(codes(bumped)).toContain('TERMS_NOT_ACCEPTED');
+      const refused = await t.sf(`/checkout/${checkout.id}/complete`, {});
+      expect(errorCode(refused)).toBe('CHECKOUT_HAS_PROBLEMS');
+      const done = ok<Completed>(
+        await t.sf(`/checkout/${checkout.id}/complete`, { accept_terms: true }),
+      );
+      expect(done.checkout.status).toBe('completed');
+    } finally {
+      await t.settings({
+        terms_mode: 'none',
+        terms_version: null,
+        completion_payment_requirement: 'full_authorization',
+      });
+    }
+  });
+
+  it('asks for a purchase order number and guards the detail fields', async () => {
+    const checkout = await ready(1);
+    const hidden = await t.sf(`/checkout/${checkout.id}/details`, {
+      purchase_order_number: 'PO-1',
+    });
+    expect(errorCode(hidden)).toBe('PO_NUMBER_INVALID');
+    const noGifts = await t.sf(`/checkout/${checkout.id}/details`, { gift_message: 'Hi' });
+    expect(errorCode(noGifts)).toBe('GIFT_MESSAGE_DISABLED');
+    try {
+      await t.settings({
+        po_number_mode: 'required',
+        gift_message_enabled: true,
+        gift_message_max_length: 50,
+      });
+      const asked = ok<WithProblems>(await nudge(checkout.id));
+      expect(codes(asked)).toContain('PO_NUMBER_REQUIRED');
+      const long = await t.sf(`/checkout/${checkout.id}/details`, { gift_message: 'x'.repeat(51) });
+      expect(errorCode(long)).toBe('TOO_LONG');
+      const set = ok<WithProblems & { purchase_order_number: string; gift_message: string }>(
+        await t.sf(`/checkout/${checkout.id}/details`, {
+          purchase_order_number: ' PO-77 ',
+          gift_message: 'Happy birthday!',
+          customer_note: 'Ring twice',
+        }),
+      );
+      expect(set).toMatchObject({
+        purchase_order_number: 'PO-77',
+        gift_message: 'Happy birthday!',
+      });
+      expect(codes(set)).not.toContain('PO_NUMBER_REQUIRED');
+    } finally {
+      await t.settings({ po_number_mode: 'hidden', gift_message_enabled: false });
+    }
+  });
+});
+
 describe('abandonment (§8.12)', () => {
   it('AC-F15-13: abandoned once per episode, reactivated by activity, cooldown respected', async () => {
     const module = t.app.app.get(CheckoutModule);

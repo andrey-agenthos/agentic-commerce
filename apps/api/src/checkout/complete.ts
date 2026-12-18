@@ -174,6 +174,7 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
     input: {
       expected_total_gross?: string | undefined;
       metadata?: Record<string, unknown> | undefined;
+      accept_terms?: boolean | undefined;
       /** §8.8 step 5: staff with `checkouts:write` and `orders:write` only (checked by the caller). */
       payment_requirement_override?: 'none' | undefined;
     },
@@ -185,13 +186,23 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
 
     // 2. Static input, 3. forced recalculation (BR-F15-21).
     let current = row;
+    if (input.accept_terms === true) {
+      // §8.8 step 2: the shopper accepted the channel's current terms version.
+      const settings = await loadCheckoutSettings(row.channel_id);
+      const [accepted] = await db
+        .update(schema.checkout)
+        .set({ terms_accepted_at: deps.now(), terms_version: settings.terms_version })
+        .where(eq(schema.checkout.id, row.id))
+        .returning();
+      current = accepted ?? current;
+    }
     if (input.metadata) {
       const [updated] = await db
         .update(schema.checkout)
-        .set({ metadata: { ...row.metadata, ...input.metadata } })
+        .set({ metadata: { ...current.metadata, ...input.metadata } })
         .where(eq(schema.checkout.id, row.id))
         .returning();
-      current = updated ?? row;
+      current = updated ?? current;
     }
     const priced = await recalculate(pipeline, current, { force: true });
     current = priced.row;
