@@ -14,6 +14,9 @@ export type SettingsValues = Record<string, unknown>;
 
 export type DeleteBlocker = { code: string; count: number; message: string };
 
+/** The blockers of §8.4 that need a migration target; the rest go with the channel. */
+export const MIGRATION_BLOCKERS = ['HAS_ORDERS', 'HAS_CHECKOUTS', 'HAS_TRANSACTIONS'];
+
 /**
  * A module's per-channel rows (F05 §8.3). F10, F12, F15, F16 and F18 each own one table with exactly
  * one row per channel (`isOneToOne`); modules with channel-scoped rows of their own (listings,

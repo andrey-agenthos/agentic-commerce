@@ -232,6 +232,17 @@ export class ChannelInventorySettingsProvider implements ChannelSettingsProvider
           },
     ];
   }
+
+  /** Reservations of moved checkouts and allocations of moved orders follow them (§8.4). */
+  async migrate(from: ChannelRow, to: ChannelRow): Promise<number> {
+    const reservations = await db.execute(
+      sql`update stock_reservation set channel_id = ${to.id} where channel_id = ${from.id}`,
+    );
+    const allocations = await db.execute(
+      sql`update stock_allocation set channel_id = ${to.id} where channel_id = ${from.id}`,
+    );
+    return (reservations.rowCount ?? 0) + (allocations.rowCount ?? 0);
+  }
 }
 
 /** The wizard's warehouse assignment (F05 `assignments.warehouses`): known ids, appended in order. */

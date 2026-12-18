@@ -18,6 +18,8 @@ import {
   type channelDuplicate,
   type channelSettingsDefaults,
   type channelDeactivate,
+  type channelDelete,
+  type channelDeletePreflight,
   type channelGet,
   type channelList,
   type channelReadiness,
@@ -41,6 +43,7 @@ import {
   type ChannelErrorCode,
 } from './errors.js';
 import type { ChannelsDependencies, ReadinessCheck } from './ports.js';
+import { MIGRATION_BLOCKERS, type DeleteBlocker } from './providers.js';
 import { auditSnapshot, loadMemberships, presentChannel, type ChannelRow } from './present.js';
 
 type Members = { countries: { code: string; name: string }[]; locales: string[] };
@@ -1167,7 +1170,149 @@ export function channelsHandlers(deps: ChannelsDependencies) {
     throw channelError(code, 'template_key', 'reason' in problem ? { reason: problem.reason } : {});
   };
 
+  /** Σ provider.delete_blockers (§8.4). */
+  async function blockersOf(row: ChannelRow): Promise<DeleteBlocker[]> {
+    const out: DeleteBlocker[] = [];
+    for (const provider of deps.providers.list()) {
+      out.push(...((await provider.deleteBlockers?.(row)) ?? []));
+    }
+    return out;
+  }
+
+  const deletePreflight: OperationHandler<typeof channelDeletePreflight> = async (input) => {
+    const row = await load(input.id);
+    const blockers = await blockersOf(row);
+    const targets = await db
+      .select({ id: schema.channel.id })
+      .from(schema.channel)
+      .where(
+        sql`${schema.channel.currency_code} = ${row.currency_code} and ${schema.channel.id} <> ${row.id} and ${schema.channel.status} <> 'deleting'`,
+      )
+      .orderBy(schema.channel.sort_order, schema.channel.id);
+    return {
+      blockers,
+      requires_migration: blockers.some((item) => MIGRATION_BLOCKERS.includes(item.code)),
+      eligible_targets: targets.map((target) => encodePublicId('chn', target.id)),
+    };
+  };
+
+  /**
+   * F05.6 `channel.delete` (§8.4). The migration runs in the request's transaction (one batch of
+   * 500 rows at a time per provider), so a failure leaves the channel as it was; there is no
+   * bulk operation yet (`bulk_operation_id: null`).
+   */
+  const remove: OperationHandler<typeof channelDelete> = async (input, context) => {
+    const row = await load(input.id, { lock: true });
+    if (row.status === 'deleting') throw channelError('CHANNEL_BEING_DELETED');
+    if (row.is_default) throw channelError('CHANNEL_IS_DEFAULT', 'id');
+    if (environmentOf(context).kind === 'production' && input.confirm_slug !== row.slug) {
+      throw new ApiError({ code: 'CONFIRMATION_REQUIRED', field: 'confirm_slug' });
+    }
+    if (row.status === 'active' && !input.force_deactivate) {
+      throw channelError('CHANNEL_ACTIVE', 'force_deactivate');
+    }
+    const blockers = await blockersOf(row);
+    const needed = blockers.filter((item) => MIGRATION_BLOCKERS.includes(item.code));
+    let target: ChannelRow | null = null;
+    if (input.migrate_to_channel_id !== undefined) {
+      target = await load(input.migrate_to_channel_id, {
+        lock: true,
+        field: 'migrate_to_channel_id',
+      });
+      if (target.id === row.id || target.status === 'deleting') {
+        throw invalid('migrate_to_channel_id', 'invalid_target');
+      }
+      if (target.currency_code !== row.currency_code) {
+        throw channelError('CHANNEL_MIGRATION_CURRENCY_MISMATCH', 'migrate_to_channel_id', {
+          currency_code: row.currency_code,
+          target_currency_code: target.currency_code,
+        });
+      }
+    } else if (needed.length > 0) {
+      throw channelError('CHANNEL_HAS_ORDERS', 'migrate_to_channel_id', { blockers: needed });
+    }
+
+    const members = await membersOf(row.id);
+    const before = await view(row, members);
+    const deleting = await write(context, row, { status: 'deleting' });
+    const event = {
+      actor: actorOf(context),
+      ...(context.via ? { actorVia: context.via } : {}),
+      correlationId: context.requestId,
+    };
+    await emitEvent({
+      type: 'channel.status_changed',
+      subject: { id: row.id },
+      data: { ...before, status: 'deleting', from: row.status, to: 'deleting', reason: null },
+      changes: { status: [row.status, 'deleting'] },
+      ...event,
+    });
+
+    const counts = { orders: 0, checkouts: 0, transactions: 0 };
+    const counter: Record<string, keyof typeof counts> = {
+      F18: 'orders',
+      F15: 'checkouts',
+      F16: 'transactions',
+    };
+    if (target) {
+      for (const provider of deps.providers.list()) {
+        if (!provider.migrate) continue;
+        for (;;) {
+          const moved = await provider.migrate(deleting, target, 500);
+          const key = counter[provider.module];
+          if (key) counts[key] += moved;
+          if (moved === 0) break;
+        }
+      }
+    }
+    for (const provider of [...deps.providers.list()].reverse()) {
+      await provider.delete?.(deleting);
+    }
+    await db
+      .delete(schema.channelCountry)
+      .where(sql`${schema.channelCountry.channel_id} = ${row.id}`);
+    await db
+      .delete(schema.channelLocale)
+      .where(sql`${schema.channelLocale.channel_id} = ${row.id}`);
+    await db.delete(schema.channel).where(sql`${schema.channel.id} = ${row.id}`);
+
+    const id = encodePublicId('chn', row.id);
+    const migratedTo = target ? encodePublicId('chn', target.id) : null;
+    await emitEvent({
+      type: 'channel.deleted',
+      subject: { id: row.id },
+      data: { id, slug: row.slug, migrated_to_channel_id: migratedTo, migrated_counts: counts },
+      ...event,
+    });
+    const environment = environmentOf(context);
+    await deps.audit.write({
+      operation: 'channel.delete',
+      action: 'delete',
+      organizationId: environment.organizationId,
+      storeId: environment.storeId,
+      environmentId: environment.id,
+      resource: { type: 'channel', id: row.id, display: row.name, channelId: row.id },
+      actor: context.principal.actor,
+      before: auditSnapshot(row, members),
+      after: null,
+      context: { migrated_to_channel_id: migratedTo, migrated_counts: counts },
+      requestId: context.requestId,
+      ip: context.request.ip,
+      userAgent: context.request.userAgent,
+      via: context.via,
+    });
+    return {
+      id,
+      bulk_operation_id: null,
+      status: 'completed' as const,
+      migrated_to_channel_id: migratedTo,
+      migrated_counts: counts,
+    };
+  };
+
   return {
+    deletePreflight,
+    remove,
     get,
     list,
     create,

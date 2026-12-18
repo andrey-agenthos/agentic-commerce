@@ -58,6 +58,7 @@ import {
 } from './checkout/payment-bridge.js';
 import type { CheckoutModuleOptions } from './checkout/ports.js';
 import { ChannelCheckoutSettingsProvider } from './checkout/settings.js';
+import { ChannelDiscountsProvider } from './discounts/channel-discounts.js';
 import {
   IntegrationsModule,
   type IntegrationsModuleConfig,
@@ -273,7 +274,8 @@ export class AppModule implements OnApplicationShutdown {
                   )
                   .register(new ChannelTaxSettingsProvider({ providers: new NoTaxProviders() }))
                   .register(new ChannelOrderSettingsProvider())
-                  .register(new ChannelCheckoutSettingsProvider()),
+                  .register(new ChannelCheckoutSettingsProvider())
+                  .register(new ChannelDiscountsProvider()),
                 assignments: channelWarehouseAssignments,
               }),
               LayoutsModule.forRoot({

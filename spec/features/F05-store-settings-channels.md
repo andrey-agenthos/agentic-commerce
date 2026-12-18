@@ -1045,6 +1045,19 @@ function channel_delete(channel_id, migrate_to_channel_id?, confirm_slug?, force
 ```
 Notes: active checkouts in migration are moved but their prices are marked expired (`prices_expire_at = now()`) so they recompute in the target channel (shipping/payment availability may differ). Analytics rollups (F22) keep historic rows with the deleted channel id and its name snapshot (F22 stores `channel_name` in rollup dimension).
 
+**Build notes (F05.6, as built):**
+- `channel.delete` runs to completion inside the request transaction and returns `{ id, bulk_operation_id: null, status: 'completed', migrated_to_channel_id, migrated_counts }` (no F23 bulk operation yet, as with `environment_locale.change_default`). A failure rolls the whole request back, so the channel never stays in `deleting`. It is `POST /channel/{id}/delete`, because it takes a body; `channel.delete_preflight` is `GET /channel/{id}/delete-preflight`.
+- Order of checks: `CHANNEL_BEING_DELETED`, then `CHANNEL_IS_DEFAULT`, then `CONFIRMATION_REQUIRED` (production, `confirm_slug`), then `CHANNEL_ACTIVE` (unless `force_deactivate`). A given target is then validated (`CHANNEL_MIGRATION_CURRENCY_MISMATCH`; the channel itself or one in `deleting` → `INVALID`). If no target is given but there are migration blockers, the request fails with `CHANNEL_HAS_ORDERS` (details carry the blockers).
+- Migration blockers are `HAS_ORDERS` (F18), `HAS_CHECKOUTS` (F15: `active` and `completing` checkouts) and `HAS_TRANSACTIONS` (F16). F13 reports `PROMOTION_RULES` and `VOUCHERS`; these rows are removed with the channel and do not block.
+- `migrate` runs for every provider that has it, in registry order, in batches of 500 until it returns 0:
+  - F15 moves all checkouts, because completed ones are linked from orders; open checkouts get `prices_expire_at = now()`.
+  - F16 moves `payment_transaction`.
+  - F18 moves `sales_order` and writes one `channel_migrated` order event per order (`data {from, to}`, actor `system`).
+  - F10 moves `stock_reservation` and `stock_allocation`.
+  - F13 (`ChannelDiscountsProvider`, not 1:1) moves redemptions and adds `discount_daily_stat` rows into the target's rows for the same day and source. It also repoints gift cards bought in, or usable in, the channel.
+- Without a target, F13 drops its stats and clears `gift_card.bought_in_channel_id`. Every other channel-scoped table cascades.
+- Not built: removing the id from F02 `role_assignment.channel_ids` (a stale id grants nothing), the §12.11 modals, and the failure staff alert.
+
 ### 8.5 Locale fallback chain
 
 ```

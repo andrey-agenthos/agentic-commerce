@@ -1,13 +1,18 @@
 import {
   ApiError,
   assertExpectedVersion,
+  encodePublicId,
   type ChannelOrderSettings,
   type channelOrderSettingsGet,
   type channelOrderSettingsUpdate,
 } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
 import { environmentOf, invalid, writeAudit } from '../attributes/support.js';
-import type { ChannelSettingsProvider, SettingsValues } from '../channels/providers.js';
+import type {
+  ChannelSettingsProvider,
+  DeleteBlocker,
+  SettingsValues,
+} from '../channels/providers.js';
 import type { ChannelRow } from '../channels/present.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import type { OrderDependencies } from './ports.js';
@@ -190,6 +195,35 @@ export class ChannelOrderSettingsProvider implements ChannelSettingsProvider {
       ...(copied as Partial<Insert>),
       environment_id: target.environment_id,
     });
+  }
+
+  async deleteBlockers(channel: ChannelRow): Promise<DeleteBlocker[]> {
+    const [row] = (
+      await db.execute<{ n: number }>(
+        sql`select count(*)::int as n from sales_order where channel_id = ${channel.id}`,
+      )
+    ).rows;
+    const count = row?.n ?? 0;
+    return count === 0 ? [] : [{ code: 'HAS_ORDERS', count, message: 'orders' }];
+  }
+
+  /** Moves a batch of orders; each gets a `channel_migrated` timeline entry (§8.4). */
+  async migrate(from: ChannelRow, to: ChannelRow, batch: number): Promise<number> {
+    const moved = await db.execute<{ id: string; environment_id: string }>(sql`
+      update sales_order set channel_id = ${to.id}
+      where id in (select id from sales_order where channel_id = ${from.id} limit ${batch})
+      returning id, environment_id`);
+    if (moved.rows.length === 0) return 0;
+    await db.insert(schema.orderEvent).values(
+      moved.rows.map((row) => ({
+        environment_id: row.environment_id,
+        order_id: row.id,
+        type: 'channel_migrated' as const,
+        actor_type: 'system' as const,
+        data: { from: encodePublicId('chn', from.id), to: encodePublicId('chn', to.id) },
+      })),
+    );
+    return moved.rows.length;
   }
 
   async delete(channel: ChannelRow): Promise<void> {

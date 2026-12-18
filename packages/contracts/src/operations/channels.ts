@@ -337,6 +337,59 @@ export const channelReadiness = registry.define({
   http: { method: 'GET', path: '/channel/{id}/readiness' },
 });
 
+const DeleteBlockerSchema = z.object({
+  code: z.string(),
+  count: z.number().int(),
+  message: z.string(),
+});
+const MigratedCountsSchema = z.object({
+  orders: z.number().int(),
+  checkouts: z.number().int(),
+  transactions: z.number().int(),
+});
+
+export const channelDeletePreflight = registry.define({
+  name: 'channel.delete_preflight',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Check what deleting a channel affects',
+  summary:
+    'What stands in the way of deleting the channel: orders, active checkouts and payment transactions need a migration target of the same currency (`requires_migration`); the other rows are deleted or detached with the channel. `eligible_targets` are the channels of the same currency.',
+  input: z.object({ id: z.string().min(1).max(100) }),
+  output: z.object({
+    blockers: z.array(DeleteBlockerSchema),
+    requires_migration: z.boolean(),
+    eligible_targets: z.array(z.string()),
+  }),
+  permissions: ['channels:delete'],
+  http: { method: 'GET', path: '/channel/{id}/delete-preflight' },
+});
+
+export const channelDelete = registry.define({
+  name: 'channel.delete',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Delete a channel',
+  summary:
+    'Deletes the channel. Orders, checkouts and payment transactions move to `migrate_to_channel_id` first (same currency; active checkouts get their prices expired so they recalculate), each order gets a `channel_migrated` timeline entry. Not the default channel; an active channel needs `force_deactivate`; production needs `confirm_slug`. Runs to completion in the request (`status: completed`).',
+  input: z.object({
+    id: z.string().min(1).max(100),
+    migrate_to_channel_id: z.string().min(1).max(100).optional(),
+    confirm_slug: z.string().max(100).optional(),
+    force_deactivate: z.boolean().default(false),
+  }),
+  output: z.object({
+    id: z.string(),
+    bulk_operation_id: z.string().nullable(),
+    status: z.literal('completed'),
+    migrated_to_channel_id: z.string().nullable(),
+    migrated_counts: MigratedCountsSchema,
+  }),
+  permissions: ['channels:delete'],
+  destructive: true,
+  http: { path: '/channel/{id}/delete' },
+});
+
 export const channelSetDefault = registry.define({
   name: 'channel.set_default',
   surface: 'admin',
@@ -518,6 +571,25 @@ export const channelUpdated = eventRegistry.define({
     'A channel changed: fields, countries, locales, default flag or order. `changes` carries `{ field: [old, new] }`; countries and locales are arrays.',
   data: ChannelSchema,
   sample: CHANNEL_SAMPLE,
+});
+
+export const channelDeleted = eventRegistry.define({
+  type: 'channel.deleted',
+  ...EVENT,
+  description:
+    'A channel was deleted; its orders, checkouts and transactions moved to `migrated_to_channel_id`. Modules drop what they still hold for it.',
+  data: z.object({
+    id: z.string(),
+    slug: z.string(),
+    migrated_to_channel_id: z.string().nullable(),
+    migrated_counts: MigratedCountsSchema,
+  }),
+  sample: {
+    id: CHANNEL_SAMPLE.id,
+    slug: 'outlet',
+    migrated_to_channel_id: null,
+    migrated_counts: { orders: 0, checkouts: 0, transactions: 0 },
+  },
 });
 
 export const channelStatusChanged = eventRegistry.define({

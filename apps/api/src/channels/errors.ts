@@ -14,6 +14,16 @@ const MESSAGES = {
   SETTINGS_INCOMPLETE: ['The store settings are incomplete.', 409],
   CHANNEL_INACTIVE: ['The default channel must be an active channel.', 409],
   CHANNEL_BEING_DELETED: ['The channel is being deleted.', 409],
+  CHANNEL_IS_DEFAULT: ['The default channel cannot be deleted.', 409],
+  CHANNEL_ACTIVE: ['Deactivate the channel first or pass force_deactivate.', 409],
+  CHANNEL_HAS_ORDERS: [
+    'The channel has orders, checkouts or transactions: give a channel to move them to.',
+    409,
+  ],
+  CHANNEL_MIGRATION_CURRENCY_MISMATCH: [
+    'Orders can only move to a channel with the same currency.',
+    422,
+  ],
   URL_TEMPLATE_UNKNOWN_PLACEHOLDER: [
     'The URL template uses a placeholder that is not allowed.',
     422,
