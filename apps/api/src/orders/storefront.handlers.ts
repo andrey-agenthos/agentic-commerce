@@ -93,6 +93,7 @@ async function present(row: OrderRow, full: boolean, now: Date): Promise<Storefr
     placed_at: order.placed_at,
     cancelled_at: order.cancelled_at,
     currency: order.currency,
+    customer_locale: order.customer_locale,
     customer_email: full ? order.customer_email : maskEmail(order.customer_email),
     billing_address: full ? order.billing_address : mask(order.billing_address),
     shipping_address: full ? order.shipping_address : mask(order.shipping_address),

@@ -39,6 +39,8 @@ export const StorefrontOrderSchema = z.object({
   placed_at: z.iso.datetime().nullable(),
   cancelled_at: z.iso.datetime().nullable(),
   currency: z.string(),
+  /** The order's language; the hosted order page (F30 §8.6) renders in it. */
+  customer_locale: z.string(),
   customer_email: z.string().nullable(),
   billing_address: OrderAddressSchema.nullable(),
   shipping_address: OrderAddressSchema.nullable(),
