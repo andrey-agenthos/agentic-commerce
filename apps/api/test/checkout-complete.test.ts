@@ -356,6 +356,36 @@ describe('extras (F15.12)', () => {
   });
 });
 
+describe('checkout.stats (§9.4)', () => {
+  type Stats = {
+    active_count: number;
+    active_value: string;
+    created_count?: number;
+    conversion_rate: number | null;
+    recovery_rate: number | null;
+    currency: string;
+  };
+  const stats = async () => ok<Stats>(await t.call('GET', `/checkout/stats?channel_id=${t.ba.id}`));
+
+  it('counts active checkouts and their value in the channel currency', async () => {
+    const before = await stats();
+    const checkout = await ready(2);
+    const during = await stats();
+    expect(during.active_count).toBe(before.active_count + 1);
+    expect(Number(during.active_value)).toBeGreaterThan(Number(before.active_value));
+    expect(during.currency).toBe('BAM');
+    expect(during.conversion_rate === null || during.conversion_rate <= 1).toBe(true);
+    ok(await t.call('POST', '/checkout/expire', { ids: [checkout.id], reason: 'test' }));
+    expect((await stats()).active_count).toBe(before.active_count);
+
+    const inverted = await t.call(
+      'GET',
+      `/checkout/stats?channel_id=${t.ba.id}&from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z`,
+    );
+    expect(inverted.status).toBe(422);
+  });
+});
+
 describe('staff recalculate and metadata (§9.4)', () => {
   it('recalculates on demand and patches public and private metadata', async () => {
     const checkout = await ready(1);

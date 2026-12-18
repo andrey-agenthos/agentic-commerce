@@ -835,6 +835,37 @@ export const checkoutMetadataUpdate = registry.define({
   supportsExpectedVersion: true,
 });
 
+export const checkoutStats = registry.define({
+  name: 'checkout.stats',
+  surface: 'admin',
+  kind: 'read_action',
+  http: { method: 'GET', path: '/checkout/stats' },
+  title: 'Checkout statistics of a channel',
+  summary:
+    'For one channel and period (default: the last 30 days), in the channel currency: checkouts active now and their value; checkouts abandoned in the period; abandoned checkouts recovered into an order in the period; `recovery_rate` = recovered ÷ abandoned and `conversion_rate` = checkouts created in the period that became orders ÷ checkouts created in the period (null when there is nothing to divide by).',
+  input: z.object({
+    channel_id: Reference,
+    from: Iso.optional(),
+    to: Iso.optional(),
+  }),
+  output: z.object({
+    channel_id: z.string(),
+    currency: z.string(),
+    from: Iso,
+    to: Iso,
+    active_count: z.number().int(),
+    active_value: Amount,
+    abandoned_count: z.number().int(),
+    abandoned_value: Amount,
+    recovered_count: z.number().int(),
+    recovered_value: Amount,
+    recovery_rate: z.number().nullable(),
+    conversion_rate: z.number().nullable(),
+  }),
+  permissions: ['checkouts:read'],
+  channelScoped: true,
+});
+
 export const checkoutRecoveryLink = registry.define({
   name: 'checkout.recovery_link',
   surface: 'admin',

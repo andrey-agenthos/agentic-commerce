@@ -23,6 +23,7 @@ import {
   checkoutDetailsUpdate,
   checkoutExpire,
   checkoutList,
+  checkoutStats,
   checkoutRecoveryLink,
   checkoutRecoveryLinksRevoke,
   checkoutRecover,
@@ -47,7 +48,7 @@ import { AUTO_COMPLETE_JOB, autoCompletion } from './auto-complete.js';
 import { completionHandler } from './complete.js';
 import { checkoutSettingsHandlers } from './settings-handlers.js';
 import { checkoutAdminHandlers } from './admin-handlers.js';
-import { checkoutListHandler } from './list-handlers.js';
+import { checkoutListHandler, checkoutStatsHandler } from './list-handlers.js';
 import { ABANDON_JOB, EXPIRE_JOB, PURGE_JOB, checkoutLifecycle } from './lifecycle.js';
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
@@ -165,6 +166,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutRecoveryLinksRevoke, admin.recoveryLinksRevoke);
     this.handlers.implement(checkoutExpire, admin.expire);
     this.handlers.implement(checkoutList, checkoutListHandler);
+    this.handlers.implement(checkoutStats, checkoutStatsHandler);
     this.handlers.implement(checkoutLinesAdd, h.linesAdd);
     this.handlers.implement(checkoutLinesUpdate, h.linesUpdate);
     this.handlers.implement(checkoutLinesDelete, h.linesDelete);
