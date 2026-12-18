@@ -46,6 +46,8 @@ export const jobs: ScheduledJob[] = [
   { name: 'inventory.availability_recompute', everyMs: 5 * 1000 },
   // F10.6 §8.17: deletes expired checkout reservations and gives their units back; processed by the API (`InventoryModule`).
   { name: 'inventory.reservation_sweep', everyMs: MINUTE_MS },
+  // F10.8 §8.11: converts the preorder allocations of variants whose preorder ended; processed by the API (`InventoryModule`).
+  { name: 'inventory.preorder_convert', everyMs: MINUTE_MS },
   // F10.11 §8.19: nightly check of the cached stock quantities against their sources; processed by the API (`InventoryModule`).
   { name: 'inventory.reconcile', everyMs: 24 * HOUR_MS },
   // F14.6 §8.4: nightly RFM scoring of every environment's customers; processed by the API (`CustomersModule`).
