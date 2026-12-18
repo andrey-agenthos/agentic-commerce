@@ -328,3 +328,9 @@ export * from './operations/menu.js';
 export * from './operations/redirect.js';
 export * from './operations/sitemap.js';
 export * from './operations/search-storefront.js';
+export * from './operations/hosted-checkout.js';
+export {
+  HOSTED_CHECKOUT_ERRORS,
+  hostedCheckoutError,
+  type HostedCheckoutErrorCode,
+} from './hosted-checkout-errors.js';

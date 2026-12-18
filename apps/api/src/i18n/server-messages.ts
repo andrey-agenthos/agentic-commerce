@@ -160,6 +160,14 @@ export class ServerMessages {
     return messages;
   }
 
+  /** The published texts of one namespace in `language` (fallback chain applied by the build); `{}` while none is published. */
+  async namespaceMessages(
+    language: string,
+    namespace: string,
+  ): Promise<Readonly<Record<string, string>>> {
+    return this.#namespace(language, namespace);
+  }
+
   /** A translator that has the given namespaces of `language` loaded. */
   async translator(context: RenderContext, namespaces: Iterable<string> = []): Promise<Translator> {
     const language = context.language ?? SOURCE_LANGUAGE;

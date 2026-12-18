@@ -1,6 +1,7 @@
 import {
   ApiError,
   renderErrorMessages,
+  storefrontMessagesGet,
   uiI18nBootstrap,
   uiI18nLocales,
   uiI18nRender,
@@ -103,6 +104,30 @@ export class I18nModule implements OnModuleInit {
         manifest_url: location?.manifestUrl ?? null,
         overrides: null,
         fallback_chain: [...(location?.fallbackChain ?? [])],
+      };
+    });
+
+    // F26 §9.2 (F26.8 part): storefront and hosted checkout texts for client-side rendering.
+    // Environment overrides (§12.5) are not built yet: the catalog texts are served as published.
+    this.handlers.implement(storefrontMessagesGet, async (input) => {
+      const rows = await this.catalogs.usableLocales('storefront_messages');
+      const codes = rows.map((row) => row.code);
+      const language = lookupLocale(parseAcceptLanguage(input.locale), codes) ?? 'en';
+      const row = rows.find((candidate) => candidate.code === language);
+      const all = await this.messages.namespaceMessages(language, input.namespace);
+      const messages: Record<string, string> = {};
+      for (const key of input.keys ?? Object.keys(all)) {
+        const text = all[key];
+        if (text !== undefined) messages[key] = text;
+      }
+      return {
+        locale_resolved: language,
+        namespace: input.namespace,
+        messages,
+        plural_rules: {
+          cardinal: row?.plural_categories ?? ['one', 'other'],
+          ordinal: row?.ordinal_categories ?? ['one', 'two', 'few', 'other'],
+        },
       };
     });
 

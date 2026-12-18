@@ -1,0 +1,183 @@
+'use server';
+
+import { cookies } from 'next/headers';
+import { storefront, type ApiError } from '../../../../lib/api';
+import { callerFor } from '../../../../lib/page';
+import { internationalPhone, isLocalPhone } from '../../../../lib/phone';
+import {
+  completeAndConfirm,
+  paymentCookieName,
+  returnUrlFor,
+  startPayment,
+  type Call,
+} from '../../../../lib/payment';
+
+// The steps of the page (§8.4), each one Storefront operation of F15/F16 (BR-F30-04).
+
+/** A PSP page the browser goes to (§8.5 `redirect`); POST goes as an auto-submitted form. */
+export type PaymentAction = { url: string; method: 'GET' | 'POST'; fields: Record<string, string> };
+
+export type StepResult =
+  { ok: true; next?: string; payment?: PaymentAction } | { ok: false; errors: ApiError[] };
+
+const notFound: StepResult = { ok: false, errors: [{ code: 'NOT_FOUND', message: '' }] };
+
+async function run(
+  environment: string,
+  checkoutId: string,
+  step: (call: Call) => Promise<StepResult>,
+): Promise<StepResult> {
+  const caller = await callerFor(environment, checkoutId);
+  if (caller === null) return notFound;
+  class Failed extends Error {
+    constructor(readonly errors: ApiError[]) {
+      super('step failed');
+    }
+  }
+  try {
+    return await step(async (method, path, body) => {
+      const result = await storefront<unknown>(caller, method, path, body);
+      if (!result.ok) throw new Failed(result.errors);
+      return result.data as never;
+    });
+  } catch (error) {
+    if (error instanceof Failed) return { ok: false, errors: error.errors };
+    throw error;
+  }
+}
+
+const base = (id: string) => `/checkout/${encodeURIComponent(id)}`;
+
+export async function saveEmail(env: string, id: string, email: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/email`, { email });
+    return { ok: true };
+  });
+}
+
+export type AddressInput = {
+  first_name: string;
+  last_name: string;
+  street_address_1: string;
+  city: string;
+  postal_code: string;
+  country: string;
+  phone: string;
+};
+
+export async function saveAddress(
+  env: string,
+  id: string,
+  address: AddressInput,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    // MVP: the billing address mirrors the delivery address (F15 BR-F15-14); a separate billing
+    // form in the payment section is the follow-up of §8.4.
+    const phone = address.phone.trim() === '' ? null : await withCallingCode(call, address);
+    await call('POST', `${base(id)}/shipping-address`, {
+      address: { ...address, phone },
+      billing_same_as_shipping: true,
+    });
+    return { ok: true };
+  });
+}
+
+/** A local number gets the address country's calling code (F05 `storefront_country.get`). */
+async function withCallingCode(call: Call, address: AddressInput): Promise<string> {
+  if (!isLocalPhone(address.phone) || !/^[A-Z]{2}$/.test(address.country)) return address.phone;
+  const country = await call<{ phone_prefix: string | null }>(
+    'GET',
+    `/country/${encodeURIComponent(address.country)}`,
+    undefined,
+  );
+  return internationalPhone(address.phone, country.phone_prefix);
+}
+
+/** F15 `checkout.set_delivery`; a method that requires a phone takes the delivery address's. */
+export async function chooseDelivery(
+  env: string,
+  id: string,
+  optionId: string,
+  phone: string | null,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/delivery`, {
+      option_id: optionId,
+      ...(phone === null || phone === '' ? {} : { phone }),
+    });
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.details_update`: the purchase order number the channel asks for (F15.12). */
+export async function savePurchaseOrderNumber(
+  env: string,
+  id: string,
+  value: string,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    const trimmed = value.trim();
+    await call('POST', `${base(id)}/details`, {
+      purchase_order_number: trimmed === '' ? null : trimmed,
+    });
+    return { ok: true };
+  });
+}
+
+/**
+ * Starts the payment with the chosen method and completes the checkout (§8.5). With
+ * `acceptTerms` the shopper ticked the channel's terms (F15.12 `terms_mode: checkbox_required`):
+ * the acceptance is recorded first through `checkout.details_update`, so the TERMS_NOT_ACCEPTED
+ * problem is gone before the payment starts and before the return route completes the checkout.
+ */
+export async function pay(
+  env: string,
+  id: string,
+  paymentMethodId: string,
+  version: number,
+  acceptTerms = false,
+): Promise<StepResult> {
+  const caller = await callerFor(env, id);
+  const returnUrl = returnUrlFor(caller?.config.publicUrl ?? null, env, id);
+  return run(env, id, async (call) => {
+    const current = acceptTerms
+      ? (await call<{ version: number }>('POST', `${base(id)}/details`, { accept_terms: true }))
+          .version
+      : version;
+    const step = await startPayment(call, {
+      checkoutId: id,
+      paymentMethodId,
+      version: current,
+      returnUrl,
+    });
+    await rememberTransaction(id, step.transactionId, caller?.config.secureCookies ?? false);
+    switch (step.kind) {
+      case 'complete':
+        return {
+          ok: true,
+          next: await completeAndConfirm(call, {
+            environment: env,
+            checkoutId: id,
+            transactionId: step.transactionId,
+          }),
+        };
+      case 'redirect':
+        return { ok: true, payment: { url: step.url, method: step.method, fields: step.fields } };
+      case 'failed':
+        return { ok: false, errors: [{ code: step.code, message: '' }] };
+      case 'unsupported':
+        return { ok: false, errors: [{ code: 'PAYMENT_METHOD_UNSUPPORTED', message: '' }] };
+    }
+  });
+}
+
+/** The started transaction, for the return route (§8.5 "transaction from query/cookie"). */
+async function rememberTransaction(id: string, transactionId: string, secure: boolean) {
+  (await cookies()).set(paymentCookieName(id), transactionId, {
+    httpOnly: true,
+    secure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 60 * 60,
+  });
+}

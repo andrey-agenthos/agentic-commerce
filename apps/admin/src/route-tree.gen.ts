@@ -118,6 +118,7 @@ import { Route as OrgSlugStoreSlugEnvSlugProductsProductIdIndexRouteImport } fro
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.$channelId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.channels.new'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.checkout.hosted'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsMediaIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.media.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.media.presets'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.index'
@@ -754,6 +755,12 @@ const OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute =
     path: '/settings/channels/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute =
+  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRouteImport.update({
+    id: '/settings/checkout/hosted',
+    path: '/settings/checkout/hosted',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsMediaIndexRouteImport.update({
     id: '/settings/media/',
@@ -970,6 +977,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/presets': typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
@@ -1095,6 +1103,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/presets': typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
@@ -1224,6 +1233,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/presets': typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
@@ -1354,6 +1364,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
@@ -1479,6 +1490,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
@@ -1607,6 +1619,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
@@ -2410,6 +2423,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted'
+      path: '/settings/checkout/hosted'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/media/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/media/'
       path: '/settings/media'
@@ -2671,6 +2691,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
   OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute
   OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
   OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
   OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
@@ -2829,6 +2850,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute:
       OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute,
+    OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute:
+      OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute,
     OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute:
       OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute,
     OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute:

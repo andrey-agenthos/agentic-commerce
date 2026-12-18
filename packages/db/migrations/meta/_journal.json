@@ -680,6 +680,13 @@
       "when": 1797606653641,
       "tag": "0096_storefront_features",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1797611166304,
+      "tag": "0097_hosted_checkout",
+      "breakpoints": true
     }
   ]
 }

@@ -11,28 +11,30 @@ import {
 import { sourceHash } from '../src/tooling.js';
 
 describe('namespaces', () => {
-  it('has the 34 v1 namespaces, each matching the ui_namespace pattern', () => {
-    expect(NAMESPACES).toHaveLength(34);
+  it('has the 34 v1 namespaces and hosted_checkout (F30), each matching the ui_namespace pattern', () => {
+    expect(NAMESPACES).toHaveLength(35);
     for (const n of NAMESPACES) expect(n.key).toMatch(/^[a-z][a-z0-9_]{1,31}$/);
     expect(isRegisteredNamespace('orders')).toBe(true);
     expect(isRegisteredNamespace('nope')).toBe(false);
   });
 
-  it('matches the rows seeded by the db migration', () => {
+  it('matches the rows seeded by the db migrations', () => {
     const dir = fileURLToPath(new URL('../../db/migrations/', import.meta.url));
-    const file = readdirSync(dir).find(
-      (f) =>
-        f.endsWith('.sql') &&
-        readFileSync(`${dir}${f}`, 'utf8').includes('INSERT INTO "ui_namespace"'),
+    const files = readdirSync(dir)
+      .filter(
+        (f) =>
+          f.endsWith('.sql') &&
+          readFileSync(`${dir}${f}`, 'utf8').includes('INSERT INTO "ui_namespace"'),
+      )
+      .sort();
+    expect(files.length).toBeGreaterThan(0);
+    const seeded = files.flatMap((file) =>
+      [
+        ...readFileSync(`${dir}${file}`, 'utf8').matchAll(
+          /\('(\w+)', '(F\d+)', '(\w+)', '(\w+)'\)/g,
+        ),
+      ].map((m) => ({ key: m[1], owner_module: m[2], surface: m[3], load: m[4] })),
     );
-    expect(file).toBeDefined();
-    const sql = readFileSync(`${dir}${file ?? ''}`, 'utf8');
-    const seeded = [...sql.matchAll(/\('(\w+)', '(F\d+)', '(\w+)', '(\w+)'\)/g)].map((m) => ({
-      key: m[1],
-      owner_module: m[2],
-      surface: m[3],
-      load: m[4],
-    }));
     expect(seeded).toEqual(NAMESPACES.map((n) => ({ ...n })));
   });
 });

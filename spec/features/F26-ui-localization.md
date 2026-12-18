@@ -124,7 +124,7 @@ All F26 tables are **global (G)** except `ui_message_override` (O, optional `env
 | `sort` | smallint | N | 100 | | Picker order |
 | `created_at`, `updated_at` | timestamptz | N | now() | | |
 
-Seed (v1): `en` (ga, source), `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` (target: ga at launch for `pl`, `de`; beta for others until gates pass — §6.6), pseudo `en-XA`, `ar-XB` (opt_in). Storefront-message-only locales: `cs`, `sk`, `uk`, `hu`, `ro`, `sv`, `da`, `fi`, `nb`, `lt`, `lv`, `et`, `pt`, `el`, `bg`, `hr`, `sl` (surfaces `{storefront_messages}`; machine-translated + reviewed core set).
+Seed (v1): `en` (ga, source), `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` (target: ga at launch for `pl`, `de`; beta for others until gates pass — §6.6), pseudo `en-XA`, `ar-XB` (opt_in). Storefront-message-only locales: `cs`, `sk`, `uk`, `hu`, `ro`, `sv`, `da`, `fi`, `nb`, `lt`, `lv`, `et`, `pt`, `el`, `bg`, `hr`, `sl`, `bs`, `sr` (surfaces `{storefront_messages}`; machine-translated + reviewed core set). `bs`, `hr` and `sr` (Latin script) are `beta` for the first merchant (Bosnia and Herzegovina); the others stay `planned`.
 
 ### 5.2 `ui_namespace` (G, PK `key`)
 
@@ -136,7 +136,7 @@ Seed (v1): `en` (ga, source), `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` 
 | `load` | enum(eager\|route\|on_demand) | N | `route` | | `eager` = in the shell bundle (`shell`, `errors`, `enums_core`) |
 | `description` | text | Y | | | |
 
-Registered namespaces (v1): `shell` (F25), `errors` (shared error codes, F04), `enums_core` (shared enum labels), `auth` (F01), `org` (F02), `billing` (F03), `developers` (F04), `settings` (F05), `attributes` (F06), `products` (F07), `catalog` (F08), `media` (F09), `inventory` (F10), `merch` (F11), `pricing` (F12), `discounts` (F13), `customers` (F14), `checkout` (F15), `payments` (F16), `shipping` (F17), `orders` (F18), `automation` (F19), `loyalty` (F20), `content` (F21), `analytics` (F22), `data` (F23), `integrations` (F24), `i18n` (F26), `emails_staff` (platform emails to staff, all modules), `notifications` (staff alerts, F05/F25), `activity` (activity & audit sentences, F02/F25), `assistant` (F25), `storefront` (storefront-facing API messages, all modules), `console` (platform console).
+Registered namespaces (v1): `shell` (F25), `errors` (shared error codes, F04), `enums_core` (shared enum labels), `auth` (F01), `org` (F02), `billing` (F03), `developers` (F04), `settings` (F05), `attributes` (F06), `products` (F07), `catalog` (F08), `media` (F09), `inventory` (F10), `merch` (F11), `pricing` (F12), `discounts` (F13), `customers` (F14), `checkout` (F15), `payments` (F16), `shipping` (F17), `orders` (F18), `automation` (F19), `loyalty` (F20), `content` (F21), `analytics` (F22), `data` (F23), `integrations` (F24), `i18n` (F26), `emails_staff` (platform emails to staff, all modules), `notifications` (staff alerts, F05/F25), `activity` (activity & audit sentences, F02/F25), `assistant` (F25), `storefront` (storefront-facing API messages, all modules), `console` (platform console), `hosted_checkout` (F30 hosted checkout page, added with F30.3).
 
 ### 5.3 `ui_message` (G, PK `key`)
 
@@ -533,7 +533,7 @@ F01 `user_account.update_profile` accepts `dashboard_language`, `locale`, `date_
 
 | Operation | Input | Output | Notes |
 |---|---|---|---|
-| `storefront_messages.get` | `locale`, `keys[]?` | `{locale_resolved, messages: {key: icu_text}, plural_rules}` (namespace `storefront`, overrides applied) | Lets headless storefronts render the same texts client-side; cacheable 5 min, ETag |
+| `storefront_messages.get` | `locale`, `namespace?` (`storefront` default, `hosted_checkout` for the F30 page, or `errors` for error codes and checkout problems), `keys[]?` | `{locale_resolved, namespace, messages: {key: icu_text}, plural_rules: {cardinal[], ordinal[]}}` (overrides applied) | Lets headless storefronts render the same texts client-side; cacheable 5 min, ETag. `locale_resolved` is the requested locale when it is usable for `storefront_messages` (status beta or ga), else `en`; `messages` holds the published catalog of that locale (fallback chain already merged), empty while none is published — the caller then shows its compiled English sources |
 | (all Storefront operations) | `locale` arg / `Accept-Language` | errors carry `message` rendered per BR-F26-13 and `message_key`, `params` | Shopper-facing codes only (e.g. `INSUFFICIENT_STOCK`, `VOUCHER_EXPIRED`, `ADDRESS_POSTAL_CODE_INVALID`) |
 
 ### 9.3 Platform console operations (platform staff only; not exposed to tenants or MCP)
@@ -748,6 +748,12 @@ Enabled by user preference `ui.i18n_debug` or `?i18n_debug=1` (non-production en
 - **Debug mode** (§12.7): `setDebug` prefixes each text with its key (`⟦key⟧ …`) in development builds; `originOf(key)` tells override, translation or English. The hover card, amber underline and "Report translation issue" are not built.
 - **Bundle.** The runtime ships `intl-messageformat` (the ICU parser) instead of precompiled messages, as F26.2 decided; the ≤ 6 KB formatter budget of §14 does not hold and is revisited when bundles are measured.
 - **F25 messages.** The dashboard's own `defineMessage` (`shared/i18n/messages.ts`, descriptor `{key, source, description?}`) is unchanged and still the API F25 code uses; moving those declarations to `@commerce/messages` (translator context, `ui_element`) is the F25 modules' follow-up. Until then the extractor does not see them, so their catalogs are empty and the dashboard renders English.
+
+**Build note (hosted checkout in the shoppers' languages, ahead of F26.6/F26.8).** Built so the F30 page is not English-only for the first merchant:
+- `storefront_messages.get` (§9.2) with the `namespace` input (`storefront`, `hosted_checkout`, `errors`). It serves the published catalog of the resolved locale; environment overrides (§12.5), the ETag and the 5-minute cache headers come with the rest of F26.8.
+- Hand-written SQL in the F30 migration (`ui_namespace` row `hosted_checkout`; `ui_locale` rows): `bs` and `sr` added, `hr`, `bs` and `sr` set to `beta` with surfaces `{storefront_messages}` (§5.1 seed above).
+- The `i18n` CLI of the API gained `sync` (`ui_message.sync_from_source` from the `pnpm messages:extract` payload, §8.8 item 1) and `import` (the JSON form of `ui_translation.import`, origin `import`, §8.3 validation per text). The console, XLIFF/CSV and TMS sync stay in F26.6.
+- `packages/messages/translations/<locale>.json` holds the `bs`/`hr`/`sr` texts of the hosted checkout and of the errors it shows (the checkout problems of F15 are namespace `checkout`, served in English until that namespace joins `storefront_messages.get`), imported as `machine` until a native speaker reviews them.
 
 Parallelization: F26.1 → F26.2 are M0 (platform foundation). F26.3 and F26.4 run in parallel in M0/M1; every other module's slices depend only on the F26.1 declaration API (stubbed English runtime is acceptable until F26.3/4 land). F26.5–F26.10 are parallel in M1–M4. F26.11 runs continuously, gating launch.
 
