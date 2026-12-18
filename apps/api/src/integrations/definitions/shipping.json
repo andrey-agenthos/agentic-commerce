@@ -157,7 +157,7 @@
     "description": "Courier delivery in Bosnia and Herzegovina with cash on delivery.",
     "logo_url": "https://assets.commerce.example/integrations/bh_posta_express.svg",
     "regions": ["BA"],
-    "capabilities": ["labels.purchase", "labels.void", "tracking.poll", "cod"],
+    "capabilities": ["rates.quote", "labels.purchase", "labels.void", "tracking.poll", "cod"],
     "auth_type": "api_key",
     "credentials_schema": {
       "type": "object",
@@ -181,7 +181,69 @@
     },
     "settings_schema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "price_table": {
+          "type": "object",
+          "title": "Contract price table",
+          "properties": {
+            "currency": {
+              "type": "string",
+              "title": "Currency",
+              "minLength": 3,
+              "maxLength": 3
+            },
+            "bands": {
+              "type": "array",
+              "title": "Weight bands",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "max_weight_grams": {
+                    "type": "integer",
+                    "title": "Up to (g)",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "amount": {
+                    "type": "string",
+                    "title": "Price",
+                    "pattern": "^\\d+(\\.\\d{1,4})?$"
+                  }
+                },
+                "required": ["max_weight_grams", "amount"],
+                "additionalProperties": false
+              }
+            },
+            "cod_fee": {
+              "type": "string",
+              "title": "Cash on delivery fee",
+              "pattern": "^\\d+(\\.\\d{1,4})?$"
+            },
+            "estimated_days": {
+              "type": "object",
+              "title": "Delivery days",
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 60
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 60
+                }
+              },
+              "required": ["min", "max"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["currency", "bands"],
+          "additionalProperties": false
+        }
+      },
       "additionalProperties": false
     },
     "supports_test_mode": false,
@@ -204,7 +266,7 @@
     "description": "Courier delivery in Bosnia and Herzegovina with cash on delivery.",
     "logo_url": "https://assets.commerce.example/integrations/bex_express.svg",
     "regions": ["BA"],
-    "capabilities": ["labels.purchase", "labels.void", "tracking.poll", "cod"],
+    "capabilities": ["rates.quote", "labels.purchase", "labels.void", "tracking.poll", "cod"],
     "auth_type": "api_key",
     "credentials_schema": {
       "type": "object",
@@ -228,7 +290,69 @@
     },
     "settings_schema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "price_table": {
+          "type": "object",
+          "title": "Contract price table",
+          "properties": {
+            "currency": {
+              "type": "string",
+              "title": "Currency",
+              "minLength": 3,
+              "maxLength": 3
+            },
+            "bands": {
+              "type": "array",
+              "title": "Weight bands",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "max_weight_grams": {
+                    "type": "integer",
+                    "title": "Up to (g)",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "amount": {
+                    "type": "string",
+                    "title": "Price",
+                    "pattern": "^\\d+(\\.\\d{1,4})?$"
+                  }
+                },
+                "required": ["max_weight_grams", "amount"],
+                "additionalProperties": false
+              }
+            },
+            "cod_fee": {
+              "type": "string",
+              "title": "Cash on delivery fee",
+              "pattern": "^\\d+(\\.\\d{1,4})?$"
+            },
+            "estimated_days": {
+              "type": "object",
+              "title": "Delivery days",
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 60
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 60
+                }
+              },
+              "required": ["min", "max"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["currency", "bands"],
+          "additionalProperties": false
+        }
+      },
       "additionalProperties": false
     },
     "supports_test_mode": false,

@@ -8,6 +8,11 @@ import { AllowAllEntitlements, type Entitlements } from '../entitlements/ports.j
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { AdapterContracts, AdapterRegistry } from './adapters.js';
+import {
+  BIH_COURIERS,
+  createBihCourierAdapter,
+  pendingCourierApi,
+} from './connectors/bih-couriers.js';
 import { createAmazonSesAdapter } from './connectors/messaging/amazon-ses.js';
 import { createSmtpAdapter } from './connectors/messaging/smtp.js';
 import { createTwilioSmsAdapter } from './connectors/messaging/twilio-sms.js';
@@ -142,11 +147,23 @@ export function defaultContracts(): AdapterContracts {
   );
 }
 
-/** The built-in connectors of this deployment (F24 §9.9): Monri (F24.11), SES, SMTP and Twilio SMS (F24.13). */
+/**
+ * The built-in connectors of this deployment (F24 §9.9): Monri (F24.11), SES, SMTP and Twilio SMS
+ * (F24.13), and the BiH couriers (F24.12), whose HTTP side waits for the carriers' API packs
+ * (`pendingCourierApi`, §9.9.2).
+ */
 export function defaultAdapters(): AdapterRegistry {
   return new AdapterRegistry()
     .register('monri', paymentConnectorAdapter(createMonriConnector()))
     .register('amazon_ses', createAmazonSesAdapter())
     .register('smtp', createSmtpAdapter())
-    .register('twilio_sms', createTwilioSmsAdapter());
+    .register('twilio_sms', createTwilioSmsAdapter())
+    .register(
+      'bh_posta_express',
+      createBihCourierAdapter(BIH_COURIERS.bh_posta_express, pendingCourierApi()),
+    )
+    .register(
+      'bex_express',
+      createBihCourierAdapter(BIH_COURIERS.bex_express, pendingCourierApi()),
+    );
 }
