@@ -21,6 +21,10 @@ import {
   inventoryAdjustmentReasonUpdate,
   inventoryAvailability,
   inventoryBulkSet,
+  inventoryLowStockReport,
+  inventoryMove,
+  inventorySetBySku,
+  inventoryValuationSummary,
   inventoryCheckLines,
   inventoryExplainAvailability,
   inventoryFulfillableWarehouses,
@@ -79,6 +83,7 @@ import {
 } from './ports.js';
 import { pickupHandlers } from './pickup.handlers.js';
 import { reasonHandlers } from './reasons.js';
+import { reportHandlers } from './reports.handlers.js';
 import { stocktakeHandlers } from './stocktakes.handlers.js';
 import { transferHandlers } from './transfers.handlers.js';
 import { allocationHandlers } from './allocation.handlers.js';
@@ -164,6 +169,12 @@ export class InventoryModule
     this.handlers.implement(inventoryAdjustmentReasonCreate, reasons.create);
     this.handlers.implement(inventoryAdjustmentReasonUpdate, reasons.update);
     this.handlers.implement(inventoryAdjustmentReasonDelete, reasons.delete);
+
+    const reports = reportHandlers(this.deps);
+    this.handlers.implement(inventoryValuationSummary, reports.valuationSummary);
+    this.handlers.implement(inventoryLowStockReport, reports.lowStockReport);
+    this.handlers.implement(inventorySetBySku, reports.setBySku);
+    this.handlers.implement(inventoryMove, reports.move);
 
     const takes = stocktakeHandlers(this.deps);
     this.handlers.implement(stocktakeList, takes.list);

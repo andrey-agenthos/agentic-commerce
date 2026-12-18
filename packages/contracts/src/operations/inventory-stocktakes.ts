@@ -237,6 +237,7 @@ export const stocktakeComplete = registry.define({
     'Posts the variances as `stocktake` movements with the reason `count_correction` (one batch). Pending lines need `uncounted_policy`: `skip` leaves them, `zero` counts them as zero (BR-F10-64), else PENDING_LINES.',
   input: z.object({ id: Reference, uncounted_policy: z.enum(['skip', 'zero']).optional() }),
   output: StocktakeDetailSchema.extend({ batch_id: z.string() }),
+  destructive: true,
   permissions: ['inventory:stocktake_approve'],
 });
 
