@@ -215,6 +215,46 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  RETURN_NOT_ALLOWED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RETURN_NOT_ALLOWED',
+      source: 'This item cannot be returned.',
+      description:
+        'Message of the orders error code RETURN_NOT_ALLOWED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  RETURN_REASON_DETAILS_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RETURN_REASON_DETAILS_REQUIRED',
+      source: 'This return reason needs a comment or a photo.',
+      description:
+        'Message of the orders error code RETURN_REASON_DETAILS_REQUIRED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  RECEIVE_EXCEEDS_APPROVED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RECEIVE_EXCEEDS_APPROVED',
+      source: 'More items were received than the return approved.',
+      description:
+        'Message of the orders error code RECEIVE_EXCEEDS_APPROVED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  RESOLUTION_NOT_ALLOWED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RESOLUTION_NOT_ALLOWED',
+      source: 'This sales channel does not offer that return resolution.',
+      description:
+        'Message of the orders error code RESOLUTION_NOT_ALLOWED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type OrderErrorCode = keyof typeof ORDER_ERRORS;

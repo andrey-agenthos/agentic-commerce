@@ -274,6 +274,7 @@ export * from './operations/inventory-sync.js';
 export * from './operations/inventory-preorders.js';
 export * from './operations/inventory-notifications.js';
 export * from './operations/product-digital.js';
+export * from './operations/order-returns.js';
 export * from './operations/delivery-options.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';

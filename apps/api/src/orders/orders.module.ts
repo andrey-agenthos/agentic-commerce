@@ -1,4 +1,18 @@
 import {
+  returnReasonList,
+  returnReasonCreate,
+  returnReasonUpdate,
+  returnReasonDelete,
+  returnList,
+  returnGet,
+  returnEligibility,
+  returnCreate,
+  returnApprove,
+  returnReject,
+  returnMarkInTransit,
+  returnReceive,
+  returnComplete,
+  returnCancel,
   fulfillmentApprove,
   fulfillmentCancel,
   fulfillmentConfirmPacked,
@@ -66,6 +80,7 @@ import {
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
+import { returnHandlers } from './returns.js';
 import { ORDERS_AUTO_FULFILL_JOB, autoFulfillment } from './auto-fulfill.js';
 import { settingsHandlers } from './settings.js';
 import { ORDERS_UNPAID_JOB, unpaidOrders } from './unpaid.js';
@@ -194,6 +209,22 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     const h = riskService(this.deps).handlers;
     this.handlers.implement(orderPlaceHold, h.placeHold);
     this.handlers.implement(orderReleaseHold, h.releaseHold);
+    // F18.11 returns.
+    const rt = returnHandlers(this.deps);
+    this.handlers.implement(returnReasonList, rt.reasonList);
+    this.handlers.implement(returnReasonCreate, rt.reasonCreate);
+    this.handlers.implement(returnReasonUpdate, rt.reasonUpdate);
+    this.handlers.implement(returnReasonDelete, rt.reasonDelete);
+    this.handlers.implement(returnList, rt.list);
+    this.handlers.implement(returnGet, rt.get);
+    this.handlers.implement(returnEligibility, rt.eligibility);
+    this.handlers.implement(returnCreate, rt.create);
+    this.handlers.implement(returnApprove, rt.approve);
+    this.handlers.implement(returnReject, rt.reject);
+    this.handlers.implement(returnMarkInTransit, rt.markInTransit);
+    this.handlers.implement(returnReceive, rt.receive);
+    this.handlers.implement(returnComplete, rt.complete);
+    this.handlers.implement(returnCancel, rt.cancel);
     const r = refundHandlers(this.deps);
     this.handlers.implement(orderRefundCalculate, r.calculate);
     this.handlers.implement(orderRefundCreate, r.create);
