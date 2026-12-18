@@ -349,7 +349,8 @@ export async function createApp(
       taxes: { jobsConnection: jobsRedis, ...options.taxes },
       integrations: { jobsConnection: jobsRedis, ...options.integrations },
       payments: { jobsConnection: jobsRedis, ...options.payments },
-      media: { jobsConnection: jobsRedis, ...options.media },
+      // F09 §9.3: the pipeline runs in the API process until the worker has an object store.
+      media: { jobsConnection: jobsRedis, pipelineIntervalMs: 2000, ...options.media },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
       automations: { jobsConnection: jobsRedis, ...options.automations },
       orders: { jobsConnection: jobsRedis, ...options.orders },
