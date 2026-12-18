@@ -356,6 +356,65 @@ describe('extras (F15.12)', () => {
   });
 });
 
+describe('staff recalculate and metadata (§9.4)', () => {
+  it('recalculates on demand and patches public and private metadata', async () => {
+    const checkout = await ready(1);
+    const forced = ok<Json & { pricing_version: number; prices_calculated_at: string }>(
+      await t.call('POST', `/checkout/${checkout.id}/recalculate`, { force: true }),
+    );
+    expect(forced.prices_calculated_at).not.toBeNull();
+    const lazy = ok<{ prices_calculated_at: string }>(
+      await t.call('POST', `/checkout/${checkout.id}/recalculate`, {}),
+    );
+    expect(lazy.prices_calculated_at).toBe(forced.prices_calculated_at);
+
+    const patched = ok<{
+      metadata: Json;
+      private_metadata: Json;
+      version: number;
+      lines: { id: string }[];
+    }>(
+      await t.call('POST', `/checkout/${checkout.id}/metadata`, {
+        metadata: { source: 'phone' },
+        private_metadata: { 'app.crm': 'lead-7' },
+      }),
+    );
+    expect(patched.metadata).toMatchObject({ source: 'phone' });
+    expect(patched.private_metadata).toEqual({ 'app.crm': 'lead-7' });
+    const lineId = patched.lines[0]?.id ?? '';
+    const stale = await t.call('POST', `/checkout/${checkout.id}/metadata`, {
+      metadata: { x: '1' },
+      expected_version: patched.version - 1,
+    });
+    expect(stale.status).toBe(409);
+    const onLine = await t.call('POST', `/checkout/${checkout.id}/metadata`, {
+      line_id: lineId,
+      private_metadata: { a: '1' },
+    });
+    expect(onLine.status).toBe(422);
+    const line = ok<{ lines: { id: string; metadata: Json }[] }>(
+      await t.call('POST', `/checkout/${checkout.id}/metadata`, {
+        line_id: lineId,
+        metadata: { engraving: 'A.K.' },
+      }),
+    );
+    expect(line.lines.find((l) => l.id === lineId)?.metadata).toMatchObject({ engraving: 'A.K.' });
+    const events = (await t.app.eventsOf('checkout.metadata_updated')).filter(
+      (row) => (row.data as Json)['checkout_id'] === checkout.id,
+    );
+    expect(events).toHaveLength(2);
+
+    ok(await t.call('POST', '/checkout/expire', { ids: [checkout.id], reason: 'test' }));
+    const closed = await t.call('POST', `/checkout/${checkout.id}/recalculate`, {});
+    expect(errorCode(closed)).toBe('CHECKOUT_NOT_ACTIVE');
+    ok(
+      await t.call('POST', `/checkout/${checkout.id}/metadata`, {
+        private_metadata: { closed: 'yes' },
+      }),
+    );
+  });
+});
+
 describe('checkout.list (§9.4)', () => {
   type Page = {
     items: { id: string; status: string; email: string | null; line_count: number }[];

@@ -7,6 +7,8 @@ import {
   checkoutEmailUpdate,
   checkoutComplete,
   checkoutGet,
+  checkoutMetadataUpdate,
+  checkoutRecalculate,
   checkoutLinesAdd,
   checkoutLinesDelete,
   checkoutLinesUpdate,
@@ -181,6 +183,8 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutDeliveryClear, h.deliveryClear);
     this.handlers.implement(storefrontCheckoutComplete, h.complete);
     this.handlers.implement(checkoutGet, h.adminGet);
+    this.handlers.implement(checkoutRecalculate, h.adminRecalculate);
+    this.handlers.implement(checkoutMetadataUpdate, h.adminMetadataUpdate);
     this.handlers.implement(checkoutComplete, h.adminComplete);
   }
 }

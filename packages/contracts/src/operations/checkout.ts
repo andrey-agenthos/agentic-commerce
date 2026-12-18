@@ -803,6 +803,38 @@ export const checkoutList = registry.define({
   channelScoped: true,
 });
 
+export const checkoutRecalculate = registry.define({
+  name: 'checkout.recalculate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Recalculate a checkout',
+  summary:
+    'Runs the pricing pipeline for an active checkout now (prices, discounts, taxes, shipping, problems). Without `force` the stored prices stay when nothing that affects them changed; `force: true` always recalculates. Emits `checkout.updated` when the result changed. CHECKOUT_NOT_ACTIVE for completed or expired checkouts.',
+  input: z.object({ ...Id, force: z.boolean().optional() }),
+  output: AdminCheckoutSchema,
+  permissions: ['checkouts:write'],
+});
+
+export const checkoutMetadataUpdate = registry.define({
+  name: 'checkout.metadata_update',
+  surface: 'admin',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/metadata' },
+  title: 'Change the metadata of a checkout or line',
+  summary:
+    'Merges the patches into the public and private metadata of the checkout, or into the public metadata of one line with `line_id` (`private_metadata` is then INVALID); a null value removes the key. Staff may use any key. Works on checkouts in every status and does not recalculate prices. Emits `checkout.metadata_updated`.',
+  input: z.object({
+    ...Id,
+    metadata: Metadata.optional(),
+    private_metadata: Metadata.optional(),
+    line_id: Reference.optional(),
+    expected_version: ExpectedVersionSchema.optional(),
+  }),
+  output: AdminCheckoutSchema,
+  permissions: ['checkouts:write'],
+  supportsExpectedVersion: true,
+});
+
 export const checkoutRecoveryLink = registry.define({
   name: 'checkout.recovery_link',
   surface: 'admin',
