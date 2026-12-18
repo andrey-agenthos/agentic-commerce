@@ -331,6 +331,13 @@ export function stockHandlers(deps: InventoryDependencies) {
       .where(eq(schema.stock.id, row.id))
       .for('update');
     row = locked ?? row;
+    // §8.15: a warehouse mastered by an external system takes no manual adjustments.
+    const masters = await deps.connections.blockingAdjustments(row.warehouse_id);
+    if (masters.length > 0) {
+      throw inventoryError('WAREHOUSE_EXTERNALLY_MANAGED', 'warehouse_id', {
+        connection_ids: masters.map((id) => encodePublicId('con', id)),
+      });
+    }
 
     const delta = input.delta ?? (input.set_quantity ?? 0) - row.quantity_on_hand;
     if (input.delta === 0) throw invalid('delta', 'zero_delta');

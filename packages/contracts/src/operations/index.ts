@@ -126,6 +126,8 @@ import './inventory-stocktakes.js';
 export * from './inventory-stocktakes.js';
 import './inventory-reports.js';
 export * from './inventory-reports.js';
+import './inventory-sync.js';
+export * from './inventory-sync.js';
 import './delivery-options.js';
 export * from './delivery-options.js';
 import './attribute-assignment.js';
