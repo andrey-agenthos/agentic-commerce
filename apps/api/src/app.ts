@@ -52,6 +52,8 @@ import { DerivedGiftCardKeys } from './discounts/gift-card-codes.js';
 import type { PriceListsModuleConfig } from './price-lists/price-lists.module.js';
 import type { TaxesModuleConfig } from './taxes/taxes.module.js';
 import type { IntegrationsModuleConfig } from './integrations/integrations.module.js';
+import { RedisHandoffNonces } from './hosted-checkout/handoff.js';
+import type { HostedCheckoutModuleOptions } from './hosted-checkout/ports.js';
 import type { OrdersModuleOptions } from './orders/ports.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
 import type { PaymentsModuleConfig } from './payments/payments.module.js';
@@ -82,6 +84,7 @@ export async function createApp(
         ApiConfig,
         | 'cursorSigningKey'
         | 'previewSigningKey'
+        | 'hostedCheckoutUrl'
         | 'apiKeyPepper'
         | 'giftCardSecretKey'
         | 'dashboardOrigins'
@@ -142,6 +145,8 @@ export async function createApp(
     orders?: OrdersModuleOptions;
     /** F17: shipping ports; the Redis connection of the tracking poll job (F17.11). */
     shipping?: ShippingModuleOptions;
+    /** F30: handoff secret, nonce store and the hosted checkout origin; tests inject fakes. */
+    hostedCheckout?: Partial<HostedCheckoutModuleOptions>;
     /** F02.11: the retention, export storage and mailer behind the audit log screen; tests inject fakes. */
     auditLog?: AuditLogModuleOptions;
     /** F27: the ports of the layout module (references, assets, preview keys); tests inject fakes. */
@@ -259,6 +264,8 @@ export async function createApp(
     orders?: OrdersModuleOptions;
     /** F17: shipping ports; the Redis connection of the tracking poll job (F17.11). */
     shipping?: ShippingModuleOptions;
+    /** F30: handoff secret, nonce store and the hosted checkout origin. */
+    hostedCheckout?: HostedCheckoutModuleOptions;
     auditLog?: AuditLogModuleOptions;
     layouts?: Partial<LayoutsDependencies>;
     extensions?: Partial<SyncExtensionOptions>;
@@ -349,6 +356,13 @@ export async function createApp(
       shipping: { jobsConnection: jobsRedis, ...options.shipping },
       checkout: { jobsConnection: jobsRedis, ...options.checkout },
     }),
+    hostedCheckout: {
+      // §8.3: handoff keys derive from the platform's signing key; nonces are shared in Redis.
+      secret: config.cursorSigningKey ?? DEVELOPMENT_CURSOR_KEY,
+      ...(redis && { nonces: new RedisHandoffNonces(redis) }),
+      ...(config.hostedCheckoutUrl !== undefined && { platformUrl: config.hostedCheckoutUrl }),
+      ...options.hostedCheckout,
+    },
   };
   const silent = config.logLevel === 'silent';
   const documentationBaseUrl = `https://docs.${config.platformDomain}`;

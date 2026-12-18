@@ -37,6 +37,9 @@ import { ShippingModule } from './shipping/shipping.module.js';
 import { AppCarrierExtensions } from './extensions/carriers.js';
 import { AppShippingExtensions } from './extensions/shipping-methods.js';
 import { F18ReviewPurchases } from './orders/review-purchases.js';
+import { HostedCheckoutModule } from './hosted-checkout/hosted-checkout.module.js';
+import type { HostedCheckoutModuleOptions } from './hosted-checkout/ports.js';
+import { CustomerTokenExchange } from './customers/token-exchange.js';
 import type { ShippingModuleOptions } from './shipping/ports.js';
 import { PaymentsModule, type PaymentsModuleConfig } from './payments/payments.module.js';
 import { resolvePaymentsDependencies } from './payments/ports.js';
@@ -76,7 +79,7 @@ import {
   ChannelInventorySettingsProvider,
   channelWarehouseAssignments,
 } from './inventory/channel-inventory.js';
-import type { CustomersModuleOptions } from './customers/ports.js';
+import { resolveCustomerDependencies, type CustomersModuleOptions } from './customers/ports.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import type { MerchandisingModuleOptions } from './merchandising/ports.js';
 import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
@@ -166,6 +169,8 @@ export class AppModule implements OnApplicationShutdown {
       automations?: AutomationsModuleOptions;
       warehouses?: WarehousesModuleOptions;
       shipping?: ShippingModuleOptions;
+      /** F30: handoff secret, nonce store, hosted checkout origin; tests inject fakes. */
+      hostedCheckout?: HostedCheckoutModuleOptions;
       /** Ports of payments (F16): checkouts and orders (F15/F18), fraud connections; tests inject fakes. */
       payments?: PaymentsModuleConfig;
       webhooks?: WebhooksModuleOptions;
@@ -215,6 +220,7 @@ export class AppModule implements OnApplicationShutdown {
       automations,
       warehouses,
       shipping,
+      hostedCheckout,
       payments,
       webhooks,
       extensions,
@@ -345,6 +351,11 @@ export class AppModule implements OnApplicationShutdown {
                 appCarriers: new AppCarrierExtensions(extensionClient),
                 appMethods: new AppShippingExtensions(extensionClient),
                 ...shipping,
+              }),
+              // F30: the customer token exchange of C-26 d runs on F14's shopper auth instance.
+              HostedCheckoutModule.forRoot({
+                tokens: new CustomerTokenExchange(resolveCustomerDependencies(customers)),
+                ...hostedCheckout,
               }),
               ExtensionsModule.forRoot(extensionClient),
               DeveloperSettingsModule.forRoot(cachePurger ? { purger: cachePurger } : {}),

@@ -21,6 +21,9 @@ const ApiEnv = z.object({
   CURSOR_SIGNING_KEY: z.string().min(32).optional(),
   // Derives each environment's preview key for layout (F27) and page (F21) preview tokens.
   PREVIEW_SIGNING_KEY: z.string().min(32).optional(),
+  // F30: origin of the hosted checkout app; checkout URLs are `{origin}/{environment id}/c/{id}`
+  // until the F02 checkout hosts exist (C-26 a). Default http://localhost:3300.
+  HOSTED_CHECKOUT_URL: z.url().optional(),
   // Peppers the API key hashes (F04 §8.3). Required in production; development has a fixed value.
   API_KEY_PEPPER: z.string().min(32).optional(),
   API_KEY_PEPPER_ID: z.string().min(1).max(32).default('v1'),
@@ -66,6 +69,8 @@ export type ApiConfig = {
   cursorSigningKey: string;
   /** F27/F21 preview tokens; unset outside production: a development key. */
   previewSigningKey?: string;
+  /** F30: origin of the hosted checkout app (path-based environments until F02 checkout hosts). */
+  hostedCheckoutUrl?: string;
   apiKeyPepper: { id: string; secret: string };
   /** F13.12 gift card code keys; unset outside production: a development key. */
   giftCardSecretKey?: string;
@@ -127,6 +132,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     cursorSigningKey: parsed.CURSOR_SIGNING_KEY ?? DEVELOPMENT_CURSOR_KEY,
     ...(parsed.PREVIEW_SIGNING_KEY !== undefined && {
       previewSigningKey: parsed.PREVIEW_SIGNING_KEY,
+    }),
+    ...(parsed.HOSTED_CHECKOUT_URL !== undefined && {
+      hostedCheckoutUrl: parsed.HOSTED_CHECKOUT_URL.replace(/\/+$/, ''),
     }),
     apiKeyPepper: {
       id: parsed.API_KEY_PEPPER_ID,
