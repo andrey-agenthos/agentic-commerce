@@ -12,7 +12,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -28,9 +28,18 @@ jobs:
       - name: Format
         run: pnpm format:check
 
+      # 04 §7: one task at a time, because typed ESLint and tsc of the API need a 6 GB heap and
+      # several at once exhaust the runner (4 vCPUs, 16 GB).
+      - name: Lint, typecheck, build
+        run: pnpm turbo run lint typecheck build --concurrency 1
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
       # Tests start Postgres with Testcontainers on the runner's Docker (04 §7.4).
-      - name: Lint, typecheck, test, build
-        run: pnpm turbo run lint typecheck test build
+      - name: Test
+        run: pnpm turbo run test --concurrency 1 -- --maxWorkers=2
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
       # F26 §8.8: every message declaration and key reference is valid. On main the extraction
       # payload (input of ui_message.sync_from_source, F26.4) is kept as a build artifact.
