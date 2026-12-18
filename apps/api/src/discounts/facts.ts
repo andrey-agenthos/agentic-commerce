@@ -151,6 +151,10 @@ export interface CatalogueFactsSource {
   forProducts(productIds: readonly string[]): Promise<VariantFacts[]>;
   /** Live products of the environment in scope, by id, after `after` (keyset paging). */
   productIds(after: string | null, limit: number): Promise<string[]>;
+  /** Name and thumbnail asset (raw id: the `thumbnail` role, else the first gallery image). */
+  summaries(
+    productIds: readonly string[],
+  ): Promise<Map<string, { name: string; thumbnailAssetId: string | null }>>;
 }
 
 const uuidList = (ids: readonly string[]) =>
@@ -202,6 +206,21 @@ export class DbCatalogueFacts implements CatalogueFactsSource {
         ${after === null ? sql`` : sql`and id > ${after}::uuid`}
       order by id limit ${limit}`);
     return rows.rows.map((row) => row.id);
+  }
+
+  async summaries(
+    productIds: readonly string[],
+  ): Promise<Map<string, { name: string; thumbnailAssetId: string | null }>> {
+    if (productIds.length === 0) return new Map();
+    const rows = await db.execute<{ id: string; name: string; asset_id: string | null }>(sql`
+      select p.id, p.name,
+        (select m.asset_id from product_media m
+          where m.product_id = p.id and m.role in ('thumbnail', 'gallery')
+          order by (m.role = 'thumbnail') desc, m.sort_order, m.id limit 1) as asset_id
+      from product p where p.id in (${uuidList(productIds)})`);
+    return new Map(
+      rows.rows.map((row) => [row.id, { name: row.name, thumbnailAssetId: row.asset_id }]),
+    );
   }
 
   async #complete(rows: BaseRow[]): Promise<VariantFacts[]> {

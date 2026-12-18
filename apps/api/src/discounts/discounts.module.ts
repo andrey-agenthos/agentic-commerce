@@ -49,6 +49,7 @@ import {
   promotionGet,
   promotionList,
   promotionMatchedVariants,
+  promotionPreviewMatches,
   promotionOffersForProduct,
   promotionPause,
   promotionResume,
@@ -239,6 +240,7 @@ export class DiscountsModule
     this.handlers.implement(promotionValidatePredicate, p.validatePredicate);
     const c = catalogueHandlers(this.deps);
     this.handlers.implement(promotionMatchedVariants, c.matchedVariants);
+    this.handlers.implement(promotionPreviewMatches, c.previewMatches);
     this.handlers.implement(promotionOffersForProduct, c.offersForProduct);
     this.handlers.implement(discountEvaluate, evaluateHandlers(this.deps).evaluate);
     const v = voucherHandlers(this.deps);

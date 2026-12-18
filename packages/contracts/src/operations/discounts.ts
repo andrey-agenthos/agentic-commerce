@@ -907,6 +907,46 @@ export const promotionMatchedVariants = registry.define({
   http: { method: 'GET', path: '/promotion/{id}/matched-variants' },
 });
 
+export const PREVIEW_WARNING_CODES = ['CHANNEL_REQUIRED_FOR_PRICE', 'PREVIEW_TRUNCATED'] as const;
+
+export const promotionPreviewMatches = registry.define({
+  name: 'promotion.preview_matches',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Preview what a catalogue predicate matches',
+  summary:
+    'Counts the products and variants an unsaved catalogue predicate (minus `exclude_predicate`) matches, published or not, with a sample of up to `sample_size` products. Price, on_sale and is_published leaves need `channel_id`; without it they match nothing and the answer warns CHANNEL_REQUIRED_FOR_PRICE. The live counter of the promotion builder.',
+  input: z.object({
+    predicate: Json,
+    exclude_predicate: Json.optional(),
+    channel_id: z.string().min(1).max(300).optional(),
+    sample_size: z.number().int().min(0).max(50).default(10),
+  }),
+  output: z.object({
+    product_count: z.number().int(),
+    variant_count: z.number().int(),
+    sample: z.array(
+      z.object({
+        product_id: z.string(),
+        name: z.string(),
+        thumbnail: z.string().nullable(),
+        variant_count: z.number().int(),
+        price_range: z
+          .object({ min: z.string(), max: z.string(), currency: z.string() })
+          .nullable(),
+      }),
+    ),
+    warnings: z.array(
+      z.object({
+        code: z.enum(PREVIEW_WARNING_CODES),
+        scanned_products: z.number().int().optional(),
+      }),
+    ),
+  }),
+  permissions: ['discounts:read'],
+  http: { method: 'POST', path: '/promotion/preview-matches' },
+});
+
 const OfferMoney = z.object({ amount: z.string(), currency: z.string() });
 
 export const PromotionOfferSchema = z.object({
