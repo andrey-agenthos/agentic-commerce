@@ -335,6 +335,46 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  EDIT_NOT_ALLOWED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EDIT_NOT_ALLOWED',
+      source: 'This order cannot be edited now.',
+      description:
+        'Message of the order error code EDIT_NOT_ALLOWED (starting an order edit on an order whose status, edit window, payment or hold does not allow it; `details.reason` says which), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EDIT_SESSION_EXISTS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EDIT_SESSION_EXISTS',
+      source: 'This order is already being edited. Finish or discard that edit first.',
+      description:
+        'Message of the order error code EDIT_SESSION_EXISTS (starting an order edit while another edit of the order is open; `details.edit_id` names it), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_EDIT_OPERATION: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVALID_EDIT_OPERATION',
+      source: 'One of the staged changes cannot be applied to this order.',
+      description:
+        'Message of the order error code INVALID_EDIT_OPERATION (staging an order edit operation that does not fit the order; `details.index` and `details.code` say which and why), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EDIT_EXPIRED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EDIT_EXPIRED',
+      source: 'This edit is closed. Start a new edit of the order.',
+      description:
+        'Message of the order error code EDIT_EXPIRED (staging, previewing or committing an order edit that was committed, discarded or expired), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type OrderErrorCode = keyof typeof ORDER_ERRORS;

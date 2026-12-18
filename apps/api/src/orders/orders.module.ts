@@ -13,6 +13,12 @@ import {
   returnReceive,
   returnComplete,
   returnCancel,
+  orderEditBegin,
+  orderEditCommit,
+  orderEditDiscard,
+  orderEditGet,
+  orderEditPreview,
+  orderEditStage,
   draftOrderApplyVoucher,
   draftOrderBulkDelete,
   draftOrderCalculate,
@@ -108,6 +114,7 @@ import {
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
 import { draftHandlers } from './draft.handlers.js';
+import { editHandlers } from './edit.handlers.js';
 import { invoiceHandlers } from './invoice.handlers.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { returnHandlers } from './returns.js';
@@ -293,6 +300,13 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(draftOrderComplete, dr.complete);
     this.handlers.implement(draftOrderDelete, dr.delete);
     this.handlers.implement(draftOrderBulkDelete, dr.bulkDelete);
+    const ed = editHandlers(this.deps);
+    this.handlers.implement(orderEditBegin, ed.begin);
+    this.handlers.implement(orderEditGet, ed.get);
+    this.handlers.implement(orderEditStage, ed.stage);
+    this.handlers.implement(orderEditPreview, ed.preview);
+    this.handlers.implement(orderEditCommit, ed.commit);
+    this.handlers.implement(orderEditDiscard, ed.discard);
     this.handlers.implement(channelOrderSettingsGet, s.get);
     this.handlers.implement(channelOrderSettingsUpdate, s.update);
   }

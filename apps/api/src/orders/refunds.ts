@@ -584,6 +584,10 @@ type RefundFields = {
   manualReference: string | null;
   idempotencyKey: string | null;
   settlement: boolean;
+  /** F18.11: the return the refund resolves (`reason_code = return`). */
+  returnId?: string | null;
+  /** F18.10: the order edit whose balance the refund gives back. */
+  editId?: string | null;
 };
 
 async function insertRefund(
@@ -613,6 +617,8 @@ async function insertRefund(
       reason: fields.reason,
       reason_code: fields.reasonCode,
       reason_customer_visible: fields.reasonCustomerVisible,
+      return_id: fields.returnId ?? null,
+      edit_id: fields.editId ?? null,
       transaction_id:
         computed.instruments.find((instrument) => instrument.transactionId)?.transactionId ?? null,
       // Planned split; replaced by what F16 holds once executed.
@@ -1014,6 +1020,8 @@ export class RefundService implements OrderRefunds {
       execute: boolean;
       lines: readonly CancellationRefundLine[];
       settlement?: boolean;
+      /** F18.10: an order edit's balance (`reason_code = order_edit`, `edit_id`). */
+      edit?: { id: string; reason: string | null; notifyCustomer: boolean };
     },
   ): Promise<{ refundId: string } | null> {
     if (refund.amount <= 0n) return null;
@@ -1022,13 +1030,14 @@ export class RefundService implements OrderRefunds {
     const toOriginal = refund.amount < online ? refund.amount : online;
     const fields: RefundFields = {
       method: 'original_payment',
-      reason: null,
-      reasonCode: 'cancellation',
+      reason: refund.edit?.reason ?? null,
+      reasonCode: refund.edit ? 'order_edit' : 'cancellation',
       reasonCustomerVisible: false,
-      notifyCustomer: true,
+      notifyCustomer: refund.edit?.notifyCustomer ?? true,
       manualReference: null,
       idempotencyKey: null,
       settlement: refund.settlement ?? false,
+      editId: refund.edit?.id ?? null,
     };
     const base: RefundRequestInput = {
       lines: [],

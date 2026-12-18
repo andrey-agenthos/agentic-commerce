@@ -132,9 +132,12 @@ const ACTIONS: readonly {
   },
   {
     action: 'edit',
-    operation: 'order_edit.begin',
+    operation: 'order.edit_begin',
     permission: 'orders:edit',
-    when: (o) => ['unconfirmed', 'unfulfilled', 'partially_fulfilled'].includes(o.status),
+    // BR-F18-27; the window and payment rules are checked by `order.edit_begin` (F18.10).
+    when: (o) =>
+      ['unconfirmed', 'unfulfilled', 'partially_fulfilled'].includes(o.status) &&
+      !(o.is_on_hold && o.hold_reason === 'payment_review'),
   },
   {
     action: 'add_note',

@@ -371,6 +371,8 @@ export interface OrderRefunds {
       execute: boolean;
       lines: readonly CancellationRefundLine[];
       settlement?: boolean;
+      /** F18.10: an order edit's balance (`reason_code = order_edit`, `edit_id`). */
+      edit?: { id: string; reason: string | null; notifyCustomer: boolean };
     },
   ): Promise<{ refundId: string } | null>;
 }

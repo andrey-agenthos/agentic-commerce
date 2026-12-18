@@ -873,7 +873,7 @@ export const orderRefund = pgTable(
     reason_id: uuid('reason_id'),
     reason_customer_visible: boolean('reason_customer_visible').notNull().default(false),
     return_id: uuid('return_id'),
-    edit_id: uuid('edit_id'),
+    edit_id: uuid('edit_id').references((): AnyPgColumn => orderEdit.id, { onDelete: 'set null' }),
     transaction_id: uuid('transaction_id').references(() => paymentTransaction.id, {
       onDelete: 'set null',
     }),
@@ -916,6 +916,50 @@ export const orderRefund = pgTable(
   ],
 );
 export type OrderRefundRow = typeof orderRefund.$inferSelect;
+
+/** F18 §5.16 `order_edit`: a staged edit of a placed order (slice F18.10). */
+export const ORDER_EDIT_STATUSES = ['open', 'committed', 'discarded', 'expired'] as const;
+export const orderEdit = pgTable(
+  'order_edit',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id')
+      .notNull()
+      .references(() => salesOrder.id, { onDelete: 'cascade' }),
+    status: text('status').$type<(typeof ORDER_EDIT_STATUSES)[number]>().notNull().default('open'),
+    base_order_version: integer('base_order_version').notNull(),
+    operations: jsonb('operations')
+      .$type<Record<string, unknown>[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    reevaluate_discounts: boolean('reevaluate_discounts').notNull().default(false),
+    recompute_shipping: boolean('recompute_shipping').notNull().default(false),
+    preview: jsonb('preview').$type<Record<string, unknown>>(),
+    reason: text('reason'),
+    notify_customer: boolean('notify_customer').notNull().default(true),
+    balance_action: jsonb('balance_action').$type<{
+      type: string;
+      mode: string | null;
+      amount: string;
+    }>(),
+    expires_at: timestamptz('expires_at')
+      .notNull()
+      .default(sql`now() + interval '2 hours'`),
+    committed_at: timestamptz('committed_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    oneOf('order_edit_status_enum', t.status, ORDER_EDIT_STATUSES),
+    check('order_edit_operations_max', sql`jsonb_array_length(${t.operations}) <= 200`),
+    check('order_edit_reason_length', sql`${t.reason} IS NULL OR char_length(${t.reason}) <= 500`),
+    uniqueIndex('ux_oed_open')
+      .on(t.environment_id, t.order_id)
+      .where(sql`${t.status} = 'open'`),
+    index('ix_oed_order').on(t.environment_id, t.order_id, t.created_at),
+  ],
+);
+export type OrderEditRow = typeof orderEdit.$inferSelect;
 
 /** F18 §5.12 `order_refund_line`. */
 export const orderRefundLine = pgTable(
