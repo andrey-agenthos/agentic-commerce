@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { DeliveryOptionSchema, FreeShippingProgressSchema } from './delivery-options.js';
+import { NearMissHintSchema } from './discounts.js';
 import { registry } from './registry.js';
 
 export const CHECKOUT_STATUS_VALUES = ['active', 'completing', 'completed', 'expired'] as const;
@@ -431,6 +432,35 @@ export const checkoutLinesDelete = registry.define({
   }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
+});
+
+export const checkoutAcknowledgePriceChanges = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.acknowledge_price_changes',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/acknowledge-price-changes' },
+  title: 'Acknowledge price changes in a checkout',
+  summary:
+    'The shopper has seen the new prices: the `PRICE_CHANGED` problems of the given lines (all lines when `line_ids` is omitted) are cleared and their current unit price becomes the price they last saw (`prior_unit_price`). An order promotion or code is not a price change (BR-F15-26). Errors: LINE_NOT_FOUND.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    line_ids: z.array(Reference).min(1).max(MAX_LINES_PER_CALL).optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutDiscountHints = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.discount_hints',
+  kind: 'get',
+  http: { method: 'GET', path: '/checkout/{id}/discount-hints' },
+  title: 'Get the discount hints of a checkout',
+  summary:
+    'The near-miss hints of the cart (F13 §8.13): offers and attached codes the cart is close to, such as "Add 30,00 KM more to get 20 KM off", ordered and capped by the discount settings, in the cart locale. Read-only; computed from the stored cart (lines at their base prices, codes, customer, delivery).',
+  input: z.object({ ...Id, locale: z.string().max(35).optional() }),
+  output: z.object({ hints: z.array(NearMissHintSchema) }),
 });
 
 export const checkoutEmailUpdate = registry.define({

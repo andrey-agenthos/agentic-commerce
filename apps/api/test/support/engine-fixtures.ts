@@ -101,6 +101,9 @@ export function promotion(extra: Partial<PromotionConfig>): PromotionConfig {
     exclude_price_list_items: true,
     exclude_predicate: null,
     rules: [],
+    near_miss_enabled: true,
+    near_miss_template: null,
+    near_miss_templates: {},
     ...extra,
   };
 }
@@ -189,7 +192,12 @@ export function config(
     currency: 'PLN',
     decimals: 2,
     version: 'dcv_test',
-    settings: { gift_cards_discountable: false, exclusive_scenario_limit: 5 },
+    settings: {
+      gift_cards_discountable: false,
+      exclusive_scenario_limit: 5,
+      near_miss_max_gap_percent: 50,
+      near_miss_max_hints: 3,
+    },
     usage: {},
     promotions,
     vouchers: vouchers.map((v) => ({ code: v.code, voucher: v, error: null })),

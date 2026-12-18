@@ -34,6 +34,9 @@ import {
   storeCreditLiabilityReport,
   storeCreditTransactionList,
   storefrontCustomerStoreCredit,
+  discountExplainCheckout,
+  discountSimulate,
+  discountSimulateCheckout,
   discountSettingsGet,
   discountSettingsUpdate,
   promotionActivate,
@@ -99,6 +102,7 @@ import { catalogueCache, DISCOUNTS_REFRESH_JOB } from './catalogue-cache.js';
 import { catalogueHandlers } from './catalogue.handlers.js';
 import { evaluateHandlers } from './evaluate.handlers.js';
 import { giftCardHandlers } from './gift-card.handlers.js';
+import { simulateHandlers } from './simulate.handlers.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
   resolveDiscountDependencies,
@@ -243,6 +247,11 @@ export class DiscountsModule
     this.handlers.implement(promotionPreviewMatches, c.previewMatches);
     this.handlers.implement(promotionOffersForProduct, c.offersForProduct);
     this.handlers.implement(discountEvaluate, evaluateHandlers(this.deps).evaluate);
+    // F13.11 simulator.
+    const sim = simulateHandlers(this.deps);
+    this.handlers.implement(discountSimulate, sim.simulate);
+    this.handlers.implement(discountSimulateCheckout, sim.simulateCheckout);
+    this.handlers.implement(discountExplainCheckout, sim.explainCheckout);
     const v = voucherHandlers(this.deps);
     this.handlers.implement(voucherCreate, v.create);
     this.handlers.implement(voucherUpdate, v.update);

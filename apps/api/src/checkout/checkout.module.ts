@@ -1,4 +1,5 @@
 import {
+  checkoutAcknowledgePriceChanges,
   checkoutAddressFromAccount,
   checkoutBillingAddressUpdate,
   checkoutCustomerAttach,
@@ -17,6 +18,7 @@ import {
   checkoutStoreCreditSet,
   checkoutDeliveryClear,
   checkoutDeliveryOptions,
+  checkoutDiscountHints,
   checkoutSetDelivery,
   channelCheckoutSettingsGet,
   channelCheckoutSettingsUpdate,
@@ -170,6 +172,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutLinesAdd, h.linesAdd);
     this.handlers.implement(checkoutLinesUpdate, h.linesUpdate);
     this.handlers.implement(checkoutLinesDelete, h.linesDelete);
+    this.handlers.implement(checkoutAcknowledgePriceChanges, h.acknowledgePriceChanges);
     this.handlers.implement(checkoutEmailUpdate, h.emailUpdate);
     this.handlers.implement(storefrontCheckoutMetadataUpdate, h.metadataUpdate);
     this.handlers.implement(checkoutShippingAddressUpdate, h.shippingAddressUpdate);
@@ -181,6 +184,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutPromoCodeRemove, h.promoCodeRemove);
     this.handlers.implement(checkoutStoreCreditSet, h.storeCreditSet);
     this.handlers.implement(checkoutDeliveryOptions, h.deliveryOptions);
+    this.handlers.implement(checkoutDiscountHints, h.discountHints);
     this.handlers.implement(checkoutSetDelivery, h.setDelivery);
     this.handlers.implement(checkoutDeliveryClear, h.deliveryClear);
     this.handlers.implement(storefrontCheckoutComplete, h.complete);

@@ -266,6 +266,7 @@ export * from './operations/shipment-tracking.js';
 export * from './shipping/index.js';
 export { SHIPPING_ERRORS, shippingError, type ShippingErrorCode } from './shipping-errors.js';
 export { PAYMENT_ERRORS, paymentError, type PaymentErrorCode } from './payment-errors.js';
+export { DISCOUNT_EXPLAIN_MESSAGES, DISCOUNT_HINT_MESSAGES, fillHint } from './discount-hints.js';
 export { CONTENT_ERRORS, contentError, type ContentErrorCode } from './content-errors.js';
 export { WAREHOUSE_ERRORS, warehouseError, type WarehouseErrorCode } from './warehouse-errors.js';
 export * from './operations/inventory.js';

@@ -233,26 +233,58 @@ export type ConfigSources = {
   gifts: GiftCatalog;
 };
 
+/** `discount.simulate*` (§9.x, F13.11): what the simulator changes in the configuration. */
+export type Simulation = {
+  /** Draft promotions are evaluated as live; scheduled ones are labelled in the trace. */
+  includeDrafts: boolean;
+  /** Only these promotions (raw ids); empty or absent: all. */
+  promotionIds?: readonly string[];
+  /** Redemption limits and budgets of promotions are not applied. */
+  ignoreLimits: boolean;
+};
+
 /** Everything one evaluation of `ctx` reads, loaded in the environment in scope. */
 export async function loadDiscountConfig(
   environmentId: string,
   ctx: EngineContext,
   sources: ConfigSources,
+  simulation?: Simulation,
 ): Promise<DiscountConfig> {
+  const statuses: PromotionConfig['status'][] = [...CANDIDATE_STATUSES];
+  if (simulation?.includeDrafts) statuses.push('draft');
+  const only = simulation?.promotionIds?.length ? [...simulation.promotionIds] : null;
   const promotions = await loadPromotions(
     and(
-      inArray(schema.promotion.status, [...CANDIDATE_STATUSES]),
+      inArray(schema.promotion.status, statuses),
       eq(schema.promotion.environment_id, environmentId),
+      only ? inArray(schema.promotion.id, only) : undefined,
     ),
     { channelId: ctx.channel.id },
   );
+  if (simulation?.includeDrafts) {
+    for (const p of promotions) {
+      if (p.status === 'draft') {
+        p.simulated_status = 'draft';
+        // Evaluated as it would run once scheduled: its own window still applies.
+        p.status = 'active';
+      } else if (p.status === 'scheduled') {
+        p.simulated_status = 'scheduled';
+      }
+    }
+  }
   const vouchers = await lookupVouchers(ctx);
   const settingsRow = await loadSettings(environmentId);
   const settings = {
     gift_cards_discountable: settingsRow.gift_cards_discountable,
     exclusive_scenario_limit: settingsRow.exclusive_scenario_limit,
+    near_miss_max_gap_percent: settingsRow.near_miss_max_gap_percent,
+    near_miss_max_hints: settingsRow.near_miss_max_hints,
   };
-  const usage = await loadUsage(ctx, promotions, vouchers);
+  const loaded = await loadUsage(ctx, promotions, vouchers);
+  // The simulator's `ignore_limits`: promotion limits and budgets see no usage.
+  const usage: typeof loaded = simulation?.ignoreLimits
+    ? Object.fromEntries(Object.entries(loaded).filter(([key]) => !key.startsWith('p:')))
+    : loaded;
   const variantIds = [...new Set(ctx.lines.map((line) => line.variant_id))];
   const facts = await sources.facts.forVariants(variantIds);
   const giftIds = new Set<string>();

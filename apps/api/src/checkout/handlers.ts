@@ -6,7 +6,9 @@ import {
   customerError,
   discountError,
   type DiscountErrorCode,
+  type checkoutAcknowledgePriceChanges,
   type checkoutDeliveryClear,
+  type checkoutDiscountHints,
   type checkoutDeliveryOptions,
   type checkoutSetDelivery,
   type checkoutPromoCodeAdd,
@@ -34,13 +36,14 @@ import {
   type storefrontCheckoutGet,
   type storefrontCheckoutMetadataUpdate,
 } from '@commerce/contracts';
-import { and, db, eq, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
 import { normalizeEmail } from '../customers/rules.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import {
   addressProblems,
+  deliveryPhone,
   inputOfAccountAddress,
   validateAddress,
   type CheckoutAddress,
@@ -120,6 +123,8 @@ type MutationResult = {
   changes?: Record<string, [unknown, unknown]>;
   /** No `checkout.updated` (the operation emits its own event). */
   silent?: boolean;
+  /** Recalculate even when the price hash is unchanged (an input outside the hash changed). */
+  force?: boolean;
 };
 
 /** The pricing pipeline of the checkout module's dependencies. */
@@ -221,7 +226,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     const changed = noLineChanges();
     const result = await apply({ row, lines, settings, changed });
     const touched = await touchAndBump(context, row, settings, result.patch);
-    const priced = await recalculate(pipeline, touched);
+    const priced = await recalculate(pipeline, touched, { force: result.force === true });
     const changes = result.changes ?? {};
     if (
       result.silent !== true &&
@@ -450,6 +455,35 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     const priced = await mutate(context, input, async ({ row, lines, settings, changed }) => {
       await deleteLines(lineContext(context, row, settings), lines, input.line_ids, changed);
       return {};
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  /**
+   * BR-F15-26: the shopper saw the new prices. The lines' prior price is cleared and the forced
+   * recalculation sets it to the current catalogue unit price, which clears `PRICE_CHANGED`.
+   */
+  const acknowledgePriceChanges: OperationHandler<typeof checkoutAcknowledgePriceChanges> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ lines }) => {
+      const ids =
+        input.line_ids === undefined
+          ? lines.map((line) => line.id)
+          : input.line_ids.map((ref, index) => {
+              const id = decodePublicId('chl', ref);
+              const line = id === undefined ? undefined : lines.find((l) => l.id === id);
+              if (!line) throw checkoutError('LINE_NOT_FOUND', `line_ids.${String(index)}`);
+              return line.id;
+            });
+      if (ids.length > 0) {
+        await db
+          .update(schema.checkoutLine)
+          .set({ prior_unit_price_amount: null })
+          .where(inArray(schema.checkoutLine.id, ids));
+      }
+      return { force: true };
     });
     return presentCheckout(priced.row, priced.lines);
   };
@@ -847,6 +881,36 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     };
   };
 
+  /**
+   * F13.11 near-miss hints (F13 §8.13): F13 evaluates the stored cart (lines at their step-1 base
+   * prices, codes, customer, delivery) with hints on, in the checkout locale. Nothing is written.
+   */
+  const discountHints: OperationHandler<typeof checkoutDiscountHints> = async (input, context) => {
+    const row = await loadStorefrontCheckout(context, input.id);
+    context.cache?.private();
+    const engine = deps.steps.discounts;
+    if (row.status !== 'active' || !engine.hints) return { hints: [] };
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), deps.now());
+    if (input.locale) ctx.locale = input.locale;
+    const lines = (await linesOf(row.id)).filter(
+      (line) => line.line_kind !== 'bundle_component' && !line.is_gift,
+    );
+    const delivery = await loadDelivery(row.id);
+    const hints = await engine.hints(
+      ctx,
+      lines.map((line) => ({
+        lineId: line.id,
+        variantId: line.variant_id,
+        productId: line.product_id,
+        quantity: line.quantity,
+        baseUnit: unitsOf(line.base_unit_price_amount),
+        hasOverride: line.price_override_amount !== null,
+      })),
+      delivery === null ? null : unitsOf(delivery.quoted_price_amount),
+    );
+    return { hints };
+  };
+
   const setDelivery: OperationHandler<typeof checkoutSetDelivery> = async (input, context) => {
     const priced = await mutate(context, input, async ({ row, lines }) => {
       const facts = deliveryFactsOf(lines);
@@ -854,16 +918,17 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       const now = deps.now();
       const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
       const before = ctx.delivery?.optionId ?? null;
+      const phone = await deliveryPhone(input.phone, row);
       const { option, snapshot } = await deps.delivery.validate(ctx, facts, {
         optionId: input.option_id,
         pickupPointId: input.pickup_point_id,
-        phone: input.phone,
+        phone,
       });
       await storeDelivery(
         row,
         option,
         snapshot,
-        { pickupPointId: input.pickup_point_id ?? null, phone: input.phone ?? null },
+        { pickupPointId: input.pickup_point_id ?? null, phone: phone ?? null },
         now,
       );
       return { changes: { delivery: [before, option.id] } };
@@ -1096,6 +1161,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     linesAdd,
     linesUpdate,
     linesDelete,
+    acknowledgePriceChanges,
     emailUpdate,
     metadataUpdate,
     shippingAddressUpdate,
@@ -1107,6 +1173,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     promoCodeRemove,
     storeCreditSet,
     deliveryOptions,
+    discountHints,
     setDelivery,
     deliveryClear,
     complete: completionHandler(deps, pipeline).storefrontComplete,

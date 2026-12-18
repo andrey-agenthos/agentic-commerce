@@ -1130,6 +1130,8 @@ export const DiscountContextSchema = z.object({
   selected_gift_variants: z.record(z.string(), z.string()).default({}),
   checkout_metadata: Json.default({}),
   trace: z.boolean().default(false),
+  /** §8.13 near-miss hints in the result (F13.11). */
+  hints: z.boolean().default(false),
 });
 export type DiscountContextInput = z.input<typeof DiscountContextSchema>;
 
@@ -1162,6 +1164,51 @@ export const AppliedDiscountSchema = z.object({
   ),
 });
 export type AppliedDiscount = z.infer<typeof AppliedDiscountSchema>;
+
+const HintMoney = z.object({ amount: z.string(), currency: z.string() });
+
+/** §8.13 NearMissHint (F13.11): a threshold the cart is close to. */
+export const NearMissHintSchema = z.object({
+  id: z.string(),
+  kind: z.enum([
+    'subtotal_threshold',
+    'quantity_threshold',
+    'bundle_incomplete',
+    'free_shipping_threshold',
+  ]),
+  source: z.object({
+    type: z.enum(['promotion', 'voucher', 'shipping_method']),
+    id: z.string(),
+    rule_id: z.string().nullable(),
+    voucher_code: z.string().nullable(),
+  }),
+  threshold: HintMoney.nullable(),
+  current: HintMoney.nullable(),
+  missing_amount: HintMoney.nullable(),
+  missing_quantity: z.number().int().nullable(),
+  progress: z.number(),
+  reward_preview: z
+    .object({
+      value_type: z.enum(REWARD_VALUE_TYPES),
+      value: z.string(),
+      label: z.string(),
+      estimated_discount: HintMoney.nullable(),
+    })
+    .nullable(),
+  missing_groups: z.array(
+    z.object({
+      group_id: z.string(),
+      label: z.string(),
+      quantity: z.number().int(),
+      selector_ref: z.string(),
+    }),
+  ),
+  message: z.string(),
+  /** The F26 key of `message` when it is the default text (null for a promotion's own template). */
+  message_key: z.string().nullable(),
+  terms_url: z.string().nullable(),
+});
+export type NearMissHint = z.infer<typeof NearMissHintSchema>;
 
 /** §8.1.2 `DiscountResult`. */
 export const DiscountResultSchema = z.object({
@@ -1228,6 +1275,8 @@ export const DiscountResultSchema = z.object({
           id: z.string(),
           name: z.string(),
           type_of: z.string(),
+          /** `discount.simulate`: a draft or scheduled promotion evaluated as if it were live. */
+          simulated_status: z.enum(['draft', 'scheduled']).optional(),
         }),
         status: z.enum(['applied', 'not_applied']),
         amount: EngineMoney.nullable(),
@@ -1242,6 +1291,8 @@ export const DiscountResultSchema = z.object({
       }),
     )
     .nullable(),
+  /** §8.13 near-miss hints when `hints` was asked for; otherwise empty. */
+  hints: z.array(NearMissHintSchema),
 });
 export type DiscountResult = z.infer<typeof DiscountResultSchema>;
 
@@ -1251,7 +1302,7 @@ export const discountEvaluate = registry.define({
   kind: 'read_action',
   title: 'Evaluate discounts',
   summary:
-    'Runs the discount engine (§8.1) on a cart: catalogue promotions, order promotions and spend tiers, vouchers and loyalty discounts with their allocation, gift rewards and, with `shipping.price`, shipping discounts; customer eligibility, redemption limits and budgets (soft: live reservations of other checkouts count), combinability, the voucher-versus-order best choice and exclusive scenarios. Writes nothing. The same input gives a byte-identical result and the same `input_hash` while `config_version` is unchanged. Line offers and hints join with their slices.',
+    'Runs the discount engine (§8.1) on a cart: catalogue promotions, order promotions and spend tiers, vouchers and loyalty discounts with their allocation, gift rewards and, with `shipping.price`, shipping discounts; customer eligibility, redemption limits and budgets (soft: live reservations of other checkouts count), combinability, the voucher-versus-order best choice and exclusive scenarios. Writes nothing. The same input gives a byte-identical result and the same `input_hash` while `config_version` is unchanged. With `hints`, the near-miss hints of §8.13 (F13.11). Line offers join with their slice.',
   input: DiscountContextSchema,
   output: DiscountResultSchema,
   permissions: ['checkouts:write'],
@@ -1293,4 +1344,105 @@ export const discountValidateCode = registry.define({
   output: ValidateCodeResultSchema,
   permissions: ['checkouts:write'],
   http: { method: 'POST', path: '/discount/validate-code' },
+});
+
+// ---------------------------------------------------------------------------------------------
+// F13.11 simulator (§9.x): the engine on a hypothetical cart or a real checkout, read-only, with
+// the trace and the near-miss hints.
+
+/** Before-tax totals of a simulation. */
+const SimulationTotalsSchema = z.object({
+  subtotal: EngineMoney,
+  discounts: EngineMoney,
+  shipping: EngineMoney,
+  discounted_total: EngineMoney,
+});
+
+const SimulationOptions = {
+  /** Evaluate at this instant (the configuration then live); default now. */
+  at: z.iso.datetime({ offset: true }).optional(),
+  /** Draft promotions are evaluated as live and marked `simulated_status` in the trace. */
+  include_drafts: z.boolean().default(false),
+};
+
+export const DiscountSimulationSchema = DiscountResultSchema.extend({
+  totals: SimulationTotalsSchema,
+});
+export type DiscountSimulation = z.infer<typeof DiscountSimulationSchema>;
+
+export const discountSimulate = registry.define({
+  name: 'discount.simulate',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Simulate discounts',
+  summary:
+    'Runs the discount engine on a hypothetical cart and returns the result with the full trace (why each promotion and code applied or not) and the near-miss hints, plus before-tax totals. `at` evaluates the configuration live at another time; `include_drafts` treats draft promotions as live (marked in the trace); `promotion_ids_only` limits the candidates; `ignore_limits` skips redemption limits and budgets. Prices default to the channel listing. Writes nothing.',
+  input: z.object({
+    channel: z.string().min(1).max(300),
+    customer_id: z.string().max(300).nullable().optional(),
+    customer_email: z.string().max(320).nullable().optional(),
+    /** Hypothetical customer groups (`cgr_…`). */
+    customer_group_ids: z.array(z.string().max(300)).max(50).default([]),
+    lines: z
+      .array(
+        z.object({
+          variant_id: z.string().max(300),
+          quantity: z.number().int().min(1).max(100_000),
+          base_unit_price_override: Money.optional(),
+        }),
+      )
+      .min(1)
+      .max(500),
+    shipping: z
+      .object({
+        country: z.string().length(2).nullable().optional(),
+        method_id: z.string().max(300).nullable().optional(),
+        /** The method's price; without it the simulation stops before shipping discounts. */
+        price_override: Money.optional(),
+      })
+      .optional(),
+    voucher_codes: z.array(z.string().min(1).max(100)).max(5).default([]),
+    locale: Locale.optional(),
+    ...SimulationOptions,
+    promotion_ids_only: z.array(z.string().max(300)).max(100).default([]),
+    ignore_limits: z.boolean().default(false),
+  }),
+  output: DiscountSimulationSchema,
+  permissions: ['discounts:read'],
+  http: { method: 'POST', path: '/discount/simulate' },
+  toolsets: ['marketing'],
+});
+
+export const discountSimulateCheckout = registry.define({
+  name: 'discount.simulate_checkout',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Simulate discounts for a checkout',
+  summary:
+    'Runs the discount engine on a real checkout (its lines at their stored base prices, codes, customer and delivery) and returns the result with the full trace and the near-miss hints, plus before-tax totals. Answers "why did this code not apply?". `at` and `include_drafts` as in `discount_simulate`. The checkout is not changed.',
+  input: z.object({
+    checkout_id: z.string().max(300),
+    ...SimulationOptions,
+  }),
+  output: DiscountSimulationSchema,
+  permissions: ['discounts:read', 'checkouts:read'],
+  http: { method: 'POST', path: '/discount/simulate-checkout' },
+  toolsets: ['marketing'],
+});
+
+export const discountExplainCheckout = registry.define({
+  name: 'discount.explain_checkout',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Explain the discounts of a checkout',
+  summary:
+    'For support: why each promotion and attached code did or did not apply to a checkout, as short sentences (`explanation`) and as the structured simulation of `discount_simulate_checkout` (trace with reason codes, near-miss hints, totals). Writes nothing.',
+  input: z.object({ checkout_id: z.string().max(300) }),
+  output: z.object({
+    explanation: z.array(z.string()),
+    simulation: DiscountSimulationSchema,
+  }),
+  permissions: ['discounts:read', 'checkouts:read'],
+  http: { method: 'POST', path: '/discount/explain-checkout' },
+  toolsets: ['marketing'],
 });

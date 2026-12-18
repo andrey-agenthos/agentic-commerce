@@ -1,11 +1,16 @@
-import { ApiError, decodePublicId, type discountEvaluate } from '@commerce/contracts';
+import {
+  ApiError,
+  decodePublicId,
+  type DiscountResult,
+  type discountEvaluate,
+} from '@commerce/contracts';
 import { and, db, eq, schema } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationHandler } from '../gateway/handlers.js';
-import { loadDiscountConfig } from './engine/config.js';
+import { loadDiscountConfig, type Simulation } from './engine/config.js';
 import { evaluateItemsAndOrder, evaluateShipping } from './engine/engine.js';
 import { presentResult } from './engine/present.js';
-import type { EngineContext, EngineLine } from './engine/types.js';
+import type { EngineContext, EngineLine, EngineResult } from './engine/types.js';
 import type { DiscountDependencies } from './ports.js';
 
 // `discount.evaluate` (§8.1, §9.x): public ids in, the pure engine, public ids and money strings
@@ -138,26 +143,53 @@ export async function engineContextOf(
       ]),
     ),
     checkout_metadata: input.checkout_metadata,
-    options: { trace: input.trace },
+    options: { trace: input.trace, hints: input.hints },
   };
   return ctx;
 }
 
-export function evaluateHandlers(deps: DiscountDependencies) {
-  const evaluate = (async (input, context) => {
+export type Evaluation = { result: EngineResult; presented: DiscountResult; ctx: EngineContext };
+
+/**
+ * One engine run on `discount.evaluate` input: the result and its API shape (with the §8.13 hints
+ * when `input.hints`). The simulator (F13.11) passes `simulation` to change the configuration.
+ */
+export function evaluator(deps: DiscountDependencies) {
+  return async (
+    input: EvaluateInput,
+    context: Parameters<OperationHandler<typeof discountEvaluate>>[1],
+    simulation?: Simulation,
+  ): Promise<Evaluation> => {
     const environment = environmentOf(context);
     const ctx = await engineContextOf(deps, environment, input);
-    const config = await loadDiscountConfig(environment.id, ctx, {
-      facts: deps.facts,
-      gifts: deps.gifts,
-    });
+    const config = await loadDiscountConfig(
+      environment.id,
+      ctx,
+      { facts: deps.facts, gifts: deps.gifts },
+      simulation,
+    );
     const r1 = evaluateItemsAndOrder(ctx, config);
     const result =
       input.shipping?.price === undefined
         ? r1
         : evaluateShipping(ctx, config, r1, input.shipping.price);
-    return presentResult(result);
-  }) satisfies OperationHandler<typeof discountEvaluate>;
+    const presented = presentResult(
+      result,
+      input.hints
+        ? {
+            locale: ctx.locale,
+            maxGapPercent: config.settings.near_miss_max_gap_percent,
+            maxHints: config.settings.near_miss_max_hints,
+          }
+        : undefined,
+    );
+    return { result, presented, ctx };
+  };
+}
 
+export function evaluateHandlers(deps: DiscountDependencies) {
+  const run = evaluator(deps);
+  const evaluate: OperationHandler<typeof discountEvaluate> = async (input, context) =>
+    (await run(input, context)).presented;
   return { evaluate };
 }

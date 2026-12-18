@@ -1,3 +1,4 @@
+import type { NearMissHint } from '@commerce/contracts';
 import type { schema } from '@commerce/db';
 import type { CheckoutVariant } from '../ports.js';
 
@@ -140,6 +141,15 @@ export interface DiscountEngine {
   ): Promise<AppliedDiscountInput | null>;
   /** Hash input: F13 `config_version` (§8.2). */
   version(ctx: PricingContext): Promise<string>;
+  /**
+   * F13.11 near-miss hints (F13 §8.13) of the cart, in `ctx.locale`; read-only. `shippingPrice`
+   * is the selected delivery's undiscounted price (shipping promotions), null without one.
+   */
+  hints?(
+    ctx: PricingContext,
+    lines: readonly DiscountLine[],
+    shippingPrice: bigint | null,
+  ): Promise<NearMissHint[]>;
 }
 
 /** Step 5 output: the undiscounted price of the selection and whether it is still offered. */

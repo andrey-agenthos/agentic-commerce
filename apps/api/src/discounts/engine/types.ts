@@ -96,6 +96,13 @@ export type PromotionConfig = {
   exclude_price_list_items: boolean;
   exclude_predicate: PredicateNode | null;
   rules: RuleConfig[];
+  /** §8.13: the promotion may show near-miss hints. */
+  near_miss_enabled: boolean;
+  /** The hint template (`{{missing_amount}}`, `{{missing_quantity}}`, `{{reward}}`) and its translations. */
+  near_miss_template: string | null;
+  near_miss_templates: Record<string, string>;
+  /** F13.11 simulator: the real status of a draft or scheduled promotion evaluated as if live. */
+  simulated_status?: 'draft' | 'scheduled' | null;
 };
 
 export type VoucherConfig = {
@@ -173,7 +180,13 @@ export type DiscountConfig = {
   decimals: number;
   /** `config_version` (§8.1.4). */
   version: string;
-  settings: { gift_cards_discountable: boolean; exclusive_scenario_limit: number };
+  settings: {
+    gift_cards_discountable: boolean;
+    exclusive_scenario_limit: number;
+    /** §8.13: a threshold hint shows while missing / threshold ≤ this percentage. */
+    near_miss_max_gap_percent: number;
+    near_miss_max_hints: number;
+  };
   /**
    * Usage of promotions with limits or budgets (`p:<id>`) and of attached vouchers (`v:<id>`) and
    * codes (`c:<id>`). Missing entries count as unused.
@@ -258,7 +271,8 @@ export type EngineContext = {
   /** Rule id → chosen variant id. */
   selected_gift_variants: Record<string, string>;
   checkout_metadata: Record<string, unknown>;
-  options: { trace: boolean };
+  /** `hints`: collect the §8.13 near-miss gaps (F13.11). */
+  options: { trace: boolean; hints?: boolean };
 };
 
 export type ReasonCode =
@@ -347,7 +361,14 @@ export type CodeState = {
 };
 
 export type TraceCandidate = {
-  source: { type: 'promotion' | 'voucher' | 'loyalty'; id: string; name: string; type_of: string };
+  source: {
+    type: 'promotion' | 'voucher' | 'loyalty';
+    id: string;
+    name: string;
+    type_of: string;
+    /** `discount.simulate` with `include_drafts`: the real status of a promotion evaluated as live. */
+    simulated_status?: 'draft' | 'scheduled';
+  };
   status: 'applied' | 'not_applied';
   amount: bigint | null;
   reasons: TraceReason[];
@@ -385,4 +406,29 @@ export type EngineResult = {
   trace: TraceCandidate[] | null;
   /** The scenarios compared (§8.7 rule 4); null when no exclusive promotion was a candidate. */
   scenarios: Scenario[] | null;
+  /** §8.13 near-miss gaps when `options.hints`; `hints.ts` turns them into NearMissHints. */
+  gaps: Gap[];
+};
+
+/**
+ * One §8.13 near-miss gap found by the engine. Amounts are 4-decimal units for
+ * `subtotal_threshold`, plain unit counts for `quantity_threshold`.
+ */
+export type Gap = {
+  kind: 'subtotal_threshold' | 'quantity_threshold';
+  source: {
+    type: 'promotion' | 'voucher';
+    /** Raw promotion or voucher id. */
+    id: string;
+    rule_id: string | null;
+    voucher_code: string | null;
+  };
+  /** The promotion or voucher name at the evaluation locale. */
+  name: string;
+  /** The template at the evaluation locale, else null (the default message of the kind). */
+  template: string | null;
+  threshold: bigint;
+  current: bigint;
+  missing: bigint;
+  reward: { value_type: RewardValueType; value: string; estimated: bigint | null } | null;
 };
