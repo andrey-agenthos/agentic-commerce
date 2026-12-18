@@ -1,6 +1,6 @@
 import { encodePublicId } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
-import type { ChannelSettingsProvider } from '../channels/providers.js';
+import type { ChannelSettingsProvider, DeleteBlocker } from '../channels/providers.js';
 import type { ChannelRow } from '../channels/present.js';
 
 // F15 §5.6 `channel_checkout_settings` (03 S-05): one row per channel with the §5.6 defaults,
@@ -68,6 +68,29 @@ export class ChannelCheckoutSettingsProvider implements ChannelSettingsProvider 
       .insert(schema.channelCheckoutSettings)
       .values({ ...rest, channel_id: target.id, environment_id: target.environment_id })
       .onConflictDoNothing();
+  }
+
+  async deleteBlockers(channel: ChannelRow): Promise<DeleteBlocker[]> {
+    const [row] = (
+      await db.execute<{ n: number }>(
+        sql`select count(*)::int as n from checkout where channel_id = ${channel.id} and status in ('active', 'completing')`,
+      )
+    ).rows;
+    const count = row?.n ?? 0;
+    return count === 0 ? [] : [{ code: 'HAS_CHECKOUTS', count, message: 'active_checkouts' }];
+  }
+
+  /**
+   * Moves a batch of checkouts (all of them: completed ones are linked from orders). The prices of
+   * open checkouts expire so they recalculate in the target channel (§8.4 notes).
+   */
+  async migrate(from: ChannelRow, to: ChannelRow, batch: number): Promise<number> {
+    const moved = await db.execute<{ id: string }>(sql`
+      update checkout set channel_id = ${to.id},
+        prices_expire_at = case when status in ('active', 'completing') then now() else prices_expire_at end
+      where id in (select id from checkout where channel_id = ${from.id} limit ${batch})
+      returning id`);
+    return moved.rows.length;
   }
 
   async delete(channel: ChannelRow): Promise<void> {

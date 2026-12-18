@@ -9,7 +9,11 @@ import {
 import { db, eq, schema, sql } from '@commerce/db';
 import { z } from 'zod';
 import { environmentOf, invalid, writeAudit } from '../attributes/support.js';
-import type { ChannelSettingsProvider, SettingsValues } from '../channels/providers.js';
+import type {
+  ChannelSettingsProvider,
+  DeleteBlocker,
+  SettingsValues,
+} from '../channels/providers.js';
 import type { ChannelRow } from '../channels/present.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import type { FraudConnections, PaymentsDependencies } from './ports.js';
@@ -236,6 +240,24 @@ export class ChannelPaymentSettingsProvider implements ChannelSettingsProvider {
       fraud_check: fraudUsable ? row.fraud_check : 'off',
       fraud_connection_id: fraudUsable ? row.fraud_connection_id : null,
     });
+  }
+
+  async deleteBlockers(channel: ChannelRow): Promise<DeleteBlocker[]> {
+    const [row] = (
+      await db.execute<{ n: number }>(
+        sql`select count(*)::int as n from payment_transaction where channel_id = ${channel.id}`,
+      )
+    ).rows;
+    const count = row?.n ?? 0;
+    return count === 0 ? [] : [{ code: 'HAS_TRANSACTIONS', count, message: 'transactions' }];
+  }
+
+  async migrate(from: ChannelRow, to: ChannelRow, batch: number): Promise<number> {
+    const moved = await db.execute<{ id: string }>(sql`
+      update payment_transaction set channel_id = ${to.id}
+      where id in (select id from payment_transaction where channel_id = ${from.id} limit ${batch})
+      returning id`);
+    return moved.rows.length;
   }
 
   async delete(channel: ChannelRow): Promise<void> {

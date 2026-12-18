@@ -4,6 +4,8 @@ import {
   channelDuplicate,
   channelSettingsDefaults,
   channelDeactivate,
+  channelDelete,
+  channelDeletePreflight,
   channelGet,
   channelList,
   channelReadiness,
@@ -72,6 +74,8 @@ export class ChannelsModule implements OnModuleInit {
     this.handlers.implement(channelSetLocales, h.setLocales);
     this.handlers.implement(channelActivate, h.activate);
     this.handlers.implement(channelDeactivate, h.deactivate);
+    this.handlers.implement(channelDeletePreflight, h.deletePreflight);
+    this.handlers.implement(channelDelete, h.remove);
     this.handlers.implement(channelReadiness, h.readiness);
     this.handlers.implement(channelSetDefault, h.setDefault);
     this.handlers.implement(channelReorder, h.reorder);
