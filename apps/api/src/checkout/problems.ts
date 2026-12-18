@@ -82,6 +82,17 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  PRICE_CHANGED: problem(
+    'warning',
+    'line',
+    defineMessage({
+      key: 'checkout.problem.PRICE_CHANGED',
+      source: 'The price of this product has changed since you added it.',
+      description:
+        'Checkout problem PRICE_CHANGED: the unit price of a line moved since the shopper added or last acknowledged it (details.old_unit_price, details.new_unit_price). Blocking when the channel requires acknowledgement.',
+      ui_element: 'message',
+    }),
+  ),
   SHIPPING_ADDRESS_REQUIRED: problem(
     'blocking',
     'checkout',

@@ -297,6 +297,47 @@ function fingerprint(
   });
 }
 
+/**
+ * BR-F15-26: `PRICE_CHANGED` when a line's catalogue unit price (step 1 with catalogue promotions,
+ * before order-level discounts: an order promotion or code is not a price change) moved from
+ * `prior_unit_price_amount`, the price the shopper last saw, by more than the channel threshold.
+ * A warning under `warn`, blocking under `require_acknowledgement`, nothing under `silent`.
+ */
+function priceChanged(
+  line: PricedLine,
+  settings: CheckoutSettings,
+  decimals: number,
+  now: Date,
+): StoredProblem | null {
+  const prior = line.row.prior_unit_price_amount;
+  if (
+    settings.price_change_policy === 'silent' ||
+    prior === null ||
+    line.row.is_gift ||
+    line.row.line_kind === 'bundle_component' ||
+    line.row.price_override_amount !== null
+  ) {
+    return null;
+  }
+  const before = roundMinor(unitsOf(prior), decimals);
+  const current = line.catalogueUnit;
+  const moved = current > before ? current - before : before - current;
+  // |Δ| / prior × 100 > threshold (both in 4-decimal units).
+  const threshold = unitsOf(settings.price_change_threshold_percent);
+  if (moved === ZERO || moved * 100n * 10_000n <= threshold * before) return null;
+  const problem = makeProblem('PRICE_CHANGED', now, {
+    lineId: line.row.id,
+    variantId: line.row.variant_id,
+    details: {
+      old_unit_price: formatDecimal(before, decimals),
+      new_unit_price: formatDecimal(current, decimals),
+    },
+  });
+  return settings.price_change_policy === 'require_acknowledgement'
+    ? { ...problem, severity: 'blocking' }
+    : problem;
+}
+
 /** §8.1 the context every pipeline step sees, from the stored checkout. */
 export async function pricingContextOf(
   row: CheckoutRow,
@@ -550,6 +591,8 @@ export async function recalculate(
   }
   for (const line of priced) {
     line.amount = max0(line.undiscounted - line.lineDiscount - line.orderAllocated);
+    const changed = priceChanged(line, settings, decimals, now);
+    if (changed) line.problems.push(changed);
   }
   const discountedSubtotal = sum(priced.map((line) => line.amount));
 

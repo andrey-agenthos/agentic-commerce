@@ -1,4 +1,5 @@
 import {
+  checkoutAcknowledgePriceChanges,
   checkoutAddressFromAccount,
   checkoutBillingAddressUpdate,
   checkoutCustomerAttach,
@@ -170,6 +171,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutLinesAdd, h.linesAdd);
     this.handlers.implement(checkoutLinesUpdate, h.linesUpdate);
     this.handlers.implement(checkoutLinesDelete, h.linesDelete);
+    this.handlers.implement(checkoutAcknowledgePriceChanges, h.acknowledgePriceChanges);
     this.handlers.implement(checkoutEmailUpdate, h.emailUpdate);
     this.handlers.implement(storefrontCheckoutMetadataUpdate, h.metadataUpdate);
     this.handlers.implement(checkoutShippingAddressUpdate, h.shippingAddressUpdate);

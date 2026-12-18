@@ -433,6 +433,23 @@ export const checkoutLinesDelete = registry.define({
   supportsExpectedVersion: true,
 });
 
+export const checkoutAcknowledgePriceChanges = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.acknowledge_price_changes',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/acknowledge-price-changes' },
+  title: 'Acknowledge price changes in a checkout',
+  summary:
+    'The shopper has seen the new prices: the `PRICE_CHANGED` problems of the given lines (all lines when `line_ids` is omitted) are cleared and their current unit price becomes the price they last saw (`prior_unit_price`). An order promotion or code is not a price change (BR-F15-26). Errors: LINE_NOT_FOUND.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    line_ids: z.array(Reference).min(1).max(MAX_LINES_PER_CALL).optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
 export const checkoutEmailUpdate = registry.define({
   ...STOREFRONT,
   name: 'checkout.email_update',

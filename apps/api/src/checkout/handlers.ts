@@ -6,6 +6,7 @@ import {
   customerError,
   discountError,
   type DiscountErrorCode,
+  type checkoutAcknowledgePriceChanges,
   type checkoutDeliveryClear,
   type checkoutDeliveryOptions,
   type checkoutSetDelivery,
@@ -34,7 +35,7 @@ import {
   type storefrontCheckoutGet,
   type storefrontCheckoutMetadataUpdate,
 } from '@commerce/contracts';
-import { and, db, eq, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
 import { normalizeEmail } from '../customers/rules.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
@@ -121,6 +122,8 @@ type MutationResult = {
   changes?: Record<string, [unknown, unknown]>;
   /** No `checkout.updated` (the operation emits its own event). */
   silent?: boolean;
+  /** Recalculate even when the price hash is unchanged (an input outside the hash changed). */
+  force?: boolean;
 };
 
 /** The pricing pipeline of the checkout module's dependencies. */
@@ -222,7 +225,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     const changed = noLineChanges();
     const result = await apply({ row, lines, settings, changed });
     const touched = await touchAndBump(context, row, settings, result.patch);
-    const priced = await recalculate(pipeline, touched);
+    const priced = await recalculate(pipeline, touched, { force: result.force === true });
     const changes = result.changes ?? {};
     if (
       result.silent !== true &&
@@ -451,6 +454,35 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     const priced = await mutate(context, input, async ({ row, lines, settings, changed }) => {
       await deleteLines(lineContext(context, row, settings), lines, input.line_ids, changed);
       return {};
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  /**
+   * BR-F15-26: the shopper saw the new prices. The lines' prior price is cleared and the forced
+   * recalculation sets it to the current catalogue unit price, which clears `PRICE_CHANGED`.
+   */
+  const acknowledgePriceChanges: OperationHandler<typeof checkoutAcknowledgePriceChanges> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ lines }) => {
+      const ids =
+        input.line_ids === undefined
+          ? lines.map((line) => line.id)
+          : input.line_ids.map((ref, index) => {
+              const id = decodePublicId('chl', ref);
+              const line = id === undefined ? undefined : lines.find((l) => l.id === id);
+              if (!line) throw checkoutError('LINE_NOT_FOUND', `line_ids.${String(index)}`);
+              return line.id;
+            });
+      if (ids.length > 0) {
+        await db
+          .update(schema.checkoutLine)
+          .set({ prior_unit_price_amount: null })
+          .where(inArray(schema.checkoutLine.id, ids));
+      }
+      return { force: true };
     });
     return presentCheckout(priced.row, priced.lines);
   };
@@ -1098,6 +1130,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     linesAdd,
     linesUpdate,
     linesDelete,
+    acknowledgePriceChanges,
     emailUpdate,
     metadataUpdate,
     shippingAddressUpdate,
