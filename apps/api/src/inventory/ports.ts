@@ -192,6 +192,68 @@ export class DbInventoryConnections implements InventoryConnections {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Preorder conversion (F10.8): what §8.11 needs of the orders (F18).
+
+export type PreorderOrder = {
+  id: string;
+  number: string | null;
+  /** FIFO key: when the order was placed (created, for one not placed yet). */
+  placedAt: Date;
+  destination: AvailabilityDestination | undefined;
+  pickupWarehouseId: string | undefined;
+};
+
+export interface PreorderOrders {
+  facts(orderIds: readonly string[]): Promise<Map<string, PreorderOrder>>;
+}
+
+/** Reads F18 `sales_order` (read-only): placement time, shipping country and pickup warehouse. */
+export class DbPreorderOrders implements PreorderOrders {
+  async facts(orderIds: readonly string[]): Promise<Map<string, PreorderOrder>> {
+    if (orderIds.length === 0) return new Map();
+    const rows = await db
+      .select({
+        id: schema.salesOrder.id,
+        number: schema.salesOrder.number,
+        placed_at: schema.salesOrder.placed_at,
+        created_at: schema.salesOrder.created_at,
+        shipping_address: schema.salesOrder.shipping_address,
+        pickup: schema.salesOrder.collection_point_warehouse_id,
+      })
+      .from(schema.salesOrder)
+      .where(
+        sql`${schema.salesOrder.id} in (${sql.join(
+          orderIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      );
+    return new Map(
+      rows.map((row) => {
+        const address = row.shipping_address;
+        const destination: AvailabilityDestination | undefined = address
+          ? {
+              country: address.country,
+              ...(address.country_area ? { country_area: address.country_area } : {}),
+              ...(address.postal_code ? { postal_code: address.postal_code } : {}),
+              ...(address.city ? { city: address.city } : {}),
+            }
+          : undefined;
+        return [
+          row.id,
+          {
+            id: row.id,
+            number: row.number,
+            placedAt: row.placed_at ?? row.created_at,
+            destination,
+            pickupWarehouseId: row.pickup ?? undefined,
+          },
+        ];
+      }),
+    );
+  }
+}
+
 export type InventoryDependencies = {
   audit: AuditWriter;
   references: InventoryReferences;
@@ -199,6 +261,7 @@ export type InventoryDependencies = {
   bundles: BundleComponents;
   commitments: StockCommitments;
   connections: InventoryConnections;
+  orders: PreorderOrders;
 };
 
 export type InventoryModuleOptions = Partial<InventoryDependencies> & {
@@ -217,5 +280,6 @@ export function resolveInventoryDependencies(
     bundles: options.bundles ?? new NoBundles(),
     commitments: options.commitments ?? new DbStockCommitments(),
     connections: options.connections ?? new DbInventoryConnections(),
+    orders: options.orders ?? new DbPreorderOrders(),
   };
 }

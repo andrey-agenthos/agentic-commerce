@@ -266,6 +266,16 @@ export const INVENTORY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  PREORDER_ACTIVE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PREORDER_ACTIVE',
+      source: 'This variant is still in preorder; end the preorder before converting its orders.',
+      description:
+        'Message of the inventory error code PREORDER_ACTIVE, shown to developers and in the dashboard when preorders are converted for a variant that is still in preorder.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type InventoryErrorCode = keyof typeof INVENTORY_ERRORS;

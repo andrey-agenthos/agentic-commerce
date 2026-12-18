@@ -25,6 +25,7 @@ import {
   inventoryMove,
   inventorySetBySku,
   inventorySyncLevels,
+  inventoryConvertPreorders,
   inventoryValuationSummary,
   inventoryCheckLines,
   inventoryExplainAvailability,
@@ -90,6 +91,7 @@ import { stocktakeHandlers } from './stocktakes.handlers.js';
 import { transferHandlers } from './transfers.handlers.js';
 import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
+import { PREORDER_CONVERT_JOB, preorderConverter } from './preorders.js';
 import { RECONCILE_JOB, reconcileTick } from './reconciliation.js';
 import { reconciliationHandlers } from './reconciliation.handlers.js';
 import { RESERVATION_SWEEP_JOB, sweepTick } from './reservations.js';
@@ -107,6 +109,7 @@ export class InventoryModule
   #recompute: RunningJobs | undefined;
   #sweep: RunningJobs | undefined;
   #reconcile: RunningJobs | undefined;
+  #preorders: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -133,6 +136,14 @@ export class InventoryModule
       },
     });
     // F10.11 §8.19: nightly reconciliation of the cached stock quantities.
+    // F10.8 §8.11: preorder allocations of variants whose preorder ended become stock allocations.
+    const preorders = preorderConverter(this.deps);
+    this.#preorders = startJobProcessor(PREORDER_CONVERT_JOB, () => preorders.tick(), {
+      connection,
+      onError: (error) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
     this.#reconcile = startJobProcessor(RECONCILE_JOB, () => reconcileTick(), {
       connection,
       onError: (error) => {
@@ -145,6 +156,7 @@ export class InventoryModule
     await this.#recompute?.stop();
     await this.#sweep?.stop();
     await this.#reconcile?.stop();
+    await this.#preorders?.stop();
   }
 
   static forRoot(options: InventoryModuleOptions = {}): DynamicModule {
@@ -173,6 +185,10 @@ export class InventoryModule
     this.handlers.implement(inventoryAdjustmentReasonDelete, reasons.delete);
 
     this.handlers.implement(inventorySyncLevels, syncHandlers(this.deps).syncLevels);
+    this.handlers.implement(
+      inventoryConvertPreorders,
+      preorderConverter(this.deps).convertPreorders,
+    );
     const reports = reportHandlers(this.deps);
     this.handlers.implement(inventoryValuationSummary, reports.valuationSummary);
     this.handlers.implement(inventoryLowStockReport, reports.lowStockReport);
