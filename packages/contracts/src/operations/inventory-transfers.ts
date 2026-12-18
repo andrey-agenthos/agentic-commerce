@@ -215,6 +215,7 @@ export const stockTransferCancel = registry.define({
     'A draft is cancelled without movements; a shipped transfer that received nothing returns its units to the source (`transfer_cancel`). Once units were received use close (TRANSFER_PARTIALLY_RECEIVED).',
   input: z.object({ id: Reference, reason: z.string().max(500).optional() }),
   output: StockTransferSchema,
+  destructive: true,
   permissions: ['inventory:transfer'],
 });
 
