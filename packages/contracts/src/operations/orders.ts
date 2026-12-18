@@ -1918,3 +1918,50 @@ export const channelOrderSettingsUpdated = eventRegistry.define({
   },
   requiredPermission: 'channels:read',
 });
+
+// F18.17 §8.19: moving orders to a customer and removing the personal data of an order.
+
+export const orderReassignCustomer = registry.define({
+  name: 'order.reassign_customer',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Move orders to a customer',
+  summary:
+    'Links up to 100 orders to a customer (§8.19, BR-F18-05): a guest claim or a merge of customers. Each order records `customer_changed` and emits `order.updated` with `changes.customer_id`; per-item results, an unknown order gives NOT_FOUND for that item.',
+  input: z.object({
+    order_ids: z.array(OrderReference).min(1).max(100),
+    customer_id: OrderReference,
+  }),
+  output: z.object({
+    results: z.array(
+      z.object({ id: z.string(), ok: z.boolean(), error_code: z.string().nullable() }),
+    ),
+  }),
+  permissions: ['orders:write', 'customers:write'],
+  http: { method: 'POST', path: '/order/reassign-customer' },
+});
+
+export const orderAnonymize = registry.define({
+  name: 'order.anonymize',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Anonymize an order',
+  summary:
+    'Removes the personal data of an order (§8.19) for an erasure request or the retention setting: the email becomes `anon-<hash>@anonymized.invalid`, phone, IP and user agent are cleared, the addresses keep country, region, city and the first two characters of the postal code, note text is redacted. Amounts, lines and invoices stay. Emits `order.anonymized`; an anonymized order stays anonymized.',
+  input: z.object({ id: OrderReference }),
+  output: OrderSchema,
+  permissions: ['customers:erase'],
+  destructive: true,
+  http: { method: 'POST', path: '/order/{id}/anonymize' },
+});
+
+export const orderAnonymized = eventRegistry.define({
+  type: 'order.anonymized',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description: 'The personal data of an order was removed (§8.19); `data.id` is the order.',
+  data: z.object({ id: z.string() }),
+  sample: { id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE' },
+  requiredPermission: 'orders:read',
+  channelScoped: true,
+});

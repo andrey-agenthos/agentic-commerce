@@ -13,6 +13,8 @@ import {
   returnReceive,
   returnComplete,
   returnCancel,
+  orderAnonymize,
+  orderReassignCustomer,
   orderEditBegin,
   orderEditCommit,
   orderEditDiscard,
@@ -115,6 +117,7 @@ import {
 import { refundHandlers, RefundService } from './refunds.js';
 import { draftHandlers } from './draft.handlers.js';
 import { editHandlers } from './edit.handlers.js';
+import { privacyHandlers } from './privacy.handlers.js';
 import { invoiceHandlers } from './invoice.handlers.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { returnHandlers } from './returns.js';
@@ -307,6 +310,9 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(orderEditPreview, ed.preview);
     this.handlers.implement(orderEditCommit, ed.commit);
     this.handlers.implement(orderEditDiscard, ed.discard);
+    const pv = privacyHandlers(this.deps);
+    this.handlers.implement(orderReassignCustomer, pv.reassignCustomer);
+    this.handlers.implement(orderAnonymize, pv.anonymize);
     this.handlers.implement(channelOrderSettingsGet, s.get);
     this.handlers.implement(channelOrderSettingsUpdate, s.update);
   }

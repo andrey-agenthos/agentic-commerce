@@ -169,6 +169,9 @@ beforeAll(async () => {
     'draft_orders:override_price',
     'discounts:apply_manual',
     'orders:read',
+    'orders:write',
+    'customers:write',
+    'customers:erase',
     'inventory:adjust',
   ]);
   clerk = await app.seedKey(['draft_orders:read', 'draft_orders:write']);
@@ -436,5 +439,94 @@ describe('F18.4 draft orders', () => {
     expect((await app.call(staff, 'GET', `/draft-order/${second.id}`)).status).toBe(404);
     const deleted = await eventsFor('draft_order.deleted', second.id);
     expect((deleted[0]?.data as { reason: string }).reason).toBe('expired');
+  });
+});
+
+/** A placed order through a completed draft (F18.17 tests below). */
+async function placeOrder(lines: Json[], extra: Json = {}) {
+  const draft = ok(
+    await create({
+      customer_email: 'anna@example.com',
+      billing_address: ADDRESS,
+      shipping_address: ADDRESS,
+      lines,
+      delivery: { option_id: methodId },
+      ...extra,
+    }),
+    201,
+  );
+  return ok<Draft & { customer_email: string; customer_phone: string | null }>(
+    await app.call(staff, 'POST', `/draft-order/${draft.id}/complete`, {}),
+  );
+}
+
+describe('customers and personal data (F18.17, §8.19)', () => {
+  it('moves orders to a customer with a per-order result and order.updated', async () => {
+    const shoe = await variant('50.00');
+    const order = await placeOrder([{ variant_id: shoe, quantity: 1 }]);
+    const customer = ok<{ id: string }>(
+      await app.call(staff, 'POST', '/customer', {
+        email: `claim-${String(Date.now())}@example.com`,
+      }),
+      201,
+    );
+    const moved = ok<{ results: { id: string; ok: boolean; error_code: string | null }[] }>(
+      await app.call(staff, 'POST', '/order/reassign-customer', {
+        order_ids: [order.id, 'ord_unknown'],
+        customer_id: customer.id,
+      }),
+    );
+    expect(moved.results).toEqual([
+      { id: order.id, ok: true, error_code: null },
+      { id: 'ord_unknown', ok: false, error_code: 'NOT_FOUND' },
+    ]);
+    const [row] = await app.inEnvironment(() =>
+      db
+        .select({ customer_id: schema.salesOrder.customer_id })
+        .from(schema.salesOrder)
+        .where(eq(schema.salesOrder.id, decodePublicId('ord', order.id) ?? '')),
+    );
+    expect(row?.customer_id).toBe(decodePublicId('cus', customer.id));
+    const updated = await eventsFor('order.updated', order.id);
+    expect(updated.at(-1)?.changes).toMatchObject({ customer_id: [null, customer.id] });
+  });
+
+  it('anonymizes an order once: email, phone and address details go, amounts stay', async () => {
+    const shoe = await variant('50.00');
+    const order = await placeOrder([{ variant_id: shoe, quantity: 1 }], {
+      customer_phone: '+48123456789',
+    });
+    ok(
+      await app.call(staff, 'POST', `/order/${order.id}/notes`, {
+        message: 'Call Anna at home',
+        is_customer_visible: false,
+      }),
+      201,
+    );
+    const anonymized = ok<Draft & { customer_email: string; customer_phone: string | null }>(
+      await app.call(staff, 'POST', `/order/${order.id}/anonymize`, {}),
+    );
+    expect(anonymized.customer_email).toMatch(/^anon-[0-9a-f]{8}@anonymized\.invalid$/);
+    expect(anonymized.customer_phone).toBeNull();
+    expect(anonymized['billing_address']).toMatchObject({
+      first_name: '—',
+      street_address_1: '—',
+      city: 'Warszawa',
+      postal_code: '00',
+      country: 'PL',
+    });
+    expect(anonymized.totals.total.gross).toBe(order.totals.total.gross);
+    const events = await app.inEnvironment(() =>
+      db
+        .select()
+        .from(schema.orderEvent)
+        .where(eq(schema.orderEvent.order_id, decodePublicId('ord', order.id) ?? '')),
+    );
+    expect(events.find((event) => event.type === 'note_added')?.message).toBe('[redacted]');
+    const again = ok<Draft & { customer_email: string }>(
+      await app.call(staff, 'POST', `/order/${order.id}/anonymize`, {}),
+    );
+    expect(again.customer_email).toBe(anonymized.customer_email);
+    expect(await eventsFor('order.anonymized', order.id)).toHaveLength(1);
   });
 });
