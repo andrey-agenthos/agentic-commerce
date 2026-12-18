@@ -2,7 +2,7 @@ import { ApiError, checkoutError, type CheckoutAddressInput } from '@commerce/co
 import { db, eq, schema } from '@commerce/db';
 import { cleanAddress } from '../customers/address-core.js';
 import { DbCustomerReferences } from '../customers/ports.js';
-import { textOrNull } from '../customers/rules.js';
+import { normalizePhone, textOrNull } from '../customers/rules.js';
 import type { CheckoutAccountAddress, CheckoutCustomers } from './ports.js';
 import { makeProblem, type StoredProblem } from './problems.js';
 import type { CheckoutSettings } from './settings.js';
@@ -125,6 +125,38 @@ export function inputOfAccountAddress(address: CheckoutAccountAddress): Checkout
     phone: address.phone,
     vat_id: address.vat_id,
   };
+}
+
+/**
+ * F14 §8.1 `normalize_phone` for a phone outside an address (the delivery phone of
+ * `checkout.set_delivery`): read in the shipping address country, else the channel's default
+ * country, so `061 123 456` in BA is `+38761123456`. A number that does not normalize is kept as
+ * given; the carrier only needs it present.
+ */
+export async function deliveryPhone(
+  raw: string | undefined,
+  row: { channel_id: string; shipping_address: CheckoutAddress | null },
+): Promise<string | undefined> {
+  const text = textOrNull(raw);
+  if (text === null) return raw;
+  let country = row.shipping_address?.country ?? null;
+  if (country === null) {
+    const [channel] = await db
+      .select({ country: schema.channel.default_country })
+      .from(schema.channel)
+      .where(eq(schema.channel.id, row.channel_id))
+      .limit(1);
+    country = channel?.country ?? null;
+  }
+  try {
+    return normalizePhone(
+      text,
+      'phone',
+      country === null ? null : await references.phonePrefix(country),
+    );
+  } catch {
+    return text;
+  }
 }
 
 /** F05 `channel_country`: the countries a channel serves (BR-F15-13). */

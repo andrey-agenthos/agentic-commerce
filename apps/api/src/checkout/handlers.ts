@@ -41,6 +41,7 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import {
   addressProblems,
+  deliveryPhone,
   inputOfAccountAddress,
   validateAddress,
   type CheckoutAddress,
@@ -854,16 +855,17 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       const now = deps.now();
       const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
       const before = ctx.delivery?.optionId ?? null;
+      const phone = await deliveryPhone(input.phone, row);
       const { option, snapshot } = await deps.delivery.validate(ctx, facts, {
         optionId: input.option_id,
         pickupPointId: input.pickup_point_id,
-        phone: input.phone,
+        phone,
       });
       await storeDelivery(
         row,
         option,
         snapshot,
-        { pickupPointId: input.pickup_point_id ?? null, phone: input.phone ?? null },
+        { pickupPointId: input.pickup_point_id ?? null, phone: phone ?? null },
         now,
       );
       return { changes: { delivery: [before, option.id] } };

@@ -36,6 +36,8 @@ export interface CustomerReferences {
   channelExists(channelId: string): Promise<boolean>;
   /** The ISO 3166-1 alpha-2 code is a known country. */
   countryExists(code: string): Promise<boolean>;
+  /** The country's calling code (`+387`), the default region of a phone number; null when unknown. */
+  phonePrefix(code: string): Promise<string | null>;
   /** A channel by `chn_…` or slug, with what its links are built from; null when unknown. */
   channelLinks(ref: string): Promise<ChannelLinks | null>;
   /** F14 §8.3: the currency of the default channel (else the first one), for lifetime value. */
@@ -72,6 +74,15 @@ export class DbCustomerReferences implements CustomerReferences {
       .where(sql`${schema.country.code} = ${code}`)
       .limit(1);
     return rows.length > 0;
+  }
+
+  async phonePrefix(code: string): Promise<string | null> {
+    const [row] = await db
+      .select({ prefix: schema.country.phone_prefix })
+      .from(schema.country)
+      .where(sql`${schema.country.code} = ${code}`)
+      .limit(1);
+    return row?.prefix ?? null;
   }
 
   async channelLinks(ref: string): Promise<ChannelLinks | null> {

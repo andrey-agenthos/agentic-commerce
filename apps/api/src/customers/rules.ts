@@ -35,14 +35,23 @@ export function normalizeEmail(raw: string, field = 'email'): string {
 }
 
 /**
- * `normalize_phone` (F14 §8.1) without a number library: the number must be given in
- * international format (`+` or `00` prefix); spaces, dots, dashes and brackets are removed.
- * Country-specific validity (libphonenumber) is not checked; a new dependency needs a
- * `04-tech-stack.md` §9 entry first.
+ * `normalize_phone(raw, default_country)` (F14 §8.1) without a number library: spaces, dots,
+ * dashes and brackets are removed and `00` becomes `+`. A number without `+` is read in the
+ * default country: its national trunk `0` is dropped and the country's calling code
+ * (`country.phone_prefix`, F05) put in front, so `061 123 456` in BA is `+38761123456`. The result
+ * must be E.164 (`+`, 7–15 digits). Country-specific validity (libphonenumber) is not checked; a
+ * new dependency needs a `04-tech-stack.md` §9 entry first.
  */
-export function normalizePhone(raw: string, field = 'phone'): string {
+export function normalizePhone(
+  raw: string,
+  field = 'phone',
+  defaultPrefix: string | null = null,
+): string {
   let text = raw.replaceAll(/[\s.\-()]/g, '');
   if (text.startsWith('00')) text = `+${text.slice(2)}`;
+  else if (!text.startsWith('+') && defaultPrefix !== null && /^\d+$/.test(text)) {
+    text = `${defaultPrefix}${text.startsWith('0') ? text.slice(1) : text}`;
+  }
   if (!/^\+[1-9]\d{6,14}$/.test(text)) throw customerError('INVALID_PHONE', field);
   return text;
 }

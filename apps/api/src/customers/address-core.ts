@@ -54,7 +54,10 @@ export async function cleanAddress(
     postal_code: postal,
     country,
     country_area: textOrNull(input.country_area),
-    phone: phone === null ? null : normalizePhone(phone, field('phone')),
+    phone:
+      phone === null
+        ? null
+        : normalizePhone(phone, field('phone'), await references.phonePrefix(country)),
     vat_id:
       textOrNull(input.vat_id) === null
         ? null

@@ -283,6 +283,27 @@ describe('addresses (BR-F15-13, BR-F15-14)', () => {
     expect(updated.some((row) => row.changes && 'shipping_address' in row.changes)).toBe(true);
   });
 
+  it('reads a local phone number in the address country (F14 §8.1 default_country)', async () => {
+    for (const [phone, expected] of [
+      ['061 123 456', '+38761123456'],
+      ['061-123-456', '+38761123456'],
+      ['00387 65 123 456', '+38765123456'],
+      ['+387 65 123 456', '+38765123456'],
+    ] as const) {
+      const checkout = await create({ lines: [{ variant_id: variantOf(tee), quantity: 1 }] });
+      const updated = ok(
+        await sf(`/checkout/${checkout.id}/shipping-address`, { address: { ...ADDRESS, phone } }),
+      );
+      expect(updated.shipping_address?.phone).toBe(expected);
+    }
+    const checkout = await create({ lines: [{ variant_id: variantOf(tee), quantity: 1 }] });
+    const failed = await sf(`/checkout/${checkout.id}/shipping-address`, {
+      address: { ...ADDRESS, phone: '06' },
+    });
+    expect(failed.status).toBe(422);
+    expect(errorOf(failed)).toMatchObject({ code: 'ADDRESS_INVALID', field: 'address.phone' });
+  });
+
   it('accepts a country the channel does not serve and reports COUNTRY_NOT_SERVED', async () => {
     const checkout = await create({ lines: [{ variant_id: variantOf(mug), quantity: 1 }] });
     const set = ok(
