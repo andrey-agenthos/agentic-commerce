@@ -44,6 +44,7 @@ export const RETURN_LINE_RESOLUTION_VALUES = [
   'none',
 ] as const;
 export const RESTOCK_DECISION_VALUES = ['restock', 'do_not_restock'] as const;
+export const RETURN_REASON_APPLIES_TO_VALUES = ['return', 'refund', 'both'] as const;
 export const RETURN_REASON_FAULT_VALUES = ['customer', 'merchant', 'carrier', 'neutral'] as const;
 export const RETURN_NOT_ALLOWED_REASONS = [
   'returns_disabled',
@@ -63,7 +64,7 @@ export const ReturnReasonSchema = z.object({
   code: z.string(),
   name: z.string(),
   description: z.string().nullable(),
-  applies_to: z.enum(['return', 'refund', 'both']),
+  applies_to: z.enum(RETURN_REASON_APPLIES_TO_VALUES),
   fault: z.enum(RETURN_REASON_FAULT_VALUES),
   requires_comment: z.boolean(),
   requires_photo: z.boolean(),
@@ -78,7 +79,7 @@ export type ReturnReason = z.infer<typeof ReturnReasonSchema>;
 const reasonFields = {
   name: z.string().min(1).max(100),
   description: z.string().max(500).nullable().optional(),
-  applies_to: z.enum(['return', 'refund', 'both']).optional(),
+  applies_to: z.enum(RETURN_REASON_APPLIES_TO_VALUES).optional(),
   fault: z.enum(RETURN_REASON_FAULT_VALUES).optional(),
   requires_comment: z.boolean().optional(),
   requires_photo: z.boolean().optional(),
@@ -416,6 +417,7 @@ const SAMPLE_RETURN = {
   tracking_number: null,
   carrier: null,
   refund_ids: [],
+  exchange_order_id: null,
   lines: [
     {
       id: 'rtl_2KqX7mQ2nWc9RtYb1KzLpE',
@@ -434,6 +436,9 @@ const SAMPLE_RETURN = {
       restock_warehouse_id: null,
       resolution: 'refund' as const,
       value_amount: '40.00',
+      exchange_variant_id: null,
+      exchange_quantity: null,
+      exchange_order_line_id: null,
     },
   ],
   requested_at: '2026-12-01T10:00:00.000Z',

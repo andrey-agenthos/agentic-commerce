@@ -371,9 +371,7 @@ export function editHandlers(deps: OrderDependencies) {
                 priced ? per(priced.taxed.undiscountedGross) : 0n,
               ),
               undiscounted_total_price_net_amount: amount(priced?.taxed.undiscountedNet ?? 0n),
-              undiscounted_total_price_gross_amount: amount(
-                priced?.taxed.undiscountedGross ?? 0n,
-              ),
+              undiscounted_total_price_gross_amount: amount(priced?.taxed.undiscountedGross ?? 0n),
               unit_discount_amount: amount(0n),
               unit_discount_type: null,
               unit_discount_value: null,
@@ -537,7 +535,7 @@ export function editHandlers(deps: OrderDependencies) {
                 shipping_method_id: methodId,
                 shipping_method_name: delivery.option.name.slice(0, 255),
                 shipping_tax_class_id: delivery.taxClassId,
-                delivery_snapshot: delivery.snapshot as unknown as Record<string, unknown>,
+                delivery_snapshot: delivery.snapshot,
               }
             : {}),
           total_weight_grams: totals.weightGrams.toFixed(3),

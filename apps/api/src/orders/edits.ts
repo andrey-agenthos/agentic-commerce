@@ -198,7 +198,8 @@ export function applyOperations(
         });
         break;
       case 'remove_discount': {
-        const id = decodePublicId('odi', operation.order_discount_id) ?? operation.order_discount_id;
+        const id =
+          decodePublicId('odi', operation.order_discount_id) ?? operation.order_discount_id;
         const found = discounts.find(
           (discount) => discount.id === id && discount.scope === 'order',
         );
@@ -460,8 +461,7 @@ export async function computeEdit(
     const priced = byId.get(line.id);
     const row = line.row;
     const after = BigInt(line.after);
-    const unitAfter =
-      priced && after > 0n ? amount(priced.taxed.gross / after) : amount(0n);
+    const unitAfter = priced && after > 0n ? amount(priced.taxed.gross / after) : amount(0n);
     if (row && !line.override) {
       lineDiscount += units(row.unit_discount_amount) * after;
       undiscountedNet += units(row.undiscounted_unit_price_net_amount) * after;

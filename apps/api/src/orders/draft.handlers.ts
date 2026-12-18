@@ -292,7 +292,12 @@ export function draftHandlers(deps: OrderDependencies) {
       lines = [
         ...copied.flatMap((line) =>
           line.variant_id && line.quantity - line.quantity_cancelled > 0
-            ? [{ variant_id: varId(line.variant_id), quantity: line.quantity - line.quantity_cancelled }]
+            ? [
+                {
+                  variant_id: varId(line.variant_id),
+                  quantity: line.quantity - line.quantity_cancelled,
+                },
+              ]
             : [],
         ),
         ...lines,
@@ -350,7 +355,7 @@ export function draftHandlers(deps: OrderDependencies) {
         tax_calculation_strategy: 'flat_rates',
         tags: input.tags ? normalizeTags(input.tags) : [],
         is_test: environment.kind !== 'production',
-        draft_state: state as unknown as Record<string, unknown>,
+        draft_state: state,
         draft_expires_at:
           settings.draft_order_expiry_days === null
             ? null
@@ -630,14 +635,12 @@ export function draftHandlers(deps: OrderDependencies) {
         total = Number(counted.rows[0]?.n ?? 0);
       }
       return {
-        items: rows.map(
-          (row, index): DraftOrderSummary => ({
-            ...(summaries[index] as DraftOrderSummary),
-            draft_number: row.draft_number,
-            draft_expires_at: row.draft_expires_at?.toISOString() ?? null,
-            created_at: row.created_at.toISOString(),
-          }),
-        ),
+        items: rows.map((row, index): DraftOrderSummary => ({
+          ...(summaries[index] as DraftOrderSummary),
+          draft_number: row.draft_number,
+          draft_expires_at: row.draft_expires_at?.toISOString() ?? null,
+          created_at: row.created_at.toISOString(),
+        })),
         page_info: page.page_info,
         ...(total === undefined ? {} : { total_count: total }),
       };
@@ -919,7 +922,6 @@ export function draftHandlers(deps: OrderDependencies) {
           price_override_reason: reason,
         };
       });
-      type Address = DraftCreateInput['billing_address'];
       const delivery = orderDelivery(order);
       const row = await createDraft(
         {
@@ -927,10 +929,8 @@ export function draftHandlers(deps: OrderDependencies) {
           ...(order.customer_id ? { customer_id: cusId(order.customer_id) } : {}),
           ...(order.customer_email ? { customer_email: order.customer_email } : {}),
           ...(order.customer_phone ? { customer_phone: order.customer_phone } : {}),
-          ...(order.billing_address ? { billing_address: order.billing_address as Address } : {}),
-          ...(order.shipping_address
-            ? { shipping_address: order.shipping_address as Address }
-            : {}),
+          ...(order.billing_address ? { billing_address: order.billing_address } : {}),
+          ...(order.shipping_address ? { shipping_address: order.shipping_address } : {}),
           customer_locale: order.customer_locale,
           lines,
           voucher_codes: [],

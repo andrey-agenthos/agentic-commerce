@@ -13,7 +13,15 @@ import { DbCheckoutCustomers } from '../customers/checkout-customers.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import type { OrderDependencies } from './ports.js';
 import { eventData, loadView, presentOrder } from './present.js';
-import { actorColumns, cusId, emitOrder, findOrder, ordId, recordEvent, type OrderRow } from './support.js';
+import {
+  actorColumns,
+  cusId,
+  emitOrder,
+  findOrder,
+  ordId,
+  recordEvent,
+  type OrderRow,
+} from './support.js';
 
 // F18 §8.19 (slice F18.17): moving orders to a customer (guest claim, customer merge) and
 // removing the personal data of an order (F14 erasure, retention).
@@ -86,10 +94,16 @@ export async function anonymizeOrder(
     before: { anonymized_at: null },
     after: { anonymized_at: now.toISOString() },
   });
-  await emitOrder(context, orderAnonymized.type, order.id, { id: ordId(order.id) }, {
-    channelId: order.channel_id,
-    isTest: order.is_test,
-  });
+  await emitOrder(
+    context,
+    orderAnonymized.type,
+    order.id,
+    { id: ordId(order.id) },
+    {
+      channelId: order.channel_id,
+      isTest: order.is_test,
+    },
+  );
   return row;
 }
 

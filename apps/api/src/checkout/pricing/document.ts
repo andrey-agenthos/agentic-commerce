@@ -450,7 +450,8 @@ export async function calculateDocument(
       itemsQuantity: doc.lines.reduce((total, line) => total + line.quantity, 0),
       weightGrams: priced.reduce(
         (total, line) =>
-          total + (line.unitWeightGrams ? Number(line.unitWeightGrams) : 0) * quantityOf(line.lineId),
+          total +
+          (line.unitWeightGrams ? Number(line.unitWeightGrams) : 0) * quantityOf(line.lineId),
         0,
       ),
       subtotalNet,

@@ -52,9 +52,7 @@ export function importHandlers(deps: OrderDependencies) {
     const [row] = await db
       .select({ id: schema.salesOrder.id })
       .from(schema.salesOrder)
-      .where(
-        and(eq(schema.salesOrder.environment_id, envId), eq(schema.salesOrder[column], value)),
-      )
+      .where(and(eq(schema.salesOrder.environment_id, envId), eq(schema.salesOrder[column], value)))
       .limit(1);
     return row !== undefined;
   }

@@ -1,4 +1,10 @@
-import { ApiError, decodePublicId, encodePublicId, orderError, type DraftOrder } from '@commerce/contracts';
+import {
+  ApiError,
+  decodePublicId,
+  encodePublicId,
+  orderError,
+  type DraftOrder,
+} from '@commerce/contracts';
 import { asc, db, eq, newId, schema, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
 import {
@@ -286,7 +292,11 @@ function findings(
 
 /** §5.2 `product_type_kind` of a priced line (a bundle parent counts as standard). */
 const lineKind = (kind: DocumentResult['lines'][number]['productKind'], fallback: string) =>
-  (kind === null ? fallback : kind === 'bundle' ? 'standard' : kind) as LineRow['product_type_kind'];
+  (kind === null
+    ? fallback
+    : kind === 'bundle'
+      ? 'standard'
+      : kind) as LineRow['product_type_kind'];
 
 /** What the order row takes of a pricing result (totals, delivery, `draft_state`). */
 export function orderValues(result: DocumentResult, state: DraftState) {
@@ -342,7 +352,8 @@ export function orderValues(result: DocumentResult, state: DraftState) {
       delivery_type: delivery ? delivery.option.type : ('none' as const),
       shipping_method_id: shippingMethodId,
       shipping_method_name: delivery?.option.name.slice(0, 255) ?? null,
-      collection_point_warehouse_id: delivery?.option.type === 'collection_point' ? pickupWarehouseId : null,
+      collection_point_warehouse_id:
+        delivery?.option.type === 'collection_point' ? pickupWarehouseId : null,
       delivery_snapshot: delivery
         ? ({
             ...delivery.snapshot,

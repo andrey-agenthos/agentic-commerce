@@ -2232,10 +2232,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
-    }
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
-    }
     '/$orgSlug/$storeSlug/$envSlug/settings/branding': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
       path: '/settings/branding'
