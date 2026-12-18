@@ -3,7 +3,12 @@ import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
 import { AddressInputSchema } from './customer.js';
 import { DeliveryOptionSchema } from './delivery-options.js';
-import { OrderSchema, OrderSummarySchema } from './orders.js';
+import {
+  OrderEventDataSchema,
+  OrderSchema,
+  OrderSummarySchema,
+  SAMPLE_ORDER_EVENT_DATA,
+} from './orders.js';
 import { registry } from './registry.js';
 
 // F18 §9.3 draft orders (slice F18.4): staff-built orders priced by the checkout pipeline in
@@ -358,6 +363,146 @@ export const draftOrderComplete = registry.define({
   permissions: ['draft_orders:complete'],
   supportsExpectedVersion: true,
   http: { method: 'POST', path: '/draft-order/{id}/complete' },
+});
+
+// ---------------------------------------------------------------------------------------------
+// F18.17 API orders, reissues and imports (§9.2)
+
+export const ORDER_REISSUE_REASON_VALUES = ['replacement', 'reship'] as const;
+export const ORDER_REISSUE_CHARGE_VALUES = ['free', 'full_price'] as const;
+
+export const orderCreate = registry.define({
+  name: 'order.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create an order',
+  summary:
+    'Places an order in one call (`origin = api`), priced like a draft (§8.6) from the same input as `draft_order.create` and completed at once (BR-F18-23/24): DRAFT_INCOMPLETE `{missing}` when an email, address, line, delivery or the taxes are missing; INSUFFICIENT_STOCK unless `allow_oversell`. Emits `order.created` (and `order.confirmed`), no draft events.',
+  input: z.object({
+    channel_id: Reference,
+    customer_id: Reference.optional(),
+    customer_email: z.email().max(254).optional(),
+    customer_phone: z.string().max(40).optional(),
+    billing_address: DraftAddress.optional(),
+    shipping_address: DraftAddress.optional(),
+    lines: z.array(DraftLineInput).min(1).max(250),
+    voucher_codes: z.array(z.string().trim().min(1).max(100)).max(5).default([]),
+    manual_discounts: z.array(ManualDiscountInput).max(50).default([]),
+    delivery: DeliveryInput.optional(),
+    customer_note: z.string().max(3000).optional(),
+    customer_locale: z.string().min(2).max(35).optional(),
+    tags: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+    metadata: Metadata.optional(),
+    allow_oversell: z.boolean().default(false),
+    notify_customer: z.boolean().default(true),
+  }),
+  output: OrderSchema,
+  permissions: ['orders:write', 'draft_orders:write'],
+  http: { method: 'POST', path: '/order' },
+});
+
+export const orderReissue = registry.define({
+  name: 'order.reissue',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reissue order items',
+  summary:
+    'Starts a draft (`origin = reissue`, `original_order_id`) that sends units of an order again: `replacement` for damaged or wrong items, `reship` for lost parcels. `charge = free` prices the lines and the delivery at 0, `full_price` the lines at what the customer paid per unit. Quantities up to the fulfilled units of each line (INVALID `{reason: quantity_exceeded}`). Complete the draft to place it.',
+  input: z.object({
+    id: Reference,
+    reason: z.enum(ORDER_REISSUE_REASON_VALUES),
+    lines: z
+      .array(z.object({ order_line_id: Reference, quantity: z.number().int().min(1).max(10_000) }))
+      .min(1)
+      .max(250),
+    charge: z.enum(ORDER_REISSUE_CHARGE_VALUES).default('free'),
+  }),
+  output: DraftOrderSchema,
+  permissions: ['draft_orders:write'],
+  http: { method: 'POST', path: '/order/{id}/reissue' },
+});
+
+const TaxRate = z
+  .string()
+  .regex(/^\d{1,3}(\.\d{1,4})?$/)
+  .default('0');
+
+/** One historical order line of `order.import` (F18.17): a snapshot, no repricing. */
+const ImportedOrderLine = z.object({
+  variant_id: Reference.optional(),
+  sku: z.string().max(255).optional(),
+  product_name: z.string().trim().min(1).max(250),
+  variant_name: z.string().max(255).optional(),
+  quantity: z.number().int().min(1).max(10_000),
+  quantity_fulfilled: z.number().int().min(0).max(10_000).default(0),
+  unit_price_gross: Money,
+  tax_rate: TaxRate,
+  is_shipping_required: z.boolean().default(true),
+});
+
+const ImportedOrder = z.object({
+  channel_id: Reference,
+  number: z.string().trim().min(1).max(32).optional(),
+  external_reference: z.string().trim().min(1).max(255).optional(),
+  placed_at: z.iso.datetime({ offset: true }),
+  cancelled: z.boolean().default(false),
+  customer_id: Reference.optional(),
+  customer_email: z.email().max(254),
+  customer_phone: z.string().max(40).optional(),
+  customer_locale: z.string().min(2).max(35).optional(),
+  customer_note: z.string().max(2000).optional(),
+  billing_address: DraftAddress,
+  shipping_address: DraftAddress.optional(),
+  lines: z.array(ImportedOrderLine).min(1).max(250),
+  shipping_gross: Money.default('0'),
+  shipping_tax_rate: TaxRate,
+  shipping_method_name: z.string().max(255).optional(),
+  paid_amount: Money.default('0'),
+  tags: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  metadata: Metadata.optional(),
+});
+
+export const ORDER_IMPORT_STOCK_POLICY_VALUES = ['skip'] as const;
+
+export const orderImport = registry.define({
+  name: 'order.import',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Import historical orders',
+  summary:
+    'Imports up to 50 orders from another system (`origin = import`): lines keep the given names and prices (no repricing), `quantity_fulfilled` and `cancelled` give the status, `paid_amount` the payment status, `number` is kept when given (UNIQUE per item) or allocated. `stock_policy = skip`: stock is not touched (E21). Per-item results; each imported order records `imported` and emits `order.imported` (and `order.created` only with `emit_created`).',
+  input: z.object({
+    orders: z.array(ImportedOrder).min(1).max(50),
+    stock_policy: z.enum(ORDER_IMPORT_STOCK_POLICY_VALUES).default('skip'),
+    emit_created: z.boolean().default(false),
+    source: z.string().trim().min(1).max(100).default('api'),
+  }),
+  output: z.object({
+    results: z.array(
+      z.object({
+        index: z.number().int(),
+        ok: z.boolean(),
+        id: z.string().nullable(),
+        number: z.string().nullable(),
+        error: z.object({ code: z.string(), field: z.string().nullable() }).nullable(),
+      }),
+    ),
+  }),
+  permissions: ['imports:run', 'orders:write'],
+  http: { method: 'POST', path: '/order/import' },
+});
+
+export const orderImported = eventRegistry.define({
+  type: 'order.imported',
+  emitterModule: 'F18',
+  subjectType: 'order',
+  description:
+    'An order was imported (`order.import`, origin `import`); `data` is the order snapshot. Not followed by `order.created` unless the import asked for it.',
+  data: OrderEventDataSchema,
+  sample: SAMPLE_ORDER_EVENT_DATA,
+  requiredPermission: 'orders:read',
+  containsPii: true,
+  channelScoped: true,
 });
 
 export const draftOrderDelete = registry.define({

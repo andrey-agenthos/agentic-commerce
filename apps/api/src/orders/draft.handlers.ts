@@ -29,6 +29,8 @@ import {
   type draftOrderSetManualDiscount,
   type draftOrderUpdate,
   type ListSpec,
+  type orderCreate,
+  type orderReissue,
 } from '@commerce/contracts';
 import { and, db, eq, newId, schema, sql, type SQL } from '@commerce/db';
 import { environmentOf, writeAudit } from '../attributes/support.js';
@@ -55,6 +57,7 @@ import {
   pricingAddress,
   type DraftState,
 } from './drafts.js';
+import { orderDelivery } from './edits.js';
 import { autoIssueInvoice } from './invoices.js';
 import { allocateNumber } from './numbering.js';
 import { confirmOrder, recomputePayment } from './payment-status.js';
@@ -63,6 +66,8 @@ import { eventData, loadView, ordersByIds, presentOrder, presentSummaries } from
 import { loadOrderSettings } from './settings.js';
 import {
   actorColumns,
+  chnId,
+  cusId,
   emitOrder,
   findChannel,
   findOrder,
@@ -81,6 +86,17 @@ import {
 // `draft_order.updated`. Completion turns the row into a placed order (BR-F18-23/24).
 
 type Context = OperationContext;
+type DraftCreateInput = Parameters<OperationHandler<typeof draftOrderCreate>>[0];
+type DraftCompleteInput = Parameters<OperationHandler<typeof draftOrderComplete>>[0];
+
+/** How a draft starts: staff or API draft, an `order.create` call or an `order.reissue`. */
+type DraftOrigin = {
+  kind: 'draft' | 'api' | 'reissue';
+  reissueReason?: 'replacement' | 'reship';
+  originalOrderId?: string;
+  /** The caller sets the prices itself (reissue): no override permission is asked. */
+  trusted?: boolean;
+};
 
 function assertPermission(context: Context, permission: string, field?: string): void {
   if (!context.principal.permissions.has(permission)) {
@@ -206,6 +222,353 @@ export function draftHandlers(deps: OrderDependencies) {
     reason: reason ?? null,
   });
 
+  /**
+   * `draft_order.create`, also the first step of `order.create` (origin api, no draft events) and
+   * of `order.reissue` (origin reissue, linked to the original order).
+   */
+  async function createDraft(
+    input: DraftCreateInput,
+    context: Context,
+    origin: DraftOrigin = { kind: 'draft' },
+  ): Promise<OrderRow> {
+    const environment = environmentOf(context);
+    const channel = await findChannel(input.channel_id);
+    const allowed = await deps.channels.allowed(context);
+    if (allowed !== null && !allowed.has(channel.id)) {
+      throw new ApiError({ code: 'NOT_FOUND', field: 'channel_id' });
+    }
+    // A reissue sets its own prices (free or the price paid): no override permission.
+    if (!origin.trusted && input.lines.some((line) => line.price_override !== undefined)) {
+      assertPermission(context, 'draft_orders:override_price', 'lines');
+    }
+    if (input.manual_discounts.length > 0) {
+      assertPermission(context, 'discounts:apply_manual', 'manual_discounts');
+    }
+    if (input.delivery?.price_override !== undefined) {
+      if (!origin.trusted) {
+        assertPermission(context, 'draft_orders:override_price', 'delivery.price_override');
+      }
+      if (!input.delivery.reason) {
+        throw orderError('PRICE_OVERRIDE_REASON_REQUIRED', 'delivery.reason');
+      }
+    }
+    const customer = (await draftCustomer(input.customer_id, input.customer_email)) ?? {
+      customerId: null,
+      email: null,
+    };
+    const now = deps.now();
+    const settings = await loadOrderSettings(channel.id);
+    const orderManual = input.manual_discounts.filter((entry) => entry.scope === 'order');
+    if (orderManual.length > 1) throw invalid('manual_discounts', 'one_order_discount');
+    const firstManual = orderManual[0];
+    const state: DraftState = {
+      voucher_codes: input.voucher_codes.map((code) => ({
+        code,
+        status: 'inactive',
+        error_code: null,
+      })),
+      manual_order_discount: firstManual
+        ? {
+            value_type: firstManual.value_type,
+            value: firstManual.value,
+            reason: firstManual.reason,
+          }
+        : null,
+      delivery: input.delivery
+        ? deliveryOf(input.delivery.option_id, input.delivery.price_override, input.delivery.reason)
+        : null,
+      warnings: [],
+      tax_status: 'not_calculated',
+      delivery_status: 'not_required',
+    };
+    // `from_order_id` copies the open quantities, the customer and the addresses of an order.
+    let source: OrderRow | null = null;
+    let lines = input.lines;
+    if (input.from_order_id) {
+      source = await findOrder(deps, context, environment.id, input.from_order_id, {
+        field: 'from_order_id',
+      });
+      const copied = await draftLines(source.id);
+      lines = [
+        ...copied.flatMap((line) =>
+          line.variant_id && line.quantity - line.quantity_cancelled > 0
+            ? [{ variant_id: varId(line.variant_id), quantity: line.quantity - line.quantity_cancelled }]
+            : [],
+        ),
+        ...lines,
+      ];
+    }
+    const numbering = await deps.numbering.numbering();
+    const draftNumber = await allocateNumber(
+      'draft_order',
+      {
+        numbering,
+        environmentKind: environment.kind,
+        at: now,
+        channelId: channel.id,
+        channelCode: channel.code,
+      },
+      async (candidate) => {
+        const [row] = await db
+          .select({ id: schema.salesOrder.id })
+          .from(schema.salesOrder)
+          .where(eq(schema.salesOrder.draft_number, candidate))
+          .limit(1);
+        return row !== undefined;
+      },
+    );
+    const id = newId();
+    const [created] = await db
+      .insert(schema.salesOrder)
+      .values({
+        id,
+        environment_id: environment.id,
+        draft_number: draftNumber,
+        public_token: randomBytes(24).toString('base64url'),
+        status: 'draft',
+        origin: origin.kind,
+        reissue_reason: origin.reissueReason ?? null,
+        original_order_id: origin.originalOrderId ?? null,
+        channel_id: channel.id,
+        customer_id: customer.customerId ?? source?.customer_id ?? null,
+        customer_email: customer.email ?? source?.customer_email ?? null,
+        customer_phone: input.customer_phone ?? source?.customer_phone ?? null,
+        customer_locale: input.customer_locale ?? source?.customer_locale ?? 'en',
+        customer_note: input.customer_note ?? null,
+        billing_address:
+          (input.billing_address as schema.OrderAddress | undefined) ??
+          source?.billing_address ??
+          null,
+        shipping_address:
+          (input.shipping_address as schema.OrderAddress | undefined) ??
+          source?.shipping_address ??
+          null,
+        requires_shipping: true,
+        currency: channel.currency_code,
+        prices_entered_with_tax: true,
+        display_gross_prices: true,
+        tax_calculation_strategy: 'flat_rates',
+        tags: input.tags ? normalizeTags(input.tags) : [],
+        is_test: environment.kind !== 'production',
+        draft_state: state as unknown as Record<string, unknown>,
+        draft_expires_at:
+          settings.draft_order_expiry_days === null
+            ? null
+            : new Date(now.getTime() + settings.draft_order_expiry_days * 86_400_000),
+        metadata: input.metadata ?? {},
+        ...createdColumns(context),
+      })
+      .returning();
+    const draft = created as OrderRow;
+    const added = await insertDraftLines(context, draft, lines);
+    // A manual line discount on create names the line by its variant (§9.3).
+    const inserted = await draftLines(id);
+    for (const entry of input.manual_discounts.filter((item) => item.scope === 'line')) {
+      const variantId = entry.line_id ? decodePublicId('var', entry.line_id) : undefined;
+      const target = inserted.find(
+        (line) => variantId !== undefined && line.variant_id === variantId,
+      );
+      if (!target) throw invalid('manual_discounts', 'unknown_line');
+      await db
+        .update(schema.orderLine)
+        .set({
+          unit_discount_type: entry.value_type,
+          unit_discount_value: entry.value,
+          unit_discount_reason: entry.reason,
+        })
+        .where(eq(schema.orderLine.id, target.id));
+    }
+    const { row, result } = await priceDraft(deps, context, draft, { touch: false });
+    assertListed(result, added);
+    // `order.create` places the order at once: its draft step leaves no draft trace.
+    if (origin.kind === 'api') return row;
+    if (origin.originalOrderId) {
+      await recordEvent(context, row, 'draft_created_from_replace', {
+        data: { original_order_id: ordId(origin.originalOrderId), reason: origin.reissueReason },
+      });
+      await recordEvent(
+        context,
+        { id: origin.originalOrderId, environment_id: row.environment_id },
+        'reissued',
+        { data: { new_order_id: ordId(row.id), reason: origin.reissueReason } },
+      );
+    } else {
+      await recordEvent(context, row, 'draft_created', {
+        data: {
+          source: source ? 'from_order' : context.via ? 'api' : 'staff',
+          ...(source ? { order_id: ordId(source.id) } : {}),
+        },
+      });
+    }
+    await writeAudit(deps.audit, context, {
+      operation: 'draft_order.create',
+      action: 'create',
+      resource: { type: 'order', id: row.id },
+      after: row,
+    });
+    await emitOrder(context, draftOrderCreated.type, row.id, draftEventData(row), {
+      channelId: row.channel_id,
+      isTest: row.is_test,
+    });
+    return row;
+  }
+
+  /** `draft_order.complete`, also the last step of `order.create`. */
+  async function completeDraft(input: DraftCompleteInput, context: Context) {
+    const current = await findDraft(deps, context, input.id, { lock: true });
+    assertExpectedVersion(current.version, input.expected_version);
+    // §8.6: the final pricing refreshes the prices that are no longer frozen.
+    const { row: priced, result } = await priceDraft(deps, context, current, { touch: false });
+    const state = draftStateOf(priced);
+    const missing = missingOf(priced, state);
+    if (missing.length > 0) throw orderError('DRAFT_INCOMPLETE', undefined, { missing });
+
+    const environment = environmentOf(context);
+    const now = deps.now();
+    const settings = await loadOrderSettings(priced.channel_id);
+    const channel = await findChannel(priced.channel_id);
+    const number = await allocateNumber(
+      'order',
+      {
+        numbering: await deps.numbering.numbering(),
+        environmentKind: environment.kind,
+        at: now,
+        channelId: priced.channel_id,
+        channelCode: channel.code,
+      },
+      async (candidate) => {
+        const [row] = await db
+          .select({ id: schema.salesOrder.id })
+          .from(schema.salesOrder)
+          .where(eq(schema.salesOrder.number, candidate))
+          .limit(1);
+        return row !== undefined;
+      },
+    );
+    const owes = Number(priced.total_gross_amount) > 0;
+    const [placed] = await db
+      .update(schema.salesOrder)
+      .set({
+        number,
+        status: 'unconfirmed',
+        placed_at: now,
+        payment_due_at: unpaidDueAt(settings, now, { awaitingPayment: owes }),
+        draft_expires_at: null,
+        prices_frozen_until: null,
+        version: sql`${schema.salesOrder.version} + 1`,
+        updated_at: now,
+        ...actorColumns(context),
+      })
+      .where(eq(schema.salesOrder.id, priced.id))
+      .returning();
+    if (!placed) throw new ApiError({ code: 'INTERNAL' });
+
+    // F13 §8.16: the draft's discounts are redeemed (`is_draft_order`).
+    const codeIds = result.codeStates.flatMap((entry) =>
+      entry.status === 'applied' && entry.voucherCodeId ? [entry.voucherCodeId] : [],
+    );
+    if (result.discounts.length > 0 || codeIds.length > 0) {
+      await commitDiscounts(
+        {
+          checkoutId: null,
+          orderId: placed.id,
+          isDraftOrder: true,
+          channelId: placed.channel_id,
+          currency: placed.currency,
+          customer:
+            placed.customer_id === null && placed.customer_email === null
+              ? null
+              : { id: placed.customer_id, email: placed.customer_email },
+          applied: result.discounts
+            .filter((discount) => discount.source !== 'manual')
+            .map((discount) => ({
+              source: discount.source,
+              source_id: discount.sourceId,
+              promotion_rule_id: discount.promotionRuleId,
+              voucher_code_id: discount.voucherCodeId,
+              amount: discount.amount,
+              application_count: discount.applicationCount,
+            })),
+          codeIds,
+          now,
+        },
+        context,
+      );
+    }
+
+    // F10 (§8.5.1): staff orders fail on a shortage unless `allow_oversell`; with
+    // `allocate_on = payment` the order allocates when it is paid.
+    const lines = await draftLines(placed.id);
+    const policy = await loadPolicy(placed.channel_id);
+    const allocatable = lines.flatMap((line) =>
+      line.variant_id ? [{ id: line.id, variantId: line.variant_id, quantity: line.quantity }] : [],
+    );
+    if (allocatable.length > 0 && policy.allocateOn !== 'payment') {
+      const ship = placed.shipping_address;
+      await allocator().allocate(
+        ledgerContext(context),
+        {
+          id: placed.id,
+          number,
+          channelId: placed.channel_id,
+          origin: placed.origin,
+          ...(ship?.country
+            ? {
+                destination: {
+                  country: ship.country,
+                  ...(ship.country_area ? { country_area: ship.country_area } : {}),
+                  ...(ship.postal_code ? { postal_code: ship.postal_code } : {}),
+                },
+              }
+            : {}),
+          ...(placed.collection_point_warehouse_id
+            ? { pickupWarehouseId: placed.collection_point_warehouse_id }
+            : {}),
+          lines: allocatable,
+        },
+        { source: 'order_created', allowOversell: input.allow_oversell },
+      );
+    }
+
+    // `order.create` (origin api) has no draft step to speak of: `placed {origin}`.
+    const fromDraft = placed.origin !== 'api';
+    await recordEvent(context, placed, fromDraft ? 'placed_from_draft' : 'placed', {
+      is_customer_visible: true,
+      data: fromDraft ? { draft_number: placed.draft_number } : { origin: placed.origin, number },
+      occurred_at: now,
+    });
+    // BR-F18-24: a draft is staff-confirmed, unless it is held.
+    let order = placed;
+    if (!placed.is_on_hold) order = await confirmOrder(deps, context, placed, 'manual');
+    order = (await recomputePayment(deps, context, order.id))?.order ?? order;
+    await writeAudit(deps.audit, context, {
+      operation: fromDraft ? 'draft_order.complete' : 'order.create',
+      action: 'update',
+      resource: { type: 'order', id: order.id },
+      before: current,
+      after: order,
+      context: { allow_oversell: input.allow_oversell, notify_customer: input.notify_customer },
+    });
+    const view = eventData(await presentOrder(await loadView(order), new Set()));
+    const options = { channelId: order.channel_id, isTest: order.is_test };
+    if (fromDraft) {
+      await emitOrder(
+        context,
+        draftOrderCompleted.type,
+        order.id,
+        { ...draftEventData(order), order_number: number },
+        options,
+      );
+    }
+    await emitOrder(context, 'order.created', order.id, view, options);
+    if (order.confirmed_at !== null) {
+      await emitOrder(context, 'order.confirmed', order.id, view, options);
+    }
+    // §5.14 `auto_issue_invoice_on = order_placed` (F18.13).
+    await autoIssueInvoice(deps, order, 'order_placed', context);
+    return presentOrder(await loadView(order), context.principal.permissions);
+  }
+
   return {
     list: (async (input, context) => {
       const environment = environmentOf(context);
@@ -285,169 +648,10 @@ export function draftHandlers(deps: OrderDependencies) {
       typeof draftOrderGet
     >,
 
-    create: (async (input, context) => {
-      const environment = environmentOf(context);
-      const channel = await findChannel(input.channel_id);
-      const allowed = await deps.channels.allowed(context);
-      if (allowed !== null && !allowed.has(channel.id)) {
-        throw new ApiError({ code: 'NOT_FOUND', field: 'channel_id' });
-      }
-      if (input.lines.some((line) => line.price_override !== undefined)) {
-        assertPermission(context, 'draft_orders:override_price', 'lines');
-      }
-      if (input.manual_discounts.length > 0) {
-        assertPermission(context, 'discounts:apply_manual', 'manual_discounts');
-      }
-      if (input.delivery?.price_override !== undefined) {
-        assertPermission(context, 'draft_orders:override_price', 'delivery.price_override');
-        if (!input.delivery.reason) {
-          throw orderError('PRICE_OVERRIDE_REASON_REQUIRED', 'delivery.reason');
-        }
-      }
-      const customer = (await draftCustomer(input.customer_id, input.customer_email)) ?? {
-        customerId: null,
-        email: null,
-      };
-      const now = deps.now();
-      const settings = await loadOrderSettings(channel.id);
-      const orderManual = input.manual_discounts.filter((entry) => entry.scope === 'order');
-      if (orderManual.length > 1) throw invalid('manual_discounts', 'one_order_discount');
-      const firstManual = orderManual[0];
-      const state: DraftState = {
-        voucher_codes: input.voucher_codes.map((code) => ({
-          code,
-          status: 'inactive',
-          error_code: null,
-        })),
-        manual_order_discount: firstManual
-          ? {
-              value_type: firstManual.value_type,
-              value: firstManual.value,
-              reason: firstManual.reason,
-            }
-          : null,
-        delivery: input.delivery
-          ? deliveryOf(input.delivery.option_id, input.delivery.price_override, input.delivery.reason)
-          : null,
-        warnings: [],
-        tax_status: 'not_calculated',
-        delivery_status: 'not_required',
-      };
-      // `from_order_id` copies the open quantities, the customer and the addresses of an order.
-      let source: OrderRow | null = null;
-      let lines = input.lines;
-      if (input.from_order_id) {
-        source = await findOrder(deps, context, environment.id, input.from_order_id, {
-          field: 'from_order_id',
-        });
-        const copied = await draftLines(source.id);
-        lines = [
-          ...copied.flatMap((line) =>
-            line.variant_id && line.quantity - line.quantity_cancelled > 0
-              ? [{ variant_id: varId(line.variant_id), quantity: line.quantity - line.quantity_cancelled }]
-              : [],
-          ),
-          ...lines,
-        ];
-      }
-      const numbering = await deps.numbering.numbering();
-      const draftNumber = await allocateNumber(
-        'draft_order',
-        {
-          numbering,
-          environmentKind: environment.kind,
-          at: now,
-          channelId: channel.id,
-          channelCode: channel.code,
-        },
-        async (candidate) => {
-          const [row] = await db
-            .select({ id: schema.salesOrder.id })
-            .from(schema.salesOrder)
-            .where(eq(schema.salesOrder.draft_number, candidate))
-            .limit(1);
-          return row !== undefined;
-        },
-      );
-      const id = newId();
-      const [created] = await db
-        .insert(schema.salesOrder)
-        .values({
-          id,
-          environment_id: environment.id,
-          draft_number: draftNumber,
-          public_token: randomBytes(24).toString('base64url'),
-          status: 'draft',
-          origin: 'draft',
-          channel_id: channel.id,
-          customer_id: customer.customerId ?? source?.customer_id ?? null,
-          customer_email: customer.email ?? source?.customer_email ?? null,
-          customer_phone: input.customer_phone ?? source?.customer_phone ?? null,
-          customer_locale: input.customer_locale ?? source?.customer_locale ?? 'en',
-          customer_note: input.customer_note ?? null,
-          billing_address:
-            (input.billing_address as schema.OrderAddress | undefined) ??
-            source?.billing_address ??
-            null,
-          shipping_address:
-            (input.shipping_address as schema.OrderAddress | undefined) ??
-            source?.shipping_address ??
-            null,
-          requires_shipping: true,
-          currency: channel.currency_code,
-          prices_entered_with_tax: true,
-          display_gross_prices: true,
-          tax_calculation_strategy: 'flat_rates',
-          tags: input.tags ? normalizeTags(input.tags) : [],
-          is_test: environment.kind !== 'production',
-          draft_state: state as unknown as Record<string, unknown>,
-          draft_expires_at:
-            settings.draft_order_expiry_days === null
-              ? null
-              : new Date(now.getTime() + settings.draft_order_expiry_days * 86_400_000),
-          metadata: input.metadata ?? {},
-          ...createdColumns(context),
-        })
-        .returning();
-      const draft = created as OrderRow;
-      const added = await insertDraftLines(context, draft, lines);
-      // A manual line discount on create names the line by its variant (§9.3).
-      const inserted = await draftLines(id);
-      for (const entry of input.manual_discounts.filter((item) => item.scope === 'line')) {
-        const variantId = entry.line_id ? decodePublicId('var', entry.line_id) : undefined;
-        const target = inserted.find(
-          (line) => variantId !== undefined && line.variant_id === variantId,
-        );
-        if (!target) throw invalid('manual_discounts', 'unknown_line');
-        await db
-          .update(schema.orderLine)
-          .set({
-            unit_discount_type: entry.value_type,
-            unit_discount_value: entry.value,
-            unit_discount_reason: entry.reason,
-          })
-          .where(eq(schema.orderLine.id, target.id));
-      }
-      const { row, result } = await priceDraft(deps, context, draft, { touch: false });
-      assertListed(result, added);
-      await recordEvent(context, row, 'draft_created', {
-        data: {
-          source: source ? 'from_order' : context.via ? 'api' : 'staff',
-          ...(source ? { order_id: ordId(source.id) } : {}),
-        },
-      });
-      await writeAudit(deps.audit, context, {
-        operation: 'draft_order.create',
-        action: 'create',
-        resource: { type: 'order', id: row.id },
-        after: row,
-      });
-      await emitOrder(context, draftOrderCreated.type, row.id, draftEventData(row), {
-        channelId: row.channel_id,
-        isTest: row.is_test,
-      });
-      return presentDraft(row, context);
-    }) satisfies OperationHandler<typeof draftOrderCreate>,
+    create: (async (input, context) =>
+      presentDraft(await createDraft(input, context), context)) satisfies OperationHandler<
+      typeof draftOrderCreate
+    >,
 
     update: (async (input, context) =>
       mutate(input, context, 'draft_order.update', async (row) => {
@@ -681,157 +885,70 @@ export function draftHandlers(deps: OrderDependencies) {
       return presentDraft(priced.row, context);
     }) satisfies OperationHandler<typeof draftOrderCalculate>,
 
-    complete: (async (input, context) => {
-      const current = await findDraft(deps, context, input.id, { lock: true });
-      assertExpectedVersion(current.version, input.expected_version);
-      // §8.6: the final pricing refreshes the prices that are no longer frozen.
-      const { row: priced, result } = await priceDraft(deps, context, current, { touch: false });
-      const state = draftStateOf(priced);
-      const missing = missingOf(priced, state);
-      if (missing.length > 0) throw orderError('DRAFT_INCOMPLETE', undefined, { missing });
+    complete: ((input, context) => completeDraft(input, context)) satisfies OperationHandler<
+      typeof draftOrderComplete
+    >,
 
+    /** F18.17 `order.create`: a draft priced and completed in one call (`origin = api`). */
+    orderCreate: (async (input, context) => {
+      const { allow_oversell, notify_customer, ...draft } = input;
+      const created = await createDraft({ ...draft }, context, { kind: 'api' });
+      return completeDraft({ id: ordId(created.id), allow_oversell, notify_customer }, context);
+    }) satisfies OperationHandler<typeof orderCreate>,
+
+    /** F18.17 `order.reissue`: a draft that sends fulfilled units again (§5.1 `reissue`). */
+    orderReissue: (async (input, context) => {
       const environment = environmentOf(context);
-      const now = deps.now();
-      const settings = await loadOrderSettings(priced.channel_id);
-      const channel = await findChannel(priced.channel_id);
-      const number = await allocateNumber(
-        'order',
+      const order = await findOrder(deps, context, environment.id, input.id);
+      const orderLines = await draftLines(order.id);
+      const free = input.charge === 'free';
+      const reason = `reissue:${input.reason}`;
+      const lines = input.lines.map((entry, index) => {
+        const at = `lines[${String(index)}]`;
+        const lineId = uuidOf('orl', entry.order_line_id);
+        const line = orderLines.find((candidate) => candidate.id === lineId);
+        if (!line) throw new ApiError({ code: 'NOT_FOUND', field: `${at}.order_line_id` });
+        if (!line.variant_id) throw invalid(`${at}.order_line_id`, 'variant_deleted');
+        if (entry.quantity > line.quantity_fulfilled) {
+          throw invalid(`${at}.quantity`, 'quantity_exceeded');
+        }
+        return {
+          variant_id: varId(line.variant_id),
+          quantity: entry.quantity,
+          price_override: free ? '0' : line.unit_price_gross_amount,
+          price_override_reason: reason,
+        };
+      });
+      type Address = DraftCreateInput['billing_address'];
+      const delivery = orderDelivery(order);
+      const row = await createDraft(
         {
-          numbering: await deps.numbering.numbering(),
-          environmentKind: environment.kind,
-          at: now,
-          channelId: priced.channel_id,
-          channelCode: channel.code,
+          channel_id: chnId(order.channel_id),
+          ...(order.customer_id ? { customer_id: cusId(order.customer_id) } : {}),
+          ...(order.customer_email ? { customer_email: order.customer_email } : {}),
+          ...(order.customer_phone ? { customer_phone: order.customer_phone } : {}),
+          ...(order.billing_address ? { billing_address: order.billing_address as Address } : {}),
+          ...(order.shipping_address
+            ? { shipping_address: order.shipping_address as Address }
+            : {}),
+          customer_locale: order.customer_locale,
+          lines,
+          voucher_codes: [],
+          manual_discounts: [],
+          ...(delivery
+            ? {
+                delivery: {
+                  option_id: delivery.optionId,
+                  ...(free ? { price_override: '0', reason } : {}),
+                },
+              }
+            : {}),
         },
-        async (candidate) => {
-          const [row] = await db
-            .select({ id: schema.salesOrder.id })
-            .from(schema.salesOrder)
-            .where(eq(schema.salesOrder.number, candidate))
-            .limit(1);
-          return row !== undefined;
-        },
-      );
-      const owes = Number(priced.total_gross_amount) > 0;
-      const [placed] = await db
-        .update(schema.salesOrder)
-        .set({
-          number,
-          status: 'unconfirmed',
-          origin: 'draft',
-          placed_at: now,
-          payment_due_at: unpaidDueAt(settings, now, { awaitingPayment: owes }),
-          draft_expires_at: null,
-          prices_frozen_until: null,
-          version: sql`${schema.salesOrder.version} + 1`,
-          updated_at: now,
-          ...actorColumns(context),
-        })
-        .where(eq(schema.salesOrder.id, priced.id))
-        .returning();
-      if (!placed) throw new ApiError({ code: 'INTERNAL' });
-
-      // F13 §8.16: the draft's discounts are redeemed (`is_draft_order`).
-      const codeIds = result.codeStates.flatMap((entry) =>
-        entry.status === 'applied' && entry.voucherCodeId ? [entry.voucherCodeId] : [],
-      );
-      if (result.discounts.length > 0 || codeIds.length > 0) {
-        await commitDiscounts(
-          {
-            checkoutId: null,
-            orderId: placed.id,
-            isDraftOrder: true,
-            channelId: placed.channel_id,
-            currency: placed.currency,
-            customer:
-              placed.customer_id === null && placed.customer_email === null
-                ? null
-                : { id: placed.customer_id, email: placed.customer_email },
-            applied: result.discounts
-              .filter((discount) => discount.source !== 'manual')
-              .map((discount) => ({
-                source: discount.source,
-                source_id: discount.sourceId,
-                promotion_rule_id: discount.promotionRuleId,
-                voucher_code_id: discount.voucherCodeId,
-                amount: discount.amount,
-                application_count: discount.applicationCount,
-              })),
-            codeIds,
-            now,
-          },
-          context,
-        );
-      }
-
-      // F10 (§8.5.1): staff orders fail on a shortage unless `allow_oversell`; with
-      // `allocate_on = payment` the order allocates when it is paid.
-      const lines = await draftLines(placed.id);
-      const policy = await loadPolicy(placed.channel_id);
-      const allocatable = lines.flatMap((line) =>
-        line.variant_id ? [{ id: line.id, variantId: line.variant_id, quantity: line.quantity }] : [],
-      );
-      if (allocatable.length > 0 && policy.allocateOn !== 'payment') {
-        const ship = placed.shipping_address;
-        await allocator().allocate(
-          ledgerContext(context),
-          {
-            id: placed.id,
-            number,
-            channelId: placed.channel_id,
-            origin: 'draft',
-            ...(ship?.country
-              ? {
-                  destination: {
-                    country: ship.country,
-                    ...(ship.country_area ? { country_area: ship.country_area } : {}),
-                    ...(ship.postal_code ? { postal_code: ship.postal_code } : {}),
-                  },
-                }
-              : {}),
-            ...(placed.collection_point_warehouse_id
-              ? { pickupWarehouseId: placed.collection_point_warehouse_id }
-              : {}),
-            lines: allocatable,
-          },
-          { source: 'order_created', allowOversell: input.allow_oversell },
-        );
-      }
-
-      await recordEvent(context, placed, 'placed_from_draft', {
-        is_customer_visible: true,
-        data: { draft_number: placed.draft_number },
-        occurred_at: now,
-      });
-      // BR-F18-24: a draft is staff-confirmed, unless it is held.
-      let order = placed;
-      if (!placed.is_on_hold) order = await confirmOrder(deps, context, placed, 'manual');
-      order = (await recomputePayment(deps, context, order.id))?.order ?? order;
-      await writeAudit(deps.audit, context, {
-        operation: 'draft_order.complete',
-        action: 'update',
-        resource: { type: 'order', id: order.id },
-        before: current,
-        after: order,
-        context: { allow_oversell: input.allow_oversell, notify_customer: input.notify_customer },
-      });
-      const view = eventData(await presentOrder(await loadView(order), new Set()));
-      const options = { channelId: order.channel_id, isTest: order.is_test };
-      await emitOrder(
         context,
-        draftOrderCompleted.type,
-        order.id,
-        { ...draftEventData(order), order_number: number },
-        options,
+        { kind: 'reissue', reissueReason: input.reason, originalOrderId: order.id, trusted: true },
       );
-      await emitOrder(context, 'order.created', order.id, view, options);
-      if (order.confirmed_at !== null) {
-        await emitOrder(context, 'order.confirmed', order.id, view, options);
-      }
-      // §5.14 `auto_issue_invoice_on = order_placed` (F18.13).
-      await autoIssueInvoice(deps, order, 'order_placed', context);
-      return presentOrder(await loadView(order), context.principal.permissions);
-    }) satisfies OperationHandler<typeof draftOrderComplete>,
+      return presentDraft(row, context);
+    }) satisfies OperationHandler<typeof orderReissue>,
 
     delete: (async (input, context) => {
       const row = await findDraft(deps, context, input.id, { lock: true });

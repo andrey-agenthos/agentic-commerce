@@ -14,7 +14,10 @@ import {
   returnComplete,
   returnCancel,
   orderAnonymize,
+  orderCreate,
+  orderImport,
   orderReassignCustomer,
+  orderReissue,
   orderEditBegin,
   orderEditCommit,
   orderEditDiscard,
@@ -117,6 +120,7 @@ import {
 import { refundHandlers, RefundService } from './refunds.js';
 import { draftHandlers } from './draft.handlers.js';
 import { editHandlers } from './edit.handlers.js';
+import { importHandlers } from './import.handlers.js';
 import { privacyHandlers } from './privacy.handlers.js';
 import { invoiceHandlers } from './invoice.handlers.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
@@ -303,6 +307,9 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(draftOrderComplete, dr.complete);
     this.handlers.implement(draftOrderDelete, dr.delete);
     this.handlers.implement(draftOrderBulkDelete, dr.bulkDelete);
+    this.handlers.implement(orderCreate, dr.orderCreate);
+    this.handlers.implement(orderReissue, dr.orderReissue);
+    this.handlers.implement(orderImport, importHandlers(this.deps).import);
     const ed = editHandlers(this.deps);
     this.handlers.implement(orderEditBegin, ed.begin);
     this.handlers.implement(orderEditGet, ed.get);

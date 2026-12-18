@@ -172,6 +172,7 @@ beforeAll(async () => {
     'orders:write',
     'customers:write',
     'customers:erase',
+    'imports:run',
     'inventory:adjust',
   ]);
   clerk = await app.seedKey(['draft_orders:read', 'draft_orders:write']);
@@ -528,5 +529,203 @@ describe('customers and personal data (F18.17, §8.19)', () => {
     );
     expect(again.customer_email).toBe(anonymized.customer_email);
     expect(await eventsFor('order.anonymized', order.id)).toHaveLength(1);
+  });
+});
+
+const firstError = (result: Result) =>
+  (result.body['errors'] as (Json & { code: string; field?: string })[] | undefined)?.[0];
+
+/** Marks every unit of an order as fulfilled (the reissue tests only need the quantities). */
+const markFulfilled = (order: Draft) =>
+  app.inEnvironment(() =>
+    db
+      .update(schema.orderLine)
+      .set({ quantity_fulfilled: sql`${schema.orderLine.quantity}` })
+      .where(eq(schema.orderLine.order_id, decodePublicId('ord', order.id) ?? '')),
+  );
+
+describe('order.create (F18.17)', () => {
+  it('places an API order in one call: origin api, stock allocated, no draft events', async () => {
+    const shoe = await variant('100.00');
+    const created = ok(
+      await app.call(staff, 'POST', '/order', {
+        channel_id: pl.id,
+        customer_email: 'api@example.com',
+        billing_address: ADDRESS,
+        shipping_address: ADDRESS,
+        lines: [{ variant_id: shoe, quantity: 2 }],
+        delivery: { option_id: methodId },
+      }),
+      201,
+    );
+    expect(created).toMatchObject({ origin: 'api', status: 'unfulfilled' });
+    expect(created['number']).not.toBeNull();
+    expect(created.totals.total.gross).toBe('215.00');
+    expect(await allocated(created.id)).toHaveLength(1);
+    expect(await eventsFor('order.created', created.id)).toHaveLength(1);
+    expect(await eventsFor('draft_order.created', created.id)).toHaveLength(0);
+    expect(await eventsFor('draft_order.completed', created.id)).toHaveLength(0);
+  });
+
+  it('refuses an incomplete order like a draft completion and keeps nothing', async () => {
+    const shoe = await variant('100.00');
+    const email = `incomplete-${String(Date.now())}@example.com`;
+    const refused = await app.call(staff, 'POST', '/order', {
+      channel_id: pl.id,
+      customer_email: email,
+      lines: [{ variant_id: shoe, quantity: 1 }],
+    });
+    expect(firstError(refused)).toMatchObject({
+      code: 'DRAFT_INCOMPLETE',
+      details: { missing: expect.arrayContaining(['billing_address']) as unknown },
+    });
+    const rows = await app.inEnvironment(() =>
+      db
+        .select({ id: schema.salesOrder.id })
+        .from(schema.salesOrder)
+        .where(eq(schema.salesOrder.customer_email, email)),
+    );
+    expect(rows).toHaveLength(0);
+  });
+
+  it('needs orders:write as well as draft_orders:write', async () => {
+    const shoe = await variant('100.00');
+    const refused = await app.call(clerk, 'POST', '/order', {
+      channel_id: pl.id,
+      lines: [{ variant_id: shoe, quantity: 1 }],
+    });
+    expect(refused.status).toBe(403);
+  });
+});
+
+describe('order.reissue (F18.17)', () => {
+  it('reissues fulfilled units for free as a draft linked to the order', async () => {
+    const shoe = await variant('100.00');
+    const order = await placeOrder([{ variant_id: shoe, quantity: 2 }]);
+    await markFulfilled(order);
+    const line = order.lines[0] as Draft['lines'][number];
+    const draft = ok(
+      await app.call(staff, 'POST', `/order/${order.id}/reissue`, {
+        reason: 'replacement',
+        lines: [{ order_line_id: line.id, quantity: 1 }],
+      }),
+    );
+    expect(draft).toMatchObject({
+      status: 'draft',
+      origin: 'reissue',
+      reissue_reason: 'replacement',
+      original_order_id: order.id,
+      customer_email: 'anna@example.com',
+    });
+    expect(draft.totals.total.gross).toBe('0.00');
+    expect(await eventsFor('draft_order.created', draft.id)).toHaveLength(1);
+    const events = await app.inEnvironment(() =>
+      db
+        .select({ type: schema.orderEvent.type })
+        .from(schema.orderEvent)
+        .where(eq(schema.orderEvent.order_id, decodePublicId('ord', order.id) ?? '')),
+    );
+    expect(events.map((event) => event.type)).toContain('reissued');
+    const placed = ok(await app.call(staff, 'POST', `/draft-order/${draft.id}/complete`, {}));
+    expect(placed).toMatchObject({ origin: 'reissue', original_order_id: order.id });
+    expect(placed['payment']).toMatchObject({ charge_status: 'full' });
+  });
+
+  it('charges the paid unit price with full_price and refuses more than was fulfilled', async () => {
+    const shoe = await variant('80.00');
+    const order = await placeOrder([{ variant_id: shoe, quantity: 1 }]);
+    const line = order.lines[0] as Draft['lines'][number];
+    const early = await app.call(staff, 'POST', `/order/${order.id}/reissue`, {
+      reason: 'reship',
+      lines: [{ order_line_id: line.id, quantity: 1 }],
+    });
+    expect(firstError(early)).toMatchObject({
+      field: 'lines[0].quantity',
+      details: { reason: 'quantity_exceeded' },
+    });
+    await markFulfilled(order);
+    const draft = ok(
+      await app.call(staff, 'POST', `/order/${order.id}/reissue`, {
+        reason: 'reship',
+        charge: 'full_price',
+        lines: [{ order_line_id: line.id, quantity: 1 }],
+      }),
+    );
+    expect(draft['reissue_reason']).toBe('reship');
+    expect(draft.totals.total.gross).toBe('95.00');
+  });
+});
+
+describe('order.import (F18.17)', () => {
+  type ImportResult = Json & { ok: boolean; id: string; number: string };
+  const historical = (extra: Json = {}): Json => ({
+    channel_id: pl.id,
+    placed_at: '2025-03-01T10:00:00+01:00',
+    customer_email: 'old@example.com',
+    billing_address: ADDRESS,
+    shipping_address: ADDRESS,
+    lines: [
+      {
+        product_name: 'Old shoe',
+        sku: 'OLD-1',
+        quantity: 2,
+        quantity_fulfilled: 2,
+        unit_price_gross: '123.00',
+        tax_rate: '23',
+      },
+    ],
+    shipping_gross: '12.30',
+    shipping_tax_rate: '23',
+    paid_amount: '258.30',
+    ...extra,
+  });
+  const importOrders = (body: Json, key = staff) => app.call(key, 'POST', '/order/import', body);
+
+  it('imports with snapshot prices, computed status, no stock and order.imported only', async () => {
+    const number = `WC-${String(Date.now())}`;
+    const outcome = ok<{ results: ImportResult[] }>(
+      await importOrders({ orders: [historical({ number })] }),
+    );
+    const result = outcome.results[0] as ImportResult;
+    expect(result).toMatchObject({ ok: true, number });
+    const order = ok(await app.call(staff, 'GET', `/order/${result.id}`));
+    expect(order).toMatchObject({ origin: 'import', status: 'fulfilled', number });
+    expect(order.totals.total).toMatchObject({ net: '210.00', gross: '258.30' });
+    expect(order['payment']).toMatchObject({ charge_status: 'full' });
+    expect(await allocated(result.id)).toHaveLength(0);
+    expect(await eventsFor('order.imported', result.id)).toHaveLength(1);
+    expect(await eventsFor('order.created', result.id)).toHaveLength(0);
+  });
+
+  it('gives per-item results: a taken number fails alone', async () => {
+    const number = `WC-${String(Date.now())}-d`;
+    ok(await importOrders({ orders: [historical({ number })] }));
+    const outcome = ok<{ results: ImportResult[] }>(
+      await importOrders({
+        orders: [
+          historical({ number }),
+          historical({
+            cancelled: true,
+            paid_amount: '0',
+            lines: [{ product_name: 'Cap', quantity: 1, unit_price_gross: '10.00' }],
+          }),
+        ],
+        emit_created: true,
+      }),
+    );
+    expect(outcome.results[0]).toMatchObject({
+      ok: false,
+      error: { code: 'UNIQUE', field: 'orders[0].number' },
+    });
+    expect(outcome.results[1]).toMatchObject({ ok: true });
+    const second = outcome.results[1] as ImportResult;
+    const order = ok(await app.call(staff, 'GET', `/order/${second.id}`));
+    expect(order.status).toBe('cancelled');
+    expect(await eventsFor('order.created', second.id)).toHaveLength(1);
+  });
+
+  it('needs imports:run', async () => {
+    const refused = await importOrders({ orders: [historical()] }, clerk);
+    expect(refused.status).toBe(403);
   });
 });
