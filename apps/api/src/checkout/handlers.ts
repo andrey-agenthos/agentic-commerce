@@ -1020,7 +1020,17 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       .update(schema.checkout)
       .set({ origin: 'recovery_copy', recovered_from_checkout_id: row.id })
       .where(eq(schema.checkout.id, copyId));
-    return { made, copyId };
+    // §8.11 copy_lines: the promo codes come along, re-validated; a code that no longer applies
+    // is left out rather than failing the recovery.
+    let current = made;
+    for (const promo of row.promo_codes) {
+      try {
+        current = await promoCodeAdd({ id: made.id, code: promo.code }, context);
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+      }
+    }
+    return { made: current, copyId };
   }
 
   const recover: OperationHandler<typeof checkoutRecover> = async (input, context) => {

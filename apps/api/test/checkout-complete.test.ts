@@ -56,6 +56,9 @@ beforeAll(async () => {
     'checkouts:configure',
     'checkouts:recover',
     'checkouts:delete',
+    'discounts:read',
+    'discounts:write',
+    'discounts:publish',
     'shipping:read',
     'shipping:write',
     'channels:read',
@@ -712,12 +715,31 @@ describe('recovery (§8.11)', () => {
   it('AC-F15-15: a customer checkout opened signed out is copied without email or address', async () => {
     const me = await t.shopper();
     const checkout = await ready(1, me.token);
+    const code = `BACK${String(Date.now()).slice(-6)}`;
+    const voucher = ok<{ id: string }>(
+      await t.call('POST', '/voucher', {
+        name: uniqueName('Come back'),
+        type: 'entire_order',
+        reward_value_type: 'percentage',
+        reward_value: '10',
+        channel_listings: [{ channel_id: t.ba.id }],
+        code,
+      }),
+      201,
+    );
+    ok(await t.call('POST', `/voucher/${voucher.id}/activate`));
+    ok(await t.sf(`/checkout/${checkout.id}/promo-codes`, { code }, { token: me.token }));
     const token = await tokenOf(checkout.id);
     const copy = ok<Recovered>(await t.sf('/checkout/recover', { token }));
     expect(copy.requires_sign_in_for_full_restore).toBe(true);
     expect(copy.checkout?.id).not.toBe(checkout.id);
     expect(copy.checkout?.email).toBeNull();
     expect(copy.checkout?.lines.map((line) => line.quantity)).toEqual([1]);
+    // §8.11: the promo code comes along, re-validated.
+    const copied = ok<{ promo_codes: { code: string; status: string }[] }>(
+      await t.sf(`/checkout/${copy.checkout?.id ?? ''}`),
+    );
+    expect(copied.promo_codes).toEqual([expect.objectContaining({ code, status: 'applied' })]);
     // The owner, signed in, gets the checkout itself.
     const own = ok<Recovered>(await t.sf('/checkout/recover', { token }, { token: me.token }));
     expect(own.checkout?.id).toBe(checkout.id);
