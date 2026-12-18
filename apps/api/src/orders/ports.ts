@@ -14,6 +14,7 @@ import {
 } from '../inventory/allocations.js';
 import type { LedgerContext } from '../inventory/ledger.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
+import { issueDownloadLinks, type IssueLine } from '../products/digital.js';
 import { KeyChannelAccess, type ChannelAccess } from '../products/ports.js';
 
 // Ports of the orders module (F18). What orders need of F05 (store numbering settings), F04
@@ -246,6 +247,17 @@ export interface OrderStock {
   allocations(lineIds: readonly string[]): Promise<LineAllocation[]>;
 }
 
+/** F07.11 download links of fulfilled digital lines (BR-F18-44, F07 §8.14). */
+export interface OrderDigitalLinks {
+  issue(context: EventContext, lines: readonly IssueLine[]): Promise<number>;
+}
+
+export class CatalogDigitalLinks implements OrderDigitalLinks {
+  async issue(context: EventContext, lines: readonly IssueLine[]): Promise<number> {
+    return (await issueDownloadLinks(context, lines)).length;
+  }
+}
+
 /** The default: F10's allocation service with the inventory module's default dependencies. */
 export class InventoryOrderStock implements OrderStock {
   #service: AllocationService | undefined;
@@ -456,6 +468,8 @@ export type OrderDependencies = {
   /** F18.15 the channel risk app (`order.assess_risk`). */
   riskApps: OrderRiskApps;
   numbering: StoreNumberingSource;
+  /** F07.11 download links (BR-F18-44). */
+  digital: OrderDigitalLinks;
   now: () => Date;
 };
 
@@ -475,6 +489,7 @@ export function resolveOrderDependencies(options: OrdersModuleOptions = {}): Ord
     channels: options.channels ?? new KeyChannelAccess(),
     riskApps: options.riskApps ?? new NoRiskApps(),
     numbering: options.numbering ?? new StoreSettingsNumbering(),
+    digital: options.digital ?? new CatalogDigitalLinks(),
     now: options.now ?? (() => new Date()),
   };
 }

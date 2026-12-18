@@ -16,6 +16,16 @@ export const PRODUCT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  DIGITAL_CONTENT_NOT_ALLOWED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.DIGITAL_CONTENT_NOT_ALLOWED',
+      source: 'Only variants of digital products can have downloadable content.',
+      description:
+        'Message of the products and variants error code DIGITAL_CONTENT_NOT_ALLOWED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
   BUNDLE_HAS_NO_COMPONENTS: {
     status: 422,
     message: defineMessage({

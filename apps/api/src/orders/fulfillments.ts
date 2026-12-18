@@ -253,6 +253,28 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
       fulfillment_id: row.id,
       data: { fulfillment_id: fulId(row.id), number: row.number },
     });
+    // BR-F18-44: a fulfilled digital line gets its download link (F07 §8.14).
+    const digital = items.filter(
+      (item) => item.line.product_type_kind === 'digital' && item.line.variant_id !== null,
+    );
+    if (digital.length > 0) {
+      const issued = await deps.digital.issue(
+        context,
+        digital.map((item) => ({
+          orderId: order.id,
+          orderLineId: item.line.id,
+          variantId: item.line.variant_id as string,
+          customerId: order.customer_id,
+          channelId: order.channel_id,
+        })),
+      );
+      if (issued > 0) {
+        await recordEvent(context, order, 'digital_links_issued', {
+          fulfillment_id: row.id,
+          data: { fulfillment_id: fulId(row.id), count: issued },
+        });
+      }
+    }
     await captureOnFulfillment(
       context,
       order,

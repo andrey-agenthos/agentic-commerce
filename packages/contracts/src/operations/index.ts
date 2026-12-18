@@ -132,6 +132,8 @@ import './inventory-preorders.js';
 export * from './inventory-preorders.js';
 import './inventory-notifications.js';
 export * from './inventory-notifications.js';
+import './product-digital.js';
+export * from './product-digital.js';
 import './delivery-options.js';
 export * from './delivery-options.js';
 import './attribute-assignment.js';
