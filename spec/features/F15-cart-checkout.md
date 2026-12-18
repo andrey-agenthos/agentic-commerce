@@ -1666,6 +1666,11 @@ Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in 
 - **Completion:** `accept_terms: true` on the storefront and Admin `checkout.complete` records acceptance of the channel's current terms version before the forced recalculation.
 - **Not yet:** `required_for_groups` PO mode (needs the customer's groups; treated as not required), gift wrap lines and `checkout.gift_options_update`, `checkout.validate` hook (AC-F15-22), captcha modes, rate limits, `pricing.price_override` hook, the settings fields in the Admin settings operation (F15.13).
 
+**Build notes (implementation, F15.13 — partial: channel checkout settings)**
+
+- **Operations:** `channel_checkout_settings.get` (`GET /channel-checkout-settings/{channel_id}`, `checkouts:read`) and `.update` (`PATCH`, `checkouts:configure`, `expected_version`): every §5.6 field except `gift_wrap_enabled`/`gift_wrap_variant_id` (gift wrap lines are not built) and `po_number_group_ids` (needs F14 groups in checkout). Amounts are decimal strings (2 places in the output), `price_change_threshold_percent` a decimal string, `auto_complete_cutoff_at` ISO. Ranges as §5.6; cross-field rules: `maximum_order_amount` > `minimum_order_amount` (INVALID `not_above_minimum`), `terms_mode = checkbox_required` needs a `terms_version`. A missing row is created with the defaults on first read. Each update bumps `version` (a price-hash input, so checkouts recalculate with the new settings), is audited and emits `channel_checkout_settings.updated {channel_id, version}` with `changes`.
+- **Not yet:** the rest of §9.4 (list, events, stats, send recovery, recovery link, convert to draft, expire), MCP composite tools, PLAN_LIMIT_EXCEEDED.
+
 ## 17. Open questions
 
 1. **Registry deviation**: `abandoned` modelled as flag (`abandoned_at`) rather than status; `completing` status added. Registry text for `checkout.status` should be updated.
