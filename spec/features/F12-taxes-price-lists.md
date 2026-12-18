@@ -1128,6 +1128,14 @@ Conventions per 01 §11 (cursor lists, `expected_version`, `Idempotency-Key`, st
 | `vat.override` | `vat_id`, `status: valid\|invalid`, `note` (required) | VatValidation (source manual) | `taxes:exempt` | `vat_number.validated` | |
 | `vat.validation_history` | `vat_id` | VatValidation[] | `taxes:read` | — | |
 
+**Build notes (implementation, F12.5)**
+
+- Also built: `tax_exemption.get` (admin, `GET /tax-exemption/{id}`) and storefront `tax_exemption.list_mine` (`GET /customer/me/tax-exemptions`, the shopper's certificates and their review state); `tax_exemption.submit` is `POST /customer/me/tax-exemptions`. `tax_exemption.list` is `POST /tax-exemption/list`.
+- `reviewed_by` is stored as `reviewed_by_type` + `reviewed_by_id`. Rejecting requires `reason` (stored as `rejection_reason`); `update` also accepts `expected_version`.
+- Matching (BR-F12-30): the customer's own active exemptions come before its groups' (F14 membership through `CustomerGroupPricingContext`), oldest first. A line matches when `tax_class_ids` is empty or holds its class; the shipping (tax-class mode) matches on `applies_to_shipping`. In `weighted_by_lines` mode the shipping follows the line decisions. The engine takes the match through `exemptionFor(tax_class_id, shipping)`; `tax.calculate` accepts `customer_id` for this (debugging surface), and the F15 tax step passes the checkout's customer and records the applied exemption in `checkout.tax_exemption_id`. The checkout pricing hash includes the newest exemption change of the customer and of all groups.
+- Expiry (BR-F12-33): job `taxes.exemption_expiry` once a day (cross-env reason `tax_exemption_expiry`); `tax_exemption.expiring` carries `days_left` (30 or 7) and is emitted on the day the exemption is exactly that far from `valid_until`.
+- Not yet: the certificate asset check (`ASSET_NOT_FOUND`, F09 private assets), the Exemptions tab and the F14 customer card (dashboard slice), passing exemption codes to tax apps (F12.6), and F18 `order` exemptions.
+
 ### 9.4 Internal service ops (module-to-module; also exposed read-only to Admin for debugging)
 
 | Op | Caller | Input | Output |

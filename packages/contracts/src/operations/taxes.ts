@@ -670,6 +670,8 @@ const TaxCalculationFields = {
   lines: z.array(TaxLineInputSchema).min(1).max(500),
   shipping: TaxShippingInputSchema.optional(),
   tax_point_date: IsoDate.optional(),
+  /** F12.5: the customer whose exemptions (own and their groups') apply (BR-F12-30). */
+  customer_id: Id.optional(),
   purpose: z.enum(TAX_PURPOSES).default('calculation'),
   trace: z.boolean().optional(),
 };

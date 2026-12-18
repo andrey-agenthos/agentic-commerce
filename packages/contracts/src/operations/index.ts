@@ -64,6 +64,8 @@ import './product.js';
 export * from './product.js';
 import './taxes.js';
 export * from './taxes.js';
+import './tax-exemptions.js';
+export * from './tax-exemptions.js';
 import './product-catalog.js';
 export * from './product-catalog.js';
 import './storefront-product.js';

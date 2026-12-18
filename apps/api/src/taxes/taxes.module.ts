@@ -18,8 +18,28 @@ import {
   taxRateList,
   taxRatePrefillEu,
   taxRateUpsert,
+  taxExemptionApprove,
+  taxExemptionCreate,
+  taxExemptionGet,
+  taxExemptionList,
+  taxExemptionListMine,
+  taxExemptionReject,
+  taxExemptionRevoke,
+  taxExemptionSubmit,
+  taxExemptionUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import type { Redis } from 'ioredis';
+import { CustomerGroupPricingContext } from '../customers/groups.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
@@ -33,21 +53,39 @@ import {
 } from './ports.js';
 import { calculationHandlers } from './calculation.js';
 import { channelTaxHandlers } from './channel-tax.js';
+import {
+  exemptionExpiryTick,
+  exemptionHandlers,
+  TAXES_EXEMPTION_EXPIRY_JOB,
+} from './exemptions.js';
 import { ListingTaxModeConversion } from './mode-conversion.js';
 import { taxesHandlers } from './taxes.handlers.js';
 
 const TAXES_DEPENDENCIES = Symbol('TAXES_DEPENDENCIES');
+const TAXES_CONFIG = Symbol('TAXES_CONFIG');
+
+export type TaxesModuleConfig = {
+  /** BullMQ connection of the exemption expiry job (F12.5); no processor without it. */
+  jobsConnection?: Redis | undefined;
+};
 
 /** Binds the `tax_class.*`, `tax_rate.*` and `tax_configuration.*` operations (F12.1). */
 @Module({})
-export class TaxesModule implements OnModuleInit {
+export class TaxesModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger(TaxesModule.name);
+  #running: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(TAXES_DEPENDENCIES) private readonly deps: TaxesDependencies,
+    @Inject(TAXES_CONFIG) private readonly config: TaxesModuleConfig,
   ) {}
 
   /** F06, F07 and F17 pass the reference port that counts and repoints their `tax_class_id`. */
-  static forRoot(deps: Partial<TaxesDependencies> = {}): DynamicModule {
+  static forRoot(
+    deps: Partial<TaxesDependencies> = {},
+    config: TaxesModuleConfig = {},
+  ): DynamicModule {
     const resolved: TaxesDependencies = {
       audit: deps.audit ?? new DatabaseAuditWriter(),
       references: deps.references ?? new NoTaxClassReferences(),
@@ -57,10 +95,14 @@ export class TaxesModule implements OnModuleInit {
         deps.conversion ??
         new ListingTaxModeConversion(new NoChannelPriceBulk(), new NoOpenCheckoutPrices()),
       classes: deps.classes ?? new NoTaxClassResolver(),
+      customers: deps.customers ?? new CustomerGroupPricingContext(),
     };
     return {
       module: TaxesModule,
-      providers: [{ provide: TAXES_DEPENDENCIES, useValue: resolved }],
+      providers: [
+        { provide: TAXES_DEPENDENCIES, useValue: resolved },
+        { provide: TAXES_CONFIG, useValue: config },
+      ],
     };
   }
 
@@ -87,5 +129,36 @@ export class TaxesModule implements OnModuleInit {
     this.handlers.implement(taxCalculate, calc.calculate);
     this.handlers.implement(taxSimulate, calc.simulate);
     this.handlers.implement(taxEstimateDisplayPrice, calc.estimate);
+    const x = exemptionHandlers(this.deps);
+    this.handlers.implement(taxExemptionList, x.list);
+    this.handlers.implement(taxExemptionGet, x.get);
+    this.handlers.implement(taxExemptionCreate, x.create);
+    this.handlers.implement(taxExemptionUpdate, x.update);
+    this.handlers.implement(taxExemptionApprove, x.approve);
+    this.handlers.implement(taxExemptionReject, x.reject);
+    this.handlers.implement(taxExemptionRevoke, x.revoke);
+    this.handlers.implement(taxExemptionSubmit, x.submit);
+    this.handlers.implement(taxExemptionListMine, x.listMine);
+  }
+
+  onApplicationBootstrap(): void {
+    const connection = this.config.jobsConnection;
+    if (!connection) return;
+    this.#running = startJobProcessor(
+      TAXES_EXEMPTION_EXPIRY_JOB,
+      async () => {
+        await exemptionExpiryTick();
+      },
+      {
+        connection,
+        onError: (error) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      },
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#running?.stop();
   }
 }

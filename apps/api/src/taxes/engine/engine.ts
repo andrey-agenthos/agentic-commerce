@@ -87,6 +87,11 @@ export type EngineInput = {
   /** From F12.4 and F12.5; absent until those slices. */
   buyerVatValidFor?: (country: string) => boolean;
   exemption?: Exemption | null;
+  /**
+   * F12.5 BR-F12-30: the customer's exemption matching a line's tax class (or the shipping), when
+   * it differs per class. Takes precedence over `exemption`.
+   */
+  exemptionFor?: (taxClassId: string | null, shipping: boolean) => Exemption | null;
   manualExempt?: boolean;
   isEstimate: boolean;
   source: Source;
@@ -211,7 +216,7 @@ function rate(
 }
 
 /** §8.2 `determine_scheme`. */
-function determineScheme(ctx: Context, taxClass: ClassInfo): Decision {
+function determineScheme(ctx: Context, taxClass: ClassInfo, shipping = false): Decision {
   const { config, address, env, territory } = ctx.input;
   const D = address.country;
   const S = address.country_area;
@@ -226,7 +231,7 @@ function determineScheme(ctx: Context, taxClass: ClassInfo): Decision {
 
   if (!config.charge_taxes) return make('no_tax', 0n, D, null);
   if (taxClass.rate_category === 'not_taxable') return make('not_taxable', 0n, D, null);
-  const exemption = ctx.input.exemption ?? null;
+  const exemption = ctx.input.exemptionFor?.(taxClass.id, shipping) ?? ctx.input.exemption ?? null;
   if (ctx.input.manualExempt === true || exemption?.kind === 'exempt') {
     return make('exempt', 0n, D, null, null, exemption);
   }
@@ -386,7 +391,7 @@ function shippingTax(
   const { shipping, config, decimals } = ctx.input;
   if (!shipping || shipping.total === 0n) return null;
   const single = () => {
-    const decision = determineScheme(ctx, shipping.taxClass);
+    const decision = determineScheme(ctx, shipping.taxClass, true);
     const money = lineTax(ctx, shipping.total, shipping.taxClass.id, decision);
     return buildOutput(ctx, 'shipping', shipping.taxClass, decision, money, null, null);
   };

@@ -137,6 +137,8 @@ export type TaxesDependencies = {
   listings: ChannelPriceListings;
   conversion: TaxModeConversion;
   classes: TaxClassResolver;
+  /** F14 group membership for exemptions of customer groups (BR-F12-30). */
+  customers?: { groupsOf(customerId: string): Promise<string[]> } | undefined;
 };
 
 export type TaxClassRow = typeof schema.taxClass.$inferSelect;

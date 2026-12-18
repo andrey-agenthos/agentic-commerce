@@ -230,6 +230,7 @@ export * from './operations/product-catalog.js';
 export * from './operations/storefront-product.js';
 export { PRODUCT_ERRORS, productError, type ProductErrorCode } from './product-errors.js';
 export * from './operations/taxes.js';
+export * from './operations/tax-exemptions.js';
 export * from './tax-reference.js';
 export * from './operations/audit-log.js';
 export * from './operations/category.js';

@@ -95,6 +95,8 @@ export const CROSS_ENV_REASONS = {
     "F16.4: the PSP webhook endpoint maps /payments/webhooks/{pgc}/{token} to its gateway's environment before any scope exists; the lookup reads that one payment_gateway_config row and its environment, and the webhook is then handled inside the environment's scope.",
   payment_webhook_inbox:
     "F16.4: the inbox job lists the environments with webhook receipts due for (re)processing, then processes each receipt inside its environment's scope.",
+  tax_exemption_expiry:
+    "F12.5: the nightly job lists the environments with active tax exemptions past or near their valid_until, then expires them and announces the coming expiry inside each environment's scope (BR-F12-33).",
   payment_release_funds:
     "F16.7: the funds-release job lists the checkouts with open amounts on transactions not attached to an order, then releases each inside its environment's scope (§8.9).",
   payment_status_poll:
