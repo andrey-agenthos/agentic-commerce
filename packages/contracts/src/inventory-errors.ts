@@ -236,6 +236,36 @@ export const INVENTORY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  STALE_SNAPSHOT: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.STALE_SNAPSHOT',
+      source: 'This stock level is older than the last one synced for the row; it was skipped.',
+      description:
+        'Message of the inventory error code STALE_SNAPSHOT, shown to developers and in the dashboard when an absolute sync item is older than the last sync of its stock row.',
+      ui_element: 'message',
+    }),
+  },
+  UNKNOWN_WAREHOUSE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.UNKNOWN_WAREHOUSE',
+      source: 'No warehouse matches this reference.',
+      description:
+        'Message of the inventory error code UNKNOWN_WAREHOUSE, shown to developers and in the dashboard when a sync item names a warehouse that does not exist.',
+      ui_element: 'message',
+    }),
+  },
+  WAREHOUSE_EXTERNALLY_MANAGED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.WAREHOUSE_EXTERNALLY_MANAGED',
+      source: 'Stock in this warehouse is managed by an external system; change it there.',
+      description:
+        'Message of the inventory error code WAREHOUSE_EXTERNALLY_MANAGED, shown to developers and in the dashboard when a manual adjustment targets a warehouse mastered by a connection that blocks platform adjustments.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type InventoryErrorCode = keyof typeof INVENTORY_ERRORS;

@@ -1,4 +1,9 @@
-import type { AvailabilityDestination } from '@commerce/contracts';
+import {
+  encodePublicId,
+  InventorySyncSettingsSchema,
+  type AvailabilityDestination,
+  type InventorySyncSettings,
+} from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
@@ -120,12 +125,80 @@ export class NoCommitments implements StockCommitments {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// External sync (F10.14): the F24 connections that push stock levels (§8.15).
+
+export type SyncConnection = {
+  id: string;
+  active: boolean;
+  settings: InventorySyncSettings;
+};
+
+export interface InventoryConnections {
+  /** The connection with its `settings.inventory`, or null when it does not exist. */
+  find(connectionId: string): Promise<SyncConnection | null>;
+  /** Active connections that master the warehouse and block platform adjustments. */
+  blockingAdjustments(warehouseId: string): Promise<string[]>;
+}
+
+const inventorySettingsOf = (settings: Record<string, unknown>): InventorySyncSettings => {
+  const parsed = InventorySyncSettingsSchema.safeParse(settings['inventory'] ?? {});
+  return parsed.success ? parsed.data : {};
+};
+
+/** Reads F24 `integration_connection.settings.inventory` (read-only, like F24 reads F05 channels). */
+export class DbInventoryConnections implements InventoryConnections {
+  async find(connectionId: string): Promise<SyncConnection | null> {
+    const [row] = await db
+      .select({
+        id: schema.integrationConnection.id,
+        status: schema.integrationConnection.status,
+        settings: schema.integrationConnection.settings,
+      })
+      .from(schema.integrationConnection)
+      .where(
+        sql`${schema.integrationConnection.id} = ${connectionId} and ${schema.integrationConnection.deleted_at} is null`,
+      )
+      .limit(1);
+    if (!row) return null;
+    return {
+      id: row.id,
+      active: row.status === 'active',
+      settings: inventorySettingsOf(row.settings),
+    };
+  }
+
+  async blockingAdjustments(warehouseId: string): Promise<string[]> {
+    const rows = await db
+      .select({
+        id: schema.integrationConnection.id,
+        settings: schema.integrationConnection.settings,
+      })
+      .from(schema.integrationConnection)
+      .where(
+        sql`${schema.integrationConnection.status} = 'active' and ${schema.integrationConnection.deleted_at} is null
+          and ${schema.integrationConnection.settings} ? 'inventory'`,
+      );
+    const refs = new Set([warehouseId, encodePublicId('wh', warehouseId)]);
+    return rows
+      .filter((row) => {
+        const settings = inventorySettingsOf(row.settings);
+        return (
+          settings.allow_platform_adjustments !== true &&
+          (settings.mastered_warehouse_ids ?? []).some((id) => refs.has(id))
+        );
+      })
+      .map((row) => row.id);
+  }
+}
+
 export type InventoryDependencies = {
   audit: AuditWriter;
   references: InventoryReferences;
   zones: ZoneCoverage;
   bundles: BundleComponents;
   commitments: StockCommitments;
+  connections: InventoryConnections;
 };
 
 export type InventoryModuleOptions = Partial<InventoryDependencies> & {
@@ -143,5 +216,6 @@ export function resolveInventoryDependencies(
     zones: options.zones ?? new ShippingZoneCoverage(),
     bundles: options.bundles ?? new NoBundles(),
     commitments: options.commitments ?? new DbStockCommitments(),
+    connections: options.connections ?? new DbInventoryConnections(),
   };
 }
