@@ -1387,7 +1387,7 @@ export const checkoutCompletedEvent = eventRegistry.define({
   ...EVENT,
   subjectType: 'checkout',
   description:
-    'A checkout became an order (`completed_by`: the shopper, staff, or the auto-complete job after a payment).',
+    'A checkout became an order (`completed_by`: the shopper, staff, or the auto-complete job after a payment). `recovered` is true when the checkout was restored from a recovery link, or is a copy of one (`recovered_from_checkout_id`, so revenue is attributed to the original journey); `recovery_source` is the link’s source.',
   data: z.object({
     checkout_id: z.string(),
     order_id: z.string(),
@@ -1397,6 +1397,9 @@ export const checkoutCompletedEvent = eventRegistry.define({
     total_gross: z.string(),
     currency: z.string(),
     completed_by: z.enum(['shopper', 'staff', 'auto']),
+    recovered: z.boolean(),
+    recovery_source: z.string().nullable(),
+    recovered_from_checkout_id: z.string().nullable(),
   }),
   sample: {
     checkout_id: sampleCheckout.id,
@@ -1407,6 +1410,9 @@ export const checkoutCompletedEvent = eventRegistry.define({
     total_gross: '198.00',
     currency: 'PLN',
     completed_by: 'shopper',
+    recovered: false,
+    recovery_source: null,
+    recovered_from_checkout_id: null,
   },
 });
 

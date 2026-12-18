@@ -681,6 +681,34 @@ describe('recovery (§8.11)', () => {
     expect(errorCode(gone)).toBe('CHECKOUT_NOT_ACTIVE');
   });
 
+  it('checkout.completed carries the recovery of a restored checkout', async () => {
+    await t.settings({ completion_payment_requirement: 'none' });
+    try {
+      const checkout = await ready(1);
+      const link = ok<{ token: string }>(
+        await t.call('POST', `/checkout/${checkout.id}/recovery-link`, {}),
+      );
+      ok(await t.sf('/checkout/recover', { token: link.token }));
+      ok(await t.sf(`/checkout/${checkout.id}/complete`, {}));
+      const completed = (await t.app.eventsOf('checkout.completed')).find(
+        (row) => (row.data as Json)['checkout_id'] === checkout.id,
+      );
+      expect(completed?.data).toMatchObject({
+        recovered: true,
+        recovery_source: 'staff_link',
+        recovered_from_checkout_id: null,
+      });
+      const plain = await ready(1);
+      ok(await t.sf(`/checkout/${plain.id}/complete`, {}));
+      const normal = (await t.app.eventsOf('checkout.completed')).find(
+        (row) => (row.data as Json)['checkout_id'] === plain.id,
+      );
+      expect(normal?.data).toMatchObject({ recovered: false, recovery_source: null });
+    } finally {
+      await t.settings({ completion_payment_requirement: 'full_authorization' });
+    }
+  });
+
   it('AC-F15-15: a customer checkout opened signed out is copied without email or address', async () => {
     const me = await t.shopper();
     const checkout = await ready(1, me.token);
