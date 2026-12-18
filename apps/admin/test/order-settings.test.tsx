@@ -153,7 +153,6 @@ describe('channel Orders tab (F18 §12.9)', () => {
       expect(patch?.body).toEqual({
         allow_unpaid_fulfillment: true,
         return_window_days: 14,
-        expected_version: 0,
       });
     });
     expect(await screen.findByText('Order settings saved.')).toBeInTheDocument();
@@ -196,7 +195,7 @@ describe('orders & fulfillment overview (F18 §12.9a)', () => {
     await waitFor(() => {
       const patch = calls.find((call) => call.method === 'PATCH');
       expect(patch?.url).toBe('/env/api/channel/chn_1/order-settings');
-      expect(patch?.body).toEqual({ allow_unpaid_fulfillment: true, expected_version: 0 });
+      expect(patch?.body).toEqual({ allow_unpaid_fulfillment: true });
     });
     expect(screen.getByText('2 return reasons · 2 refund reasons')).toBeInTheDocument();
   });

@@ -280,7 +280,8 @@ function SettingsForm({ settings, writable }: { settings: Settings; writable: bo
       await callOperation(client, channelOrderSettingsUpdate, {
         channel_id: settings.channel_id,
         ...changes,
-        expected_version: settings.version,
+        // Version 0 is the defaults of a channel without a row: nothing to check yet.
+        ...(settings.version > 0 ? { expected_version: settings.version } : {}),
       });
       setSaved(true);
       await queryClient.invalidateQueries({ queryKey: ['channel_order_settings.get'] });

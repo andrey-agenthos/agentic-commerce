@@ -140,7 +140,7 @@ export function OrderSettingsPage() {
         await callOperation(client, channelOrderSettingsUpdate, {
           channel_id: row.channel_id,
           ...patch,
-          expected_version: row.version,
+          ...(row.version > 0 ? { expected_version: row.version } : {}),
         });
         setEdits((current) =>
           Object.fromEntries(Object.entries(current).filter(([key]) => key !== row.channel_id)),
