@@ -758,6 +758,51 @@ export const checkoutComplete = registry.define({
   permissions: ['checkouts:write'],
 });
 
+export const checkoutRecoveryLink = registry.define({
+  name: 'checkout.recovery_link',
+  surface: 'admin',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/recovery-link' },
+  title: 'Create a recovery link for a checkout',
+  summary:
+    'A fresh recovery link (source `staff_link`) to send a shopper in a support chat; it restores the checkout through `checkout.recover` until `expires_at` (the channel’s `recovery_token_ttl_days`). `url` is null when the channel has no `cart_recovery` link template; `token` then goes to the storefront’s own recovery page. Only for active checkouts (CHECKOUT_NOT_ACTIVE).',
+  input: z.object(Id),
+  output: z.object({ url: z.string().nullable(), token: z.string(), expires_at: Iso }),
+  permissions: ['checkouts:recover'],
+});
+
+export const checkoutRecoveryLinksRevoke = registry.define({
+  name: 'checkout.recovery_links_revoke',
+  surface: 'admin',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/recovery-links/revoke' },
+  title: 'Revoke the recovery links of a checkout',
+  summary:
+    'Every recovery link sent for this checkout so far stops working (INVALID_TOKEN); links created afterwards work again.',
+  input: z.object(Id),
+  output: AdminCheckoutSchema,
+  permissions: ['checkouts:recover'],
+});
+
+export const checkoutExpire = registry.define({
+  name: 'checkout.expire',
+  surface: 'admin',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/expire' },
+  title: 'Expire checkouts',
+  summary:
+    'Expires up to 100 active checkouts now: stock reservations and discount reservations are released and `checkout.expired` is emitted with reason `admin`. Checkouts that are not active, unknown or outside the key’s channels are skipped and listed.',
+  input: z.object({
+    ids: z.array(Reference).min(1).max(100),
+    reason: z.string().trim().min(1).max(500),
+  }),
+  output: z.object({
+    expired: z.number().int(),
+    skipped: z.array(z.object({ id: z.string(), reason: z.enum(['not_found', 'not_active']) })),
+  }),
+  permissions: ['checkouts:delete'],
+});
+
 // ---------------------------------------------------------------------------------------------
 // Channel checkout settings (§5.6, §9.4)
 
