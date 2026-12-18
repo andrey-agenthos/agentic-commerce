@@ -16,6 +16,7 @@ import {
   checkoutDeliveryClear,
   checkoutDeliveryOptions,
   checkoutSetDelivery,
+  checkoutDetailsUpdate,
   checkoutRecover,
   checkoutTouch,
   storefrontCheckoutComplete,
@@ -144,6 +145,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(storefrontCheckoutGet, h.get);
     this.handlers.implement(checkoutTouch, h.touch);
     this.handlers.implement(checkoutRecover, h.recover);
+    this.handlers.implement(checkoutDetailsUpdate, h.detailsUpdate);
     this.handlers.implement(checkoutLinesAdd, h.linesAdd);
     this.handlers.implement(checkoutLinesUpdate, h.linesUpdate);
     this.handlers.implement(checkoutLinesDelete, h.linesDelete);

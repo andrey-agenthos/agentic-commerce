@@ -252,6 +252,10 @@ export const CheckoutSchema = z.object({
     charged: Amount,
   }),
   customer_note: z.string().nullable(),
+  purchase_order_number: z.string().nullable(),
+  gift_message: z.string().nullable(),
+  terms_accepted_at: Iso.nullable(),
+  terms_version: z.string().nullable(),
   problems: z.array(CheckoutProblemSchema),
   can_complete: z.boolean(),
   prices_stale: z.boolean(),
@@ -438,6 +442,26 @@ export const checkoutEmailUpdate = registry.define({
   summary:
     'Sets the contact email (normalized). The first email emits `checkout.email_captured`. Errors: INVALID_EMAIL, CHECKOUT_OWNED_BY_CUSTOMER.',
   input: z.object({ ...Id, ...Version, email: z.string().max(254) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutDetailsUpdate = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.details_update',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/details' },
+  title: 'Set the note, purchase order number and gift message of a checkout',
+  summary:
+    'Sets the order note, the purchase order number (when the channel asks for one) and the gift message (when the channel offers it); null clears a field. `accept_terms: true` records acceptance of the channel’s current terms version (also possible on completion). Errors: PO_NUMBER_INVALID (field shown as hidden by the channel or longer than 64 characters), GIFT_MESSAGE_DISABLED, TOO_LONG.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    customer_note: z.string().max(2000).nullable().optional(),
+    purchase_order_number: z.string().max(200).nullable().optional(),
+    gift_message: z.string().max(5000).nullable().optional(),
+    accept_terms: z.literal(true).optional(),
+  }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
 });
@@ -666,6 +690,7 @@ export const storefrontCheckoutComplete = registry.define({
       .string()
       .regex(/^\d{1,15}(\.\d{1,4})?$/)
       .optional(),
+    accept_terms: z.boolean().optional(),
     metadata: Metadata.optional(),
   }),
   output: z.object({
@@ -722,6 +747,7 @@ export const checkoutComplete = registry.define({
       .regex(/^\d{1,15}(\.\d{1,4})?$/)
       .optional(),
     payment_requirement_override: z.enum(['none']).optional(),
+    accept_terms: z.boolean().optional(),
     metadata: Metadata.optional(),
   }),
   output: z.object({
@@ -825,6 +851,10 @@ const sampleCheckout: AdminCheckout = {
   },
   payment: { authorize_status: 'none', charge_status: 'none', authorized: '0.00', charged: '0.00' },
   customer_note: null,
+  purchase_order_number: null,
+  gift_message: null,
+  terms_accepted_at: null,
+  terms_version: null,
   problems: [sampleProblem],
   can_complete: false,
   prices_stale: false,
