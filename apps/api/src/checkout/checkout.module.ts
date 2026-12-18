@@ -16,6 +16,8 @@ import {
   checkoutDeliveryClear,
   checkoutDeliveryOptions,
   checkoutSetDelivery,
+  channelCheckoutSettingsGet,
+  channelCheckoutSettingsUpdate,
   checkoutDetailsUpdate,
   checkoutRecover,
   checkoutTouch,
@@ -37,6 +39,7 @@ import {
 import type { Redis } from 'ioredis';
 import { AUTO_COMPLETE_JOB, autoCompletion } from './auto-complete.js';
 import { completionHandler } from './complete.js';
+import { checkoutSettingsHandlers } from './settings-handlers.js';
 import { ABANDON_JOB, EXPIRE_JOB, PURGE_JOB, checkoutLifecycle } from './lifecycle.js';
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
@@ -146,6 +149,9 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutTouch, h.touch);
     this.handlers.implement(checkoutRecover, h.recover);
     this.handlers.implement(checkoutDetailsUpdate, h.detailsUpdate);
+    const settings = checkoutSettingsHandlers(this.deps);
+    this.handlers.implement(channelCheckoutSettingsGet, settings.get);
+    this.handlers.implement(channelCheckoutSettingsUpdate, settings.update);
     this.handlers.implement(checkoutLinesAdd, h.linesAdd);
     this.handlers.implement(checkoutLinesUpdate, h.linesUpdate);
     this.handlers.implement(checkoutLinesDelete, h.linesDelete);

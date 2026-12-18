@@ -53,6 +53,7 @@ async function ready(quantity = 1, token?: string): Promise<CheckoutBody> {
 
 beforeAll(async () => {
   t = await startCheckoutApp('checkout-complete', {}, [
+    'checkouts:configure',
     'shipping:read',
     'shipping:write',
     'channels:read',
@@ -350,6 +351,59 @@ describe('extras (F15.12)', () => {
     } finally {
       await t.settings({ po_number_mode: 'hidden', gift_message_enabled: false });
     }
+  });
+});
+
+describe('channel_checkout_settings (§5.6, §9.4)', () => {
+  it('reads and updates the settings with cross-field checks and an event', async () => {
+    const path = `/channel-checkout-settings/${t.ba.id}`;
+    const before = ok<Json & { version: number }>(await t.call('GET', path));
+    expect(before).toMatchObject({ channel_id: t.ba.id, terms_mode: 'none', max_lines: 500 });
+
+    const noVersion = await t.call('PATCH', path, {
+      terms_mode: 'checkbox_required',
+      terms_version: null,
+    });
+    expect(noVersion.status).toBe(422);
+    const inverted = await t.call('PATCH', path, {
+      minimum_order_amount: '50.00',
+      maximum_order_amount: '40.00',
+    });
+    expect(inverted.status).toBe(422);
+    const range = await t.call('PATCH', path, { max_lines: 501 });
+    expect(range.status).toBe(422);
+
+    const clerk = await t.app.seedKey(['checkouts:read', 'checkouts:write']);
+    const denied = await t.app.call(clerk, 'PATCH', path, { abandonment_threshold_minutes: 30 });
+    expect(denied.status).toBe(403);
+
+    const updated = ok<Json & { version: number }>(
+      await t.call('PATCH', path, {
+        abandonment_threshold_minutes: 30,
+        minimum_order_amount: '10.5',
+        expected_version: before.version,
+      }),
+    );
+    expect(updated).toMatchObject({
+      abandonment_threshold_minutes: 30,
+      minimum_order_amount: '10.50',
+      version: before.version + 1,
+    });
+    const stale = await t.call('PATCH', path, {
+      abandonment_threshold_minutes: 45,
+      expected_version: before.version,
+    });
+    expect(stale.status).toBe(409);
+    const events = (await t.app.eventsOf('channel_checkout_settings.updated')).filter(
+      (row) => (row.data as Json)['version'] === before.version + 1,
+    );
+    expect(events).toHaveLength(1);
+    ok(
+      await t.call('PATCH', path, {
+        abandonment_threshold_minutes: 60,
+        minimum_order_amount: null,
+      }),
+    );
   });
 });
 

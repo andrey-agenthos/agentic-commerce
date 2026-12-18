@@ -759,6 +759,117 @@ export const checkoutComplete = registry.define({
 });
 
 // ---------------------------------------------------------------------------------------------
+// Channel checkout settings (§5.6, §9.4)
+
+const Money = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/);
+const FieldMode = z.enum(['hidden', 'optional', 'required']);
+
+const CheckoutSettingsWritable = {
+  allow_guest_checkout: z.boolean(),
+  block_disabled_customer_emails: z.boolean(),
+  cart_merge_strategy: z.enum(['merge', 'keep_both']),
+  prefill_addresses_from_account: z.boolean(),
+  use_account_email: z.boolean(),
+  require_phone: FieldMode,
+  company_field: FieldMode,
+  vat_id_field: z.enum(['hidden', 'optional', 'required_for_company']),
+  require_billing_address: z.enum(['always', 'when_payment_requires', 'never']),
+  address_validation_mode: z.enum(['strict', 'lenient', 'external']),
+  customer_note_enabled: z.boolean(),
+  gift_message_enabled: z.boolean(),
+  gift_message_max_length: z.number().int().min(50).max(1000),
+  po_number_mode: z.enum(['hidden', 'optional', 'required', 'required_for_groups']),
+  terms_mode: z.enum(['none', 'implicit', 'checkbox_required']),
+  terms_url: z
+    .url({ protocol: /^https$/ })
+    .max(2048)
+    .nullable(),
+  terms_version: z.string().min(1).max(64).nullable(),
+  max_lines: z.number().int().min(1).max(500),
+  max_quantity_per_line: z.number().int().min(1).max(100_000).nullable(),
+  max_promo_codes: z.number().int().min(0).max(5),
+  max_gift_cards: z.number().int().min(0).max(10),
+  allow_store_credit: z.boolean(),
+  minimum_order_amount: Money.nullable(),
+  minimum_order_basis: z.enum(['subtotal_before_discounts', 'subtotal_after_discounts']),
+  maximum_order_amount: Money.nullable(),
+  price_ttl_minutes: z.number().int().min(5).max(1440),
+  price_change_policy: z.enum(['silent', 'warn', 'require_acknowledgement']),
+  price_change_threshold_percent: z.string().regex(/^\d{1,3}(\.\d{1,4})?$/),
+  expire_empty_after_hours: z.number().int().min(1).max(720),
+  expire_anonymous_after_days: z.number().int().min(1).max(365),
+  expire_with_email_after_days: z.number().int().min(1).max(365),
+  expire_customer_after_days: z.number().int().min(1).max(730),
+  purge_expired_after_days: z.number().int().min(1).max(365),
+  purge_completed_after_days: z.number().int().min(1).max(365),
+  abandonment_enabled: z.boolean(),
+  abandonment_threshold_minutes: z.number().int().min(15).max(10_080),
+  abandonment_min_value_amount: Money,
+  abandonment_reemit_cooldown_hours: z.number().int().min(1).max(720),
+  abandonment_max_episodes: z.number().int().min(1).max(10),
+  recovery_token_ttl_days: z.number().int().min(1).max(90),
+  recovery_restores_customer_checkout: z.enum(['copy_lines', 'require_sign_in']),
+  completion_payment_requirement: z.enum(['full_authorization', 'full_charge', 'none']),
+  auto_complete_enabled: z.boolean(),
+  auto_complete_delay_minutes: z.number().int().min(0).max(1440),
+  auto_complete_cutoff_at: Iso.nullable(),
+  captcha_mode: z.enum(['off', 'risk_based', 'on_complete', 'always']),
+  captcha_risk_failed_payments: z.number().int().min(1).max(20),
+  captcha_risk_promo_attempts: z.number().int().min(1).max(50),
+};
+export const CHANNEL_CHECKOUT_SETTINGS_FIELDS = Object.keys(
+  CheckoutSettingsWritable,
+) as (keyof typeof CheckoutSettingsWritable)[];
+
+export const ChannelCheckoutSettingsSchema = z.object({
+  channel_id: z.string(),
+  ...CheckoutSettingsWritable,
+  version: z.number().int(),
+  updated_at: Iso,
+});
+export type ChannelCheckoutSettings = z.infer<typeof ChannelCheckoutSettingsSchema>;
+
+export const channelCheckoutSettingsGet = registry.define({
+  name: 'channel_checkout_settings.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get the checkout settings of a channel',
+  summary:
+    'Access, fields, limits, pricing, lifecycle, abandonment and recovery, completion and abuse settings of one channel’s checkout (§5.6).',
+  input: z.object({ channel_id: Reference }),
+  output: ChannelCheckoutSettingsSchema,
+  permissions: ['checkouts:read'],
+  http: { method: 'GET', path: '/channel-checkout-settings/{channel_id}' },
+});
+
+export const channelCheckoutSettingsUpdate = registry.define({
+  name: 'channel_checkout_settings.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update the checkout settings of a channel',
+  summary:
+    'Changes any of the checkout settings; omitted fields stay. The maximum order amount must exceed the minimum; `checkbox_required` terms need a `terms_version` (bump it to ask shoppers again). Changes apply to each checkout at its next recalculation. `expected_version` guards against concurrent edits. Gift wrap and the purchase order customer groups are not configurable yet.',
+  input: z.object({
+    channel_id: Reference,
+    expected_version: ExpectedVersionSchema.optional(),
+    ...Object.fromEntries(
+      Object.entries(CheckoutSettingsWritable).map(([key, schema]) => [key, schema.optional()]),
+    ),
+  } as {
+    channel_id: typeof Reference;
+    expected_version: z.ZodOptional<typeof ExpectedVersionSchema>;
+  } & {
+    [K in keyof typeof CheckoutSettingsWritable]: z.ZodOptional<
+      (typeof CheckoutSettingsWritable)[K]
+    >;
+  }),
+  output: ChannelCheckoutSettingsSchema,
+  permissions: ['checkouts:configure'],
+  http: { method: 'PATCH', path: '/channel-checkout-settings/{channel_id}' },
+  supportsExpectedVersion: true,
+});
+
+// ---------------------------------------------------------------------------------------------
 // Events (§10.1)
 
 const EVENT = {
@@ -1064,6 +1175,16 @@ export const checkoutRecoveredEvent = eventRegistry.define({
     copy_checkout_id: z.string().nullable(),
   }),
   sample: { checkout_id: sampleCheckout.id, source: 'email', copy_checkout_id: null },
+});
+
+export const channelCheckoutSettingsUpdatedEvent = eventRegistry.define({
+  type: 'channel_checkout_settings.updated',
+  emitterModule: 'F15',
+  requiredPermission: 'checkouts:read',
+  subjectType: 'channel',
+  description: 'The checkout settings of a channel changed (`changes` lists the fields).',
+  data: z.object({ channel_id: z.string(), version: z.number().int() }),
+  sample: { channel_id: sampleCheckout.channel.id, version: 2 },
 });
 
 export const checkoutFullyAuthorizedEvent = eventRegistry.define({
