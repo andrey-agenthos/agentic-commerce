@@ -36,6 +36,18 @@ import {
   stockMovementList,
   stockUpdateSettings,
   stockTransferCancel,
+  stocktakeCancel,
+  stocktakeComplete,
+  stocktakeCreate,
+  stocktakeGet,
+  stocktakeList,
+  stocktakePreviewVariances,
+  stocktakeRecordCounts,
+  stocktakeReopen,
+  stocktakeRequestRecount,
+  stocktakeStart,
+  stocktakeSubmit,
+  stocktakeUpdate,
   stockTransferClose,
   stockTransferCreate,
   stockTransferGet,
@@ -67,6 +79,7 @@ import {
 } from './ports.js';
 import { pickupHandlers } from './pickup.handlers.js';
 import { reasonHandlers } from './reasons.js';
+import { stocktakeHandlers } from './stocktakes.handlers.js';
 import { transferHandlers } from './transfers.handlers.js';
 import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
@@ -151,6 +164,20 @@ export class InventoryModule
     this.handlers.implement(inventoryAdjustmentReasonCreate, reasons.create);
     this.handlers.implement(inventoryAdjustmentReasonUpdate, reasons.update);
     this.handlers.implement(inventoryAdjustmentReasonDelete, reasons.delete);
+
+    const takes = stocktakeHandlers(this.deps);
+    this.handlers.implement(stocktakeList, takes.list);
+    this.handlers.implement(stocktakeGet, takes.get);
+    this.handlers.implement(stocktakeCreate, takes.create);
+    this.handlers.implement(stocktakeUpdate, takes.update);
+    this.handlers.implement(stocktakeStart, takes.start);
+    this.handlers.implement(stocktakeRecordCounts, takes.recordCounts);
+    this.handlers.implement(stocktakeRequestRecount, takes.requestRecount);
+    this.handlers.implement(stocktakeSubmit, takes.submit);
+    this.handlers.implement(stocktakeReopen, takes.reopen);
+    this.handlers.implement(stocktakePreviewVariances, takes.previewVariances);
+    this.handlers.implement(stocktakeComplete, takes.complete);
+    this.handlers.implement(stocktakeCancel, takes.cancel);
 
     const transfers = transferHandlers(this.deps);
     this.handlers.implement(stockTransferList, transfers.list);

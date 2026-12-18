@@ -5,6 +5,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -716,3 +717,122 @@ export const stockTransferLine = pgTable(
   ],
 );
 export type StockTransferLineRow = typeof stockTransferLine.$inferSelect;
+
+// ---------------------------------------------------------------------------------------------
+// F10.10 stocktakes: `stocktake` (stc) and `stocktake_line` (scl). Spec: F10 §5.12,
+// §5.13, §7.2, §8.10. `number` comes from a counter local to this module (`ST-{seq:5}`).
+
+export const STOCKTAKE_STATUSES = [
+  'draft',
+  'counting',
+  'review',
+  'completed',
+  'cancelled',
+] as const;
+export type StocktakeStatus = (typeof STOCKTAKE_STATUSES)[number];
+export const STOCKTAKE_LINE_STATUSES = [
+  'pending',
+  'counted',
+  'recount_requested',
+  'accepted',
+  'skipped',
+] as const;
+export type StocktakeLineStatus = (typeof STOCKTAKE_LINE_STATUSES)[number];
+
+export type StocktakeScope = {
+  type: 'full' | 'partial';
+  bin_prefixes?: string[];
+  variant_ids?: string[];
+  product_type_ids?: string[];
+  only_with_movements_since?: string | null;
+};
+
+export const stocktake = pgTable(
+  'stocktake',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    number: text('number').notNull(),
+    name: text('name').notNull(),
+    warehouse_id: uuid('warehouse_id')
+      .notNull()
+      .references(() => warehouse.id),
+    status: text('status').$type<StocktakeStatus>().notNull().default('draft'),
+    scope: jsonb('scope').$type<StocktakeScope>().notNull().default({ type: 'full' }),
+    is_blind: boolean('is_blind').notNull().default(true),
+    include_zero_stock: boolean('include_zero_stock').notNull().default(false),
+    snapshot_at: timestamptz('snapshot_at'),
+    started_at: timestamptz('started_at'),
+    submitted_at: timestamptz('submitted_at'),
+    completed_at: timestamptz('completed_at'),
+    cancelled_at: timestamptz('cancelled_at'),
+    assigned_user_ids: uuid('assigned_user_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    note: text('note'),
+    line_count: integer('line_count').notNull().default(0),
+    counted_line_count: integer('counted_line_count').notNull().default(0),
+    variance_units_net: integer('variance_units_net'),
+    variance_units_abs: integer('variance_units_abs'),
+    variance_value_amount: numeric('variance_value_amount', { precision: 19, scale: 4 }),
+    cost_currency: char('cost_currency', { length: 3 }),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('ux_stocktake_number').on(t.environment_id, t.number),
+    index('ix_stocktake_wh_status').on(t.environment_id, t.warehouse_id, t.status),
+    check(
+      'stocktake_status_enum',
+      sql`${t.status} in ('draft','counting','review','completed','cancelled')`,
+    ),
+    check('stocktake_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 200`),
+  ],
+);
+export type StocktakeRow = typeof stocktake.$inferSelect;
+
+export const stocktakeLine = pgTable(
+  'stocktake_line',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    stocktake_id: uuid('stocktake_id')
+      .notNull()
+      .references(() => stocktake.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id),
+    stock_id: uuid('stock_id').references(() => stock.id),
+    bin_location: text('bin_location'),
+    expected_quantity: integer('expected_quantity').notNull().default(0),
+    counted_quantity: integer('counted_quantity'),
+    counted_at: timestamptz('counted_at'),
+    counted_by_type: text('counted_by_type').$type<ActorType>(),
+    counted_by_id: uuid('counted_by_id'),
+    count_history: jsonb('count_history')
+      .$type<{ qty: number; at: string; by: string | null }[]>()
+      .notNull()
+      .default([]),
+    system_quantity_at_count: integer('system_quantity_at_count'),
+    adjustment_quantity: integer('adjustment_quantity'),
+    status: text('status').$type<StocktakeLineStatus>().notNull().default('pending'),
+    is_added: boolean('is_added').notNull().default(false),
+    note: text('note'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('ux_stocktake_line_variant').on(t.stocktake_id, t.variant_id),
+    index('ix_stocktake_line_bin').on(t.stocktake_id, t.bin_location, t.variant_id),
+    index('ix_stocktake_line_status').on(t.stocktake_id, t.status),
+    index('ix_stocktake_line_stock').on(t.stock_id),
+    check(
+      'stocktake_line_status_enum',
+      sql`${t.status} in ('pending','counted','recount_requested','accepted','skipped')`,
+    ),
+    check(
+      'stocktake_line_counted_range',
+      sql`${t.counted_quantity} IS NULL OR ${t.counted_quantity} BETWEEN 0 AND 1000000000`,
+    ),
+  ],
+);
+export type StocktakeLineRow = typeof stocktakeLine.$inferSelect;
