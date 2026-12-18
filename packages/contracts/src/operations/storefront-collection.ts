@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { listOutput } from '../list.js';
 import { COLLECTION_SORT_VALUES } from './collection.js';
 import { StorefrontProductSummarySchema } from './storefront-product.js';
+import { StorefrontBrandSummarySchema, type StorefrontBrandSummary } from './storefront-refs.js';
 import { registry } from './registry.js';
 
 const STOREFRONT = { permissions: [] as const, mcp: { exclude: true } };
@@ -100,6 +101,9 @@ export const storefrontCollectionProducts = registry.define({
   channelScoped: true,
   ...STOREFRONT,
 });
+
+/** The brand of a product card (`StorefrontProductSummary.brand`). */
+export { StorefrontBrandSummarySchema, type StorefrontBrandSummary };
 
 export const StorefrontBrandSchema = z.object({
   id: z.string(),

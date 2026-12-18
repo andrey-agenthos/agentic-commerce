@@ -51,6 +51,13 @@ const ApiEnv = z.object({
     .string()
     .regex(/^\d+\.\d+\.\d+$/)
     .optional(),
+  // F09.3: how often this process runs the media ingestion pipeline (ms); 0 turns it off. It runs
+  // in the API until the worker has an object-store adapter (F09 implementation notes).
+  MEDIA_PIPELINE_INTERVAL_MS: z.coerce.number().int().min(0).default(2000),
+  // B1A.19: where media objects live. `memory` (default) loses them on restart; `fs` keeps them in
+  // MEDIA_STORAGE_DIR for development and the local E2E. R2 needs its S3 client approved (04 §9).
+  MEDIA_STORAGE: z.enum(['memory', 'fs']).default('memory'),
+  MEDIA_STORAGE_DIR: z.string().min(1).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -82,6 +89,10 @@ export type ApiConfig = {
   webauthn: { rpId?: string; rpName?: string };
   /** F02.13: how often this process looks for environment operations to run (ms); 0 turns the poller off. */
   provisioningPollMs: number;
+  /** F09.3: the media ingestion pipeline's interval (ms); unset or 0: it does not run (tests run it themselves). */
+  mediaPipelineIntervalMs?: number;
+  /** B1A.19: the directory of the file-system media store; unset: in memory. */
+  mediaStorageDir?: string;
   logLevel: z.infer<typeof ApiEnv>['LOG_LEVEL'];
   i18n?: { catalogDir: string; catalogBaseUrl: string; version: string };
   auth?: {
@@ -111,6 +122,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   }
   if (parsed.NODE_ENV === 'production' && !parsed.GIFT_CARD_SECRET_KEY) {
     throw new Error('GIFT_CARD_SECRET_KEY is required in production (32+ characters).');
+  }
+  if (parsed.MEDIA_STORAGE === 'fs' && parsed.MEDIA_STORAGE_DIR === undefined) {
+    throw new Error('MEDIA_STORAGE_DIR is required with MEDIA_STORAGE=fs.');
+  }
+  if (parsed.MEDIA_STORAGE === 'fs' && parsed.NODE_ENV === 'production') {
+    throw new Error('MEDIA_STORAGE=fs is for development; production needs an object store.');
   }
   const platformDomain = parsed.PLATFORM_DOMAIN.toLowerCase();
   const local = platformDomain === 'localhost';
@@ -156,6 +173,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       ...(parsed.WEBAUTHN_RP_NAME && { rpName: parsed.WEBAUTHN_RP_NAME }),
     },
     provisioningPollMs: 2000,
+    mediaPipelineIntervalMs: parsed.MEDIA_PIPELINE_INTERVAL_MS,
+    ...(parsed.MEDIA_STORAGE === 'fs' &&
+      parsed.MEDIA_STORAGE_DIR !== undefined && { mediaStorageDir: parsed.MEDIA_STORAGE_DIR }),
     logLevel: parsed.LOG_LEVEL,
     ...(parsed.I18N_CATALOG_DIR && parsed.I18N_CATALOG_BASE_URL && parsed.PLATFORM_VERSION
       ? {

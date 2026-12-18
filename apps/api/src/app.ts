@@ -41,6 +41,7 @@ import { AllowAllEntitlements } from './entitlements/ports.js';
 import { FileCatalogStorage } from './i18n/catalog-storage.js';
 import type { I18nModuleOptions } from './i18n/i18n.module.js';
 import type { MediaModuleOptions } from './media/media.module.js';
+import { FileMediaStorage } from './media/storage.fs.js';
 import type { AuditLogModuleOptions } from './audit-log/index.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import type { CategoriesModuleOptions } from './categories/categories.module.js';
@@ -96,6 +97,8 @@ export async function createApp(
         | 'webauthn'
         | 'i18n'
         | 'provisioningPollMs'
+        | 'mediaPipelineIntervalMs'
+        | 'mediaStorageDir'
       >
     >,
   options: GatewayOptions & {
@@ -224,6 +227,19 @@ export async function createApp(
   const rateLimitStore =
     options.rateLimitStore ?? (redis ? new RedisRateLimitStore(redis) : undefined);
   const gatewayBase: GatewayOptions = { ...options };
+  // F09.3: the ingestion pipeline runs in this process at the configured interval; a test that
+  // brings its own media options or config without the interval drives the runners itself.
+  const configuredMedia: MediaModuleOptions = {
+    ...(config.mediaPipelineIntervalMs !== undefined &&
+      config.mediaPipelineIntervalMs > 0 && { pipelineIntervalMs: config.mediaPipelineIntervalMs }),
+    ...(config.mediaStorageDir !== undefined && {
+      storage: new FileMediaStorage(config.mediaStorageDir),
+    }),
+  };
+  const mediaOptions: MediaModuleOptions | undefined =
+    Object.keys(configuredMedia).length > 0
+      ? { ...configuredMedia, ...options.media }
+      : options.media;
   delete (gatewayBase as { authRuntime?: AuthRuntime }).authRuntime;
   const gatewayOptions: GatewayOptions & {
     mcp?: McpOptions;
@@ -272,6 +288,7 @@ export async function createApp(
     cachePurger?: CachePurger;
   } = {
     ...gatewayBase,
+    ...(mediaOptions && { media: mediaOptions }),
     ...((config.previewSigningKey !== undefined || options.layouts !== undefined) && {
       layouts: {
         ...(config.previewSigningKey !== undefined && {
@@ -349,8 +366,7 @@ export async function createApp(
       taxes: { jobsConnection: jobsRedis, ...options.taxes },
       integrations: { jobsConnection: jobsRedis, ...options.integrations },
       payments: { jobsConnection: jobsRedis, ...options.payments },
-      // F09 §9.3: the pipeline runs in the API process until the worker has an object store.
-      media: { jobsConnection: jobsRedis, pipelineIntervalMs: 2000, ...options.media },
+      media: { jobsConnection: jobsRedis, ...mediaOptions },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
       automations: { jobsConnection: jobsRedis, ...options.automations },
       orders: { jobsConnection: jobsRedis, ...options.orders },

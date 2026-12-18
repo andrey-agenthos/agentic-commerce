@@ -177,6 +177,21 @@ beforeAll(async () => {
       .update(schema.channel)
       .set({ status: 'active' })
       .where(sql`${schema.channel.id} in (${pl.uuid}, ${de.uuid})`);
+    // B1A.15: only PL has a storefront, so only PL products have hreflang alternates. F05
+    // store settings exist in every provisioned environment (channel.get reads them).
+    await db
+      .insert(schema.storeSettings)
+      .values({
+        environment_id: app.env.id,
+        store_name: 'Shop',
+        default_country: 'PL',
+        timezone: 'Europe/Warsaw',
+      })
+      .onConflictDoNothing();
+    await db
+      .update(schema.channel)
+      .set({ storefront_base_url: 'https://shop.example.com' })
+      .where(sql`${schema.channel.id} = ${pl.uuid}`);
     await db
       .insert(schema.environmentLocale)
       .values({ locale: 'de', sort_order: 1 })
@@ -718,6 +733,18 @@ describe('localization', () => {
       locale: 'de',
     });
     expect(german.seo.title).toBe('Klassisches T-Shirt - Acme');
+    // B1A.15: hreflang alternates, one per channel locale, each with that locale's slug.
+    const alternates = (german.seo as unknown as { alternates: { locale: string; url: string }[] })
+      .alternates;
+    expect(alternates).toContainEqual({
+      locale: 'de',
+      url: expect.stringMatching(/^https:\/\/shop\.example\.com\/.*klassisches-t-shirt$/) as string,
+    });
+    expect(alternates).toContainEqual({
+      locale: 'en',
+      url: expect.stringMatching(/^https:\/\/shop\.example\.com\/.*classic-tee$/) as string,
+    });
+    expect(alternates.find((entry) => entry.locale === 'de')?.url).toContain('/de/');
     // The base slug still works; a locale the channel does not have is refused (BR-F04-47).
     const base = (await getProduct('classic-tee', { channel: 'pl' })).body as unknown as Product;
     expect(base).toMatchObject({ name: 'Classic Tee', locale: 'en' });

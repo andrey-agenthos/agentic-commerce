@@ -365,8 +365,16 @@ export async function storefrontAttributesOf(
     options.locale,
   );
   const groupIds = await groupAssignments(owner.kind, info.typeId);
+  // The override of the assignment, else the default group of the attribute: load both.
   const groups = await groupsOf(
-    [...new Set([...groupIds.values()].flatMap((id) => (id ? [id] : [])))],
+    [
+      ...new Set(
+        [
+          ...groupIds.values(),
+          ...visible.map((entry) => entry.attribute.attribute_group_id),
+        ].flatMap((id) => (id ? [id] : [])),
+      ),
+    ],
     options.locale,
   );
   const out: StorefrontAttribute[] = [];

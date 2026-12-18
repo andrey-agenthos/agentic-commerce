@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { listOutput } from '../list.js';
 import { CATEGORY_LISTING_STRATEGIES } from './category-membership.js';
 import { StorefrontProductSummarySchema } from './storefront-product.js';
+import { StorefrontBreadcrumbSchema } from './storefront-refs.js';
 import { registry } from './registry.js';
 
 const STOREFRONT = { permissions: [] as const, mcp: { exclude: true } };
@@ -15,12 +16,7 @@ const Locale = z.string().min(2).max(35).optional();
 const Json = z.record(z.string(), z.unknown());
 
 /** `/c/<slug_path>` is the storefront URL of a category (F08 §8.2). */
-export const StorefrontBreadcrumbSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  slug: z.string(),
-  url_path: z.string(),
-});
+export { StorefrontBreadcrumbSchema };
 
 export const StorefrontCategoryNodeSchema: z.ZodType<{
   id: string;

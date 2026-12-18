@@ -488,4 +488,86 @@ describe('attributes of a product', () => {
       badge: true,
     });
   });
+
+  it('uses the default group of the attribute unless the assignment overrides it', async () => {
+    const group = async (body: Json) => {
+      const made = await post('/attribute-group', { name: uniqueName('Group'), ...body });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body as unknown as { id: string; slug: string };
+    };
+    const specs = await group({ sort_order: 1 });
+    const care = await group({ sort_order: 2 });
+    const hidden = await group({ sort_order: 3, visible_in_storefront: false });
+    const flag = async (body: Json) => {
+      const made = await post('/attribute', {
+        name: uniqueName('Flag'),
+        input_type: 'boolean',
+        ...body,
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body as unknown as { id: string; slug: string };
+    };
+    const byDefault = await flag({ group_id: specs.id });
+    const overridden = await flag({ group_id: specs.id });
+    const inHidden = await flag({ group_id: hidden.id });
+    const ungrouped = await flag({});
+    const type = await post('/product-type', {
+      name: uniqueName('Grouped'),
+      has_variants: true,
+      product_attributes: [
+        { attribute: byDefault.id },
+        { attribute: overridden.id, group_id: care.id },
+        { attribute: inHidden.id },
+        { attribute: ungrouped.id },
+      ],
+    });
+    expect(type.status, JSON.stringify(type.body)).toBe(201);
+    const product = await make({
+      product_type: type.body['id'],
+      status: 'active',
+      channel_listings: [listing()],
+      attributes: [byDefault, overridden, inHidden, ungrouped].map((made) => ({
+        attribute: made.id,
+        boolean: true,
+      })),
+      variants: [{ sku: sku('GR'), channel_listings: [{ channel: pl.id, price: '5.00' }] }],
+    });
+
+    const grouped = async () => {
+      const got = await store(
+        `/product/${encodeURIComponent(product.id)}?${query({ channel: 'pl', group_by: 'attribute_group' })}`,
+      );
+      expect(got.status, JSON.stringify(got.body)).toBe(200);
+      const groups = got.body['attribute_groups'] as {
+        group: { slug: string } | null;
+        attributes: { attribute: { slug: string; group: string | null } }[];
+      }[];
+      return groups.map((entry) => ({
+        group: entry.group?.slug ?? null,
+        attributes: entry.attributes.map((item) => item.attribute.slug).sort(),
+      }));
+    };
+    expect(await grouped()).toEqual([
+      { group: specs.slug, attributes: [byDefault.slug] },
+      { group: care.slug, attributes: [overridden.slug] },
+      { group: null, attributes: [inHidden.slug, ungrouped.slug].sort() },
+    ]);
+
+    // An override set later wins too; an override to a hidden group hides the default one.
+    const assign = async (attributeId: string, groupId: string | null) => {
+      const changed = await post(
+        `/product-type/${type.body['id'] as string}/update-attribute-assignment`,
+        { attribute: attributeId, group_id: groupId },
+      );
+      expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    };
+    await assign(byDefault.id, care.id);
+    await assign(overridden.id, hidden.id);
+    await assign(inHidden.id, specs.id);
+    expect(await grouped()).toEqual([
+      { group: specs.slug, attributes: [inHidden.slug] },
+      { group: care.slug, attributes: [byDefault.slug] },
+      { group: null, attributes: [overridden.slug, ungrouped.slug].sort() },
+    ]);
+  });
 });

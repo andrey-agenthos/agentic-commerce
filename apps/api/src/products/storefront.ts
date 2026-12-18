@@ -240,6 +240,10 @@ export function storefrontHandlers(deps: ProductDependencies) {
       .innerJoin(schema.productType, eq(schema.productType.id, schema.product.product_type_id))
       .where(inArray(schema.product.id, list));
     const byId = new Map(found.map((row) => [row.product.id, row]));
+    const refs = await catalogRefs(
+      found.map((row) => row.product),
+      channel,
+    );
     const texts = await translations(list, channel.locale);
     const media = await mediaOf(list);
     const assets = await deps.delivery.deliver([...new Set(media.map((row) => row.asset_id))]);
@@ -259,6 +263,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
             media.filter((row) => row.product_id === id),
             assets,
           ),
+          refs(entry.product),
           channel,
           now,
           compareAt.get(entry.listing.id),
@@ -268,12 +273,45 @@ export function storefrontHandlers(deps: ProductDependencies) {
     return out;
   }
 
+  /**
+   * The primary category and brand of each product through the F08 port: one lookup of each per
+   * page. Hidden categories and brands are absent from the maps, so they show as null.
+   */
+  async function catalogRefs(
+    products: readonly ProductRow[],
+    channel: StorefrontChannel,
+  ): Promise<(product: ProductRow) => Pick<StorefrontProductSummary, 'category' | 'brand'>> {
+    const environmentId = products[0]?.environment_id;
+    if (environmentId === undefined) return () => ({ category: null, brand: null });
+    const present = (values: (string | null)[]) => [
+      ...new Set(values.filter((value): value is string => value !== null)),
+    ];
+    // One after the other: both run on the request's transaction client.
+    const categories = await deps.catalogRefs.categories(
+      environmentId,
+      present(products.map((product) => product.primary_category_id)),
+      channel.locale,
+    );
+    const brands = await deps.catalogRefs.brands(
+      environmentId,
+      present(products.map((product) => product.brand_id)),
+      channel.locale,
+    );
+    return (product) => ({
+      category: product.primary_category_id
+        ? (categories.get(product.primary_category_id) ?? null)
+        : null,
+      brand: product.brand_id ? (brands.get(product.brand_id) ?? null) : null,
+    });
+  }
+
   function summaryOf(
     product: ProductRow,
     type: TypeRow,
     listing: PcListing,
     text: Translation | undefined,
     thumbnail: { url: string; alt: string | null } | null,
+    refs: Pick<StorefrontProductSummary, 'category' | 'brand'>,
     channel: StorefrontChannel,
     now: Date,
     compareAt?: string,
@@ -284,8 +322,8 @@ export function storefrontHandlers(deps: ProductDependencies) {
       name: text?.name ?? product.name,
       short_description: text?.short_description ?? product.short_description,
       product_type: { slug: type.slug, kind: type.kind, has_variants: type.has_variants },
-      category: null,
-      brand: null,
+      category: refs.category,
+      brand: refs.brand,
       thumbnail,
       pricing_range: rangeOf(listing, channel.decimals, compareAt),
       availability: availabilityOf(listing, now),
@@ -617,6 +655,7 @@ export function storefrontHandlers(deps: ProductDependencies) {
       listing,
       text,
       thumbnailOf(loaded.media, assets),
+      (await catalogRefs([product], channel))(product),
       channel,
       now,
       (await compareAtOf([listing.id])).get(listing.id),
@@ -657,10 +696,45 @@ export function storefrontHandlers(deps: ProductDependencies) {
         canonical_url: product.canonical_url,
         noindex: product.noindex,
         og_image: og?.url ?? null,
-        alternates: [],
+        alternates: await alternatesOf(context, channel, product),
       },
       locale: channel.locale,
     };
+  }
+
+  /**
+   * B1A.15: the product's URL in every locale of the channel, with that locale's published slug
+   * (else the base slug), so a storefront writes hreflang without more calls. Empty when the
+   * channel has no storefront base URL.
+   */
+  async function alternatesOf(
+    context: OperationContext,
+    channel: StorefrontChannel,
+    product: ProductRow,
+  ): Promise<{ locale: string; url: string }[]> {
+    if (!deps.storefrontUrls) return [];
+    const urls = await deps.storefrontUrls.forChannel(context, channel.id);
+    const rows = await db
+      .select({
+        locale: schema.productTranslation.locale,
+        slug: schema.productTranslation.slug,
+      })
+      .from(schema.productTranslation)
+      .where(
+        and(
+          eq(schema.productTranslation.product_id, product.id),
+          eq(schema.productTranslation.status, 'published'),
+        ),
+      );
+    const slugs = new Map(
+      rows.flatMap((row) => (row.slug ? [[row.locale.toLowerCase(), row.slug] as const] : [])),
+    );
+    const id = encodePublicId('prd', product.id);
+    return urls.locales.flatMap((locale) => {
+      const slug = slugs.get(locale.toLowerCase()) ?? product.slug;
+      const url = urls.url(locale, { slug, id });
+      return url === null ? [] : [{ locale, url }];
+    });
   }
 
   /** What the attribute projections of F06 need to know of the request. */
@@ -699,6 +773,8 @@ export function storefrontHandlers(deps: ProductDependencies) {
   function surrogateKeys(loaded: Loaded, channel: StorefrontChannel): string[] {
     return [
       encodePublicId('prd', loaded.product.id),
+      // B1A.11: the product type decides which attributes render, so its changes purge the product.
+      encodePublicId('pty', loaded.product.product_type_id),
       channelTag(channel.id),
       ...loaded.variants.map((entry) => encodePublicId('var', entry.row.id)),
       ...loaded.media.map((row) => encodePublicId('ast', row.asset_id)),
