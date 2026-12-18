@@ -8,9 +8,12 @@ import {
   type PromotionOffer,
   type promotionMatchedVariants,
   type promotionOffersForProduct,
+  type promotionPreviewMatches,
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
-import { environmentOf } from '../attributes/support.js';
+import { environmentOf, invalid } from '../attributes/support.js';
+import { catalogueFacts, needsRuntimeCheck } from './facts.js';
+import { evaluatePredicate, validatePredicate, type PredicateNode } from './predicate.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { KeyChannelAccess } from '../products/ports.js';
@@ -31,6 +34,8 @@ const MATCH_COLUMNS: SortColumns = {
 /** Offers of these types are shown on product pages (§9.5). */
 const OFFER_TYPES = ['bundle', 'buy_x_get_y', 'tiered'] as const;
 const PREVIEWS = 6;
+const PREVIEW_PAGE = 200;
+const PREVIEW_SCAN_LIMIT = 20_000;
 
 type Channel = { id: string; currency: string; decimals: number; locale: string };
 
@@ -287,5 +292,111 @@ export function catalogueHandlers(deps: DiscountDependencies) {
     };
   }
 
-  return { matchedVariants, offersForProduct };
+  /** Validates a catalogue predicate and returns it normalized (ids → uuids). */
+  async function normalized(
+    value: unknown,
+    field: string,
+    channels: { id: string; currency: string }[],
+  ): Promise<PredicateNode> {
+    const result = validatePredicate(value, { kind: 'catalogue', fieldPath: field, channels });
+    if (!result.valid || result.normalized === null) {
+      const first = result.errors[0];
+      throw invalid(first?.path ?? field, first?.reason ?? 'invalid_predicate', {
+        issues: result.errors,
+      });
+    }
+    for (const [prefix, ids] of Object.entries(result.referenced)) {
+      const missing = await deps.references.missing(prefix, ids);
+      if (missing.length > 0) {
+        throw invalid(field, 'unknown_ids', {
+          missing_ids: missing.map((id) => encodePublicId(prefix, id)),
+        });
+      }
+    }
+    return result.normalized;
+  }
+
+  /**
+   * F13.2 `promotion.preview_matches`: the products and variants an unsaved catalogue predicate
+   * matches, with the evaluator and catalogue facts of materialization (so the counter and the
+   * saved promotion cannot disagree). Scans at most `PREVIEW_SCAN_LIMIT` products.
+   */
+  const previewMatches = (async (input, context) => {
+    environmentOf(context);
+    let channel: { id: string; currency: string } | undefined;
+    if (input.channel_id !== undefined) {
+      const id = decodePublicId('chn', input.channel_id);
+      const [found] = id === undefined ? [] : await deps.references.channels([id]);
+      if (!found) throw new ApiError({ code: 'NOT_FOUND', field: 'channel_id' });
+      channel = { id: found.id, currency: found.currency };
+    }
+    const channels = channel ? [channel] : [];
+    const predicate = await normalized(input.predicate, 'predicate', channels);
+    const exclude =
+      input.exclude_predicate === undefined
+        ? null
+        : await normalized(input.exclude_predicate, 'exclude_predicate', channels);
+    const warnings: {
+      code: 'CHANNEL_REQUIRED_FOR_PRICE' | 'PREVIEW_TRUNCATED';
+      scanned_products?: number;
+    }[] = [];
+    if (!channel && (needsRuntimeCheck(predicate) || needsRuntimeCheck(exclude))) {
+      warnings.push({ code: 'CHANNEL_REQUIRED_FOR_PRICE' });
+    }
+    type Match = { variants: number; prices: bigint[] };
+    const matched = new Map<string, Match>();
+    let variantCount = 0;
+    let scanned = 0;
+    let after: string | null = null;
+    for (;;) {
+      const ids = await deps.facts.productIds(after, PREVIEW_PAGE);
+      if (ids.length === 0) break;
+      for (const facts of await deps.facts.forProducts(ids)) {
+        const view = catalogueFacts(facts, channel);
+        if (evaluatePredicate(predicate, view) !== 'true') continue;
+        if (exclude && evaluatePredicate(exclude, view) === 'true') continue;
+        variantCount += 1;
+        const entry = matched.get(facts.product_id) ?? { variants: 0, prices: [] };
+        entry.variants += 1;
+        const price = channel ? facts.channels[channel.id]?.price : null;
+        if (price !== null && price !== undefined) entry.prices.push(parseDecimal(price));
+        matched.set(facts.product_id, entry);
+      }
+      scanned += ids.length;
+      after = ids[ids.length - 1] ?? null;
+      if (ids.length < PREVIEW_PAGE) break;
+      if (scanned >= PREVIEW_SCAN_LIMIT) {
+        warnings.push({ code: 'PREVIEW_TRUNCATED', scanned_products: scanned });
+        break;
+      }
+    }
+    const sampleIds = [...matched.keys()].slice(0, input.sample_size);
+    const summaries = await deps.facts.summaries(sampleIds);
+    const decimal = (value: bigint) => money(value, 2);
+    return {
+      product_count: matched.size,
+      variant_count: variantCount,
+      sample: sampleIds.map((id) => {
+        const entry = matched.get(id) as Match;
+        const summary = summaries.get(id);
+        const thumb = summary?.thumbnailAssetId ?? null;
+        const sorted = [...entry.prices].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        const low = sorted[0];
+        const high = sorted[sorted.length - 1];
+        return {
+          product_id: encodePublicId('prd', id),
+          name: summary?.name ?? '',
+          thumbnail: thumb === null ? null : encodePublicId('ast', thumb),
+          variant_count: entry.variants,
+          price_range:
+            channel && low !== undefined && high !== undefined
+              ? { min: decimal(low), max: decimal(high), currency: channel.currency }
+              : null,
+        };
+      }),
+      warnings,
+    };
+  }) satisfies OperationHandler<typeof promotionPreviewMatches>;
+
+  return { matchedVariants, offersForProduct, previewMatches };
 }
