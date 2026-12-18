@@ -17,6 +17,7 @@ import { and, db, eq, schema, sql } from '@commerce/db';
 import { environmentOf, writeAudit, type EventContext } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { currencyDecimals, formatAmount, parseAmount, toNumeric } from '../payments/money.js';
+import { autoCreditNote } from './invoices.js';
 import { recomputePayment, refundTotals } from './payment-status.js';
 import { presentRefund, rfdId } from './present.js';
 import type {
@@ -717,8 +718,8 @@ type LifecycleDeps = Pick<OrderDependencies, 'payments' | 'now'>;
 
 /**
  * §8.12.4 `on r → succeeded`: units counted as refunded, payment figures recomputed (§8.3), the
- * timeline entry and `order.refunded`. Credit notes (F18.13), notifications (F19), digital link
- * revocation (F07) and gift card deactivation (F13) follow with their slices.
+ * timeline entry, the automatic credit note (F18.13) and `order.refunded`. Notifications (F19),
+ * digital link revocation (F07) and gift card deactivation (F13) follow with their slices.
  */
 async function succeed(deps: LifecycleDeps, context: EventContext, refund: RefundRow) {
   const lines = await refundLines(refund.id);
@@ -739,6 +740,8 @@ async function succeed(deps: LifecycleDeps, context: EventContext, refund: Refun
     data: { amount: refund.amount, method: refund.method, reason_code: refund.reason_code },
   });
   const order = (await recomputePayment(deps, context, refund.order_id))?.order ?? before;
+  // BR-F18-69 `credit_note_on_refund = auto` (F18.13).
+  await autoCreditNote(deps, refund, order, context);
   const places = await currencyDecimals(refund.currency);
   const view = presentRefund(refund, lines, places);
   const totals = await refundTotals(order.id);

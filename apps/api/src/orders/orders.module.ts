@@ -50,6 +50,16 @@ import {
   orderTimeline,
   orderUpdateMeta,
   orderUpdateNote,
+  orderInvoiceCreateCreditNote,
+  orderInvoiceDownload,
+  orderInvoiceGet,
+  orderInvoiceList,
+  orderInvoiceRequest,
+  orderInvoiceRetry,
+  orderInvoiceSend,
+  orderInvoiceUpdate,
+  orderInvoiceUpload,
+  orderInvoiceVoid,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -79,6 +89,7 @@ import {
   type OrdersModuleOptions,
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
+import { invoiceHandlers } from './invoice.handlers.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { returnHandlers } from './returns.js';
 import { ORDERS_AUTO_FULFILL_JOB, autoFulfillment } from './auto-fulfill.js';
@@ -233,6 +244,17 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(orderRefundRetry, r.retry);
     this.handlers.implement(orderRefundCancel, r.cancel);
     this.handlers.implement(orderRefundRecordManual, r.recordManual);
+    const iv = invoiceHandlers(this.deps, this.handlers);
+    this.handlers.implement(orderInvoiceList, iv.list);
+    this.handlers.implement(orderInvoiceGet, iv.get);
+    this.handlers.implement(orderInvoiceRequest, iv.request);
+    this.handlers.implement(orderInvoiceCreateCreditNote, iv.createCreditNote);
+    this.handlers.implement(orderInvoiceUpload, iv.upload);
+    this.handlers.implement(orderInvoiceUpdate, iv.update);
+    this.handlers.implement(orderInvoiceRetry, iv.retry);
+    this.handlers.implement(orderInvoiceSend, iv.send);
+    this.handlers.implement(orderInvoiceVoid, iv.void);
+    this.handlers.implement(orderInvoiceDownload, iv.download);
     this.handlers.implement(channelOrderSettingsGet, s.get);
     this.handlers.implement(channelOrderSettingsUpdate, s.update);
   }

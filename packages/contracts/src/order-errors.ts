@@ -255,6 +255,46 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  INVOICE_ALREADY_EXISTS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.INVOICE_ALREADY_EXISTS',
+      source: 'This order already has an invoice.',
+      description:
+        'Message of the order error code INVOICE_ALREADY_EXISTS (requesting an invoice for an order that has an issued invoice; void it first, BR-F18-68), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVOICE_PROVIDER_NOT_CONFIGURED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVOICE_PROVIDER_NOT_CONFIGURED',
+      source: 'No invoice provider is set up for this channel.',
+      description:
+        'Message of the order error code INVOICE_PROVIDER_NOT_CONFIGURED (requesting an invoice in a channel whose invoice provider is none), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NO_INVOICE_TO_CORRECT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.NO_INVOICE_TO_CORRECT',
+      source: 'There is no issued invoice to correct.',
+      description:
+        'Message of the order error code NO_INVOICE_TO_CORRECT (a credit note for an order without an issued invoice, BR-F18-69), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVOICE_NOT_ISSUED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVOICE_NOT_ISSUED',
+      source: 'The invoice has not been issued yet.',
+      description:
+        'Message of the order error code INVOICE_NOT_ISSUED (sending a document that is not issued), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type OrderErrorCode = keyof typeof ORDER_ERRORS;

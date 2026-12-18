@@ -1,6 +1,7 @@
 import { db, eq, schema, sql } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
 import { maxOf, parseAmount, toNumeric } from '../payments/money.js';
+import { autoIssueInvoice } from './invoices.js';
 import type { OrderDependencies, OrderPaymentFacts } from './ports.js';
 import { eventData, loadView, presentOrder } from './present.js';
 import { loadOrderSettings } from './settings.js';
@@ -239,7 +240,11 @@ export async function recomputePayment(
     if (Object.keys(changes).length > 0) {
       await emitOrder(context, 'order.updated', order.id, view, { ...options, changes });
     }
-    if (firstPaid) await emitOrder(context, 'order.paid', order.id, view, options);
+    if (firstPaid) {
+      await emitOrder(context, 'order.paid', order.id, view, options);
+      // §5.14 `auto_issue_invoice_on = order_paid` (F18.13).
+      await autoIssueInvoice(deps, order, 'order_paid', context);
+    }
     if (confirmed) await emitOrder(context, 'order.confirmed', order.id, view, options);
     if (paidAfterExpiry) {
       await emitOrder(context, 'order.paid_after_expiry', order.id, view, options);

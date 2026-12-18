@@ -15,6 +15,7 @@ import { ContentModule } from './content/content.module.js';
 import { ContentCategoryRedirects } from './content/category-redirects.js';
 import { resolveContentDependencies } from './content/ports.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { AppInvoiceProviders } from './extensions/invoices.js';
 import { AppRiskExtensions } from './extensions/order-risk.js';
 import { OrderFromCheckout } from './orders/from-checkout.js';
 import { OrdersModule } from './orders/orders.module.js';
@@ -255,6 +256,8 @@ export class AppModule implements OnApplicationShutdown {
       // F13.14: store credit and gift card refund destinations come from the discounts module.
       credits: new DiscountRefundCredits(),
       riskApps: new AppRiskExtensions(extensionClient),
+      // F18.13: invoice apps answer `invoice.generate` through the same client.
+      invoiceProviders: new AppInvoiceProviders(extensionClient),
       ...orders,
     });
     return {

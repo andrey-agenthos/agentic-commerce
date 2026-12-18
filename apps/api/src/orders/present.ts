@@ -162,7 +162,7 @@ const ACTIONS: readonly {
   },
   {
     action: 'request_invoice',
-    operation: 'order.request_invoice',
+    operation: 'order_invoice.request',
     permission: 'orders:write',
     when: (o) => o.status !== 'cancelled' && o.status !== 'expired',
   },

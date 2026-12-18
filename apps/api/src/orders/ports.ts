@@ -460,6 +460,41 @@ export class NoRiskApps implements OrderRiskApps {
   }
 }
 
+/** The answer of an invoice provider (F04 `invoice.generate`, F24 `invoicing.create_invoice`). */
+export type InvoiceProviderAnswer = {
+  status: 'issued' | 'pending';
+  number?: string | null | undefined;
+  pdf_url?: string | null | undefined;
+  pdf_base64?: string | null | undefined;
+  external_id?: string | null | undefined;
+  external_url?: string | null | undefined;
+};
+
+/**
+ * Invoice providers other than the internal numbering (§8.16): the invoice app's sync extension
+ * `invoice.generate` (exclusive, 20 s) and the F24 invoicing connector. A throw is a failed attempt.
+ */
+export interface InvoiceProviders {
+  generate(input: {
+    appId: string;
+    payload: Record<string, unknown>;
+  }): Promise<InvoiceProviderAnswer>;
+  createWithConnector(input: {
+    connectionId: string;
+    payload: Record<string, unknown>;
+  }): Promise<InvoiceProviderAnswer>;
+}
+
+/** Without the F04 extension client and F24 connectors every attempt fails (retry later). */
+export class NoInvoiceProviders implements InvoiceProviders {
+  generate(): Promise<InvoiceProviderAnswer> {
+    return Promise.reject(new Error('Invoice apps are not available (F04 sync extensions).'));
+  }
+  createWithConnector(): Promise<InvoiceProviderAnswer> {
+    return Promise.reject(new Error('Invoicing connectors are not available yet (F24).'));
+  }
+}
+
 export type OrderDependencies = {
   audit: AuditWriter;
   /** F16 payments as orders use them (§8.3, §9.2 payment operations). */
@@ -479,6 +514,7 @@ export type OrderDependencies = {
   numbering: StoreNumberingSource;
   /** F07.11 download links (BR-F18-44). */
   digital: OrderDigitalLinks;
+  invoiceProviders: InvoiceProviders;
   now: () => Date;
 };
 
@@ -499,6 +535,7 @@ export function resolveOrderDependencies(options: OrdersModuleOptions = {}): Ord
     riskApps: options.riskApps ?? new NoRiskApps(),
     numbering: options.numbering ?? new StoreSettingsNumbering(),
     digital: options.digital ?? new CatalogDigitalLinks(),
+    invoiceProviders: options.invoiceProviders ?? new NoInvoiceProviders(),
     now: options.now ?? (() => new Date()),
   };
 }

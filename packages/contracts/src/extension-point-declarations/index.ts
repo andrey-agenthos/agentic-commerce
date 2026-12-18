@@ -714,3 +714,37 @@ export const orderAssessRisk = extensionPointRegistry.define({
   request: Data,
   response: OrderRiskAssessmentSchema,
 });
+
+// -- Invoices (F18) -----------------------------------------------------------------------------
+
+/** F18 §9.10: the invoice app issues a document (`status = pending`: it calls `order_invoice.update` later). */
+export const invoiceGenerate = extensionPointRegistry.define({
+  key: 'invoice.generate',
+  ownerModule: 'F18',
+  description:
+    'Issues an invoice, proforma or credit note of an order in a channel whose invoice provider is an app.',
+  multiplicity: 'exclusive',
+  timeoutMs: 20_000,
+  failureMode: 'fail_closed',
+  requiredPermission: 'orders:read',
+  request: z
+    .object({
+      kind: z.enum(['invoice', 'credit_note', 'proforma']),
+      invoice_id: z.string(),
+      order: Data,
+      content: Data,
+      corrects_invoice: z.object({ number: z.string(), issued_on: z.string() }).nullish(),
+      refund: Data.nullish(),
+    })
+    .loose(),
+  response: z.object({
+    status: z.enum(['issued', 'pending']),
+    number: z.string().min(1).max(64).nullish(),
+    pdf_url: z.url().max(2000).nullish(),
+    pdf_base64: z.string().nullish(),
+    external_id: z.string().max(200).nullish(),
+    external_url: z.url().max(2000).nullish(),
+  }),
+  validate: (_request, response) =>
+    response.status === 'issued' && !response.number ? 'issued_without_number' : null,
+});

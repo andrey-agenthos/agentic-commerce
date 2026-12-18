@@ -1211,6 +1211,9 @@ export const ChannelOrderSettingsSchema = z.object({
   return_ship_by_days: z.number().int(),
   store_credit_bonus_percent: Decimal,
   invoice_provider: z.enum(['none', 'internal', 'app', 'integration']),
+  /** F18.13: the invoice app (`app_…`) and the F24 connection (`con_…`) of the provider. */
+  invoice_app_id: z.string().nullable(),
+  invoice_integration_connection_id: z.string().nullable(),
   auto_issue_invoice_on: z.enum(['never', 'order_placed', 'order_paid', 'order_fulfilled']),
   auto_send_invoice: z.boolean(),
   credit_note_on_refund: z.enum(['never', 'auto', 'manual']),
@@ -1287,6 +1290,8 @@ export const channelOrderSettingsUpdate = registry.define({
     return_ship_by_days: Minutes(1, 90).optional(),
     store_credit_bonus_percent: Percent.optional(),
     invoice_provider: z.enum(['none', 'internal', 'app', 'integration']).optional(),
+    invoice_app_id: Reference.nullable().optional(),
+    invoice_integration_connection_id: Reference.nullable().optional(),
     auto_issue_invoice_on: z
       .enum(['never', 'order_placed', 'order_paid', 'order_fulfilled'])
       .optional(),
@@ -1902,6 +1907,8 @@ export const channelOrderSettingsUpdated = eventRegistry.define({
     return_ship_by_days: 14,
     store_credit_bonus_percent: '0.0000',
     invoice_provider: 'none',
+    invoice_app_id: null,
+    invoice_integration_connection_id: null,
     auto_issue_invoice_on: 'never',
     auto_send_invoice: true,
     credit_note_on_refund: 'auto',

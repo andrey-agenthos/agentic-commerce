@@ -5,6 +5,7 @@ import { allocationService } from '../inventory/allocations.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
 import { loadPolicy } from '../inventory/stock-locks.js';
 import { insertOrder } from './create.js';
+import { autoIssueInvoice } from './invoices.js';
 import type { OrderDependencies } from './ports.js';
 import { eventData, loadView, presentOrder } from './present.js';
 import { emitOrder, type OrderRow } from './support.js';
@@ -250,6 +251,8 @@ export class OrderFromCheckout implements CheckoutOrders {
       channelId: order.channel_id,
       isTest: order.is_test,
     });
+    // §5.14 `auto_issue_invoice_on = order_placed` (F18.13).
+    await autoIssueInvoice(this.deps, order, 'order_placed', eventContext);
     return ref(order);
   }
 }
