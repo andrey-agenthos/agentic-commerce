@@ -356,6 +356,65 @@ describe('extras (F15.12)', () => {
   });
 });
 
+describe('checkout.list (§9.4)', () => {
+  type Page = {
+    items: { id: string; status: string; email: string | null; line_count: number }[];
+    page_info: { has_next_page: boolean; end_cursor: string | null };
+    total_count?: number;
+  };
+  const list = async (params: Record<string, string>) =>
+    ok<Page>(await t.call('GET', `/checkout?${new URLSearchParams(params).toString()}`));
+
+  it('filters, searches, sorts and pages checkouts', async () => {
+    const one = await ready(1);
+    const three = await ready(3);
+    const expired = await ready(2);
+    ok(await t.call('POST', '/checkout/expire', { ids: [expired.id], reason: 'test' }));
+    const mine = [one.id, three.id, expired.id];
+
+    const all = await list({ first: '100', include_total: 'true' });
+    expect(all.items.map((item) => item.id)).toEqual(expect.arrayContaining(mine));
+    expect(all.total_count).toBeGreaterThanOrEqual(3);
+
+    const active = await list({ status: 'active', first: '100' });
+    expect(active.items.map((item) => item.id)).not.toContain(expired.id);
+    const viaFilter = await list({
+      filter: JSON.stringify({ status: { eq: 'expired' } }),
+      first: '100',
+    });
+    expect(viaFilter.items.every((item) => item.status === 'expired')).toBe(true);
+    expect(viaFilter.items.map((item) => item.id)).toContain(expired.id);
+
+    const byId = await list({ search: three.id });
+    expect(byId.items.map((item) => item.id)).toEqual([three.id]);
+
+    const big = await list({
+      filter: JSON.stringify({
+        and: [{ line_count: { gte: 1 } }, { status: { eq: 'active' } }],
+      }),
+      sort: JSON.stringify([{ field: 'line_count', direction: 'desc' }]),
+      first: '100',
+    });
+    const counts = big.items.map((item) => item.line_count);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
+
+    const newest = JSON.stringify([{ field: 'created_at', direction: 'desc' }]);
+    const first = await list({ first: '1', sort: newest });
+    expect(first.items).toHaveLength(1);
+    expect(first.page_info.has_next_page).toBe(true);
+    const second = await list({
+      first: '1',
+      sort: newest,
+      after: first.page_info.end_cursor ?? '',
+    });
+    expect(second.items[0]?.id).not.toBe(first.items[0]?.id);
+
+    const clerk = await t.app.seedKey(['orders:read']);
+    const denied = await t.app.call(clerk, 'GET', '/checkout');
+    expect(denied.status).toBe(403);
+  });
+});
+
 describe('channel_checkout_settings (§5.6, §9.4)', () => {
   it('reads and updates the settings with cross-field checks and an event', async () => {
     const path = `/channel-checkout-settings/${t.ba.id}`;
