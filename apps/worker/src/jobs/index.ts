@@ -66,6 +66,7 @@ export const jobs: ScheduledJob[] = [
   { name: 'orders.unpaid', everyMs: MINUTE_MS },
   // F18.15 §8.15, BR-F18-18: risk assessment of new orders (≤ 30 s after placement); processed by the API (`OrdersModule`).
   { name: 'orders.risk', everyMs: 15 * 1000 },
+  { name: 'orders.auto_fulfill', everyMs: 15 * 1000 },
   // F17.11 §8.11: polls carrier tracking of due labels; processed by the API (`ShippingModule`).
   { name: 'shipping.tracking_poll', everyMs: MINUTE_MS },
   // F15.9 §8.9: completes paid checkouts the shopper left (AC-F15-12); processed by the API (`CheckoutModule`).

@@ -332,7 +332,19 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
     return best;
   }
 
-  const fulfill = (async (input, context) => {
+  type AutoSource = 'auto_digital' | 'auto_gift_card' | 'auto_service';
+  /** §8.10 automatic runs skip the approval and pending steps and end `delivered`. */
+  type FulfillOptions = { auto?: AutoSource };
+  type FulfillInput = Parameters<OperationHandler<typeof orderFulfill>>[0];
+
+  const fulfill = (async (input, context) =>
+    fulfillWith(input, context, {})) satisfies OperationHandler<typeof orderFulfill>;
+
+  async function fulfillWith(
+    input: FulfillInput,
+    context: OperationContext,
+    options: FulfillOptions,
+  ) {
     const environment = environmentOf(context);
     let order = await findOrder(deps, context, environment.id, input.id, { lock: true });
     assertExpectedVersion(order.version, input.expected_version);
@@ -388,11 +400,13 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
     );
 
     const numbering = await deps.numbering.numbering();
-    const initial: Status = settings.fulfillment_requires_approval
-      ? 'waiting_for_approval'
-      : settings.use_pending_fulfillment_step
-        ? 'pending'
-        : 'fulfilled';
+    const initial: Status = options.auto
+      ? 'fulfilled'
+      : settings.fulfillment_requires_approval
+        ? 'waiting_for_approval'
+        : settings.use_pending_fulfillment_step
+          ? 'pending'
+          : 'fulfilled';
     const created: FulfillmentRow[] = [];
     let sequence = order.next_fulfillment_seq;
     for (const [g, items] of resolved.entries()) {
@@ -441,7 +455,7 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
           status: initial === 'fulfilled' ? 'pending' : initial,
           warehouse_id: warehouseId,
           delivery_type: deliveryType,
-          source: 'manual',
+          source: options.auto ?? 'manual',
           carrier: input.carrier ?? null,
           tracking_number: input.tracking_number ?? null,
           tracking_url: input.tracking_url ?? null,
@@ -523,6 +537,12 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
         created[index] = await markShipped(context, order, row, deps.now());
       }
     }
+    if (options.auto) {
+      for (const [index, row] of created.entries()) {
+        if (row.status !== 'fulfilled') continue;
+        created[index] = await deliverNow(context, order, row);
+      }
+    }
     const current = await recomputeStatus(deps, context, await reloadOrder(order.id));
     const fulfillments = await loadFulfillments(
       order.id,
@@ -535,6 +555,9 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
       }
       if (fulfillment.status === 'shipped') {
         await emitFulfillment(context, 'order.fulfillment.shipped', current, fulfillment);
+      }
+      if (fulfillment.status === 'delivered') {
+        await emitFulfillment(context, 'order.fulfillment.delivered', current, fulfillment);
       }
     }
     for (const fulfillment of created) {
@@ -553,7 +576,87 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
       fulfillments,
       order: await presentOrder(await loadView(current), context.principal.permissions),
     };
-  }) satisfies OperationHandler<typeof orderFulfill>;
+  }
+
+  /** §8.10: a digital or service fulfillment is delivered as it is fulfilled. */
+  async function deliverNow(
+    context: EventContext,
+    order: OrderRow,
+    fulfillment: FulfillmentRow,
+  ): Promise<FulfillmentRow> {
+    const now = deps.now();
+    const [row] = await db
+      .update(schema.orderFulfillment)
+      .set({
+        status: 'delivered',
+        delivered_at: now,
+        version: sql`${schema.orderFulfillment.version} + 1`,
+        updated_at: now,
+      })
+      .where(eq(schema.orderFulfillment.id, fulfillment.id))
+      .returning();
+    await recordEvent(context, order, 'delivered', {
+      fulfillment_id: fulfillment.id,
+      is_customer_visible: true,
+      data: { fulfillment_id: fulId(fulfillment.id), source: 'automatic' },
+    });
+    return row as FulfillmentRow;
+  }
+
+  /**
+   * §8.10 automatic fulfillments of a paid order (BR-F18-44, BR-F18-45): digital lines whose F07
+   * content fulfils automatically (`auto_fulfill_digital`) and service lines
+   * (`auto_fulfill_services`). Gift cards wait for F13 issuing. Null when nothing is to fulfil.
+   */
+  async function autoFulfill(context: OperationContext, orderId: string): Promise<number> {
+    const [order] = await db
+      .select()
+      .from(schema.salesOrder)
+      .where(eq(schema.salesOrder.id, orderId))
+      .for('update', { skipLocked: true });
+    if (!order || order.is_on_hold || order.paid_at === null) return 0;
+    if (!['unfulfilled', 'partially_fulfilled'].includes(order.status)) return 0;
+    const settings = await loadOrderSettings(order.channel_id);
+    const lines = await orderLines(order.id);
+    const parents = new Set(lines.flatMap((line) => line.bundle_parent_line_id ?? []));
+    const open = lines.filter((line) => toFulfillOf(line) > 0 && !parents.has(line.id));
+    const digital = settings.auto_fulfill_digital
+      ? open.filter((line) => line.product_type_kind === 'digital' && line.variant_id !== null)
+      : [];
+    const automatic = await deps.digital.automatic(
+      digital.map((line) => line.variant_id as string),
+    );
+    const groups: [AutoSource, LineRow[]][] = [
+      ['auto_digital', digital.filter((line) => automatic.has(line.variant_id as string))],
+      [
+        'auto_service',
+        settings.auto_fulfill_services
+          ? open.filter((line) => line.product_type_kind === 'service')
+          : [],
+      ],
+    ];
+    let count = 0;
+    for (const [source, picked] of groups) {
+      if (picked.length === 0) continue;
+      await fulfillWith(
+        {
+          id: ordId(order.id),
+          lines: picked.map((line) => ({
+            order_line_id: orlId(line.id),
+            quantity: toFulfillOf(line),
+          })),
+          notify_customer: true,
+          allow_stock_to_be_exceeded: false,
+          mark_as_shipped: false,
+          confirm_order: false,
+        },
+        context,
+        { auto: source },
+      );
+      count += 1;
+    }
+    return count;
+  }
 
   async function markShipped(
     context: EventContext,
@@ -972,6 +1075,7 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
 
   return {
     fulfill,
+    autoFulfill,
     approve,
     confirmPacked,
     setTracking,
