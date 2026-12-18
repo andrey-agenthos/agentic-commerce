@@ -313,6 +313,32 @@ describe('shipment tracking (§8.11)', () => {
     });
   });
 
+  it('AC-F18-17: delivered tracking delivers the fulfillment, emits it and moves the order shipment status', async () => {
+    const { order, fulfillment, number } = await labelled();
+    ok(
+      await ingest([
+        { tracking_number: number, status: 'in_transit', occurred_at: '2026-12-12T08:00:00.000Z' },
+      ]),
+    );
+    expect((await fulfillmentOf(order.id, fulfillment.id)).status).toBe('shipped');
+    expect(ok<{ shipment_status: string }>(await get(`/order/${order.id}`)).shipment_status).toBe(
+      'shipped',
+    );
+    ok(
+      await ingest([
+        { tracking_number: number, status: 'delivered', occurred_at: '2026-12-12T15:00:00.000Z' },
+      ]),
+    );
+    expect((await fulfillmentOf(order.id, fulfillment.id)).status).toBe('delivered');
+    expect(ok<{ shipment_status: string }>(await get(`/order/${order.id}`)).shipment_status).toBe(
+      'delivered',
+    );
+    const delivered = (await app.eventsOf('order.fulfillment.delivered')).filter(
+      (event) => event.subject_id === order.uuid,
+    );
+    expect(delivered).toHaveLength(1);
+  });
+
   it('AC-F17-28: an older in-transit scan after delivered keeps the label delivered', async () => {
     const { label, number } = await labelled();
     ok(
