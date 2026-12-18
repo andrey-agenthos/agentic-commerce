@@ -1,5 +1,6 @@
 import { db, schema, sql } from '@commerce/db';
 import { CheckoutModule } from '../src/checkout/checkout.module.js';
+import { DEVELOPMENT_RECOVERY_KEY, signRecoveryToken } from '../src/checkout/recovery.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uniqueName, type Json } from './support/catalog-app.js';
 import {
@@ -298,6 +299,64 @@ describe('abandonment (§8.12)', () => {
     const again = await episodes('checkout.abandoned');
     expect(again).toHaveLength(2);
     expect(again.map((row) => (row.data as Json)['episode']).sort()).toEqual([1, 2]);
+  });
+});
+
+describe('recovery (§8.11)', () => {
+  /** A recovery token as the abandonment email carries it (the nonce is created on abandonment). */
+  async function tokenOf(checkoutId: string): Promise<string> {
+    await t.app.app.get(CheckoutModule).abandonTick(new Date(Date.now() + 2 * 60 * 60 * 1000));
+    const [row] = await t.app.inEnvironment(() =>
+      db
+        .select({ nonce: schema.checkout.recovery_token })
+        .from(schema.checkout)
+        .where(sql`${schema.checkout.id} = ${raw('chk', checkoutId)}`),
+    );
+    const iat = Math.floor(Date.now() / 1000);
+    return signRecoveryToken(DEVELOPMENT_RECOVERY_KEY, t.app.env.id, {
+      c: raw('chk', checkoutId),
+      n: row?.nonce as string,
+      src: 'email',
+      iat,
+      exp: iat + 3600,
+    });
+  }
+  type Recovered = {
+    checkout: (CheckoutBody & { email: string | null }) | null;
+    requires_sign_in: boolean;
+    requires_sign_in_for_full_restore: boolean;
+  };
+
+  it('AC-F15-14: a guest checkout is restored as it is on another device', async () => {
+    const checkout = await ready(2);
+    const token = await tokenOf(checkout.id);
+    const back = ok<Recovered>(await t.sf('/checkout/recover', { token }));
+    expect(back.checkout?.id).toBe(checkout.id);
+    expect(back.checkout?.email).toBe('complete@example.com');
+    expect(back.checkout?.lines.map((line) => line.quantity)).toEqual([2]);
+    expect(back.requires_sign_in_for_full_restore).toBe(false);
+    const recovered = (await t.app.eventsOf('checkout.recovered')).filter(
+      (row) => (row.data as Json)['checkout_id'] === checkout.id,
+    );
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0]?.data).toMatchObject({ source: 'email', copy_checkout_id: null });
+
+    const forged = await t.sf('/checkout/recover', { token: `${token.slice(0, -2)}xx` });
+    expect(errorCode(forged)).toBe('INVALID_TOKEN');
+  });
+
+  it('AC-F15-15: a customer checkout opened signed out is copied without email or address', async () => {
+    const me = await t.shopper();
+    const checkout = await ready(1, me.token);
+    const token = await tokenOf(checkout.id);
+    const copy = ok<Recovered>(await t.sf('/checkout/recover', { token }));
+    expect(copy.requires_sign_in_for_full_restore).toBe(true);
+    expect(copy.checkout?.id).not.toBe(checkout.id);
+    expect(copy.checkout?.email).toBeNull();
+    expect(copy.checkout?.lines.map((line) => line.quantity)).toEqual([1]);
+    // The owner, signed in, gets the checkout itself.
+    const own = ok<Recovered>(await t.sf('/checkout/recover', { token }, { token: me.token }));
+    expect(own.checkout?.id).toBe(checkout.id);
   });
 });
 

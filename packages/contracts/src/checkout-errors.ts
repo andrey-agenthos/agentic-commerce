@@ -165,6 +165,16 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  ALREADY_COMPLETED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.CHECKOUT_ALREADY_COMPLETED',
+      source: 'This order has already been placed.',
+      description:
+        'Message of the checkout error code ALREADY_COMPLETED, shown to shoppers who open a cart recovery link of a checkout that has already become an order.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;
