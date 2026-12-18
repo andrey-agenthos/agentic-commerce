@@ -8,7 +8,7 @@ import {
 import { db, eq, schema } from '@commerce/db';
 import { formatDecimal, formatRate, roundCurrency } from '../taxes/engine/money.js';
 import { loadDelivery, presentDelivery, type DeliveryRow } from './delivery.js';
-import { discountsOf } from './pricing/pipeline.js';
+import { discountsOf, giftCardsOf } from './pricing/pipeline.js';
 import { unitsOf } from './pricing/steps.js';
 import { problemText, type StoredProblem } from './problems.js';
 import type { CheckoutRow, LineRow } from './store.js';
@@ -21,6 +21,7 @@ type Presenter = {
   channelSlug: string;
   discounts: schema.CheckoutDiscountRow[];
   delivery: DeliveryRow | null;
+  giftCards: schema.CheckoutGiftCardRow[];
 };
 
 /** Public id prefixes of a discount's source (§5.3 `source_id`). */
@@ -47,6 +48,7 @@ async function presenterOf(row: CheckoutRow): Promise<Presenter> {
     channelSlug: channel?.slug ?? '',
     discounts: await discountsOf(row.id),
     delivery: await loadDelivery(row.id),
+    giftCards: await giftCardsOf(row.id),
   };
 }
 
@@ -199,6 +201,12 @@ function build(
       status: code.status,
       error_code: code.error_code,
       discount_amount: m(code.discount_amount),
+    })),
+    gift_cards: p.giftCards.map((card) => ({
+      last4: card.last4,
+      status: card.status,
+      inactive_reason: card.inactive_reason,
+      applied_amount: m(card.applied_amount),
     })),
     store_credit: {
       requested: row.store_credit_requested,

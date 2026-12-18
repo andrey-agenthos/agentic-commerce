@@ -210,6 +210,25 @@ export const CheckoutPromoCodeSchema = z.object({
   discount_amount: Amount,
 });
 
+/** §5.5 an attached gift card (tender); `inactive_reason` says why it pays nothing now. */
+export const CheckoutGiftCardSchema = z.object({
+  last4: z.string(),
+  status: z.enum(['applied', 'inactive']),
+  inactive_reason: z
+    .enum([
+      'expired',
+      'deactivated',
+      'zero_balance',
+      'currency_mismatch',
+      'channel_not_allowed',
+      'cannot_pay_for_gift_card',
+      'not_needed',
+    ])
+    .nullable(),
+  applied_amount: Amount,
+});
+export type CheckoutGiftCard = z.infer<typeof CheckoutGiftCardSchema>;
+
 /** §5.4 the selected delivery; `price` is the undiscounted quote (the taxed price is in `totals.shipping`). */
 export const CheckoutDeliverySchema = z.object({
   kind: z.enum(['shipping', 'click_and_collect', 'pickup_point']),
@@ -239,6 +258,7 @@ export const CheckoutSchema = z.object({
   requires_shipping: z.boolean(),
   delivery: CheckoutDeliverySchema.nullable(),
   promo_codes: z.array(CheckoutPromoCodeSchema),
+  gift_cards: z.array(CheckoutGiftCardSchema),
   store_credit: z.object({
     requested: z.boolean(),
     requested_amount: Amount.nullable(),
@@ -625,6 +645,37 @@ export const checkoutPromoCodeRemove = registry.define({
   summary:
     'Detaches an attached code and releases what it held. Errors: NOT_FOUND (the code is not attached).',
   input: z.object({ ...Id, ...Version, code: z.string().min(1).max(100) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutGiftCardAdd = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_card_add',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gift-cards' },
+  title: 'Add a gift card to a checkout',
+  summary:
+    'Attaches a gift card (code and, when the card has one, its PIN) as a tender: gift cards pay in the order they were added, before store credit, and lower `amount_due`; the balance is debited when the order is placed. Errors: GIFT_CARD_INVALID (the same answer for every code that cannot be used), GIFT_CARD_RATE_LIMITED, MAX_GIFT_CARDS_REACHED.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    code: z.string().min(1).max(100),
+    pin: z.string().min(1).max(20).optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutGiftCardRemove = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_card_remove',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/gift-cards/remove' },
+  title: 'Remove a gift card from a checkout',
+  summary:
+    'Detaches an attached gift card by its last four characters. Errors: NOT_FOUND (no attached card ends with `last4`).',
+  input: z.object({ ...Id, ...Version, last4: z.string().length(4) }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
 });
@@ -1123,6 +1174,7 @@ const sampleCheckout: AdminCheckout = {
   requires_shipping: true,
   delivery: null,
   promo_codes: [],
+  gift_cards: [],
   store_credit: { requested: false, requested_amount: null, applied: '0.00' },
   discounts: [],
   totals: {

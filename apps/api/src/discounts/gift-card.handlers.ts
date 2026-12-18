@@ -334,6 +334,49 @@ export function checkExpiry(
 }
 
 /** The cap of an initial or adjusted balance in a currency (4-decimal units). */
+/**
+ * §8.11.2 the PIN of a card that has one: a wrong or missing PIN counts against the card and 5
+ * failures lock it for an hour (the write survives the refused request); a right one resets the
+ * count. True for a card without PIN. Shared by `gift_card.check_balance` and the F15 attach.
+ */
+export async function verifyCardPin(
+  deps: Pick<DiscountDependencies, 'audit'>,
+  context: OperationContext,
+  card: CardRow,
+  pin: string | undefined,
+  at: Date,
+): Promise<boolean> {
+  if (!card.pin_hash) return true;
+  const verified = pin !== undefined && (await verifyPassword(card.pin_hash, pin));
+  if (!verified) {
+    const attempts = card.failed_attempts + 1;
+    const lock = attempts >= PIN_ATTEMPTS;
+    await db
+      .update(schema.giftCard)
+      .set({
+        failed_attempts: lock ? 0 : attempts,
+        ...(lock ? { locked_until: new Date(at.getTime() + PIN_LOCK_SECONDS * 1000) } : {}),
+      })
+      .where(eq(schema.giftCard.id, card.id));
+    if (lock) {
+      await writeAudit(deps.audit, context, {
+        operation: 'gift_card.locked',
+        action: 'execute',
+        resource: { type: 'gift_card', id: card.id, display: maskCode(card.code_last4) },
+        context: { reason: 'pin_attempts' },
+      });
+    }
+    return false;
+  }
+  if (card.failed_attempts > 0) {
+    await db
+      .update(schema.giftCard)
+      .set({ failed_attempts: 0 })
+      .where(eq(schema.giftCard.id, card.id));
+  }
+  return true;
+}
+
 const balanceCap = (settings: Settings, currency: string): bigint =>
   units(settings.gift_card_max_balance[currency] ?? DEFAULT_GIFT_CARD_MAX_BALANCE) ?? 0n;
 
@@ -1035,38 +1078,11 @@ export function giftCardHandlers(deps: DiscountDependencies) {
         settings.gift_card_code_prefix,
         { lock: true },
       );
-      let ok = card !== undefined && !(card.locked_until !== null && card.locked_until > at);
-      if (ok && card?.pin_hash) {
-        const verified =
-          input.pin !== undefined && (await verifyPassword(card.pin_hash, input.pin));
-        if (!verified) {
-          ok = false;
-          // BR §8.11.2: 5 failed PINs lock the card for an hour (the write survives the failure).
-          const attempts = card.failed_attempts + 1;
-          const lock = attempts >= PIN_ATTEMPTS;
-          await db
-            .update(schema.giftCard)
-            .set({
-              failed_attempts: lock ? 0 : attempts,
-              ...(lock ? { locked_until: new Date(at.getTime() + PIN_LOCK_SECONDS * 1000) } : {}),
-            })
-            .where(eq(schema.giftCard.id, card.id));
-          if (lock) {
-            await writeAudit(deps.audit, context, {
-              operation: 'gift_card.locked',
-              action: 'execute',
-              resource: { type: 'gift_card', id: card.id, display: maskCode(card.code_last4) },
-              context: { reason: 'pin_attempts' },
-            });
-          }
-        } else if (card.failed_attempts > 0) {
-          await db
-            .update(schema.giftCard)
-            .set({ failed_attempts: 0 })
-            .where(eq(schema.giftCard.id, card.id));
-        }
-      }
-      if (!ok || !card) {
+      const ok =
+        card !== undefined &&
+        !(card.locked_until !== null && card.locked_until > at) &&
+        (await verifyCardPin(deps, context, card, input.pin, at));
+      if (card === undefined || !ok) {
         await recordFailedAttempt(deps, environment.id, keys, ipLimit);
         await settle();
         throw new CommittedFailure(discountError('GIFT_CARD_INVALID', 'code'));

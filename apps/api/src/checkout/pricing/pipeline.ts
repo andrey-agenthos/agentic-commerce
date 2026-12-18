@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { db, eq, schema, sql } from '@commerce/db';
+import { and, db, eq, schema, sql } from '@commerce/db';
 import { formatDecimal, roundCurrency } from '../../taxes/engine/money.js';
 import { selectionOf } from '../delivery.js';
 import type { CheckoutCatalog, CheckoutStock, CheckoutVariant } from '../ports.js';
@@ -48,7 +48,7 @@ export type RecalcOutcome = {
 };
 
 /** §8.1 hash version: bump when the algorithm changes. */
-const PIPELINE_VERSION = 5;
+const PIPELINE_VERSION = 6;
 
 const ZERO = 0n;
 const sum = (values: Iterable<bigint>): bigint => {
@@ -74,6 +74,15 @@ export async function currencyDecimals(code: string): Promise<number> {
     .where(eq(schema.currency.code, code))
     .limit(1);
   return row?.decimals ?? 2;
+}
+
+/** §5.5 the attached gift cards in attach (tender) order. */
+export async function giftCardsOf(checkoutId: string): Promise<schema.CheckoutGiftCardRow[]> {
+  return db
+    .select()
+    .from(schema.checkoutGiftCard)
+    .where(eq(schema.checkoutGiftCard.checkout_id, checkoutId))
+    .orderBy(schema.checkoutGiftCard.sort);
 }
 
 export async function linesOf(checkoutId: string): Promise<LineRow[]> {
@@ -359,6 +368,11 @@ export async function pricingContextOf(
     declinedGiftRuleIds: row.declined_gift_rule_ids,
     selectedGiftVariants: row.selected_gift_variants,
     metadata: row.metadata,
+    giftCards: (await giftCardsOf(row.id)).map((card) => ({
+      id: card.gift_card_id,
+      last4: card.last4,
+      status: card.status,
+    })),
     storeCredit: {
       requested: row.store_credit_requested,
       amount:
@@ -447,6 +461,8 @@ export async function recalculate(
     Promise.resolve(
       ctx.delivery ? `delivery:${ctx.delivery.optionId}:${ctx.delivery.pickupPointId ?? ''}` : '',
     ),
+    // §8.2 `gift_cards`: the attached cards in tender order.
+    Promise.resolve(`gift_cards:${ctx.giftCards.map((card) => card.id).join(',')}`),
   ]);
   const hash = priceHash({ row, settings, lines, variants, versions, now });
   if (
@@ -724,7 +740,26 @@ export async function recalculate(
   const orderDiscountTotal = sum(applied.filter((d) => d.scope === 'order').map((d) => d.amount));
 
   // ---- Step 8: tenders --------------------------------------------------------------------
-  const tenders = await steps.tenders.apply(ctx, totalGross);
+  const giftCardProductTotal = sum(
+    priced.filter((line) => line.variant?.productKind === 'gift_card').map((l) => l.taxed.gross),
+  );
+  const tenders = await steps.tenders.apply(ctx, totalGross, { giftCardProductTotal });
+  // §8.6 GIFT_CARD_INVALIDATED: a card that paid before pays nothing now (not just not needed).
+  const cardStates = tenders.giftCards ?? [];
+  for (const card of ctx.giftCards) {
+    const state = cardStates.find((entry) => entry.giftCardId === card.id);
+    if (
+      card.status === 'applied' &&
+      state?.status === 'inactive' &&
+      state.inactiveReason !== 'not_needed'
+    ) {
+      checkoutProblems.push(
+        makeProblem('GIFT_CARD_INVALIDATED', now, {
+          details: { last4: card.last4, reason: state.inactiveReason },
+        }),
+      );
+    }
+  }
   const tendered = tenders.giftCardApplied + tenders.storeCreditApplied;
   const amountDue = max0(totalGross - tendered);
   if (ctx.storeCredit.requested && tenders.storeCreditApplied === ZERO) {
@@ -882,6 +917,22 @@ export async function recalculate(
     is_gift_wrapped: lines.some((line) => line.line_kind === 'gift_wrap'),
     promo_codes: promoCodes,
   };
+  for (const card of cardStates) {
+    await db
+      .update(schema.checkoutGiftCard)
+      .set({
+        applied_amount: numeric(card.applied),
+        status: card.status,
+        inactive_reason: card.inactiveReason,
+        balance_snapshot_amount: numeric(card.balance),
+      })
+      .where(
+        and(
+          eq(schema.checkoutGiftCard.checkout_id, row.id),
+          eq(schema.checkoutGiftCard.gift_card_id, card.giftCardId),
+        ),
+      );
+  }
   const stored = await discountsOf(row.id);
   const before = fingerprint(row, lines, stored.map(storedKey));
   const after = fingerprint({ ...row, ...totals }, persistedLines, applied.map(appliedKey));

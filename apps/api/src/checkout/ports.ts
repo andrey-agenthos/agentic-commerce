@@ -10,7 +10,7 @@ import { DbCheckoutCustomers } from '../customers/checkout-customers.js';
 import {
   EngineCheckoutDiscounts,
   F13CheckoutDiscountServices,
-  StoreCreditTenders,
+  CheckoutTenders,
   type CheckoutDiscountServices,
 } from '../discounts/checkout-discounts.js';
 import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
@@ -209,6 +209,8 @@ export type CheckoutOrderSnapshot = {
   discounts: readonly schema.CheckoutDiscountRow[];
   /** F13.14 store credit applied, numeric text ("0.0000" when none). */
   storeCreditApplied: string;
+  /** F13.12 gift card tenders applied (Σ `checkout_gift_card.applied_amount`), numeric text. */
+  giftCardApplied?: string;
   metadata: Record<string, unknown>;
 };
 
@@ -354,7 +356,7 @@ export function resolveCheckoutDependencies(
       basePrices: new PriceListCheckoutPrices(),
       discounts: new EngineCheckoutDiscounts(),
       taxes: new CheckoutTaxes(),
-      tenders: new StoreCreditTenders(),
+      tenders: new CheckoutTenders(),
       delivery,
       ...options.steps,
     }),

@@ -183,6 +183,9 @@ export class OrderFromCheckout implements CheckoutOrders {
       ...(Number(snapshot.storeCreditApplied) > 0
         ? { storeCreditTender: snapshot.storeCreditApplied }
         : {}),
+      ...(Number(snapshot.giftCardApplied ?? '0') > 0
+        ? { giftCardTender: snapshot.giftCardApplied }
+        : {}),
     });
 
     // F18 §5.3: the checkout's AppliedDiscounts as order discounts, lines mapped to order lines.

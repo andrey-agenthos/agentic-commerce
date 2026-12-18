@@ -205,6 +205,16 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  MAX_GIFT_CARDS_REACHED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.MAX_GIFT_CARDS_REACHED',
+      source: 'No more gift cards can be added to this checkout.',
+      description:
+        'Message of the checkout error code MAX_GIFT_CARDS_REACHED, shown to shoppers when the checkout already has the most gift cards the channel allows.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CheckoutErrorCode = keyof typeof CHECKOUT_ERRORS;

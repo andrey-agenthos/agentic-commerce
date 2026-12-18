@@ -14,6 +14,8 @@ import {
   type checkoutPromoCodeAdd,
   type checkoutPromoCodeRemove,
   type checkoutStoreCreditSet,
+  type checkoutGiftCardAdd,
+  type checkoutGiftCardRemove,
   decodePublicId,
   encodePublicId,
   type CheckoutAddressInput,
@@ -65,6 +67,7 @@ import { verifyRecoveryToken, type RecoverySource } from './recovery.js';
 import { normalizeCode } from '../discounts/codes.js';
 import {
   currencyDecimals,
+  giftCardsOf,
   linesOf,
   pricingContextOf,
   recalculate,
@@ -783,11 +786,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         discountLinesOf(lines),
         input.code,
       );
-      // §8.7 legacy path: gift card tenders are not wired yet (F15 §16), so a gift card code is
-      // answered like an unknown code.
-      if (result.outcome === 'rejected' || result.outcome === 'gift_card') {
-        throw rejectCode(result.outcome === 'gift_card' ? null : result.error_code, result.params);
+      // §8.7 legacy single box: a gift card code typed as a promo code is attached as a card.
+      if (result.outcome === 'gift_card') {
+        return attachGiftCard(context, row, settings, input.code, undefined);
       }
+      if (result.outcome === 'rejected') throw rejectCode(result.error_code, result.params);
       const promoCodes = [
         ...row.promo_codes,
         {
@@ -831,6 +834,74 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         patch: { promo_codes: promoCodes },
         changes: {
           promo_codes: [row.promo_codes.map((c) => c.code), promoCodes.map((c) => c.code)],
+        },
+      };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  /** §8.7 `gift_card_add`: F13 lookup (uniform GIFT_CARD_INVALID), then the next tender slot. */
+  async function attachGiftCard(
+    context: OperationContext,
+    row: CheckoutRow,
+    settings: CheckoutSettings,
+    code: string,
+    pin: string | undefined,
+  ): Promise<MutationResult> {
+    const attached = await giftCardsOf(row.id);
+    const now = deps.now();
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), now);
+    const card = await deps.discounts.findGiftCard(context, ctx, code, pin);
+    if (attached.some((entry) => entry.gift_card_id === card.giftCardId)) return { silent: true };
+    if (attached.length >= settings.max_gift_cards) {
+      throw checkoutError('MAX_GIFT_CARDS_REACHED', 'code', { max: settings.max_gift_cards });
+    }
+    await db.insert(schema.checkoutGiftCard).values({
+      checkout_id: row.id,
+      gift_card_id: card.giftCardId,
+      sort: attached.reduce((max, entry) => Math.max(max, entry.sort + 1), 0),
+      last4: card.last4,
+      attached_at: now,
+    });
+    return {
+      changes: {
+        gift_cards: [
+          attached.map((entry) => entry.last4),
+          [...attached.map((entry) => entry.last4), card.last4],
+        ],
+      },
+    };
+  }
+
+  const giftCardAdd: OperationHandler<typeof checkoutGiftCardAdd> = async (input, context) => {
+    const priced = await mutate(context, input, ({ row, settings }) =>
+      attachGiftCard(context, row, settings, input.code, input.pin),
+    );
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const giftCardRemove: OperationHandler<typeof checkoutGiftCardRemove> = async (
+    input,
+    context,
+  ) => {
+    const priced = await mutate(context, input, async ({ row }) => {
+      const attached = await giftCardsOf(row.id);
+      const found = attached.find((entry) => entry.last4 === input.last4.toUpperCase());
+      if (!found) throw notFound('last4');
+      await db
+        .delete(schema.checkoutGiftCard)
+        .where(
+          and(
+            eq(schema.checkoutGiftCard.checkout_id, row.id),
+            eq(schema.checkoutGiftCard.gift_card_id, found.gift_card_id),
+          ),
+        );
+      return {
+        changes: {
+          gift_cards: [
+            attached.map((entry) => entry.last4),
+            attached.filter((entry) => entry !== found).map((entry) => entry.last4),
+          ],
         },
       };
     });
@@ -1171,6 +1242,8 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     customerDetach,
     promoCodeAdd,
     promoCodeRemove,
+    giftCardAdd,
+    giftCardRemove,
     storeCreditSet,
     deliveryOptions,
     discountHints,

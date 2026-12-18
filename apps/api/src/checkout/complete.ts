@@ -14,6 +14,7 @@ import type { CheckoutDependencies, CheckoutOrderSnapshot } from './ports.js';
 import {
   currencyDecimals,
   discountsOf,
+  giftCardsOf,
   linesOf,
   recalculate,
   type PipelineDeps,
@@ -108,6 +109,7 @@ async function snapshotOf(
     },
     discounts,
     storeCreditApplied: four(row.store_credit_applied_amount),
+    giftCardApplied: four(row.gift_card_applied_amount),
     metadata: row.metadata,
   };
 }
@@ -232,9 +234,13 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
       await deps.discounts.reserve(facts);
       const order = await deps.orders.create(context, await snapshotOf(current, priced.lines));
       const credit = unitsOf(current.store_credit_applied_amount);
+      const giftCards = (await giftCardsOf(current.id))
+        .filter((card) => card.status === 'applied' && unitsOf(card.applied_amount) > 0n)
+        .map((card) => ({ giftCardId: card.gift_card_id, amount: unitsOf(card.applied_amount) }));
       await deps.discounts.commit({
         ...facts,
         orderId: order.id,
+        giftCards,
         storeCredit:
           credit > 0n && current.customer_id !== null
             ? { customerId: current.customer_id, amount: credit }

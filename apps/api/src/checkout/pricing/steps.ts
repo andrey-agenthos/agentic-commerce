@@ -28,6 +28,8 @@ export type PricingContext = {
   /** Rule id → variant id (raw uuids). */
   selectedGiftVariants: Readonly<Record<string, string>>;
   metadata: Readonly<Record<string, unknown>>;
+  /** §5.5 attached gift cards (raw ids) in attach order, with their last stored status. */
+  giftCards: readonly { id: string; last4: string; status: 'applied' | 'inactive' }[];
   /** §5.1 `store_credit_requested(_amount)`; amount null = as much as possible. */
   storeCredit: { requested: boolean; amount: bigint | null };
   /** The selected delivery (F15.6): the F17 option id, raw method id, kind and last quote. */
@@ -118,7 +120,20 @@ export type TenderResult = {
   storeCreditApplied: bigint;
   /** Why requested store credit pays nothing (F13 `inactive_reason`); null otherwise. */
   storeCreditInactiveReason?: string | null;
+  /** Per attached gift card (§5.5), in attach order; absent when no adapter prices them. */
+  giftCards?: GiftCardTenderResult[];
 };
+
+export type GiftCardTenderResult = {
+  giftCardId: string;
+  applied: bigint;
+  status: 'applied' | 'inactive';
+  inactiveReason: schema.CheckoutGiftCardInactiveReason | null;
+  balance: bigint;
+};
+
+/** What step 8 needs besides the total: Σ gift-card product lines (BR-F13-38). */
+export type TenderFacts = { giftCardProductTotal: bigint };
 
 export type DiscountResult = {
   /** Per line: unit price after the catalogue step (2) and line offers (3) as an amount. */
@@ -220,7 +235,7 @@ export interface TaxCalculator {
 
 /** Step 8 (F13 `apply_tenders`): gift cards, then store credit. */
 export interface Tenders {
-  apply(ctx: PricingContext, totalGross: bigint): Promise<TenderResult>;
+  apply(ctx: PricingContext, totalGross: bigint, facts?: TenderFacts): Promise<TenderResult>;
 }
 
 export type PricingSteps = {

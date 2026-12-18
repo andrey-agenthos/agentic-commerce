@@ -7,9 +7,15 @@ import type {
   DiscountLine,
   DiscountResult,
   PricingContext,
+  TenderFacts,
   TenderResult,
   Tenders,
 } from '../checkout/pricing/steps.js';
+import {
+  findAttachableGiftCard,
+  giftCardTendersOf,
+  type AttachableGiftCard,
+} from './checkout-gift-cards.js';
 import { loadDiscountConfig } from './engine/config.js';
 import { evaluateItemsAndOrder, evaluateShipping } from './engine/engine.js';
 import { presentHints } from './engine/hints.js';
@@ -33,10 +39,11 @@ import {
 import { applyStoreCreditTender } from './store-credit.js';
 
 // F13's adapters of the F15 checkout ports (F15.5, F15.8): pipeline steps 2–5 through the pure
-// engine (`evaluate_items_and_order`, `evaluate_shipping`), step 8 store credit
-// (`applyStoreCreditTender`), promo code entry (`discount.validate_code`) and the redemption
-// services (reserve at payment, commit at order creation, release on code removal).
-// Gift card tenders and gift reward lines are not wired yet (F15 §16 build notes).
+// engine (`evaluate_items_and_order`, `evaluate_shipping`), step 8 gift cards then store credit
+// (`applyGiftCardTenders`, `applyStoreCreditTender`), promo code and gift card entry
+// (`discount.validate_code`, the gift card lookup) and the redemption services (reserve at
+// payment, commit at order creation with the tender debits, release on code removal).
+// Gift reward lines are not wired yet (F15 §16 build notes).
 
 const num4 = (units: bigint) => formatDecimal(units, 4);
 
@@ -217,19 +224,36 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
   }
 }
 
-/** F15 step 8 (§8.11.3): gift cards (not wired yet), then store credit. */
-export class StoreCreditTenders implements Tenders {
-  async apply(ctx: PricingContext, totalGross: bigint): Promise<TenderResult> {
-    if (!ctx.storeCredit.requested) return { giftCardApplied: 0n, storeCreditApplied: 0n };
+/** F15 step 8 (§8.11.3): gift cards in attach order, then store credit on what is left. */
+export class CheckoutTenders implements Tenders {
+  async apply(
+    ctx: PricingContext,
+    totalGross: bigint,
+    facts: TenderFacts = { giftCardProductTotal: 0n },
+  ): Promise<TenderResult> {
+    const cards = await giftCardTendersOf({
+      giftCardIds: ctx.giftCards.map((card) => card.id),
+      currency: ctx.currency,
+      channelId: ctx.channelId,
+      total: totalGross,
+      giftCardProductTotal: facts.giftCardProductTotal,
+      now: ctx.now,
+    });
+    const result: TenderResult = {
+      giftCardApplied: cards.applied,
+      storeCreditApplied: 0n,
+      giftCards: cards.cards,
+    };
+    if (!ctx.storeCredit.requested) return result;
     const tender = await applyStoreCreditTender({
       customerId: ctx.customerId,
       currency: ctx.currency,
-      due: totalGross,
+      due: totalGross - cards.applied,
       requested: ctx.storeCredit.amount,
       now: ctx.now,
     });
     return {
-      giftCardApplied: 0n,
+      ...result,
       storeCreditApplied: tender.amount,
       storeCreditInactiveReason: tender.inactive_reason,
     };
@@ -272,6 +296,13 @@ export interface CheckoutDiscountServices {
     lines: readonly DiscountLine[],
     code: string,
   ): Promise<ValidateCodeResult>;
+  /** F15 `gift_card_add`: the card of a typed code that can pay for this checkout (BR-F15-36). */
+  findGiftCard(
+    context: OperationContext,
+    ctx: PricingContext,
+    code: string,
+    pin: string | undefined,
+  ): Promise<AttachableGiftCard>;
   /** Releases the reservations of removed codes (`discount_removed`). */
   releaseCodes(checkoutId: string, codeIds: readonly string[]): Promise<void>;
   /** §8.12 expiry: every reservation of the checkout (`checkout_expired`). */
@@ -282,6 +313,8 @@ export interface CheckoutDiscountServices {
   commit(
     facts: CheckoutRedemptionFacts & {
       orderId: string;
+      /** Gift card tenders (raw card ids, 4-decimal units), debited after the discounts. */
+      giftCards?: readonly { giftCardId: string; amount: bigint }[];
       storeCredit: { customerId: string; amount: bigint } | null;
     },
   ): Promise<void>;
@@ -341,6 +374,22 @@ export class F13CheckoutDiscountServices implements CheckoutDiscountServices {
     );
   }
 
+  findGiftCard(
+    context: OperationContext,
+    ctx: PricingContext,
+    code: string,
+    pin: string | undefined,
+  ): Promise<AttachableGiftCard> {
+    return findAttachableGiftCard(this.deps, context, {
+      code,
+      pin,
+      checkoutId: ctx.checkoutId,
+      channelId: ctx.channelId,
+      currency: ctx.currency,
+      now: ctx.now,
+    });
+  }
+
   async releaseCodes(checkoutId: string, codeIds: readonly string[]): Promise<void> {
     if (codeIds.length === 0) return;
     await releaseCheckout(checkoutId, 'discount_removed', { codeIds });
@@ -358,13 +407,14 @@ export class F13CheckoutDiscountServices implements CheckoutDiscountServices {
   async commit(
     facts: CheckoutRedemptionFacts & {
       orderId: string;
+      giftCards?: readonly { giftCardId: string; amount: bigint }[];
       storeCredit: { customerId: string; amount: bigint } | null;
     },
   ): Promise<void> {
     await commitDiscounts({
       ...targetOf(facts),
       orderId: facts.orderId,
-      giftCards: [],
+      giftCards: facts.giftCards ?? [],
       storeCredit: facts.storeCredit,
     });
   }
