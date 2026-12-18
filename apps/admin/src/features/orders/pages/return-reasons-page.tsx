@@ -1,0 +1,443 @@
+import { ApiRequestError, callOperation } from '@commerce/api-client';
+import {
+  RESTOCK_DECISION_VALUES,
+  RETURN_REASON_APPLIES_TO_VALUES,
+  RETURN_REASON_FAULT_VALUES,
+  returnReasonCreate,
+  returnReasonDelete,
+  returnReasonUpdate,
+  type ReturnReason,
+} from '@commerce/contracts';
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { useState } from 'react';
+import { can, dashboardContextQuery } from '../../dashboard';
+import { useT } from '../../../shared/i18n';
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Input,
+  PageHeader,
+  Select,
+  Sheet,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+} from '../../../shared/ui';
+import { allReturnReasonsQuery } from '../api/queries';
+import { reasonMessages as m } from '../lib/settings-messages';
+
+const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
+
+type Tab = 'return' | 'refund' | 'all';
+type AppliesTo = (typeof RETURN_REASON_APPLIES_TO_VALUES)[number];
+type Fault = (typeof RETURN_REASON_FAULT_VALUES)[number];
+type Restock = (typeof RESTOCK_DECISION_VALUES)[number];
+type Form = {
+  code: string;
+  name: string;
+  description: string;
+  applies_to: AppliesTo;
+  fault: Fault;
+  requires_comment: boolean;
+  requires_photo: boolean;
+  default_restock_decision: Restock;
+  is_customer_selectable: boolean;
+  is_active: boolean;
+  sort: string;
+};
+
+const EMPTY: Form = {
+  code: '',
+  name: '',
+  description: '',
+  applies_to: 'return',
+  fault: 'customer',
+  requires_comment: false,
+  requires_photo: false,
+  default_restock_decision: 'restock',
+  is_customer_selectable: true,
+  is_active: true,
+  sort: '0',
+};
+
+const formOf = (reason: ReturnReason): Form => ({
+  code: reason.code,
+  name: reason.name,
+  description: reason.description ?? '',
+  applies_to: reason.applies_to,
+  fault: reason.fault,
+  requires_comment: reason.requires_comment,
+  requires_photo: reason.requires_photo,
+  default_restock_decision: reason.default_restock_decision,
+  is_customer_selectable: reason.is_customer_selectable,
+  is_active: reason.is_active,
+  sort: String(reason.sort),
+});
+
+const shows = (tab: Tab, reason: ReturnReason) =>
+  tab === 'all' || reason.applies_to === tab || reason.applies_to === 'both';
+
+/** F18 §12.10: Settings › Orders & fulfillment › Return & refund reasons. */
+export function ReturnReasonsPage() {
+  const t = useT();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { environmentId } = storeRoute.useRouteContext();
+  const { api } = router.options.context;
+  const client = { ...api, environmentId };
+  const { data: reasons } = useSuspenseQuery(allReturnReasonsQuery(api, environmentId));
+  const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
+  const writable = can(dashboard.permissions, 'returns:settings');
+  const [tab, setTab] = useState<Tab>('return');
+  const [editing, setEditing] = useState<ReturnReason | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<ReturnReason | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [inUse, setInUse] = useState<ReturnReason | null>(null);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['return_reason.list'] });
+  const remove = async (reason: ReturnReason) => {
+    setProblem(null);
+    setInUse(null);
+    try {
+      await callOperation(client, returnReasonDelete, { id: reason.id });
+      await refresh();
+    } catch (error) {
+      const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
+      if (first?.code === 'DEPENDENCY') setInUse(reason);
+      else setProblem(first?.message ?? t(m.failed));
+    }
+  };
+  const deactivate = async (reason: ReturnReason) => {
+    setInUse(null);
+    try {
+      await callOperation(client, returnReasonUpdate, {
+        id: reason.id,
+        is_active: false,
+      });
+      await refresh();
+    } catch (error) {
+      const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
+      setProblem(first?.message ?? t(m.failed));
+    }
+  };
+
+  const yes = (value: boolean) => (value ? t(m.yes) : '');
+  return (
+    <>
+      <PageHeader
+        title={t(m.title)}
+        actions={
+          writable ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setEditing('new');
+              }}
+            >
+              {t(m.add)}
+            </Button>
+          ) : null
+        }
+      />
+      <div className="flex flex-col gap-4 p-6 text-sm">
+        <Tabs
+          value={tab}
+          onValueChange={(value) => {
+            setTab(value as Tab);
+          }}
+        >
+          <TabsList>
+            <TabsTrigger value="return">{t(m.tabs.return)}</TabsTrigger>
+            <TabsTrigger value="refund">{t(m.tabs.refund)}</TabsTrigger>
+            <TabsTrigger value="all">{t(m.tabs.all)}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {inUse ? (
+          <p
+            role="alert"
+            className="bg-warn-bg text-warn-fg flex items-center gap-2 rounded-lg p-3"
+          >
+            {t(m.inUse)}
+            <Button onClick={() => void deactivate(inUse)}>{t(m.deactivate)}</Button>
+          </p>
+        ) : null}
+        {problem ? (
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        ) : null}
+        <table className="w-full">
+          <thead className="text-muted-fg text-left">
+            <tr>
+              <th className="py-1 font-normal">{t(m.columns.name)}</th>
+              <th className="py-1 font-normal">{t(m.columns.code)}</th>
+              <th className="py-1 font-normal">{t(m.columns.fault)}</th>
+              <th className="py-1 font-normal">{t(m.columns.comment)}</th>
+              <th className="py-1 font-normal">{t(m.columns.photo)}</th>
+              <th className="py-1 font-normal">{t(m.columns.restock)}</th>
+              <th className="py-1 font-normal">{t(m.columns.selectable)}</th>
+              <th className="py-1 font-normal">{t(m.columns.active)}</th>
+              <th className="py-1 font-normal" />
+            </tr>
+          </thead>
+          <tbody>
+            {reasons.items
+              .filter((reason) => shows(tab, reason))
+              .map((reason) => (
+                <tr key={reason.id} className="border-border border-t">
+                  <td className="py-2">
+                    <span className="font-medium">{reason.name}</span>
+                  </td>
+                  <td className="num py-2">{reason.code}</td>
+                  <td className="py-2">{t(m.fault[reason.fault])}</td>
+                  <td className="py-2">{yes(reason.requires_comment)}</td>
+                  <td className="py-2">{yes(reason.requires_photo)}</td>
+                  <td className="py-2">{t(m.restock[reason.default_restock_decision])}</td>
+                  <td className="py-2">{yes(reason.is_customer_selectable)}</td>
+                  <td className="py-2">{yes(reason.is_active)}</td>
+                  <td className="py-2 text-right">
+                    {writable ? (
+                      <>
+                        <Button
+                          onClick={() => {
+                            setEditing(reason);
+                          }}
+                        >
+                          {t(m.edit)}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          onClick={() => {
+                            setDeleting(reason);
+                          }}
+                        >
+                          {t(m.delete)}
+                        </Button>
+                      </>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+      {editing ? (
+        <ReasonSheet
+          key={editing === 'new' ? 'new' : `${editing.id}-${String(editing.version)}`}
+          reason={editing === 'new' ? null : editing}
+          onClose={() => {
+            setEditing(null);
+          }}
+          onSaved={async () => {
+            setEditing(null);
+            await refresh();
+          }}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        title={t(m.deleteTitle)}
+        body={t(m.deleteBody)}
+        confirmLabel={t(m.delete)}
+        destructive
+        onConfirm={() => {
+          const reason = deleting;
+          setDeleting(null);
+          if (reason) void remove(reason);
+        }}
+      />
+    </>
+  );
+}
+
+function ReasonSheet({
+  reason,
+  onClose,
+  onSaved,
+}: {
+  reason: ReturnReason | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const t = useT();
+  const router = useRouter();
+  const { environmentId } = storeRoute.useRouteContext();
+  const client = { ...router.options.context.api, environmentId };
+  const [form, setForm] = useState<Form>(reason ? formOf(reason) : EMPTY);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => {
+    setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const run = async (action: () => Promise<unknown>) => {
+    setProblem(null);
+    setBusy(true);
+    try {
+      await action();
+      await onSaved();
+    } catch (error) {
+      const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
+      setProblem(first?.message ?? t(m.failed));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fields = {
+    name: form.name.trim(),
+    description: form.description.trim() === '' ? null : form.description.trim(),
+    applies_to: form.applies_to,
+    fault: form.fault,
+    requires_comment: form.requires_comment,
+    requires_photo: form.requires_photo,
+    default_restock_decision: form.default_restock_decision,
+    is_customer_selectable: form.is_customer_selectable,
+    is_active: form.is_active,
+    sort: Number.isInteger(Number(form.sort)) ? Number(form.sort) : 0,
+  };
+  const save = () =>
+    run(() =>
+      reason
+        ? callOperation(client, returnReasonUpdate, {
+            id: reason.id,
+            ...fields,
+          })
+        : callOperation(client, returnReasonCreate, { code: form.code.trim(), ...fields }),
+    );
+  const toggle = (
+    key: 'requires_comment' | 'requires_photo' | 'is_customer_selectable' | 'is_active',
+    label: string,
+  ) => (
+    <label className="flex items-center gap-2">
+      <Checkbox
+        checked={form[key]}
+        onCheckedChange={(checked) => {
+          set(key, checked);
+        }}
+      />
+      {label}
+    </label>
+  );
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      size="md"
+      title={reason ? t(m.edit) : t(m.add)}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t(m.cancel)}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={busy || fields.name === '' || (!reason && form.code.trim() === '')}
+            onClick={() => void save()}
+          >
+            {t(m.save)}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        <label className="flex flex-col gap-1">
+          {t(m.columns.code)}
+          <Input
+            disabled={reason !== null}
+            value={form.code}
+            onChange={(event) => {
+              set('code', event.target.value);
+            }}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          {t(m.columns.name)}
+          <Input
+            value={form.name}
+            maxLength={100}
+            onChange={(event) => {
+              set('name', event.target.value);
+            }}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          {t(m.fields.description)}
+          <Textarea
+            value={form.description}
+            maxLength={500}
+            onChange={(event) => {
+              set('description', event.target.value);
+            }}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          {t(m.fields.appliesTo)}
+          <Select
+            value={form.applies_to}
+            onValueChange={(value) => {
+              set('applies_to', value as AppliesTo);
+            }}
+            options={RETURN_REASON_APPLIES_TO_VALUES.map((value) => ({
+              value,
+              label: t(m.appliesTo[value]),
+            }))}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          {t(m.columns.fault)}
+          <Select
+            value={form.fault}
+            onValueChange={(value) => {
+              set('fault', value as Fault);
+            }}
+            options={RETURN_REASON_FAULT_VALUES.map((value) => ({
+              value,
+              label: t(m.fault[value]),
+            }))}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          {t(m.columns.restock)}
+          <Select
+            value={form.default_restock_decision}
+            onValueChange={(value) => {
+              set('default_restock_decision', value as Restock);
+            }}
+            options={RESTOCK_DECISION_VALUES.map((value) => ({
+              value,
+              label: t(m.restock[value]),
+            }))}
+          />
+        </label>
+        {toggle('requires_comment', t(m.columns.comment))}
+        {toggle('requires_photo', t(m.columns.photo))}
+        {toggle('is_customer_selectable', t(m.columns.selectable))}
+        {toggle('is_active', t(m.columns.active))}
+        <label className="flex flex-col gap-1">
+          {t(m.columns.sort)}
+          <Input
+            inputMode="numeric"
+            value={form.sort}
+            onChange={(event) => {
+              set('sort', event.target.value);
+            }}
+          />
+        </label>
+        {problem ? (
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        ) : null}
+      </div>
+    </Sheet>
+  );
+}
