@@ -163,6 +163,7 @@ Organization and environment API keys.
 | `default_channel_id` | uuid | Y | | FK → channel.id; must be ∈ channel_ids | Publishable: channel used when request omits channel |
 | `allowed_origins` | text[] | Y | | each a normalized origin `scheme://host[:port]`, max 50; `*` allowed only alone | Publishable: CORS allowlist. Empty/NULL = any origin |
 | `ip_allowlist` | cidr[] | Y | | max 50 entries | Secret/restricted/org keys only. NULL = any IP |
+| `server_rate_per_second` | integer | Y | | 1–10 000 | Secret/restricted keys only: rate of the server bucket (§8.4, BR-F04-10b); burst 4×. NULL = the plan's Storefront request rate |
 | `environment_ids` | uuid[] | Y | | org keys only; each FK → environment.id in same org | Environments an org key may act inside (with `X-Environment`); NULL = none |
 | `env_permissions` | text[] | Y | | org keys only; env-scope codes | Permissions an org key holds inside `environment_ids` |
 | `api_version` | text | Y | | must be a supported version | Pinned version; NULL = environment default |
@@ -832,6 +833,8 @@ erDiagram
 - **BR-F04-08** Expiry: a scanner runs every 5 min; keys with `expires_at ≤ now()` → `expired`. Warnings (staff notification + developer contacts + event `api_key.expiring`) at 14 days and 1 day before `expires_at`/`overlap_ends_at` (> 1 h overlaps only).
 - **BR-F04-09** `last_used_*` is updated asynchronously, at most once per 60 s per credential (write coalescing) — never on the request's critical path.
 - **BR-F04-10** IP allowlist: if the key's `ip_allowlist` or `developer_settings.api_ip_allowlist` is non-empty, the client IP (from the edge, `X-Forwarded-For` only from trusted proxies) must be inside **both** non-empty lists → else `IP_NOT_ALLOWED` (HTTP 403). Publishable keys ignore IP allowlists.
+- **BR-F04-10a** Shopper address from a storefront server: a server-side storefront calls the Storefront API with a secret or restricted key, so every shopper would arrive from the server's address. Such a call may name the shopper in `X-Shopper-IP` (one IPv4 or IPv6 address, else `INVALID` 422 with `field = "X-Shopper-IP"`). The gateway then uses it as the client IP for the per-IP rate limits (§8.4), the per-operation IP limits, the F14 abuse counters and lockouts, and the customer session records. The header is ignored from publishable keys (a browser holds them, so it could be spoofed) and on every other surface; the IP allowlist (BR-F04-10) and the request log keep the connection address.
+- **BR-F04-10b** Server bucket: a Storefront call with a secret or restricted key **without** `X-Shopper-IP` is the storefront server's own traffic (cached catalog and layout reads, sitemaps). It is not charged to the per-IP bucket of the server's address; it takes a **server bucket** keyed `(env, credential_id)` instead, at the key's `server_rate_per_second` (burst 4×), by default the plan's Storefront request rate and burst (non-production halved like the rest, §14.2). The key's request and cost buckets still apply. A merchant lowers `server_rate_per_second` so the server's own reads cannot use up the key bucket its shopper calls share.
 - **BR-F04-11** Secret/restricted/org keys and PATs presented with an `Origin` header that is not the dashboard origin and not in `admin_allowed_origins` are rejected with `ORIGIN_NOT_ALLOWED` (prevents shipping secret keys in browsers). When a secret is detected publicly (secret-scanning report), it is revoked with `revoke_reason = leaked`, an audit entry and a critical staff notification.
 - **BR-F04-12** Removing an org member revokes all their PATs (`user_removed`) for that org scope; if the PAT is restricted to other orgs it stays valid there. OAuth tokens issued for that org are revoked. API keys they created are **not** revoked (keys are owned by the org/environment), but the UI shows "created by a former member".
 - **BR-F04-13** Deleting an environment (F02) revokes all its keys, app tokens, OAuth consents restricted solely to it, and terminates MCP sessions.
@@ -1135,7 +1138,7 @@ Two buckets per **limit key**, both must allow the request:
 
 | Bucket | Limit key | Unit |
 |---|---|---|
-| Request bucket | Admin: `(env, credential_id)`; Storefront: `(env, publishable_key_id)` **and** `(env, client_ip)` for uncached requests; Org API: `(org, credential_id)`; MCP: `(env, mcp_session_id)` | 1 per request |
+| Request bucket | Admin: `(env, credential_id)`; Storefront: `(env, publishable_key_id)` **and** `(env, client_ip)` for uncached requests (a secret or restricted key without `X-Shopper-IP`: `(env, credential_id)` server bucket instead of the IP one, BR-F04-10b); Org API: `(org, credential_id)`; MCP: `(env, mcp_session_id)` | 1 per request |
 | Cost bucket | Same key as request bucket (Admin & Storefront only) | query cost units (§8.5) |
 
 ```
@@ -1565,6 +1568,7 @@ The wire protocol (GraphQL and/or REST) is an implementation choice (01 §11); a
 | Dashboard session | Cookie `__Host-session` + `X-CSRF-Token` | F01; Admin/Org only |
 | `osk_`, `sk_`, `rk_`, `upt_`, `apt_`, `oat_` | `Authorization: Bearer <token>` | |
 | `pk_` | `X-Publishable-Key: <pk>` (preferred) or `Authorization: Bearer <pk>` | |
+| Shopper IP | `X-Shopper-IP: <ip>` | Storefront API with a secret or restricted key only (BR-F04-10a) |
 | Customer token | `X-Customer-Token: <token>` | The shopper session token (06 §6), issued by the F14 sign-in operations such as `customer.token_create` (Storefront) |
 | Environment selector | `X-Environment: env_…` | Required on org host for env-level ops |
 | Channel | `X-Channel: <slug or chn_id>` | Or `channel` argument |
@@ -1750,8 +1754,8 @@ Notation: **Op** · Input → Output · Permission · Events · Errors (beyond s
 |---|---|---|---|---|---|
 | `api_key.list` | filter: `kind`, `status`, `mode`, `search`(name) | ApiKey[] (no secrets; publishable token visible) | `api_keys:read` | — | |
 | `api_key.get` | `id` | ApiKey | `api_keys:read` | — | |
-| `api_key.create` | `kind` (secret\|publishable\|restricted), `name`, `description?`, `permissions?` (restricted), `channel_ids?`, `default_channel_id?`, `allowed_origins?`, `ip_allowlist?`, `api_version?`, `expires_at?` | ApiKey + `secret` (once; publishable: token) | `api_keys:write` (+ BR-F04-04) ; MFA step-up for `secret` | `api_key.created` | `PLAN_LIMIT_EXCEEDED` (`api_keys.max_per_environment`), `PERMISSION_DENIED` (escalation) |
-| `api_key.update` | `id`, `expected_version`, `name?`, `description?`, `channel_ids?`, `default_channel_id?`, `allowed_origins?`, `ip_allowlist?`, `api_version?`, `expires_at?`, `permissions?` (restricted only; ⊆ caller) | ApiKey | `api_keys:write` | `api_key.updated` | `STATE_TRANSITION` (revoked/expired) |
+| `api_key.create` | `kind` (secret\|publishable\|restricted), `name`, `description?`, `permissions?` (restricted), `channel_ids?`, `default_channel_id?`, `allowed_origins?`, `ip_allowlist?`, `api_version?`, `expires_at?`, `server_rate_per_second?` (secret and restricted only, BR-F04-10b; on a publishable key `INVALID` `not_for_publishable_keys`) | ApiKey + `secret` (once; publishable: token) | `api_keys:write` (+ BR-F04-04) ; MFA step-up for `secret` | `api_key.created` | `PLAN_LIMIT_EXCEEDED` (`api_keys.max_per_environment`), `PERMISSION_DENIED` (escalation) |
+| `api_key.update` | `id`, `expected_version`, `name?`, `description?`, `channel_ids?`, `default_channel_id?`, `allowed_origins?`, `ip_allowlist?`, `api_version?`, `expires_at?`, `permissions?` (restricted only; ⊆ caller), `server_rate_per_second?` (secret and restricted only; null returns to the plan rate) | ApiKey | `api_keys:write` | `api_key.updated` | `STATE_TRANSITION` (revoked/expired) |
 | `api_key.rotate` | `id`, `overlap` (`0`\|`PT1H`\|`PT24H`\|`P3D`\|`P7D`) | `{new_key: ApiKey + secret, old_key: ApiKey}` | `api_keys:write` | `api_key.rotated` | `STATE_TRANSITION` (not active) |
 | `api_key.revoke` | `id`, `reason?` | ApiKey | `api_keys:revoke` | `api_key.revoked` | |
 

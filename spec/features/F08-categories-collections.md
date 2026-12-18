@@ -1789,6 +1789,8 @@ Organization card fields owned by F08 semantics:
 
 ---
 
+> **B1A.3 as built (2026-12-17).** `storefront_category.get` returns the effective facet configuration ready for `storefront_product.facets`: each `type: attribute` facet carries `attribute_slug`, resolved through F06 `storefront_attribute.list` (by public id or slug, whichever the configuration holds); a facet whose attribute is no longer visible and filterable in the storefront is left out of the storefront answer (the stored configuration is unchanged). The other facet types (`price`, `on_sale`, `in_stock`, …) pass through as configured.
+
 ## 16. Build slices
 
 | Slice | Scope | Depends on | Deliverables / done when |
