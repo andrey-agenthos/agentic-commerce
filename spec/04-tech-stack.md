@@ -252,6 +252,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 **Decided for F19.9:** `liquidjs` 10.31.0 (the LiquidJS of §6.3) is added to `apps/api` for message templates: strict filters, own-property access only, render limit 500 ms, no filesystem (`include`/`render`/`layout` are refused, snippets come from the database through `{% snippet %}`). MJML is not added yet: the code editor stores HTML and the MJML compile arrives with the visual builder (F19.10).
 
+**Decided for F30.3:** `apps/hosted-checkout` takes the same `next` 16.5.1, `react` and `react-dom` 19.3.1 as `apps/storefront` (§1 "Hosted checkout"), no other runtime dependency beyond `@commerce/contracts` and `@commerce/messages`; it lints with the 05 §9 React preset like the storefront.
+
 **Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |
