@@ -8,6 +8,7 @@ import {
   type DiscountErrorCode,
   type checkoutAcknowledgePriceChanges,
   type checkoutDeliveryClear,
+  type checkoutDiscountHints,
   type checkoutDeliveryOptions,
   type checkoutSetDelivery,
   type checkoutPromoCodeAdd,
@@ -880,6 +881,36 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     };
   };
 
+  /**
+   * F13.11 near-miss hints (F13 §8.13): F13 evaluates the stored cart (lines at their step-1 base
+   * prices, codes, customer, delivery) with hints on, in the checkout locale. Nothing is written.
+   */
+  const discountHints: OperationHandler<typeof checkoutDiscountHints> = async (input, context) => {
+    const row = await loadStorefrontCheckout(context, input.id);
+    context.cache?.private();
+    const engine = deps.steps.discounts;
+    if (row.status !== 'active' || !engine.hints) return { hints: [] };
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), deps.now());
+    if (input.locale) ctx.locale = input.locale;
+    const lines = (await linesOf(row.id)).filter(
+      (line) => line.line_kind !== 'bundle_component' && !line.is_gift,
+    );
+    const delivery = await loadDelivery(row.id);
+    const hints = await engine.hints(
+      ctx,
+      lines.map((line) => ({
+        lineId: line.id,
+        variantId: line.variant_id,
+        productId: line.product_id,
+        quantity: line.quantity,
+        baseUnit: unitsOf(line.base_unit_price_amount),
+        hasOverride: line.price_override_amount !== null,
+      })),
+      delivery === null ? null : unitsOf(delivery.quoted_price_amount),
+    );
+    return { hints };
+  };
+
   const setDelivery: OperationHandler<typeof checkoutSetDelivery> = async (input, context) => {
     const priced = await mutate(context, input, async ({ row, lines }) => {
       const facts = deliveryFactsOf(lines);
@@ -1142,6 +1173,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     promoCodeRemove,
     storeCreditSet,
     deliveryOptions,
+    discountHints,
     setDelivery,
     deliveryClear,
     complete: completionHandler(deps, pipeline).storefrontComplete,

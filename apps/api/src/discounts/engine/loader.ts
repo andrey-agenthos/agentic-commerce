@@ -57,6 +57,7 @@ export async function loadPromotions(
       promotion_id: schema.promotionTranslation.promotion_id,
       locale: schema.promotionTranslation.locale,
       name: schema.promotionTranslation.name,
+      near_miss_template: schema.promotionTranslation.near_miss_template,
     })
     .from(schema.promotionTranslation)
     .where(
@@ -152,6 +153,14 @@ export async function loadPromotions(
       exclude_price_list_items: row.exclude_price_list_items,
       exclude_predicate: row.exclude_predicate ?? null,
       rules: ruleConfigs,
+      near_miss_enabled: row.near_miss_enabled,
+      near_miss_template: row.near_miss_template,
+      near_miss_templates: Object.fromEntries(
+        names
+          .filter((entry) => entry.promotion_id === row.id && entry.near_miss_template !== null)
+          .map((entry) => [entry.locale, entry.near_miss_template as string]),
+      ),
+      simulated_status: null,
     });
   }
   return out;

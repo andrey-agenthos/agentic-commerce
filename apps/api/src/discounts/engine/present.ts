@@ -4,6 +4,7 @@ import {
   type DiscountResult,
 } from '@commerce/contracts';
 import { money } from '../money.js';
+import { presentHints, type HintOptions } from './hints.js';
 import type { AppliedDiscount, EngineResult } from './types.js';
 
 // The engine result as operations return it: public ids and amounts in the currency's decimals.
@@ -21,7 +22,10 @@ const sourcePrefix: Record<string, string> = {
 };
 
 /** The engine result with public ids and amounts in the currency's decimals. */
-export function presentResult(result: EngineResult): DiscountResult {
+export function presentResult(
+  result: EngineResult,
+  hints?: Omit<HintOptions, 'currency' | 'decimals'>,
+): DiscountResult {
   const amount = (value: bigint) => money(value, result.decimals);
   const sourceId = (source: string, id: string | null) => {
     if (id === null) return null;
@@ -116,5 +120,12 @@ export function presentResult(result: EngineResult): DiscountResult {
         amount: entry.amount === null ? null : amount(entry.amount),
         reasons: entry.reasons,
       })) ?? null,
+    hints: hints
+      ? presentHints(result.gaps, {
+          ...hints,
+          currency: result.currency,
+          decimals: result.decimals,
+        })
+      : [],
   };
 }

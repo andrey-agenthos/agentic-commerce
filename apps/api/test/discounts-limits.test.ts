@@ -169,7 +169,7 @@ describe('exclusive scenarios (AC-F13-12)', () => {
     expect(result.scenarios?.find((entry) => entry.chosen)?.promotion_id).toBeNull();
     const limited: DiscountConfig = {
       ...config(ctx, [clearance, same]),
-      settings: { gift_cards_discountable: false, exclusive_scenario_limit: 0 },
+      settings: { ...config(ctx, []).settings, exclusive_scenario_limit: 0 },
     };
     expect(evaluateItemsAndOrder(ctx, limited).scenarios).toBeNull();
   });

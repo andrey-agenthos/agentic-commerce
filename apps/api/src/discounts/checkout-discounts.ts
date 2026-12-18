@@ -1,4 +1,4 @@
-import { encodePublicId, type ValidateCodeResult } from '@commerce/contracts';
+import { encodePublicId, type NearMissHint, type ValidateCodeResult } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type {
@@ -12,6 +12,7 @@ import type {
 } from '../checkout/pricing/steps.js';
 import { loadDiscountConfig } from './engine/config.js';
 import { evaluateItemsAndOrder, evaluateShipping } from './engine/engine.js';
+import { presentHints } from './engine/hints.js';
 import type {
   AppliedDiscount,
   DiscountConfig,
@@ -78,7 +79,11 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
   constructor(private readonly deps: DiscountDependencies = resolveDiscountDependencies()) {}
 
   /** The engine context of a checkout, built like a `discount.evaluate` input. */
-  async contextOf(ctx: PricingContext, lines: readonly DiscountLine[]): Promise<EngineContext> {
+  async contextOf(
+    ctx: PricingContext,
+    lines: readonly DiscountLine[],
+    options: { hints?: boolean } = {},
+  ): Promise<EngineContext> {
     const shipping = ctx.shippingAddress;
     const methodId = ctx.delivery?.methodId ?? null;
     return engineContextOf(
@@ -125,6 +130,7 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
         ),
         checkout_metadata: { ...ctx.metadata },
         trace: false,
+        hints: options.hints === true,
       },
     );
   }
@@ -166,6 +172,34 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
     const r2 = evaluateShipping(state.ctx, state.config, state.r1, num4(shippingPrice));
     result.codeStates = codeStatesOf(r2);
     return Promise.resolve(r2.shipping_discount ? appliedOf(r2.shipping_discount) : null);
+  }
+
+  /**
+   * F13.11: the §8.13 near-miss hints of the cart (order and shipping promotions, attached codes)
+   * at the checkout locale, filtered and capped by the discount settings. Writes nothing.
+   */
+  async hints(
+    ctx: PricingContext,
+    lines: readonly DiscountLine[],
+    shippingPrice: bigint | null,
+  ): Promise<NearMissHint[]> {
+    const priced = lines.filter((line) => line.variantId !== null && line.quantity > 0);
+    if (priced.length === 0) return [];
+    const engineCtx = await this.contextOf(ctx, priced, { hints: true });
+    const config = await loadDiscountConfig(ctx.environmentId, engineCtx, {
+      facts: this.deps.facts,
+      gifts: this.deps.gifts,
+    });
+    const r1 = evaluateItemsAndOrder(engineCtx, config);
+    const result =
+      shippingPrice === null ? r1 : evaluateShipping(engineCtx, config, r1, num4(shippingPrice));
+    return presentHints(result.gaps, {
+      currency: result.currency,
+      decimals: result.decimals,
+      locale: engineCtx.locale,
+      maxGapPercent: config.settings.near_miss_max_gap_percent,
+      maxHints: config.settings.near_miss_max_hints,
+    });
   }
 
   /**
@@ -300,6 +334,7 @@ export class F13CheckoutDiscountServices implements CheckoutDiscountServices {
         selected_gift_variants: {},
         checkout_metadata: { ...ctx.metadata },
         trace: false,
+        hints: false,
         code,
       },
       context,

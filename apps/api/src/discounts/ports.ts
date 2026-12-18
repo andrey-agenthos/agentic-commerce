@@ -9,6 +9,7 @@ import type { DiscountedPriceResult, DiscountedPriceRow } from '../products/pric
 import { productPricing } from '../products/pricing.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
 import { EngineStockAvailability } from '../inventory/storefront-availability.js';
+import { DbCheckoutSnapshots } from '../checkout/discount-snapshot.js';
 import { DbGiftCatalog, type GiftCatalog } from './engine/config.js';
 import { DbCatalogueFacts, type CatalogueFactsSource } from './facts.js';
 import { DerivedGiftCardKeys, type GiftCardKeys } from './gift-card-codes.js';
@@ -167,6 +168,40 @@ export class UnavailableCodeImportFiles implements CodeImportFiles {
   }
 }
 
+/** A checkout as the simulator reads it (F15 data, read-only; raw ids). */
+export type CheckoutSnapshot = {
+  id: string;
+  status: string;
+  channelId: string;
+  locale: string | null;
+  /** Groups, segments and prior orders are resolved by the engine context (`engineContextOf`). */
+  customer: { id: string | null; email: string | null };
+  lines: {
+    lineId: string;
+    variantId: string;
+    quantity: number;
+    baseUnitAmount: string;
+    priceSource: 'listing' | 'override';
+    compareAtUnitAmount: string | null;
+    isGift: boolean;
+  }[];
+  promoCodes: string[];
+  declinedGiftRuleIds: string[];
+  selectedGiftVariants: Record<string, string>;
+  shipping: {
+    country: string;
+    countryArea: string | null;
+    methodId: string | null;
+    price: string | null;
+  } | null;
+  metadata: Record<string, unknown>;
+};
+
+/** `discount.simulate_checkout` (F13.11): checkouts belong to F15; its adapter reads them. */
+export interface CheckoutSnapshots {
+  snapshot(checkoutId: string): Promise<CheckoutSnapshot | null>;
+}
+
 export type DiscountDependencies = {
   audit: AuditWriter;
   locales: CategoryLocales;
@@ -187,6 +222,8 @@ export type DiscountDependencies = {
   giftCardKeys: GiftCardKeys;
   /** Shortest answer of the storefront balance check, against timing oracles (§8.11.2). */
   balanceCheckFloorMs: number;
+  /** F15 checkouts for the simulator (F13.11). */
+  checkouts: CheckoutSnapshots;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
@@ -211,6 +248,7 @@ export function resolveDiscountDependencies(
     abuse: options.abuse ?? new MemoryAbuseStore(),
     giftCardKeys: options.giftCardKeys ?? new DerivedGiftCardKeys(),
     balanceCheckFloorMs: options.balanceCheckFloorMs ?? 150,
+    checkouts: options.checkouts ?? new DbCheckoutSnapshots(),
     now: options.now ?? (() => new Date()),
   };
 }

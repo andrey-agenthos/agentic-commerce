@@ -18,6 +18,7 @@ import {
   checkoutStoreCreditSet,
   checkoutDeliveryClear,
   checkoutDeliveryOptions,
+  checkoutDiscountHints,
   checkoutSetDelivery,
   channelCheckoutSettingsGet,
   channelCheckoutSettingsUpdate,
@@ -183,6 +184,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutPromoCodeRemove, h.promoCodeRemove);
     this.handlers.implement(checkoutStoreCreditSet, h.storeCreditSet);
     this.handlers.implement(checkoutDeliveryOptions, h.deliveryOptions);
+    this.handlers.implement(checkoutDiscountHints, h.discountHints);
     this.handlers.implement(checkoutSetDelivery, h.setDelivery);
     this.handlers.implement(checkoutDeliveryClear, h.deliveryClear);
     this.handlers.implement(storefrontCheckoutComplete, h.complete);

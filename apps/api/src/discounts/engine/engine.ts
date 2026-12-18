@@ -10,6 +10,7 @@ import type {
   EngineContext,
   EngineLine,
   EngineResult,
+  Gap,
   GiftLine,
   LineResult,
   PriceListProvenance,
@@ -18,6 +19,7 @@ import type {
   RewardValueType,
   RuleConfig,
   Scenario,
+  Tier,
   TraceCandidate,
   TraceReason,
   VoucherConfig,
@@ -28,8 +30,8 @@ import type {
 // the 01 §6.1 allocation, and step 5 shipping discounts; gift rewards; customer eligibility,
 // redemption limits and budgets (soft, §8.6.6), the combinability matrix, the voucher-versus-order
 // "best for customer" choice and exclusive scenarios (§8.7). Pure: the same context and
-// configuration give byte-identical results (AC-F13-42). Line offers (step 3, F13.6) and hints
-// (F13.11) join in their slices.
+// configuration give byte-identical results (AC-F13-42). Line offers (step 3, F13.6) join in
+// their slice; near-miss gaps (§8.13, F13.11) are collected when `options.hints`.
 
 // ---------------------------------------------------------------------------------------------
 // Definitions
@@ -164,6 +166,8 @@ type Run = {
   blockedCodes: ReadonlySet<number>;
   /** Attached code index → the applied discounts it was not combinable with. */
   voucherBlockers: Map<number, Combinable[]>;
+  /** §8.13 near-miss gaps (F13.11) when `options.hints`. */
+  gaps: Gap[];
 };
 
 function nextId(run: Run): string {
@@ -189,6 +193,7 @@ const promotionSource = (p: PromotionConfig): TraceCandidate['source'] => ({
   id: p.id,
   name: p.name,
   type_of: p.type,
+  ...(p.simulated_status ? { simulated_status: p.simulated_status } : {}),
 });
 
 function reason(
@@ -212,6 +217,152 @@ function markApplied(run: Run, key: string, source: TraceCandidate['source'], am
 
 const nameOf = (p: PromotionConfig, locale: string | null) =>
   (locale ? (p.names[locale] ?? p.names[locale.split('-')[0] ?? '']) : undefined) ?? p.name;
+
+// ---------------------------------------------------------------------------------------------
+// Near-miss gaps (§8.13, F13.11)
+
+const templateOf = (p: PromotionConfig, locale: string | null) =>
+  (locale
+    ? (p.near_miss_templates[locale] ?? p.near_miss_templates[locale.split('-')[0] ?? ''])
+    : undefined) ??
+  p.near_miss_template ??
+  null;
+
+/** The one leaf of `node` that keeps it from holding, when it is a threshold the cart can reach. */
+function gapLeaf(node: PredicateNode, facts: Facts): PredicateNode | null {
+  const children = Array.isArray(node['and']) ? (node['and'] as PredicateNode[]) : [node];
+  const failing = children.filter((child) => evaluatePredicate(child, facts) !== 'true');
+  if (failing.length !== 1) return null;
+  const [leaf] = failing;
+  if (!leaf || evaluatePredicate(leaf, facts) !== 'false') return null;
+  const field = leaf['field'];
+  const op = leaf['op'];
+  if ((field !== 'subtotal' && field !== 'total_quantity') || (op !== 'gte' && op !== 'gt')) {
+    return null;
+  }
+  return leaf;
+}
+
+/**
+ * §8.13 `extract_gap` for an order predicate: `AND(all other leaves true, exactly one gap leaf)`
+ * where the gap leaf is `subtotal gte|gt X` or `total_quantity gte|gt N`.
+ */
+function predicateGap(
+  run: Run,
+  node: PredicateNode,
+  facts: Facts,
+  basis: bigint,
+): Pick<Gap, 'kind' | 'threshold' | 'current' | 'missing'> | null {
+  const leaf = gapLeaf(node, facts);
+  if (!leaf) return null;
+  const strict = leaf['op'] === 'gt';
+  if (leaf['field'] === 'subtotal') {
+    const map = (leaf['value'] as { by_currency?: Record<string, unknown> } | null)?.by_currency;
+    const target = map?.[run.ctx.channel.currency];
+    if (typeof target !== 'string' && typeof target !== 'number') return null;
+    const threshold = parseDecimal(String(target));
+    // `gt` needs one minor unit more than the threshold.
+    const minor = 10n ** BigInt(4 - run.decimals);
+    const missing = threshold - basis + (strict ? minor : 0n);
+    return missing > 0n ? { kind: 'subtotal_threshold', threshold, current: basis, missing } : null;
+  }
+  const current = facts.get('total_quantity', leaf);
+  if (typeof current !== 'number') return null;
+  const threshold = BigInt(Number(leaf['value']));
+  const missing = threshold - BigInt(current) + (strict ? 1n : 0n);
+  return missing > 0n
+    ? { kind: 'quantity_threshold', threshold, current: BigInt(current), missing }
+    : null;
+}
+
+/** An order promotion's near-miss gap, recorded when hints are on and the promotion allows them. */
+function promotionGap(
+  run: Run,
+  p: PromotionConfig,
+  rule: RuleConfig,
+  gap: Pick<Gap, 'kind' | 'threshold' | 'current' | 'missing'>,
+  reward: Gap['reward'],
+) {
+  if (!run.ctx.options.hints || !p.near_miss_enabled) return;
+  run.gaps.push({
+    ...gap,
+    source: { type: 'promotion', id: p.id, rule_id: rule.id, voucher_code: null },
+    name: nameOf(p, run.ctx.locale),
+    template: templateOf(p, run.ctx.locale),
+    reward,
+  });
+}
+
+/** The reward a promotion's rule gives at a basis, for the hint preview. */
+function rewardPreview(
+  run: Run,
+  valueType: RewardValueType,
+  value: string,
+  basis: bigint,
+): Gap['reward'] {
+  const parsed = parseDecimal(value);
+  const estimated =
+    valueType === 'fixed'
+      ? parsed
+      : valueType === 'percentage'
+        ? percentOf(basis, parsed, run.decimals)
+        : null;
+  return { value_type: valueType, value, estimated };
+}
+
+/** §8.13: an attached code waiting for its minimum spend or quantity. */
+function voucherGap(
+  run: Run,
+  v: VoucherConfig,
+  gap: Pick<Gap, 'kind' | 'threshold' | 'current' | 'missing'>,
+) {
+  if (!run.ctx.options.hints) return;
+  const value = v.reward_value;
+  const valueType = v.reward_value_type ?? 'percentage';
+  run.gaps.push({
+    ...gap,
+    source: { type: 'voucher', id: v.id, rule_id: null, voucher_code: v.code },
+    name: v.name,
+    template: null,
+    reward:
+      value === null || v.type === 'free_gift' || v.type === 'shipping'
+        ? null
+        : rewardPreview(
+            run,
+            valueType,
+            value,
+            gap.kind === 'subtotal_threshold' ? gap.threshold : gap.current,
+          ),
+  });
+}
+
+/** §8.13 tiered: the next tier above the basis (also when a lower tier applies). */
+function tierGap(
+  run: Run,
+  p: PromotionConfig,
+  rule: RuleConfig,
+  tiers: readonly Tier[],
+  basis: bigint,
+) {
+  if (rule.tier_basis === 'quantity') return;
+  const next = [...tiers]
+    .sort((a, b) => (parseDecimal(a.threshold) < parseDecimal(b.threshold) ? -1 : 1))
+    .find((tier) => parseDecimal(tier.threshold) > basis);
+  if (!next) return;
+  const threshold = parseDecimal(next.threshold);
+  promotionGap(
+    run,
+    p,
+    rule,
+    { kind: 'subtotal_threshold', threshold, current: basis, missing: threshold - basis },
+    rewardPreview(
+      run,
+      next.value_type ?? rule.reward_value_type ?? 'percentage',
+      next.value,
+      threshold,
+    ),
+  );
+}
 
 // ---------------------------------------------------------------------------------------------
 // Eligibility (§8.3, §8.6; limits and redemption counts join with F13.8)
@@ -881,10 +1032,33 @@ function orderStage(run: Run) {
       return matches(run, state, rule.catalogue_predicate);
     });
     const basis = sum(eligible.map((state) => state.beforeOrder));
+    if (p.type === 'tiered' && rule.reward_type !== 'shipping_discount') {
+      tierGap(run, p, rule, rc.tiers ?? [], basis);
+    }
     if (rule.order_predicate) {
-      const result = evaluatePredicate(rule.order_predicate, orderFacts(run, eligible, basis));
+      const facts = orderFacts(run, eligible, basis);
+      const result = evaluatePredicate(rule.order_predicate, facts);
       if (result !== 'true') {
         reason(run, p, result === 'unknown' ? 'PREDICATE_PENDING' : 'PREDICATE_FALSE');
+        const gap =
+          result === 'false' ? predicateGap(run, rule.order_predicate, facts, basis) : null;
+        if (gap && p.type !== 'tiered') {
+          const value = rc.reward_value ?? rule.reward_value;
+          promotionGap(
+            run,
+            p,
+            rule,
+            gap,
+            rule.reward_type === 'gift' || value === null
+              ? null
+              : rewardPreview(
+                  run,
+                  rule.reward_value_type ?? 'percentage',
+                  value,
+                  gap.kind === 'subtotal_threshold' ? gap.threshold : basis,
+                ),
+          );
+        }
         continue;
       }
     }
@@ -1099,6 +1273,12 @@ function voucherStage(run: Run) {
       state.status = 'inactive';
       state.error_code = 'VOUCHER_MIN_SPEND_NOT_REACHED';
       state.params = { missing_amount: formatAmount(minSpent - basis, run.decimals) };
+      voucherGap(run, v, {
+        kind: 'subtotal_threshold',
+        threshold: minSpent,
+        current: basis,
+        missing: minSpent - basis,
+      });
       continue;
     }
     const quantity = eligible.reduce((acc, line) => acc + line.line.quantity, 0);
@@ -1106,6 +1286,12 @@ function voucherStage(run: Run) {
       state.status = 'inactive';
       state.error_code = 'VOUCHER_MIN_QUANTITY_NOT_REACHED';
       state.params = { missing_quantity: String(v.min_quantity - quantity) };
+      voucherGap(run, v, {
+        kind: 'quantity_threshold',
+        threshold: BigInt(v.min_quantity),
+        current: BigInt(quantity),
+        missing: BigInt(v.min_quantity - quantity),
+      });
       continue;
     }
     if (v.type === 'free_gift') {
@@ -1416,6 +1602,7 @@ function pipeline(ctx: EngineContext, config: DiscountConfig, scope: Scope): Run
     suppressed: scope.suppressed,
     blockedCodes: scope.blockedCodes,
     voucherBlockers: new Map(),
+    gaps: [],
   };
   catalogueStage(run);
   for (const state of lines) {
@@ -1557,6 +1744,7 @@ function buildResult(run: Run, scenarios: Scenario[] | null): EngineResult {
     reservations_required: reservations,
     scenarios,
     trace: ctx.options.trace ? [...run.trace.values()] : null,
+    gaps: run.gaps,
   };
 }
 
@@ -1750,6 +1938,7 @@ export function evaluateShipping(
     suppressed: new Set(),
     blockedCodes: new Set(),
     voucherBlockers: new Map(),
+    gaps: [],
   };
   // An exclusive promotion's scenario won (§8.7 rule 4): nothing joins it, shipping included.
   const exclusiveWon = r1.applied_discounts.some(
@@ -1813,8 +2002,10 @@ export function evaluateShipping(
           matches(run, state, rule.catalogue_predicate),
       );
       const basis = sum(eligible.map((state) => state.beforeOrder));
+      if (p.type === 'tiered') tierGap(run, p, rule, rc.tiers ?? [], basis);
       if (rule.order_predicate) {
-        const result = evaluatePredicate(rule.order_predicate, orderFacts(run, eligible, basis));
+        const facts = orderFacts(run, eligible, basis);
+        const result = evaluatePredicate(rule.order_predicate, facts);
         if (result !== 'true') {
           note(
             p,
@@ -1822,6 +2013,24 @@ export function evaluateShipping(
             'promotion',
             result === 'unknown' ? 'PREDICATE_PENDING' : 'PREDICATE_FALSE',
           );
+          const gap =
+            result === 'false' ? predicateGap(run, rule.order_predicate, facts, basis) : null;
+          const value = rc.reward_value ?? rule.reward_value;
+          if (gap && p.type !== 'tiered') {
+            promotionGap(
+              run,
+              p,
+              rule,
+              gap,
+              value === null
+                ? null
+                : {
+                    value_type: rule.reward_value_type ?? 'percentage',
+                    value,
+                    estimated: null,
+                  },
+            );
+          }
           continue;
         }
       }
@@ -2014,5 +2223,6 @@ export function evaluateShipping(
     shipping_discount: shipping,
     voucher_code_states: codes,
     trace: ctx.options.trace ? [...trace.values()] : null,
+    gaps: [...r1.gaps, ...run.gaps],
   };
 }

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { DeliveryOptionSchema, FreeShippingProgressSchema } from './delivery-options.js';
+import { NearMissHintSchema } from './discounts.js';
 import { registry } from './registry.js';
 
 export const CHECKOUT_STATUS_VALUES = ['active', 'completing', 'completed', 'expired'] as const;
@@ -448,6 +449,18 @@ export const checkoutAcknowledgePriceChanges = registry.define({
   }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
+});
+
+export const checkoutDiscountHints = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.discount_hints',
+  kind: 'get',
+  http: { method: 'GET', path: '/checkout/{id}/discount-hints' },
+  title: 'Get the discount hints of a checkout',
+  summary:
+    'The near-miss hints of the cart (F13 §8.13): offers and attached codes the cart is close to, such as "Add 30,00 KM more to get 20 KM off", ordered and capped by the discount settings, in the cart locale. Read-only; computed from the stored cart (lines at their base prices, codes, customer, delivery).',
+  input: z.object({ ...Id, locale: z.string().max(35).optional() }),
+  output: z.object({ hints: z.array(NearMissHintSchema) }),
 });
 
 export const checkoutEmailUpdate = registry.define({
