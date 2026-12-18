@@ -95,7 +95,7 @@ const SHIPPED: ReadonlySet<OrderRow['shipment_status']> = new Set([
 ]);
 
 /** The delivery of a placed order as an F17 option reference. */
-function orderDelivery(order: OrderRow): VirtualOrder['delivery'] {
+export function orderDelivery(order: OrderRow): VirtualOrder['delivery'] {
   const snapshot = order.delivery_snapshot as { option_id?: string } | null;
   const optionId =
     snapshot?.option_id ??

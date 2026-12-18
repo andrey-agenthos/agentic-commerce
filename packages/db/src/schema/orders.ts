@@ -196,6 +196,8 @@ export const salesOrder = pgTable(
     total_discount_amount: moneyZero('total_discount_amount'),
     gift_card_tender_amount: moneyZero('gift_card_tender_amount'),
     store_credit_tender_amount: moneyZero('store_credit_tender_amount'),
+    /** F18.12: the returned value applied to an exchange order (§8.13), a tender like gift cards. */
+    exchange_credit_tender_amount: moneyZero('exchange_credit_tender_amount'),
     total_authorized_amount: moneyZero('total_authorized_amount'),
     total_charged_amount: moneyZero('total_charged_amount'),
     total_refunded_amount: moneyZero('total_refunded_amount'),
@@ -311,6 +313,7 @@ export const salesOrder = pgTable(
     check(
       'ord_tender_non_negative',
       sql`${t.gift_card_tender_amount} >= 0 AND ${t.store_credit_tender_amount} >= 0
+        AND ${t.exchange_credit_tender_amount} >= 0
         AND ${t.order_discount_amount} >= 0 AND ${t.line_discount_amount} >= 0`,
     ),
     uniqueIndex('ux_order_number')

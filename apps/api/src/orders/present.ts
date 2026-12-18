@@ -611,6 +611,7 @@ export async function presentOrder(
       total_granted_refund: m(o.total_granted_refund_amount),
       gift_card_tender: m(o.gift_card_tender_amount),
       store_credit_tender: m(o.store_credit_tender_amount),
+      exchange_credit_tender: m(o.exchange_credit_tender_amount),
       charge_basis: m(o.charge_basis_amount),
       amount_due: m(o.amount_due),
       payment_method_summary: o.payment_method_summary,

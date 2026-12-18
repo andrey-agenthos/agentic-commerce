@@ -24,8 +24,8 @@ import { loadOrderSettings } from './settings.js';
 
 // F18 §9.11 the shopper's returns (slice F18.16, returns part) on the F18.11 staff returns
 // (`returns.ts`). Each operation finds the order the shopper may see — their own with a customer
-// token, or the order behind its token (guests; with the order email where the spec asks for it) —
-// and then runs the staff step in process as the customer (`requested_by = customer`), so the
+// token, or the order behind its token (guests; with the order email where the spec asks for
+// it) — and then runs the staff step in process as the customer (`requested_by = customer`), so the
 // rules, events, timeline and audit are the staff ones.
 
 type OrderRow = schema.SalesOrderRow;

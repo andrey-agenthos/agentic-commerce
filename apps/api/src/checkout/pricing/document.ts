@@ -13,6 +13,7 @@ import {
   unitsOf,
   type AppliedDiscountInput,
   type CodeStateOutput,
+  type DiscountResult,
   type ManualDiscountInput,
   type PricingContext,
   type PricingSteps,
@@ -77,6 +78,8 @@ export type PricingDocument = {
   manualDiscounts: readonly ManualDiscountInput[];
   /** The chosen F17 option (`option_id`, raw method id) and an optional staff price for it. */
   delivery: { optionId: string; methodId: string | null; priceOverride: string | null } | null;
+  /** False: no F13 promotions, codes or staff discounts at all (F18.12 exchange orders, §8.13). */
+  promotions?: boolean;
   metadata: Record<string, unknown>;
   now: Date;
 };
@@ -291,18 +294,22 @@ export async function calculateDocument(
   const quantityOf = (lineId: string) =>
     doc.lines.find((line) => line.lineId === lineId)?.quantity ?? 0;
 
-  // ---- Steps 2–4: F13 with the document's surface and the staff discounts (F13 §8.6.4).
-  const r1 = await steps.discounts.evaluate(
-    ctx,
-    priced.map((line) => ({
-      lineId: line.lineId,
-      variantId: line.variantId,
-      productId: line.productId,
-      quantity: quantityOf(line.lineId),
-      baseUnit: line.baseUnit,
-      hasOverride: line.priceSource === 'override',
-    })),
-  );
+  // ---- Steps 2–4: F13 with the document's surface and the staff discounts (F13 §8.6.4);
+  // skipped for a document without promotions (F18.12 exchange orders).
+  const promotions = doc.promotions !== false;
+  const r1: DiscountResult = promotions
+    ? await steps.discounts.evaluate(
+        ctx,
+        priced.map((line) => ({
+          lineId: line.lineId,
+          variantId: line.variantId,
+          productId: line.productId,
+          quantity: quantityOf(line.lineId),
+          baseUnit: line.baseUnit,
+          hasOverride: line.priceSource === 'override',
+        })),
+      )
+    : { lines: new Map(), applied: [] };
   for (const line of priced) {
     const result = r1.lines.get(line.lineId);
     if (!result) continue;
@@ -365,7 +372,7 @@ export async function calculateDocument(
     }
   }
   const shippingDiscount =
-    delivery.status === 'valid' && shippingPrice > ZERO
+    promotions && delivery.status === 'valid' && shippingPrice > ZERO
       ? await steps.discounts.evaluateShipping(ctx, r1, shippingPrice)
       : null;
   if (shippingDiscount) applied.push(shippingDiscount);

@@ -345,6 +345,8 @@ export const OrderPaymentSchema = z.object({
   total_granted_refund: Decimal,
   gift_card_tender: Decimal,
   store_credit_tender: Decimal,
+  /** F18.12: exchange credit applied to an exchange order (§8.13). */
+  exchange_credit_tender: Decimal.default('0'),
   charge_basis: Decimal,
   amount_due: Decimal,
   payment_method_summary: z.string().nullable(),
@@ -1411,6 +1413,7 @@ export const SAMPLE_ORDER_EVENT_DATA: z.input<typeof OrderEventDataSchema> = {
     total_granted_refund: '0.00',
     gift_card_tender: '0.00',
     store_credit_tender: '0.00',
+    exchange_credit_tender: '0.00',
     charge_basis: '123.00',
     amount_due: '123.00',
     payment_method_summary: null,

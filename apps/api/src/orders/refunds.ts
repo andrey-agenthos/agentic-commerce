@@ -575,7 +575,7 @@ export function presentCalculation(order: OrderRow, refund: ComputedRefund): Ref
 // ---------------------------------------------------------------------------------------------
 // Persistence and lifecycle
 
-type RefundFields = {
+export type RefundFields = {
   method: Method;
   reason: string | null;
   reasonCode: schema.RefundReasonCode;
@@ -977,7 +977,7 @@ async function executeRefund(
 }
 
 /** Grants a refund (timeline, `order.refund.granted`) and executes it when asked. */
-async function grant(
+export async function grant(
   deps: ExecuteDeps,
   context: EventContext,
   order: OrderRow,

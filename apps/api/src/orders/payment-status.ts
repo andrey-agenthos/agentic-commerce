@@ -82,7 +82,10 @@ const NO_REFUNDS: RefundTotals = {
  */
 export function chargeBasisOf(order: OrderRow, refundedToOriginal = 0n): bigint {
   if (order.status === 'cancelled' || order.status === 'expired') return 0n;
-  const tenders = units(order.gift_card_tender_amount) + units(order.store_credit_tender_amount);
+  const tenders =
+    units(order.gift_card_tender_amount) +
+    units(order.store_credit_tender_amount) +
+    units(order.exchange_credit_tender_amount);
   return maxOf(0n, units(order.total_gross_amount) - tenders - refundedToOriginal);
 }
 

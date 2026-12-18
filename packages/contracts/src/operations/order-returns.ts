@@ -158,6 +158,10 @@ export const ReturnLineSchema = z.object({
   restock_warehouse_id: z.string().nullable(),
   resolution: z.enum(RETURN_LINE_RESOLUTION_VALUES),
   value_amount: Decimal,
+  /** F18.12: the variant and quantity an `exchange` line gets instead, and its exchange order line. */
+  exchange_variant_id: z.string().nullable(),
+  exchange_quantity: z.number().int().nullable(),
+  exchange_order_line_id: z.string().nullable(),
 });
 
 export const ReturnSchema = z.object({
@@ -183,6 +187,8 @@ export const ReturnSchema = z.object({
   tracking_number: z.string().nullable(),
   carrier: z.string().nullable(),
   refund_ids: z.array(z.string()),
+  /** F18.12: the exchange order `return.complete` created (§8.13). */
+  exchange_order_id: z.string().nullable(),
   lines: z.array(ReturnLineSchema),
   requested_at: Timestamp,
   approved_at: Timestamp.nullable(),
@@ -205,6 +211,10 @@ const ReturnRequestLine = z.object({
   comment: z.string().max(1000).optional(),
   photo_asset_ids: z.array(Reference).max(5).optional(),
   resolution: z.enum(RETURN_LINE_RESOLUTION_VALUES).default('refund'),
+  /** F18.12: required with `resolution = exchange`; a variant of the same product (BR-F18-51). */
+  exchange_variant_id: Reference.optional(),
+  /** F18.12: default the returned quantity. */
+  exchange_quantity: z.number().int().min(1).max(100_000).optional(),
 });
 
 export const ReturnEligibilitySchema = z.object({
@@ -260,7 +270,7 @@ export const returnCreate = registry.define({
   kind: 'create',
   title: 'Create a return',
   summary:
-    'Opens a return for delivered units of an order (BR-F18-50..52). With `approve_now`, or when the channel does not require approval, it is approved at once. `override_policy` (needs `returns:override_policy`) ignores the window and the non-returnable rules. RETURN_NOT_ALLOWED carries `details.reason` and `details.order_line_id`.',
+    'Opens a return for delivered units of an order (BR-F18-50..52). With `approve_now`, or when the channel does not require approval, it is approved at once. `override_policy` (needs `returns:override_policy`) ignores the window and the non-returnable rules. RETURN_NOT_ALLOWED carries `details.reason` and `details.order_line_id`. An `exchange` line names `exchange_variant_id` (same product, sold in the channel; RESOLUTION_NOT_ALLOWED `exchange_other_product` / `exchange_unavailable` otherwise).',
   input: z.object({
     order_id: Reference,
     lines: z.array(ReturnRequestLine).min(1).max(250),
@@ -359,7 +369,7 @@ export const returnComplete = registry.define({
   kind: 'action',
   title: 'Complete a return',
   summary:
-    'Executes the resolutions of a received return (or an approved `keep_item` one): refund lines become a refund to the original payment of the received units minus the fees, through `order_refund.create`. Store credit and exchange resolutions arrive with F13 and F18.12.',
+    'Executes the resolutions of a received return (or an approved `keep_item` one): refund lines become a refund to the original payment of the received units minus the fees, through `order_refund.create`. Exchange lines (F18.12) create the exchange order, paid with the returned value as exchange credit; a difference is due in 7 days, unused credit goes back to the original payment. Store credit arrives with F13.',
   input: z.object({ id: Reference }),
   output: ReturnSchema,
   permissions: ['returns:write', 'orders:refund'],
