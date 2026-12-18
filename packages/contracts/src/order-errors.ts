@@ -295,6 +295,46 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  DRAFT_INCOMPLETE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.DRAFT_INCOMPLETE',
+      source: 'The draft order is not complete yet. Add what is missing before completing it.',
+      description:
+        'Message of the order error code DRAFT_INCOMPLETE (completing a draft order that misses an email, address, line, delivery or taxes; `details.missing` lists them), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  PRICE_OVERRIDE_REASON_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.PRICE_OVERRIDE_REASON_REQUIRED',
+      source: 'Give a reason for the custom price.',
+      description:
+        'Message of the order error code PRICE_OVERRIDE_REASON_REQUIRED (a draft line or delivery gets a staff price without a reason, BR-F18-21), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VARIANT_NOT_IN_CHANNEL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VARIANT_NOT_IN_CHANNEL',
+      source: 'This product variant is not sold in the channel of the order.',
+      description:
+        'Message of the order error code VARIANT_NOT_IN_CHANNEL (adding a variant without a listing in the draft order channel, BR-F18-20), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  VOUCHER_NOT_APPLICABLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.VOUCHER_NOT_APPLICABLE',
+      source: 'This code cannot be used on this order.',
+      description:
+        'Message of the order error code VOUCHER_NOT_APPLICABLE (a voucher code that is unknown or cannot apply to the draft order; `details.reason_codes` gives the discount engine reason), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type OrderErrorCode = keyof typeof ORDER_ERRORS;

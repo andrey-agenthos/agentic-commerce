@@ -269,6 +269,8 @@ export const salesOrder = pgTable(
     draft_expires_at: timestamptz('draft_expires_at'),
     prices_frozen_until: timestamptz('prices_frozen_until'),
     draft_complete_on_payment: boolean('draft_complete_on_payment').notNull().default(false),
+    /** F18.4 draft inputs and the last pricing result (voucher codes, order manual discount, delivery, warnings). */
+    draft_state: jsonb('draft_state').$type<Record<string, unknown>>().notNull().default({}),
     payment_link_sent_at: timestamptz('payment_link_sent_at'),
     next_fulfillment_seq: integer('next_fulfillment_seq').notNull().default(1),
     edit_count: integer('edit_count').notNull().default(0),

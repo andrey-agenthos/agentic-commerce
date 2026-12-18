@@ -13,6 +13,24 @@ import {
   returnReceive,
   returnComplete,
   returnCancel,
+  draftOrderApplyVoucher,
+  draftOrderBulkDelete,
+  draftOrderCalculate,
+  draftOrderComplete,
+  draftOrderCreate,
+  draftOrderDelete,
+  draftOrderDeliveryOptions,
+  draftOrderGet,
+  draftOrderLineRemove,
+  draftOrderLinesAdd,
+  draftOrderLineUpdate,
+  draftOrderList,
+  draftOrderRefreshPrices,
+  draftOrderRemoveManualDiscount,
+  draftOrderRemoveVoucher,
+  draftOrderSetDelivery,
+  draftOrderSetManualDiscount,
+  draftOrderUpdate,
   fulfillmentApprove,
   fulfillmentCancel,
   fulfillmentConfirmPacked,
@@ -89,6 +107,7 @@ import {
   type OrdersModuleOptions,
 } from './ports.js';
 import { refundHandlers, RefundService } from './refunds.js';
+import { draftHandlers } from './draft.handlers.js';
 import { invoiceHandlers } from './invoice.handlers.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { returnHandlers } from './returns.js';
@@ -255,6 +274,25 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(orderInvoiceSend, iv.send);
     this.handlers.implement(orderInvoiceVoid, iv.void);
     this.handlers.implement(orderInvoiceDownload, iv.download);
+    const dr = draftHandlers(this.deps);
+    this.handlers.implement(draftOrderList, dr.list);
+    this.handlers.implement(draftOrderGet, dr.get);
+    this.handlers.implement(draftOrderCreate, dr.create);
+    this.handlers.implement(draftOrderUpdate, dr.update);
+    this.handlers.implement(draftOrderLinesAdd, dr.linesAdd);
+    this.handlers.implement(draftOrderLineUpdate, dr.lineUpdate);
+    this.handlers.implement(draftOrderLineRemove, dr.lineRemove);
+    this.handlers.implement(draftOrderApplyVoucher, dr.applyVoucher);
+    this.handlers.implement(draftOrderRemoveVoucher, dr.removeVoucher);
+    this.handlers.implement(draftOrderSetManualDiscount, dr.setManualDiscount);
+    this.handlers.implement(draftOrderRemoveManualDiscount, dr.removeManualDiscount);
+    this.handlers.implement(draftOrderDeliveryOptions, dr.deliveryOptions);
+    this.handlers.implement(draftOrderSetDelivery, dr.setDelivery);
+    this.handlers.implement(draftOrderRefreshPrices, dr.refreshPrices);
+    this.handlers.implement(draftOrderCalculate, dr.calculate);
+    this.handlers.implement(draftOrderComplete, dr.complete);
+    this.handlers.implement(draftOrderDelete, dr.delete);
+    this.handlers.implement(draftOrderBulkDelete, dr.bulkDelete);
     this.handlers.implement(channelOrderSettingsGet, s.get);
     this.handlers.implement(channelOrderSettingsUpdate, s.update);
   }

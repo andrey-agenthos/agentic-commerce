@@ -1,4 +1,4 @@
-import { ApiError } from '@commerce/contracts';
+import { ApiError, type DeliveryOption } from '@commerce/contracts';
 import type { Redis } from 'ioredis';
 import { db, schema } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
@@ -19,6 +19,8 @@ import {
   issueDownloadLinks,
   type IssueLine,
 } from '../products/digital.js';
+import type { DocumentResult, PricingDocument } from '../checkout/pricing/document.js';
+import { F15DraftPricing } from './draft-pricing.js';
 import { KeyChannelAccess, type ChannelAccess } from '../products/ports.js';
 
 // Ports of the orders module (F18). What orders need of F05 (store numbering settings), F04
@@ -495,6 +497,15 @@ export class NoInvoiceProviders implements InvoiceProviders {
   }
 }
 
+/**
+ * F15.15 `pricing.calculate_document`: draft orders (§8.6) and order edits (§8.7) are priced by
+ * the checkout pipeline; `deliveryOptions` lists the F17 options of a priced document.
+ */
+export interface DraftPricing {
+  calculate(document: PricingDocument): Promise<DocumentResult>;
+  deliveryOptions(document: PricingDocument, result: DocumentResult): Promise<DeliveryOption[]>;
+}
+
 export type OrderDependencies = {
   audit: AuditWriter;
   /** F16 payments as orders use them (§8.3, §9.2 payment operations). */
@@ -515,6 +526,8 @@ export type OrderDependencies = {
   /** F07.11 download links (BR-F18-44). */
   digital: OrderDigitalLinks;
   invoiceProviders: InvoiceProviders;
+  /** F15.15 document pricing (F18.4 drafts, F18.10 edits). */
+  draftPricing: DraftPricing;
   now: () => Date;
 };
 
@@ -536,6 +549,7 @@ export function resolveOrderDependencies(options: OrdersModuleOptions = {}): Ord
     numbering: options.numbering ?? new StoreSettingsNumbering(),
     digital: options.digital ?? new CatalogDigitalLinks(),
     invoiceProviders: options.invoiceProviders ?? new NoInvoiceProviders(),
+    draftPricing: options.draftPricing ?? new F15DraftPricing(),
     now: options.now ?? (() => new Date()),
   };
 }
