@@ -180,6 +180,11 @@ export const attributesMessages = {
     entityType: m('field.entity_type', 'Refers to'),
     visible: m('field.visible', 'Visible in storefront'),
     filterable: m('field.filterable', 'Filterable in storefront'),
+    badge: m('field.badge', 'Shown as a badge in storefront'),
+    badgeHint: m(
+      'field.badge_hint',
+      'Product cards and the product page show the value as a chip or flag.',
+    ),
     searchWeight: m('field.search_weight', 'Search weight'),
     valueSort: m('field.value_sort', 'Value order'),
     filterableDashboard: m('field.filterable_dashboard', 'Filterable in dashboard lists'),

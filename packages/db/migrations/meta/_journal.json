@@ -673,6 +673,13 @@
       "when": 1797606547727,
       "tag": "0095_f21_content",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1797606653641,
+      "tag": "0096_storefront_features",
+      "breakpoints": true
     }
   ]
 }

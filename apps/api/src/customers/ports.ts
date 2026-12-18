@@ -1,3 +1,5 @@
+import { DatabaseReviewCatalog } from '../products/review-links.js';
+import { NoReviewPurchases, type ReviewCatalog, type ReviewPurchases } from './review-ports.js';
 import { randomBytes } from 'node:crypto';
 import {
   MemoryAbuseStore,
@@ -187,6 +189,10 @@ export type CustomerDependencies = {
   breach: BreachChecker;
   orders: CustomerOrderHistory;
   groupReferences: CustomerGroupReferences;
+  /** F14.12: products of reviews and F07's rating cache. */
+  reviewCatalog: ReviewCatalog;
+  /** F14.12: verified purchases (F18, §8.12). */
+  reviewPurchases: ReviewPurchases;
   now: () => Date;
 };
 
@@ -213,6 +219,8 @@ export function resolveCustomerDependencies(
     breach: options.breach ?? new UnavailableBreachChecker(),
     orders: options.orders ?? new NoOrderHistory(),
     groupReferences: options.groupReferences ?? new PriceListGroupReferences(),
+    reviewCatalog: options.reviewCatalog ?? new DatabaseReviewCatalog(),
+    reviewPurchases: options.reviewPurchases ?? new NoReviewPurchases(),
     now: options.now ?? (() => new Date()),
   };
 }

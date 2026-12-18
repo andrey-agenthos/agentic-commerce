@@ -26,6 +26,8 @@ export const ApiKeySchema = z.object({
   default_channel_id: z.string().nullable(),
   allowed_origins: z.array(z.string()).nullable(),
   ip_allowlist: z.array(z.string()).nullable(),
+  /** BR-F04-10b: rate of the server bucket (secret and restricted keys); null = the plan rate. */
+  server_rate_per_second: z.number().int().nullable(),
   api_version: z.string().nullable(),
   status: ApiKeyStatusSchema,
   expires_at: z.iso.datetime().nullable(),
@@ -46,6 +48,8 @@ const Config = {
   default_channel_id: z.string().optional(),
   allowed_origins: z.array(Origin).max(50).optional(),
   ip_allowlist: z.array(Cidr).max(50).optional(),
+  /** Secret and restricted keys: their server bucket (BR-F04-10b); null goes back to the plan rate. */
+  server_rate_per_second: z.number().int().min(1).max(10_000).nullable().optional(),
   api_version: z.string().max(40).optional(),
   expires_at: z.iso.datetime().optional(),
 };

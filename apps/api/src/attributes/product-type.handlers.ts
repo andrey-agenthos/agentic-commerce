@@ -4,6 +4,7 @@ import {
   attributeError,
   decodePublicId,
   encodePublicId,
+  MAX_KEY_SPECS,
   resolveList,
   type ImpactReport,
   type ListSpec,
@@ -154,6 +155,7 @@ type Assignment = {
   sort_order: number;
   group_id: string | null;
   value_required_override: boolean | null;
+  is_key_spec: boolean;
   is_variant_selection: boolean;
   selection_display: schema.SelectionDisplay;
   slug: string;
@@ -214,6 +216,7 @@ export function productTypeHandlers(deps: AttributeDependencies) {
         sort_order: schema.productTypeAttribute.sort_order,
         group_id: schema.productTypeAttribute.attribute_group_id,
         value_required_override: schema.productTypeAttribute.value_required_override,
+        is_key_spec: schema.productTypeAttribute.is_key_spec,
         slug: attr.slug,
         name: attr.name,
         input_type: attr.input_type,
@@ -230,6 +233,7 @@ export function productTypeHandlers(deps: AttributeDependencies) {
         sort_order: schema.productTypeVariantAttribute.sort_order,
         group_id: schema.productTypeVariantAttribute.attribute_group_id,
         value_required_override: schema.productTypeVariantAttribute.value_required_override,
+        is_key_spec: schema.productTypeVariantAttribute.is_key_spec,
         is_variant_selection: schema.productTypeVariantAttribute.is_variant_selection,
         selection_display: schema.productTypeVariantAttribute.selection_display,
         slug: attr.slug,
@@ -298,6 +302,7 @@ export function productTypeHandlers(deps: AttributeDependencies) {
           ? { id: encodePublicId('atg', group.id), slug: group.slug, name: group.name }
           : null,
         value_required_override: row.value_required_override,
+        is_key_spec: row.is_key_spec,
         effective_required: row.is_variant_selection
           ? true
           : (row.value_required_override ?? row.value_required),
@@ -1365,6 +1370,7 @@ export function productTypeHandlers(deps: AttributeDependencies) {
       sort_order: order.length,
       attribute_group_id: old.group_id,
       value_required_override: old.value_required_override,
+      is_key_spec: old.is_key_spec,
       created_by_type: context.principal.actor.type,
       created_by_id: context.principal.actor.id,
     };
@@ -1676,6 +1682,17 @@ export function productTypeHandlers(deps: AttributeDependencies) {
           set['attribute_group_id'] = groupId;
           changes['group_id'] = [row.group_id, groupId];
         }
+        if (input.is_key_spec !== undefined && input.is_key_spec !== row.is_key_spec) {
+          // B1A.4: at most six key specifications per type, across both levels.
+          if (
+            input.is_key_spec &&
+            rows.filter((entry) => entry.is_key_spec).length >= MAX_KEY_SPECS
+          ) {
+            throw attributeError('KEY_SPEC_LIMIT_EXCEEDED', 'is_key_spec', { max: MAX_KEY_SPECS });
+          }
+          set['is_key_spec'] = input.is_key_spec;
+          changes['is_key_spec'] = [row.is_key_spec, input.is_key_spec];
+        }
         if (input.value_required_override !== undefined) {
           set['value_required_override'] = input.value_required_override;
           changes['value_required_override'] = [
@@ -1833,15 +1850,15 @@ export function productTypeHandlers(deps: AttributeDependencies) {
       const actor = sql`${context.principal.actor.type}, ${context.principal.actor.id}`;
       await db.execute(sql`insert into product_type_attribute
           (environment_id, product_type_id, attribute_id, sort_order, attribute_group_id,
-           value_required_override, created_by_type, created_by_id)
+           value_required_override, is_key_spec, created_by_type, created_by_id)
         select environment_id, ${copy.id}, attribute_id, sort_order, attribute_group_id,
-               value_required_override, ${actor}
+               value_required_override, is_key_spec, ${actor}
         from product_type_attribute where product_type_id = ${source.id}`);
       await db.execute(sql`insert into product_type_variant_attribute
           (environment_id, product_type_id, attribute_id, sort_order, is_variant_selection,
-           selection_display, attribute_group_id, value_required_override, created_by_type, created_by_id)
+           selection_display, attribute_group_id, value_required_override, is_key_spec, created_by_type, created_by_id)
         select environment_id, ${copy.id}, attribute_id, sort_order, is_variant_selection,
-               selection_display, attribute_group_id, value_required_override, ${actor}
+               selection_display, attribute_group_id, value_required_override, is_key_spec, ${actor}
         from product_type_variant_attribute where product_type_id = ${source.id}`);
       await recount(copy.id, [...(await assignedLevels(copy.id)).keys()]);
       const row = await reload(copy.id);

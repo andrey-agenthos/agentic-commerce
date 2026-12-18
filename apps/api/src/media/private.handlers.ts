@@ -10,7 +10,7 @@ import {
 } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
 import { emitEvent } from '@commerce/events';
-import { sign, signatureInput } from '@commerce/media';
+import { mediaOrigin, sign, signatureInput } from '@commerce/media';
 import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { actorOf, auditWrite, findAsset, invalid, settingsRow } from './assets.js';
@@ -141,7 +141,7 @@ export function privateHandlers(deps: MediaDependencies, audit: AuditWriter) {
           }),
         );
         return {
-          url: `https://${deps.delivery.host()}/${settings.media_path_token}/o/${id}/r${String(asset.delivery_rev)}/${path}?s=${signature}`,
+          url: `${mediaOrigin(deps.delivery.host())}/${settings.media_path_token}/o/${id}/r${String(asset.delivery_rev)}/${path}?s=${signature}`,
           expires_at: null,
         };
       }
@@ -180,7 +180,7 @@ export function privateHandlers(deps: MediaDependencies, audit: AuditWriter) {
         },
       });
       return {
-        url: `https://${deps.delivery.host()}/${settings.media_path_token}/x/${id}/r${String(asset.delivery_rev)}/${rest}?${query}`,
+        url: `${mediaOrigin(deps.delivery.host())}/${settings.media_path_token}/x/${id}/r${String(asset.delivery_rev)}/${rest}?${query}`,
         expires_at: expiresAt,
       };
     }) satisfies OperationHandler<typeof assetSignedUrl>,

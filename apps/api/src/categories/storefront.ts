@@ -6,10 +6,12 @@ import {
   type storefrontCategoryGet,
   type storefrontCategoryProducts,
   type storefrontCategoryTree,
+  storefrontAttributeList,
   type StorefrontCategory,
 } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
+import { invoke } from '../gateway/invoke.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { resolveChannel } from '../products/list-sql.js';
 import { strategyOrder, type ListingStrategy } from './listing.js';
@@ -142,6 +144,59 @@ export function storefrontCategoryHandlers(handlers: OperationHandlers) {
     context.cache?.tag('list:category', ...ids.map((id) => cat(id))).maxAge(60);
   }
 
+  /**
+   * B1A.3: names each attribute facet by slug, as `storefront_product.facets` takes it, through
+   * F06 `storefront_attribute.list`; facets of attributes not visible and filterable in the
+   * storefront are left out, since the storefront cannot filter on them.
+   */
+  async function storefrontFacets(
+    effective: { facets: Facet[]; hidden: string[] },
+    input: { channel?: string | undefined; locale?: string | undefined },
+    context: OperationContext,
+  ): Promise<{ facets: Facet[]; hidden: string[] }> {
+    // A facet names its attribute by public id or by slug (§5.1.1, rules.ts).
+    const refs = [
+      ...new Set(
+        effective.facets.flatMap((facet) =>
+          facet['type'] === 'attribute' && typeof facet['attribute'] === 'string'
+            ? [facet['attribute']]
+            : [],
+        ),
+      ),
+    ];
+    if (refs.length === 0) return effective;
+    const ids = refs.filter((ref) => decodePublicId('atr', ref) !== undefined);
+    const byslug = refs.filter((ref) => decodePublicId('atr', ref) === undefined);
+    const slugs = new Map<string, string>();
+    const scope = {
+      ...(input.channel === undefined ? {} : { channel: input.channel }),
+      ...(input.locale === undefined ? {} : { locale: input.locale }),
+    };
+    for (const filter of [
+      ...(ids.length > 0 ? [{ ids, filterable: true }] : []),
+      ...(byslug.length > 0 ? [{ slugs: byslug, filterable: true }] : []),
+    ]) {
+      const found = await invoke(
+        handlers,
+        storefrontAttributeList,
+        { ...scope, filter, first: 100 },
+        context,
+      );
+      for (const item of found.items) {
+        slugs.set(item.id, item.slug);
+        slugs.set(item.slug, item.slug);
+      }
+    }
+    return {
+      facets: effective.facets.flatMap((facet) => {
+        if (facet['type'] !== 'attribute') return [facet];
+        const slug = slugs.get(String(facet['attribute']));
+        return slug === undefined ? [] : [{ ...facet, attribute_slug: slug }];
+      }),
+      hidden: effective.hidden,
+    };
+  }
+
   const get: OperationHandler<typeof storefrontCategoryGet> = async (input, context) => {
     const environment = environmentOf(context);
     const { row, viaDefaultPath } = await resolve(environment.id, input, input.locale);
@@ -205,7 +260,7 @@ export function storefrontCategoryHandlers(handlers: OperationHandlers) {
         ...(row.structured_data_overrides ?? {}),
       },
       effective_default_sort: sort,
-      facets: effectiveFacets(chain),
+      facets: await storefrontFacets(effectiveFacets(chain), input, context),
       layout_key: row.layout_key,
       metadata: row.metadata,
     };

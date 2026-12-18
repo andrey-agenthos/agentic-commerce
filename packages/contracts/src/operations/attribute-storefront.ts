@@ -15,6 +15,8 @@ const Decimal = z.string().regex(/^-?\d+(\.\d+)?$/, 'decimal');
 const Json = z.record(z.string(), z.unknown());
 
 export const StorefrontAttributeInfoSchema = z.object({
+  /** The public id (`atr_…`), as F08 category facet configurations name attributes (B1A.3). */
+  id: z.string(),
   slug: z.string(),
   name: z.string(),
   input_type: z.string(),
@@ -47,7 +49,7 @@ export const storefrontAttributeList = registry.define({
   kind: 'read_action',
   title: 'List attributes',
   summary:
-    'The `visible_in_storefront` product attributes of the environment, for building filter UIs. `filter` (an object, or JSON text in a GET query) takes `slugs`, `filterable`, `in_category` (id or slug) and `product_type` (slug). Sorted by group, then name.',
+    'The `visible_in_storefront` product attributes of the environment, for building filter UIs. `filter` (an object, or JSON text in a GET query) takes `slugs`, `ids` (public `atr_…` ids, as category facet configurations name them), `filterable`, `in_category` (id or slug) and `product_type` (slug). Sorted by group, then name.',
   input: z.object({
     channel: Channel,
     locale: Locale,
@@ -137,6 +139,7 @@ export const StorefrontFacetsInputSchema = z.object({
       attributes: z.array(StorefrontFacetFilterSchema).max(20).optional(),
       price: z.object({ gte: Decimal.optional(), lte: Decimal.optional() }).optional(),
       on_sale: z.boolean().optional(),
+      in_stock: z.boolean().optional(),
     })
     .strict()
     .optional(),
@@ -158,7 +161,8 @@ export const StorefrontFacetSchema = z.discriminatedUnion('kind', [
     key: z.string(),
     kind: z.literal('term'),
     display: z.string(),
-    attribute: FacetAttribute,
+    /** Null on the system facets `price`, `on_sale` and `in_stock`. */
+    attribute: FacetAttribute.nullable(),
     values: z.array(
       z.object({
         slug: z.string(),
@@ -176,7 +180,8 @@ export const StorefrontFacetSchema = z.discriminatedUnion('kind', [
     key: z.string(),
     kind: z.literal('range'),
     display: z.string(),
-    attribute: FacetAttribute,
+    /** Null on the system facets `price`, `on_sale` and `in_stock`. */
+    attribute: FacetAttribute.nullable(),
     unit: z.string().nullable(),
     min: z.string().nullable(),
     max: z.string().nullable(),
@@ -194,7 +199,8 @@ export const StorefrontFacetSchema = z.discriminatedUnion('kind', [
     key: z.string(),
     kind: z.literal('boolean'),
     display: z.string(),
-    attribute: FacetAttribute,
+    /** Null on the system facets `price`, `on_sale` and `in_stock`. */
+    attribute: FacetAttribute.nullable(),
     true_count: z.number().int(),
     false_count: z.number().int(),
   }),
@@ -215,7 +221,7 @@ export const storefrontProductFacets = registry.define({
   kind: 'read_action',
   title: 'Facets of the products of a channel',
   summary:
-    'Disjunctive attribute facets (each facet ignores its own filter) for the products visible in a channel, with `total_count` and `ignored_filters` (unknown or non-filterable attributes and unknown values are ignored, never an error). Filters: OR within an attribute, AND across; variant-level filters must hold on the same variant. `filter`, `context`, `facets` and `units` may be JSON text in a GET query. Counts are products; price and stock system facets arrive with F22.',
+    'Disjunctive attribute facets (each facet ignores its own filter) for the products visible in a channel, with `total_count` and `ignored_filters` (unknown or non-filterable attributes and unknown values are ignored, never an error). Filters: OR within an attribute, AND across; variant-level filters must hold on the same variant. `filter`, `context`, `facets` and `units` may be JSON text in a GET query. Counts are products. The system facets `price` (range of the lowest shown price, in the channel currency), `on_sale` and `in_stock` (booleans) are returned when `facets` names them; their `attribute` is null and each leaves out its own filter (`filter.price`, `filter.on_sale`, `filter.in_stock`).',
   input: StorefrontFacetsInputSchema.extend({
     context: z.union([Json, z.string().max(8192)]).optional(),
     filter: z.union([Json, z.string().max(8192)]).optional(),

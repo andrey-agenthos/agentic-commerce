@@ -72,6 +72,8 @@ export const apiKey = pgTable(
     default_channel_id: uuid('default_channel_id'),
     allowed_origins: text('allowed_origins').array(),
     ip_allowlist: cidr('ip_allowlist').array(),
+    /** F04 BR-F04-10b: rate of the server bucket of a secret or restricted key; NULL = the plan rate. */
+    server_rate_per_second: integer('server_rate_per_second'),
     environment_ids: uuid('environment_ids').array(),
     env_permissions: text('env_permissions').array(),
     api_version: text('api_version'),
@@ -102,6 +104,7 @@ export const apiKey = pgTable(
     check('api_key_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 100`),
     check('api_key_description_length', sql`char_length(${t.description}) <= 500`),
     check('api_key_ip_allowlist_size', sql`cardinality(${t.ip_allowlist}) <= 50`),
+    check('api_key_server_rate_range', sql`${t.server_rate_per_second} BETWEEN 1 AND 10000`),
     check('api_key_allowed_origins_size', sql`cardinality(${t.allowed_origins}) <= 50`),
     uniqueIndex('api_key_secret_hash_uq')
       .on(t.secret_hash)

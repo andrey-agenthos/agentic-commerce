@@ -137,7 +137,13 @@ type Product = {
   name: string;
   availability: string;
   product_type: { slug: string; kind: string };
-  pricing_range: { min: Money; max: Money; discounted_min: Money; is_on_sale: boolean };
+  pricing_range: {
+    min: Money;
+    max: Money;
+    discounted_min: Money;
+    compare_at_min: Money | null;
+    is_on_sale: boolean;
+  };
   variants: Variant[];
   selection_attributes: { slug: string; values: { slug: string; available: boolean }[] }[];
   media: { id: string; url: string; alt: string | null }[];
@@ -551,6 +557,8 @@ describe('product page', () => {
     expect(body.pricing_range).toMatchObject({
       min: { amount: '79.00', currency: 'PLN' },
       max: { amount: '95.00' },
+      // B1A.20: the cheapest variant's compare-at, for the card's struck-through price.
+      compare_at_min: { amount: '99.00', currency: 'PLN' },
     });
     expect(body.seo.title).toBe('Classic Tee - Acme');
     expect(body.rating).toEqual({ average: '4.6', count: 128 });
@@ -599,6 +607,7 @@ describe('product page', () => {
       discount: { amount: '20.00', percent: '20.00' },
     });
     expect(reduced.pricing_range.is_on_sale).toBe(true);
+    expect(reduced.pricing_range.compare_at_min).toBeNull();
     const card = (await getProduct(gift.id)).body as unknown as Product;
     expect(card.variants[0]?.pricing.discounted_price?.amount).toBe('80.00');
     expect(card.variants[0]?.pricing.prior_price).toBeNull();
@@ -840,6 +849,57 @@ describe('product list', () => {
     expect(code(reused)?.code).toBe('INVALID_CURSOR');
   });
 
+  it('sorts by percentage off, then newest (B1A.1)', async () => {
+    const order = async (params: Json) =>
+      (await listProducts(params)).items.map((item) => item.name);
+    // Classic Tee: 79 against a compare-at of 99 (20.2%); Sale Item and Gift Card: 100 → 80 (20%).
+    const names = await order({ sort: 'discount' });
+    expect(names[0]).toBe('Classic Tee');
+    expect(names.slice(1, 3).sort()).toEqual(['Gift Card', 'Sale Item']);
+    expect(names[3]).toBe('Coming Soon');
+    expect((await order({ sort: 'discount', direction: 'asc' }))[0]).toBe('Coming Soon');
+  });
+
+  it('sorts by units sold in the channel in the last 30 days, then newest (B1A.1)', async () => {
+    const day = (offset: number) =>
+      new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    const sold = (product: Made, offset: number, units: number, channel = pl.uuid) => ({
+      local_date: day(offset),
+      channel_id: channel,
+      product_id: raw(product.id),
+      currency: 'PLN',
+      units_sold: units,
+    });
+    await app.inEnvironment(() =>
+      db.insert(schema.analyticsDailyProduct).values([
+        sold(sale, 1, 5),
+        sold(soon, 10, 2),
+        sold(soon, 12, 1),
+        // Outside the window, and another channel: neither counts.
+        sold(gift, 40, 50),
+        sold(tee, 1, 99, de.uuid),
+      ]),
+    );
+    const order = async (params: Json) =>
+      (await listProducts(params)).items.map((item) => item.name);
+    const names = await order({ sort: 'best_selling' });
+    expect(names.slice(0, 2)).toEqual(['Sale Item', 'Coming Soon']);
+    expect(names.slice(2).sort()).toEqual(['Classic Tee', 'Gift Card']);
+    const seen: string[] = [];
+    let after: string | undefined;
+    for (let guard = 0; guard < 10; guard += 1) {
+      const page = await listProducts({
+        first: 1,
+        sort: 'best_selling',
+        ...(after ? { after } : {}),
+      });
+      seen.push(...page.items.map((item) => item.name));
+      if (!page.page_info.has_next_page) break;
+      after = page.page_info.end_cursor as string;
+    }
+    expect(seen).toEqual(names);
+  });
+
   it('searches names, SKUs and barcodes, by relevance', async () => {
     const found = async (search: string) =>
       (await listProducts({ search })).items.map((i) => i.name);
@@ -862,6 +922,17 @@ describe('product list', () => {
       brand: null,
     });
     expect(item).not.toHaveProperty('variants');
+    expect((item as { pricing_range: Json }).pricing_range).toHaveProperty('compare_at_min', null);
+  });
+
+  it('gives list cards the compare-at of the cheapest variant (B1A.20)', async () => {
+    const item = (await listProducts({ filter: { ids: [tee.id] } })).items[0] as Json;
+    expect(item).toMatchObject({
+      pricing_range: {
+        min: { amount: '79.00' },
+        compare_at_min: { amount: '99.00', currency: 'PLN' },
+      },
+    });
   });
 });
 

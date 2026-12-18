@@ -10,6 +10,7 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "db:seed": "pnpm --filter @commerce/api seed:dev",
+    "db:seed:olymp": "pnpm --filter @commerce/api seed:olymp",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

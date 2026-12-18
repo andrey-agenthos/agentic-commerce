@@ -201,6 +201,7 @@ type AssignmentBody = {
   sort_order: number;
   group: { id: string; name: string } | null;
   value_required_override: boolean | null;
+  is_key_spec?: boolean;
   effective_required: boolean;
   is_variant_selection?: boolean;
   selection_display?: string;
@@ -976,6 +977,47 @@ describe('events, audit and permissions', () => {
     expect((await assignTo(type, { level: 'product', items: [] }, reader)).status).toBe(403);
     expect((await del(`/product-type/${type.id}`, noProducts)).status).toBe(403);
     expect((await del(`/product-type/${type.id}`, writer)).status).toBe(200);
+  });
+
+  it('marks up to six key specifications across both levels, kept on duplicate (B1A.4)', async () => {
+    const product = await Promise.all(
+      Array.from({ length: 5 }, () => attribute('numeric', { unit_system: 'none' })),
+    );
+    const weight = await attribute('numeric', { unit_system: 'none' });
+    const extra = await attribute('plain_text');
+    const type = await createType({
+      has_variants: true,
+      product_attributes: [...product, extra].map((entry) => ({ attribute: entry.id })),
+      variant_attributes: [{ attribute: weight.id }],
+    });
+    for (const entry of [...product, weight]) {
+      const marked = await updateAssignment(type, { attribute: entry.id, is_key_spec: true });
+      expect(marked.status, JSON.stringify(marked.body)).toBe(200);
+    }
+    const seventh = await updateAssignment(type, { attribute: extra.id, is_key_spec: true });
+    expect(seventh.status).toBe(422);
+    expect(errorOf(seventh)).toMatchObject({
+      code: 'KEY_SPEC_LIMIT_EXCEEDED',
+      field: 'is_key_spec',
+    });
+
+    const current = await fresh(type);
+    const flags = (rows: AssignmentBody[]) => rows.map((row) => row.is_key_spec);
+    expect(flags(current.product_attributes)).toEqual([true, true, true, true, true, false]);
+    expect(flags(current.variant_attributes)).toEqual([true]);
+
+    const copy = await call(writer, 'POST', `/product-type/${type.id}/duplicate`, {
+      name: uniqueName('Copy'),
+    });
+    expect(copy.status, JSON.stringify(copy.body)).toBe(200);
+    const copied = copy.body as unknown as TypeBody;
+    expect(flags(copied.variant_attributes)).toEqual([true]);
+
+    const unmarked = await updateAssignment(type, { attribute: weight.id, is_key_spec: false });
+    expect(unmarked.status).toBe(200);
+    expect((await updateAssignment(type, { attribute: extra.id, is_key_spec: true })).status).toBe(
+      200,
+    );
   });
 });
 

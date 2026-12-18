@@ -49,7 +49,7 @@ export async function listMembers(query: MemberQuery): Promise<MemberRow[]> {
   const order =
     strategy === 'manual'
       ? sql`e.pos asc nulls last, p.id asc`
-      : sql`${pinsFirst ? sql`e.pinned desc, e.pos asc nulls last,` : sql``} ${strategyOrder(strategy, channel ?? undefined)}`;
+      : sql`${pinsFirst ? sql`e.pinned desc, e.pos asc nulls last,` : sql``} ${strategyOrder(strategy, channel ?? undefined, collection.best_selling_window_days)}`;
   const search = query.search
     ? sql`and (p.name ilike ${`%${query.search.replaceAll(/[%_\\]/g, '\\$&')}%`} or p.slug ilike ${`%${query.search.replaceAll(/[%_\\]/g, '\\$&')}%`})`
     : sql``;

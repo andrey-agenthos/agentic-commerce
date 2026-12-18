@@ -540,3 +540,111 @@ async function dateFacet(ctx: FacetContext, attribute: AttributeRow, name: strin
 }
 
 export { attributeTexts, decodePublicId };
+
+// --- system facets (B1A.2, F22 §5.1.0 default keys) ------------------------------------------
+
+/** The keys of the system facets; a `facets` request names them like attribute slugs. */
+export const SYSTEM_FACETS = ['price', 'on_sale', 'in_stock'] as const;
+export type SystemFacet = (typeof SYSTEM_FACETS)[number];
+export const isSystemFacet = (slug: string): slug is SystemFacet =>
+  (SYSTEM_FACETS as readonly string[]).includes(slug);
+
+/**
+ * In stock, as `storefront_product.list` reads it: a variant that can be bought now (purchase
+ * date reached, a price, available, an open amount with its bounds). `c` is the product's
+ * listing in the channel.
+ */
+export function buyableSql(now: Date): SQL {
+  return sql`(c.available_for_purchase_at is not null and c.available_for_purchase_at <= ${now}
+    and exists (select 1 from variant_channel_listing l join product_variant v on v.id = l.variant_id
+      where l.product_channel_listing_id = c.id and v.deleted_at is null
+        and l.price_amount is not null and l.is_available_for_purchase
+        and not (v.is_open_amount and (l.open_amount_min is null or l.open_amount_max is null))))`;
+}
+
+/** The effective (lowest shown) price of a product in its listing `c`. */
+const effectivePrice = sql`coalesce(c.discounted_price_min_amount, c.price_min_amount)`;
+
+/**
+ * A system facet over `products`: `select p.id, c.* …` rows of the products that match every
+ * filter except the facet's own (disjunctive).
+ */
+export async function systemFacet(
+  facet: SystemFacet,
+  products: SQL,
+  now: Date,
+  selected: { gte?: string | undefined; lte?: string | undefined } | null,
+): Promise<unknown> {
+  if (facet === 'price') {
+    const [span] = (
+      await db.execute<{ lo: string | null; hi: string | null; currency: string | null }>(
+        sql`select min(${effectivePrice})::text as lo, max(${effectivePrice})::text as hi,
+            min(c.currency) as currency
+          from product_channel_listing c where c.id in (select s.listing_id from (${products}) s)`,
+      )
+    ).rows;
+    if (!span?.lo || !span.hi) return undefined;
+    const lo = Number(span.lo);
+    const hi = Number(span.hi);
+    const points = autoEdges(lo, hi);
+    const edges: { from: number; to: number | null }[] =
+      points.length === 2 && points[0] === points[1]
+        ? [{ from: lo, to: null }]
+        : points.slice(0, -1).map((from, index) => ({ from, to: points[index + 1] ?? null }));
+    const columns = edges.map((edge, index) => {
+      const closing = index === edges.length - 1 ? sql`<=` : sql`<`;
+      const upper =
+        edge.to === null
+          ? sql``
+          : sql` and ${effectivePrice} ${closing} ${String(edge.to)}::numeric`;
+      return sql`count(*) filter (where ${effectivePrice} >= ${String(edge.from)}::numeric${upper})::int as ${sql.raw(`b${String(index)}`)}`;
+    });
+    const [counts] = (
+      await db.execute<Record<string, number>>(
+        sql`select ${sql.join(columns, sql`, `)} from product_channel_listing c
+          where c.id in (select s.listing_id from (${products}) s)`,
+      )
+    ).rows;
+    const text = (value: number | null) =>
+      value === null ? null : canonical(decimal(String(value)));
+    const suffix = span.currency ? ` ${span.currency}` : '';
+    return {
+      key: 'price',
+      kind: 'range' as const,
+      display: 'range_slider',
+      attribute: null,
+      unit: span.currency,
+      min: text(lo),
+      max: text(hi),
+      selected,
+      buckets: edges.map((edge, index) => ({
+        from: text(edge.from),
+        to: text(edge.to),
+        label:
+          edge.to === null
+            ? `≥ ${text(edge.from) ?? ''}${suffix}`
+            : `${text(edge.from) ?? ''}–${text(edge.to) ?? ''}${suffix}`,
+        count: counts?.[`b${String(index)}`] ?? 0,
+      })),
+    };
+  }
+  const condition = facet === 'on_sale' ? sql`c.is_on_sale_cached` : buyableSql(now);
+  const [row] = (
+    await db.execute<{ yes: number; no: number }>(
+      sql`select count(*) filter (where ${condition})::int as yes,
+          count(*) filter (where not ${condition})::int as no
+        from product_channel_listing c where c.id in (select s.listing_id from (${products}) s)`,
+    )
+  ).rows;
+  const yes = row?.yes ?? 0;
+  const no = row?.no ?? 0;
+  if (yes === 0 && no === 0) return undefined;
+  return {
+    key: facet,
+    kind: 'boolean' as const,
+    display: 'toggle',
+    attribute: null,
+    true_count: yes,
+    false_count: no,
+  };
+}

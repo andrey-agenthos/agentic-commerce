@@ -372,7 +372,8 @@ export function storefrontCollectionHandlers(handlers: OperationHandlers) {
       ? Number(context.cursors.verify(input.after, cursorQuery)[0] ?? 0)
       : 0;
     const search = input.search
-      ? sql`and (b.name ilike ${`%${escapeLike(input.search)}%`} or b.slug ilike ${`%${escapeLike(input.search)}%`})`
+      ? // B1A.10: accents ignored, "coko" finds "Čoko".
+        sql`and (unaccent(b.name) ilike unaccent(${`%${escapeLike(input.search)}%`}) or b.slug ilike ${`%${escapeLike(input.search)}%`})`
       : sql``;
     const withProducts =
       input.only_with_products === true && channel

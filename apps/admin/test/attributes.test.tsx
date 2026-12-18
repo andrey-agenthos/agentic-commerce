@@ -38,6 +38,7 @@ const ATTRIBUTE = {
   value_required: false,
   visible_in_storefront: true,
   filterable_in_storefront: true,
+  badge_in_storefront: false,
   filterable_in_dashboard: true,
   available_in_grid: false,
   storefront_search_weight: 'medium',

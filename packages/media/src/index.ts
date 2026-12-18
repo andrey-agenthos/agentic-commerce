@@ -21,6 +21,7 @@ export {
   sign,
   signatureInput,
   srcsetEntries,
+  mediaOrigin,
   transformUrl,
   unsignedVerdict,
   verifySignature,

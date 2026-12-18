@@ -33,7 +33,13 @@ type Result = { status: number; body: Json };
 async function sf(
   path: string,
   body: Json,
-  options: { token?: string; ip?: string; method?: 'POST' | 'GET' } = {},
+  options: {
+    token?: string;
+    ip?: string;
+    method?: 'POST' | 'GET';
+    key?: string;
+    shopperIp?: string;
+  } = {},
 ): Promise<Result> {
   const response = await app.app.inject({
     method: options.method ?? 'POST',
@@ -41,9 +47,10 @@ async function sf(
     remoteAddress: options.ip ?? '203.0.113.50',
     headers: {
       host: '127.0.0.1',
-      authorization: `Bearer ${pk}`,
+      authorization: `Bearer ${options.key ?? pk}`,
       'user-agent': 'Mozilla/5.0 (Macintosh) Safari/605.1.15',
       ...(options.token ? { 'x-customer-token': options.token } : {}),
+      ...(options.shopperIp === undefined ? {} : { 'x-shopper-ip': options.shopperIp }),
     },
     payload: body,
   });
@@ -364,6 +371,55 @@ describe('sign-in, lockout and enumeration', () => {
     );
     expect(code(refused)).toBe('RATE_LIMITED');
     advance(3_600_000);
+  });
+});
+
+describe('the shopper address from a storefront server (BR-F04-10a)', () => {
+  const SERVER = '192.0.2.10';
+  const registerAs = (key: string, shopperIp: string) =>
+    sf(
+      '/customer/register',
+      { email: newEmail('srv'), password: PASSWORD, channel: channel.id },
+      { ip: SERVER, key, shopperIp },
+    );
+
+  it('counts each shopper of a server key in its own per-IP bucket', async () => {
+    const server = await app.seedKey([]);
+    const first = nextIp();
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      ok(await registerAs(server, first));
+    }
+    expect(code(await registerAs(server, first))).toBe('RATE_LIMITED');
+    // Another shopper behind the same server is not refused.
+    ok(await registerAs(server, nextIp()));
+    ok(await registerAs(server, '2001:db8::7'));
+    advance(3_600_000);
+  });
+
+  it('ignores the header from a publishable key, which a browser holds', async () => {
+    const browser = nextIp();
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      ok(
+        await sf(
+          '/customer/register',
+          { email: newEmail('pk'), password: PASSWORD, channel: channel.id },
+          { ip: browser, shopperIp: nextIp() },
+        ),
+      );
+    }
+    const refused = await sf(
+      '/customer/register',
+      { email: newEmail('pk'), password: PASSWORD, channel: channel.id },
+      { ip: browser, shopperIp: nextIp() },
+    );
+    expect(code(refused)).toBe('RATE_LIMITED');
+    advance(3_600_000);
+  });
+
+  it('refuses an address that is not an IP', async () => {
+    const refused = await registerAs(await app.seedKey([]), 'shop, 10.0.0.1');
+    expect(refused.status).toBe(422);
+    expect(errorOf(refused)).toMatchObject({ code: 'INVALID', field: 'X-Shopper-IP' });
   });
 });
 

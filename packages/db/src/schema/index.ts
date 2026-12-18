@@ -56,3 +56,8 @@ export * from './message-templates.js';
 export * from './messages.js';
 export * from './notifications.js';
 export * from './content.js';
+export * from './analytics.js';
+export * from './merchandising.js';
+export * from './search.js';
+export * from './search-engine.js';
+export * from './reviews.js';

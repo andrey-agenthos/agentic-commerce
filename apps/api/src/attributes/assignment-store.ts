@@ -91,6 +91,8 @@ export type AllowedAttribute = {
   override: boolean | null;
   selection: boolean;
   sort: number;
+  /** B1A.4: a key specification of the type. */
+  keySpec: boolean;
 };
 
 /** The attributes the type assigns at the level of `kind`, by attribute id. */
@@ -105,6 +107,7 @@ export async function allowedAttributes(
         attribute: schema.attribute,
         override: schema.productTypeAttribute.value_required_override,
         sort: schema.productTypeAttribute.sort_order,
+        keySpec: schema.productTypeAttribute.is_key_spec,
       })
       .from(schema.productTypeAttribute)
       .innerJoin(
@@ -123,6 +126,7 @@ export async function allowedAttributes(
       override: schema.productTypeVariantAttribute.value_required_override,
       selection: schema.productTypeVariantAttribute.is_variant_selection,
       sort: schema.productTypeVariantAttribute.sort_order,
+      keySpec: schema.productTypeVariantAttribute.is_key_spec,
     })
     .from(schema.productTypeVariantAttribute)
     .innerJoin(

@@ -230,4 +230,55 @@ describe('storefront categories (F08.5)', () => {
     });
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
   });
+
+  it('names attribute facets by slug and leaves out ones the storefront cannot filter (B1A.3)', async () => {
+    const make = async (label: string) => {
+      const made = await post('/attribute', {
+        name: uniqueName(label),
+        input_type: 'dropdown',
+        visible_in_storefront: true,
+        filterable_in_storefront: true,
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body as { id: string; slug: string };
+    };
+    const flavour = await make('Flavour');
+    const weight = await make('Weight');
+    const c = await category('Sf slug facets', { slug: 'sf-slug-facets' });
+    const saved = await patch(`/category/${c.id}`, {
+      facet_config: {
+        mode: 'replace',
+        facets: [
+          { type: 'price', display: 'range_slider' },
+          { type: 'attribute', attribute: flavour.slug, display: 'checkbox' },
+          { type: 'attribute', attribute: weight.id, display: 'checkbox' },
+        ],
+        hidden: [],
+      },
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+    const read = async () =>
+      ((await store(`/category?id=${c.id}`)).body['facets'] as { facets: Json[] }).facets;
+    expect(await read()).toEqual([
+      expect.objectContaining({ type: 'price' }),
+      expect.objectContaining({ attribute: flavour.slug, attribute_slug: flavour.slug }),
+      expect.objectContaining({ attribute: weight.id, attribute_slug: weight.slug }),
+    ]);
+
+    const listed = await store(
+      `/attribute?filter=${encodeURIComponent(JSON.stringify({ ids: [weight.id] }))}`,
+    );
+    expect((listed.body['items'] as Json[]).map((item) => [item['id'], item['slug']])).toEqual([
+      [weight.id, weight.slug],
+    ]);
+
+    const off = await patch(`/attribute/${weight.id}`, { filterable_in_storefront: false });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    const facets = await read();
+    expect(facets.map((facet) => facet['attribute_slug'] ?? facet['type'])).toEqual([
+      'price',
+      flavour.slug,
+    ]);
+  });
 });

@@ -1,0 +1,235 @@
+import { createHash } from 'node:crypto';
+
+// F14 §8.13 moderation on submit (slice F14.12): normalization, the profanity match against the
+// merchant's word lists, the spam score from the review's own signals and the publish decision.
+// Not here yet (F14.13): the built-in per-locale profanity dictionaries, leetspeak variants, the
+// IP-rate and account-age spam signals and the external `review.moderate` hook.
+
+export type ReviewStatus = 'pending' | 'published' | 'rejected';
+export type ModerationReason =
+  'profanity' | 'spam' | 'external_moderation' | 'low_rating_review' | 'unverified' | 'other';
+
+export type ModerationSettings = {
+  auto_publish_mode: 'never' | 'always' | 'rules';
+  auto_publish_rules: unknown;
+  profanity_filter_enabled: boolean;
+  profanity_custom_words: readonly string[];
+  profanity_allow_words: readonly string[];
+  profanity_action: 'hold' | 'reject' | 'mask';
+  spam_filter_enabled: boolean;
+  spam_hold_threshold: number;
+  spam_reject_threshold: number;
+};
+
+export type ReviewFacts = {
+  is_verified_purchase: boolean;
+  rating: number;
+  profanity_matched: boolean;
+  spam_score: number;
+  has_media: boolean;
+  body_length: number;
+  author_review_count_published: number;
+  is_guest: boolean;
+  locale: string;
+  source: string;
+  contains_url: boolean;
+};
+
+export type ModerationInput = {
+  title: string | null;
+  body: string | null;
+  rating: number;
+  locale: string;
+  source: string;
+  isVerified: boolean;
+  isGuest: boolean;
+  hasMedia: boolean;
+  authorPublishedCount: number;
+  /** Another review of the environment with the same content hash in the last 30 days. */
+  duplicate: boolean;
+};
+
+export type ModerationResult = {
+  status: ReviewStatus;
+  reason: ModerationReason | null;
+  title: string | null;
+  body: string | null;
+  /** The text before masking, kept for staff (`private_metadata._original`). */
+  original: { title: string | null; body: string | null } | null;
+  autoModeration: Record<string, unknown>;
+};
+
+// eslint-disable-next-line no-control-regex -- stripping control characters is the point
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+/gi;
+const EMAIL_PATTERN = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+const PHONE_PATTERN = /(?:\+|00)?\d[\d\s/().-]{7,}\d/;
+
+/** §8.13 step 1: NFC, no control characters, at most three newlines in a row. */
+export function normalizeText(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const text = value
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(CONTROL, '')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim();
+  return text === '' ? null : text;
+}
+
+/** sha256 of the lower-cased body with whitespace collapsed (duplicate detection). */
+export function contentHash(body: string | null): string {
+  const normalized = (body ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return createHash('sha256').update(normalized).digest('hex');
+}
+
+const unaccent = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '');
+const fold = (word: string) => unaccent(word.toLowerCase());
+const words = (text: string) =>
+  fold(text)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/** §8.13 step 2 with the merchant's lists: the blocked words found in title and body. */
+export function profanityMatches(text: string, settings: ModerationSettings): string[] {
+  if (!settings.profanity_filter_enabled) return [];
+  const allowed = new Set(settings.profanity_allow_words.map(fold));
+  const blocked = new Set(settings.profanity_custom_words.map(fold).filter((w) => !allowed.has(w)));
+  if (blocked.size === 0) return [];
+  return [...new Set(words(text).filter((word) => blocked.has(word)))];
+}
+
+function mask(text: string | null, matched: readonly string[]): string | null {
+  if (text === null || matched.length === 0) return text;
+  const blocked = new Set(matched);
+  return text.replace(/[\p{L}\p{N}]+/gu, (word) =>
+    blocked.has(fold(word)) ? '*'.repeat(word.length) : word,
+  );
+}
+
+/** §8.13 step 3: 1 − Π(1 − s_i) over the signals the review itself carries. */
+export function spamSignals(input: ModerationInput): { score: number; signals: string[] } {
+  const body = input.body ?? '';
+  const text = `${input.title ?? ''} ${body}`;
+  const parts: [string, number][] = [];
+  const urls = text.match(URL_PATTERN)?.length ?? 0;
+  if (urls >= 3) parts.push(['urls', 0.7]);
+  else if (urls >= 1) parts.push(['url', 0.3]);
+  if (EMAIL_PATTERN.test(body) || PHONE_PATTERN.test(body)) parts.push(['personal_info', 0.4]);
+  if (input.duplicate && body.length >= 20) parts.push(['duplicate', 0.8]);
+  const letters = body.replace(/[^\p{L}]/gu, '');
+  if (body.length > 20 && letters.length > 0) {
+    const upper = letters.replace(/[^\p{Lu}]/gu, '').length;
+    if (upper / letters.length > 0.7) parts.push(['all_caps', 0.2]);
+  }
+  if (/(.)\1{7,}/u.test(body)) parts.push(['repeated_chars', 0.2]);
+  if (body.length < 3 && (input.rating === 1 || input.rating === 5) && !input.isVerified) {
+    parts.push(['empty_extreme', 0.1]);
+  }
+  const score = 1 - parts.reduce((product, [, s]) => product * (1 - s), 1);
+  return { score: Math.round(score * 1000) / 1000, signals: parts.map(([name]) => name) };
+}
+
+type Condition = { field: keyof ReviewFacts; op: string; value: unknown };
+type Rules = { publish_if: { match: 'all' | 'any'; conditions: Condition[] } };
+
+function holds(condition: Condition, facts: ReviewFacts): boolean {
+  const actual = facts[condition.field];
+  const expected = condition.value;
+  switch (condition.op) {
+    case 'eq':
+      return actual === expected;
+    case 'neq':
+      return actual !== expected;
+    case 'gt':
+      return typeof actual === 'number' && typeof expected === 'number' && actual > expected;
+    case 'gte':
+      return typeof actual === 'number' && typeof expected === 'number' && actual >= expected;
+    case 'lt':
+      return typeof actual === 'number' && typeof expected === 'number' && actual < expected;
+    case 'lte':
+      return typeof actual === 'number' && typeof expected === 'number' && actual <= expected;
+    case 'in':
+      return Array.isArray(expected) && expected.includes(actual);
+    case 'not_in':
+      return Array.isArray(expected) && !expected.includes(actual);
+    default:
+      return false;
+  }
+}
+
+/** The pending reason of the first failing condition (§8.13 step 5, last line). */
+function reasonOf(condition: Condition): ModerationReason {
+  if (condition.field === 'is_verified_purchase') return 'unverified';
+  if (condition.field === 'rating') return 'low_rating_review';
+  return 'other';
+}
+
+/** The whole pipeline of §8.13 for one review. */
+export function moderate(input: ModerationInput, settings: ModerationSettings): ModerationResult {
+  const matched = profanityMatches(`${input.title ?? ''} ${input.body ?? ''}`, settings);
+  const spam = settings.spam_filter_enabled ? spamSignals(input) : { score: 0, signals: [] };
+  const facts: ReviewFacts = {
+    is_verified_purchase: input.isVerified,
+    rating: input.rating,
+    profanity_matched: matched.length > 0,
+    spam_score: spam.score,
+    has_media: input.hasMedia,
+    body_length: (input.body ?? '').length,
+    author_review_count_published: input.authorPublishedCount,
+    is_guest: input.isGuest,
+    locale: input.locale,
+    source: input.source,
+    contains_url: spam.signals.includes('url') || spam.signals.includes('urls'),
+  };
+  const rules = settings.auto_publish_rules as Rules;
+  const evaluated: { field: string; op: string; passed: boolean }[] = [];
+
+  let status: ReviewStatus;
+  let reason: ModerationReason | null = null;
+  const has = matched.length > 0;
+  if (settings.spam_filter_enabled && spam.score >= settings.spam_reject_threshold) {
+    [status, reason] = ['rejected', 'spam'];
+  } else if (has && settings.profanity_action === 'reject') {
+    [status, reason] = ['rejected', 'profanity'];
+  } else if (settings.auto_publish_mode === 'never') {
+    status = 'pending';
+  } else if (has && settings.profanity_action === 'hold') {
+    [status, reason] = ['pending', 'profanity'];
+  } else if (settings.spam_filter_enabled && spam.score >= settings.spam_hold_threshold) {
+    [status, reason] = ['pending', 'spam'];
+  } else if (settings.auto_publish_mode === 'always') {
+    status = 'published';
+  } else {
+    const conditions = rules.publish_if.conditions;
+    let firstFailing: Condition | undefined;
+    for (const condition of conditions) {
+      const passed = holds(condition, facts);
+      evaluated.push({ field: condition.field, op: condition.op, passed });
+      if (!passed) firstFailing ??= condition;
+    }
+    const publish =
+      rules.publish_if.match === 'all'
+        ? firstFailing === undefined
+        : conditions.length === 0 || evaluated.some((entry) => entry.passed);
+    if (publish) status = 'published';
+    else [status, reason] = ['pending', firstFailing ? reasonOf(firstFailing) : 'other'];
+  }
+
+  const masked = status === 'published' && has && settings.profanity_action === 'mask';
+  return {
+    status,
+    reason,
+    title: masked ? mask(input.title, matched) : input.title,
+    body: masked ? mask(input.body, matched) : input.body,
+    original: masked ? { title: input.title, body: input.body } : null,
+    autoModeration: {
+      profanity: { matched },
+      spam_score: spam.score,
+      signals: spam.signals,
+      external: null,
+      decision: status,
+      rules_evaluated: evaluated,
+    },
+  };
+}

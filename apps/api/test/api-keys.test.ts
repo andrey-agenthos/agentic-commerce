@@ -266,6 +266,39 @@ describe('AC-F04-01 secret key lifecycle', () => {
     expect(second.body.page_info.has_next_page).toBe(false);
   });
 
+  it('keeps the server bucket rate of a server key and refuses it on a publishable key (BR-F04-10b)', async () => {
+    const admin = await seedKey({ kind: 'secret' });
+    const created = await call({
+      token: admin.token,
+      method: 'POST',
+      body: {
+        kind: 'restricted',
+        name: 'Shop server',
+        permissions: ['api_keys:read'],
+        server_rate_per_second: 50,
+      },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body['server_rate_per_second']).toBe(50);
+    const url = `/admin/api/api-key/${String(created.body['id'])}`;
+    const cleared = await call({
+      token: admin.token,
+      method: 'PATCH',
+      url,
+      body: { server_rate_per_second: null },
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body['server_rate_per_second']).toBeNull();
+
+    const publishable = await call({
+      token: admin.token,
+      method: 'POST',
+      body: { kind: 'publishable', name: 'Browser', server_rate_per_second: 50 },
+    });
+    expect(publishable.status).toBe(422);
+    expect(errorOf(publishable.body).field).toBe('server_rate_per_second');
+  });
+
   it('rejects a duplicate name among active keys', async () => {
     const admin = await seedKey({ kind: 'secret' });
     const body = { kind: 'secret' as const, name: 'Twice' };

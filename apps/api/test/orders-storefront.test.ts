@@ -43,9 +43,7 @@ async function placed(token?: string): Promise<Completed['order']> {
     token,
   );
   const options = token ? { token } : {};
-  ok(
-    await t.sf(`/checkout/${checkout.id}/delivery`, { option_id: courier }, options),
-  );
+  ok(await t.sf(`/checkout/${checkout.id}/delivery`, { option_id: courier }, options));
   return ok<Completed>(await t.sf(`/checkout/${checkout.id}/complete`, {}, options)).order;
 }
 

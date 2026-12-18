@@ -20,3 +20,4 @@ dist/
 coverage/
 *.tsbuildinfo
 messages-extraction.json
+.local/

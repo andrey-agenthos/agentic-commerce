@@ -110,7 +110,7 @@ export const MEDIA_SCANNER = Symbol('MEDIA_SCANNER');
  * source with the KMS-backed secrets of `media_settings.signing_secret_ref` and owns rotation.
  */
 export interface MediaDelivery {
-  /** The public media host, without scheme (`media.example.com`). */
+  /** The public media host without scheme (`media.example.com`); local development may give a full origin (`http://localhost:4000`). */
   host(): string;
   /** The current signing key and, during rotation, the previous one. */
   signingKeys(secretRef: string): { current: SigningKey; previous?: SigningKey };

@@ -62,7 +62,11 @@ export const StorefrontCategorySchema = z.object({
   /** schema.org BreadcrumbList JSON-LD of the category page. */
   structured_data: Json,
   effective_default_sort: z.string(),
-  /** The effective facet configuration after inheritance (§5.1.1, BR-F08-16). */
+  /**
+   * The effective facet configuration after inheritance (§5.1.1, BR-F08-16). Attribute facets
+   * carry `attribute_slug` (B1A.3); ones whose attribute is not filterable in the storefront are
+   * left out.
+   */
   facets: z.object({ facets: z.array(Json), hidden: z.array(z.string()) }),
   layout_key: z.string().nullable(),
   metadata: Json,
@@ -75,7 +79,7 @@ export const storefrontCategoryGet = registry.define({
   kind: 'read_action',
   title: 'Get a category',
   summary:
-    'One visible category by `id`, `slug` or `slug_path`. A `slug_path` is resolved first against the localized paths of `locale`, then the default ones; when it is not the canonical path of the locale, `canonical_url_path` says where the storefront should redirect. NOT_FOUND for a hidden category or one inside a hidden branch.',
+    'One visible category by `id`, `slug` or `slug_path`. A `slug_path` is resolved first against the localized paths of `locale`, then the default ones; when it is not the canonical path of the locale, `canonical_url_path` says where the storefront should redirect. `facets` is the effective facet configuration; each attribute facet carries `attribute_slug` for `storefront_product.facets`, and attributes no longer visible and filterable in the storefront are left out. NOT_FOUND for a hidden category or one inside a hidden branch.',
   input: z
     .object({
       id: z.string().min(1).max(300).optional(),

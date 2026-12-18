@@ -295,6 +295,107 @@ export const CUSTOMER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  // F14.12 reviews (§9.8)
+  FEATURE_DISABLED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.FEATURE_DISABLED',
+      source: 'This feature is turned off for this store.',
+      description:
+        'Message of the customers error code FEATURE_DISABLED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ALREADY_REVIEWED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ALREADY_REVIEWED',
+      source: 'You have already reviewed this product.',
+      description:
+        'Message of the customers error code ALREADY_REVIEWED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  NOT_VERIFIED_PURCHASER: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.NOT_VERIFIED_PURCHASER',
+      source: 'Only customers who bought this product can review it.',
+      description:
+        'Message of the customers error code NOT_VERIFIED_PURCHASER, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  GUEST_REVIEWS_DISABLED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.GUEST_REVIEWS_DISABLED',
+      source: 'Sign in to write a review.',
+      description:
+        'Message of the customers error code GUEST_REVIEWS_DISABLED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  BODY_TOO_SHORT: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.BODY_TOO_SHORT',
+      source: 'The review text is too short.',
+      description:
+        'Message of the customers error code BODY_TOO_SHORT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EDIT_WINDOW_CLOSED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.EDIT_WINDOW_CLOSED',
+      source: 'This review can no longer be edited.',
+      description:
+        'Message of the customers error code EDIT_WINDOW_CLOSED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EDIT_DISABLED: {
+    status: 403,
+    message: defineMessage({
+      key: 'errors.EDIT_DISABLED',
+      source: 'Reviews cannot be edited in this store.',
+      description:
+        'Message of the customers error code EDIT_DISABLED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  CANNOT_VOTE_OWN_REVIEW: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.CANNOT_VOTE_OWN_REVIEW',
+      source: 'You cannot vote on your own review.',
+      description:
+        'Message of the customers error code CANNOT_VOTE_OWN_REVIEW, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  ALREADY_REPORTED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ALREADY_REPORTED',
+      source: 'You have already reported this review.',
+      description:
+        'Message of the customers error code ALREADY_REPORTED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  INVALID_ORDER_LINE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INVALID_ORDER_LINE',
+      source: 'The order line is not one of your purchases of this product.',
+      description:
+        'Message of the customers error code INVALID_ORDER_LINE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;

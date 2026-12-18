@@ -57,6 +57,7 @@ pnpm db:migrate               # as commerce_owner
 pnpm dev                      # all apps in watch mode
 pnpm check                    # format, lint, typecheck, test, build — what CI runs
 pnpm db:generate              # after changing packages/db/src/schema
+pnpm db:seed:olymp            # Olymp Sport stores + secret keys for web-shop-app (.local/olymp-seed.json)
 ```
 
 Run one package: `pnpm --filter @commerce/db test`.

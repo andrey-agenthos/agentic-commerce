@@ -48,6 +48,8 @@ export type Principal = {
   environmentAccess: 'all' | readonly string[];
   /** Effective permission codes (F04 §8.3, F02). */
   permissions: ReadonlySet<string>;
+  /** `api_key.server_rate_per_second`: the key's server bucket rate (BR-F04-10b); unset = the plan rate. */
+  serverRatePerSecond?: number;
   /** `api_key.api_version` or `app.api_version` (8.15). */
   pinnedApiVersion?: string;
   /** Set when the credential is a dashboard session cookie (F01, 06 §5); `actor.id` is the user. */

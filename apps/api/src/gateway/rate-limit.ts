@@ -139,6 +139,8 @@ export const NON_PRODUCTION_FACTOR = 0.5;
 /** The §14.2 table gives no burst for Storefront request and cost buckets; these are the Admin ratios. */
 const STOREFRONT_REQUEST_BURST_FACTOR = 4;
 const STOREFRONT_COST_BURST_FACTOR = 10;
+/** BR-F04-10b: burst of a key's own server rate, like the Storefront request bucket. */
+const SERVER_BURST_FACTOR = STOREFRONT_REQUEST_BURST_FACTOR;
 
 export type LimitKind = 'admin' | 'dashboard' | 'storefront' | 'org';
 
@@ -232,6 +234,8 @@ export type AdmitRequest = {
   principal: Principal;
   environment: ResolvedEnvironment | null;
   ip: string;
+  /** A storefront server's own call (BR-F04-10b): the server bucket replaces the per-IP one. */
+  serverCall?: boolean;
 };
 
 /** One request's place in its buckets, kept to charge the cost and refund the difference later. */
@@ -300,12 +304,15 @@ export class RateLimiter {
       );
       let denied: TakeResult | null = requests.allowed ? null : requests;
       if (limits.perIp) {
-        const ip = await this.store.take(
-          `storefront:${scope}:ip:${request.ip}`,
-          limits.perIp.rate,
-          limits.perIp.burst,
-          1,
-        );
+        const ip =
+          request.serverCall === true
+            ? await this.takeServer(`${base}:server`, request.principal, limits.requests)
+            : await this.store.take(
+                `storefront:${scope}:ip:${request.ip}`,
+                limits.perIp.rate,
+                limits.perIp.burst,
+                1,
+              );
         // The tighter of the two buckets is the one the client has to watch.
         if (!ip.allowed) denied ??= ip;
         if (!ip.allowed || ip.remaining < requests.remaining) requests = ip;
@@ -325,6 +332,14 @@ export class RateLimiter {
       this.onStoreError(error);
       return null;
     }
+  }
+
+  /** BR-F04-10b: the key's own rate (burst 4×) or, unset, the plan's Storefront request bucket. */
+  private takeServer(key: string, principal: Principal, plan: Bucket): Promise<TakeResult> {
+    const rate = principal.serverRatePerSecond;
+    return rate === undefined
+      ? this.store.take(key, plan.rate, plan.burst, 1)
+      : this.store.take(key, rate, rate * SERVER_BURST_FACTOR, 1);
   }
 
   /**
