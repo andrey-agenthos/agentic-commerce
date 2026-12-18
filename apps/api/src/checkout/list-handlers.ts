@@ -1,10 +1,12 @@
 import {
+  ApiError,
   FILTER_OPS,
   encodePublicId,
   resolveList,
   type CheckoutSummary,
   type ListSpec,
   type checkoutList,
+  type checkoutStats,
 } from '@commerce/contracts';
 import { db, sql, type SQL } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
@@ -15,6 +17,8 @@ import { KeyChannelAccess } from '../products/ports.js';
 import { formatDecimal } from '../taxes/engine/money.js';
 import { decodePublicId } from '@commerce/contracts';
 import { currencyDecimals } from './pricing/pipeline.js';
+import { findChannel } from '../orders/support.js';
+import { notFound } from './store.js';
 import { unitsOf } from './pricing/steps.js';
 
 // F15 §9.4 `checkout.list` (slice F15.13). Filters on other modules' data (variant, product, promo
@@ -219,5 +223,79 @@ export const checkoutListHandler: OperationHandler<typeof checkoutList> = async 
     items: await present(page.items),
     page_info: page.page_info,
     ...(total === undefined ? {} : { total_count: total }),
+  };
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+type StatsRow = {
+  active_count: string;
+  active_value: string;
+  abandoned_count: string;
+  abandoned_value: string;
+  recovered_count: string;
+  recovered_value: string;
+  created_count: string;
+  converted_count: string;
+};
+
+/** §9.4 `checkout.stats`: one aggregate over the channel's checkouts. */
+export const checkoutStatsHandler: OperationHandler<typeof checkoutStats> = async (
+  input,
+  context,
+) => {
+  environmentOf(context);
+  const channel = await findChannel(input.channel_id);
+  const allowed = await keyChannels.allowed(context);
+  if (allowed && !allowed.has(channel.id)) throw notFound('channel_id');
+  const to = input.to === undefined ? new Date() : new Date(input.to);
+  const from =
+    input.from === undefined ? new Date(to.getTime() - 30 * DAY_MS) : new Date(input.from);
+  if (from.getTime() >= to.getTime()) {
+    throw new ApiError({ code: 'INVALID', field: 'from', details: { reason: 'not_before_to' } });
+  }
+  const f = from.toISOString();
+  const t = to.toISOString();
+  const found = await db.execute<StatsRow>(sql`
+    select
+      count(*) filter (where status = 'active')::text as active_count,
+      coalesce(sum(total_gross_amount) filter (where status = 'active'), 0)::text as active_value,
+      count(*) filter (where abandoned_at >= ${f}::timestamptz and abandoned_at < ${t}::timestamptz)::text
+        as abandoned_count,
+      coalesce(sum(total_gross_amount) filter (
+        where abandoned_at >= ${f}::timestamptz and abandoned_at < ${t}::timestamptz), 0)::text
+        as abandoned_value,
+      count(*) filter (where recovered_at is not null and status = 'completed'
+        and completed_at >= ${f}::timestamptz and completed_at < ${t}::timestamptz)::text
+        as recovered_count,
+      coalesce(sum(total_gross_amount) filter (where recovered_at is not null and status = 'completed'
+        and completed_at >= ${f}::timestamptz and completed_at < ${t}::timestamptz), 0)::text
+        as recovered_value,
+      count(*) filter (where created_at >= ${f}::timestamptz and created_at < ${t}::timestamptz)::text
+        as created_count,
+      count(*) filter (where status = 'completed'
+        and created_at >= ${f}::timestamptz and created_at < ${t}::timestamptz)::text
+        as converted_count
+    from checkout
+    where channel_id = ${channel.id} and deleted_at is null`);
+  const row = found.rows[0];
+  const n = (value: string | undefined) => Number(value ?? 0);
+  const decimals = await currencyDecimals(channel.currency_code);
+  const money = (value: string | undefined) => formatDecimal(unitsOf(value ?? '0'), decimals);
+  const ratio = (a: number, b: number) => (b === 0 ? null : Math.round((a / b) * 10_000) / 10_000);
+  const abandoned = n(row?.abandoned_count);
+  const recovered = n(row?.recovered_count);
+  return {
+    channel_id: encodePublicId('chn', channel.id),
+    currency: channel.currency_code,
+    from: f,
+    to: t,
+    active_count: n(row?.active_count),
+    active_value: money(row?.active_value),
+    abandoned_count: abandoned,
+    abandoned_value: money(row?.abandoned_value),
+    recovered_count: recovered,
+    recovered_value: money(row?.recovered_value),
+    recovery_rate: ratio(recovered, abandoned),
+    conversion_rate: ratio(n(row?.converted_count), n(row?.created_count)),
   };
 };
