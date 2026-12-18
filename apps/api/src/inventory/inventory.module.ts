@@ -35,6 +35,15 @@ import {
   stockList,
   stockMovementList,
   stockUpdateSettings,
+  stockTransferCancel,
+  stockTransferClose,
+  stockTransferCreate,
+  stockTransferGet,
+  stockTransferList,
+  stockTransferReceive,
+  stockTransferReceiveAll,
+  stockTransferShip,
+  stockTransferUpdate,
   variantAvailabilityByStore,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
@@ -58,6 +67,7 @@ import {
 } from './ports.js';
 import { pickupHandlers } from './pickup.handlers.js';
 import { reasonHandlers } from './reasons.js';
+import { transferHandlers } from './transfers.handlers.js';
 import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
 import { RECONCILE_JOB, reconcileTick } from './reconciliation.js';
@@ -141,6 +151,17 @@ export class InventoryModule
     this.handlers.implement(inventoryAdjustmentReasonCreate, reasons.create);
     this.handlers.implement(inventoryAdjustmentReasonUpdate, reasons.update);
     this.handlers.implement(inventoryAdjustmentReasonDelete, reasons.delete);
+
+    const transfers = transferHandlers(this.deps);
+    this.handlers.implement(stockTransferList, transfers.list);
+    this.handlers.implement(stockTransferGet, transfers.get);
+    this.handlers.implement(stockTransferCreate, transfers.create);
+    this.handlers.implement(stockTransferUpdate, transfers.update);
+    this.handlers.implement(stockTransferShip, transfers.ship);
+    this.handlers.implement(stockTransferReceive, transfers.receive);
+    this.handlers.implement(stockTransferReceiveAll, transfers.receiveAll);
+    this.handlers.implement(stockTransferClose, transfers.close);
+    this.handlers.implement(stockTransferCancel, transfers.cancel);
 
     const stock = stockHandlers(this.deps);
     this.handlers.implement(stockList, stock.list);

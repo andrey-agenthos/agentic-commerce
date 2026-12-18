@@ -613,3 +613,106 @@ export const stockAllocation = pgTable(
   ],
 );
 export type StockAllocationRow = typeof stockAllocation.$inferSelect;
+
+// ---------------------------------------------------------------------------------------------
+// F10.9 transfers: `stock_transfer` (stt) and `stock_transfer_line` (stl). Spec: F10 §5.9, §5.10,
+// §7.1. `number` comes from a counter local to this module (`TR-{seq:5}`) until F18 offers the
+// generic document sequence as an operation (the slice row allows it).
+
+export const STOCK_TRANSFER_STATUSES = [
+  'draft',
+  'in_transit',
+  'partially_received',
+  'received',
+  'cancelled',
+] as const;
+export type StockTransferStatus = (typeof STOCK_TRANSFER_STATUSES)[number];
+
+export const stockTransfer = pgTable(
+  'stock_transfer',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    number: text('number').notNull(),
+    status: text('status').$type<StockTransferStatus>().notNull().default('draft'),
+    source_warehouse_id: uuid('source_warehouse_id')
+      .notNull()
+      .references(() => warehouse.id),
+    destination_warehouse_id: uuid('destination_warehouse_id')
+      .notNull()
+      .references(() => warehouse.id),
+    expected_arrival_on: text('expected_arrival_on'),
+    shipped_at: timestamptz('shipped_at'),
+    received_at: timestamptz('received_at'),
+    cancelled_at: timestamptz('cancelled_at'),
+    carrier: text('carrier'),
+    tracking_number: text('tracking_number'),
+    tracking_url: text('tracking_url'),
+    note: text('note'),
+    total_quantity: integer('total_quantity').notNull().default(0),
+    total_received: integer('total_received').notNull().default(0),
+    total_damaged: integer('total_damaged').notNull().default(0),
+    total_lost: integer('total_lost').notNull().default(0),
+    external_reference: text('external_reference'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('ux_transfer_number').on(t.environment_id, t.number),
+    uniqueIndex('ux_transfer_external_reference')
+      .on(t.environment_id, t.external_reference)
+      .where(sql`${t.external_reference} IS NOT NULL`),
+    index('ix_transfer_status').on(t.environment_id, t.status, t.created_at.desc()),
+    index('ix_transfer_src').on(t.environment_id, t.source_warehouse_id, t.status),
+    index('ix_transfer_dst').on(t.environment_id, t.destination_warehouse_id, t.status),
+    check(
+      'stock_transfer_status_enum',
+      sql`${t.status} in ('draft','in_transit','partially_received','received','cancelled')`,
+    ),
+    check(
+      'stock_transfer_distinct_warehouses',
+      sql`${t.source_warehouse_id} <> ${t.destination_warehouse_id}`,
+    ),
+    check(
+      'stock_transfer_expected_arrival_on',
+      sql`${t.expected_arrival_on} IS NULL OR ${t.expected_arrival_on} ~ '^\\d{4}-\\d{2}-\\d{2}$'`,
+    ),
+    check(
+      'stock_transfer_totals',
+      sql`${t.total_quantity} >= 0 AND ${t.total_received} >= 0 AND ${t.total_damaged} >= 0 AND ${t.total_lost} >= 0`,
+    ),
+  ],
+);
+export type StockTransferRow = typeof stockTransfer.$inferSelect;
+
+export const stockTransferLine = pgTable(
+  'stock_transfer_line',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    transfer_id: uuid('transfer_id')
+      .notNull()
+      .references(() => stockTransfer.id, { onDelete: 'cascade' }),
+    variant_id: uuid('variant_id')
+      .notNull()
+      .references(() => productVariant.id),
+    quantity: integer('quantity').notNull(),
+    quantity_received: integer('quantity_received').notNull().default(0),
+    quantity_damaged: integer('quantity_damaged').notNull().default(0),
+    quantity_lost: integer('quantity_lost').notNull().default(0),
+    unit_cost_amount: numeric('unit_cost_amount', { precision: 19, scale: 4 }),
+    cost_currency: char('cost_currency', { length: 3 }),
+    sort: integer('sort').notNull().default(0),
+    note: text('note'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('ux_transfer_line_variant').on(t.transfer_id, t.variant_id),
+    index('ix_transfer_line_variant').on(t.environment_id, t.variant_id),
+    check('stock_transfer_line_quantity', sql`${t.quantity} BETWEEN 1 AND 1000000`),
+    check(
+      'stock_transfer_line_received',
+      sql`${t.quantity_received} >= 0 AND ${t.quantity_damaged} >= 0 AND ${t.quantity_lost} >= 0 AND ${t.quantity_received} + ${t.quantity_damaged} + ${t.quantity_lost} <= ${t.quantity}`,
+    ),
+  ],
+);
+export type StockTransferLineRow = typeof stockTransferLine.$inferSelect;

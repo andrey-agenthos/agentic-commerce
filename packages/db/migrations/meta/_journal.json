@@ -631,6 +631,13 @@
       "when": 1797598488368,
       "tag": "0089_wishlists",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1797599341810,
+      "tag": "0090_stock_transfers",
+      "breakpoints": true
     }
   ]
 }

@@ -116,6 +116,66 @@ export const INVENTORY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  SAME_WAREHOUSE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.SAME_WAREHOUSE',
+      source: 'The source and destination warehouse of a transfer must differ.',
+      description:
+        'Message of the inventory error code SAME_WAREHOUSE, shown to developers and in the dashboard when a transfer names one warehouse as both ends.',
+      ui_element: 'message',
+    }),
+  },
+  INACTIVE_WAREHOUSE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.INACTIVE_WAREHOUSE',
+      source: 'This warehouse is inactive.',
+      description:
+        'Message of the inventory error code INACTIVE_WAREHOUSE, shown to developers and in the dashboard when a transfer starts or ends at an inactive warehouse.',
+      ui_element: 'message',
+    }),
+  },
+  DUPLICATE_LINE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.DUPLICATE_LINE',
+      source: 'This variant is already a line of the transfer.',
+      description:
+        'Message of the inventory error code DUPLICATE_LINE, shown to developers and in the dashboard when a transfer lists the same variant twice.',
+      ui_element: 'message',
+    }),
+  },
+  TRANSFER_INSUFFICIENT_STOCK: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.TRANSFER_INSUFFICIENT_STOCK',
+      source: 'The source warehouse does not have enough sellable stock to ship this transfer.',
+      description:
+        'Message of the inventory error code TRANSFER_INSUFFICIENT_STOCK, shown to developers and in the dashboard when a transfer ships more than the source warehouse can spare.',
+      ui_element: 'message',
+    }),
+  },
+  RECEIVE_EXCEEDS_REMAINING: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RECEIVE_EXCEEDS_REMAINING',
+      source: 'More units were received than remain on this transfer line.',
+      description:
+        'Message of the inventory error code RECEIVE_EXCEEDS_REMAINING, shown to developers and in the dashboard when a receipt exceeds what is still in transit on a line.',
+      ui_element: 'message',
+    }),
+  },
+  TRANSFER_PARTIALLY_RECEIVED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.TRANSFER_PARTIALLY_RECEIVED',
+      source: 'A transfer with received units cannot be cancelled; close it instead.',
+      description:
+        'Message of the inventory error code TRANSFER_PARTIALLY_RECEIVED, shown to developers and in the dashboard when cancelling a transfer that has already received units.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type InventoryErrorCode = keyof typeof INVENTORY_ERRORS;
