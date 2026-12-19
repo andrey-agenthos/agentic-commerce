@@ -358,3 +358,153 @@ export const merchandisingSettings = pgTable(
 export type ProductRelationRow = typeof productRelation.$inferSelect;
 export type RecommendationPlacementRow = typeof recommendationPlacement.$inferSelect;
 export type MerchandisingSettingsRow = typeof merchandisingSettings.$inferSelect;
+
+// F11 §5.6–5.8 bundles (F11.13). Choice group translations (§5.9) come with F11.14.
+
+export const BUNDLE_KINDS = ['fixed', 'mix_and_match'] as const;
+export type BundleKind = (typeof BUNDLE_KINDS)[number];
+export const BUNDLE_PRICE_STRATEGIES = [
+  'fixed_price',
+  'sum_of_components',
+  'sum_minus_percent',
+  'sum_minus_amount',
+] as const;
+export type BundlePriceStrategy = (typeof BUNDLE_PRICE_STRATEGIES)[number];
+export const BUNDLE_PRICE_ROUNDINGS = ['none', 'to_99', 'to_95', 'to_whole'] as const;
+export type BundlePriceRounding = (typeof BUNDLE_PRICE_ROUNDINGS)[number];
+export const BUNDLE_ALLOCATION_METHODS = ['list_price', 'cost', 'manual_weight'] as const;
+export type BundleAllocationMethod = (typeof BUNDLE_ALLOCATION_METHODS)[number];
+export const BUNDLE_RETURN_POLICIES = ['per_component', 'whole_bundle_only'] as const;
+export type BundleReturnPolicy = (typeof BUNDLE_RETURN_POLICIES)[number];
+export const BUNDLE_OPTION_SOURCES = ['variants', 'product_variants', 'selector'] as const;
+export type BundleOptionSource = (typeof BUNDLE_OPTION_SOURCES)[number];
+
+export const bundleDefinition = pgTable(
+  'bundle_definition',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_id: uuid('product_id')
+      .notNull()
+      .references(() => product.id, { onDelete: 'cascade' }),
+    bundle_kind: text('bundle_kind').$type<BundleKind>().notNull().default('fixed'),
+    price_strategy: text('price_strategy')
+      .$type<BundlePriceStrategy>()
+      .notNull()
+      .default('fixed_price'),
+    discount_percent: numeric('discount_percent', { precision: 7, scale: 4 }),
+    discount_amounts: jsonb('discount_amounts')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    price_rounding: text('price_rounding').$type<BundlePriceRounding>().notNull().default('none'),
+    allocation_method: text('allocation_method')
+      .$type<BundleAllocationMethod>()
+      .notNull()
+      .default('list_price'),
+    return_policy: text('return_policy')
+      .$type<BundleReturnPolicy>()
+      .notNull()
+      .default('per_component'),
+    ship_together: boolean('ship_together').notNull().default(true),
+    show_components_on_documents: boolean('show_components_on_documents').notNull().default(true),
+    discountable: boolean('discountable').notNull().default(true),
+    components_count_cache: smallint('components_count_cache').notNull().default(0),
+    min_margin_percent: numeric('min_margin_percent', { precision: 7, scale: 4 }),
+    price_managed: boolean('price_managed').notNull().default(false),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('bundle_definition_product_unique').on(t.environment_id, t.product_id),
+    check(
+      'bundle_definition_discount_percent',
+      sql`${t.discount_percent} is null or (${t.discount_percent} > 0 and ${t.discount_percent} < 100)`,
+    ),
+  ],
+);
+
+export const bundleChoiceGroup = pgTable(
+  'bundle_choice_group',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    bundle_product_id: uuid('bundle_product_id')
+      .notNull()
+      .references(() => product.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    option_source: text('option_source').$type<BundleOptionSource>().notNull().default('variants'),
+    option_variant_ids: uuid('option_variant_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    option_product_id: uuid('option_product_id').references(() => product.id),
+    option_selector: jsonb('option_selector').$type<Record<string, unknown>>(),
+    min_choices: smallint('min_choices').notNull().default(1),
+    max_choices: smallint('max_choices').notNull().default(1),
+    allow_duplicates: boolean('allow_duplicates').notNull().default(true),
+    option_surcharges: jsonb('option_surcharges')
+      .$type<Record<string, Record<string, string>>>()
+      .notNull()
+      .default({}),
+    sort_order: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('bundle_choice_group_product').on(t.environment_id, t.bundle_product_id, t.sort_order),
+    check(
+      'bundle_choice_group_choices',
+      sql`${t.min_choices} between 1 and 20 and ${t.max_choices} between ${t.min_choices} and 20`,
+    ),
+    check('bundle_choice_group_name', sql`char_length(${t.name}) between 1 and 120`),
+  ],
+);
+
+export const bundleComponent = pgTable(
+  'bundle_component',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    bundle_variant_id: uuid('bundle_variant_id')
+      .notNull()
+      .references(() => productVariant.id, { onDelete: 'cascade' }),
+    component_variant_id: uuid('component_variant_id').references(() => productVariant.id, {
+      onDelete: 'restrict',
+    }),
+    choice_group_id: uuid('choice_group_id').references(() => bundleChoiceGroup.id, {
+      onDelete: 'cascade',
+    }),
+    quantity: integer('quantity').notNull().default(1),
+    is_optional: boolean('is_optional').notNull().default(false),
+    default_selected: boolean('default_selected').notNull().default(true),
+    optional_price_deltas: jsonb('optional_price_deltas')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    allocation_weight: numeric('allocation_weight', { precision: 12, scale: 4 }),
+    sort_order: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'bundle_component_one_target',
+      sql`(${t.component_variant_id} is null) <> (${t.choice_group_id} is null)`,
+    ),
+    check('bundle_component_quantity', sql`${t.quantity} between 1 and 100`),
+    check(
+      'bundle_component_weight',
+      sql`${t.allocation_weight} is null or ${t.allocation_weight} > 0`,
+    ),
+    uniqueIndex('bundle_component_variant_unique')
+      .on(t.environment_id, t.bundle_variant_id, t.component_variant_id)
+      .where(sql`${t.component_variant_id} is not null`),
+    uniqueIndex('bundle_component_group_unique')
+      .on(t.environment_id, t.bundle_variant_id, t.choice_group_id)
+      .where(sql`${t.choice_group_id} is not null`),
+    index('bundle_component_reverse').on(t.environment_id, t.component_variant_id),
+  ],
+);
+
+export type BundleDefinitionRow = typeof bundleDefinition.$inferSelect;
+export type BundleChoiceGroupRow = typeof bundleChoiceGroup.$inferSelect;
+export type BundleComponentRow = typeof bundleComponent.$inferSelect;
