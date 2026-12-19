@@ -3,7 +3,7 @@ import { environmentOf } from '../attributes/support.js';
 import type { OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import type { LayoutStorefrontReads } from '../layouts/storefront-reads.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
-import { channelUrls, localized } from './entity-urls.js';
+import { channelUrls } from './entity-urls.js';
 import type { ContentDependencies } from './ports.js';
 import { ENTITY_PREFIX, lookupRedirect, type EntityPathResolver } from './redirects.js';
 import { visiblePages } from './storefront.js';
@@ -25,7 +25,7 @@ export function storefrontRedirectHandlers(
     const urls = await channelUrls(handlers, context, channel.id);
     const resolve: EntityPathResolver = async (type, rawId, prefix) => {
       const locale = prefix ?? input.locale ?? urls.defaultLocale;
-      const own = (path: string) => localized(path, locale, urls.defaultLocale);
+      const own = (path: string) => urls.localize(path, locale);
       if (type === 'home') return own('/');
       if (rawId === null) return null;
       const id = encodePublicId(ENTITY_PREFIX[type] ?? 'ent', rawId);

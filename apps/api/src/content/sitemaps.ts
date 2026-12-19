@@ -15,7 +15,7 @@ import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { CATEGORY_ROUTE_PREFIX } from '../categories/ports.js';
 import { resolveStorefrontChannel, type StorefrontChannel } from '../storefront/channel.js';
-import { channelUrls, localized, type EntityKind, type EntityValues } from './entity-urls.js';
+import { channelUrls, type EntityKind, type EntityValues } from './entity-urls.js';
 import { sitemapPageIds, visiblePages } from './storefront.js';
 
 // F21 §8.6, §8.7 sitemaps and robots.txt (slice F21.9, MVP part). Until F21.4 stores
@@ -262,7 +262,7 @@ export function sitemapHandlers(handlers: OperationHandlers) {
         const target =
           entry.kind === null
             ? (() => {
-                const path = localized(entry.path, locale, urls.defaultLocale);
+                const path = urls.localize(entry.path, locale);
                 return { url: urls.baseUrl ? `${urls.baseUrl}${path}` : null, path };
               })()
             : urls.of(entry.kind, entry.values, locale);

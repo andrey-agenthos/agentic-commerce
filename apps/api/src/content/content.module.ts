@@ -37,6 +37,11 @@ import {
   urlRedirectTest,
   urlRedirectUpdate,
   storefrontPageList,
+  seoSettingsGet,
+  seoSettingsPreviewTitle,
+  seoSettingsUpdate,
+  storefrontPageGet as storefrontPageGetOp,
+  storefrontSeoMeta,
 } from '@commerce/contracts';
 import { Inject, Module, Optional, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
@@ -55,6 +60,8 @@ import {
 } from './ports.js';
 import { storefrontMenuHandlers } from './storefront-menus.js';
 import { redirectHandlers } from './redirect.handlers.js';
+import { seoMetaHandlers } from './seo-meta.js';
+import { seoSettingsHandlers } from './seo-settings.js';
 import { sitemapHandlers } from './sitemaps.js';
 import { englishStarterTexts, installStarterHandler } from './starters.js';
 import { storefrontPageHandlers } from './storefront.js';
@@ -64,7 +71,7 @@ const CONTENT_DEPENDENCIES = Symbol('CONTENT_DEPENDENCIES');
 
 /**
  * Binds the F21 page type, page, menu and redirect operations and their Storefront reads (F21.3,
- * F21.5, F21.7), sitemaps and robots.txt (F21.9).
+ * F21.5, F21.7), sitemaps and robots.txt (F21.9), SEO settings and meta (F21.4, F21.8).
  */
 @Module({})
 export class ContentModule implements OnModuleInit {
@@ -157,5 +164,20 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(storefrontSitemapIndex, sitemaps.index);
     this.handlers.implement(storefrontSitemapEntries, sitemaps.entries);
     this.handlers.implement(storefrontRobotsTxt, sitemaps.robots);
+    const seo = seoSettingsHandlers(this.deps);
+    this.handlers.implement(seoSettingsGet, seo.get);
+    this.handlers.implement(seoSettingsUpdate, seo.update);
+    const meta = seoMetaHandlers({
+      handlers: this.handlers,
+      reads: new OperationStorefrontReads(this.handlers),
+      page: (input, context) =>
+        storefront.get(storefrontPageGetOp.input.parse(input), {
+          ...context,
+          operation: storefrontPageGetOp.name,
+          response: { append: () => undefined },
+        }),
+    });
+    this.handlers.implement(storefrontSeoMeta, meta.meta);
+    this.handlers.implement(seoSettingsPreviewTitle, meta.previewTitle);
   }
 }
