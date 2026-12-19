@@ -1,6 +1,9 @@
 import { defineMessage } from '../i18n';
 
 export const inputMessages = {
+  imageChoose: defineMessage({ key: 'inputs.image.choose', source: 'Choose image' }),
+  imageReplace: defineMessage({ key: 'inputs.image.replace', source: 'Replace' }),
+  imageRemove: defineMessage({ key: 'inputs.image.remove', source: 'Remove' }),
   moneyIncludesTax: defineMessage({ key: 'inputs.money.incl_tax', source: 'incl. VAT' }),
   moneyExcludesTax: defineMessage({ key: 'inputs.money.excl_tax', source: 'excl. tax' }),
   moneyInvalid: defineMessage({

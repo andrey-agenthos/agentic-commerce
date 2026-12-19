@@ -135,6 +135,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('inventory_reasons', '/settings/inventory-reasons', 'inventory:read'),
     node('payments', '/settings/payments', 'payments:read'),
     node('hosted_checkout', '/settings/checkout/hosted', 'checkouts:read'),
+    node('seo_settings', '/settings/seo', 'seo:read'),
     node('order_settings', '/settings/orders', 'channels:read'),
     node('notifications', '/settings/notifications', 'messages:read'),
     node('messaging', '/settings/messaging', 'messages:read'),

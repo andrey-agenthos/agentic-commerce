@@ -619,7 +619,11 @@ export const DEFAULT_WEBSITE_SEARCH_ACTION = {
   enabled: true,
   target_template: '{storefront_url}/search?q={search_term_string}',
 };
-export const DEFAULT_BREADCRUMBS = { enabled: true, include_home: true, home_label: { en: 'Home' } };
+export const DEFAULT_BREADCRUMBS = {
+  enabled: true,
+  include_home: true,
+  home_label: { en: 'Home' },
+};
 export const DEFAULT_DELETED_ENTITY_BEHAVIOR = {
   product: 'redirect_parent',
   category: 'redirect_parent',

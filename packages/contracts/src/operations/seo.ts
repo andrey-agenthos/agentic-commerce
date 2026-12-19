@@ -159,13 +159,10 @@ export const seoSettingsUpdate = registry.define({
   title: 'Update SEO settings',
   summary:
     'Changes SEO settings; jsonb fields are replaced per top-level key. Changing a product, category, collection or brand URL pattern needs `confirm_url_change`.',
-  input: z
-    .object(SeoSettingsFields)
-    .partial()
-    .extend({
-      confirm_url_change: z.boolean().optional(),
-      expected_version: z.number().int().optional(),
-    }),
+  input: z.object(SeoSettingsFields).partial().extend({
+    confirm_url_change: z.boolean().optional(),
+    expected_version: z.number().int().optional(),
+  }),
   output: SeoSettingsSchema,
   permissions: ['seo:write'],
   http: { method: 'PATCH', path: '/seo-settings' },
@@ -241,10 +238,13 @@ export const storefrontSeoMeta = registry.define({
       id: z.string().min(1).max(300).optional(),
       slug: z.string().min(1).max(2600).optional(),
     })
-    .refine((input) => input.type === 'home' || input.id !== undefined || input.slug !== undefined, {
-      message: 'id or slug is required',
-      path: ['id'],
-    }),
+    .refine(
+      (input) => input.type === 'home' || input.id !== undefined || input.slug !== undefined,
+      {
+        error: 'id or slug is required',
+        path: ['id'],
+      },
+    ),
   output: SeoMetaSchema,
   permissions: [],
   mcp: { exclude: true },

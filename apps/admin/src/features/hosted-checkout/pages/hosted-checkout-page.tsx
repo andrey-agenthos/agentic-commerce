@@ -14,6 +14,7 @@ import { useId, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { Field } from '../../../shared/form';
+import { ImageField } from '../../../shared/inputs';
 import { useT } from '../../../shared/i18n';
 import {
   Button,
@@ -31,7 +32,6 @@ import { usePreviews } from '../../../shared/uploads';
 import { hostedCheckoutReadinessQuery, hostedCheckoutSettingsQuery } from '../api/queries';
 import { BrandingPreview } from '../components/branding-preview';
 import { ChannelSettingsCard } from '../components/channel-settings-card';
-import { ImageField } from '../components/image-field';
 import { hostedCheckoutMessages as m } from '../lib/messages';
 import { problemText } from '../lib/problems';
 import { effectiveColors, isHex, pairsOf, type ColorKey } from '../lib/theme';

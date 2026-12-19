@@ -99,6 +99,7 @@ import { Route as OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport } from './rout
 import { Route as OrgSlugStoreSlugEnvSlugSettingsMessagingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.messaging'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsNotificationsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.notifications'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.numbering'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsSeoRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.seo'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.taxes'
 import { Route as OrgSlugStoreSlugEnvSlugTagsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.tags.index'
 import { Route as OrgSlugStoreSlugEnvSlugTemplatesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.templates.index'
@@ -643,6 +644,12 @@ const OrgSlugStoreSlugEnvSlugSettingsNumberingRoute =
     path: '/settings/numbering',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsSeoRoute =
+  OrgSlugStoreSlugEnvSlugSettingsSeoRouteImport.update({
+    id: '/settings/seo',
+    path: '/settings/seo',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
   OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport.update({
     id: '/settings/taxes',
@@ -960,6 +967,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/messaging': typeof OrgSlugStoreSlugEnvSlugSettingsMessagingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/notifications': typeof OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/seo': typeof OrgSlugStoreSlugEnvSlugSettingsSeoRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/templates/$templateId': typeof OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
@@ -1088,6 +1096,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/messaging': typeof OrgSlugStoreSlugEnvSlugSettingsMessagingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/notifications': typeof OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/seo': typeof OrgSlugStoreSlugEnvSlugSettingsSeoRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/templates/$templateId': typeof OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
@@ -1220,6 +1229,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/messaging': typeof OrgSlugStoreSlugEnvSlugSettingsMessagingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/notifications': typeof OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/numbering': typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/seo': typeof OrgSlugStoreSlugEnvSlugSettingsSeoRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/taxes': typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   '/$orgSlug/$storeSlug/$envSlug/templates/$templateId': typeof OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute
   '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature': typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
@@ -1353,6 +1363,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/messaging'
     | '/$orgSlug/$storeSlug/$envSlug/settings/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/seo'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/templates/$templateId'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
@@ -1481,6 +1492,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/messaging'
     | '/$orgSlug/$storeSlug/$envSlug/settings/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/seo'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/templates/$templateId'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
@@ -1612,6 +1624,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/messaging'
     | '/$orgSlug/$storeSlug/$envSlug/settings/notifications'
     | '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/seo'
     | '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
     | '/$orgSlug/$storeSlug/$envSlug/templates/$templateId'
     | '/$orgSlug/$storeSlug/$envSlug/upgrade/$feature'
@@ -2316,6 +2329,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/seo': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/seo'
+      path: '/settings/seo'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/seo'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSeoRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/taxes': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
       path: '/settings/taxes'
@@ -2700,6 +2720,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsMessagingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMessagingRoute
   OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute
   OrgSlugStoreSlugEnvSlugSettingsNumberingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
+  OrgSlugStoreSlugEnvSlugSettingsSeoRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSeoRoute
   OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute: typeof OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
@@ -2830,6 +2851,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute,
     OrgSlugStoreSlugEnvSlugSettingsNumberingRoute:
       OrgSlugStoreSlugEnvSlugSettingsNumberingRoute,
+    OrgSlugStoreSlugEnvSlugSettingsSeoRoute:
+      OrgSlugStoreSlugEnvSlugSettingsSeoRoute,
     OrgSlugStoreSlugEnvSlugSettingsTaxesRoute:
       OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
     OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute:
