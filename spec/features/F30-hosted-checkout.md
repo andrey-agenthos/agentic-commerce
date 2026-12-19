@@ -814,6 +814,17 @@ Parallelization: after F30.2, slices F30.3 and F30.4 in parallel; F30.9 and F30.
 
 **F30.11 dashboard as built, MVP part.** Settings › Hosted checkout (`/settings/checkout/hosted`, nav item after Payments, `checkouts:read`; writes need `checkouts:configure`): status with the readiness checks and enable/disable; branding of the environment (logo and icon from the asset picker, the seven colours with the §8.8 contrast check shown before saving and `CONTRAST_TOO_LOW` from the API, font, corners, header alignment, mobile summary, notice, express checkout) saved with `hosted_checkout_settings.update` and `expected_version`, with a live preview; one card per channel (on/off, store and cart URL, confirmation mode with the thank-you URL, other return origins, recovery target) saved with `hosted_checkout_channel_settings.update`. Only explicitly set colours are sent, so the others keep inheriting the store branding. The page applies them through `hosted_checkout.config_get` (theme, notice). Notice translations (`hosted_checkout_settings_translation`), previews and permalinks are not built.
 
+**F30.6 order summary as built, MVP part.** The summary of the hosted page calls F15 directly, one Storefront operation per action, as a server action of the page:
+- **Lines:** quantity − and + call `checkout.lines_update`, and Remove calls `checkout.lines_delete`. Gift and bundle component lines show no controls (F15 `LINE_NOT_EDITABLE`).
+- **Line problems (§8.4):** each line's blocking problems are listed under it, with Remove.
+- **`PRICE_CHANGED`:** shows a summary banner with "Accept new prices", which calls `checkout.acknowledge_price_changes`.
+- **Promo codes:** a field and Apply call `checkout.promo_code_add`. Applied codes are listed with their discount and a Remove action (`checkout.promo_code_remove`). An `inactive` code shows its F13 `error_code` text from the `errors` catalog.
+- **Gift cards:** code and an optional PIN call `checkout.gift_card_add`. Attached cards are listed by their last four characters with the applied amount or the inactive reason, and Remove calls `checkout.gift_card_remove`. `GIFT_CARD_INVALID` is shown under the field.
+- **Store credit:** a switch, shown only when the checkout belongs to a signed-in customer, calls `checkout.store_credit_set` with `use`. The page asks for no amount, so F15 applies as much as it can.
+- **Amount due:** when gift cards or store credit pay part of the total, the summary shows them and the amount due (`totals.amount_due`). The card payment is for the amount due.
+- **Every action reloads the page's checkout.** Errors are shown under the control that caused them.
+- **Not built:** loyalty points (F20), gift options (`checkout.gift_select` / `gift_decline`), the gift message and the `MINIMUM_ORDER_AMOUNT_NOT_REACHED` banner beyond the generic problem list.
+
 ## 17. Open questions
 
 1. **Hosted customer account pages** (order history, returns, address book): not decided. Recommendation: wait for demand from hosted-checkout merchants; the order page by token covers confirmation emails.
