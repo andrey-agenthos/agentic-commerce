@@ -142,6 +142,7 @@ export const contentMessages = {
       prefix: m('types.column.prefix', 'URL prefix'),
       pages: m('types.column.pages', 'Pages'),
       routable: m('types.column.routable', 'Has URLs'),
+      attributes: m('types.column.attributes', 'Attributes'),
     },
     filters: { name: m('types.filter.name', 'Name') },
     form: {
@@ -157,6 +158,57 @@ export const contentMessages = {
       save: m('types.form.save', 'Save'),
       cancel: m('types.form.cancel', 'Cancel'),
       failed: m('types.form.failed', 'The content model could not be saved.'),
+    },
+    starter: {
+      open: m('types.starter.open', 'Install starter models'),
+      title: m('types.starter.title', 'Install starter models'),
+      description: m(
+        'types.starter.description',
+        'Ready-made content models with their attributes. You can rename and change them afterwards.',
+      ),
+      install: m('types.starter.install', 'Install'),
+      cancel: m('types.starter.cancel', 'Cancel'),
+      installed: m('types.starter.installed', 'Installed'),
+      failed: m('types.starter.failed', 'The starter models could not be installed.'),
+      done: m(
+        'types.starter.done',
+        '{count, plural, one {# model installed} other {# models installed}}',
+      ),
+      skipped: m(
+        'types.starter.skipped',
+        '{name} was not installed: {reason, select, url_prefix_taken {another model uses its URL prefix} attribute_conflict {an attribute with the slug {attribute} already exists} requirement_skipped {the author model could not be installed} other {it already exists}}.',
+      ),
+      templates: {
+        blog_post: m('types.starter.blog_post', 'Blog post'),
+        author: m('types.starter.author', 'Author'),
+        size_guide: m('types.starter.size_guide', 'Size guide'),
+        store_location: m('types.starter.store_location', 'Store location'),
+        faq: m('types.starter.faq', 'FAQ'),
+        landing_page: m('types.starter.landing_page', 'Landing page'),
+      },
+      details: {
+        blog_post: m(
+          'types.starter.blog_post_details',
+          'Under /blog. Author, cover image, tags, category and reading time. Installs Author too.',
+        ),
+        author: m(
+          'types.starter.author_details',
+          'Under /authors. Avatar, job title and social links.',
+        ),
+        size_guide: m(
+          'types.starter.size_guide_details',
+          'Without its own URL. Size system and the categories it applies to.',
+        ),
+        store_location: m(
+          'types.starter.store_location_details',
+          'Under /stores. Address, coordinates, phone, opening hours, photo and services.',
+        ),
+        faq: m('types.starter.faq_details', 'Under /faq. Question topics.'),
+        landing_page: m(
+          'types.starter.landing_page_details',
+          'Root pages such as /summer-sale. Hero image, headline, button and campaign.',
+        ),
+      },
     },
   },
   redirects: {

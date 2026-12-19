@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
@@ -24,6 +24,17 @@ const TYPE = {
   sitemap_priority: null,
   sitemap_changefreq: null,
   template_hint: null,
+  role_attribute_map: {},
+  attributes: [
+    {
+      attribute_id: 'atr_1',
+      attribute_group_id: null,
+      sort: 0,
+      is_required: null,
+      is_filterable: false,
+      is_list_column: false,
+    },
+  ],
   sort: 0,
   page_count: 1,
   metadata: {},
@@ -92,6 +103,8 @@ function render(path: string, permissions: string[]) {
       const method = init?.method ?? 'GET';
       if (method !== 'GET') {
         sent.push({ url, method, body: init?.body ? JSON.parse(init.body as string) : null });
+        if (url.includes('/install-starter'))
+          return json(200, { created: [TYPE], skipped: [], attributes_created: [] });
         if (url.includes('/publish'))
           return json(200, { ...PAGE_ROW, status: 'published', state: 'published', version: 3 });
         return json(method === 'POST' ? 201 : 200, { ...PAGE_ROW, id: 'pag_2', title: 'Returns' });
@@ -152,5 +165,32 @@ describe('pages (F21.3)', () => {
   it('lists content models', async () => {
     render(`${BASE}/page-types`, ['page_types:read', 'page_types:write']);
     expect(await screen.findByRole('link', { name: 'Information page' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Attributes' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Install starter models' })).toBeNull();
+  });
+
+  it('installs starter models (F21.2)', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/page-types`, [
+      'page_types:read',
+      'page_types:write',
+      'attributes:write',
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Install starter models' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Install starter models' });
+    const install = within(dialog).getByRole('button', { name: 'Install' });
+    expect((install as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole('checkbox', { name: /Blog post/ }));
+    await user.click(install);
+    await waitFor(() => {
+      expect(sent).toContainEqual({
+        url: '/env/api/page-type/install-starter',
+        method: 'POST',
+        body: { templates: ['blog_post'] },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Install starter models' })).toBeNull();
+    });
   });
 });

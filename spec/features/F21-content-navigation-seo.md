@@ -1504,6 +1504,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - `blog_post` installs `author` first and references it (`reference_type_ids`, AC-F21-01).
   - A template whose page type slug exists is skipped and reported (`skipped[]` with `reason: exists`).
   - Role maps: `blog_post` maps author, image, tags, category and reading time. `store_location` maps the address, geo, telephone and opening-hours roles.
+- *Dashboard:* the Content models list has the Attributes column and **Install starter models** (§12.1): a modal with a checkbox card per template; templates whose slug exists show "Installed". Skipped templates are reported in toasts. The button needs `page_types:write` and `attributes:write`.
 - *Deferred:* the dashboard attribute editor of a content model (F21.12), page attribute values and their editors (F06 `page_attribute_value`, then F21.12), attribute filters of `page.list` (F21.11).
 
 **F21.7 as built, MVP part (phase 1B).** Menus without F21.4:

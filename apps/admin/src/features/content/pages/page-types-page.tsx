@@ -11,6 +11,7 @@ import { ListPage, type ListSearch } from '../../../shared/list';
 import { Button, Dialog, Input } from '../../../shared/ui';
 import { contentMessages as m } from '../lib/messages';
 import { pageTypesList } from '../lib/pages-list';
+import { StarterDialog } from './starter-dialog';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/page-types/');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
@@ -32,6 +33,19 @@ export function PageTypesPage() {
   const { environmentId } = storeRoute.useRouteContext();
   const { api } = router.options.context;
   const { data: context } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
+  const t = useT();
+  const [starter, setStarter] = useState(false);
+  const canInstall =
+    can(context.permissions, 'page_types:write') && can(context.permissions, 'attributes:write');
+  const openStarter = canInstall ? (
+    <Button
+      onClick={() => {
+        setStarter(true);
+      }}
+    >
+      {t(m.types.starter.open)}
+    </Button>
+  ) : null;
   const close = () => {
     void navigate({ search: (previous) => ({ ...previous, item: undefined }) });
   };
@@ -55,7 +69,16 @@ export function PageTypesPage() {
         onOpen={(href) => {
           void router.navigate({ href });
         }}
+        headerActions={openStarter}
+        emptyActions={openStarter}
       />
+      {starter ? (
+        <StarterDialog
+          onClose={() => {
+            setStarter(false);
+          }}
+        />
+      ) : null}
       {search.item === undefined ? null : (
         <PageTypeDialog
           key={search.item}
