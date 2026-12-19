@@ -46,7 +46,7 @@ pnpm --filter @commerce/admin dev
 - **Worker:** needs Postgres (`DATABASE_URL_APP`, `DATABASE_URL_PLATFORM`) and Redis (`REDIS_URL`). It has no HTTP server; watch its log output.
 - **Admin:** Vite dev server on 5173. It proxies the API calls to `localhost:4000` (see below).
 
-> The admin dev server proxies `/org/api` and `/env/api` to the API on `localhost:4000`, sending `Host: api.localhost` (the API picks the surface from the host, and `PLATFORM_DOMAIN=localhost`). The dashboard origin is `http://localhost:5173`; `DASHBOARD_BASE_URL` and `AUTH_ALLOWED_ORIGINS` in `.env.example` match it. If your `.env` was copied earlier, update those two values.
+> The admin dev server proxies `/org/api` and `/env/api` to the API on `localhost:4000`, sending `Host: api.localhost` (the API picks the surface from the host, and `PLATFORM_DOMAIN=localhost`). The dashboard origin is `http://localhost:5173`; `DASHBOARD_BASE_URL` and `AUTH_ALLOWED_ORIGINS` in `.env.example` match it. If your `.env` was copied earlier, update those two values. A second stack (the shops' `pnpm demo`) moves the dashboard with `ADMIN_PORT` and its API with `ADMIN_API_URL`; the API's `DASHBOARD_BASE_URL` and `AUTH_ALLOWED_ORIGINS` must then name that port, or every change in the dashboard fails with ORIGIN_NOT_ALLOWED.
 
 ### Production-style run
 
