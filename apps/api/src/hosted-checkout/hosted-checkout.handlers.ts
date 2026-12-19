@@ -12,6 +12,9 @@ import {
   shippingMethodList,
   storeSettingsGet,
   storefrontCheckoutGet,
+  variantGet,
+  variantList,
+  PERMALINK_BUTTON_LABEL,
   type HostedCheckoutSettings,
   type Operation,
   type hostedCheckoutChannelSettingsList,
@@ -20,6 +23,7 @@ import {
   type hostedCheckoutDisable,
   type hostedCheckoutEnable,
   type hostedCheckoutHandoffRedeem,
+  type hostedCheckoutPermalinkBuild,
   type hostedCheckoutReadiness,
   type hostedCheckoutSettingsGet,
   type hostedCheckoutSettingsUpdate,
@@ -542,6 +546,8 @@ export function hostedCheckoutHandlers(
           own.confirmation_mode === 'redirect' ? own.success_url_template : null,
         summary_on_mobile: settings.summary_on_mobile,
         order_page_enabled: settings.order_page_enabled,
+        cart_permalinks_enabled: settings.cart_permalinks_enabled,
+        permalink_max_lines: settings.permalink_max_lines,
         test_mode: environment.kind !== 'production',
       };
     }) satisfies OperationHandler<typeof hostedCheckoutConfigGet>,
@@ -593,6 +599,80 @@ export function hostedCheckoutHandlers(
         expires_at: new Date(claims.exp * 1000).toISOString(),
       };
     }) satisfies OperationHandler<typeof hostedCheckoutUrlCreate>,
+
+    permalinkBuild: (async (input, context) => {
+      const environment = environmentOf(context);
+      const settings = await settingsRow(environment.id);
+      if (!settings.cart_permalinks_enabled) throw hostedCheckoutError('PERMALINKS_DISABLED');
+      if (input.items.length > settings.permalink_max_lines) {
+        throw hostedCheckoutError('TOO_MANY_LINES', 'items', {
+          maximum: settings.permalink_max_lines,
+        });
+      }
+      const channel = await invoke(handlers, channelGet, { id: input.channel_id }, context);
+      const warnings: { code: string; ref: string }[] = [];
+      // SKUs become variant ids (F07 `variant.list`), so the link survives a SKU change.
+      const skus = input.items.flatMap((item) => (item.sku === undefined ? [] : [item.sku]));
+      const bySku = new Map<string, string>();
+      if (skus.length > 0) {
+        const found = await invoke(
+          handlers,
+          variantList,
+          { first: 100, catalog_filter: { skus } },
+          context,
+        );
+        for (const variant of found.items) {
+          if (variant.sku !== null) bySku.set(variant.sku, variant.id);
+        }
+      }
+      const lines: { id: string; sku: string | null; quantity: number }[] = [];
+      for (const item of input.items) {
+        if (item.sku !== undefined) {
+          const id = bySku.get(item.sku);
+          if (id === undefined) warnings.push({ code: 'VARIANT_NOT_FOUND', ref: item.sku });
+          else lines.push({ id, sku: item.sku, quantity: item.quantity });
+          continue;
+        }
+        const ref = item.variant_id ?? '';
+        try {
+          const variant = await invoke(handlers, variantGet, { id: ref }, context);
+          lines.push({ id: variant.id, sku: variant.sku, quantity: item.quantity });
+        } catch {
+          warnings.push({ code: 'VARIANT_NOT_FOUND', ref });
+        }
+      }
+      // A variant the channel does not sell is skipped when the link is opened (§8.7).
+      const known = lines.flatMap((line) => (line.sku === null ? [] : [line.sku]));
+      if (known.length > 0) {
+        const sellable = await invoke(
+          handlers,
+          variantList,
+          {
+            first: 100,
+            catalog_filter: { skus: known, purchasable: { channel: channel.slug, value: true } },
+          },
+          context,
+        );
+        const ok = new Set(sellable.items.map((variant) => variant.id));
+        for (const line of lines) {
+          if (line.sku !== null && !ok.has(line.id)) {
+            warnings.push({ code: 'VARIANT_NOT_PURCHASABLE', ref: line.sku });
+          }
+        }
+      }
+      const query = new URLSearchParams({
+        items: lines.map((line) => `${line.id}:${String(line.quantity)}`).join(','),
+      });
+      if (input.code !== undefined) query.set('code', input.code);
+      if (input.locale !== undefined) query.set('locale', input.locale);
+      const url = `${checkoutBase(deps.platformUrl, environment.id)}/cart/${channel.slug}?${query.toString().replaceAll('%3A', ':').replaceAll('%2C', ',')}`;
+      const href = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+      return {
+        url,
+        html_snippet: `<a href="${href}" class="buy-button">${PERMALINK_BUTTON_LABEL.source}</a>`,
+        warnings,
+      };
+    }) satisfies OperationHandler<typeof hostedCheckoutPermalinkBuild>,
 
     handoffRedeem: (async (input, context) => {
       const environment = environmentOf(context);

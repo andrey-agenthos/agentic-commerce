@@ -13,6 +13,7 @@ import {
   startPayment,
   type Call,
 } from '../../../../lib/payment';
+import { changeQuantity } from '../../../../lib/summary';
 
 // The steps of the page (§8.4), each one Storefront operation of F15/F16 (BR-F30-04).
 
@@ -211,5 +212,82 @@ async function rememberTransaction(id: string, transactionId: string, secure: bo
     sameSite: 'lax',
     path: '/',
     maxAge: 60 * 60,
+  });
+}
+
+// F30.6 order summary: lines, codes and tenders (F15 operations, one per action).
+
+/** One step of a line's quantity (F30.6); the last unit removes the line. */
+export async function stepQuantity(
+  env: string,
+  id: string,
+  lineId: string,
+  quantity: number,
+  delta: 1 | -1,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await changeQuantity(call, id, { id: lineId, quantity }, delta);
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.lines_delete`. */
+export async function removeLine(env: string, id: string, lineId: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/lines/delete`, { line_ids: [lineId] });
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.acknowledge_price_changes` for every line (§8.4 "Accept new prices"). */
+export async function acceptPrices(env: string, id: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/acknowledge-price-changes`, {});
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.promo_code_add` / `promo_code_remove`. */
+export async function promoCode(
+  env: string,
+  id: string,
+  code: string,
+  remove: boolean,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/promo-codes${remove ? '/remove' : ''}`, { code: code.trim() });
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.gift_card_add`; the PIN only when the shopper typed one. */
+export async function addGiftCard(
+  env: string,
+  id: string,
+  code: string,
+  pin: string,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/gift-cards`, {
+      code: code.trim(),
+      ...(pin.trim() === '' ? {} : { pin: pin.trim() }),
+    });
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.gift_card_remove` by the card's last four characters. */
+export async function removeGiftCard(env: string, id: string, last4: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/gift-cards/remove`, { last4 });
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.store_credit_set` without an amount: as much as F15 can apply. */
+export async function setStoreCredit(env: string, id: string, use: boolean): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/store-credit`, { use });
+    return { ok: true };
   });
 }

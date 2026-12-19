@@ -24,6 +24,7 @@ import {
   type PaymentAction,
   type StepResult,
 } from './actions';
+import { OrderSummary } from './order-summary';
 
 // The sections of §8.4 (contact, delivery, payment) and the order summary. Each step calls one
 // server action; the page re-renders from the checkout after it.
@@ -51,6 +52,8 @@ type Props = {
   paymentNotice: 'failed' | 'pending' | null;
   /** Why the payment failed, grouped from F16 `failure_code` (§8.5). */
   declineReason: DeclineReason;
+  /** Items of the cart link that could not be added (§8.7). */
+  skipped: number;
   deliveryOptions: DeliveryOption[];
   paymentOptions: PaymentOption[];
   locale: string | null;
@@ -183,6 +186,11 @@ export function CheckoutForm(props: Props) {
   return (
     <main className="hc-main">
       <div>
+        {props.skipped > 0 && (
+          <p className="hc-notice" role="status">
+            {t.t(m.skipped, { count: props.skipped })}
+          </p>
+        )}
         {props.paymentNotice !== null && errors.length === 0 && (
           <p className="hc-error" role="alert">
             {t.t(
@@ -427,40 +435,13 @@ export function CheckoutForm(props: Props) {
         </section>
       </div>
 
-      <aside className="hc-summary" aria-labelledby="hc-summary">
-        <h2 id="hc-summary">{t.t(m.summary)}</h2>
-        {props.notice ? <p className="hc-muted">{props.notice}</p> : null}
-        {c.lines.map((line) => (
-          <div className="hc-line" key={line.id}>
-            <span>
-              {line.variant?.product.name ?? line.variant?.name}
-              <br />
-              <span className="hc-muted">{t.t(m.quantity, { quantity: line.quantity })}</span>
-            </span>
-            <span>{fmt(line.total.gross)}</span>
-          </div>
-        ))}
-        <div className="hc-line">
-          <span>{t.t(m.subtotal)}</span>
-          <span>{fmt(c.totals.subtotal.gross)}</span>
-        </div>
-        {c.delivery ? (
-          <div className="hc-line">
-            <span>{t.t(m.shipping)}</span>
-            <span>{fmt(c.totals.shipping.gross)}</span>
-          </div>
-        ) : null}
-        {Number(c.totals.discount_total) > 0 && (
-          <div className="hc-line">
-            <span>{t.t(m.discount)}</span>
-            <span>{fmt(String(-Number(c.totals.discount_total)))}</span>
-          </div>
-        )}
-        <div className="hc-total">
-          <span>{t.t(m.total)}</span>
-          <span>{fmt(c.totals.total.gross)}</span>
-        </div>
-      </aside>
+      <OrderSummary
+        environment={environment}
+        checkout={c}
+        notice={props.notice}
+        locale={locale}
+        ui={props.ui}
+      />
     </main>
   );
 }

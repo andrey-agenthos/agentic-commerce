@@ -477,3 +477,57 @@ describe('handoff (F30.4)', () => {
     expect((await app.eventsOf('hosted_checkout.disabled')).length).toBe(1);
   });
 });
+
+describe('permalink builder (F30.9)', () => {
+  async function variant(published: boolean): Promise<{ id: string; sku: string }> {
+    const sku = `HCP-${String((sequence += 1))}-${String(Date.now())}`;
+    const made = ok<{ variants: { id: string }[] }>(
+      await post('/product', {
+        product_type: productType,
+        name: uniqueName('Tie'),
+        status: 'active',
+        channel_listings: [
+          {
+            channel: ba.id,
+            is_published: published,
+            ...(published ? { published_at: ago(5), available_for_purchase_at: ago(1) } : {}),
+          },
+        ],
+        variants: [{ sku, channel_listings: [{ channel: ba.id, price: '20.00' }] }],
+      }),
+      201,
+    );
+    return { id: made.variants[0]?.id as string, sku };
+  }
+  const build = (body: Json) => post('/hosted-checkout/permalink', body);
+
+  it('resolves SKUs to variant ids and warns about the rest (US-F30-40)', async () => {
+    const tie = await variant(true);
+    const hidden = await variant(false);
+    const body = {
+      channel_id: ba.id,
+      items: [
+        { sku: tie.sku, quantity: 2 },
+        { sku: 'NO-SUCH-SKU', quantity: 1 },
+        { variant_id: hidden.id, quantity: 1 },
+      ],
+      code: 'WELCOME10',
+    };
+    expect(errorOf(await build(body))).toMatchObject({ code: 'PERMALINKS_DISABLED' });
+    ok(await patch('/hosted-checkout/settings', { cart_permalinks_enabled: true }));
+
+    const built = ok<{ url: string; html_snippet: string; warnings: Json[] }>(await build(body));
+    expect(built.url).toMatch(
+      new RegExp(`/env_\\w+/cart/ba\\?items=${tie.id}:2,${hidden.id}:1&code=WELCOME10$`),
+    );
+    expect(built.html_snippet).toContain('class="buy-button">Buy now</a>');
+    expect(built.html_snippet).toContain('&amp;code=WELCOME10');
+    expect(built.warnings).toEqual([
+      { code: 'VARIANT_NOT_FOUND', ref: 'NO-SUCH-SKU' },
+      { code: 'VARIANT_NOT_PURCHASABLE', ref: hidden.sku },
+    ]);
+
+    ok(await patch('/hosted-checkout/settings', { permalink_max_lines: 1 }));
+    expect(errorOf(await build(body))).toMatchObject({ code: 'TOO_MANY_LINES', field: 'items' });
+  });
+});
