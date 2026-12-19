@@ -98,6 +98,7 @@ import {
   reviewSettingsGet,
   reviewSettingsUpdate,
   reviewSubmit,
+  reviewTokenInfo,
   reviewUpdate,
   reviewVote,
   storefrontReviewDelete,
@@ -126,6 +127,7 @@ import { authHandlers } from './auth.handlers.js';
 import { customerHandlers } from './customer.handlers.js';
 import { groupHandlers } from './group.handlers.js';
 import { GROUPS_JOB, groupsTick } from './groups.js';
+import { REVIEW_REQUESTS_JOB, reviewRequestsTick } from './review-requests.js';
 import { noteHandlers } from './note.handlers.js';
 import {
   resolveCustomerDependencies,
@@ -150,6 +152,7 @@ export class CustomersModule
   readonly #log = new Logger('CustomersModule');
   #rfm: RunningJobs | undefined;
   #groups: RunningJobs | undefined;
+  #reviewRequests: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -241,6 +244,7 @@ export class CustomersModule
     this.handlers.implement(reviewListForProduct, r.listForProduct);
     this.handlers.implement(reviewGetSummary, r.getSummary);
     this.handlers.implement(reviewSubmit, r.submit);
+    this.handlers.implement(reviewTokenInfo, r.tokenInfo);
     this.handlers.implement(storefrontReviewUpdate, r.storefrontUpdate);
     this.handlers.implement(storefrontReviewDelete, r.storefrontDelete);
     this.handlers.implement(reviewVote, r.vote);
@@ -302,10 +306,21 @@ export class CustomersModule
       connection,
       onError,
     });
+    // F14.14 §8.15: review requests that are due.
+    this.#reviewRequests = startJobProcessor(REVIEW_REQUESTS_JOB, () => this.sendReviewRequests(), {
+      connection,
+      onError,
+    });
+  }
+
+  /** F14.14: one run of the review request job (also called by tests). */
+  sendReviewRequests(): Promise<number> {
+    return reviewRequestsTick(this.handlers, this.deps);
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#rfm?.stop();
     await this.#groups?.stop();
+    await this.#reviewRequests?.stop();
   }
 }

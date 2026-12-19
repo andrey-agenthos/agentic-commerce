@@ -23,6 +23,7 @@ import {
   type reviewReportResolve,
   type reviewReportsList,
   type reviewSubmit,
+  type reviewTokenInfo,
   type reviewUpdate,
   type reviewVote,
   type storefrontReviewDelete,
@@ -40,6 +41,7 @@ import {
   normalizeText,
   type ModerationResult,
 } from './review-moderation.js';
+import { hashReviewToken } from './review-requests.js';
 import { loadReviewSettings, type LoadedReviewSettings } from './review-settings.js';
 import {
   applyDelta,
@@ -239,7 +241,7 @@ async function eventData(row: ReviewRow) {
   };
 }
 
-const ORDER_LINE_PREFIX = 'oln';
+const ORDER_LINE_PREFIX = 'orl';
 
 export function reviewHandlers(deps: CustomerDependencies) {
   const catalog = deps.reviewCatalog;
@@ -403,7 +405,7 @@ export function reviewHandlers(deps: CustomerDependencies) {
       channelId: string | null;
       author: AuthorInput;
       orderLineId?: string;
-      source: 'storefront' | 'admin' | 'import';
+      source: 'storefront' | 'admin' | 'import' | 'review_request';
       status?: Status;
       verifiedHistorical?: boolean;
       publishedAt?: Date;
@@ -618,9 +620,79 @@ export function reviewHandlers(deps: CustomerDependencies) {
     return presentAdmin(row, await extrasOf([row], { publicOnly: false }));
   }
 
+  /** The sent, unexpired review request of a token (F14.14), as raw ids. */
+  async function requestRow(token: string) {
+    const [row] = await db
+      .select()
+      .from(schema.reviewRequest)
+      .where(eq(schema.reviewRequest.token_hash, hashReviewToken(token)))
+      .limit(1);
+    if (!row?.token_expires_at || row.status !== 'sent' || row.token_expires_at <= deps.now()) {
+      throw customerError('INVALID_TOKEN', 'review_token');
+    }
+    return row;
+  }
+
+  async function requestOf(token: string, productRef: string) {
+    const row = await requestRow(token);
+    const product = decodePublicId('prd', productRef);
+    const orderLineId = product === undefined ? undefined : row.order_lines[product];
+    if (orderLineId === undefined) throw invalid('product_id', 'not_in_review_request');
+    return { ...row, orderLineId };
+  }
+
   return {
     // -------------------------------------------------------------------------------------------
     // Storefront (§9.8)
+
+    tokenInfo: (async (input, context) => {
+      const environmentId = environmentOf(context).id;
+      const row = await requestRow(input.review_token);
+      const products = await deps.reviewCatalog.products(environmentId, row.product_ids);
+      const reviewed = new Set(
+        (
+          await db
+            .select({ product_id: schema.productReview.product_id })
+            .from(schema.productReview)
+            .where(
+              and(
+                inArray(schema.productReview.product_id, row.product_ids),
+                sql`${schema.productReview.deleted_at} is null`,
+                row.customer_id === null
+                  ? sql`${schema.productReview.author_email} = ${row.email}`
+                  : eq(schema.productReview.customer_id, row.customer_id),
+              ),
+            )
+        ).map((entry) => entry.product_id),
+      );
+      const [customer] = row.customer_id
+        ? await db
+            .select()
+            .from(schema.customer)
+            .where(eq(schema.customer.id, row.customer_id))
+            .limit(1)
+        : [];
+      const settings = await loadReviewSettings(environmentId);
+      return {
+        valid: true as const,
+        products: row.product_ids.flatMap((id) => {
+          const product = products.get(id);
+          const line = row.order_lines[id];
+          if (!product || line === undefined) return [];
+          return [
+            {
+              product: { id: encodePublicId('prd', id), name: product.name, slug: product.slug },
+              order_line_id: encodePublicId(ORDER_LINE_PREFIX, line),
+              already_reviewed: reviewed.has(id),
+            },
+          ];
+        }),
+        author_name_default: customer
+          ? displayName(settings.display_name_format, customer.first_name, customer.last_name)
+          : null,
+        expires_at: (row.token_expires_at ?? deps.now()).toISOString(),
+      };
+    }) satisfies OperationHandler<typeof reviewTokenInfo>,
 
     listForProduct: (async (input, context) => {
       const environmentId = environmentOf(context).id;
@@ -700,7 +772,31 @@ export function reviewHandlers(deps: CustomerDependencies) {
       const settings = await storefrontSettings(context);
       const channel = await resolveStorefrontChannel(context, { channel: input.channel });
       let author: AuthorInput;
-      if (context.customer) {
+      // F14.14: a review request token names the author and the order line of the product.
+      const request = input.review_token
+        ? await requestOf(input.review_token, input.product_id)
+        : null;
+      if (request) {
+        const [customer] = request.customer_id
+          ? await db
+              .select()
+              .from(schema.customer)
+              .where(eq(schema.customer.id, request.customer_id))
+              .limit(1)
+          : [];
+        const name =
+          input.author_name ??
+          (customer
+            ? displayName(settings.display_name_format, customer.first_name, customer.last_name)
+            : null);
+        if (!name) throw invalid('author_name', 'required');
+        author = {
+          customerId: request.customer_id,
+          email: customer?.email ?? request.email,
+          name,
+          location: input.author_location ?? null,
+        };
+      } else if (context.customer) {
         const [customer] = await db
           .select()
           .from(schema.customer)
@@ -733,9 +829,11 @@ export function reviewHandlers(deps: CustomerDependencies) {
       const title = normalizeText(input.title);
       const body = normalizeText(input.body);
       assertText(settings, title, body);
-      const orderLineId = input.order_line_id
-        ? decodeId(ORDER_LINE_PREFIX, input.order_line_id, 'order_line_id')
-        : undefined;
+      const orderLineId = request
+        ? request.orderLineId
+        : input.order_line_id
+          ? decodeId(ORDER_LINE_PREFIX, input.order_line_id, 'order_line_id')
+          : undefined;
       if (!product.published && orderLineId === undefined) {
         // BR-F14-41: an unpublished product takes reviews only from its verified buyers.
         const bought = await deps.reviewPurchases.verify(
@@ -756,7 +854,7 @@ export function reviewHandlers(deps: CustomerDependencies) {
         channelId: channel.id,
         author,
         ...(orderLineId === undefined ? {} : { orderLineId }),
-        source: 'storefront',
+        source: request ? 'review_request' : 'storefront',
       });
       const extras = await extrasOf([row], { publicOnly: false });
       return {

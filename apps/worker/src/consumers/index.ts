@@ -8,6 +8,7 @@ import { discountCatalogConsumer } from './discounts.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
+import { reviewRequestConsumer } from './reviews.js';
 import { searchIndexingConsumer } from './search.js';
 import { webhookConsumer } from './webhooks.js';
 import { wishlistPriceDropConsumer } from './wishlists.js';
@@ -39,6 +40,8 @@ export const consumers: ConsumerDefinition[] = [
   automationProfileConsumer,
   // F14.11: price drops of wished items.
   wishlistPriceDropConsumer,
+  // F14.14: delivered and fulfilled fulfillments schedule review requests.
+  reviewRequestConsumer,
   // F22 (B1A.1): order events post the sales ledger and the daily product rollup.
   analyticsSalesConsumer,
   // F22.4 §8.11: catalogue changes become search index tasks.

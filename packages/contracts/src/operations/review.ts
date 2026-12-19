@@ -296,6 +296,8 @@ export const reviewSubmit = registry.define({
     author_location: z.string().max(100).nullable().optional(),
     order_line_id: Id.optional(),
     channel: ChannelRef.optional(),
+    /** F14.14: the token of a review request; the review is a verified purchase of its order line. */
+    review_token: z.string().min(20).max(200).optional(),
   }),
   output: z.object({
     review: OwnReviewSchema,
@@ -304,6 +306,30 @@ export const reviewSubmit = registry.define({
   }),
   permissions: [],
   http: { method: 'POST', path: '/reviews' },
+});
+
+export const reviewTokenInfo = registry.define({
+  name: 'review.token_info',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Read a review request token',
+  summary:
+    'The products a review request invites the shopper to review (§8.15), whether each is already reviewed, and when the token expires. An unknown or expired token is INVALID_TOKEN.',
+  input: z.object({ review_token: z.string().min(20).max(200) }),
+  output: z.object({
+    valid: z.literal(true),
+    products: z.array(
+      z.object({
+        product: z.object({ id: z.string(), name: z.string(), slug: z.string() }),
+        order_line_id: z.string(),
+        already_reviewed: z.boolean(),
+      }),
+    ),
+    author_name_default: z.string().nullable(),
+    expires_at: z.iso.datetime(),
+  }),
+  permissions: [],
+  http: { method: 'POST', path: '/review/token-info' },
 });
 
 export const storefrontReviewUpdate = registry.define({
@@ -777,4 +803,50 @@ export const reviewSettingsUpdated = reviewEvent(
   z.object({ changed_fields: z.array(z.string()) }),
   { changed_fields: ['auto_publish_mode'] },
   'review_settings',
+);
+
+export const reviewRequestDue = reviewEvent(
+  'review.request_due',
+  'A review request is due for a fulfillment (§8.15): F19 journeys turn it into a message with one review link per product.',
+  z.object({
+    order_id: z.string(),
+    order_number: z.string().nullable(),
+    fulfillment_id: z.string(),
+    customer_id: z.string().nullable(),
+    email: z.string().nullable(),
+    locale: z.string(),
+    channel_id: z.string(),
+    products: z.array(
+      z.object({
+        product_id: z.string(),
+        variant_id: z.string().nullable(),
+        order_line_id: z.string(),
+        name: z.string(),
+        review_url: z.string().nullable(),
+      }),
+    ),
+    review_token: z.string(),
+    expires_at: z.iso.datetime(),
+  }),
+  {
+    order_id: 'ord_0000000000000000000000',
+    order_number: '1042',
+    fulfillment_id: 'ful_0000000000000000000000',
+    customer_id: 'cus_0000000000000000000000',
+    email: 'kupac@example.ba',
+    locale: 'bs',
+    channel_id: 'chn_0000000000000000000000',
+    products: [
+      {
+        product_id: 'prd_0000000000000000000000',
+        variant_id: 'var_0000000000000000000000',
+        order_line_id: 'orl_0000000000000000000000',
+        name: 'Bench',
+        review_url: 'https://shop.example.ba/p/bench?review_token=abc',
+      },
+    ],
+    review_token: 'abc',
+    expires_at: '2027-02-01T10:00:00.000Z',
+  },
+  'order',
 );

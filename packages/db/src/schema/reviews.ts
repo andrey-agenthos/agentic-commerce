@@ -492,3 +492,45 @@ export const reviewSettings = pgTable(
   ],
 );
 export type ReviewSettingsRow = typeof reviewSettings.$inferSelect;
+
+// F14 §8.15 review requests (slice F14.14): one row per fulfillment, scheduled by the F18 events,
+// sent by the `customers.review_requests` job. Order ids are F18's and carry no foreign key.
+
+export const REVIEW_REQUEST_STATUSES = ['scheduled', 'sent', 'skipped'] as const;
+export type ReviewRequestStatus = (typeof REVIEW_REQUEST_STATUSES)[number];
+export const REVIEW_REQUEST_BASES = ['delivered', 'fulfilled'] as const;
+export type ReviewRequestBasis = (typeof REVIEW_REQUEST_BASES)[number];
+
+export const reviewRequest = pgTable(
+  'review_request',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id').notNull(),
+    fulfillment_id: uuid('fulfillment_id').notNull(),
+    customer_id: uuid('customer_id').references(() => customer.id, { onDelete: 'set null' }),
+    email: citext('email'),
+    basis: text('basis').$type<ReviewRequestBasis>().notNull(),
+    base_at: timestamptz('base_at').notNull(),
+    status: text('status').$type<ReviewRequestStatus>().notNull().default('scheduled'),
+    skip_reason: text('skip_reason'),
+    sent_at: timestamptz('sent_at'),
+    product_ids: uuid('product_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    /** order line id per product, `{ "<product uuid>": "<order line uuid>" }`. */
+    order_lines: jsonb('order_lines').$type<Record<string, string>>().notNull().default({}),
+    token_hash: text('token_hash'),
+    token_expires_at: timestamptz('token_expires_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('review_request_fulfillment_unique').on(t.environment_id, t.fulfillment_id),
+    uniqueIndex('review_request_token_unique')
+      .on(t.token_hash)
+      .where(sql`${t.token_hash} is not null`),
+    index('review_request_due').on(t.environment_id, t.status, t.base_at),
+  ],
+);
+export type ReviewRequestRow = typeof reviewRequest.$inferSelect;
