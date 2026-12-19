@@ -232,9 +232,9 @@ export async function checkPending(
     return { kind: 'done', next };
   } catch (error) {
     if (error instanceof CallFailed && error.code === 'PAYMENT_PENDING') return { kind: 'waiting' };
-    if (error instanceof CallFailed && error.code === 'CHECKOUT_NOT_FULLY_PAID') {
-      return { kind: 'failed' };
-    }
+    // CHECKOUT_NOT_FULLY_PAID (the payment failed meanwhile) and F15 reactions such as a price
+    // change send the shopper back to the checkout (§8.5).
+    if (error instanceof CallFailed) return { kind: 'failed' };
     throw error;
   }
 }

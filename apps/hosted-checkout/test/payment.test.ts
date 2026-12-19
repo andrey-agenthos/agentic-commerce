@@ -216,7 +216,7 @@ describe('failed payment reasons (§8.5)', () => {
 describe('pending payment (§8.5)', () => {
   function fakeCheckout(
     checkout: { status: string; authorize: string; charge: string },
-    complete: 'order' | 'PAYMENT_PENDING' | 'CHECKOUT_NOT_FULLY_PAID',
+    complete: 'order' | 'PAYMENT_PENDING' | 'CHECKOUT_NOT_FULLY_PAID' | 'CHECKOUT_PRICE_CHANGED',
   ) {
     const paths: string[] = [];
     const call: Call = <T>(method: string, path: string) => {
@@ -268,6 +268,8 @@ describe('pending payment (§8.5)', () => {
     const unpaid = { status: 'active', authorize: 'none', charge: 'none' };
     const failed = fakeCheckout(unpaid, 'CHECKOUT_NOT_FULLY_PAID');
     expect(await checkPending(failed.call, { ...input, final: true })).toEqual({ kind: 'failed' });
+    const changed = fakeCheckout(unpaid, 'CHECKOUT_PRICE_CHANGED');
+    expect(await checkPending(changed.call, { ...input, final: true })).toEqual({ kind: 'failed' });
     const pending = fakeCheckout(unpaid, 'PAYMENT_PENDING');
     expect(await checkPending(pending.call, { ...input, final: true })).toEqual({
       kind: 'waiting',
