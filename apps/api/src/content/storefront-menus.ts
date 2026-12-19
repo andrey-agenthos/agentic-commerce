@@ -8,7 +8,7 @@ import { environmentOf, notFound } from '../attributes/support.js';
 import type { OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import type { LayoutStorefrontReads } from '../layouts/storefront-reads.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
-import { channelUrls, localized, type EntityKind, type EntityValues } from './entity-urls.js';
+import { channelUrls, type EntityKind, type EntityValues } from './entity-urls.js';
 import { itemsOf, mni, mnu, targetOf } from './menus.js';
 import { visiblePages } from './storefront.js';
 
@@ -97,7 +97,7 @@ export function storefrontMenuHandlers(reads: LayoutStorefrontReads, handlers: O
       resolved.set(encodePublicId('pag', raw), {
         slug: page.slug,
         name: page.title,
-        path: page.path === null ? null : localized(page.path, channel.locale, urls.defaultLocale),
+        path: page.path === null ? null : urls.localize(page.path, channel.locale),
       });
     }
 

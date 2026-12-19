@@ -9,3 +9,10 @@ export { MenuEditorPage } from './pages/menu-editor-page';
 export { menuQuery } from './api/queries';
 export { indent, move, outdent, rowsFromTree, treeFromRows } from './lib/menu-tree';
 export { RedirectsPage } from './pages/redirects-page';
+export {
+  SEO_TABS,
+  SeoSettingsPage,
+  patchOf as seoPatchOf,
+  valuesOf as seoValuesOf,
+} from './pages/seo-settings-page';
+export { seoSettingsQuery } from './api/queries';

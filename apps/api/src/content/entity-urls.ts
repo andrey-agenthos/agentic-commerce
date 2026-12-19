@@ -8,13 +8,16 @@ import {
 import { environmentOf } from '../attributes/support.js';
 import { CATEGORY_ROUTE_PREFIX } from '../categories/ports.js';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
+import { loadSeoSettings, urlPatternsOf } from './seo-settings.js';
+import { literalPrefix, renderPattern } from './seo-templates.js';
 
-// Storefront URLs of linked entities for F21 (menus, redirects, sitemaps). Until F21.4 stores
-// `url_patterns`, the channel's F05 URL templates (§5.2.1, `effective_url_templates`) decide:
-// a channel with a `category` template gets e.g. `/sr/kategorija/{category_path}`. Without a
-// template the §8.3.1 defaults apply. The path-prefix locale strategy (default locale without
-// prefix) applies to defaults and to templates without a `{locale}` / `{locale_short}`
-// placeholder. Brands have no F05 template key and always use the default.
+// Storefront URLs of linked entities for F21 (menus, redirects, sitemaps, SEO meta). The
+// channel's F05 URL templates (§5.2.1, `effective_url_templates`) decide first: a channel with a
+// `category` template gets e.g. `/sr/kategorija/{category_path}`. Without one the F21.4
+// `url_patterns` of `seo_settings` apply (the §8.3.1 defaults until changed). The locale strategy
+// of the settings (`path_prefix`, default locale without prefix unless `prefix_default_locale`;
+// or `none`) applies to patterns and to templates without a `{locale}` / `{locale_short}`
+// placeholder. Brands have no F05 template key. Redirects are stored against the default form.
 
 export type EntityKind = 'product' | 'category' | 'collection' | 'brand' | 'page';
 export type EntityValues = { slug: string; path?: string | undefined; id?: string | undefined };
@@ -48,9 +51,19 @@ function values(kind: EntityKind, v: EntityValues): Record<string, string> {
   }
 }
 
+/** How the locale shows in a path (F21.4 `locale_url_strategy`, `prefix_default_locale`). */
+export type LocaleStrategy = { strategy: 'none' | 'path_prefix'; prefixDefault: boolean };
+const PATH_PREFIX: LocaleStrategy = { strategy: 'path_prefix', prefixDefault: false };
+
 /** The locale prefix of the path-prefix strategy. */
-export function localized(path: string, locale: string, defaultLocale: string): string {
-  if (locale.toLowerCase() === defaultLocale.toLowerCase()) return path;
+export function localized(
+  path: string,
+  locale: string,
+  defaultLocale: string,
+  strategy: LocaleStrategy = PATH_PREFIX,
+): string {
+  if (strategy.strategy === 'none') return path;
+  if (!strategy.prefixDefault && locale.toLowerCase() === defaultLocale.toLowerCase()) return path;
   const prefix = `/${locale.toLowerCase()}`;
   return path === '/' ? prefix : `${prefix}${path}`;
 }
@@ -59,6 +72,10 @@ export type ChannelUrls = {
   baseUrl: string | null;
   locales: string[];
   defaultLocale: string;
+  /** The locale strategy of the environment's SEO settings. */
+  localeStrategy: LocaleStrategy;
+  /** Root-relative path of a page path or `/` in a locale. */
+  localize: (path: string, locale: string) => string;
   /** The URL and path of an entity in a locale of the channel. */
   of: (kind: EntityKind, entity: EntityValues, locale: string) => EntityUrl;
   /**
@@ -86,8 +103,26 @@ export async function channelUrls(
       { ...context, operation: channelGet.name, response: { append: () => undefined } },
     ),
   );
-  const production = environmentOf(context).kind === 'production';
+  const environment = environmentOf(context);
+  const production = environment.kind === 'production';
   const baseUrl = channel.storefront_base_url;
+  const settings = await loadSeoSettings(environment.id);
+  const patterns = urlPatternsOf(settings);
+  const localeStrategy: LocaleStrategy = {
+    strategy: settings.locale_url_strategy === 'none' ? 'none' : 'path_prefix',
+    prefixDefault: settings.prefix_default_locale,
+  };
+  const localize = (path: string, locale: string) =>
+    localized(path, locale, channel.default_locale, localeStrategy);
+  /** The pattern path of an entity (pages keep their own path). */
+  const patternPath = (kind: EntityKind, v: EntityValues): string =>
+    kind === 'page'
+      ? DEFAULTS.page(v)
+      : renderPattern(patterns[kind] ?? '', {
+          slug: v.slug,
+          path: v.path ?? v.slug,
+          id: v.id,
+        });
   const of = (kind: EntityKind, entity: EntityValues, locale: string): EntityUrl => {
     const key = TEMPLATE_KEY[kind];
     const template = key ? channel.effective_url_templates[key] : undefined;
@@ -103,15 +138,11 @@ export async function channelUrls(
         if (/\{locale(_short)?\}/.test(template)) {
           return { url: rendered.url, path: `${parsed.pathname}${parsed.search}` };
         }
-        const path = localized(
-          `${parsed.pathname}${parsed.search}`,
-          locale,
-          channel.default_locale,
-        );
+        const path = localize(`${parsed.pathname}${parsed.search}`, locale);
         return { url: `${parsed.origin}${path}`, path };
       }
     }
-    const path = localized(DEFAULTS[kind](entity), locale, channel.default_locale);
+    const path = localize(patternPath(kind, entity), locale);
     return { url: baseUrl ? `${baseUrl}${path}` : null, path };
   };
   const locales = channel.locales.length > 0 ? channel.locales : [channel.default_locale];
@@ -121,7 +152,8 @@ export async function channelUrls(
   for (const kind of ['product', 'category', 'collection'] as const) {
     const key = TEMPLATE_KEY[kind];
     const template = key ? channel.effective_url_templates[key] : undefined;
-    if (!key || !template || /\{locale(_short)?\}/.test(template)) continue;
+    if (!key || !template) continue;
+    if (/\{locale(_short)?\}/.test(template)) continue;
     const rendered = renderUrlTemplate(
       key,
       template,
@@ -140,6 +172,16 @@ export async function channelUrls(
     const standard = DEFAULTS[kind]({ slug: '', path: '' });
     if (own !== standard) prefixes.push([own, standard]);
   }
+  // Stored patterns of kinds without an F05 template map back the same way.
+  for (const kind of ['product', 'category', 'collection', 'brand'] as const) {
+    const key = TEMPLATE_KEY[kind];
+    if (key && channel.effective_url_templates[key]) continue;
+    const pattern = patterns[kind] ?? '';
+    if (!/^[^{]*\{(slug|path)\}$/.test(pattern)) continue;
+    const own = literalPrefix(pattern);
+    const standard = DEFAULTS[kind]({ slug: '', path: '' });
+    if (own !== standard) prefixes.push([own, standard]);
+  }
   const canonical = (path: string): string | null => {
     const first = path.split('/')[1] ?? '';
     const locale = locales.find((l) => l.toLowerCase() === first.toLowerCase());
@@ -153,5 +195,13 @@ export async function channelUrls(
     return null;
   };
 
-  return { baseUrl, locales, defaultLocale: channel.default_locale, of, canonical };
+  return {
+    baseUrl,
+    locales,
+    defaultLocale: channel.default_locale,
+    localeStrategy,
+    localize,
+    of,
+    canonical,
+  };
 }

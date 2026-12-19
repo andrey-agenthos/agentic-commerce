@@ -104,6 +104,27 @@ export const CONTENT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  URL_PATTERN_AMBIGUOUS: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.URL_PATTERN_AMBIGUOUS',
+      source:
+        'Two URL patterns start with the same fixed part, so their URLs cannot be told apart; give each its own prefix.',
+      description:
+        'Message of the content and SEO error code URL_PATTERN_AMBIGUOUS, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TEMPLATE_VARIABLE_UNKNOWN: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TEMPLATE_VARIABLE_UNKNOWN',
+      source: 'The template uses a variable that is not available for this type.',
+      description:
+        'Message of the content and SEO error code TEMPLATE_VARIABLE_UNKNOWN, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type ContentErrorCode = keyof typeof CONTENT_ERRORS;

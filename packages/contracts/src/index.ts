@@ -331,6 +331,7 @@ export * from './operations/page.js';
 export * from './operations/menu.js';
 export * from './operations/redirect.js';
 export * from './operations/sitemap.js';
+export * from './operations/seo.js';
 export * from './operations/search-storefront.js';
 export * from './operations/hosted-checkout.js';
 export {

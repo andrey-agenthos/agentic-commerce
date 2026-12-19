@@ -78,6 +78,7 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   inventory_reasons: message('shell.nav.inventory_reasons', 'Inventory reasons'),
   payments: message('shell.nav.payments', 'Payments'),
   hosted_checkout: message('shell.nav.hosted_checkout', 'Hosted checkout'),
+  seo_settings: message('shell.nav.seo_settings', 'SEO'),
   order_settings: message('shell.nav.order_settings', 'Orders & fulfillment'),
   notifications: message('shell.nav.notifications', 'Notifications'),
   messaging: message('shell.nav.messaging', 'Messaging channels & senders'),

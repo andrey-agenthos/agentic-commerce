@@ -5,6 +5,7 @@ export { AssetPicker, assetProblem } from './asset-picker';
 export { DateTimeInput } from './date-time-input';
 export { addDays, dateInZone, instantFromWallTime, wallTimeInZone } from './date-time';
 export { EntityPicker, type PickerOption } from './entity-picker';
+export { ImageField } from './image-field';
 export { inputMessages } from './messages';
 export { decimalSeparator, parseMoney, padMoney } from './money';
 export { MoneyInput } from './money-input';

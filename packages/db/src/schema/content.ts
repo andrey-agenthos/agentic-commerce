@@ -573,3 +573,155 @@ export const urlRedirect = pgTable(
   ],
 );
 export type UrlRedirectRow = typeof urlRedirect.$inferSelect;
+
+// F21 §5.9 SEO settings (F21.4): one row per environment, written on the first update.
+
+export const SEO_LOCALE_URL_STRATEGIES = [
+  'none',
+  'path_prefix',
+  'subdomain',
+  'channel_domain',
+] as const;
+export const SEO_HREFLANG_STRATEGIES = ['none', 'channel_locales', 'hreflang_groups'] as const;
+export const SEO_CANONICAL_STRATEGIES = ['self', 'primary_channel'] as const;
+
+/** §8.3.1 default URL patterns (categories use the F08 `/c/` route prefix). */
+export const DEFAULT_URL_PATTERNS = {
+  home: '/',
+  product: '/products/{slug}',
+  category: '/c/{path}',
+  collection: '/collections/{slug}',
+  brand: '/brands/{slug}',
+  page: '/{page_type.url_prefix}/{slug}',
+  search: '/search',
+  variant_param: 'variant',
+};
+/** §8.5 default title templates. */
+export const DEFAULT_TITLE_TEMPLATES: Record<string, Record<string, string>> = {
+  product: { default: '{name} | {store_name}' },
+  category: { default: '{name} | {store_name}' },
+  collection: { default: '{name} | {store_name}' },
+  brand: { default: '{name} | {store_name}' },
+  page: { default: '{title} | {store_name}' },
+  home: { default: '{store_name}' },
+};
+export const DEFAULT_STRUCTURED_DATA_ENABLED = {
+  product: true,
+  category: true,
+  collection: true,
+  brand: true,
+  page: true,
+  organization: true,
+  website: true,
+  breadcrumbs: true,
+};
+export const DEFAULT_WEBSITE_SEARCH_ACTION = {
+  enabled: true,
+  target_template: '{storefront_url}/search?q={search_term_string}',
+};
+export const DEFAULT_BREADCRUMBS = {
+  enabled: true,
+  include_home: true,
+  home_label: { en: 'Home' },
+};
+export const DEFAULT_DELETED_ENTITY_BEHAVIOR = {
+  product: 'redirect_parent',
+  category: 'redirect_parent',
+  collection: 'gone',
+  brand: 'gone',
+  page: 'gone',
+};
+
+type JsonObject = Record<string, unknown>;
+
+export const seoSettings = pgTable(
+  'seo_settings',
+  {
+    environment_id: environmentId()
+      .primaryKey()
+      .references(() => environment.id, { onDelete: 'cascade' }),
+    url_patterns: jsonb('url_patterns')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(DEFAULT_URL_PATTERNS),
+    locale_url_strategy: text('locale_url_strategy', { enum: SEO_LOCALE_URL_STRATEGIES })
+      .notNull()
+      .default('path_prefix'),
+    prefix_default_locale: boolean('prefix_default_locale').notNull().default(false),
+    trailing_slash: text('trailing_slash', { enum: ['never', 'always'] })
+      .notNull()
+      .default('never'),
+    lowercase_paths: boolean('lowercase_paths').notNull().default(true),
+    title_templates: jsonb('title_templates')
+      .$type<Record<string, Record<string, string>>>()
+      .notNull()
+      .default(DEFAULT_TITLE_TEMPLATES),
+    description_templates: jsonb('description_templates')
+      .$type<Record<string, Record<string, string>>>()
+      .notNull()
+      .default({}),
+    apply_template_to_custom_titles: boolean('apply_template_to_custom_titles')
+      .notNull()
+      .default(false),
+    default_meta_description: jsonb('default_meta_description')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    default_og_image_asset_id: uuid('default_og_image_asset_id').references(() => asset.id, {
+      onDelete: 'set null',
+    }),
+    twitter_site: text('twitter_site'),
+    facebook_app_id: text('facebook_app_id'),
+    verification_tags: jsonb('verification_tags')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    robots_txt: jsonb('robots_txt').$type<Record<string, string>>().notNull().default({}),
+    sitemap_config: jsonb('sitemap_config').$type<JsonObject>().notNull().default({}),
+    hreflang_strategy: text('hreflang_strategy', { enum: SEO_HREFLANG_STRATEGIES })
+      .notNull()
+      .default('channel_locales'),
+    hreflang_groups: jsonb('hreflang_groups').$type<JsonObject[]>().notNull().default([]),
+    canonical_strategy: text('canonical_strategy', { enum: SEO_CANONICAL_STRATEGIES })
+      .notNull()
+      .default('self'),
+    primary_channel_id: uuid('primary_channel_id').references(() => channel.id, {
+      onDelete: 'set null',
+    }),
+    organization: jsonb('organization').$type<JsonObject>().notNull().default({}),
+    website_search_action: jsonb('website_search_action')
+      .$type<{ enabled: boolean; target_template: string }>()
+      .notNull()
+      .default(DEFAULT_WEBSITE_SEARCH_ACTION),
+    breadcrumbs: jsonb('breadcrumbs')
+      .$type<{ enabled: boolean; include_home: boolean; home_label: Record<string, string> }>()
+      .notNull()
+      .default(DEFAULT_BREADCRUMBS),
+    structured_data_enabled: jsonb('structured_data_enabled')
+      .$type<Record<string, boolean>>()
+      .notNull()
+      .default(DEFAULT_STRUCTURED_DATA_ENABLED),
+    auto_redirect_on_slug_change: boolean('auto_redirect_on_slug_change').notNull().default(true),
+    deleted_entity_behavior: jsonb('deleted_entity_behavior')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(DEFAULT_DELETED_ENTITY_BEHAVIOR),
+    audit_config: jsonb('audit_config').$type<JsonObject>().notNull().default({}),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+    updated_by_type: text('updated_by_type').$type<ActorType>(),
+    updated_by_id: uuid('updated_by_id'),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    check(
+      'seo_settings_twitter_site',
+      sql`${t.twitter_site} IS NULL OR ${t.twitter_site} ~ '^@[A-Za-z0-9_]{1,15}$'`,
+    ),
+    check(
+      'seo_settings_facebook_app_id',
+      sql`${t.facebook_app_id} IS NULL OR ${t.facebook_app_id} ~ '^[0-9]{1,32}$'`,
+    ),
+  ],
+);
+export type SeoSettingsRow = typeof seoSettings.$inferSelect;
