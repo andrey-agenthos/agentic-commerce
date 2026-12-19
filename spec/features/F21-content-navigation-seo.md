@@ -1507,6 +1507,57 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Dashboard:* the Content models list has the Attributes column and **Install starter models** (§12.1): a modal with a checkbox card per template; templates whose slug exists show "Installed". Skipped templates are reported in toasts. The button needs `page_types:write` and `attributes:write`.
 - *Deferred:* the dashboard attribute editor of a content model (F21.12), page attribute values and their editors (F06 `page_attribute_value`, then F21.12), attribute filters of `page.list` (F21.11).
 
+**F21.4 as built, MVP part (phase 1B).** SEO settings, URL patterns and title templates:
+- *Table:* `seo_settings` with every §5.9 column; the row is written on the first update and the column defaults apply until then.
+- *Operations:* `seo_settings.get` (`GET /seo-settings`), `seo_settings.update` (`PATCH /seo-settings`, `expected_version`) and `seo_settings.preview_title` (`POST /seo-settings/preview-title`). They expose the fields this slice uses:
+  - `url_patterns`, `locale_url_strategy` (`none` or `path_prefix`), `prefix_default_locale`;
+  - `title_templates`, `description_templates`, `apply_template_to_custom_titles`, `default_meta_description`, `default_og_image_asset_id`;
+  - `twitter_site`, `facebook_app_id`, `verification_tags`;
+  - `organization`, `website_search_action`, `breadcrumbs`, `structured_data_enabled` (F21.8).
+  - The other columns keep their defaults until their slices: robots text and sitemap config (F21.9), trailing slash, lowercase paths, automatic and deleted-entity redirects (F21.6), hreflang groups and the primary-channel canonical, the audit (F21.10).
+- *Updates:* jsonb fields are replaced per top-level key. The event is `seo_settings.updated`; every update is audited.
+- *Validation of URL patterns:*
+  - A pattern starts with `/` and holds at least one variable. MVP variables: product `{slug}`, `{id}`; category `{slug}`, `{path}`, `{id}`; collection and brand `{slug}`, `{id}`. Others are `TEMPLATE_VARIABLE_UNKNOWN`.
+  - `home` stays `/`. `page` stays `/{page_type.url_prefix}/{slug}`, because page paths come from their types' URL prefixes. A change to either is `INVALID`.
+  - Two entity patterns whose literal part before the first variable is equal are `URL_PATTERN_AMBIGUOUS`. So is a pattern whose literal part is only `/`.
+  - Changing a product, category, collection or brand pattern needs `confirm_url_change: true`, else `CONFIRMATION_REQUIRED`. The redirect rule from the old pattern comes with F21.6, so `redirect_job_id` is never returned yet.
+- *Validation of templates:*
+  - Keys are the entity types, `home` and `page_type:<slug>`. Values are `{default?, <locale>…}`, each at most 255 characters.
+  - Variables are checked per key (§8.5). An unknown one is `TEMPLATE_VARIABLE_UNKNOWN` with the key and the variable.
+  - `{attribute:<slug>}` is accepted for product and page. It renders the product attribute's display value; for pages it renders empty until page attribute values exist (F06, open questions Z6 of the web shop).
+  - `{tagline}` renders empty, because F05 has no tagline (§17 question 5).
+- *Entity URLs:* `url_patterns` replace the §8.3.1 defaults wherever F21 builds a storefront URL (menus, redirects, sitemaps, `seo.meta`). The channel's F05 URL templates still win for product, category and collection.
+  - `locale_url_strategy` `none` drops the locale prefix. `prefix_default_locale` prefixes the default locale too.
+  - Redirects are still stored against the default form; a pattern's literal prefix maps back to the default prefix like an F05 template does.
+- *`preview_title`:* takes `entity {type, id}`, `channel` and `locale`, and optionally a `template`. It returns the title and description of §8.5 for that entity, read through its owner's Storefront operation, and the title length.
+- *Dashboard:* Settings › SEO (`/settings/seo`) has the tabs General, URL structure, Titles & descriptions and Structured data (§12.8 tabs 1–3 and 7, without the entity picker of the live preview: the preview shows an example entity). Robots, sitemaps and international wait for their slices.
+
+**F21.8 as built, MVP part (phase 1B).** SEO meta and structured data:
+- *Operation:* Storefront `storefront_seo.meta` (`GET /seo/meta`, the §9.6 `seo.meta`). It takes `type` (`home`, `product`, `category`, `collection`, `brand` or `page`) and, except for home, the `id` or `slug`; resolving a `path` waits for F21.6 route resolution.
+- *Entities:* read through their owners' Storefront operations (03 C-24 b) and pages through F21's own visibility. An entity that is not visible in the channel is `NOT_FOUND`.
+- *Title and description (§8.5):*
+  - A product's storefront `seo.title` that differs from its name counts as a custom title. Categories, collections, brands and pages report theirs directly.
+  - The description falls back to the plaintext of the description or content, cut to 160 characters, then to `default_meta_description`.
+- *Canonical, robots and alternates:*
+  - Canonical: the entity's own canonical URL, else its URL in the channel (strategy `self`).
+  - Robots: `noindex, nofollow` for a `noindex` entity or outside production, else `index, follow, max-image-preview:large`.
+  - Alternates: the channel's locales plus `x-default` (the default locale), strategy `channel_locales`.
+- *Open Graph and Twitter:*
+  - `og.type` is `product`, `article` (page types with an article structured data type) or `website`.
+  - `og.image` is the first product image, else the category or collection background, else `default_og_image_asset_id`, given as `{asset_id, url}`.
+  - Twitter: card `summary_large_image` with `twitter_site`.
+- *JSON-LD (§8.8.2), per `structured_data_enabled`:*
+  - Home: `Organization` (or `OnlineStore`) from `organization` with the logo URL, and `WebSite` with its `SearchAction`. The verification tags are returned only for home.
+  - Product: `Product` with name, description, images (up to 10), sku, gtin, brand and `offers`. Offers are an `Offer` for a single variant or an `AggregateOffer` with the channel currency, the price and the availability from the variant's stock. `aggregateRating` comes from the product's rating when it has at least one review (AC-F21-24).
+  - Category: `CollectionPage` and the category's `BreadcrumbList` (F08 breadcrumbs).
+  - Collection: `CollectionPage`. Brand: `Brand` with the logo.
+  - Page: the page type's `structured_data_type`, with `headline`, `datePublished` and `dateModified` for articles. `FAQPage` has the question and answer of every `faq` block of the content (AC-F21-25). A page with parents gets a `BreadcrumbList`.
+- *Deferred:*
+  - `ProductGroup` with `hasVariant`, product breadcrumbs (F07 exposes no primary category), reviews in the JSON-LD, `shippingDetails`, `hasMerchantReturnPolicy`.
+  - The `ItemList` of category and collection pages.
+  - `LocalBusiness` and `Person` properties (they need page attribute values), `HowTo`, `structured_data_overrides`.
+  - `hreflang_groups`, the hosted XML.
+
 **F21.7 as built, MVP part (phase 1B).** Menus without F21.4:
 - *Tables:* `menu`, `menu_item`, `menu_item_translation` with every §5.5–5.7 column and the one-target CHECK; target columns reference their owners' tables with `ON DELETE CASCADE`, so a deleted target removes its items (BR-F21-41 events-based cleanup and the `menu.updated` it emits wait for the full slice).
 - *Admin:* `menu.create` (with `items`), `menu.update`, `menu.get` (tree with hidden items and translations; `target {type, id}`), `menu.list`, `menu.delete`, `menu.replace_tree` (ids kept, new items created, missing ones deleted after the upserts so kept children of removed parents survive), `menu_item.translate`. BR-F21-30 (depth, 500 items as `TOO_MANY_ITEMS`, 50 menus), BR-F21-31 (`URL_SCHEME_FORBIDDEN`; other malformed URLs `INVALID_FORMAT`), a missing target is `NOT_FOUND` (foreign key). Deferred: `menu_item.create/update/delete/move`, `menu.duplicate`, the 2 s coalescing of `menu.updated`, the `menu_item.translation.updated` event, admin target status per channel.
