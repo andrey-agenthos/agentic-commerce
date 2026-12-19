@@ -84,6 +84,12 @@ export const pageTypesList: ListDefinition<PageTypeRow> = {
     { key: 'slug', label: m.types.columns.slug, type: 'text', default: true },
     { key: 'url_prefix', label: m.types.columns.prefix, type: 'text', default: true },
     { key: 'is_routable', label: m.types.columns.routable, type: 'boolean', default: true },
+    {
+      key: 'attributes.length',
+      label: m.types.columns.attributes,
+      type: 'number',
+      default: true,
+    },
     { key: 'page_count', label: m.types.columns.pages, type: 'number', default: true },
   ],
   filterFields: [{ key: 'name', label: m.types.filters.name, editor: 'text', ops: ['contains'] }],

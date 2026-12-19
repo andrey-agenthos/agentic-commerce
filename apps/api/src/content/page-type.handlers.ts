@@ -4,10 +4,13 @@ import {
   contentError,
   resolveList,
   type ListSpec,
+  type pageTypeAssignAttributes,
   type pageTypeCreate,
   type pageTypeDelete,
   type pageTypeGet,
   type pageTypeList,
+  type pageTypeReorderAttributes,
+  type pageTypeUnassignAttributes,
   type pageTypeUpdate,
 } from '@commerce/contracts';
 import { db, eq, newId, schema, sql } from '@commerce/db';
@@ -17,7 +20,7 @@ import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attribu
 import { freeSlug, slugBase } from '../attributes/rules.js';
 import { uniqueViolation } from '../brands/brand.handlers.js';
 import { checkName, checkSlug } from '../categories/rules.js';
-import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import {
   findPageType,
@@ -26,9 +29,16 @@ import {
   presentPageTypes,
   RESERVED_ROOT_SEGMENTS,
 } from './pages.js';
+import {
+  assign,
+  AttributeReader,
+  reorder,
+  resolveRoles,
+  unassign,
+} from './page-type-attributes.js';
 import type { ContentDependencies } from './ports.js';
 
-// F21 §9.1 page types (slice F21.3, MVP part; attribute assignment and starters: F21.2).
+// F21 §9.1 page types (slice F21.3, MVP part) and their attributes (F21.2).
 
 type PageTypeRow = schema.PageTypeRow;
 type Insert = typeof schema.pageType.$inferInsert;
@@ -46,6 +56,7 @@ const CHANGE_FIELDS = [
   'is_hierarchical',
   'nested_urls',
   'structured_data_type',
+  'role_attribute_map',
   'include_in_sitemap',
 ] as const;
 
@@ -79,7 +90,9 @@ const actorColumns = (context: OperationContext) => ({
   updated_by_id: context.principal.actor.id,
 });
 
-export function pageTypeHandlers(deps: ContentDependencies) {
+export function pageTypeHandlers(deps: ContentDependencies, handlers: OperationHandlers) {
+  const reader = new AttributeReader(handlers);
+
   async function taken(
     environmentId: string,
     column: 'slug' | 'url_prefix',
@@ -151,6 +164,34 @@ export function pageTypeHandlers(deps: ContentDependencies) {
     return out;
   };
 
+  /** A change of a type's attributes: new version, audit, `page_type.updated` with the attributes. */
+  async function touch(
+    current: PageTypeRow,
+    context: OperationContext,
+    operation: string,
+    changes: Partial<Insert> = {},
+  ) {
+    const before = await present(current);
+    const [updated] = await db
+      .update(schema.pageType)
+      .set({ ...changes, version: sql`${schema.pageType.version} + 1`, ...actorColumns(context) })
+      .where(eq(schema.pageType.id, current.id))
+      .returning();
+    if (!updated) throw new ApiError({ code: 'NOT_FOUND' });
+    const out = await present(updated);
+    await writeAudit(deps.audit, context, {
+      operation,
+      action: 'update',
+      resource: { type: 'page_type', id: updated.id, display: updated.name },
+      before: { attributes: before.attributes, role_attribute_map: before.role_attribute_map },
+      after: { attributes: out.attributes, role_attribute_map: out.role_attribute_map },
+    });
+    await emit(context, 'page_type.updated', updated.id, out, {
+      attributes: [before.attributes, out.attributes],
+    });
+    return out;
+  }
+
   return {
     create: (async (input, context) => {
       const environment = environmentOf(context);
@@ -200,6 +241,18 @@ export function pageTypeHandlers(deps: ContentDependencies) {
         throw uniqueViolation(error, 'slug');
       }
       if (!row) throw new ApiError({ code: 'INTERNAL' });
+      if (input.attributes && input.attributes.length > 0) {
+        await assign(reader, context, row, input.attributes, 'attributes');
+      }
+      if (input.role_attribute_map !== undefined) {
+        const roles = await resolveRoles(reader, context, row.id, input.role_attribute_map);
+        [row] = await db
+          .update(schema.pageType)
+          .set({ role_attribute_map: roles })
+          .where(eq(schema.pageType.id, row.id))
+          .returning();
+        if (!row) throw new ApiError({ code: 'INTERNAL' });
+      }
       await writeAudit(deps.audit, context, {
         operation: 'page_type.create',
         action: 'create',
@@ -217,6 +270,14 @@ export function pageTypeHandlers(deps: ContentDependencies) {
       if (input.expected_version !== undefined)
         assertExpectedVersion(current.version, input.expected_version);
       const changes = fieldColumns(input);
+      if (input.role_attribute_map !== undefined) {
+        changes.role_attribute_map = await resolveRoles(
+          reader,
+          context,
+          current.id,
+          input.role_attribute_map,
+        );
+      }
       if (input.name !== undefined) changes.name = checkName(input.name);
       if (input.slug !== undefined && input.slug !== current.slug) {
         checkSlug(input.slug);
@@ -337,6 +398,34 @@ export function pageTypeHandlers(deps: ContentDependencies) {
         ...(total === undefined ? {} : { total_count: total }),
       };
     }) satisfies OperationHandler<typeof pageTypeList>,
+
+    assignAttributes: (async (input, context) => {
+      const environment = environmentOf(context);
+      const current = await findPageType(environment.id, input.id, { lock: true, field: 'id' });
+      await assign(reader, context, current, input.items);
+      return touch(current, context, 'page_type.assign_attributes');
+    }) satisfies OperationHandler<typeof pageTypeAssignAttributes>,
+
+    unassignAttributes: (async (input, context) => {
+      const environment = environmentOf(context);
+      const current = await findPageType(environment.id, input.id, { lock: true, field: 'id' });
+      // BR-F21-02: no page holds attribute values before F06 `page_attribute_value` exists, so
+      // `confirm_value_loss` is never needed yet.
+      const removed = new Set(await unassign(reader, context, current.id, input.attribute_ids));
+      const roles = Object.fromEntries(
+        Object.entries(current.role_attribute_map).filter(([, id]) => !removed.has(id)),
+      );
+      return touch(current, context, 'page_type.unassign_attributes', {
+        role_attribute_map: roles,
+      });
+    }) satisfies OperationHandler<typeof pageTypeUnassignAttributes>,
+
+    reorderAttributes: (async (input, context) => {
+      const environment = environmentOf(context);
+      const current = await findPageType(environment.id, input.id, { lock: true, field: 'id' });
+      await reorder(reader, context, current.id, input.moves);
+      return touch(current, context, 'page_type.reorder_attributes');
+    }) satisfies OperationHandler<typeof pageTypeReorderAttributes>,
 
     delete: (async (input, context) => {
       const environment = environmentOf(context);

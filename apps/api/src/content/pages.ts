@@ -9,6 +9,7 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, inArray, isNull, schema, sql } from '@commerce/db';
 import { notFound } from '../attributes/support.js';
+import { assignedRows, presentAssignment, presentRoles } from './page-type-attributes.js';
 
 // F21 page types and pages (slice F21.3, MVP part): lookups, paths, computed state, presentation.
 
@@ -202,6 +203,7 @@ export async function pageCounts(typeIds: readonly string[]): Promise<Map<string
 
 export async function presentPageTypes(rows: readonly PageTypeRow[]): Promise<PageType[]> {
   const counts = await pageCounts(rows.map((row) => row.id));
+  const assigned = await assignedRows(rows.map((row) => row.id));
   return rows.map((row) => ({
     id: ptp(row.id),
     name: row.name,
@@ -221,6 +223,8 @@ export async function presentPageTypes(rows: readonly PageTypeRow[]): Promise<Pa
     sitemap_priority: row.sitemap_priority,
     sitemap_changefreq: row.sitemap_changefreq,
     template_hint: row.template_hint,
+    role_attribute_map: presentRoles(row.role_attribute_map, assigned.get(row.id) ?? []),
+    attributes: (assigned.get(row.id) ?? []).map(presentAssignment),
     sort: row.sort,
     page_count: counts.get(row.id) ?? 0,
     metadata: row.metadata,

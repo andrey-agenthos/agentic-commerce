@@ -181,7 +181,7 @@ Assignment of F06 attributes to a page type (mirrors F06 `product_type_attribute
 |---|---|---|---|---|---|
 | `environment_id` | uuid | N | | FK → `environment.id` | |
 | `page_type_id` | uuid | N | | FK → `page_type.id` ON DELETE CASCADE | |
-| `attribute_id` | uuid | N | | FK → `attribute.id` ON DELETE RESTRICT; attribute.attribute_type must be `page_type` | |
+| `attribute_id` | uuid | N | | FK → `attribute.id` ON DELETE CASCADE (F06 `attribute.delete` asks for confirmation with the affected page types and pages first, §8.8 of F06); attribute.attribute_type must be `page_type` | |
 | `attribute_group_id` | uuid | Y | | FK → `attribute_group.id` ON DELETE SET NULL | Editor section |
 | `sort` | integer | N | 0 | | Order in editor |
 | `is_required` | boolean | Y | | NULL = inherit attribute's `value_required` | Override |
@@ -1102,7 +1102,7 @@ Per 01 §11. All list ops: cursor pagination, `filter`, `sort`, `search`. Writes
 | `page_type.create` | `name`, `slug?`, `description?`, `icon?`, `is_routable`, `url_prefix?`, `url_prefix_translations?`, `has_content`, `allowed_blocks?`, `is_hierarchical`, `nested_urls`, `structured_data_type`, `role_attribute_map?`, `default_sort`, sitemap fields, `template_hint?`, `attributes?: [{attribute_id, group_id?, sort?, is_required?, is_filterable?, is_list_column?}]` | PageType | `page_types:write` | `page_type.created` | `UNIQUE` (slug, url_prefix), `URL_PREFIX_CONFLICT`, `ATTRIBUTE_TYPE_MISMATCH` |
 | `page_type.update` | `id`, fields; `confirm_url_loss?` | PageType | `page_types:write` | `page_type.updated` (+ auto redirects BR-F21-04) | `CONFIRMATION_REQUIRED` |
 | `page_type.delete` | `id`, `delete_pages?: bool` | `{ deleted, pages_trashed }` | `page_types:delete` (+ `pages:delete` when delete_pages) | `page_type.deleted` | `DEPENDENCY` |
-| `page_type.assign_attributes` | `id`, `items[]` (as above) | PageType | `page_types:write` | `page_type.updated` | `ATTRIBUTE_TYPE_MISMATCH`, `LIMIT_EXCEEDED` (100) |
+| `page_type.assign_attributes` | `id`, `items[]` (as above) | PageType | `page_types:write` | `page_type.updated` | `ATTRIBUTE_TYPE_MISMATCH`, `TOO_MANY_ITEMS` (`details.limit`: 100 attributes, 10 filterable, 5 list columns) |
 | `page_type.unassign_attributes` | `id`, `attribute_ids[]`, `confirm_value_loss?` | PageType | `page_types:write` | `page_type.updated` | `CONFIRMATION_REQUIRED` (details.affected_pages) |
 | `page_type.reorder_attributes` | `id`, `moves: [{attribute_id, sort}]` | PageType | `page_types:write` | `page_type.updated` | |
 | `page_type.install_starter` | `templates: [blog_post, author, size_guide, store_location, faq, landing_page]` | created page types + attributes (F06 `attribute.create` calls with `attribute_type=page_type`) | `page_types:write` + `attributes:write` | `page_type.created`, `attribute.created` | `UNIQUE` (skips existing slugs, reported) |
@@ -1487,6 +1487,25 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Pages:* `page` and `page_translation` with every §5.3/§5.4 column; `page.create/update/get/list/publish/unpublish/delete/restore/translate`. Content goes through the F21.1 normalizer with `allowed_blocks` of the type (default every block but `html`), stripped markup is a `warnings` entry. Publishing (create or update with `status: published`, publish, unpublish) needs `pages:publish`. Hierarchy with `path_ids`, depth 5, `PAGE_CYCLE`, `PAGE_TYPE_MISMATCH`; delete with children asks `CONFIRMATION_REQUIRED`; trash and restore (restored pages come back as drafts). Scheduled and expired are derived from the dates at read time (§7.1), so no scheduler job is needed for visibility; the `page.published` event of a scheduled page is emitted when it is published, not when the date passes (deferred with the F04 scheduler). Deferred: preview tokens, asset usage sync (S-06), structured data validation, `page.duplicate`, bulk operations, translation memory.
 - *Storefront:* `storefront_page.get` (`GET /page`, id or slug in the request locale, translated slug first, optional `page_type`) and `storefront_page.list` (`GET /pages`, `page_type` required, offset cursor). Visibility is BR-F21-07 at request time; everything else is `NOT_FOUND`. The response carries `alternates` (one entry per published translation plus the default locale) for hreflang. Content is the block JSON; `content_format: html`, attribute filters and `expand` wait for F21.11.
 - *Dashboard:* Pages list (`/pages`), page editor (`/pages/$pageId`, `new` creates) with the shared rich-text editor, publish, unpublish and trash; Content models list with a create/edit dialog (`/page-types`). Translation mode, snippet preview and attribute editors wait for F21.12.
+
+**F21.2 as built (attribute assignment and starters).** Completes the page type part of F21.3's MVP:
+- *Table:* `page_type_attribute` with every §5.2 column.
+- *Admin:*
+  - `page_type.create` takes `attributes`.
+  - New operations: `page_type.assign_attributes` (adds or updates items), `page_type.unassign_attributes` and `page_type.reorder_attributes`.
+  - `page_type.get`, `page_type.list` and the events carry the ordered `attributes` (`attribute_id`, `attribute_group_id`, `sort`, `is_required`, `is_filterable`, `is_list_column`).
+  - BR-F21-01 is checked through F06 `attribute.get` (`ATTRIBUTE_TYPE_MISMATCH`). Groups are checked through `attribute_group.list`: a group must exist (`NOT_FOUND`) and apply to `page_type`, `both` or `any` (`INVALID`).
+  - `TOO_MANY_ITEMS` with `details.limit` guards the limits: 100 attributes, 10 filterable, 5 list columns. The generic code is used, as the menu limits do.
+  - `role_attribute_map` is in the input and output of `page_type.create/update`. A role takes an assigned attribute (`INVALID` with reason `not_assigned` otherwise). Removing an attribute also removes its roles.
+  - `confirm_value_loss` is accepted but never needed yet: page attribute values (F06 `page_attribute_value`) are not built, so no values can be lost.
+- *Starters:* `page_type.install_starter` creates the §9.1 starter templates.
+  - Names of the types, attributes and values are F26 messages (`content.starter.*`), rendered in the request language with English as fallback. The merchant renames them freely afterwards.
+  - Their attributes are created through F06 `attribute.create` with `attribute_type = page_type`. An existing `page_type` attribute with the slug is reused; one of another attribute type is a conflict, so that template is skipped.
+  - `blog_post` installs `author` first and references it (`reference_type_ids`, AC-F21-01).
+  - A template whose page type slug exists is skipped and reported (`skipped[]` with `reason: exists`).
+  - Role maps: `blog_post` maps author, image, tags, category and reading time. `store_location` maps the address, geo, telephone and opening-hours roles.
+- *Dashboard:* the Content models list has the Attributes column and **Install starter models** (§12.1): a modal with a checkbox card per template; templates whose slug exists show "Installed". Skipped templates are reported in toasts. The button needs `page_types:write` and `attributes:write`.
+- *Deferred:* the dashboard attribute editor of a content model (F21.12), page attribute values and their editors (F06 `page_attribute_value`, then F21.12), attribute filters of `page.list` (F21.11).
 
 **F21.7 as built, MVP part (phase 1B).** Menus without F21.4:
 - *Tables:* `menu`, `menu_item`, `menu_item_translation` with every §5.5–5.7 column and the one-target CHECK; target columns reference their owners' tables with `ON DELETE CASCADE`, so a deleted target removes its items (BR-F21-41 events-based cleanup and the `menu.updated` it emits wait for the full slice).
