@@ -80,5 +80,6 @@
   "hosted_checkout.summary.store_credit_applied": "Kredit u trgovini",
   "hosted_checkout.summary.skipped": "{count, plural, one {# artikal iz linka nije dostupan i izostavljen je} few {# artikla iz linka nisu dostupna i izostavljena su} other {# artikala iz linka nije dostupno i izostavljeno je}}.",
   "hosted_checkout.summary.minus": "−",
-  "hosted_checkout.summary.plus": "+"
+  "hosted_checkout.summary.plus": "+",
+  "hosted_checkout.permalink.button": "Kupi odmah"
 }
