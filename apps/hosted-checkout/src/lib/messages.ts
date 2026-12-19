@@ -228,6 +228,51 @@ export const m = {
     description: 'Shown when the payment provider has no final result yet (F30 §8.5).',
     ui_element: 'message',
   }),
+  payment_failed_funds: defineMessage({
+    key: 'hosted_checkout.form.payment_failed_funds',
+    source: 'The payment was declined: not enough funds. Try another card or payment method.',
+    description: 'Failed payment notice when the bank reports insufficient funds (F30 \u00a78.5).',
+    ui_element: 'message',
+  }),
+  payment_failed_card: defineMessage({
+    key: 'hosted_checkout.form.payment_failed_card',
+    source: 'The card has expired or its details are not valid. Check them or use another card.',
+    description: 'Failed payment notice when the card is expired or invalid (F30 \u00a78.5).',
+    ui_element: 'message',
+  }),
+  payment_failed_authentication: defineMessage({
+    key: 'hosted_checkout.form.payment_failed_authentication',
+    source: "Your bank's verification did not complete. Try the payment again.",
+    description:
+      'Failed payment notice when 3-D Secure was not completed or failed (F30 \u00a78.5).',
+    ui_element: 'message',
+  }),
+  payment_failed_cancelled: defineMessage({
+    key: 'hosted_checkout.form.payment_failed_cancelled',
+    source: 'The payment was cancelled. Pay again when you are ready.',
+    description:
+      'Failed payment notice when the shopper cancelled at the payment page (F30 \u00a78.5).',
+    ui_element: 'message',
+  }),
+  payment_failed_limit: defineMessage({
+    key: 'hosted_checkout.form.payment_failed_limit',
+    source: 'The card limit has been reached. Try another card or payment method.',
+    description: 'Failed payment notice when the card limit is exceeded (F30 \u00a78.5).',
+    ui_element: 'message',
+  }),
+  payment_confirming: defineMessage({
+    key: 'hosted_checkout.form.payment_confirming',
+    source: 'Confirming your payment',
+    description:
+      'Heading of the waiting view while the payment provider confirms the payment (F30 \u00a78.5).',
+    ui_element: 'heading',
+  }),
+  payment_confirming_text: defineMessage({
+    key: 'hosted_checkout.form.payment_confirming_text',
+    source: 'This usually takes a few seconds. Please do not pay again or close this page.',
+    description: 'Text of the waiting view while the payment is being confirmed (F30 \u00a78.5).',
+    ui_element: 'message',
+  }),
   payment_unsupported: defineMessage({
     key: 'hosted_checkout.form.payment_unsupported',
     source: 'This payment method cannot be used on this page yet. Choose another one.',

@@ -13,6 +13,7 @@ import {
 import { Input } from '../../../../shared/ui/input';
 import { Select } from '../../../../shared/ui/select';
 import { m } from '../../../../lib/messages';
+import type { DeclineReason } from '../../../../lib/payment';
 import { errorText, money, translator, type UiMessages } from '../../../../lib/translate';
 import {
   chooseDelivery,
@@ -48,6 +49,8 @@ type Props = {
   notice: string | null;
   /** Back from the PSP without a result (§8.5 return route). */
   paymentNotice: 'failed' | 'pending' | null;
+  /** Why the payment failed, grouped from F16 `failure_code` (§8.5). */
+  declineReason: DeclineReason;
   deliveryOptions: DeliveryOption[];
   paymentOptions: PaymentOption[];
   locale: string | null;
@@ -182,7 +185,11 @@ export function CheckoutForm(props: Props) {
       <div>
         {props.paymentNotice !== null && errors.length === 0 && (
           <p className="hc-error" role="alert">
-            {t.t(props.paymentNotice === 'pending' ? m.payment_pending : m.payment_failed)}
+            {t.t(
+              props.paymentNotice === 'pending'
+                ? m.payment_pending
+                : DECLINE_MESSAGES[props.declineReason],
+            )}
           </p>
         )}
         {errors.length > 0 && (
@@ -494,7 +501,16 @@ function goToPsp(action: PaymentAction) {
   form.submit();
 }
 
-/** Codes the page raises itself (§8.5) have their own text; F15/F16 errors carry a message. */
+/** §8.5 failed notice by reason group. */
+const DECLINE_MESSAGES = {
+  funds: m.payment_failed_funds,
+  card: m.payment_failed_card,
+  authentication: m.payment_failed_authentication,
+  cancelled: m.payment_failed_cancelled,
+  limit: m.payment_failed_limit,
+  other: m.payment_failed,
+} satisfies Record<DeclineReason, unknown>;
+
 /** A failed call: the page's own payment texts first, then the code's catalog text, then the server's. */
 function errorMessage(t: Translator, error: ApiError): string {
   const own = messageOf(error.code);

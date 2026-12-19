@@ -11,9 +11,17 @@ export type Call = <T>(
   body: unknown,
 ) => Promise<T>;
 
+/** A Storefront call that answered an error; `code` is its first error code. */
+export class CallFailed extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = 'CallFailed';
+  }
+}
+
 /** F16 §9.2 session result, the fields the page reads. */
 export type SessionResult = {
-  transaction: { id: string };
+  transaction: { id: string; events?: { type: string; failure_code: string | null }[] };
   event: { type: string; message: string | null } | null;
   action: Record<string, unknown> | null;
   pending: boolean;
@@ -29,16 +37,62 @@ export type PaymentStep =
       method: 'GET' | 'POST';
       fields: Record<string, string>;
     }
-  | { kind: 'failed'; transactionId: string; code: string }
+  | { kind: 'failed'; transactionId: string; code: string; reason?: DeclineReason }
   | { kind: 'unsupported'; transactionId: string; action: string };
 
 const FAILURES = new Set(['authorization_failure', 'charge_failure', 'authorization_expired']);
+
+/** The groups of F16 `failure_code` the page explains (§8.5 "Failed and pending results"). */
+export const DECLINE_REASONS = [
+  'funds',
+  'card',
+  'authentication',
+  'cancelled',
+  'limit',
+  'other',
+] as const;
+export type DeclineReason = (typeof DECLINE_REASONS)[number];
+
+const REASON_OF_CODE: Record<string, DeclineReason> = {
+  insufficient_funds: 'funds',
+  expired_instrument: 'card',
+  invalid_instrument: 'card',
+  authentication_required: 'authentication',
+  authentication_failed: 'authentication',
+  canceled_by_customer: 'cancelled',
+  limit_exceeded: 'limit',
+};
+
+/** The group of a failure code; unknown or missing codes are `other`. */
+export function declineReasonOf(code: string | null | undefined): DeclineReason {
+  return (code ? REASON_OF_CODE[code] : undefined) ?? 'other';
+}
+
+/** A reason from the query of the return redirect; anything else is `other`. */
+export function parseDeclineReason(value: unknown): DeclineReason {
+  return DECLINE_REASONS.find((reason) => reason === value) ?? 'other';
+}
+
+/** The failure code of the transaction's latest failure event. */
+function failureCodeOf(result: SessionResult): string | null {
+  const events = result.transaction.events ?? [];
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i];
+    if (event !== undefined && FAILURES.has(event.type)) return event.failure_code;
+  }
+  return null;
+}
 
 /** §8.5 `switch r.action.type`. */
 export function stepOf(result: SessionResult): PaymentStep {
   const transactionId = result.transaction.id;
   if (result.event !== null && FAILURES.has(result.event.type)) {
-    return { kind: 'failed', transactionId, code: 'PAYMENT_FAILED' };
+    return {
+      kind: 'failed',
+      transactionId,
+      code: 'PAYMENT_FAILED',
+      reason: declineReasonOf(failureCodeOf(result)),
+    };
   }
   const action = result.action;
   const type = typeof action?.['type'] === 'string' ? action['type'] : 'none';
@@ -139,3 +193,48 @@ export function returnUrlFor(
 
 /** The cookie that carries the started transaction to the return route (§8.5 "query/cookie"). */
 export const paymentCookieName = (checkoutId: string) => `hcp_${checkoutId}`;
+
+/** What the waiting view does after one look at the checkout (§8.5 pending). */
+export type PendingCheck =
+  { kind: 'done'; next: string } | { kind: 'waiting' } | { kind: 'failed' };
+
+type PendingCheckout = {
+  status: string;
+  payment: { authorize_status: string; charge_status: string };
+};
+
+/**
+ * §8.5 "Pending": reads the checkout; completes it when it is completed or paid. `final` (after
+ * 60 s) tries the completion anyway, so a payment that failed meanwhile is told apart from one
+ * that is still pending.
+ */
+export async function checkPending(
+  call: Call,
+  input: { environment: string; checkoutId: string; final: boolean },
+): Promise<PendingCheck> {
+  const checkout = await call<PendingCheckout>(
+    'GET',
+    `/checkout/${encodeURIComponent(input.checkoutId)}`,
+    undefined,
+  );
+  const paid =
+    checkout.status === 'completed' ||
+    checkout.payment.authorize_status === 'full' ||
+    checkout.payment.charge_status === 'full' ||
+    checkout.payment.charge_status === 'overcharged';
+  if (!paid && !input.final) return { kind: 'waiting' };
+  try {
+    const next = await completeAndConfirm(call, {
+      environment: input.environment,
+      checkoutId: input.checkoutId,
+      transactionId: '',
+    });
+    return { kind: 'done', next };
+  } catch (error) {
+    if (error instanceof CallFailed && error.code === 'PAYMENT_PENDING') return { kind: 'waiting' };
+    // CHECKOUT_NOT_FULLY_PAID (the payment failed meanwhile) and F15 reactions such as a price
+    // change send the shopper back to the checkout (§8.5).
+    if (error instanceof CallFailed) return { kind: 'failed' };
+    throw error;
+  }
+}

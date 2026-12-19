@@ -5,6 +5,8 @@ import { storefront, type ApiError } from '../../../../lib/api';
 import { callerFor } from '../../../../lib/page';
 import { internationalPhone, isLocalPhone } from '../../../../lib/phone';
 import {
+  CallFailed,
+  checkPending,
   completeAndConfirm,
   paymentCookieName,
   returnUrlFor,
@@ -29,9 +31,9 @@ async function run(
 ): Promise<StepResult> {
   const caller = await callerFor(environment, checkoutId);
   if (caller === null) return notFound;
-  class Failed extends Error {
+  class Failed extends CallFailed {
     constructor(readonly errors: ApiError[]) {
-      super('step failed');
+      super(errors[0]?.code ?? 'INTERNAL');
     }
   }
   try {
@@ -153,14 +155,22 @@ export async function pay(
     await rememberTransaction(id, step.transactionId, caller?.config.secureCookies ?? false);
     switch (step.kind) {
       case 'complete':
-        return {
-          ok: true,
-          next: await completeAndConfirm(call, {
-            environment: env,
-            checkoutId: id,
-            transactionId: step.transactionId,
-          }),
-        };
+        try {
+          return {
+            ok: true,
+            next: await completeAndConfirm(call, {
+              environment: env,
+              checkoutId: id,
+              transactionId: step.transactionId,
+            }),
+          };
+        } catch (error) {
+          // §8.5: accepted but not final; the waiting view takes over (no second Pay).
+          if (error instanceof CallFailed && error.code === 'PAYMENT_PENDING') {
+            return { ok: true, next: pendingPage(env, id) };
+          }
+          throw error;
+        }
       case 'redirect':
         return { ok: true, payment: { url: step.url, method: step.method, fields: step.fields } };
       case 'failed':
@@ -169,6 +179,28 @@ export async function pay(
         return { ok: false, errors: [{ code: 'PAYMENT_METHOD_UNSUPPORTED', message: '' }] };
     }
   });
+}
+
+const pendingPage = (env: string, id: string) =>
+  `/${env}/c/${encodeURIComponent(id)}?payment=pending`;
+
+export type PendingResult = { state: 'done'; next: string } | { state: 'waiting' | 'failed' };
+
+/** §8.5 pending: one look at the checkout from the waiting view; `final` after 60 s. */
+export async function checkPendingPayment(
+  env: string,
+  id: string,
+  final: boolean,
+): Promise<PendingResult> {
+  const result = await run(env, id, async (call) => {
+    const check = await checkPending(call, { environment: env, checkoutId: id, final });
+    return check.kind === 'done'
+      ? { ok: true, next: check.next }
+      : { ok: false, errors: [{ code: check.kind, message: '' }] };
+  });
+  if (result.ok) return { state: 'done', next: result.next ?? pendingPage(env, id) };
+  // A failed read (network, expired session) keeps waiting; the next look tries again.
+  return { state: result.errors[0]?.code === 'failed' ? 'failed' : 'waiting' };
 }
 
 /** The started transaction, for the return route (§8.5 "transaction from query/cookie"). */
