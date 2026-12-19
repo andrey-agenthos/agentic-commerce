@@ -1541,7 +1541,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Canonical, robots and alternates:*
   - Canonical: the entity's own canonical URL, else its URL in the channel (strategy `self`).
   - Robots: `noindex, nofollow` for a `noindex` entity or outside production, else `index, follow, max-image-preview:large`.
-  - Alternates: the channel's locales plus `x-default` (the default locale), strategy `channel_locales`.
+  - Alternates: the channel's locales plus `x-default` (the default locale), strategy `channel_locales`. Each locale gets the entity's own URL in that locale (its translated slug or slug path: products, categories, collections, brands are read again per locale); a locale where the entity is not visible is left out, and with fewer than two left there are no alternates (§8.6.4). Pages and home localize one path.
 - *Open Graph and Twitter:*
   - `og.type` is `product`, `article` (page types with an article structured data type) or `website`.
   - `og.image` is the first product image, else the category or collection background, else `default_og_image_asset_id`, given as `{asset_id, url}`.
