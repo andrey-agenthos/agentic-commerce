@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CallFailed,
+  checkPending,
   completeAndConfirm,
+  declineReasonOf,
+  parseDeclineReason,
   continuePayment,
   returnUrlFor,
   startPayment,
@@ -121,7 +125,7 @@ describe('card payment through a PSP redirect (§8.5)', () => {
         transactionId: 'txn_1',
         data: {},
       });
-      expect(step).toEqual({ kind: 'failed', transactionId: 'txn_1', code });
+      expect(step).toMatchObject({ kind: 'failed', transactionId: 'txn_1', code });
       expect(monri.requests.some((r) => r.path.endsWith('/complete'))).toBe(false);
     }
   });
@@ -169,5 +173,104 @@ describe('theme (§8.8)', () => {
     expect(style['--hc-radius']).toBe('999px');
     expect(style['--hc-font']).toMatch(/^Inter, system-ui/);
     expect(style['--hc-logo-height']).toBe('40px');
+  });
+});
+
+describe('failed payment reasons (§8.5)', () => {
+  it('groups F16 failure codes and reads the latest failure event', () => {
+    expect(declineReasonOf('insufficient_funds')).toBe('funds');
+    expect(declineReasonOf('expired_instrument')).toBe('card');
+    expect(declineReasonOf('authentication_failed')).toBe('authentication');
+    expect(declineReasonOf('canceled_by_customer')).toBe('cancelled');
+    expect(declineReasonOf('limit_exceeded')).toBe('limit');
+    expect(declineReasonOf('fraud_suspected')).toBe('other');
+    expect(declineReasonOf(null)).toBe('other');
+    const step = stepOf({
+      transaction: {
+        id: 'txn_3',
+        events: [
+          { type: 'charge_action_required', failure_code: null },
+          { type: 'charge_failure', failure_code: 'insufficient_funds' },
+        ],
+      },
+      event: { type: 'charge_failure', message: 'declined' },
+      action: null,
+      pending: false,
+    });
+    expect(step).toEqual({
+      kind: 'failed',
+      transactionId: 'txn_3',
+      code: 'PAYMENT_FAILED',
+      reason: 'funds',
+    });
+  });
+
+  it('accepts only known reasons from the query', () => {
+    expect(parseDeclineReason('card')).toBe('card');
+    expect(parseDeclineReason('<script>')).toBe('other');
+    expect(parseDeclineReason(['funds'])).toBe('other');
+    expect(parseDeclineReason(undefined)).toBe('other');
+  });
+});
+
+describe('pending payment (§8.5)', () => {
+  function fakeCheckout(
+    checkout: { status: string; authorize: string; charge: string },
+    complete: 'order' | 'PAYMENT_PENDING' | 'CHECKOUT_NOT_FULLY_PAID',
+  ) {
+    const paths: string[] = [];
+    const call: Call = <T>(method: string, path: string) => {
+      paths.push(`${method} ${path}`);
+      if (path === '/checkout/chk_1') {
+        return Promise.resolve({
+          status: checkout.status,
+          payment: { authorize_status: checkout.authorize, charge_status: checkout.charge },
+        } as T);
+      }
+      if (path === '/checkout/chk_1/complete') {
+        if (complete !== 'order') return Promise.reject(new CallFailed(complete));
+        return Promise.resolve({
+          order: { token: 'ot_7', number: 'BA-1002' },
+          checkout: { channel: { id: 'chn_1' }, locale: 'bs' },
+        } as T);
+      }
+      if (path.startsWith('/hosted-checkout/config')) {
+        return Promise.resolve({ confirmation_mode: 'hosted', success_url_template: null } as T);
+      }
+      return Promise.reject(new Error(`unexpected ${method} ${path}`));
+    };
+    return { call, paths };
+  }
+  const input = { environment: 'env_1', checkoutId: 'chk_1' };
+
+  it('only reads the checkout while the payment is not covered', async () => {
+    const fake = fakeCheckout({ status: 'active', authorize: 'none', charge: 'none' }, 'order');
+    expect(await checkPending(fake.call, { ...input, final: false })).toEqual({ kind: 'waiting' });
+    expect(fake.paths).toEqual(['GET /checkout/chk_1']);
+  });
+
+  it('completes and confirms once the payment covers the checkout', async () => {
+    const fake = fakeCheckout({ status: 'active', authorize: 'none', charge: 'full' }, 'order');
+    expect(await checkPending(fake.call, { ...input, final: false })).toEqual({
+      kind: 'done',
+      next: '/env_1/o/ot_7',
+    });
+  });
+
+  it('confirms a checkout completed meanwhile (automatic completion)', async () => {
+    const fake = fakeCheckout({ status: 'completed', authorize: 'none', charge: 'none' }, 'order');
+    expect(await checkPending(fake.call, { ...input, final: false })).toMatchObject({
+      kind: 'done',
+    });
+  });
+
+  it('after 60 s tells a failed payment from one that is still pending', async () => {
+    const unpaid = { status: 'active', authorize: 'none', charge: 'none' };
+    const failed = fakeCheckout(unpaid, 'CHECKOUT_NOT_FULLY_PAID');
+    expect(await checkPending(failed.call, { ...input, final: true })).toEqual({ kind: 'failed' });
+    const pending = fakeCheckout(unpaid, 'PAYMENT_PENDING');
+    expect(await checkPending(pending.call, { ...input, final: true })).toEqual({
+      kind: 'waiting',
+    });
   });
 });

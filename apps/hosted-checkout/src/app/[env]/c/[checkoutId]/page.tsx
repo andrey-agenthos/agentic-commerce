@@ -2,12 +2,14 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { storefront } from '../../../../lib/api';
 import { callerFor, getCheckout } from '../../../../lib/page';
+import { parseDeclineReason } from '../../../../lib/payment';
 import { m } from '../../../../lib/messages';
 import { themeStyle, type Theme } from '../../../../lib/theme';
 import { translator } from '../../../../lib/translate';
 import { uiMessages } from '../../../../lib/ui-messages';
 import { CheckoutForm, type DeliveryOption, type PaymentOption } from './checkout-form';
 import { Handoff } from './handoff';
+import { PendingPayment } from './pending-payment';
 
 // F30 §8.3–§8.5: one page per checkout. Without a readable checkout the page first redeems the
 // handoff fragment (client side); a customer-owned checkout without a session shows only the
@@ -42,8 +44,10 @@ export default async function CheckoutPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { env, checkoutId } = await params;
-  const back = (await searchParams)['payment'];
+  const query = await searchParams;
+  const back = query['payment'];
   const paymentNotice = back === 'failed' || back === 'pending' ? back : null;
+  const declineReason = parseDeclineReason(query['reason']);
   const caller = await callerFor(env, checkoutId);
   if (caller === null) notFound();
   const checkout = await getCheckout(caller, checkoutId);
@@ -121,18 +125,28 @@ export default async function CheckoutPage({
           <a href={config.data.store_url}>{t.t(m.return_to_store)}</a>
         ) : null}
       </header>
-      <CheckoutForm
-        environment={env}
-        checkout={c}
-        notice={config.data.notice}
-        paymentNotice={paymentNotice}
-        deliveryOptions={delivery?.ok ? delivery.data.options : []}
-        paymentOptions={payment.ok ? payment.data.items : []}
-        locale={caller.context?.locale ?? c.locale}
-        ui={ui}
-        countries={channel.ok ? channel.data.countries : []}
-        defaultCountry={channel.ok ? channel.data.default_country : null}
-      />
+      {paymentNotice === 'pending' && c.status === 'active' ? (
+        <PendingPayment
+          environment={env}
+          checkoutId={c.id}
+          storeUrl={config.data.store_url}
+          ui={ui}
+        />
+      ) : (
+        <CheckoutForm
+          environment={env}
+          checkout={c}
+          notice={config.data.notice}
+          paymentNotice={paymentNotice}
+          declineReason={declineReason}
+          deliveryOptions={delivery?.ok ? delivery.data.options : []}
+          paymentOptions={payment.ok ? payment.data.items : []}
+          locale={caller.context?.locale ?? c.locale}
+          ui={ui}
+          countries={channel.ok ? channel.data.countries : []}
+          defaultCountry={channel.ok ? channel.data.default_country : null}
+        />
+      )}
     </div>
   );
 }
