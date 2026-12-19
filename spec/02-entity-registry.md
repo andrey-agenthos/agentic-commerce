@@ -224,7 +224,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `relation_rule_run` | E | — | Execution log of rule materialization |
 | `copurchase_stat` | E | — | Pair statistics from orders (support, confidence, lift, window) |
 | `product_embedding` | E | — | Vector embeddings for similarity/complementarity (model, vector) |
-| `bundle_component` | E | — | For products of `product_type.kind = bundle`: bundle variant → component variant(s), qty, optional, choice group |
+| `bundle_component` | E | `bco` | For products of `product_type.kind = bundle`: bundle variant → component variant(s), qty, optional, choice group |
 | `bundle_choice_group` | E | `bcg` | "Pick any 2 shirts from collection X" groups for mix-and-match bundles |
 | `recommendation_placement` | E | `rcp` | Named slots (pdp_cross_sell, cart_upsell, checkout_addon, post_purchase, email) with strategy chain & filters |
 | `recommendation_event` | E | — | Impressions/clicks/add-to-carts/purchases attributed to placements — partitioned |

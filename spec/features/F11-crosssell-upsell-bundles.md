@@ -1998,8 +1998,10 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 **F11.13 bundles core as built (MVP part).** The migration adds `bundle_definition`, `bundle_component` and `bundle_choice_group` with every §5.6–5.8 column. `bundle_choice_group_translation` (§5.9) and its operations come with the bundle tab (F11.14).
 
 - **Admin operations (§9.1.3):**
-  - `bundle.get`: definition, choice groups, the components of every variant and the computed price per channel.
-  - `bundle.update_definition`, `bundle.set_components` (replace), `bundle.choice_group.create/update/delete`, `bundle.price_preview`, `bundle.availability` and `bundle.list_containing`.
+  - `bundle.get` (`GET /product/{product_id}/bundle`): definition, choice groups, the components of every variant and the default-selection price per channel.
+  - `bundle.update_definition` (`PATCH /product/{product_id}/bundle`), `bundle.set_components` (`PUT /variant/{id}/bundle-components`, replace), `bundle.price_preview`, `bundle.availability` and `bundle.list_containing` (`GET /variant/{id}/bundles`).
+  - The choice group operations are named `bundle_choice_group.create/update/delete` (an operation name has two parts); ids `bcg_…`, components `bco_…`.
+  - Selections are `[{ choice_group_id, variant_ids[] } | { optional_component_id, selected }]` (§8.10.1). Surcharges, deltas and discount amounts are keyed by the public channel id (`chn_…`) and option variant id (`var_…`).
   - Every write emits `bundle.updated`, with audit.
   - The bundle product must have a product type of kind `bundle` (else `INVALID`).
   - A component cannot be a bundle (`BUNDLE_NESTING_NOT_ALLOWED`) or a gift card (`INVALID`). A bundle variant has at most 30 components (`PLAN_LIMIT_EXCEEDED`).
@@ -2010,7 +2012,8 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - The F15 hook (`bundle.resolve_line`, explosion into parent and child lines) is F11.14. It needs an F15 change, recorded as an open item for that track.
   - Component prices are the channel listing prices (`price`). Price lists and the customer come with F15 step 1.
 - **Managed price (BR-F11-20):** after `update_definition` or `set_components`, a bundle whose strategy is not `fixed_price` gets `price_managed = true`. F11 writes the default-selection price of each channel where every component has a price, with `compare_at` = Σ components, through F07 `variant.update_channel_listings`. Re-syncing when a component price changes (job `bundle_price_sync` on the F07 price event) is not built yet. Neither is the read-only price field in the F07 editor.
-- **Availability (§8.10.3):** F11 implements the F10 port `BundleComponents` (required components and their quantities, and the bundles containing a variant). F10 `inventory.availability` already derives a bundle's availability from it, and `bundle.availability` returns that with the limiting component (AC-F11-19, availability part). The event `bundle.availability_changed` is not built: F10 has no availability change event yet.
+- **Availability (§8.10.3):** F11 implements the F10 port `BundleComponents` (required fixed components and their quantities, and the bundles containing a variant). Choice-group components need a selection and are not counted yet. F10 `inventory.availability` already derives a bundle's availability from it, and `bundle.availability` returns that with the limiting component (AC-F11-19, availability part). The event `bundle.availability_changed` is not built: F10 has no availability change event yet.
+- **F07 publish gate (BR-F07-56):** the `bundlesWithoutComponents` hook in the F07 module still answers none; wiring it to F11 is an F07 change.
 - **Not built:** the bundle tab and the storefront configurator (F11.14), bundle offers (F11.15), the margin (needs `products:read_cost` and cost per channel), F18 return and fulfillment hooks.
 
 ---
