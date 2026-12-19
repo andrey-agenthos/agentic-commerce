@@ -452,6 +452,22 @@ complete:
 
 If the shopper never returns from the bank, F15 automatic completion creates the order when F16 reports payment, and F19 sends the confirmation email with the hosted order page link (BR-F30-52).
 
+**Failed and pending results on the page.**
+
+- *Failed* (a `*_failure` event, a cancelled 3-D Secure challenge, or no transaction cookie on return): the shopper is back on the checkout with a notice and can pay again. The notice names the reason when the failure event carries a `failure_code` (F16 §5.6.2), grouped so the shopper knows what to do:
+
+  | `failure_code` | Notice |
+  |---|---|
+  | `insufficient_funds` | Not enough funds; try another card or method |
+  | `expired_instrument`, `invalid_instrument` | Card expired or details invalid; check them or use another card |
+  | `authentication_required`, `authentication_failed` | The bank's verification (3-D Secure) did not complete; try again |
+  | `canceled_by_customer` | Payment cancelled; pay again when ready |
+  | `limit_exceeded` | Card limit reached; try another card or method |
+  | anything else, or none | Generic: did not go through, try again or choose another method |
+
+  The return route carries the group in the query (`?payment=failed&reason={group}`); the code itself is not shown.
+- *Pending* (`PAYMENT_PENDING` from the return or from `checkout.complete`): the page shows the waiting view instead of the form, so there is no Pay button and no second payment while the first is unresolved. The view reads `checkout.get` every 3 s; when the checkout is completed or its `payment` covers the amount it calls `checkout.complete` (idempotent on a completed checkout) and moves to §8.6. After 60 s it calls `checkout.complete` once: `CHECKOUT_NOT_FULLY_PAID` means the payment failed meanwhile (back to the checkout with the generic failed notice); `PAYMENT_PENDING` turns the view into the PendingNotice (an email follows, BR-F30-52), which keeps reading `checkout.get` every 15 s while open and moves to §8.6 when the order exists.
+
 ### 8.6 Confirmation and return
 
 ```
