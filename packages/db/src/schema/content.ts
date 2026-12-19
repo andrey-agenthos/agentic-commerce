@@ -21,6 +21,7 @@ import {
   timestamptz,
   type ActorType,
 } from '../columns.js';
+import { attribute, attributeGroup } from './attributes.js';
 import { category } from './categories.js';
 import { brand, collection } from './collections.js';
 import { channel } from './channels.js';
@@ -28,8 +29,8 @@ import { asset } from './media.js';
 import { product } from './products.js';
 import { environment } from './tenancy.js';
 
-// F21 content: page types and pages (slice F21.3, MVP part). Attribute assignment of page types
-// (`page_type_attribute`, F06) comes with the rest of F21.2.
+// F21 content: page types and pages (slice F21.3, MVP part) and the attribute assignment of page
+// types (`page_type_attribute`, F21.2).
 
 export const STRUCTURED_DATA_TYPES = [
   'none',
@@ -128,6 +129,35 @@ export const pageType = pgTable(
   ],
 );
 export type PageTypeRow = typeof pageType.$inferSelect;
+
+/** F21 §5.2 `page_type_attribute`: F06 attributes of a page type (mirrors `product_type_attribute`). */
+export const pageTypeAttribute = pgTable(
+  'page_type_attribute',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    page_type_id: uuid('page_type_id')
+      .notNull()
+      .references(() => pageType.id, { onDelete: 'cascade' }),
+    attribute_id: uuid('attribute_id')
+      .notNull()
+      .references(() => attribute.id, { onDelete: 'cascade' }),
+    attribute_group_id: uuid('attribute_group_id').references(() => attributeGroup.id, {
+      onDelete: 'set null',
+    }),
+    sort: integer('sort').notNull().default(0),
+    is_required: boolean('is_required'),
+    is_filterable: boolean('is_filterable').notNull().default(false),
+    is_list_column: boolean('is_list_column').notNull().default(false),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.environment_id, t.page_type_id, t.attribute_id] }),
+    check('page_type_attribute_sort', sql`${t.sort} >= 0`),
+    index('ix_page_type_attribute_attribute').on(t.environment_id, t.attribute_id),
+  ],
+);
+export type PageTypeAttributeRow = typeof pageTypeAttribute.$inferSelect;
 
 /** F21 §5.3 `page` (soft delete). */
 export const page = pgTable(

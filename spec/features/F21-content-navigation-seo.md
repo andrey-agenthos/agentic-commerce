@@ -1102,7 +1102,7 @@ Per 01 §11. All list ops: cursor pagination, `filter`, `sort`, `search`. Writes
 | `page_type.create` | `name`, `slug?`, `description?`, `icon?`, `is_routable`, `url_prefix?`, `url_prefix_translations?`, `has_content`, `allowed_blocks?`, `is_hierarchical`, `nested_urls`, `structured_data_type`, `role_attribute_map?`, `default_sort`, sitemap fields, `template_hint?`, `attributes?: [{attribute_id, group_id?, sort?, is_required?, is_filterable?, is_list_column?}]` | PageType | `page_types:write` | `page_type.created` | `UNIQUE` (slug, url_prefix), `URL_PREFIX_CONFLICT`, `ATTRIBUTE_TYPE_MISMATCH` |
 | `page_type.update` | `id`, fields; `confirm_url_loss?` | PageType | `page_types:write` | `page_type.updated` (+ auto redirects BR-F21-04) | `CONFIRMATION_REQUIRED` |
 | `page_type.delete` | `id`, `delete_pages?: bool` | `{ deleted, pages_trashed }` | `page_types:delete` (+ `pages:delete` when delete_pages) | `page_type.deleted` | `DEPENDENCY` |
-| `page_type.assign_attributes` | `id`, `items[]` (as above) | PageType | `page_types:write` | `page_type.updated` | `ATTRIBUTE_TYPE_MISMATCH`, `LIMIT_EXCEEDED` (100) |
+| `page_type.assign_attributes` | `id`, `items[]` (as above) | PageType | `page_types:write` | `page_type.updated` | `ATTRIBUTE_TYPE_MISMATCH`, `TOO_MANY_ITEMS` (`details.limit`: 100 attributes, 10 filterable, 5 list columns) |
 | `page_type.unassign_attributes` | `id`, `attribute_ids[]`, `confirm_value_loss?` | PageType | `page_types:write` | `page_type.updated` | `CONFIRMATION_REQUIRED` (details.affected_pages) |
 | `page_type.reorder_attributes` | `id`, `moves: [{attribute_id, sort}]` | PageType | `page_types:write` | `page_type.updated` | |
 | `page_type.install_starter` | `templates: [blog_post, author, size_guide, store_location, faq, landing_page]` | created page types + attributes (F06 `attribute.create` calls with `attribute_type=page_type`) | `page_types:write` + `attributes:write` | `page_type.created`, `attribute.created` | `UNIQUE` (skips existing slugs, reported) |
@@ -1494,10 +1494,12 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - `page_type.create` takes `attributes`.
   - New operations: `page_type.assign_attributes` (adds or updates items), `page_type.unassign_attributes` and `page_type.reorder_attributes`.
   - `page_type.get`, `page_type.list` and the events carry the ordered `attributes` (`attribute_id`, `attribute_group_id`, `sort`, `is_required`, `is_filterable`, `is_list_column`).
-  - BR-F21-01 is checked through F06 `attribute.get` (`ATTRIBUTE_TYPE_MISMATCH`); groups through `attribute_group.get`.
-  - `LIMIT_EXCEEDED` guards the limits (`details.limit`): 100 attributes, 10 filterable, 5 list columns.
+  - BR-F21-01 is checked through F06 `attribute.get` (`ATTRIBUTE_TYPE_MISMATCH`). Groups are checked through `attribute_group.list`: a group must exist (`NOT_FOUND`) and apply to `page_type`, `both` or `any` (`INVALID`).
+  - `TOO_MANY_ITEMS` with `details.limit` guards the limits: 100 attributes, 10 filterable, 5 list columns. The generic code is used, as the menu limits do.
+  - `role_attribute_map` is in the input and output of `page_type.create/update`. A role takes an assigned attribute (`INVALID` with reason `not_assigned` otherwise). Removing an attribute also removes its roles.
   - `confirm_value_loss` is accepted but never needed yet: page attribute values (F06 `page_attribute_value`) are not built, so no values can be lost.
 - *Starters:* `page_type.install_starter` creates the §9.1 starter templates.
+  - Names of the types, attributes and values are F26 messages (`content.starter.*`), rendered in the request language with English as fallback. The merchant renames them freely afterwards.
   - Their attributes are created through F06 `attribute.create` with `attribute_type = page_type`. An existing `page_type` attribute with the slug is reused; one of another attribute type is a conflict, so that template is skipped.
   - `blog_post` installs `author` first and references it (`reference_type_ids`, AC-F21-01).
   - A template whose page type slug exists is skipped and reported (`skipped[]` with `reason: exists`).

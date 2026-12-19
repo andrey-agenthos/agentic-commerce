@@ -13,10 +13,14 @@ import {
   pagePublish,
   pageRestore,
   pageTranslate,
+  pageTypeAssignAttributes,
   pageTypeCreate,
   pageTypeDelete,
   pageTypeGet,
+  pageTypeInstallStarter,
   pageTypeList,
+  pageTypeReorderAttributes,
+  pageTypeUnassignAttributes,
   pageTypeUpdate,
   pageUnpublish,
   pageUpdate,
@@ -34,12 +38,15 @@ import {
   urlRedirectUpdate,
   storefrontPageList,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { Inject, Module, Optional, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { SERVER_MESSAGES } from '../i18n/i18n.module.js';
+import type { ServerMessages } from '../i18n/server-messages.js';
 import { OperationStorefrontReads } from '../layouts/storefront-reads.js';
 import { menuHandlers } from './menu.handlers.js';
 import { pageHandlers } from './page.handlers.js';
+import { AttributeReader } from './page-type-attributes.js';
 import { pageTypeHandlers } from './page-type.handlers.js';
 import {
   resolveContentDependencies,
@@ -49,6 +56,7 @@ import {
 import { storefrontMenuHandlers } from './storefront-menus.js';
 import { redirectHandlers } from './redirect.handlers.js';
 import { sitemapHandlers } from './sitemaps.js';
+import { englishStarterTexts, installStarterHandler } from './starters.js';
 import { storefrontPageHandlers } from './storefront.js';
 import { storefrontRedirectHandlers } from './storefront-redirects.js';
 
@@ -63,6 +71,7 @@ export class ContentModule implements OnModuleInit {
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CONTENT_DEPENDENCIES) private readonly deps: ContentDependencies,
+    @Optional() @Inject(SERVER_MESSAGES) private readonly messages?: ServerMessages,
   ) {}
 
   static forRoot(options: ContentModuleOptions = {}): DynamicModule {
@@ -77,12 +86,34 @@ export class ContentModule implements OnModuleInit {
   }
 
   onModuleInit(): void {
-    const types = pageTypeHandlers(this.deps);
+    const types = pageTypeHandlers(this.deps, this.handlers);
     this.handlers.implement(pageTypeCreate, types.create);
     this.handlers.implement(pageTypeUpdate, types.update);
     this.handlers.implement(pageTypeGet, types.get);
     this.handlers.implement(pageTypeList, types.list);
     this.handlers.implement(pageTypeDelete, types.delete);
+    this.handlers.implement(pageTypeAssignAttributes, types.assignAttributes);
+    this.handlers.implement(pageTypeUnassignAttributes, types.unassignAttributes);
+    this.handlers.implement(pageTypeReorderAttributes, types.reorderAttributes);
+    const messages = this.messages;
+    this.handlers.implement(
+      pageTypeInstallStarter,
+      installStarterHandler({
+        reader: new AttributeReader(this.handlers),
+        handlers: this.handlers,
+        texts: messages
+          ? {
+              render: (message, acceptLanguage) =>
+                messages
+                  .negotiate(acceptLanguage)
+                  .then((language) =>
+                    messages.renderPlain(message.key, {}, { language }, message.source),
+                  ),
+            }
+          : englishStarterTexts,
+        createType: (input, context) => types.create(pageTypeCreate.input.parse(input), context),
+      }),
+    );
     const pages = pageHandlers(this.deps);
     this.handlers.implement(pageCreate, pages.create);
     this.handlers.implement(pageUpdate, pages.update);

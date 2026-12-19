@@ -1,6 +1,6 @@
-// F21 §9.1–9.2, §9.6 page types and pages (slice F21.3, MVP part) and their events (§10.1).
-// Handlers: apps/api/src/content. Attribute assignment (F06), starter templates, preview tokens,
-// duplicate, change of type, reorder and bulk operations come with the rest of F21.2/F21.3.
+// F21 §9.1–9.2, §9.6 page types and pages (slice F21.3, MVP part), the attribute assignment and
+// starter templates of page types (F21.2) and their events (§10.1). Handlers: apps/api/src/content.
+// Preview tokens, duplicate, change of type and bulk operations come with the rest of F21.3.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
@@ -62,6 +62,63 @@ const UrlPrefix = z
   .max(100)
   .refine((v) => v === '' || URL_PREFIX_PATTERN.test(v), { error: 'Invalid URL prefix.' });
 
+/** §5.1.1 roles of `role_attribute_map`. */
+export const PAGE_TYPE_ROLE_VALUES = [
+  'image',
+  'author',
+  'date_published',
+  'date_modified',
+  'tags',
+  'category',
+  'reading_time',
+  'address_street',
+  'address_city',
+  'address_postal_code',
+  'address_country',
+  'address_region',
+  'geo_latitude',
+  'geo_longitude',
+  'telephone',
+  'opening_hours',
+  'photos',
+  'job_title',
+  'bio',
+  'applies_to',
+] as const;
+/** §5.2 limits per page type. */
+export const PAGE_TYPE_ATTRIBUTE_LIMITS = { attributes: 100, filterable: 10, list_columns: 5 };
+/** §9.1 starter templates. */
+export const PAGE_TYPE_STARTER_VALUES = [
+  'blog_post',
+  'author',
+  'size_guide',
+  'store_location',
+  'faq',
+  'landing_page',
+] as const;
+
+/** §5.2 one attribute of a page type. */
+export const PageTypeAttributeSchema = z.object({
+  attribute_id: z.string(),
+  attribute_group_id: z.string().nullable(),
+  sort: z.number().int(),
+  /** Null: the attribute's own `value_required`. */
+  is_required: z.boolean().nullable(),
+  is_filterable: z.boolean(),
+  is_list_column: z.boolean(),
+});
+export type PageTypeAttribute = z.infer<typeof PageTypeAttributeSchema>;
+
+const PageTypeAttributeInput = z.object({
+  attribute_id: z.string().min(1).max(300),
+  attribute_group_id: z.string().max(100).nullable().optional(),
+  sort: z.number().int().min(0).max(1_000_000).optional(),
+  is_required: z.boolean().nullable().optional(),
+  is_filterable: z.boolean().optional(),
+  is_list_column: z.boolean().optional(),
+});
+const RoleAttributeMap = z.partialRecord(z.enum(PAGE_TYPE_ROLE_VALUES), z.string().min(1).max(300));
+
 export const PageTypeSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -81,6 +138,10 @@ export const PageTypeSchema = z.object({
   sitemap_priority: z.string().nullable(),
   sitemap_changefreq: z.enum(SITEMAP_CHANGEFREQ_VALUES).nullable(),
   template_hint: z.string().nullable(),
+  /** Role → `atr_…` of an assigned attribute (§5.1.1). */
+  role_attribute_map: z.record(z.string(), z.string()),
+  /** The assigned attributes in editor order (§5.2). */
+  attributes: z.array(PageTypeAttributeSchema),
   sort: z.number().int(),
   page_count: z.number().int(),
   metadata: Json,
@@ -104,6 +165,8 @@ const pageTypeFields = {
   sitemap_priority: Nullable(z.number().min(0).max(1)),
   sitemap_changefreq: Nullable(z.enum(SITEMAP_CHANGEFREQ_VALUES)),
   template_hint: Nullable(z.string().min(1).max(64)),
+  /** Role → attribute (`atr_…` or `slug:<slug>`) assigned to the type; replaces the whole map. */
+  role_attribute_map: RoleAttributeMap.optional(),
   sort: z.number().int().min(0).max(1_000_000).optional(),
   metadata: Json.optional(),
 };
@@ -114,13 +177,17 @@ export const pageTypeCreate = registry.define({
   kind: 'create',
   title: 'Create a page type',
   summary:
-    'Adds a content model. The slug defaults to the name. A routable type needs a `url_prefix` (empty string for root pages such as `/about`), unique among routable types (URL_PREFIX_CONFLICT).',
+    'Adds a content model. The slug defaults to the name. A routable type needs a `url_prefix` (empty string for root pages such as `/about`), unique among routable types (URL_PREFIX_CONFLICT). `attributes` assigns F06 attributes of attribute_type page_type (ATTRIBUTE_TYPE_MISMATCH otherwise).',
   input: z.object({
     name: z.string().min(1).max(128),
     slug: z.string().min(1).max(128).optional(),
     is_routable: z.boolean().default(true),
     url_prefix: Nullable(UrlPrefix),
     ...pageTypeFields,
+    attributes: z
+      .array(PageTypeAttributeInput)
+      .max(PAGE_TYPE_ATTRIBUTE_LIMITS.attributes)
+      .optional(),
   }),
   output: PageTypeSchema,
   permissions: ['page_types:write'],
@@ -182,6 +249,91 @@ export const pageTypeDelete = registry.define({
   output: z.object({ deleted: z.literal(true), pages_trashed: z.number().int() }),
   permissions: ['page_types:delete'],
   destructive: true,
+});
+
+export const pageTypeAssignAttributes = registry.define({
+  name: 'page_type.assign_attributes',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Assign attributes to a page type',
+  summary:
+    'Adds F06 attributes (attribute_type page_type, ATTRIBUTE_TYPE_MISMATCH otherwise) to a content model, or updates the settings of ones already assigned. New ones go to the end unless `sort` is given. At most 100 attributes, 10 filterable and 5 list columns per type (TOO_MANY_ITEMS with `details.limit`).',
+  input: z.object({
+    id: Reference,
+    items: z.array(PageTypeAttributeInput).min(1).max(PAGE_TYPE_ATTRIBUTE_LIMITS.attributes),
+  }),
+  output: PageTypeSchema,
+  permissions: ['page_types:write'],
+});
+
+export const pageTypeUnassignAttributes = registry.define({
+  name: 'page_type.unassign_attributes',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Remove attributes from a page type',
+  summary:
+    'Removes attributes from a content model and from its role map. Removing one whose values pages hold needs `confirm_value_loss` (CONFIRMATION_REQUIRED with `details.affected_pages`). Attributes that are not assigned are ignored.',
+  input: z.object({
+    id: Reference,
+    attribute_ids: z
+      .array(z.string().min(1).max(300))
+      .min(1)
+      .max(PAGE_TYPE_ATTRIBUTE_LIMITS.attributes),
+    confirm_value_loss: z.boolean().optional(),
+  }),
+  output: PageTypeSchema,
+  permissions: ['page_types:write'],
+  destructive: true,
+});
+
+export const pageTypeReorderAttributes = registry.define({
+  name: 'page_type.reorder_attributes',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reorder the attributes of a page type',
+  summary:
+    'Sets the editor order of assigned attributes. An attribute that is not assigned is NOT_FOUND.',
+  input: z.object({
+    id: Reference,
+    moves: z
+      .array(
+        z.object({
+          attribute_id: z.string().min(1).max(300),
+          sort: z.number().int().min(0).max(1_000_000),
+        }),
+      )
+      .min(1)
+      .max(PAGE_TYPE_ATTRIBUTE_LIMITS.attributes),
+  }),
+  output: PageTypeSchema,
+  permissions: ['page_types:write'],
+});
+
+export const pageTypeInstallStarter = registry.define({
+  name: 'page_type.install_starter',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Install starter page types',
+  summary:
+    'Creates ready-made content models (blog post, author, size guide, store location, FAQ, landing page) with their page_type attributes, named in the request language. `blog_post` also installs `author`. A template whose page type slug exists, or whose attribute slug belongs to an attribute of another kind, is skipped and reported; existing page_type attributes of the same slug and input type are reused.',
+  input: z.object({ templates: z.array(z.enum(PAGE_TYPE_STARTER_VALUES)).min(1).max(6) }),
+  output: z.object({
+    created: z.array(PageTypeSchema),
+    skipped: z.array(
+      z.object({
+        template: z.enum(PAGE_TYPE_STARTER_VALUES),
+        /**
+         * `exists`: the page type slug is taken; `url_prefix_taken`: another routable type has the
+         * prefix; `attribute_conflict`: `attribute` is taken by another kind of attribute;
+         * `requirement_skipped`: a template it references (author) could not be installed.
+         */
+        reason: z.enum(['exists', 'url_prefix_taken', 'attribute_conflict', 'requirement_skipped']),
+        attribute: z.string().optional(),
+      }),
+    ),
+    attributes_created: z.array(z.string()),
+  }),
+  permissions: ['page_types:write', 'attributes:write'],
 });
 
 export const PageTranslationSchema = z.object({
@@ -516,6 +668,8 @@ const SAMPLE_PAGE_TYPE = {
   sitemap_priority: null,
   sitemap_changefreq: null,
   template_hint: null,
+  role_attribute_map: {},
+  attributes: [],
   sort: 0,
   page_count: 0,
   metadata: {},
