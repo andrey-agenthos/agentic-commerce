@@ -287,6 +287,12 @@ describe('SEO meta (F21.8)', () => {
     expect(urls['x-default']).toBe(urls['en']);
   });
 
+  it('describes with the template when the entity has no SEO description of its own', async () => {
+    await patch({ description_templates: { category: { default: 'Buy {name} online' } } });
+    expect((await meta('type=category&slug=bags')).description).toBe('Buy Bags online');
+    await patch({ description_templates: {} });
+  });
+
   it('describes the product with offers and its rating (AC-F21-24)', async () => {
     const ld = ldOf(await meta(`type=product&id=${runner}`), 'Product');
     expect(ld).toMatchObject({
