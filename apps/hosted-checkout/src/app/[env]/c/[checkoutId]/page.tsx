@@ -48,6 +48,8 @@ export default async function CheckoutPage({
   const back = query['payment'];
   const paymentNotice = back === 'failed' || back === 'pending' ? back : null;
   const declineReason = parseDeclineReason(query['reason']);
+  // §8.7: items of a cart link that could not be added (AC-F30-14).
+  const skipped = Math.max(0, Math.min(100, Number(query['skipped']) || 0));
   const caller = await callerFor(env, checkoutId);
   if (caller === null) notFound();
   const checkout = await getCheckout(caller, checkoutId);
@@ -139,6 +141,7 @@ export default async function CheckoutPage({
           notice={config.data.notice}
           paymentNotice={paymentNotice}
           declineReason={declineReason}
+          skipped={skipped}
           deliveryOptions={delivery?.ok ? delivery.data.options : []}
           paymentOptions={payment.ok ? payment.data.items : []}
           locale={caller.context?.locale ?? c.locale}

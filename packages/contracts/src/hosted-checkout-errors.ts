@@ -88,6 +88,26 @@ export const HOSTED_CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  PERMALINKS_DISABLED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.PERMALINKS_DISABLED',
+      source: 'Cart links are turned off in the hosted checkout settings.',
+      description:
+        'Message of the hosted checkout error code PERMALINKS_DISABLED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  TOO_MANY_LINES: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.TOO_MANY_LINES',
+      source: 'The link has more lines than the hosted checkout allows.',
+      description:
+        'Message of the hosted checkout error code TOO_MANY_LINES, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type HostedCheckoutErrorCode = keyof typeof HOSTED_CHECKOUT_ERRORS;

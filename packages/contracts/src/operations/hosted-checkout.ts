@@ -1,6 +1,7 @@
 // F30 §9 hosted checkout (slices F30.1, F30.2, F30.4 server side, MVP part). Handlers:
 // apps/api/src/hosted-checkout. Previews, permalinks, admin handoff links, translations of the
 // notice and the dashboard come with the later F30 slices.
+import { defineMessage } from '@commerce/messages';
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { registry } from './registry.js';
@@ -210,6 +211,47 @@ export const hostedCheckoutDisable = registry.define({
   http: { method: 'POST', path: '/hosted-checkout/disable' },
 });
 
+export const HostedCheckoutPermalinkItemSchema = z
+  .object({
+    variant_id: z.string().min(1).max(100).optional(),
+    sku: z.string().min(1).max(64).optional(),
+    quantity: z.number().int().min(1).max(999),
+  })
+  .refine((item) => (item.variant_id === undefined) !== (item.sku === undefined), {
+    error: 'variant_id or sku is required',
+  });
+
+/** The label of the §8.7 button snippet; the merchant edits the HTML as they like. */
+export const PERMALINK_BUTTON_LABEL = defineMessage({
+  key: 'hosted_checkout.permalink.button',
+  source: 'Buy now',
+  description: 'Text of the HTML button snippet a cart permalink comes with.',
+  ui_element: 'button',
+  max_length: 40,
+});
+
+export const hostedCheckoutPermalinkBuild = registry.define({
+  name: 'hosted_checkout.permalink_build',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Build a cart permalink',
+  summary:
+    'A cart permalink of §8.7 and an HTML button snippet for a channel: SKUs are resolved to variant ids, so the link keeps working when a SKU changes. Nothing is created until a shopper opens it. Warnings name unknown SKUs and variants not purchasable in the channel. Errors: PERMALINKS_DISABLED, TOO_MANY_LINES, NOT_FOUND (channel).',
+  input: z.object({
+    channel_id: z.string().min(1).max(100),
+    items: z.array(HostedCheckoutPermalinkItemSchema).min(1).max(100),
+    code: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: z.object({
+    url: z.string(),
+    html_snippet: z.string(),
+    warnings: z.array(z.object({ code: z.string(), ref: z.string() })),
+  }),
+  permissions: ['checkouts:read'],
+  http: { method: 'POST', path: '/hosted-checkout/permalink' },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Storefront (§9.2)
 
@@ -226,6 +268,9 @@ export const HostedCheckoutPublicConfigSchema = z.object({
   success_url_template: z.string().nullable(),
   summary_on_mobile: z.enum(['collapsed', 'expanded']),
   order_page_enabled: z.boolean(),
+  /** §8.7 cart permalinks of this environment and their line limit. */
+  cart_permalinks_enabled: z.boolean(),
+  permalink_max_lines: z.number().int(),
   /** BR-F30-12: non-production checkouts show a test banner. */
   test_mode: z.boolean(),
 });

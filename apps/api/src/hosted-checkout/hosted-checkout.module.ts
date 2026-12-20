@@ -5,6 +5,7 @@ import {
   hostedCheckoutDisable,
   hostedCheckoutEnable,
   hostedCheckoutHandoffRedeem,
+  hostedCheckoutPermalinkBuild,
   hostedCheckoutReadiness,
   hostedCheckoutSettingsGet,
   hostedCheckoutSettingsUpdate,
@@ -57,5 +58,6 @@ export class HostedCheckoutModule implements OnModuleInit {
     this.handlers.implement(hostedCheckoutConfigGet, h.configGet);
     this.handlers.implement(hostedCheckoutUrlCreate, h.urlCreate);
     this.handlers.implement(hostedCheckoutHandoffRedeem, h.handoffRedeem);
+    this.handlers.implement(hostedCheckoutPermalinkBuild, h.permalinkBuild);
   }
 }
