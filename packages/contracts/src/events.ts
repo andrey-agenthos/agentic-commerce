@@ -32,6 +32,7 @@ export const CONSUMER_KEYS = [
   'discount_catalog',
   'channel_price_rules',
   'wishlist_alerts',
+  'review_requests',
 ] as const;
 export type ConsumerKey = (typeof CONSUMER_KEYS)[number];
 

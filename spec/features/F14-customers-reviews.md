@@ -2454,6 +2454,35 @@ Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; 
 
 **F14.12 build notes (migration `0096_storefront_features`).** Tables `product_review`, `review_media`, `review_reply`, `review_vote`, `review_report`, `product_rating_summary`, `review_settings` as §5.14–5.18, §5.20–5.21 (`rev_`/`rrp_` public ids; the dashboard full-text index waits for the F14.13 review list UI). Storefront: `review.list_for_product`, `review.get_summary`, `review.submit`, `storefront_review.update`, `storefront_review.delete` (the §9.8 author edit and delete, renamed because the Admin `review.update`/`review.delete` hold those names), `review.vote`, `review.report`; Admin: every §9.4 review operation except `review.media_moderate`. Verified purchase (§8.12) goes through the `ReviewPurchases` port, F18's adapter `apps/api/src/orders/review-purchases.ts`; products and F07's `product.set_rating_cache` through `ReviewCatalog` (`apps/api/src/products/review-links.ts`, which writes only when the average or count changed; the coalesced `product.updated` is F07's to add). The §8.13 decision runs in full with what F14.12 has: the merchant's custom and allow word lists (accents and case folded), the spam signals a review carries itself (links, email/phone, duplicate content in 30 days, capitals, repeated characters, empty extremes); the built-in per-locale dictionaries, leetspeak variants, the IP-rate and account-age signals, `always_hold_if_author_flagged` and the external `review.moderate` hook come with F14.13. The §8.14 summary is updated in the transaction of every transition; the environment mean is computed from the summaries (4.0 below 50 reviews) instead of a nightly cache, `product.rating_summary_updated` is emitted on every change (no 60 s throttle yet), and drift is corrected by `product_rating_summary.recompute` until the nightly job exists. The structured data fragment is `reviewStructuredData(environment, product, locale)` in `apps/api/src/customers/review-structured-data.ts`, for F07/F21's JSON-LD. Not yet: review media and `review.media_upload_create` (F09 upload sessions), captcha for guests, review request tokens and `review.token_info` (F14.14). A reply without `author_display_name` signs with the store name from F05's settings (`storeDisplayName`, C-27); the " team" suffix of §5.16 is shopper-facing text and waits for F26 server-side message rendering. Votes and reports of a shopper who is not signed in are keyed by a daily hash of IP and user agent until F19 visitor ids exist.
 
+
+**F14.14 build notes (review requests, as built).**
+
+- **Schedule table.** Migration `review_request` (environment; `rrq_` ids) holds one row per fulfillment:
+  - `order_id`, `fulfillment_id` (unique per environment), `customer_id`, `email`;
+  - `base_at` and `basis` (`delivered` | `fulfilled`);
+  - `status` (`scheduled` | `sent` | `skipped`), `skip_reason`, `sent_at`;
+  - `token_hash` and `token_expires_at`, and `product_ids[]`.
+  The order ids are F18's and carry no foreign key (C-27).
+- **Scheduling (§8.15).** A worker consumer (`apps/worker/src/consumers/reviews.ts`) handles two F18 events:
+  - `order.fulfillment.delivered` creates the row with `basis = delivered`, or moves an existing `fulfilled` row to it.
+  - `order.fulfillment.fulfilled` creates a row with `basis = fulfilled` only when none exists.
+  - The due time is computed by the job, not stored: `base_at` + `request_delay_days`, or + `request_fallback_days_after_fulfilled` for `fulfilled`, at 10:00 UTC (F05 has no store timezone yet; the store timezone replaces UTC when it does).
+  - A delivery event after a fallback row was sent changes nothing, since `fulfillment_id` is unique.
+- **Job `customers.review_requests`** (every 15 minutes, processed by the API `CustomersModule`) runs each due `scheduled` row:
+  - It skips the row when `request_enabled` is off (`disabled`) or the order is cancelled (`order_cancelled`). Otherwise it reads the order with F18 `order.get` as the system actor.
+  - Lines qualify by the §8.15 rules:
+    - the line belongs to the fulfillment;
+    - its product is published (`ReviewCatalog`) and is not a gift card;
+    - the line is not fully returned;
+    - the author has not reviewed the product yet.
+  - Qualifying lines are made distinct by product, highest unit price first, at most `request_max_products`. With none the row is `skipped` (`nothing_to_review`).
+  - The token is 32 random bytes (base64url). Only its SHA-256 hash is stored, with `token_expires_at = now + request_token_ttl_days`. This replaces the signed token of §8.15: the row is the token's state, so it needs no signing key and can be revoked.
+  - The job emits `review.request_due` once per row (§8.15 payload). `review_url` is the channel's `review_request` URL template (F05) rendered per product, with `review_token=<token>` appended; it is null when the channel has no template.
+- **Shopper side.**
+  - `review.token_info` (Storefront, `POST /review/token-info`) answers `{ valid, products: [{ product, order_line_id, already_reviewed }], author_name_default, expires_at }`. An unknown or expired token is `INVALID_TOKEN`.
+  - `review.submit` accepts `review_token`. The product must be one of the token's products. The review is a verified purchase of the token's order line, with `source = review_request`. A guest needs no email (the order's is used). `GUEST_REVIEWS_DISABLED` does not apply.
+- **Not yet:** the dashboard settings card (the settings fields exist since F14.12) and the F05 `{review_token}` placeholder (§17 item 14).
+
 ---
 
 ## 17. Open questions

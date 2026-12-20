@@ -2312,6 +2312,7 @@ Validation in non-production builds: `data` validated against `event_type_defini
 | `discount_catalog` | F13 | Product, variant, price, listing, collection membership and category tree events that change promotion matches or promotion prices (`discount_refresh_queue`, F13.4) | yes | 60 s |
 | `channel_price_rules` | F12 | `variant.price_changed` and `exchange_rate.updated`, queued as `channel_price_rule_signal` rows for the `price_rules.tick` job (locks on manual edits, debounced incremental runs, FX-guarded full runs; F12.10) | yes (locks and runs are idempotent) | 60 s |
 | `wishlist_alerts` | F14 | `variant.price_changed`: price-drop detection on wishlist items of registered customers (§8.11), emitting `wishlist.item_price_dropped` (F14.11) | yes (alert timestamps and cooldown) | 60 s |
+| `review_requests` | F14 | `order.fulfillment.delivered` and `order.fulfillment.fulfilled`: schedule a `review_request` row per fulfillment (§8.15, F14.14) | yes (one row per fulfillment) | 60 s |
 
 Consumers read from the bus partitioned by `subject_id`; they commit `last_sequence` as a low watermark (all events ≤ watermark processed). Replay resets `last_sequence` to the first event with `occurred_at ≥ from` and sets status `replaying` until caught up.
 
