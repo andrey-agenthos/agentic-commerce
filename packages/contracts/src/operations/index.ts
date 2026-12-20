@@ -92,6 +92,8 @@ import './brand.js';
 export * from './brand.js';
 import './merchandising-relation.js';
 export * from './merchandising-relation.js';
+import './merchandising-bundle.js';
+export * from './merchandising-bundle.js';
 import './recommendations.js';
 export * from './recommendations.js';
 import './search-settings.js';

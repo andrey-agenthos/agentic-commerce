@@ -241,6 +241,12 @@ export * from './operations/category-composites.js';
 export * from './operations/storefront-category.js';
 export * from './operations/brand.js';
 export * from './operations/merchandising-relation.js';
+export * from './operations/merchandising-bundle.js';
+export {
+  MERCHANDISING_ERRORS,
+  merchandisingError,
+  type MerchandisingErrorCode,
+} from './merchandising-errors.js';
 export * from './operations/recommendations.js';
 export * from './operations/search-settings.js';
 export * from './operations/search-index.js';

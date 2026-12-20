@@ -715,6 +715,13 @@
       "when": 1797703872350,
       "tag": "0101_seo_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1797714463092,
+      "tag": "0102_bundles",
+      "breakpoints": true
     }
   ]
 }

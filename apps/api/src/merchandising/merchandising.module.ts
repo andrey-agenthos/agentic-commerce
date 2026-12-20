@@ -1,4 +1,13 @@
 import {
+  bundleAvailability,
+  bundleChoiceGroupCreate,
+  bundleChoiceGroupDelete,
+  bundleChoiceGroupUpdate,
+  bundleGet,
+  bundleListContaining,
+  bundlePricePreview,
+  bundleSetComponents,
+  bundleUpdateDefinition,
   recommendationsGet,
   relationApprove,
   relationBulkCreate,
@@ -20,12 +29,13 @@ import {
   type MerchandisingDependencies,
   type MerchandisingModuleOptions,
 } from './ports.js';
+import { bundleHandlers } from './bundle.handlers.js';
 import { recommendHandler } from './recommend.js';
 import { relationHandlers } from './relation.handlers.js';
 
 const MERCHANDISING_DEPENDENCIES = Symbol('MERCHANDISING_DEPENDENCIES');
 
-/** F11 relations (F11.2) and the recommendation read path (F11.7, MVP part). */
+/** F11 relations (F11.2), the recommendation read path (F11.7, MVP part) and bundles (F11.13). */
 @Module({})
 export class MerchandisingModule implements OnModuleInit {
   constructor(
@@ -58,5 +68,15 @@ export class MerchandisingModule implements OnModuleInit {
     this.handlers.implement(relationReject, r.reject);
     this.handlers.implement(relationUnreject, r.unreject);
     this.handlers.implement(recommendationsGet, recommendHandler(this.handlers, this.deps));
+    const b = bundleHandlers(this.handlers, this.deps);
+    this.handlers.implement(bundleGet, b.get);
+    this.handlers.implement(bundleUpdateDefinition, b.updateDefinition);
+    this.handlers.implement(bundleSetComponents, b.setComponents);
+    this.handlers.implement(bundleChoiceGroupCreate, b.createGroup);
+    this.handlers.implement(bundleChoiceGroupUpdate, b.updateGroup);
+    this.handlers.implement(bundleChoiceGroupDelete, b.deleteGroup);
+    this.handlers.implement(bundlePricePreview, b.pricePreview);
+    this.handlers.implement(bundleAvailability, b.availability);
+    this.handlers.implement(bundleListContaining, b.listContaining);
   }
 }

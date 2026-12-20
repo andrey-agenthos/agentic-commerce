@@ -10,6 +10,7 @@ import type { DashboardDirectory } from './dashboard/ports.js';
 import { GatewayModule, type GatewayOptions } from './gateway/gateway.module.js';
 import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
+import { F11BundleComponents } from './merchandising/inventory-links.js';
 import { MerchandisingModule } from './merchandising/merchandising.module.js';
 import { ContentModule } from './content/content.module.js';
 import { ContentCategoryRedirects } from './content/category-redirects.js';
@@ -227,7 +228,7 @@ export class AppModule implements OnApplicationShutdown {
       extensions,
       cachePurger,
       apiKeys,
-      inventory,
+      inventory: inventoryOptions,
       collections,
       search,
       discounts,
@@ -240,6 +241,11 @@ export class AppModule implements OnApplicationShutdown {
       ...gatewayOptions
     } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
+    // F11.13: bundle availability follows the required components (F10 §8.3).
+    const inventory: InventoryModuleOptions = {
+      bundles: new F11BundleComponents(),
+      ...inventoryOptions,
+    };
     // F15.9: the checkout side of the F16 contracts, bound by CheckoutModule at start-up.
     const checkoutPayments = new CheckoutPaymentBridge();
     // F04.11: one client per process, so the circuit breakers and the response cache are shared.
