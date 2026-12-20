@@ -131,7 +131,7 @@ beforeAll(async () => {
   }
   wedding = await t.product('Wedding', '1500.00', { product_type: bundleType });
   ok(
-    await t.call('PUT', `/variant/${variantOf(wedding)}/bundle-components`, {
+    await t.app.call(t.admin, 'PUT', `/variant/${variantOf(wedding)}/bundle-components`, {
       components: [suit, shirt, tie, square].map((made) => ({
         component_variant_id: variantOf(made),
       })),
@@ -225,7 +225,7 @@ describe('bundle lines (BR-F15-06)', () => {
     });
     const broken = await t.product('Broken', '30.00', { product_type: bundleType });
     ok(
-      await t.call('PUT', `/variant/${variantOf(broken)}/bundle-components`, {
+      await t.app.call(t.admin, 'PUT', `/variant/${variantOf(broken)}/bundle-components`, {
         components: [suit, hidden].map((made) => ({ component_variant_id: variantOf(made) })),
       }),
     );

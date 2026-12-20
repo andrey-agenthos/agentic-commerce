@@ -108,6 +108,7 @@ async function present(row: OrderRow, full: boolean, now: Date): Promise<Storefr
       quantity_fulfilled: line.quantity_fulfilled,
       unit_price: line.unit_price.gross,
       total_price: line.total_price.gross,
+      bundle_parent_line_id: line.bundle_parent_line_id,
     })),
     totals: order.totals,
     payment: {
