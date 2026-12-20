@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Providers } from '../src/app/providers';
 import { createAppRouter } from '../src/app/router';
 import { csrfStore } from '../src/shared/session/csrf';
@@ -24,6 +24,19 @@ const SIGNED_IN = {
   session_expires_at: '2030-01-01T00:00:00.000Z',
   csrf_token: 'csrf_from_mfa',
 };
+
+// A finished sign-in navigates on to the dashboard. Each test waits until its router has settled,
+// or the router's last update lands after the test environment is gone ("window is not defined").
+const routers: ReturnType<typeof createAppRouter>[] = [];
+afterEach(async () => {
+  await waitFor(() => {
+    for (const router of routers) {
+      expect(router.state.status).toBe('idle');
+      expect(router.state.isLoading).toBe(false);
+    }
+  });
+  routers.length = 0;
+});
 
 /** An API whose password sign-in asks for a second factor; `verify` decides each attempt. */
 function renderChallenge(verify: (body: Record<string, unknown>) => Response) {
@@ -58,6 +71,7 @@ function renderChallenge(verify: (body: Record<string, unknown>) => Response) {
     api: { baseUrl: '', fetch: fetchFn },
     history: createMemoryHistory({ initialEntries: ['/sign-in'] }),
   });
+  routers.push(router);
   render(
     <Providers queryClient={queryClient}>
       <RouterProvider router={router} />
