@@ -102,6 +102,11 @@ beforeAll(async () => {
   const shoes = (await post('/category', { name: 'Shoes', slug: 'shoes' })).body['id'] as string;
   await post('/category', { name: 'Running', slug: 'running', parent_id: shoes });
   await post('/category', { name: 'Hidden', slug: 'hidden', is_visible: false });
+  await post('/category', {
+    name: 'Bags',
+    slug: 'bags',
+    translations: [{ locale: 'sr', name: 'Torbe', slug: 'torbe' }],
+  });
   const type = (await post('/product-type', { name: uniqueName('Type'), has_variants: true })).body[
     'id'
   ] as string;
@@ -272,6 +277,20 @@ describe('SEO meta (F21.8)', () => {
     ]);
     expect(product.robots).toBe('index, follow, max-image-preview:large');
     expect(product.og.type).toBe('product');
+  });
+
+  it('gives each locale its own slug in the alternates (§8.6.4)', async () => {
+    const bags = await meta('type=category&slug=bags');
+    const urls = Object.fromEntries(bags.alternates.map((entry) => [entry.hreflang, entry.url]));
+    expect(urls['en']).toMatch(/\/bags$/);
+    expect(urls['sr']).toMatch(/\/sr\/.*torbe$/);
+    expect(urls['x-default']).toBe(urls['en']);
+  });
+
+  it('describes with the template when the entity has no SEO description of its own', async () => {
+    await patch({ description_templates: { category: { default: 'Buy {name} online' } } });
+    expect((await meta('type=category&slug=bags')).description).toBe('Buy Bags online');
+    await patch({ description_templates: {} });
   });
 
   it('describes the product with offers and its rating (AC-F21-24)', async () => {

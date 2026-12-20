@@ -41,6 +41,8 @@ type Subject = {
   templateKeys: string[];
   vars: Record<string, string>;
   path: string;
+  /** The entity's path in another locale (its translated slug); null when not visible there. */
+  pathIn?: (locale: string) => Promise<string | null>;
   canonical: string | null;
   noindex: boolean;
   image: { asset_id: string | null; url: string } | null;
@@ -260,6 +262,15 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
           ),
         },
         path,
+        pathIn: async (locale) => {
+          const other = await invoke(
+            loader.handlers,
+            storefrontProductGet,
+            { id: product.id, channel: scope.channel, locale },
+            scope.context,
+          ).catch(() => null);
+          return other ? urls.of('product', { slug: other.slug, id: other.id }, locale).path : null;
+        },
         canonical: product.seo.canonical_url,
         noindex: product.seo.noindex,
         image: images[0] ? { asset_id: null, url: images[0].url } : null,
@@ -293,6 +304,12 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
         templateKeys: ['category'],
         vars: { name: category.name, parent: category.parent?.name ?? '' },
         path,
+        pathIn: async (locale) => {
+          const other = await loader.reads.category({ ...scope, locale }, { id: category.id });
+          return other
+            ? urls.of('category', { slug: other.slug, path: other.slug_path }, locale).path
+            : null;
+        },
         canonical: category.seo.canonical_url,
         noindex: category.seo.noindex,
         jsonLd:
@@ -326,6 +343,10 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
         templateKeys: ['collection'],
         vars: { name: collection.name },
         path: pathOf('collection', { slug: collection.slug }),
+        pathIn: async (locale) => {
+          const other = await loader.reads.collection({ ...scope, locale }, { id: collection.id });
+          return other ? urls.of('collection', { slug: other.slug }, locale).path : null;
+        },
         canonical: collection.seo.canonical_url,
         noindex: collection.seo.noindex,
         image: background ? { asset_id: background.id, url: background.url } : null,
@@ -357,6 +378,10 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
         templateKeys: ['brand'],
         vars: { name: brand.name },
         path: pathOf('brand', { slug: brand.slug }),
+        pathIn: async (locale) => {
+          const other = await loader.reads.brand({ ...scope, locale }, { id: brand.id });
+          return other ? urls.of('brand', { slug: other.slug }, locale).path : null;
+        },
         canonical: brand.seo.canonical_url,
         noindex: brand.seo.noindex,
         image: logo ? { asset_id: logo.id, url: logo.url } : null,
@@ -525,18 +550,27 @@ export function seoMetaHandlers(loader: Loader) {
         ? 'noindex, nofollow'
         : 'index, follow, max-image-preview:large';
 
-    // Alternates: the channel's locales and x-default (strategy channel_locales).
-    const alternates =
+    // Alternates (§8.6.4, strategy channel_locales): each locale's own URL of the entity (its
+    // translated slug), leaving out locales where it is not visible, and x-default.
+    const pathIn = (other: string): Promise<string | null> =>
+      other === locale
+        ? Promise.resolve(path)
+        : (subject.pathIn?.(other) ?? Promise.resolve(alternatePath(subject, urls, other)));
+    const found =
       urls.locales.length > 1
+        ? await Promise.all(
+            urls.locales.map(async (other) => ({ hreflang: other, path: await pathIn(other) })),
+          )
+        : [];
+    const visible = found.flatMap((entry) =>
+      entry.path === null ? [] : [{ hreflang: entry.hreflang, url: absolute(entry.path) }],
+    );
+    const defaultPath = found.find((entry) => entry.hreflang === urls.defaultLocale)?.path;
+    const alternates =
+      visible.length > 1
         ? [
-            ...urls.locales.map((other) => ({
-              hreflang: other,
-              url: absolute(alternatePath(subject, urls, other)),
-            })),
-            {
-              hreflang: 'x-default',
-              url: absolute(alternatePath(subject, urls, urls.defaultLocale)),
-            },
+            ...visible,
+            ...(defaultPath ? [{ hreflang: 'x-default', url: absolute(defaultPath) }] : []),
           ]
         : [];
 
