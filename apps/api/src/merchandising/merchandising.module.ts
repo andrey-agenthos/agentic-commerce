@@ -4,6 +4,7 @@ import {
   bundleChoiceGroupDelete,
   bundleChoiceGroupUpdate,
   bundleGet,
+  storefrontBundleGet,
   bundleListContaining,
   bundlePricePreview,
   bundleSetComponents,
@@ -70,6 +71,7 @@ export class MerchandisingModule implements OnModuleInit {
     this.handlers.implement(recommendationsGet, recommendHandler(this.handlers, this.deps));
     const b = bundleHandlers(this.handlers, this.deps);
     this.handlers.implement(bundleGet, b.get);
+    this.handlers.implement(storefrontBundleGet, b.storefrontGet);
     this.handlers.implement(bundleUpdateDefinition, b.updateDefinition);
     this.handlers.implement(bundleSetComponents, b.setComponents);
     this.handlers.implement(bundleChoiceGroupCreate, b.createGroup);

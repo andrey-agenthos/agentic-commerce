@@ -6,6 +6,7 @@ import {
   inventoryAvailability,
   merchandisingError,
   productGet,
+  storefrontProductGet,
   variantGet,
   variantUpdateChannelListings,
   type BundleChoiceGroup,
@@ -21,11 +22,14 @@ import {
   type bundlePricePreview,
   type bundleSetComponents,
   type bundleUpdateDefinition,
+  type StorefrontProduct,
+  type storefrontBundleGet,
 } from '@commerce/contracts';
 import { and, asc, db, eq, inArray, newId, or, schema, sql } from '@commerce/db';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
+import { resolveStorefrontChannel } from '../storefront/channel.js';
 import {
   allocate,
   allocationWeights,
@@ -358,6 +362,46 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       throw invalid('components', 'gift_card_component', { variant_id: variant.id });
     }
     return rawId('var', variant.id, 'components');
+  }
+
+  /** §9.2.2: F07's storefront view of variants, per product, in the channel and locale. */
+  function storefrontItems(
+    channel: string | undefined,
+    locale: string | undefined,
+    context: OperationContext,
+  ) {
+    const products = new Map<string, Promise<StorefrontProduct | null>>();
+    const productOf = (id: string) => {
+      let found = products.get(id);
+      if (!found) {
+        found = invoke(handlers, storefrontProductGet, { id, channel, locale }, context).catch(
+          (error: unknown) => {
+            if (error instanceof ApiError && error.status === 404) return null;
+            throw error;
+          },
+        );
+        products.set(id, found);
+      }
+      return found;
+    };
+    return async (ref: string) => {
+      const variant = await invoke(handlers, variantGet, { id: ref }, context);
+      const product = await productOf(variant.product_id);
+      const shown = product?.variants.find((entry) => entry.id === variant.id);
+      const price = shown ? (shown.pricing.discounted_price ?? shown.pricing.price) : null;
+      return {
+        product:
+          product && shown
+            ? { id: product.id, name: product.name, slug: product.slug, image: product.thumbnail }
+            : null,
+        variant: {
+          id: variant.id,
+          name: shown?.name ?? variant.name ?? variant.sku ?? variant.id,
+          unit_price: price,
+          purchasable: shown?.purchasable ?? false,
+        },
+      };
+    };
   }
 
   return {
@@ -752,6 +796,89 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       }
       return { items };
     }) satisfies OperationHandler<typeof bundleListContaining>,
+
+    storefrontGet: (async (input, context) => {
+      const environment = environmentOf(context);
+      const shown = await invoke(
+        handlers,
+        storefrontProductGet,
+        { id: input.id, channel: input.channel, locale: input.locale },
+        context,
+      );
+      if (shown.product_type.kind !== 'bundle') throw invalid('id', 'not_a_bundle');
+      const channelId = encodePublicId(
+        'chn',
+        (await resolveStorefrontChannel(context, { channel: input.channel, locale: input.locale }))
+          .id,
+      );
+      const product = await loadProduct(handlers, shown.id, context);
+      const productId = rawId('prd', product.id, 'id');
+      const definition = await definitionOf(environment.id, productId);
+      const groups = await groupsOf(environment.id, productId);
+      const rules = await groupRules(groups, context);
+      const components = await componentsOf(
+        environment.id,
+        product.variants.map((variant) => rawId('var', variant.id, 'id')),
+      );
+      const item = storefrontItems(input.channel, input.locale, context);
+      const variants = [];
+      for (const visible of shown.variants) {
+        const variant = product.variants.find((entry) => entry.id === visible.id);
+        if (!variant) continue;
+        const own = components.filter((row) => variantId(row.bundle_variant_id) === variant.id);
+        let preview: BundlePrice | null = null;
+        if (own.length > 0) {
+          try {
+            ({ preview } = await price(definition, variant, own, rules, channelId, null, context));
+          } catch (error) {
+            if (!(error instanceof BundleResolveError)) throw error;
+          }
+        }
+        const fixed = [];
+        for (const row of own) {
+          if (row.component_variant_id === null) continue;
+          fixed.push({
+            ...(await item(variantId(row.component_variant_id))),
+            quantity: row.quantity,
+            is_optional: row.is_optional,
+            default_selected: row.default_selected,
+          });
+        }
+        variants.push({
+          variant_id: variant.id,
+          price: preview && {
+            currency: preview.currency,
+            unit_price: preview.unit_price,
+            compare_at: preview.compare_at,
+            savings: preview.savings,
+          },
+          components: fixed,
+        });
+      }
+      const choiceGroups = [];
+      for (const group of groups) {
+        const options = [];
+        for (const option of rules.get(bcg(group.id))?.options ?? []) {
+          const found = await item(option);
+          if (found.product) options.push(found);
+        }
+        choiceGroups.push({
+          id: bcg(group.id),
+          name: group.name,
+          min_choices: group.min_choices,
+          max_choices: group.max_choices,
+          options,
+        });
+      }
+      const value = definition ?? DEFAULT_DEFINITION;
+      return {
+        product_id: product.id,
+        bundle_kind: value.bundle_kind,
+        price_strategy: value.price_strategy,
+        variants,
+        choice_groups: choiceGroups,
+      };
+    }) satisfies OperationHandler<typeof storefrontBundleGet>,
   };
 
   async function groupById(environmentId: string, ref: string) {
