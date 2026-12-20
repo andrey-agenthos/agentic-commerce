@@ -1,0 +1,291 @@
+import { db, schema, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { allocateByWeight } from '../src/checkout/pricing/pipeline.js';
+import { uniqueName, type Json } from './support/catalog-app.js';
+import {
+  ADDRESS,
+  errorCode,
+  ok,
+  raw,
+  startCheckoutApp,
+  variantOf,
+  type CheckoutTestApp,
+  type Made,
+} from './support/checkout-app.js';
+
+/**
+ * F11.14 / BR-F15-06: a bundle in the checkout is a parent line and its component lines; the
+ * parent's price is allocated to the components (step 5b, 03 C-01) and the order keeps both.
+ */
+
+type Line = {
+  id: string;
+  line_kind: string;
+  quantity: number;
+  bundle_parent_line_id: string | null;
+  variant: { id: string } | null;
+  total: { gross: string };
+};
+type Checkout = {
+  id: string;
+  lines: Line[];
+  totals: { subtotal: { gross: string }; total: { gross: string } };
+  problems: { code: string }[];
+};
+
+let t: CheckoutTestApp;
+let courier: string;
+let suit: Made;
+let shirt: Made;
+let tie: Made;
+let square: Made;
+let wedding: Made;
+let bundleType: string;
+
+const children = (checkout: Checkout, parent: Line) =>
+  checkout.lines.filter((line) => line.bundle_parent_line_id === parent.id);
+const parentOf = (checkout: Checkout) =>
+  checkout.lines.find((line) => line.line_kind === 'bundle_parent') as Line;
+
+beforeAll(async () => {
+  t = await startCheckoutApp('checkout-bundles', {}, [
+    'shipping:read',
+    'shipping:write',
+    'channels:read',
+    'channels:write',
+    'warehouses:read',
+    'warehouses:write',
+    'inventory:read',
+    'inventory:adjust',
+    'inventory:settings',
+    'orders:read',
+  ]);
+  const warehouse = ok<{ id: string }>(
+    await t.call('POST', '/warehouse', {
+      name: uniqueName('Banja Luka'),
+      address: {
+        street_address_1: 'Kralja Petra I 1',
+        city: 'Banja Luka',
+        postal_code: '78000',
+        country: 'BA',
+      },
+    }),
+    201,
+  ).id;
+  ok(
+    await t.call('POST', '/channel-warehouse/assign', {
+      channel_id: t.ba.id,
+      warehouse_ids: [warehouse],
+    }),
+  );
+  const zone = ok<{ id: string }>(
+    await t.call('POST', '/shipping-zone', {
+      name: uniqueName('Bosnia and Herzegovina'),
+      countries: [{ country: 'BA' }],
+      channel_ids: [t.ba.id],
+      warehouse_ids: [warehouse],
+    }),
+    201,
+  ).id;
+  courier = ok<{ id: string }>(
+    await t.call('POST', '/shipping-method', {
+      shipping_zone_id: zone,
+      name: 'Courier',
+      rate_type: 'flat',
+      channel_listings: [{ channel_id: t.ba.id, price: '7.00' }],
+    }),
+    201,
+  ).id;
+  ok(
+    await t.call('PATCH', `/channel-inventory-settings/${t.ba.id}`, {
+      reservation_enabled: true,
+      reservation_authenticated_enabled: true,
+    }),
+  );
+  await t.settings({ require_billing_address: 'never' });
+  bundleType = ok<{ id: string }>(
+    await t.call('POST', '/product-type', {
+      name: uniqueName('Set'),
+      has_variants: false,
+      kind: 'bundle',
+    }),
+    201,
+  ).id;
+  suit = await t.product('Suit', '1299.00');
+  shirt = await t.product('Shirt', '249.00');
+  tie = await t.product('Tie', '149.00');
+  square = await t.product('Square', '59.00');
+  for (const made of [suit, shirt, tie, square]) {
+    ok(
+      await t.call('POST', '/inventory/adjust', {
+        items: [
+          {
+            variant_id: variantOf(made),
+            warehouse_id: warehouse,
+            set_quantity: 20,
+            reason_code: 'count_correction',
+          },
+        ],
+      }),
+    );
+  }
+  wedding = await t.product('Wedding', '1500.00', { product_type: bundleType });
+  ok(
+    await t.call('PUT', `/variant/${variantOf(wedding)}/bundle-components`, {
+      components: [suit, shirt, tie, square].map((made) => ({
+        component_variant_id: variantOf(made),
+      })),
+    }),
+  );
+  ok(
+    await t.call('PATCH', `/product/${wedding.id}/bundle`, {
+      price_strategy: 'sum_minus_percent',
+      discount_percent: '10',
+    }),
+  );
+}, 240_000);
+afterAll(() => t.app.stop());
+
+describe('step 5b allocation (01 §6.1)', () => {
+  it('splits by weight, rounds to the minor unit and gives the remainder to the largest', () => {
+    // 1580.40 by list price (F11 §8.10.4 example), in 4-decimal units.
+    const parts = allocateByWeight(15_804_000n, [12_990_000n, 2_490_000n, 1_490_000n, 590_000n], 2);
+    expect(parts).toEqual([11_691_000n, 2_241_000n, 1_341_000n, 531_000n]);
+    const thirds = allocateByWeight(10_000n, [1n, 1n, 1n], 2);
+    expect(thirds.reduce((a, b) => a + b, 0n)).toBe(10_000n);
+    expect(allocateByWeight(500n, [0n, 0n], 2)).toEqual([500n, 0n]);
+  });
+});
+
+describe('bundle lines (BR-F15-06)', () => {
+  it('adds a bundle as a parent with its components and allocates its price', async () => {
+    const checkout = (await t.create({
+      lines: [{ variant_id: variantOf(wedding), quantity: 1 }],
+    })) as unknown as Checkout;
+    const parent = parentOf(checkout);
+    expect(parent.variant?.id).toBe(variantOf(wedding));
+    const parts = children(checkout, parent);
+    expect(parts.map((line) => [line.line_kind, line.variant?.id, line.quantity])).toEqual(
+      [suit, shirt, tie, square].map((made) => ['bundle_component', variantOf(made), 1]),
+    );
+    expect(parts.map((line) => line.total.gross)).toEqual(['1169.10', '224.10', '134.10', '53.10']);
+    expect(parent.total.gross).toBe('1580.40');
+    expect(checkout.totals.subtotal.gross).toBe('1580.40');
+
+    // The same bundle again adds to the parent; the components follow.
+    const twice = ok<Checkout>(
+      await t.sf(`/checkout/${checkout.id}/lines`, {
+        lines: [{ variant_id: variantOf(wedding), quantity: 1 }],
+      }),
+    );
+    expect(twice.lines).toHaveLength(5);
+    expect(children(twice, parentOf(twice)).map((line) => line.quantity)).toEqual([2, 2, 2, 2]);
+    expect(twice.totals.subtotal.gross).toBe('3160.80');
+
+    // Components are not edited directly; the parent's quantity sets theirs.
+    const component = children(twice, parentOf(twice))[0] as Line;
+    const locked = await t.sf(`/checkout/${checkout.id}/lines/update`, {
+      lines: [{ line_id: component.id, quantity: 5 }],
+    });
+    expect(errorCode(locked)).toBe('LINE_NOT_EDITABLE');
+    const three = ok<Checkout>(
+      await t.sf(`/checkout/${checkout.id}/lines/update`, {
+        lines: [{ line_id: parentOf(twice).id, quantity: 3 }],
+      }),
+    );
+    expect(children(three, parentOf(three)).map((line) => line.quantity)).toEqual([3, 3, 3, 3]);
+    expect(three.totals.subtotal.gross).toBe('4741.20');
+
+    // Deleting the parent takes its components with it.
+    const empty = ok<Checkout>(
+      await t.sf(`/checkout/${checkout.id}/lines/update`, {
+        lines: [{ line_id: parentOf(three).id, quantity: 0 }],
+      }),
+    );
+    expect(empty.lines).toEqual([]);
+  });
+
+  it('refuses a bundle without components or with a component that cannot be bought', async () => {
+    const lonely = await t.product('Lonely', '10.00', { product_type: bundleType });
+    const none = await t.sf('/checkout', {
+      channel: t.ba.id,
+      lines: [{ variant_id: variantOf(lonely), quantity: 1 }],
+    });
+    expect(errorCode(none)).toBe('BUNDLE_COMPONENT_UNAVAILABLE');
+
+    const hidden = await t.product('Hidden', '20.00', {
+      channel_listings: [
+        {
+          channel: t.ba.id,
+          is_published: true,
+          published_at: new Date(Date.now() - 300_000).toISOString(),
+          available_for_purchase_at: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+      ],
+    });
+    const broken = await t.product('Broken', '30.00', { product_type: bundleType });
+    ok(
+      await t.call('PUT', `/variant/${variantOf(broken)}/bundle-components`, {
+        components: [suit, hidden].map((made) => ({ component_variant_id: variantOf(made) })),
+      }),
+    );
+    const refused = await t.sf('/checkout', {
+      channel: t.ba.id,
+      lines: [{ variant_id: variantOf(broken), quantity: 1 }],
+    });
+    expect(errorCode(refused)).toBe('BUNDLE_COMPONENT_UNAVAILABLE');
+    expect((refused.body['errors'] as { details?: Json }[])[0]?.details).toMatchObject({
+      component_variant_id: variantOf(hidden),
+    });
+  });
+
+  it('places an order with the bundle parent and its components (03 C-01)', async () => {
+    await t.settings({ completion_payment_requirement: 'none' });
+    try {
+      const created = await t.create({
+        email: 'bundle@example.com',
+        shipping_address: ADDRESS,
+        lines: [{ variant_id: variantOf(wedding), quantity: 1 }],
+      });
+      const checkout = ok<Checkout>(
+        await t.sf(`/checkout/${created.id}/delivery`, { option_id: courier }),
+      );
+      expect(checkout.totals.total.gross).toBe('1587.40');
+      const done = ok<{ order: { id: string } }>(
+        await t.sf(`/checkout/${checkout.id}/complete`, { expected_total_gross: '1587.40' }),
+      );
+      const order = ok<{
+        lines: {
+          id: string;
+          quantity: number;
+          bundle_parent_line_id: string | null;
+          total_price: { gross: string };
+        }[];
+        totals: Json;
+      }>(await t.call('GET', `/order/${done.order.id}`));
+      const parent = order.lines.find((line) => line.bundle_parent_line_id === null);
+      const parts = order.lines.filter((line) => line.bundle_parent_line_id === parent?.id);
+      expect(parts.map((line) => line.total_price.gross)).toEqual([
+        '1169.10',
+        '224.10',
+        '134.10',
+        '53.10',
+      ]);
+      expect(parent?.total_price.gross).toBe('1580.40');
+      expect(JSON.stringify(order.totals)).toContain('1587.40');
+
+      // Only the components hold stock (BR-F10-54).
+      const allocated = await t.app.inEnvironment(() =>
+        db
+          .select({ variant: schema.stockAllocation.variant_id })
+          .from(schema.stockAllocation)
+          .where(sql`${schema.stockAllocation.order_id} = ${raw('ord', done.order.id)}`),
+      );
+      expect(allocated.map((row) => row.variant).sort()).toEqual(
+        [suit, shirt, tie, square].map((made) => raw('var', variantOf(made))).sort(),
+      );
+    } finally {
+      await t.settings({ completion_payment_requirement: 'full_authorization' });
+    }
+  });
+});

@@ -162,25 +162,26 @@ export class OrderFromCheckout implements CheckoutOrders {
       shippingGross: delivery?.priceGross ?? '0',
       shippingMethodName: delivery?.methodName ?? null,
       deliveryType: delivery ? DELIVERY_TYPE[delivery.kind] : 'none',
-      lines: snapshot.lines
-        .filter((line) => line.lineKind !== 'bundle_component')
-        .map((line) => ({
-          variantId: line.variantId,
-          productId: line.productId,
-          productName: line.productName,
-          variantName: line.variantName,
-          sku: line.sku,
-          quantity: line.quantity,
-          isShippingRequired: line.isShippingRequired,
-          unitPriceNet: line.unitPriceNet,
-          unitPriceGross: line.unitPriceGross,
-          undiscountedUnitPriceNet: line.undiscountedUnitPriceNet,
-          undiscountedUnitPriceGross: line.undiscountedUnitPriceGross,
-          taxRate: line.taxRate,
-          checkoutLineId: line.checkoutLineId,
-          totalNet: line.totalNet,
-          totalGross: line.totalGross,
-        })),
+      // A bundle is its parent line and its component lines (F15 BR-F15-06, 03 C-01).
+      lines: snapshot.lines.map((line) => ({
+        variantId: line.variantId,
+        productId: line.productId,
+        ...(line.lineKind === 'bundle_parent' ? { productTypeKind: 'bundle' as const } : {}),
+        parentCheckoutLineId: line.parentLineId,
+        productName: line.productName,
+        variantName: line.variantName,
+        sku: line.sku,
+        quantity: line.quantity,
+        isShippingRequired: line.isShippingRequired,
+        unitPriceNet: line.unitPriceNet,
+        unitPriceGross: line.unitPriceGross,
+        undiscountedUnitPriceNet: line.undiscountedUnitPriceNet,
+        undiscountedUnitPriceGross: line.undiscountedUnitPriceGross,
+        taxRate: line.taxRate,
+        checkoutLineId: line.checkoutLineId,
+        totalNet: line.totalNet,
+        totalGross: line.totalGross,
+      })),
       ...(Number(snapshot.storeCreditApplied) > 0
         ? { storeCreditTender: snapshot.storeCreditApplied }
         : {}),
@@ -196,6 +197,7 @@ export class OrderFromCheckout implements CheckoutOrders {
         variant_id: schema.orderLine.variant_id,
         quantity: schema.orderLine.quantity,
         checkout_line_id: schema.orderLine.checkout_line_id,
+        bundle_parent_line_id: schema.orderLine.bundle_parent_line_id,
       })
       .from(schema.orderLine)
       .where(eq(schema.orderLine.order_id, order.id));
@@ -237,6 +239,9 @@ export class OrderFromCheckout implements CheckoutOrders {
                     variantId: line.variant_id,
                     quantity: line.quantity,
                     ...(line.checkout_line_id ? { checkoutLineId: line.checkout_line_id } : {}),
+                    ...(line.bundle_parent_line_id
+                      ? { parentLineId: line.bundle_parent_line_id }
+                      : {}),
                   },
                 ]
               : [],

@@ -16,6 +16,7 @@ import {
 import { PriceListCheckoutPrices } from '../price-lists/checkout-prices.js';
 import { F10CheckoutStock } from '../inventory/checkout-stock.js';
 import { DbCheckoutCatalog } from '../products/checkout-catalog.js';
+import { F11CheckoutBundles } from '../merchandising/checkout-bundles.js';
 import {
   F17CheckoutDelivery,
   type CheckoutDeliveryOptions,
@@ -80,6 +81,30 @@ export interface CheckoutCatalog {
 }
 
 /** An address of a customer's address book (F14 §5.2) as checkout copies it. Ids are raw uuids. */
+/** One child of a bundle unit (F11 §8.10.1): raw ids, quantity per bundle, §8.10.4 weight. */
+export type CheckoutBundleChild = {
+  variantId: string;
+  quantityPerBundle: number;
+  componentId: string;
+  choiceGroupId: string | null;
+  /** Relative weight for step 5b (numeric text, > 0 unless every weight is 0). */
+  allocationWeight: string;
+};
+
+/**
+ * F11's bundle composition for checkout lines (BR-F15-06, F11.14; implemented by F11 in
+ * `merchandising/checkout-bundles.ts`). `prices` gives the channel price of child variants (the
+ * `list_price` weights). A choice group answers BUNDLE_CHOICES_REQUIRED (no `bundle_choices` yet);
+ * a bundle without components answers an empty list.
+ */
+export interface CheckoutBundles {
+  composition(
+    context: OperationContext,
+    bundle: { variantId: string; productId: string },
+    prices: (variantIds: readonly string[]) => Promise<ReadonlyMap<string, string | null>>,
+  ): Promise<CheckoutBundleChild[]>;
+}
+
 export type CheckoutAccountAddress = {
   id: string;
   first_name: string | null;
@@ -312,6 +337,8 @@ export class LateBoundCheckoutPayments implements CheckoutPayments {
 export type CheckoutDependencies = {
   audit: AuditWriter;
   catalog: CheckoutCatalog;
+  /** F11 bundle compositions (BR-F15-06). */
+  bundles: CheckoutBundles;
   customers: CheckoutCustomers;
   /** The pricing pipeline steps (§8.1); identity adapters until F12/F13/F17 bind theirs. */
   steps: PricingSteps;
@@ -351,6 +378,7 @@ export function resolveCheckoutDependencies(
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbCheckoutCatalog(),
+    bundles: options.bundles ?? new F11CheckoutBundles(),
     customers: options.customers ?? new DbCheckoutCustomers(),
     steps: defaultPricingSteps({
       basePrices: new PriceListCheckoutPrices(),
