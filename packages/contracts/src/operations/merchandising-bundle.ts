@@ -280,6 +280,80 @@ export const bundleListContaining = registry.define({
   http: { method: 'GET', path: '/variant/{variant_id}/bundles' },
 });
 
+/** §9.2.2 a component or option as the storefront shows it in the channel and locale. */
+const StorefrontBundleItemSchema = z.object({
+  product: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      slug: z.string(),
+      image: z.object({ url: z.string(), alt: z.string().nullable() }).nullable(),
+    })
+    .nullable(),
+  variant: z.object({
+    id: z.string(),
+    name: z.string(),
+    unit_price: z.object({ amount: z.string(), currency: z.string() }).nullable(),
+    purchasable: z.boolean(),
+  }),
+});
+
+export const StorefrontBundleSchema = z.object({
+  product_id: z.string(),
+  bundle_kind: z.enum(BUNDLE_KIND_VALUES),
+  price_strategy: z.enum(BUNDLE_PRICE_STRATEGY_VALUES),
+  variants: z.array(
+    z.object({
+      variant_id: z.string(),
+      /** The default selection in the channel; null when a component has no price there. */
+      price: z
+        .object({
+          currency: z.string(),
+          unit_price: z.string().nullable(),
+          compare_at: z.string().nullable(),
+          savings: z.string().nullable(),
+        })
+        .nullable(),
+      components: z.array(
+        StorefrontBundleItemSchema.extend({
+          quantity: z.number().int(),
+          is_optional: z.boolean(),
+          default_selected: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  choice_groups: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      min_choices: z.number().int(),
+      max_choices: z.number().int(),
+      options: z.array(StorefrontBundleItemSchema),
+    }),
+  ),
+});
+export type StorefrontBundle = z.infer<typeof StorefrontBundleSchema>;
+
+export const storefrontBundleGet = registry.define({
+  name: 'storefront_bundle.get',
+  surface: 'storefront',
+  kind: 'get',
+  title: 'Get a bundle',
+  summary:
+    'The components, choice groups and price of a bundle product in a channel (§9.2.2). `id` is the product id or slug, as for `storefront_product.get`. A product that is not visible in the channel is NOT_FOUND; one that is not a bundle is INVALID.',
+  input: z.object({
+    id: z.string().min(1).max(300),
+    channel: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: StorefrontBundleSchema,
+  http: { path: '/bundle/{id}' },
+  channelScoped: true,
+  permissions: [],
+  mcp: { exclude: true },
+});
+
 export const bundleUpdated = eventRegistry.define({
   type: 'bundle.updated',
   emitterModule: 'F11',

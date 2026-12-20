@@ -1,4 +1,4 @@
-import { db, schema, sql } from '@commerce/db';
+import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   allocate,
@@ -8,6 +8,7 @@ import {
   roundPrice,
   toCents,
 } from '../src/merchandising/bundle-pricing.js';
+import { generateToken } from '../src/api-keys/token.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
 /** F11.13 bundles core: definition, components, choice groups, prices, allocation, availability. */
@@ -95,6 +96,7 @@ describe('bundle pricing (§8.10.2, §8.10.4)', () => {
 
 let app: CatalogApp;
 let admin: string;
+let pk: string;
 let channel: { uuid: string; id: string };
 type Variant = {
   id: string;
@@ -112,6 +114,7 @@ const post = (url: string, body: Json = {}) => app.call(admin, 'POST', url, body
 const put = (url: string, body: Json) => app.call(admin, 'PUT', url, body);
 const patch = (url: string, body: Json) => app.call(admin, 'PATCH', url, body);
 const get = (url: string) => app.call(admin, 'GET', url);
+const store = (url: string) => app.call(pk, 'GET', url, undefined, 'storefront');
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body shape
 const ok = <T>(result: { status: number; body: Json }, status = 200): T => {
   expect(result.status, JSON.stringify(result.body)).toBe(status);
@@ -216,6 +219,26 @@ beforeAll(async () => {
     }
     return product;
   };
+  const generated = generateToken('publishable', 'live');
+  await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
+    db.insert(schema.apiKey).values({
+      id: newId(),
+      organization_id: app.orgId,
+      store_id: app.env.storeId,
+      environment_id: app.env.id,
+      kind: 'publishable',
+      mode: 'live',
+      name: `storefront-${generated.hint}`,
+      token_prefix: generated.prefix as 'pk_live_',
+      token_hint: generated.hint,
+      secret_hash: null,
+      hash_key_id: null,
+      publishable_token: generated.token,
+      permissions: null,
+      status: 'active',
+    }),
+  );
+  pk = generated.token;
   suit = await make('Suit', '1299.00', { stock: 10 });
   shirt = await make('Shirt', '249.00', { stock: 10 });
   tie = await make('Tie', '149.00', { stock: 3 });
@@ -261,6 +284,35 @@ describe('bundles (F11.13)', () => {
       '134.10',
       '53.10',
     ]);
+  });
+
+  it('shows a bundle on the storefront with its components and savings (§9.2.2)', async () => {
+    const shown = await store(`/bundle/${wedding.id}?channel=${channel.id}`);
+    const bundle = ok<{
+      price_strategy: string;
+      variants: {
+        price: { unit_price: string; compare_at: string; savings: string; currency: string };
+        components: {
+          quantity: number;
+          product: { id: string; name: string } | null;
+          variant: { unit_price: { amount: string } | null; purchasable: boolean };
+        }[];
+      }[];
+    }>(shown);
+    expect(bundle.price_strategy).toBe('sum_minus_percent');
+    const [variant] = bundle.variants;
+    expect(variant?.price).toEqual({
+      currency: 'BAM',
+      unit_price: '1580.40',
+      compare_at: '1756.00',
+      savings: '175.60',
+    });
+    expect(variant?.components.map((part) => part.product?.id)).toEqual(
+      [suit, shirt, tie, square].map((product) => product.id),
+    );
+    expect(variant?.components[0]?.variant.unit_price?.amount).toBe('1299.00');
+    expect(variant?.components.every((part) => part.variant.purchasable)).toBe(true);
+    expect(code(await store(`/bundle/${suit.id}?channel=${channel.id}`))).toBe('INVALID');
   });
 
   it('refuses nesting and non-bundle products', async () => {
