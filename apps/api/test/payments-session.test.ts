@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { PaymentActions } from '../src/payments/actions.js';
 import { currencyDecimals, exponentOf, parseAmount, toMinor } from '../src/payments/money.js';
-import { containsPan, findPan } from '../src/payments/pan-guard.js';
+import { containsPan, findPan, luhnValid } from '../src/payments/pan-guard.js';
 import {
   ExtensionTimeout,
   resolvePaymentsDependencies,
@@ -248,6 +248,20 @@ describe('PAN guard (BR-F16-45)', () => {
     expect(containsPan('12345678901234567890123')).toBe(false);
     expect(findPan({ a: [{ b: 'x' }, { c: '4111 1111 1111 1111' }] })).toBe('a[1].c');
     expect(findPan({ ok: 'fine', n: 42 })).toBeUndefined();
+    // Ids are never card numbers: this UUID holds the Luhn-valid run 1234-7567-8901-234566.
+    const uuid = '019b3c4e-1234-7567-8901-234566abcdef';
+    expect(luhnValid('123475678901234566')).toBe(true);
+    expect(containsPan(uuid)).toBe(false);
+    expect(findPan({ note: `order ${uuid}` })).toBeUndefined();
+    expect(containsPan('ref 4111-111111-11111 and 4111 1111 1111 1111 22')).toBe(false);
+    expect(containsPan('amex 3782-822463-10005')).toBe(true);
+    expect(findPan({ idempotency_key: '4111111111111111', checkout_id: '4111111111111111' })).toBe(
+      undefined,
+    );
+    expect(findPan({ note: 'card 4111111111111111' })).toBe('note');
+    for (let index = 0; index < 2000; index += 1) {
+      expect(findPan({ idempotency_key: newId(), checkout_id: newId() })).toBeUndefined();
+    }
   });
 
   it('AC-F16-19: a card number in data fails with PAN_NOT_ALLOWED and is logged nowhere', async () => {
