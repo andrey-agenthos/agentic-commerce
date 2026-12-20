@@ -1725,6 +1725,17 @@ Other storefront operations:
 | `post_purchase.decline` | `offer_id`, `order_token` | `{ status: declined }` | |
 | Event tracking | via F19 `events.track` (`recommendation_viewed`, `recommendation_clicked`, `recommendation_dismissed`) | — | request_id required for attribution |
 
+#### 9.2.2 `storefront_bundle.get`
+
+`GET /bundle/{id}` (Storefront, channel-scoped, publishable key). `id` is the bundle product id or slug, as in F07 `storefront_product.get`; `channel` and `locale` as there. A product that is not visible in the channel is `NOT_FOUND`; a visible product that is not a bundle is `INVALID` (`not_a_bundle`).
+
+Output: `product_id`, `bundle_kind`, `price_strategy`, and per bundle variant:
+- `price`: the default selection's `unit_price`, `compare_at` (Σ components), `savings` and `currency` in the channel (§8.10.2); null when a component has no price there;
+- `components`: fixed and optional components in order, each with `quantity`, `is_optional`, `default_selected`, the component `product` (`id`, `name`, `slug`, first image) and `variant` (`id`, `name`, `unit_price`, `purchasable`) as F07 shows them in the channel and locale; `product` is null when the component is not visible in the channel;
+- `choice_groups`: `id`, `name`, `min_choices`, `max_choices` and the `options` (variant id, product and variant name, unit price) that are visible in the channel.
+
+Availability is the bundle variant's own (`storefront_product.get`, derived by F10 from the components, §8.10.3). The storefront configurator with selections and the cart explosion come with the F15 hook (F11.14 rest).
+
 ### 9.3 MCP specifics
 
 Composite agentic tools:
@@ -1985,7 +1996,7 @@ Health checklist: % of active products with ≥ 3 complements; products with zer
 | **F11.11** AI: LLM complements & category map | candidate generation, prompt, guardrails, budget, suggestions, category map drafts | F11.10, F11.4 | AC-F11-09 |
 | **F11.12** Suggestions inbox & feedback loop | inbox UI, bulk ops, conflicts, adaptive thresholds, few-shot memory | F11.6, F11.11 | AC-F11-10 |
 | **F11.13** Bundles core | bundle definition/components/choice groups APIs, resolve_line, price strategies, managed price sync, availability, allocation weights | F07, F10, F11.1 | AC-F11-17, 19, 21 |
-| **F11.14** Bundle checkout/order integration | F15 explosion contract, F18 fulfillment/returns policy hooks, bundle UI tab, storefront configurator ops | F11.13, F15, F18 | AC-F11-18, 20 |
+| **F11.14** Bundle checkout/order integration | Storefront bundle read (§9.2.2, built first), F15 explosion contract, F18 fulfillment/returns policy hooks, bundle UI tab, storefront configurator ops | F11.13, F15, F18 | AC-F11-18, 20 |
 | **F11.15** Bundle offers UX | `pdp_bundle_offer` source (F13 offers_for_product + preview), wizard UI/API, MCP composite | F11.7, F13.6, F13.4 | AC-F11-15, 16 |
 | **F11.16** Cart nudges & upsell flavors | threshold_fillers, progress, upgrade comparison, add-on attachment metadata, buy_again | F11.7, F13.11 hints, F17 | AC-F11-22 |
 | **F11.17** Post-purchase one-click upsell | offers, storefront ops, reservations, F18 edit/linked order, F16 off-session charge, fallback | F11.7, F16, F18, F10 | AC-F11-23–25 |
