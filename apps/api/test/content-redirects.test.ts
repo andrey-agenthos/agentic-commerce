@@ -420,3 +420,94 @@ describe('redirects (F21 §9.4, §9.6)', () => {
     expect(await lookup('/kategorija/summer-sandals')).toBeNull();
   });
 });
+
+describe('bulk operations (F21.14, dashboard CSV import)', () => {
+  type Results = {
+    results: {
+      index: number;
+      status: string;
+      redirect_id: string | null;
+      error: { code: string; field: string | null } | null;
+    }[];
+  };
+
+  it('creates each row on its own and reports the refused ones', async () => {
+    const response = await post('/url-redirect/bulk-create', {
+      origin: 'import',
+      items: [
+        { source_path: '/wp/proteini', target_type: 'path', target_path: '/c/shoes' },
+        {
+          source_path: '/wp/stari-blog',
+          target_type: 'url',
+          target_url: 'https://blog.example.ba',
+        },
+        { source_path: '/robots.txt', target_type: 'path', target_path: '/c/shoes' },
+        { source_path: '/wp/petlja', target_type: 'path', target_path: '/wp/petlja' },
+        { source_path: '/wp/ugaseno', target_type: 'none', status_code: 410 },
+      ],
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const { results } = response.body as Results;
+    expect(results.map((r) => r.status)).toEqual([
+      'created',
+      'created',
+      'failed',
+      'failed',
+      'created',
+    ]);
+    expect(results[2]?.error?.code).toBe('SOURCE_RESERVED');
+    expect(results[3]?.error).toMatchObject({ code: 'REDIRECT_LOOP', field: 'target_path' });
+    const imported = await app.call(editor, 'GET', `/url-redirect/${results[0]?.redirect_id}`);
+    expect(imported.body).toMatchObject({ origin: 'import', status_code: 301 });
+    expect(await lookup('/wp/proteini')).toMatchObject({ status: 301, location: '/c/shoes' });
+    expect(await lookup('/wp/ugaseno')).toMatchObject({ status: 410, location: null });
+  });
+
+  it('skips, updates or refuses a source that already has a redirect', async () => {
+    const item = { source_path: '/wp/dupli', target_type: 'path', target_path: '/c/shoes' };
+    await post('/url-redirect/bulk-create', { items: [item] });
+    const moved = { ...item, target_path: '/akcija' };
+    const refused = (await post('/url-redirect/bulk-create', { items: [moved] })).body as Results;
+    expect(refused.results[0]?.error?.code).toBe('UNIQUE');
+    const skipped = (
+      await post('/url-redirect/bulk-create', { items: [moved], on_conflict: 'skip' })
+    ).body as Results;
+    expect(skipped.results[0]?.status).toBe('skipped');
+    expect(await lookup('/wp/dupli')).toMatchObject({ location: '/c/shoes' });
+    const updated = (
+      await post('/url-redirect/bulk-create', { items: [moved], on_conflict: 'update' })
+    ).body as Results;
+    expect(updated.results[0]).toMatchObject({
+      status: 'updated',
+      redirect_id: skipped.results[0]?.redirect_id,
+    });
+    expect(await lookup('/wp/dupli')).toMatchObject({ location: '/akcija' });
+  });
+
+  it('disables, enables and deletes by ids, each id on its own', async () => {
+    const created = (
+      await post('/url-redirect/bulk-create', {
+        items: [
+          { source_path: '/wp/a', target_type: 'path', target_path: '/c/shoes' },
+          { source_path: '/wp/b', target_type: 'path', target_path: '/c/shoes' },
+        ],
+      })
+    ).body as Results;
+    const ids = created.results.map((r) => r.redirect_id as string);
+    const missing = 'rdr_2KqX7mQ2nWc9RtYb1KzLpE';
+    const disabled = await post('/url-redirect/bulk-disable', { ids: [...ids, missing] });
+    expect(disabled.body).toMatchObject({ done: 2, errors: [{ id: missing, code: 'NOT_FOUND' }] });
+    expect(await lookup('/wp/a')).toBeNull();
+    const row = await app.call(editor, 'GET', `/url-redirect/${ids[0]}`);
+    expect(row.body).toMatchObject({ is_enabled: false, disabled_reason: 'manual' });
+    expect((await post('/url-redirect/bulk-enable', { ids })).body).toMatchObject({ done: 2 });
+    expect(await lookup('/wp/a')).toMatchObject({ location: '/c/shoes' });
+    const denied = await app.call(reader, 'POST', '/url-redirect/bulk-delete', { ids });
+    expect(denied.status).toBe(403);
+    expect((await post('/url-redirect/bulk-delete', { ids })).body).toMatchObject({
+      done: 2,
+      errors: [],
+    });
+    expect(await lookup('/wp/b')).toBeNull();
+  });
+});

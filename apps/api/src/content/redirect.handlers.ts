@@ -11,6 +11,10 @@ import {
   resolveList,
   type ListSpec,
   type Operation,
+  type urlRedirectBulkCreate,
+  type urlRedirectBulkDelete,
+  type urlRedirectBulkDisable,
+  type urlRedirectBulkEnable,
   type urlRedirectCreate,
   type urlRedirectDelete,
   type urlRedirectGet,
@@ -41,12 +45,25 @@ import {
   type LookupTrace,
 } from './redirects.js';
 
-// F21 §9.4 redirects (slice F21.5, MVP part) and the write rules of §8.4.4.
+// F21 §9.4 redirects (slice F21.5, MVP part; bulk operations F21.14) and the write rules of §8.4.4.
 
 type RedirectRow = schema.UrlRedirectRow;
 type Insert = typeof schema.urlRedirect.$inferInsert;
 type CreateInput = Parameters<OperationHandler<typeof urlRedirectCreate>>[0];
 type UpdateInput = Parameters<OperationHandler<typeof urlRedirectUpdate>>[0];
+type BulkCreateInput = Parameters<OperationHandler<typeof urlRedirectBulkCreate>>[0];
+type BulkItemError = { code: string; field: string | null; message: string };
+
+/** The first problem of a refused item, for per-item results; other errors are rethrown. */
+function itemError(error: unknown): BulkItemError {
+  if (!(error instanceof ApiError)) throw error;
+  const first = error.items[0];
+  return {
+    code: first?.code ?? 'INTERNAL',
+    field: first?.field ?? null,
+    message: first?.message ?? '',
+  };
+}
 
 const MAX_HOPS = 10;
 
@@ -477,6 +494,131 @@ async function findRedirect(environmentId: string, ref: string, lock = false) {
 }
 
 export function redirectHandlers(deps: ContentDependencies, handlers: OperationHandlers) {
+  async function updateOne(input: UpdateInput, context: OperationContext) {
+    const environment = environmentOf(context);
+    const current = await findRedirect(environment.id, input.id, true);
+    if (input.expected_version !== undefined) {
+      assertExpectedVersion(current.version, input.expected_version);
+    }
+    const { values } = await prepare(
+      environment.id,
+      draftOf(input, current),
+      current.id,
+      adminEntityPaths(handlers, context),
+    );
+    const enabled = input.is_enabled ?? current.is_enabled;
+    let updated: RedirectRow | undefined;
+    try {
+      [updated] = await db
+        .update(schema.urlRedirect)
+        .set({
+          ...values,
+          ...targetColumns(values),
+          is_enabled: enabled,
+          disabled_reason: enabled
+            ? null
+            : input.is_enabled === false
+              ? 'manual'
+              : current.disabled_reason,
+          version: sql`${schema.urlRedirect.version} + 1`,
+          ...actorColumns(context),
+        })
+        .where(eq(schema.urlRedirect.id, current.id))
+        .returning();
+    } catch (error) {
+      throw uniqueViolation(error, 'source_path');
+    }
+    if (!updated) throw notFound();
+    await rewriteIncoming(context, updated);
+    await writeAudit(deps.audit, context, {
+      operation: 'url_redirect.update',
+      action: 'update',
+      resource: { type: 'url_redirect', id: updated.id, display: updated.source_path },
+      before: current,
+      after: updated,
+    });
+    const out = presentRedirect(updated);
+    await emit(context, 'url_redirect.updated', updated.id, out);
+    return out;
+  }
+
+  async function deleteOne(ref: string, context: OperationContext, operation: string) {
+    const environment = environmentOf(context);
+    const row = await findRedirect(environment.id, ref, true);
+    await db.delete(schema.urlRedirect).where(eq(schema.urlRedirect.id, row.id));
+    await writeAudit(deps.audit, context, {
+      operation,
+      action: 'delete',
+      resource: { type: 'url_redirect', id: row.id, display: row.source_path },
+      before: row,
+    });
+    await emit(context, 'url_redirect.deleted', row.id, presentRedirect(row));
+  }
+
+  /** Runs `fn` per id in its own savepoint; a refused id does not undo the others. */
+  async function eachId(ids: readonly string[], fn: (id: string) => Promise<unknown>) {
+    const errors: { id: string; code: string; message: string }[] = [];
+    let done = 0;
+    for (const id of new Set(ids)) {
+      try {
+        await db.transaction(() => fn(id));
+        done += 1;
+      } catch (error) {
+        const { code, message } = itemError(error);
+        errors.push({ id, code, message });
+      }
+    }
+    return { done, errors };
+  }
+
+  /**
+   * One `bulk_create` item: an enabled exact redirect of the same source and scope is skipped,
+   * updated to the new target, or refused as UNIQUE, as `on_conflict` says.
+   */
+  async function createItem(
+    item: BulkCreateInput['items'][number],
+    input: BulkCreateInput,
+    context: OperationContext,
+  ) {
+    const environment = environmentOf(context);
+    const onConflict = input.on_conflict ?? 'error';
+    const draft = draftOf(item);
+    if (onConflict !== 'error' && (draft.match_type ?? 'exact') === 'exact') {
+      const source = normalizePath(draft.source_path, {
+        caseSensitive: draft.case_sensitive ?? false,
+        matchQuery: draft.match_query ?? false,
+      });
+      const [existing] = await db
+        .select()
+        .from(schema.urlRedirect)
+        .where(
+          and(
+            eq(schema.urlRedirect.environment_id, environment.id),
+            eq(schema.urlRedirect.is_enabled, true),
+            eq(schema.urlRedirect.match_type, 'exact'),
+            eq(schema.urlRedirect.source_path_normalized, source),
+            sql`${schema.urlRedirect.channel_id} is not distinct from ${draft.channel_id ?? null}`,
+            sql`${schema.urlRedirect.locale} is not distinct from ${draft.locale ?? null}`,
+          ),
+        )
+        .limit(1);
+      if (existing && onConflict === 'skip') {
+        return { status: 'skipped' as const, redirect_id: rdr(existing.id), error: null };
+      }
+      if (existing) {
+        const updated = await updateOne({ ...item, id: rdr(existing.id) }, context);
+        return { status: 'updated' as const, redirect_id: updated.id, error: null };
+      }
+    }
+    const { row } = await upsertRedirect(
+      context,
+      { ...draft, origin: input.origin ?? 'manual' },
+      adminEntityPaths(handlers, context),
+      deps,
+    );
+    return { status: 'created' as const, redirect_id: rdr(row.id), error: null };
+  }
+
   return {
     create: (async (input, context) => {
       const { row, collapsedFrom, rewritten } = await upsertRedirect(
@@ -492,53 +634,9 @@ export function redirectHandlers(deps: ContentDependencies, handlers: OperationH
       };
     }) satisfies OperationHandler<typeof urlRedirectCreate>,
 
-    update: (async (input, context) => {
-      const environment = environmentOf(context);
-      const current = await findRedirect(environment.id, input.id, true);
-      if (input.expected_version !== undefined) {
-        assertExpectedVersion(current.version, input.expected_version);
-      }
-      const { values } = await prepare(
-        environment.id,
-        draftOf(input, current),
-        current.id,
-        adminEntityPaths(handlers, context),
-      );
-      const enabled = input.is_enabled ?? current.is_enabled;
-      let updated: RedirectRow | undefined;
-      try {
-        [updated] = await db
-          .update(schema.urlRedirect)
-          .set({
-            ...values,
-            ...targetColumns(values),
-            is_enabled: enabled,
-            disabled_reason: enabled
-              ? null
-              : input.is_enabled === false
-                ? 'manual'
-                : current.disabled_reason,
-            version: sql`${schema.urlRedirect.version} + 1`,
-            ...actorColumns(context),
-          })
-          .where(eq(schema.urlRedirect.id, current.id))
-          .returning();
-      } catch (error) {
-        throw uniqueViolation(error, 'source_path');
-      }
-      if (!updated) throw notFound();
-      await rewriteIncoming(context, updated);
-      await writeAudit(deps.audit, context, {
-        operation: 'url_redirect.update',
-        action: 'update',
-        resource: { type: 'url_redirect', id: updated.id, display: updated.source_path },
-        before: current,
-        after: updated,
-      });
-      const out = presentRedirect(updated);
-      await emit(context, 'url_redirect.updated', updated.id, out);
-      return out;
-    }) satisfies OperationHandler<typeof urlRedirectUpdate>,
+    update: (async (input, context) => updateOne(input, context)) satisfies OperationHandler<
+      typeof urlRedirectUpdate
+    >,
 
     get: (async (input, context) =>
       presentRedirect(
@@ -579,18 +677,44 @@ export function redirectHandlers(deps: ContentDependencies, handlers: OperationH
     }) satisfies OperationHandler<typeof urlRedirectList>,
 
     delete: (async (input, context) => {
-      const environment = environmentOf(context);
-      const row = await findRedirect(environment.id, input.id, true);
-      await db.delete(schema.urlRedirect).where(eq(schema.urlRedirect.id, row.id));
-      await writeAudit(deps.audit, context, {
-        operation: 'url_redirect.delete',
-        action: 'delete',
-        resource: { type: 'url_redirect', id: row.id, display: row.source_path },
-        before: row,
-      });
-      await emit(context, 'url_redirect.deleted', row.id, presentRedirect(row));
+      await deleteOne(input.id, context, 'url_redirect.delete');
       return { deleted: true as const };
     }) satisfies OperationHandler<typeof urlRedirectDelete>,
+
+    bulkCreate: (async (input, context) => {
+      const results = [];
+      for (const [index, item] of input.items.entries()) {
+        try {
+          results.push({
+            index,
+            ...(await db.transaction(() => createItem(item, input, context))),
+          });
+        } catch (error) {
+          results.push({
+            index,
+            status: 'failed' as const,
+            redirect_id: null,
+            error: itemError(error),
+          });
+        }
+      }
+      return { results };
+    }) satisfies OperationHandler<typeof urlRedirectBulkCreate>,
+
+    bulkDelete: (async (input, context) =>
+      eachId(input.ids, (id) =>
+        deleteOne(id, context, 'url_redirect.bulk_delete'),
+      )) satisfies OperationHandler<typeof urlRedirectBulkDelete>,
+
+    bulkEnable: (async (input, context) =>
+      eachId(input.ids, (id) =>
+        updateOne({ id, is_enabled: true }, context),
+      )) satisfies OperationHandler<typeof urlRedirectBulkEnable>,
+
+    bulkDisable: (async (input, context) =>
+      eachId(input.ids, (id) =>
+        updateOne({ id, is_enabled: false }, context),
+      )) satisfies OperationHandler<typeof urlRedirectBulkDisable>,
 
     test: (async (input, context) => {
       const environment = environmentOf(context);

@@ -267,6 +267,41 @@ export const contentMessages = {
       '308': m('redirects.status.308', '308 Permanent, same method'),
       '410': m('redirects.status.410', '410 Gone'),
     },
+    bulk: {
+      enable: m('redirects.bulk.enable', 'Enable'),
+      disable: m('redirects.bulk.disable', 'Disable'),
+      delete: m('redirects.bulk.delete', 'Delete'),
+    },
+    exportCsv: m('redirects.export', 'Export'),
+    exportFailed: m('redirects.export.failed', 'The redirects could not be exported.'),
+    importCsv: m('redirects.import', 'Import CSV'),
+    import: {
+      title: m('redirects.import.title', 'Import redirects'),
+      file: m('redirects.import.file', 'CSV file'),
+      help: m(
+        'redirects.import.help',
+        'Columns: source, target, status (301 if empty; 410 with an empty target) and match (exact, prefix or pattern). A target starting with / is a path of the shop, one starting with https:// an external URL.',
+      ),
+      summary: m(
+        'redirects.import.summary',
+        '{rows, plural, one {# redirect to import.} other {# redirects to import.}} {problems, plural, =0 {} one {# row cannot be read.} other {# rows cannot be read.}}',
+      ),
+      problem: m(
+        'redirects.import.problem',
+        'Row {line}: {reason, select, columns {the header needs the columns source and target} source {the source must start with /} target {the target must be a path starting with / or an http(s) URL; 410 needs an empty target} status {the status must be 301, 302, 307, 308 or 410} other {the match must be exact, prefix or pattern}}',
+      ),
+      existing: m('redirects.import.existing', 'When a source already has a redirect'),
+      skip: m('redirects.import.skip', 'Keep the existing redirect'),
+      update: m('redirects.import.update', 'Replace its target'),
+      run: m('redirects.import.run', 'Import'),
+      running: m('redirects.import.running', 'Importing {done} of {total}…'),
+      done: m(
+        'redirects.import.done',
+        '{created} created, {updated} updated, {skipped} kept, {failed} refused.',
+      ),
+      refused: m('redirects.import.refused', 'Row {line} ({source}): {message}'),
+      close: m('redirects.import.close', 'Close'),
+    },
     origins: {
       manual: m('redirects.origin.manual', 'Manual'),
       auto_slug_change: m('redirects.origin.auto_slug_change', 'Auto: slug change'),

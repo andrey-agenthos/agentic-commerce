@@ -1,6 +1,7 @@
 // F21 §9.4, §9.6 URL redirects (slice F21.5, MVP part) and their events (§10.1). Handlers:
-// apps/api/src/content. Bulk operations, import/export (F23), purge and hit flushing come with
-// the rest of F21.5; route resolution with live entities (`route.resolve`) with F21.6.
+// apps/api/src/content. Bulk create (the dashboard CSV import) and bulk delete/enable/disable by
+// ids came with F21.14 (MVP part); F23 import/export jobs, purge and hit flushing come later;
+// route resolution with live entities (`route.resolve`) with F21.6.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
@@ -181,6 +182,82 @@ export const urlRedirectDelete = registry.define({
   permissions: ['seo:write'],
   destructive: true,
 });
+
+const RedirectCreateItem = z.object({
+  match_type: z.enum(REDIRECT_MATCH_TYPE_VALUES).optional(),
+  source_path: z.string().min(1).max(2048),
+  target_type: z.enum(REDIRECT_TARGET_TYPE_VALUES),
+  status_code: Status.optional(),
+  ...RedirectWritable,
+});
+
+const BulkItemError = z.object({
+  code: z.string(),
+  field: z.string().nullable(),
+  message: z.string(),
+});
+
+export const REDIRECT_BULK_CONFLICT_VALUES = ['skip', 'update', 'error'] as const;
+
+export const urlRedirectBulkCreate = registry.define({
+  name: 'url_redirect.bulk_create',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Create redirects in bulk',
+  summary:
+    'Up to 100 redirects, each created or refused on its own (the dashboard CSV import sends its rows in batches). `on_conflict` decides what happens when an enabled exact redirect of the same source and scope exists: `skip` it, `update` it to the new target, or `error` (UNIQUE). `origin` is `import` for imported rows.',
+  input: z.object({
+    items: z.array(RedirectCreateItem).min(1).max(100),
+    on_conflict: z.enum(REDIRECT_BULK_CONFLICT_VALUES).optional(),
+    origin: z.enum(['manual', 'import']).optional(),
+  }),
+  output: z.object({
+    results: z.array(
+      z.object({
+        index: z.number().int(),
+        status: z.enum(['created', 'updated', 'skipped', 'failed']),
+        redirect_id: z.string().nullable(),
+        error: BulkItemError.nullable(),
+      }),
+    ),
+  }),
+  permissions: ['seo:write'],
+});
+
+const BulkIdsOutput = z.object({
+  done: z.number().int(),
+  errors: z.array(z.object({ id: z.string(), code: z.string(), message: z.string() })),
+});
+
+const bulkIds = (name: string, title: string, summary: string, destructive = false) =>
+  registry.define({
+    name,
+    surface: 'admin',
+    kind: 'action',
+    title,
+    summary,
+    input: z.object({ ids: z.array(Reference).min(1).max(100) }),
+    output: BulkIdsOutput,
+    permissions: ['seo:write'],
+    ...(destructive ? { destructive: true } : {}),
+  });
+
+export const urlRedirectBulkDelete = bulkIds(
+  'url_redirect.bulk_delete',
+  'Delete redirects in bulk',
+  'Deletes up to 100 redirects by id; each one on its own.',
+  true,
+);
+export const urlRedirectBulkEnable = bulkIds(
+  'url_redirect.bulk_enable',
+  'Enable redirects in bulk',
+  'Enables up to 100 redirects by id; each is checked for uniqueness and loops as on update.',
+);
+export const urlRedirectBulkDisable = bulkIds(
+  'url_redirect.bulk_disable',
+  'Disable redirects in bulk',
+  'Disables up to 100 redirects by id (`disabled_reason` manual).',
+);
 
 export const RedirectResultSchema = z.object({
   status: z.number().int(),

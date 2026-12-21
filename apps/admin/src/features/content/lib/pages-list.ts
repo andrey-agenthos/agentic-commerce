@@ -1,22 +1,30 @@
+import { callOperation } from '@commerce/api-client';
 import {
   menuList,
   pageList,
   pageTypeList,
   REDIRECT_MATCH_TYPE_VALUES,
   REDIRECT_ORIGIN_VALUES,
+  urlRedirectBulkDelete,
+  urlRedirectBulkDisable,
+  urlRedirectBulkEnable,
   urlRedirectList,
   type MenuSummary,
   type UrlRedirect,
   type Page,
   type PageType,
 } from '@commerce/contracts';
-import type { ListDefinition, ListRow } from '../../../shared/list';
+import type { BulkRequest, ListDefinition, ListRow } from '../../../shared/list';
 import { contentMessages as m } from './messages';
 
 type PageRow = Page & ListRow;
 type PageTypeRow = PageType & ListRow;
 type MenuListRow = MenuSummary & ListRow;
 type RedirectRow = UrlRedirect & ListRow;
+
+function idsOf(request: BulkRequest): string[] {
+  return request.kind === 'ids' ? [...request.ids] : [];
+}
 
 const STATES = {
   draft: { label: m.state.draft, tone: 'neutral' },
@@ -232,6 +240,39 @@ export const redirectsList: ListDefinition<RedirectRow> = {
         value,
         label: m.redirects.origins[value],
       })),
+    },
+  ],
+  bulkActions: [
+    {
+      key: 'enable',
+      label: m.redirects.bulk.enable,
+      permission: 'seo:write',
+      idsOnly: true,
+      run: async (request, { api }) => {
+        await callOperation(api, urlRedirectBulkEnable, { ids: idsOf(request) });
+        return { status: 'done' };
+      },
+    },
+    {
+      key: 'disable',
+      label: m.redirects.bulk.disable,
+      permission: 'seo:write',
+      idsOnly: true,
+      run: async (request, { api }) => {
+        await callOperation(api, urlRedirectBulkDisable, { ids: idsOf(request) });
+        return { status: 'done' };
+      },
+    },
+    {
+      key: 'delete',
+      label: m.redirects.bulk.delete,
+      permission: 'seo:write',
+      destructive: true,
+      idsOnly: true,
+      run: async (request, { api }) => {
+        await callOperation(api, urlRedirectBulkDelete, { ids: idsOf(request) });
+        return { status: 'done' };
+      },
     },
   ],
   primaryAction: {
