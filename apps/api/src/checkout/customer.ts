@@ -8,7 +8,7 @@ import {
 import { db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import { inputOfAccountAddress, validateAddress, type CheckoutAddress } from './addresses.js';
-import { canonical, type LinesChanged } from './lines.js';
+import { canonical, perBundle, type LinesChanged } from './lines.js';
 import type { CheckoutCatalog, CheckoutCustomers, CheckoutStock } from './ports.js';
 import { linesOf } from './pricing/pipeline.js';
 import type { CheckoutSettings } from './settings.js';
@@ -39,15 +39,19 @@ export type AttachDeps = {
   now: Date;
 };
 
-/** A line that takes part in a merge: a standard line of a variant, not a gift or component. */
+/**
+ * A line that takes part in a merge: a standard line or a bundle parent (BR-F15-06, with its
+ * components), of a variant, not a gift, component or override.
+ */
 const mergeable = (line: LineRow) =>
-  line.line_kind === 'standard' &&
+  (line.line_kind === 'standard' || line.line_kind === 'bundle_parent') &&
   !line.is_gift &&
   line.bundle_parent_line_id === null &&
   line.price_override_amount === null &&
   line.variant_id !== null;
 
-const mergeKey = (line: LineRow) => `${line.variant_id ?? ''}|${canonical(line.metadata)}`;
+const mergeKey = (line: LineRow) =>
+  `${line.line_kind}|${line.variant_id ?? ''}|${canonical(line.metadata)}|${canonical(line.bundle_component_ref)}`;
 
 /** The columns copied from a line of the previous cart (prices follow on recalculation). */
 function copyOf(line: LineRow, checkoutId: string, sortIndex: number) {
@@ -70,6 +74,7 @@ function copyOf(line: LineRow, checkoutId: string, sortIndex: number) {
     compare_at_unit_price_amount: line.compare_at_unit_price_amount,
     base_unit_price_amount: line.base_unit_price_amount,
     prior_unit_price_amount: line.prior_unit_price_amount,
+    bundle_component_ref: line.bundle_component_ref,
   };
 }
 
@@ -93,9 +98,10 @@ async function previousCart(row: CheckoutRow, customerId: string): Promise<Check
 }
 
 /**
- * §8.10 merge of the previous cart P into G: a line with the same merge key (variant + metadata)
- * adds its quantity (capped at the allowed maximum), another line is copied while G has room
- * (`max_lines`), the rest is skipped. Promo codes are carried over with F15.5 (F13); gift cards
+ * §8.10 merge of the previous cart P into G: a line with the same merge key (kind, variant,
+ * metadata and, for a bundle, its stored choices) adds its quantity, cascading to a bundle's
+ * components (capped at the allowed maximum); another line is copied with its components while
+ * G has room for all of them (`max_lines`); the rest is skipped. Promo codes are carried over with F15.5 (F13); gift cards
  * never are (tender ownership is per checkout).
  */
 async function mergeLines(
@@ -108,6 +114,8 @@ async function mergeLines(
 ): Promise<{ merged: number; skipped: number }> {
   const targetLines = await linesOf(target.id);
   const sourceLines = (await linesOf(previous.id)).filter((line) => !line.is_gift);
+  const childrenOf = (lines: readonly LineRow[], parent: LineRow) =>
+    lines.filter((line) => line.bundle_parent_line_id === parent.id);
   const variantIds = [
     ...new Set(sourceLines.flatMap((line) => (line.variant_id ? [line.variant_id] : []))),
   ];
@@ -118,6 +126,8 @@ async function mergeLines(
   let merged = 0;
   let skipped = 0;
   for (const line of sourceLines) {
+    // A bundle's components go with their parent.
+    if (line.bundle_parent_line_id !== null && line.line_kind === 'bundle_component') continue;
     if (!mergeable(line)) {
       skipped += 1;
       continue;
@@ -132,35 +142,64 @@ async function mergeLines(
       );
       const quantity = Math.min(match.quantity + line.quantity, max);
       if (quantity !== match.quantity) {
-        await db
-          .update(schema.checkoutLine)
-          .set({
-            quantity,
-            ...actorColumns(context, 'updated'),
-            version: sql`${schema.checkoutLine.version} + 1`,
-          })
-          .where(eq(schema.checkoutLine.id, match.id));
-        match.quantity = quantity;
+        await setQuantity(context, match.id, quantity);
         changed.quantity_changed.push(match.id);
+        // BR-F15-06: the parent's quantity cascades to its components.
+        for (const child of childrenOf(targetLines, match)) {
+          const next = perBundle(child, match) * quantity;
+          if (next === child.quantity) continue;
+          await setQuantity(context, child.id, next);
+          child.quantity = next;
+          changed.quantity_changed.push(child.id);
+        }
+        match.quantity = quantity;
       }
       merged += 1;
-    } else if (count < settings.max_lines) {
-      sortIndex += 1;
-      const [inserted] = await db
-        .insert(schema.checkoutLine)
-        .values({ ...copyOf(line, target.id, sortIndex), ...actorColumns(context, 'created') })
-        .returning();
-      if (inserted) {
-        byKey.set(mergeKey(inserted), inserted);
-        changed.added.push(inserted.id);
-      }
-      count += 1;
-      merged += 1;
-    } else {
-      skipped += 1;
+      continue;
     }
+    const children = childrenOf(sourceLines, line);
+    if (count + 1 + children.length > settings.max_lines) {
+      skipped += 1;
+      continue;
+    }
+    sortIndex += 1;
+    const [inserted] = await db
+      .insert(schema.checkoutLine)
+      .values({ ...copyOf(line, target.id, sortIndex), ...actorColumns(context, 'created') })
+      .returning();
+    if (!inserted) continue;
+    byKey.set(mergeKey(inserted), inserted);
+    changed.added.push(inserted.id);
+    for (const child of children) {
+      sortIndex += 1;
+      const [copied] = await db
+        .insert(schema.checkoutLine)
+        .values({
+          ...copyOf(child, target.id, sortIndex),
+          bundle_parent_line_id: inserted.id,
+          ...actorColumns(context, 'created'),
+        })
+        .returning();
+      if (copied) {
+        targetLines.push(copied);
+        changed.added.push(copied.id);
+      }
+    }
+    count += 1 + children.length;
+    merged += 1;
   }
   return { merged, skipped };
+}
+
+async function setQuantity(context: OperationContext, id: string, quantity: number) {
+  await db
+    .update(schema.checkoutLine)
+    .set({
+      quantity,
+      ...actorColumns(context, 'updated'),
+      version: sql`${schema.checkoutLine.version} + 1`,
+    })
+    .where(eq(schema.checkoutLine.id, id));
 }
 
 /** The account's default address as a checkout snapshot, when it validates for the channel. */

@@ -1,9 +1,11 @@
 import {
+  ApiError,
   checkoutError,
   decodePublicId,
   encodePublicId,
   MAX_LINE_QUANTITY,
   merchandisingError,
+  type BundleSelection,
   type STOREFRONT_LINE_SOURCES,
 } from '@commerce/contracts';
 import { db, eq, inArray, schema, sql } from '@commerce/db';
@@ -145,20 +147,39 @@ type ComponentRef = {
   quantity_per_bundle: number;
 };
 
-type Bundle = { children: CheckoutBundleChild[]; variants: Map<string, CheckoutVariant> };
+type Bundle = {
+  children: CheckoutBundleChild[];
+  variants: Map<string, CheckoutVariant>;
+  /** The normalized `bundle_choices` kept on the parent (null without choices). */
+  choices: BundleSelection[] | null;
+};
 
 /** BR-F15-06: the F11 composition of a bundle variant, every component purchasable. */
-async function bundleOf(lc: LineContext, variant: CheckoutVariant, field: string): Promise<Bundle> {
+async function bundleOf(
+  lc: LineContext,
+  variant: CheckoutVariant,
+  choices: readonly BundleSelection[] | null,
+  at: string,
+): Promise<Bundle> {
+  const field = `${at}.variant_id`;
   const variants = new Map<string, CheckoutVariant>();
-  const children = await lc.bundles.composition(
+  const composed = await lc.bundles.composition(
     lc.context,
     { variantId: variant.variantId, productId: variant.productId },
     async (ids) => {
       const found = await lc.catalog.variants(lc.checkout.channel_id, ids, lc.now);
       for (const [id, child] of found) variants.set(id, child);
-      return new Map(ids.map((id) => [id, found.get(id)?.price ?? null]));
+      return new Map(
+        ids.map((id) => {
+          const child = found.get(id);
+          return [id, child && { price: child.price, productId: child.productId }];
+        }),
+      );
     },
+    choices,
+    `${at}.bundle_choices`,
   );
+  const children = composed.children;
   if (children.length === 0) {
     throw merchandisingError('BUNDLE_COMPONENT_UNAVAILABLE', field, { reason: 'no_components' });
   }
@@ -171,10 +192,11 @@ async function bundleOf(lc: LineContext, variant: CheckoutVariant, field: string
       });
     }
   }
-  return { children, variants };
+  return { children, variants, choices: composed.choices };
 }
 
-const perBundle = (child: LineRow, parent: LineRow): number => {
+/** Units of a child per one bundle (its `bundle_component_ref`, else from the stored quantities). */
+export const perBundle = (child: LineRow, parent: LineRow): number => {
   const ref = child.bundle_component_ref as Partial<ComponentRef> | null;
   return ref?.quantity_per_bundle ?? Math.max(1, Math.round(child.quantity / parent.quantity));
 };
@@ -210,7 +232,18 @@ export type LineAddInput = {
   force_new_line?: boolean | undefined;
   added_from?: (typeof STOREFRONT_LINE_SOURCES)[number] | undefined;
   recommendation_placement_id?: string | undefined;
+  bundle_choices?: BundleSelection[] | undefined;
 };
+
+/** The stored choices of a bundle parent (F15 build notes, `bundle_component_ref`). */
+export function choicesOf(line: LineRow): BundleSelection[] | null {
+  const ref = line.bundle_component_ref as { bundle_choices?: BundleSelection[] } | null;
+  return line.line_kind === 'bundle_parent' ? (ref?.bundle_choices ?? null) : null;
+}
+
+/** The merge key of a line: its metadata and, for a bundle, its choices. */
+const slotKey = (metadata: unknown, choices: readonly BundleSelection[] | null): string =>
+  `${canonical(metadata)}|${canonical(choices)}`;
 
 export type LineResult = { input_index: number; line_id: string; quantity_added: number };
 
@@ -253,7 +286,7 @@ export async function addLines(
             line,
             id: line.id,
             variant,
-            key: canonical(line.metadata),
+            key: slotKey(line.metadata, choicesOf(line)),
             mergeable,
             quantity: line.quantity,
             input: null,
@@ -271,7 +304,20 @@ export async function addLines(
     const variant = lookup(variants, input.variant_id, `${at}.variant_id`);
     const metadata = input.metadata ?? {};
     assertStorefrontMetadata(metadata, `${at}.metadata`);
-    const key = canonical(metadata);
+    let bundle: Bundle | null = null;
+    if (variant.productKind === 'bundle') {
+      const cacheKey = `${variant.variantId}|${canonical(input.bundle_choices ?? null)}`;
+      bundle =
+        bundles.get(cacheKey) ?? (await bundleOf(lc, variant, input.bundle_choices ?? null, at));
+      bundles.set(cacheKey, bundle);
+    } else if (input.bundle_choices !== undefined) {
+      throw new ApiError({
+        code: 'INVALID',
+        field: `${at}.bundle_choices`,
+        details: { reason: 'not_a_bundle' },
+      });
+    }
+    const key = slotKey(metadata, bundle?.choices ?? null);
     let slot =
       input.force_new_line === true
         ? undefined
@@ -279,12 +325,6 @@ export async function addLines(
             (s) => s.mergeable && s.variant.variantId === variant.variantId && s.key === key,
           );
     if (!slot) {
-      let bundle: Bundle | null = null;
-      if (variant.productKind === 'bundle') {
-        bundle =
-          bundles.get(variant.variantId) ?? (await bundleOf(lc, variant, `${at}.variant_id`));
-        bundles.set(variant.variantId, bundle);
-      }
       slot = {
         line: null,
         id: null,
@@ -337,6 +377,9 @@ export async function addLines(
           added_from: input.added_from ?? 'storefront',
           recommendation_placement_id: placement && UUID.test(placement) ? placement : null,
           metadata: input.metadata ?? {},
+          bundle_component_ref: slot.bundle?.choices
+            ? { bundle_choices: slot.bundle.choices }
+            : null,
           ...actorColumns(lc.context, 'created'),
         })
         .returning({ id: schema.checkoutLine.id });

@@ -1,4 +1,4 @@
-import { ApiError } from '@commerce/contracts';
+import { ApiError, type BundleSelection } from '@commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { CheckoutRow } from './store.js';
 import { DEVELOPMENT_RECOVERY_KEY } from './recovery.js';
@@ -91,18 +91,43 @@ export type CheckoutBundleChild = {
   allocationWeight: string;
 };
 
+/** A child variant as the checkout knows it in the channel (raw ids). */
+export type CheckoutBundleVariant = { price: string | null; productId: string };
+
 /**
  * F11's bundle composition for checkout lines (BR-F15-06, F11.14; implemented by F11 in
- * `merchandising/checkout-bundles.ts`). `prices` gives the channel price of child variants (the
- * `list_price` weights). A choice group answers BUNDLE_CHOICES_REQUIRED (no `bundle_choices` yet);
- * a bundle without components answers an empty list.
+ * `merchandising/checkout-bundles.ts`). `variants` gives the channel price and product of child
+ * variants (the `list_price` weights, `product_variants` options). `choices` are the line's
+ * `bundle_choices` (public ids); a choice group without them answers BUNDLE_CHOICES_REQUIRED,
+ * wrong ones BUNDLE_CHOICES_INVALID. A bundle without components answers no children.
  */
 export interface CheckoutBundles {
   composition(
     context: OperationContext,
     bundle: { variantId: string; productId: string },
-    prices: (variantIds: readonly string[]) => Promise<ReadonlyMap<string, string | null>>,
-  ): Promise<CheckoutBundleChild[]>;
+    variants: (
+      variantIds: readonly string[],
+    ) => Promise<ReadonlyMap<string, CheckoutBundleVariant | undefined>>,
+    choices: readonly BundleSelection[] | null,
+    /** The input path the choice errors name (`lines.0.bundle_choices`). */
+    field: string,
+  ): Promise<{ children: CheckoutBundleChild[]; choices: BundleSelection[] | null }>;
+  /**
+   * §8.10.2 unit price of a bundle line with stored choices, in `channel` (raw id): the strategy
+   * over its components' listing prices (raw variant id → price) and, for `fixed_price`, `fixed`
+   * (the bundle's own step-1 base) with the surcharges and deltas of the choices. Null when a
+   * price is missing.
+   */
+  unitPrice(
+    environmentId: string,
+    bundle: { variantId: string; productId: string },
+    input: {
+      channelId: string;
+      choices: readonly BundleSelection[];
+      fixed: string | null;
+      prices: ReadonlyMap<string, string | null>;
+    },
+  ): Promise<string | null>;
 }
 
 export type CheckoutAccountAddress = {
@@ -375,10 +400,11 @@ export function resolveCheckoutDependencies(
   options: CheckoutModuleOptions = {},
 ): CheckoutDependencies {
   const delivery = options.delivery ?? new F17CheckoutDelivery();
+  const bundles = options.bundles ?? new F11CheckoutBundles();
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbCheckoutCatalog(),
-    bundles: options.bundles ?? new F11CheckoutBundles(),
+    bundles,
     customers: options.customers ?? new DbCheckoutCustomers(),
     steps: defaultPricingSteps({
       basePrices: new PriceListCheckoutPrices(),
@@ -386,6 +412,7 @@ export function resolveCheckoutDependencies(
       taxes: new CheckoutTaxes(),
       tenders: new CheckoutTenders(),
       delivery,
+      bundles,
       ...options.steps,
     }),
     discounts: options.discounts ?? new F13CheckoutDiscountServices(),

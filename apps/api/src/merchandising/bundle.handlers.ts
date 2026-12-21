@@ -24,6 +24,7 @@ import {
   type bundleUpdateDefinition,
   type StorefrontProduct,
   type storefrontBundleGet,
+  type storefrontBundlePrice,
 } from '@commerce/contracts';
 import { and, asc, db, eq, inArray, newId, or, schema, sql } from '@commerce/db';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
@@ -879,6 +880,54 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
         choice_groups: choiceGroups,
       };
     }) satisfies OperationHandler<typeof storefrontBundleGet>,
+
+    /** §9.2.3: the price of the shopper's choices, as F15 step 1 charges it (F11.14). */
+    storefrontPrice: (async (input, context) => {
+      const environment = environmentOf(context);
+      const shown = await invoke(
+        handlers,
+        storefrontProductGet,
+        { id: input.id, channel: input.channel, locale: input.locale },
+        context,
+      );
+      if (shown.product_type.kind !== 'bundle') throw invalid('id', 'not_a_bundle');
+      const visible = shown.variants.find((entry) => entry.id === (input.variant_id ?? entry.id));
+      if (!visible) throw notFound('variant_id');
+      const channelId = encodePublicId(
+        'chn',
+        (await resolveStorefrontChannel(context, { channel: input.channel, locale: input.locale }))
+          .id,
+      );
+      const product = await loadProduct(handlers, shown.id, context);
+      const variant = product.variants.find((entry) => entry.id === visible.id);
+      if (!variant) throw notFound('variant_id');
+      const productId = rawId('prd', product.id, 'id');
+      const definition = await definitionOf(environment.id, productId);
+      const rules = await groupRules(await groupsOf(environment.id, productId), context);
+      const components = await componentsOf(environment.id, [rawId('var', variant.id, 'id')]);
+      try {
+        const { preview } = await price(
+          definition,
+          variant,
+          components,
+          rules,
+          channelId,
+          input.selections.length > 0 ? input.selections : null,
+          context,
+        );
+        return {
+          currency: preview.currency,
+          unit_price: preview.unit_price,
+          compare_at: preview.compare_at,
+          savings: preview.savings,
+        };
+      } catch (error) {
+        if (error instanceof BundleResolveError) {
+          throw merchandisingError(error.code, 'selections', error.details);
+        }
+        throw error;
+      }
+    }) satisfies OperationHandler<typeof storefrontBundlePrice>,
   };
 
   async function groupById(environmentId: string, ref: string) {
