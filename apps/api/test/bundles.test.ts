@@ -359,6 +359,35 @@ describe('bundles (F11.13)', () => {
     );
     expect(three.unit_price).toBe('399.00');
     expect(three.compare_at).toBe('647.00');
+    // §9.2.3: the storefront prices the same choices for the add-to-cart button.
+    const selections = [
+      {
+        choice_group_id: group.id,
+        variant_ids: [variantOf(shirt), variantOf(shirt), variantOf(tie)],
+      },
+    ];
+    const shopPrice = ok<{ unit_price: string; compare_at: string; currency: string }>(
+      await app.call(
+        pk,
+        'POST',
+        `/bundle/${shirts.id}/price?channel=${channel.id}`,
+        { selections },
+        'storefront',
+      ),
+    );
+    expect(shopPrice).toMatchObject({
+      unit_price: '399.00',
+      compare_at: '647.00',
+      currency: 'BAM',
+    });
+    const missing = await app.call(
+      pk,
+      'POST',
+      `/bundle/${shirts.id}/price?channel=${channel.id}`,
+      { selections: [{ choice_group_id: group.id, variant_ids: [variantOf(shirt)] }] },
+      'storefront',
+    );
+    expect(code(missing)).toBe('BUNDLE_CHOICES_INVALID');
     const used = await app.call(admin, 'DELETE', `/bundle-choice-group/${group.id}`);
     expect(code(used)).toBe('DEPENDENCY');
   });

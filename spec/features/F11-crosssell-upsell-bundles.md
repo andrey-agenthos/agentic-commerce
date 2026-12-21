@@ -1734,7 +1734,11 @@ Output: `product_id`, `bundle_kind`, `price_strategy`, and per bundle variant:
 - `components`: fixed and optional components in order, each with `quantity`, `is_optional`, `default_selected`, the component `product` (`id`, `name`, `slug`, first image) and `variant` (`id`, `name`, `unit_price`, `purchasable`) as F07 shows them in the channel and locale; `product` is null when the component is not visible in the channel;
 - `choice_groups`: `id`, `name`, `min_choices`, `max_choices` and the `options` (variant id, product and variant name, unit price) that are visible in the channel.
 
-Availability is the bundle variant's own (`storefront_product.get`, derived by F10 from the components, §8.10.3). The storefront configurator with selections and the cart explosion come with the F15 hook (F11.14 rest).
+Availability is the bundle variant's own (`storefront_product.get`, derived by F10 from the components, §8.10.3). The cart explosion and `bundle_choices` are the F15 hook (F11.14, F15 build notes).
+
+#### 9.2.3 `storefront_bundle.price`
+
+`POST /bundle/{id}/price` (Storefront, channel-scoped, publishable key), for the storefront configurator: the price of one bundle variant for the shopper's choices, so the add-to-cart button shows what the cart will charge. Input: `id` (product id or slug, as §9.2.2), `variant_id` (optional, the product's first visible variant otherwise), `selections` (the §8.10.1 list that `lines_add` takes as `bundle_choices`; empty = the default selection), `channel`, `locale`. Output: `currency`, `unit_price`, `compare_at`, `savings` as `price` in §9.2.2 (null amounts when a component has no price in the channel). Errors as `storefront_bundle.get`, plus `BUNDLE_CHOICES_REQUIRED` / `BUNDLE_CHOICES_INVALID` (422, field `selections`). The price is the listing-based price of §8.10.2, the one F15 step 1 uses for a line with choices.
 
 ### 9.3 MCP specifics
 

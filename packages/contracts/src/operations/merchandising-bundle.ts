@@ -355,6 +355,35 @@ export const storefrontBundleGet = registry.define({
   mcp: { exclude: true },
 });
 
+export const StorefrontBundlePriceSchema = z.object({
+  currency: z.string(),
+  unit_price: z.string().nullable(),
+  compare_at: z.string().nullable(),
+  savings: z.string().nullable(),
+});
+export type StorefrontBundlePrice = z.infer<typeof StorefrontBundlePriceSchema>;
+
+export const storefrontBundlePrice = registry.define({
+  name: 'storefront_bundle.price',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Price a bundle for chosen options',
+  summary:
+    "The unit price, the sum of the components and the savings of one bundle variant for the shopper's choices in a channel (§9.2.3), as the cart will charge it. `selections` take the shape of `bundle_choices` in `checkout.lines_add`; empty means the default selection. Errors: NOT_FOUND, INVALID (not a bundle), BUNDLE_CHOICES_REQUIRED, BUNDLE_CHOICES_INVALID.",
+  input: z.object({
+    id: z.string().min(1).max(300),
+    variant_id: Ref.optional(),
+    selections: z.array(BundleSelectionSchema).max(50).default([]),
+    channel: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: StorefrontBundlePriceSchema,
+  http: { method: 'POST', path: '/bundle/{id}/price' },
+  channelScoped: true,
+  permissions: [],
+  mcp: { exclude: true },
+});
+
 export const bundleUpdated = eventRegistry.define({
   type: 'bundle.updated',
   emitterModule: 'F11',
