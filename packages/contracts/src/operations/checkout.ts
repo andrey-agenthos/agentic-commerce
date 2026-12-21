@@ -399,7 +399,7 @@ export const checkoutLinesAdd = registry.define({
   http: { method: 'POST', path: '/checkout/{id}/lines' },
   title: 'Add lines to a checkout',
   summary:
-    'Adds up to 100 lines; a line equal to an existing one (same variant and metadata) adds to its quantity unless `force_new_line`. All or nothing. Errors: VARIANT_NOT_AVAILABLE, QUANTITY_INVALID (details.max_quantity), MAX_LINES_REACHED.',
+    'Adds up to 100 lines; a line equal to an existing one (same variant and metadata) adds to its quantity unless `force_new_line`. A bundle variant becomes a parent line with its component lines. All or nothing. Errors: VARIANT_NOT_AVAILABLE, QUANTITY_INVALID (details.max_quantity), MAX_LINES_REACHED, BUNDLE_COMPONENT_UNAVAILABLE, BUNDLE_CHOICES_REQUIRED.',
   input: z.object({
     ...Id,
     ...Version,

@@ -3,17 +3,25 @@ import {
   decodePublicId,
   encodePublicId,
   MAX_LINE_QUANTITY,
+  merchandisingError,
   type STOREFRONT_LINE_SOURCES,
 } from '@commerce/contracts';
 import { db, eq, inArray, schema, sql } from '@commerce/db';
 import type { CheckoutSettings } from './settings.js';
 import { actorColumns, assertStorefrontMetadata, type CheckoutRow, type LineRow } from './store.js';
 import type { OperationContext } from '../gateway/handlers.js';
-import type { CheckoutCatalog, CheckoutVariant } from './ports.js';
+import type {
+  CheckoutBundleChild,
+  CheckoutBundles,
+  CheckoutCatalog,
+  CheckoutVariant,
+} from './ports.js';
 
 // F15 §8.3 line operations: add (with the §5.2 merge key), update (quantity, metadata, variant of
 // the same product) and delete. Validation per BR-F15-02 (line count), BR-F15-03 (quantity) and
-// BR-F15-04 (purchasable variant); prices are set by the recalculation that follows.
+// BR-F15-04 (purchasable variant); prices are set by the recalculation that follows. A bundle
+// variant becomes a `bundle_parent` line with one `bundle_component` child per component of its
+// F11 composition (BR-F15-06); the children follow the parent's quantity.
 
 export type LinesChanged = { added: string[]; removed: string[]; quantity_changed: string[] };
 
@@ -42,6 +50,7 @@ export type LineContext = {
   checkout: CheckoutRow;
   settings: CheckoutSettings;
   catalog: CheckoutCatalog;
+  bundles: CheckoutBundles;
   now: Date;
 };
 
@@ -128,6 +137,72 @@ function assertLineCount(count: number, settings: CheckoutSettings): void {
   }
 }
 
+/** What a child line keeps of its bundle (F15 §5 `bundle_component_ref`). */
+type ComponentRef = {
+  bundle_component_id: string;
+  bundle_choice_group_id: string | null;
+  allocation_weight: string;
+  quantity_per_bundle: number;
+};
+
+type Bundle = { children: CheckoutBundleChild[]; variants: Map<string, CheckoutVariant> };
+
+/** BR-F15-06: the F11 composition of a bundle variant, every component purchasable. */
+async function bundleOf(lc: LineContext, variant: CheckoutVariant, field: string): Promise<Bundle> {
+  const variants = new Map<string, CheckoutVariant>();
+  const children = await lc.bundles.composition(
+    lc.context,
+    { variantId: variant.variantId, productId: variant.productId },
+    async (ids) => {
+      const found = await lc.catalog.variants(lc.checkout.channel_id, ids, lc.now);
+      for (const [id, child] of found) variants.set(id, child);
+      return new Map(ids.map((id) => [id, found.get(id)?.price ?? null]));
+    },
+  );
+  if (children.length === 0) {
+    throw merchandisingError('BUNDLE_COMPONENT_UNAVAILABLE', field, { reason: 'no_components' });
+  }
+  for (const child of children) {
+    const found = variants.get(child.variantId);
+    if (!found?.purchasable) {
+      throw merchandisingError('BUNDLE_COMPONENT_UNAVAILABLE', field, {
+        component_variant_id: encodePublicId('var', child.variantId),
+        reason: found?.reason ?? 'not_found',
+      });
+    }
+  }
+  return { children, variants };
+}
+
+const perBundle = (child: LineRow, parent: LineRow): number => {
+  const ref = child.bundle_component_ref as Partial<ComponentRef> | null;
+  return ref?.quantity_per_bundle ?? Math.max(1, Math.round(child.quantity / parent.quantity));
+};
+
+/** BR-F15-06: a parent's quantity cascades to its children. */
+async function cascadeQuantity(
+  lc: LineContext,
+  existing: readonly LineRow[],
+  parent: LineRow,
+  quantity: number,
+  changed: LinesChanged,
+): Promise<void> {
+  for (const child of existing) {
+    if (child.bundle_parent_line_id !== parent.id) continue;
+    const next = perBundle(child, parent) * quantity;
+    if (next === child.quantity) continue;
+    await db
+      .update(schema.checkoutLine)
+      .set({
+        quantity: next,
+        ...actorColumns(lc.context, 'updated'),
+        version: sql`${schema.checkoutLine.version} + 1`,
+      })
+      .where(eq(schema.checkoutLine.id, child.id));
+    changed.quantity_changed.push(child.id);
+  }
+}
+
 export type LineAddInput = {
   variant_id: string;
   quantity: number;
@@ -150,6 +225,8 @@ type Slot = {
   quantity: number;
   input: LineAddInput | null;
   inputs: { index: number; quantity: number }[];
+  /** The composition of a new bundle line (BR-F15-06). */
+  bundle: Bundle | null;
 };
 
 /** §8.3 `lines_add`: all or nothing; inputs equal to a line (merge key) add to its quantity. */
@@ -167,7 +244,7 @@ export async function addLines(
   const slots: Slot[] = existing.flatMap((line) => {
     const variant = line.variant_id ? variants.get(line.variant_id) : undefined;
     const mergeable =
-      line.line_kind === 'standard' &&
+      (line.line_kind === 'standard' || line.line_kind === 'bundle_parent') &&
       line.price_override_amount === null &&
       line.bundle_parent_line_id === null;
     return variant && mergeable
@@ -181,11 +258,13 @@ export async function addLines(
             quantity: line.quantity,
             input: null,
             inputs: [],
+            bundle: null,
           },
         ]
       : [];
   });
   let count = existing.length;
+  const bundles = new Map<string, Bundle>();
 
   for (const [index, input] of inputs.entries()) {
     const at = `${field}.${String(index)}`;
@@ -200,6 +279,12 @@ export async function addLines(
             (s) => s.mergeable && s.variant.variantId === variant.variantId && s.key === key,
           );
     if (!slot) {
+      let bundle: Bundle | null = null;
+      if (variant.productKind === 'bundle') {
+        bundle =
+          bundles.get(variant.variantId) ?? (await bundleOf(lc, variant, `${at}.variant_id`));
+        bundles.set(variant.variantId, bundle);
+      }
       slot = {
         line: null,
         id: null,
@@ -209,9 +294,10 @@ export async function addLines(
         quantity: 0,
         input,
         inputs: [],
+        bundle,
       };
       slots.push(slot);
-      count += 1;
+      count += 1 + (bundle?.children.length ?? 0);
     }
     slot.quantity += input.quantity;
     slot.inputs.push({ index, quantity: input.quantity });
@@ -233,6 +319,9 @@ export async function addLines(
         })
         .where(eq(schema.checkoutLine.id, slot.line.id));
       changed.quantity_changed.push(slot.line.id);
+      if (slot.line.line_kind === 'bundle_parent') {
+        await cascadeQuantity(lc, existing, slot.line, slot.quantity, changed);
+      }
     } else {
       const input = slot.input as LineAddInput;
       const placement = input.recommendation_placement_id;
@@ -242,7 +331,7 @@ export async function addLines(
         .values({
           checkout_id: lc.checkout.id,
           ...snapshot(slot.variant),
-          line_kind: 'standard',
+          line_kind: slot.bundle ? 'bundle_parent' : 'standard',
           quantity: slot.quantity,
           sort_index: sortIndex,
           added_from: input.added_from ?? 'storefront',
@@ -253,6 +342,32 @@ export async function addLines(
         .returning({ id: schema.checkoutLine.id });
       slot.id = (row as { id: string }).id;
       changed.added.push(slot.id);
+      for (const child of slot.bundle?.children ?? []) {
+        sortIndex += 1;
+        const ref: ComponentRef = {
+          bundle_component_id: child.componentId,
+          bundle_choice_group_id: child.choiceGroupId,
+          allocation_weight: child.allocationWeight,
+          quantity_per_bundle: child.quantityPerBundle,
+        };
+        const [component] = await db
+          .insert(schema.checkoutLine)
+          .values({
+            checkout_id: lc.checkout.id,
+            ...snapshot(slot.bundle?.variants.get(child.variantId) as CheckoutVariant),
+            base_unit_price_amount: '0',
+            line_kind: 'bundle_component',
+            bundle_parent_line_id: slot.id,
+            bundle_component_ref: ref,
+            quantity: child.quantityPerBundle * slot.quantity,
+            sort_index: sortIndex,
+            added_from: input.added_from ?? 'storefront',
+            metadata: {},
+            ...actorColumns(lc.context, 'created'),
+          })
+          .returning({ id: schema.checkoutLine.id });
+        changed.added.push((component as { id: string }).id);
+      }
     }
     for (const entry of slot.inputs) {
       results.push({
@@ -312,6 +427,12 @@ export async function updateLines(
     }
     let variant = line.variant_id ? variants.get(line.variant_id) : undefined;
     const set: Partial<typeof schema.checkoutLine.$inferInsert> = {};
+    if (input.variant_id !== undefined && line.line_kind === 'bundle_parent') {
+      // BR-F15-06: another bundle variant is another composition; remove and add instead.
+      if (input.variant_id !== encodePublicId('var', line.variant_id ?? '')) {
+        throw checkoutError('LINE_NOT_EDITABLE', `${at}.variant_id`, { line_kind: line.line_kind });
+      }
+    }
     if (input.variant_id !== undefined) {
       const next = lookup(variants, input.variant_id, `${at}.variant_id`);
       if (next.productId !== line.product_id) {
@@ -334,6 +455,9 @@ export async function updateLines(
     if (quantity !== line.quantity) {
       set.quantity = quantity;
       changed.quantity_changed.push(line.id);
+      if (line.line_kind === 'bundle_parent') {
+        await cascadeQuantity(lc, existing, line, quantity, changed);
+      }
     }
     if (input.metadata !== undefined) {
       assertStorefrontMetadata(input.metadata, `${at}.metadata`);

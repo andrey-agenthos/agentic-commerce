@@ -55,9 +55,9 @@ function reasonOf(row: Row, now: Date): UnpurchasableReason | null {
   if (available === null || available > now) return 'not_yet_available';
   if (row.price_amount === null) return 'no_price';
   if (row.is_available_for_purchase !== true) return 'not_available_for_purchase';
-  // Gift cards (F13 line validation, open amounts) and bundles (F11 composition) need their
-  // modules' line contracts; until those slices land they cannot be added.
-  if (row.kind === 'gift_card' || row.kind === 'bundle' || row.is_open_amount) {
+  // Gift cards (F13 line validation, open amounts) need their module's line contract; until that
+  // slice lands they cannot be added. Bundles are exploded by F15 with F11's composition (F11.14).
+  if (row.kind === 'gift_card' || row.is_open_amount) {
     return 'kind_not_supported';
   }
   return null;

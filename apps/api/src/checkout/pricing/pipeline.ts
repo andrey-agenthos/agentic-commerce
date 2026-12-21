@@ -68,6 +68,70 @@ export const roundMinor = (units: bigint, decimals: number): bigint =>
 const perUnit = (amount: bigint, quantity: number, decimals: number): bigint =>
   quantity <= 0 ? ZERO : roundCurrency(amount, BigInt(quantity), decimals);
 
+/**
+ * `total` split by `weights` (01 §6.1): each part rounded to the minor unit, the remainder to the
+ * largest weight; all of it to the first part when every weight is 0.
+ */
+export function allocateByWeight(total: bigint, weights: readonly bigint[], decimals: number) {
+  const whole = sum(weights);
+  const parts =
+    whole <= ZERO
+      ? weights.map((_, index) => (index === 0 ? total : ZERO))
+      : weights.map((weight) => roundCurrency(total * weight, whole, decimals));
+  let largest = 0;
+  weights.forEach((weight, index) => {
+    if (weight > (weights[largest] ?? ZERO)) largest = index;
+  });
+  if (parts.length > 0) parts[largest] = (parts[largest] ?? ZERO) + total - sum(parts);
+  return parts;
+}
+
+/**
+ * §8.1 step 5b (BR-F15-06, 03 C-01): each bundle parent's final and undiscounted totals go to its
+ * children by their `allocation_weight`; the children carry the money into taxes and subtotals.
+ */
+function allocateBundles(priced: readonly PricedLine[], decimals: number): void {
+  const childrenOf = new Map<string, PricedLine[]>();
+  for (const line of priced) {
+    const parent = line.row.bundle_parent_line_id;
+    if (parent !== null) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), line]);
+  }
+  for (const parent of priced) {
+    const children = childrenOf.get(parent.row.id);
+    if (parent.row.line_kind !== 'bundle_parent' || children === undefined) continue;
+    const weights = children.map((child) => {
+      const weight = child.row.bundle_component_ref?.['allocation_weight'];
+      return unitsOf(
+        typeof weight === 'string' || typeof weight === 'number' ? String(weight) : '0',
+      );
+    });
+    const amounts = allocateByWeight(parent.amount, weights, decimals);
+    const undiscounted = allocateByWeight(parent.undiscounted, weights, decimals);
+    children.forEach((child, index) => {
+      child.amount = amounts[index] ?? ZERO;
+      child.undiscounted = undiscounted[index] ?? ZERO;
+    });
+  }
+}
+
+/** A parent shows the sums of its children after step 6 (display only, never summed again). */
+function sumBundleParents(priced: readonly PricedLine[]): void {
+  for (const parent of priced) {
+    if (parent.row.line_kind !== 'bundle_parent') continue;
+    const children = priced.filter((line) => line.row.bundle_parent_line_id === parent.row.id);
+    if (children.length === 0) continue;
+    const rates = new Set(children.map((child) => child.taxed.rate));
+    parent.taxed = {
+      net: sum(children.map((child) => child.taxed.net)),
+      gross: sum(children.map((child) => child.taxed.gross)),
+      tax: sum(children.map((child) => child.taxed.tax)),
+      rate: rates.size === 1 ? (children[0]?.taxed.rate ?? ZERO) : ZERO,
+      undiscountedNet: sum(children.map((child) => child.taxed.undiscountedNet)),
+      undiscountedGross: sum(children.map((child) => child.taxed.undiscountedGross)),
+    };
+  }
+}
+
 export async function currencyDecimals(code: string): Promise<number> {
   const [row] = await db
     .select({ decimals: schema.currency.decimals })
@@ -711,7 +775,9 @@ export async function recalculate(
 
   // ---- Step 5: delivery -----------------------------------------------------------------
   const requiresShipping = lines.some((line) => line.is_shipping_required);
-  const weightGrams = priced.reduce(
+  // A bundle parent's goods are its children (BR-F15-06).
+  const goods = priced.filter((line) => line.row.line_kind !== 'bundle_parent');
+  const weightGrams = goods.reduce(
     (total, line) =>
       total +
       (line.variant?.weightGrams ? Number(line.variant.weightGrams) : 0) * line.row.quantity,
@@ -727,7 +793,7 @@ export async function recalculate(
     quote = await steps.delivery.quote(ctx, {
       discountedSubtotal,
       weightGrams,
-      lines: priced.flatMap((line) =>
+      lines: goods.flatMap((line) =>
         line.row.variant_id && line.row.is_shipping_required
           ? [{ variantId: line.row.variant_id, quantity: line.row.quantity }]
           : [],
@@ -766,6 +832,9 @@ export async function recalculate(
         ? shippingPrice
         : shippingDiscount.amount;
   const shippingAfter = shippingPrice - shippingDiscountAmount;
+
+  // ---- Step 5b: bundle allocation --------------------------------------------------------
+  allocateBundles(priced, decimals);
 
   // ---- Reservations (F10, §8.5) -------------------------------------------------------------
   if (deps.stock) {
@@ -808,6 +877,7 @@ export async function recalculate(
       undiscountedGross: line.undiscounted,
     };
   }
+  sumBundleParents(priced);
   const leaves = priced.filter((line) => line.row.line_kind !== 'bundle_parent');
   const subtotalNet = sum(leaves.map((line) => line.taxed.net));
   const subtotalGross = sum(leaves.map((line) => line.taxed.gross));

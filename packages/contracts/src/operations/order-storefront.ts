@@ -57,6 +57,8 @@ export const StorefrontOrderSchema = z.object({
       quantity_fulfilled: z.number().int(),
       unit_price: Decimal,
       total_price: Decimal,
+      /** A bundle component names its bundle's line (F11.14); the bundle line is the sum of them. */
+      bundle_parent_line_id: z.string().nullable(),
     }),
   ),
   totals: OrderTotalsSchema,

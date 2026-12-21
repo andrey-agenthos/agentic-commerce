@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { db, eq, schema } from '@commerce/db';
+import { db, eq, newId, schema } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
 import { formatAmount, parseAmount } from '../payments/money.js';
 import { allocateNumber } from './numbering.js';
@@ -28,6 +28,11 @@ export type OrderLineSnapshot = {
   undiscountedUnitPriceGross?: string;
   taxRate?: string;
   checkoutLineId?: string | null;
+  /**
+   * The checkout line of this component's bundle parent (F15 BR-F15-06); the parent comes earlier
+   * in `lines`. A parent's money is the sum of its components, so it is not summed again.
+   */
+  parentCheckoutLineId?: string | null;
   /**
    * Line totals when they are not unit × quantity (F18.2: a checkout's order discount allocated
    * across units leaves remainders); default unit × quantity.
@@ -114,6 +119,18 @@ export async function insertOrder(
     },
   );
 
+  // Bundle parents mirror their components (03 C-01): ids up front so components can name them.
+  const ids = snapshot.lines.map(() => newId());
+  const byCheckoutLine = new Map(
+    snapshot.lines.flatMap((line, index) =>
+      line.checkoutLineId ? [[line.checkoutLineId, ids[index] as string]] : [],
+    ),
+  );
+  const parents = new Set(snapshot.lines.flatMap((line) => line.parentCheckoutLineId ?? []));
+  const isParent = (line: OrderLineSnapshot) =>
+    line.checkoutLineId !== undefined &&
+    line.checkoutLineId !== null &&
+    parents.has(line.checkoutLineId);
   const lines = snapshot.lines.map((line) => {
     const net = parseAmount(line.unitPriceNet);
     const gross = parseAmount(line.unitPriceGross);
@@ -126,8 +143,9 @@ export async function insertOrder(
       totalGross: line.totalGross === undefined ? gross * quantity : parseAmount(line.totalGross),
     };
   });
-  const subtotalNet = sum(lines.map((l) => l.totalNet));
-  const subtotalGross = sum(lines.map((l) => l.totalGross));
+  const leaves = lines.filter(({ line }) => !isParent(line));
+  const subtotalNet = sum(leaves.map((l) => l.totalNet));
+  const subtotalGross = sum(leaves.map((l) => l.totalGross));
   const shippingNet = parseAmount(snapshot.shippingNet ?? '0');
   const shippingGross = parseAmount(snapshot.shippingGross ?? '0');
   const totalNet = subtotalNet + shippingNet;
@@ -182,7 +200,7 @@ export async function insertOrder(
       delivery_type: snapshot.deliveryType ?? (requiresShipping ? 'shipping' : 'none'),
       shipping_method_name: snapshot.shippingMethodName ?? null,
       lines_count: lines.length,
-      items_quantity: snapshot.lines.reduce((total, line) => total + line.quantity, 0),
+      items_quantity: leaves.reduce((total, { line }) => total + line.quantity, 0),
       is_test: snapshot.isTest ?? false,
       placed_at: now,
       payment_due_at: unpaidDueAt(settings, now, snapshot),
@@ -196,10 +214,14 @@ export async function insertOrder(
   if (lines.length > 0) {
     await db.insert(schema.orderLine).values(
       lines.map(({ line, net, gross, totalNet: lineNet, totalGross: lineGross }, index) => ({
+        id: ids[index] as string,
         environment_id: context.environmentId,
         order_id: placed.id,
         sort: index,
         checkout_line_id: line.checkoutLineId ?? null,
+        bundle_parent_line_id: line.parentCheckoutLineId
+          ? (byCheckoutLine.get(line.parentCheckoutLineId) ?? null)
+          : null,
         variant_id: line.variantId ?? null,
         product_id: line.productId ?? null,
         product_type_kind: line.productTypeKind ?? 'standard',

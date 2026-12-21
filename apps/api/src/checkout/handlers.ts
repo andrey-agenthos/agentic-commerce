@@ -151,7 +151,14 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     context: OperationContext,
     checkout: CheckoutRow,
     settings: CheckoutSettings,
-  ): LineContext => ({ context, checkout, settings, catalog: deps.catalog, now: deps.now() });
+  ): LineContext => ({
+    context,
+    checkout,
+    settings,
+    catalog: deps.catalog,
+    bundles: deps.bundles,
+    now: deps.now(),
+  });
 
   /** Admin representation for event payloads. */
   async function eventCheckout(row: CheckoutRow, lines: readonly LineRow[]) {
