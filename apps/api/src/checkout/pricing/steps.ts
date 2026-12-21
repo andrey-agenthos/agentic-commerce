@@ -1,6 +1,6 @@
 import type { NearMissHint } from '@commerce/contracts';
 import type { schema } from '@commerce/db';
-import type { CheckoutVariant } from '../ports.js';
+import type { CheckoutBundles, CheckoutVariant } from '../ports.js';
 
 // F15 §8.1 the pluggable steps of the pricing pipeline (01 §6.3). Each step is a port onto the
 // module that owns it: step 1 F12 price lists (else the F07 listing), steps 2–5 F13 discounts,
@@ -267,8 +267,13 @@ export interface Tenders {
   apply(ctx: PricingContext, totalGross: bigint, facts?: TenderFacts): Promise<TenderResult>;
 }
 
+/** Step 1 of a bundle parent with stored choices (F11 §8.10.2; F15 build notes, BR-F15-06). */
+export type BundleChoicePrices = Pick<CheckoutBundles, 'unitPrice'>;
+
 export type PricingSteps = {
   basePrices: BasePrices;
+  /** Absent: a parent with choices keeps its step-1 base. */
+  bundles?: BundleChoicePrices;
   discounts: DiscountEngine;
   delivery: DeliveryQuotes;
   taxes: TaxCalculator;
@@ -386,5 +391,6 @@ export function defaultPricingSteps(overrides: Partial<PricingSteps> = {}): Pric
     delivery: overrides.delivery ?? new NoDelivery(),
     taxes: overrides.taxes ?? new NoTaxes(),
     tenders: overrides.tenders ?? new NoTenders(),
+    ...(overrides.bundles ? { bundles: overrides.bundles } : {}),
   };
 }

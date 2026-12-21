@@ -334,3 +334,99 @@ describe('cart merge on sign-in with bundles (§8.10, BR-F15-06)', () => {
     expect(copied.totals.subtotal.gross).toBe('1729.40');
   });
 });
+
+describe('bundle choices (BR-F15-06, F11 §8.10.1)', () => {
+  type Group = { id: string };
+  const field = (result: { body: Json }) =>
+    (result.body['errors'] as { field?: string }[] | undefined)?.[0]?.field;
+
+  async function bundleWithChoice(name: string, price: string, definition: Json) {
+    const made = await t.product(name, price, { product_type: bundleType });
+    const group = ok<Group>(
+      await t.call('POST', '/bundle-choice-group', {
+        bundle_product_id: made.id,
+        name: 'Shirt or square',
+        option_variant_ids: [variantOf(shirt), variantOf(square)],
+        min_choices: 1,
+        max_choices: 1,
+        option_surcharges: { [variantOf(shirt)]: { [t.ba.id]: '20.00' } },
+      }),
+      201,
+    );
+    ok(
+      await t.app.call(t.admin, 'PUT', `/variant/${variantOf(made)}/bundle-components`, {
+        components: [{ component_variant_id: variantOf(tie) }, { choice_group_id: group.id }],
+      }),
+    );
+    ok(await t.call('PATCH', `/product/${made.id}/bundle`, definition));
+    return { made, group };
+  }
+
+  it('asks for the choices, checks them and prices a fixed bundle with its surcharge', async () => {
+    const { made, group } = await bundleWithChoice('Pick', '300.00', {
+      price_strategy: 'fixed_price',
+    });
+    const line = (choice: Made | null) => ({
+      variant_id: variantOf(made),
+      quantity: 1,
+      ...(choice === null
+        ? {}
+        : { bundle_choices: [{ choice_group_id: group.id, variant_ids: [variantOf(choice)] }] }),
+    });
+
+    const missing = await t.sf('/checkout', { channel: t.ba.id, lines: [line(null)] });
+    expect(errorCode(missing)).toBe('BUNDLE_CHOICES_REQUIRED');
+    expect(field(missing)).toBe('lines.0.bundle_choices');
+    const outside = await t.sf('/checkout', { channel: t.ba.id, lines: [line(suit)] });
+    expect(errorCode(outside)).toBe('BUNDLE_CHOICES_INVALID');
+    const notBundle = await t.sf('/checkout', {
+      channel: t.ba.id,
+      lines: [{ ...line(square), variant_id: variantOf(tie) }],
+    });
+    expect(errorCode(notBundle)).toBe('INVALID');
+    expect(field(notBundle)).toBe('lines.0.bundle_choices');
+
+    const checkout = (await t.create({ lines: [line(square)] })) as unknown as Checkout;
+    const parent = parentOf(checkout);
+    expect(children(checkout, parent).map((child) => child.variant?.id)).toEqual([
+      variantOf(tie),
+      variantOf(square),
+    ]);
+    expect(parent.total.gross).toBe('300.00');
+
+    // The same choice adds to the line; another choice is another line, with its surcharge.
+    const more = ok<Checkout>(
+      await t.sf(`/checkout/${checkout.id}/lines`, { lines: [line(square), line(shirt)] }),
+    );
+    const parents = more.lines.filter((entry) => entry.line_kind === 'bundle_parent');
+    expect(parents.map((entry) => [entry.quantity, entry.total.gross])).toEqual([
+      [2, '600.00'],
+      [1, '320.00'],
+    ]);
+    expect(more.totals.subtotal.gross).toBe('920.00');
+  });
+
+  it('prices a computed bundle by the chosen components', async () => {
+    const { made, group } = await bundleWithChoice('Mix', '1.00', {
+      price_strategy: 'sum_minus_percent',
+      discount_percent: '10',
+    });
+    const checkout = (await t.create({
+      lines: [
+        {
+          variant_id: variantOf(made),
+          quantity: 1,
+          bundle_choices: [{ choice_group_id: group.id, variant_ids: [variantOf(shirt)] }],
+        },
+        {
+          variant_id: variantOf(made),
+          quantity: 1,
+          bundle_choices: [{ choice_group_id: group.id, variant_ids: [variantOf(square)] }],
+        },
+      ],
+    })) as unknown as Checkout;
+    const parents = checkout.lines.filter((entry) => entry.line_kind === 'bundle_parent');
+    // (149 + 249) × 0.9 and (149 + 59) × 0.9.
+    expect(parents.map((entry) => entry.total.gross)).toEqual(['358.20', '187.20']);
+  });
+});

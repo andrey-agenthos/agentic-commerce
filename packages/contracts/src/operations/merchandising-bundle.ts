@@ -76,6 +76,7 @@ export const BundleSelectionSchema = z.union([
   z.object({ choice_group_id: Ref, variant_ids: z.array(Ref).min(1).max(20) }),
   z.object({ optional_component_id: Ref, selected: z.boolean() }),
 ]);
+export type BundleSelection = z.infer<typeof BundleSelectionSchema>;
 
 export const BundlePriceSchema = z.object({
   channel_id: z.string(),

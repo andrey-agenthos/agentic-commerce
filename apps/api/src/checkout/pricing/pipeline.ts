@@ -9,6 +9,7 @@ import type { CheckoutRow, LineRow } from '../store.js';
 import {
   unitsOf,
   type AppliedDiscountInput,
+  type BundleChoicePrices,
   type DeliveryQuote,
   type DiscountResult,
   type GiftLineWanted,
@@ -648,6 +649,32 @@ export async function recalculate(
       : [];
   });
   const bases = await steps.basePrices.resolve(ctx, priceable);
+  // A bundle parent with stored choices (BR-F15-06): F11 prices the chosen composition from its
+  // component lines' listing prices and, for a fixed price, the parent's own base.
+  const choicePrices = new Map<string, bigint>();
+  for (const line of lines) {
+    const ref = line.bundle_component_ref as { bundle_choices?: unknown[] } | null;
+    const choices = line.line_kind === 'bundle_parent' ? ref?.bundle_choices : undefined;
+    const variant = line.variant_id ? variants.get(line.variant_id) : undefined;
+    if (!choices || !variant || !steps.bundles || line.price_override_amount !== null) continue;
+    const prices = new Map<string, string | null>();
+    for (const child of lines) {
+      if (child.bundle_parent_line_id !== line.id || !child.variant_id) continue;
+      prices.set(child.variant_id, variants.get(child.variant_id)?.price ?? null);
+    }
+    const resolved = bases.get(line.id)?.amount;
+    const unit = await steps.bundles.unitPrice(
+      ctx.environmentId,
+      { variantId: variant.variantId, productId: variant.productId },
+      {
+        channelId: ctx.channelId,
+        choices: choices as Parameters<BundleChoicePrices['unitPrice']>[2]['choices'],
+        fixed: resolved === null || resolved === undefined ? variant.price : numeric(resolved),
+        prices,
+      },
+    );
+    if (unit !== null) choicePrices.set(line.id, unitsOf(unit));
+  }
   const maxPerLine = settings.max_quantity_per_line ?? 100_000;
 
   const priced: PricedLine[] = lines.map((line) => {
@@ -662,6 +689,10 @@ export async function recalculate(
     } else if (line.price_override_amount !== null) {
       base = unitsOf(line.price_override_amount);
       source = 'override';
+      priceListId = null;
+    } else if (choicePrices.has(line.id)) {
+      base = choicePrices.get(line.id) as bigint;
+      source = 'listing';
       priceListId = null;
     } else {
       const resolved = bases.get(line.id);

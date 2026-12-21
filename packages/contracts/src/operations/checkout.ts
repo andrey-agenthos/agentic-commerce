@@ -11,6 +11,7 @@ import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { DeliveryOptionSchema, FreeShippingProgressSchema } from './delivery-options.js';
 import { NearMissHintSchema } from './discounts.js';
+import { BundleSelectionSchema } from './merchandising-bundle.js';
 import { registry } from './registry.js';
 
 export const CHECKOUT_STATUS_VALUES = ['active', 'completing', 'completed', 'expired'] as const;
@@ -330,6 +331,8 @@ export const CheckoutLineAddSchema = z.object({
   force_new_line: z.boolean().optional(),
   added_from: z.enum(STOREFRONT_LINE_SOURCES).optional(),
   recommendation_placement_id: Reference.optional(),
+  /** BR-F15-06: the choices of a bundle variant (F11 §8.10.1); only for a bundle. */
+  bundle_choices: z.array(BundleSelectionSchema).min(1).max(50).optional(),
 });
 
 const Id = { id: Reference };
@@ -399,7 +402,7 @@ export const checkoutLinesAdd = registry.define({
   http: { method: 'POST', path: '/checkout/{id}/lines' },
   title: 'Add lines to a checkout',
   summary:
-    'Adds up to 100 lines; a line equal to an existing one (same variant and metadata) adds to its quantity unless `force_new_line`. A bundle variant becomes a parent line with its component lines. All or nothing. Errors: VARIANT_NOT_AVAILABLE, QUANTITY_INVALID (details.max_quantity), MAX_LINES_REACHED, BUNDLE_COMPONENT_UNAVAILABLE, BUNDLE_CHOICES_REQUIRED.',
+    'Adds up to 100 lines; a line equal to an existing one (same variant and metadata) adds to its quantity unless `force_new_line`. A bundle variant becomes a parent line with its component lines; `bundle_choices` picks the options of its choice groups (the same bundle with other choices is another line). All or nothing. Errors: VARIANT_NOT_AVAILABLE, QUANTITY_INVALID (details.max_quantity), MAX_LINES_REACHED, BUNDLE_COMPONENT_UNAVAILABLE, BUNDLE_CHOICES_REQUIRED, BUNDLE_CHOICES_INVALID.',
   input: z.object({
     ...Id,
     ...Version,
