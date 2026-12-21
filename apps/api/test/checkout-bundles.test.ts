@@ -289,3 +289,48 @@ describe('bundle lines (BR-F15-06)', () => {
     }
   });
 });
+
+describe('cart merge on sign-in with bundles (§8.10, BR-F15-06)', () => {
+  it('adds a bundle to the same bundle and copies one with its components', async () => {
+    type Merged = Checkout & { merge_result: { lines_merged: number; lines_skipped: number } };
+    const me = await t.shopper();
+    await t.create(
+      {
+        lines: [
+          { variant_id: variantOf(wedding), quantity: 1 },
+          { variant_id: variantOf(shirt), quantity: 1 },
+        ],
+      },
+      me.token,
+    );
+    const device = (await t.create({
+      lines: [{ variant_id: variantOf(wedding), quantity: 1 }],
+    })) as unknown as Checkout;
+    const merged = ok<Merged>(
+      await t.sf(`/checkout/${device.id}/customer`, {}, { token: me.token }),
+    );
+    expect(merged.merge_result).toMatchObject({ lines_merged: 2, lines_skipped: 0 });
+    const parent = parentOf(merged);
+    expect(parent.quantity).toBe(2);
+    expect(children(merged, parent).map((line) => line.quantity)).toEqual([2, 2, 2, 2]);
+    expect(merged.lines).toHaveLength(6);
+    expect(merged.totals.subtotal.gross).toBe('3409.80');
+
+    // A cart without the bundle gets it with its components under a new parent.
+    const other = await t.shopper();
+    await t.create({ lines: [{ variant_id: variantOf(wedding), quantity: 1 }] }, other.token);
+    const fresh = (await t.create({
+      lines: [{ variant_id: variantOf(tie), quantity: 1 }],
+    })) as unknown as Checkout;
+    const copied = ok<Merged>(
+      await t.sf(`/checkout/${fresh.id}/customer`, {}, { token: other.token }),
+    );
+    expect(copied.merge_result).toMatchObject({ lines_merged: 1, lines_skipped: 0 });
+    const copiedParent = parentOf(copied);
+    expect(children(copied, copiedParent).map((line) => line.variant?.id)).toEqual(
+      [suit, shirt, tie, square].map(variantOf),
+    );
+    expect(copiedParent.total.gross).toBe('1580.40');
+    expect(copied.totals.subtotal.gross).toBe('1729.40');
+  });
+});

@@ -174,7 +174,8 @@ async function bundleOf(lc: LineContext, variant: CheckoutVariant, field: string
   return { children, variants };
 }
 
-const perBundle = (child: LineRow, parent: LineRow): number => {
+/** Units of a child per one bundle (its `bundle_component_ref`, else from the stored quantities). */
+export const perBundle = (child: LineRow, parent: LineRow): number => {
   const ref = child.bundle_component_ref as Partial<ComponentRef> | null;
   return ref?.quantity_per_bundle ?? Math.max(1, Math.round(child.quantity / parent.quantity));
 };
