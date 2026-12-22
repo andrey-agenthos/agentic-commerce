@@ -1,6 +1,7 @@
 import type { ResultCounts } from '@commerce/contracts';
 import { DROP_REASON_TEXTS, EXPIRED_SKIP_TEXT } from '@commerce/contracts';
 import { useFormat, useT } from '../../../shared/i18n';
+import { cn } from '../../../shared/ui';
 import { resultsMessages as m } from '../lib/messages';
 
 /** Which orders count, in one sentence (BR-F19-110). */
@@ -18,9 +19,16 @@ export function AttributionRule({
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string | undefined }) {
+type StatProps = { label: string; value: string; hint?: string | undefined; wide?: boolean };
+
+function Stat({ label, value, hint, wide = false }: StatProps) {
   return (
-    <div className="border-border bg-panel flex flex-col gap-0.5 rounded-lg border p-3">
+    <div
+      className={cn(
+        'border-border bg-panel flex min-w-0 flex-col gap-0.5 rounded-lg border p-3',
+        wide && 'col-span-2',
+      )}
+    >
       <dt className="text-muted-fg text-xs">{label}</dt>
       <dd className="num text-lg font-semibold break-words">{value}</dd>
       {hint === undefined ? null : <dd className="text-muted-fg text-xs">{hint}</dd>}
@@ -61,6 +69,7 @@ export function ResultsSummary({
         ) : null}
         <Stat label={t(m.orders)} value={format.number(counts.orders)} />
         <Stat
+          wide
           label={t(m.revenue)}
           value={net.length === 0 ? t(m.noRevenue) : format.list(net)}
           hint={
@@ -96,7 +105,7 @@ export function SkipReasons({ reasons }: { reasons: ResultCounts['skipped_by_rea
               <span>
                 {t(item.reason === 'expired' ? EXPIRED_SKIP_TEXT : DROP_REASON_TEXTS[item.reason])}
               </span>
-              <span className="num text-muted-fg">{t(m.skippedCount, { count: item.count })}</span>
+              <span className="text-muted-fg">{t(m.skippedCount, { count: item.count })}</span>
             </li>
           ))}
         </ul>

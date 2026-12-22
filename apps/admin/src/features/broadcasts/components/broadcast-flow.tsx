@@ -196,7 +196,7 @@ export function BroadcastFlow({ client, environmentId, timeZone, broadcast, onSa
                   }}
                 />
                 <span className="flex-1 break-words">{segment.name}</span>
-                <span className="text-muted-fg num text-xs">
+                <span className="text-muted-fg text-xs">
                   {t(m.customers, { count: segment.member_count })}
                 </span>
               </label>
@@ -215,7 +215,11 @@ export function BroadcastFlow({ client, environmentId, timeZone, broadcast, onSa
             id={`${id}-template`}
             value={values.template}
             placeholder={t(m.templatePlaceholder)}
-            options={published.map((item) => ({ value: item.id, label: item.name }))}
+            options={[
+              // The empty choice carries the placeholder; `Select` shows no text for '' otherwise.
+              { value: '', label: t(m.templatePlaceholder) },
+              ...published.map((item) => ({ value: item.id, label: item.name })),
+            ]}
             onValueChange={(value) => {
               form.setValue('template', value);
             }}
@@ -339,7 +343,7 @@ export function BroadcastFlow({ client, environmentId, timeZone, broadcast, onSa
         ) : (
           <Button
             variant="primary"
-            disabled={broadcast === null || check.data === undefined || send.isPending}
+            disabled={broadcast === null || !check.data?.will_receive || send.isPending}
             onClick={() => {
               clear();
               if (values.when === 'now') setConfirming(true);

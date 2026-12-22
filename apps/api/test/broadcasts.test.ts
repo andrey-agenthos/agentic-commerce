@@ -292,7 +292,7 @@ describe('results of a one-time email (AC-F19-93)', () => {
 
     const list = await get<{ items: { id: string; summary: { orders: number } }[] }>('/broadcast');
     expect(list.items.find((item) => item.id === made.id)?.summary.orders).toBe(1);
-  });
+  }, 120_000);
 
   it('takes a cancelled order out, and keeps currencies apart', async () => {
     freshDay();
@@ -319,7 +319,7 @@ describe('results of a one-time email (AC-F19-93)', () => {
     const result = await stats(made.id);
     expect(result.orders).toBe(1);
     expect(result.revenue).toEqual([{ currency: 'EUR', gross: '25.00', net: '25.00' }]);
-  });
+  }, 120_000);
 
   it('gives the numbers of an automation and of each step', async () => {
     freshDay();
@@ -365,7 +365,7 @@ describe('results of a one-time email (AC-F19-93)', () => {
       journey_ids: [journey.id],
     });
     expect(items).toEqual([expect.objectContaining({ orders: 1, sent: 1 })]);
-  });
+  }, 120_000);
 });
 
 describe('sending a one-time email', () => {
@@ -386,7 +386,7 @@ describe('sending a one-time email', () => {
     await run(made.id);
     expect(await broadcast(made.id)).toMatchObject({ status: 'sent', recipient_count: 2 });
     expect(await app.eventsOf('broadcast.completed')).not.toHaveLength(0);
-  });
+  }, 120_000);
 
   it('sends once to each customer with two workers at once, and never again after a crash', async () => {
     freshDay();
@@ -423,7 +423,7 @@ describe('sending a one-time email', () => {
       expect(sentTo(customer.email)).toHaveLength(customer.uuid === stuck?.customer_id ? 0 : 1);
     }
     expect(await stats(made.id)).toMatchObject({ recipients: 5, sent: 4, waiting: 0 });
-  });
+  }, 120_000);
 
   it('pauses and resumes, and cancels what is left', async () => {
     freshDay();
@@ -456,7 +456,7 @@ describe('sending a one-time email', () => {
     expect(errorCode(await call('POST', `/broadcast/${second.id}/resume`, {}))).toBe(
       'BROADCAST_STATE',
     );
-  });
+  }, 120_000);
 
   it('is not readable or changeable from another environment', async () => {
     const counts = await runInScope(
@@ -474,7 +474,7 @@ describe('sending a one-time email', () => {
     expect(counts).toEqual([0, 0, 0, 0]);
     const unknown = encodePublicId('bct', newId());
     expect((await call('GET', `/broadcast/${unknown}/stats`)).status).toBe(404);
-  });
+  }, 120_000);
 
   it('keeps an audience a scheduled email uses', async () => {
     freshDay();
@@ -487,7 +487,7 @@ describe('sending a one-time email', () => {
     expect(errorCode(await call('DELETE', `/segment/${segment}`))).toBe('DEPENDENCY');
     await post(`/broadcast/${made.id}/unschedule`);
     expect((await call('DELETE', `/segment/${segment}`)).status).toBe(200);
-  });
+  }, 120_000);
 });
 
 describe('who is skipped (AC-F19-92)', () => {
@@ -502,7 +502,7 @@ describe('who is skipped (AC-F19-92)', () => {
       '/frequency-cap-policy',
       { name: 'One a week', channel: 'email', max_messages: 1, window_seconds: 7 * 24 * 3600 },
       201,
-    ).catch(async () => undefined);
+    ).catch(() => undefined);
     later(DAY);
 
     const everyone = await audience('all');

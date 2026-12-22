@@ -40,7 +40,7 @@ export function CampaignsPage() {
             void navigate({ search: { tab: next } });
           }}
         >
-          <TabsList>
+          <TabsList className="max-w-full overflow-x-auto">
             {CAMPAIGN_TABS.map((name) => (
               <TabsTrigger key={name} value={name}>
                 {t(m.tabs[name])}

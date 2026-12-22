@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
-import { useT } from '../../../shared/i18n';
+import { useT, useNamespaces } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
 import { buttonVariants, ErrorPanel, PageHeader } from '../../../shared/ui';
 import { journeyNameQuery, journeyResultsQuery } from '../api/queries';
@@ -11,6 +11,7 @@ const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$
 
 /** F19 §12.10 (part 1): what one automation achieved, in total and per step. */
 export function AutomationResultsPage() {
+  useNamespaces(['campaigns']);
   const t = useT();
   const router = useRouter();
   const { environmentId } = route.useRouteContext();

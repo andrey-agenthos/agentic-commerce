@@ -1,6 +1,6 @@
 import type { ApiClientOptions } from '@commerce/api-client';
 import { useQuery } from '@tanstack/react-query';
-import { useT } from '../../../shared/i18n';
+import { useT, useNamespaces } from '../../../shared/i18n';
 import { Button, ErrorPanel } from '../../../shared/ui';
 import { broadcastQuery } from '../api/queries';
 import { broadcastMessages as m } from '../lib/messages';
@@ -21,6 +21,7 @@ type Props = {
 
 /** F19 §12.9 one-time emails: the list, the four steps and the results of one. */
 export function OneTimeTab(props: Props) {
+  useNamespaces(['campaigns']);
   const { selected, onSelect } = props;
   const t = useT();
   if (selected === undefined) return <BroadcastList {...props} onSelect={onSelect} />;
