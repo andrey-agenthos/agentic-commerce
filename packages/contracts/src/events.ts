@@ -33,6 +33,7 @@ export const CONSUMER_KEYS = [
   'channel_price_rules',
   'wishlist_alerts',
   'review_requests',
+  'url_redirect_auto',
 ] as const;
 export type ConsumerKey = (typeof CONSUMER_KEYS)[number];
 

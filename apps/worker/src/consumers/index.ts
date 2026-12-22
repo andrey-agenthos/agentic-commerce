@@ -8,6 +8,7 @@ import { discountCatalogConsumer } from './discounts.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
+import { redirectSlugChangeConsumer } from './redirects.js';
 import { reviewRequestConsumer } from './reviews.js';
 import { searchIndexingConsumer } from './search.js';
 import { webhookConsumer } from './webhooks.js';
@@ -30,6 +31,8 @@ export const consumers: ConsumerDefinition[] = [
   inventoryAvailabilityConsumer,
   // F27.3: purged target entities delete their layouts; purged assets flag layouts.
   storefrontLayoutCleanupConsumer,
+  // F21.6: a changed slug of a public product, collection or brand gets a 301 from its old path.
+  redirectSlugChangeConsumer,
   // F04.15: Storefront cache purge by surrogate tag.
   storefrontCachePurgeConsumer,
   // F13.4: catalogue changes queue promotion matching and promotion price refreshes.
