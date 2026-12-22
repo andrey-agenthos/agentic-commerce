@@ -1,4 +1,5 @@
 import { encodePublicId, type storefrontRedirectLookup } from '@commerce/contracts';
+import { db, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import type { LayoutStorefrontReads } from '../layouts/storefront-reads.js';
@@ -12,6 +13,15 @@ import { visiblePages } from './storefront.js';
 // their owners' Storefront reads (03 C-24 b), pages through F21's own visibility; a target not
 // visible in the channel falls back to home with 302 (§8.4.3). Entity URLs follow the channel's F05
 // URL templates (entity-urls.ts), so a shop with `/kategorija/{category_path}` gets that path.
+
+/**
+ * A redirect that answered a shopper counts a hit (§5.8 `hit_count`, `last_hit_at`; US-F21-25).
+ * Lookups the storefront serves from its cache are not counted, so the count is a floor.
+ */
+async function countHit(id: string): Promise<void> {
+  await db.execute(sql`update url_redirect set hit_count = hit_count + 1, last_hit_at = now()
+    where id = ${id}`);
+}
 
 export function storefrontRedirectHandlers(
   deps: ContentDependencies,
@@ -63,13 +73,17 @@ export function storefrontRedirectHandlers(
       isLocale: (segment: string) => deps.locales.isTranslatable(segment),
     };
     const found = await lookupRedirect(environment.id, input.path, scopeOf, resolve);
-    if (found) return { redirect: found.result };
+    if (found) {
+      await countHit(found.row.id);
+      return { redirect: found.result };
+    }
     // The channel's own URL form (F05 templates) against rules stored in the default form.
     const canonical = urls.canonical(input.path);
     if (canonical === null) return { redirect: null };
     const again = await lookupRedirect(environment.id, canonical, scopeOf, resolve);
-    if (again?.result.location === input.path.split('?')[0]) return { redirect: null };
-    return { redirect: again?.result ?? null };
+    if (!again || again.result.location === input.path.split('?')[0]) return { redirect: null };
+    await countHit(again.row.id);
+    return { redirect: again.result };
   };
   return { lookup };
 }

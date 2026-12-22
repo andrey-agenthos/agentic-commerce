@@ -35,6 +35,7 @@ export const CONSUMER_KEYS = [
   'review_requests',
   'journeys',
   'attribution',
+  'url_redirect_auto',
 ] as const;
 export type ConsumerKey = (typeof CONSUMER_KEYS)[number];
 

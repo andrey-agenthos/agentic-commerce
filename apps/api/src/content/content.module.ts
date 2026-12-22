@@ -30,6 +30,10 @@ import {
   storefrontRobotsTxt,
   storefrontSitemapEntries,
   storefrontSitemapIndex,
+  urlRedirectBulkCreate,
+  urlRedirectBulkDelete,
+  urlRedirectBulkDisable,
+  urlRedirectBulkEnable,
   urlRedirectCreate,
   urlRedirectDelete,
   urlRedirectGet,
@@ -154,6 +158,10 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(urlRedirectList, redirects.list);
     this.handlers.implement(urlRedirectDelete, redirects.delete);
     this.handlers.implement(urlRedirectTest, redirects.test);
+    this.handlers.implement(urlRedirectBulkCreate, redirects.bulkCreate);
+    this.handlers.implement(urlRedirectBulkDelete, redirects.bulkDelete);
+    this.handlers.implement(urlRedirectBulkEnable, redirects.bulkEnable);
+    this.handlers.implement(urlRedirectBulkDisable, redirects.bulkDisable);
     const storefrontRedirects = storefrontRedirectHandlers(
       this.deps,
       new OperationStorefrontReads(this.handlers),

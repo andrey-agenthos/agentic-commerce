@@ -3,6 +3,7 @@ import {
   decodePublicId,
   encodePublicId,
   SeoOrganizationSchema,
+  SitemapConfigSchema,
   type SeoSettings,
   type seoSettingsGet,
   type seoSettingsUpdate,
@@ -14,8 +15,8 @@ import type { ContentDependencies } from './ports.js';
 import { PATTERN_KINDS, validatePatterns, validateTemplates } from './seo-templates.js';
 
 // F21 §5.9 SEO settings (slice F21.4, MVP part): one row per environment, written on the first
-// update; the column defaults apply until then. The operations expose the fields F21.4 and F21.8
-// use (spec "F21.4 as built").
+// update; the column defaults apply until then. The operations expose the fields F21.4, F21.6,
+// F21.8 and F21.9 use (spec "F21.4 as built", "F21.9 as built").
 
 type Row = schema.SeoSettingsRow;
 export type LoadedSeoSettings = Omit<Row, 'environment_id' | 'updated_at'> & {
@@ -73,6 +74,9 @@ const REPLACED = [
   'organization',
   'website_search_action',
   'breadcrumbs',
+  'robots_txt',
+  'sitemap_config',
+  'auto_redirect_on_slug_change',
 ] as const;
 const FIELDS = [...MERGED, ...REPLACED] as const;
 
@@ -115,6 +119,10 @@ export function presentSeoSettings(row: LoadedSeoSettings): SeoSettings {
       ...schema.DEFAULT_STRUCTURED_DATA_ENABLED,
       ...row.structured_data_enabled,
     },
+    robots_txt: row.robots_txt,
+    // Rows written before F21.9 hold `{}`; anything unreadable counts as the defaults.
+    sitemap_config: SitemapConfigSchema.catch({}).parse(row.sitemap_config),
+    auto_redirect_on_slug_change: row.auto_redirect_on_slug_change,
     updated_at: row.updated_at ? row.updated_at.toISOString() : null,
     version: row.version,
   };
@@ -197,6 +205,9 @@ export function seoSettingsHandlers(deps: ContentDependencies) {
       website_search_action: next.website_search_action,
       breadcrumbs: next.breadcrumbs,
       structured_data_enabled: next.structured_data_enabled,
+      robots_txt: next.robots_txt,
+      sitemap_config: next.sitemap_config,
+      auto_redirect_on_slug_change: next.auto_redirect_on_slug_change,
       updated_at: new Date(),
       updated_by_type: actor.type,
       updated_by_id: actor.id,

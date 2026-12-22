@@ -2,6 +2,8 @@ import { ApiRequestError, callOperation } from '@commerce/api-client';
 import {
   SEO_STRUCTURED_DATA_KEYS,
   SEO_VERIFICATION_KEYS,
+  SITEMAP_CHANGEFREQ_VALUES,
+  SITEMAP_CONFIG_TYPE_VALUES,
   seoSettingsUpdate,
   type SeoSettings,
 } from '@commerce/contracts';
@@ -34,7 +36,7 @@ const m = contentMessages.seo;
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/seo');
 
-export const SEO_TABS = ['general', 'urls', 'titles', 'structured'] as const;
+export const SEO_TABS = ['general', 'urls', 'titles', 'robots', 'sitemaps', 'structured'] as const;
 export type SeoTab = (typeof SEO_TABS)[number];
 
 const PATTERN_KINDS = ['product', 'category', 'collection', 'brand'] as const;
@@ -54,6 +56,25 @@ const TEMPLATE_VARIABLES: Record<(typeof TEMPLATE_KINDS)[number], string> = {
   page: '{title}, {page_type}, {parent}, {store_name}',
 };
 const ORG_TYPES = ['OnlineStore', 'Organization', 'Store', 'LocalBusiness'] as const;
+type SitemapType = (typeof SITEMAP_CONFIG_TYPE_VALUES)[number];
+type Changefreq = (typeof SITEMAP_CHANGEFREQ_VALUES)[number];
+const ROBOTS_DIRECTIVES = ['user-agent', 'allow', 'disallow', 'sitemap', 'crawl-delay'];
+
+/** BR-F21-55: lines that are neither a known directive, a comment nor empty (warnings only). */
+export function robotsWarnings(text: string): number[] {
+  return text.split('\n').flatMap((raw, index) => {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) return [];
+    const name = line.split(':')[0]?.trim().toLowerCase() ?? '';
+    return line.includes(':') && ROBOTS_DIRECTIVES.includes(name) ? [] : [index + 1];
+  });
+}
+
+const lines = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
 
 type Kind = (typeof TEMPLATE_KINDS)[number];
 type Values = {
@@ -85,6 +106,15 @@ type Values = {
   search_action: boolean;
   search_template: string;
   breadcrumbs_home: boolean;
+  auto_redirect: boolean;
+  robots: string;
+  sitemap: {
+    enabled: boolean;
+    max_urls: string;
+    types: Record<SitemapType, { enabled: boolean; priority: string; changefreq: Changefreq | '' }>;
+    custom_urls: string;
+    exclude_paths: string;
+  };
 };
 
 const defaultOf = (map: Record<string, Record<string, string>>, key: string) =>
@@ -130,6 +160,66 @@ export function valuesOf(settings: SeoSettings): Values {
     search_action: settings.website_search_action.enabled,
     search_template: settings.website_search_action.target_template,
     breadcrumbs_home: settings.breadcrumbs.include_home,
+    auto_redirect: settings.auto_redirect_on_slug_change,
+    robots: settings.robots_txt['default'] ?? '',
+    sitemap: sitemapValuesOf(settings),
+  };
+}
+
+/** The `default` level of the sitemap config; channel overrides stay as stored. */
+function sitemapValuesOf(settings: SeoSettings): Values['sitemap'] {
+  const level = settings.sitemap_config.default ?? {};
+  return {
+    enabled: level.enabled ?? true,
+    max_urls: level.max_urls_per_file === undefined ? '' : String(level.max_urls_per_file),
+    types: Object.fromEntries(
+      SITEMAP_CONFIG_TYPE_VALUES.map((type) => {
+        const own = level.entity_types?.[type] ?? {};
+        return [
+          type,
+          {
+            enabled: own.enabled ?? true,
+            priority: own.priority === undefined ? '' : String(own.priority),
+            changefreq: own.changefreq ?? '',
+          },
+        ];
+      }),
+    ) as Values['sitemap']['types'],
+    custom_urls: (level.custom_urls ?? []).map((url) => url.path).join('\n'),
+    exclude_paths: (level.exclude_paths ?? []).join('\n'),
+  };
+}
+
+function sitemapPatchOf(values: Values['sitemap'], settings: SeoSettings) {
+  const level = settings.sitemap_config.default ?? {};
+  const number = (value: string) => {
+    const parsed = Number(value.replace(',', '.'));
+    return value.trim() === '' || Number.isNaN(parsed) ? undefined : parsed;
+  };
+  // Custom URLs keep the priority and frequency stored for their path.
+  const stored = new Map((level.custom_urls ?? []).map((url) => [url.path, url]));
+  return {
+    ...settings.sitemap_config,
+    default: {
+      ...level,
+      enabled: values.enabled,
+      max_urls_per_file: number(values.max_urls),
+      entity_types: Object.fromEntries(
+        SITEMAP_CONFIG_TYPE_VALUES.map((type) => {
+          const own = values.types[type];
+          return [
+            type,
+            {
+              enabled: own.enabled,
+              priority: number(own.priority),
+              changefreq: own.changefreq === '' ? undefined : own.changefreq,
+            },
+          ];
+        }),
+      ),
+      custom_urls: lines(values.custom_urls).map((path) => stored.get(path) ?? { path }),
+      exclude_paths: lines(values.exclude_paths),
+    },
   };
 }
 
@@ -204,6 +294,9 @@ export function patchOf(values: Values, settings: SeoSettings) {
       target_template: values.search_template,
     },
     breadcrumbs: { ...settings.breadcrumbs, include_home: values.breadcrumbs_home },
+    auto_redirect_on_slug_change: values.auto_redirect,
+    robots_txt: withDefault(settings.robots_txt, values.robots),
+    sitemap_config: sitemapPatchOf(values.sitemap, settings),
   };
 }
 
@@ -226,6 +319,8 @@ export function SeoSettingsPage() {
     defaultValues: valuesOf(settings),
   });
   const metaDescription = useWatch({ control, name: 'meta_description' });
+  const robots = useWatch({ control, name: 'robots' });
+  const robotsIssues = robotsWarnings(robots);
 
   const save = async (values: Values, confirm: boolean) => {
     setMessage(null);
@@ -396,6 +491,118 @@ export function SeoSettingsPage() {
                 name="prefix_default_locale"
                 label={t(m.urls.prefixDefault)}
               />
+              <SwitchField control={control} name="auto_redirect" label={t(m.urls.autoRedirect)} />
+              <p className="text-muted-fg text-sm">{t(m.urls.autoRedirectHint)}</p>
+            </>
+          ) : null}
+
+          {tab === 'robots' ? (
+            <>
+              <Field
+                id="seo-robots"
+                label={t(m.robots.text)}
+                hint={t(m.robots.hint, {
+                  variables: '{sitemap_index_url}, {storefront_url}',
+                  channels: Object.keys(settings.robots_txt)
+                    .filter((key) => key !== 'default')
+                    .join(', '),
+                })}
+              >
+                <Textarea
+                  id="seo-robots"
+                  rows={14}
+                  className="font-mono"
+                  placeholder={t(m.robots.placeholder)}
+                  {...register('robots')}
+                />
+              </Field>
+              {robotsIssues.length > 0 ? (
+                <p role="note" className="text-warn-fg text-sm">
+                  {t(m.robots.warnings, { lines: robotsIssues.join(', ') })}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+
+          {tab === 'sitemaps' ? (
+            <>
+              <SwitchField control={control} name="sitemap.enabled" label={t(m.sitemaps.enabled)} />
+              <Field
+                id="seo-sitemap-max"
+                label={t(m.sitemaps.maxUrls)}
+                hint={t(m.sitemaps.maxUrlsHint)}
+              >
+                <Input
+                  id="seo-sitemap-max"
+                  inputMode="numeric"
+                  placeholder="10000"
+                  {...register('sitemap.max_urls')}
+                />
+              </Field>
+              <h2 className="text-sm font-semibold">{t(m.sitemaps.types)}</h2>
+              {SITEMAP_CONFIG_TYPE_VALUES.map((type) => (
+                <div key={type} className="grid items-end gap-3 md:grid-cols-[1fr_8rem_10rem]">
+                  <SwitchField
+                    control={control}
+                    name={`sitemap.types.${type}.enabled`}
+                    label={t(m.sitemaps.typeNames[type])}
+                  />
+                  <Field id={`seo-sitemap-priority-${type}`} label={t(m.sitemaps.priority)}>
+                    <Input
+                      id={`seo-sitemap-priority-${type}`}
+                      inputMode="decimal"
+                      {...register(`sitemap.types.${type}.priority`)}
+                    />
+                  </Field>
+                  <Controller
+                    control={control}
+                    name={`sitemap.types.${type}.changefreq`}
+                    render={({ field }) => (
+                      <Field id={`seo-sitemap-freq-${type}`} label={t(m.sitemaps.changefreq)}>
+                        <Select
+                          aria-label={t(m.sitemaps.changefreq)}
+                          value={field.value === '' ? 'default' : field.value}
+                          onValueChange={(next) => {
+                            field.onChange(next === 'default' ? '' : next);
+                          }}
+                          disabled={!canWrite}
+                          options={[
+                            { value: 'default', label: t(m.sitemaps.defaultFreq) },
+                            ...SITEMAP_CHANGEFREQ_VALUES.map((value) => ({
+                              value,
+                              label: t(m.sitemaps.freqs[value]),
+                            })),
+                          ]}
+                        />
+                      </Field>
+                    )}
+                  />
+                </div>
+              ))}
+              <Field
+                id="seo-sitemap-custom"
+                label={t(m.sitemaps.customUrls)}
+                hint={t(m.sitemaps.customUrlsHint)}
+              >
+                <Textarea
+                  id="seo-sitemap-custom"
+                  rows={4}
+                  className="font-mono"
+                  {...register('sitemap.custom_urls')}
+                />
+              </Field>
+              <Field
+                id="seo-sitemap-exclude"
+                label={t(m.sitemaps.excludePaths)}
+                hint={t(m.sitemaps.excludePathsHint)}
+              >
+                <Textarea
+                  id="seo-sitemap-exclude"
+                  rows={4}
+                  className="font-mono"
+                  {...register('sitemap.exclude_paths')}
+                />
+              </Field>
             </>
           ) : null}
 
@@ -580,6 +787,9 @@ function SwitchField({
     | 'apply_template_to_custom_titles'
     | 'search_action'
     | 'breadcrumbs_home'
+    | 'auto_redirect'
+    | 'sitemap.enabled'
+    | `sitemap.types.${SitemapType}.enabled`
     | `structured.${(typeof SEO_STRUCTURED_DATA_KEYS)[number]}`;
   label: string;
 }) {
