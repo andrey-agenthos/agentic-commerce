@@ -9,6 +9,7 @@ import {
   type IssueCouponConfig,
 } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
+import type { CustomerDirectory } from '../../automations/ports.js';
 import type { OperationHandlers } from '../../gateway/handlers.js';
 import { invoke } from '../../gateway/invoke.js';
 import { withPermissions } from '../facts.js';
@@ -44,7 +45,10 @@ export async function codeProblem(
   return code.state === 'available' ? null : 'coupon_inactive';
 }
 
-export function couponStep(handlers: OperationHandlers): StepHandler {
+export function couponStep(
+  handlers: OperationHandlers,
+  customers: Pick<CustomerDirectory, 'byId'>,
+): StepHandler {
   return async (input) => {
     const config = input.node.config as IssueCouponConfig;
     // BR-F19-168: a code of an earlier enrollment of this customer in this automation. The
@@ -69,12 +73,16 @@ export function couponStep(handlers: OperationHandlers): StepHandler {
     );
     try {
       const voucher = await invoke(handlers, voucherGet, { id: config.voucher_id }, context);
+      // Assigned to the email too, so that a shopper who types it on another device can use the
+      // code without signing in (AC-F19-97).
+      const customer = await customers.byId(input.environment_id, input.customer_id);
       const issued = await invoke(
         handlers,
         voucherIssuePersonalCode,
         {
           id: voucher.id,
           customer_id: encodePublicId('cus', input.customer_id),
+          ...(customer?.email ? { email: customer.email } : {}),
           issue_reference: input.key,
           overrides: { validity_days: config.validity_days },
         },

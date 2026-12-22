@@ -1079,7 +1079,7 @@ checkout.recovery_url(checkout_id, source)    # internal (F19 Liquid `checkout.r
    ensure checkout.recovery_token nonce exists (generate on first use)
    return render(template, token = sign({c, n, src: source, iat: now, exp: now + recovery_token_ttl_days}))
 
-checkout.recover(token, request_principal):
+checkout.recover(token, voucher_code?, request_principal):
    verify signature, exp → INVALID_TOKEN / TOKEN_EXPIRED
    c = checkout(payload.c); if !c or c.recovery_token != payload.n → INVALID_TOKEN
    if c.status == completed: error ALREADY_COMPLETED { order_status_url? only when principal is the order's customer }
@@ -1097,7 +1097,7 @@ mark_recovered(c, src): if c.recovered_at null: c.recovered_at = now; c.recovery
 ```
 Attribution: `checkout.completed` carries `recovered` and `recovery_source`; for copies, `recovered_from_checkout_id` is followed so F19 attributes revenue to the original journey.
 
-**Code in the recovery link** (03 C-02, for the F19 campaigns MVP; not built yet): the URL may carry `voucher=<code>`, which the storefront passes as `voucher_code` to `checkout.recover`. The code is applied like a normal promo code after the cart is restored or copied. A rejected code is reported in the response and never blocks the cart. A code assigned to an email or customer the checkout does not have yet is kept as pending and tried again when the email is set or the customer signs in.
+**Code in the recovery link** (03 C-02, built with F19.15 part 1): the URL may carry `voucher=<code>`, which the storefront passes as `voucher_code` to `checkout.recover`. The code is applied like a normal promo code after the cart is restored or copied. A rejected code is reported in the response and never blocks the cart. A code assigned to an email or customer the checkout does not have yet is kept as pending (`checkout.pending_voucher_code`) and tried again when the email is set or the customer signs in. The response carries `voucher: {code, status: applied | pending | rejected, error_code} | null`; nothing is applied while `requires_sign_in` asks the shopper to sign in first, so the storefront passes `voucher_code` again afterwards.
 
 ### 8.12 Abandonment, expiry & cleanup jobs
 

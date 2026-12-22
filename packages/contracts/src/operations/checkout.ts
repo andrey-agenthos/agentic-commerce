@@ -835,13 +835,23 @@ export const checkoutRecover = registry.define({
   http: { method: 'POST', path: '/checkout/recover' },
   title: 'Restore a cart from a recovery link',
   summary:
-    'Opens the checkout of a cart recovery link (`rcv1.` token). A guest checkout, or one of the signed-in shopper, is returned as it is. A checkout of another customer is either refused until sign-in (`requires_sign_in` with a masked `email_hint`) or copied into a new guest cart with the same lines (`requires_sign_in_for_full_restore`), per the channel setting; an expired checkout is copied. Errors: INVALID_TOKEN, TOKEN_EXPIRED, ALREADY_COMPLETED.',
-  input: z.object({ token: z.string().min(1).max(2048) }),
+    'Opens the checkout of a cart recovery link (`rcv1.` token). A guest checkout, or one of the signed-in shopper, is returned as it is. A checkout of another customer is either refused until sign-in (`requires_sign_in` with a masked `email_hint`) or copied into a new guest cart with the same lines (`requires_sign_in_for_full_restore`), per the channel setting; an expired checkout is copied. `voucher_code` (the `voucher` parameter of the link) is applied to the returned cart: `applied`, `rejected` with its error code (never blocks the cart), or `pending` when the cart needs an email or a signed-in customer first, and then applied as soon as one is set. Errors: INVALID_TOKEN, TOKEN_EXPIRED, ALREADY_COMPLETED.',
+  input: z.object({
+    token: z.string().min(1).max(2048),
+    voucher_code: z.string().trim().min(1).max(64).optional(),
+  }),
   output: z.object({
     checkout: CheckoutSchema.nullable(),
     requires_sign_in: z.boolean(),
     requires_sign_in_for_full_restore: z.boolean(),
     email_hint: z.string().nullable(),
+    voucher: z
+      .object({
+        code: z.string(),
+        status: z.enum(['applied', 'pending', 'rejected']),
+        error_code: z.string().nullable(),
+      })
+      .nullable(),
   }),
 });
 

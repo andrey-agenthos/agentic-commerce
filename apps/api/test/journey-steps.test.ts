@@ -249,7 +249,9 @@ describe('Abandoned cart', () => {
 
     // A repeat of the step returns the same code (the step key is the issue reference).
     const again = await t.app.inEnvironment(async () => {
-      const handler = couponStep(t.app.app.get(OperationHandlers, { strict: false }));
+      const handler = couponStep(t.app.app.get(OperationHandlers, { strict: false }), {
+        byId: () => Promise.resolve(null),
+      });
       const [row] = (
         await db.execute<{ id: string; key: string; journey_id: string }>(sql`
           select e.id, s.idempotency_key as key, e.journey_id from journey_step_execution s

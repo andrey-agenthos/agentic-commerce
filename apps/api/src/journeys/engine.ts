@@ -28,7 +28,7 @@ export function journeyEngine(deps: EngineDependencies) {
   const runtime = new JourneyRuntime(
     {
       condition: conditionStep(conditions, subjects),
-      issue_coupon: couponStep(handlers),
+      issue_coupon: couponStep(handlers, automation.customers),
       send_email: sendEmailStep({ handlers, automation, subjects }),
     },
     now,

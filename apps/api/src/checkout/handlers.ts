@@ -516,7 +516,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       });
     });
     if (state.captured) await emitEmailCaptured(context, priced.row);
-    return presentCheckout(priced.row, priced.lines);
+    return withPendingCode(context, priced.row, await presentCheckout(priced.row, priced.lines));
   };
 
   /** §9.2 `checkout.details_update` (F15.12): note, purchase order number, gift message. */
@@ -742,7 +742,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     if (state.emailCaptured) await emitEmailCaptured(context, priced.row);
     if (state.attached) await emitCustomerAttached(context, priced.row, state.merge);
     return {
-      ...(await presentCheckout(priced.row, priced.lines)),
+      ...(await withPendingCode(
+        context,
+        priced.row,
+        await presentCheckout(priced.row, priced.lines),
+      )),
       merge_result: presentMerge(state.merge),
     };
   };
@@ -1241,6 +1245,58 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     return { made: current, copyId };
   }
 
+  /**
+   * The code of a recovery link (§8.11, 03 C-02) on a cart: added like a typed promo code. A code
+   * that needs to know who the shopper is stays on the cart and is tried again once it does; any
+   * other refusal is reported and leaves the cart as it was.
+   */
+  async function applyLinkCode(context: OperationContext, checkoutId: string, code: string) {
+    const row = await selectCheckout(checkoutId, true);
+    if (!row) throw notFound('id');
+    const wanted = normalizeCode(code) ?? code.toUpperCase();
+    const keep = async (pending: string | null) => {
+      if (row.pending_voucher_code === pending) return;
+      await db
+        .update(schema.checkout)
+        .set({ pending_voucher_code: pending })
+        .where(eq(schema.checkout.id, row.id));
+    };
+    const outcome = (status: 'applied' | 'pending' | 'rejected', errorCode: string | null) => ({
+      code: wanted,
+      status,
+      error_code: errorCode,
+    });
+    if (row.promo_codes.some((promo) => promo.code === wanted)) {
+      await keep(null);
+      return { checkout: null, voucher: outcome('applied', null) };
+    }
+    try {
+      const checkout = await promoCodeAdd({ id: encodePublicId('chk', row.id), code }, context);
+      await keep(null);
+      return { checkout, voucher: outcome('applied', null) };
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      const errorCode = error.items[0]!.code;
+      // A code for a customer or email the cart does not have yet waits for it.
+      const waits =
+        errorCode === 'VOUCHER_REQUIRES_EMAIL' ||
+        (errorCode === 'VOUCHER_ASSIGNED_TO_OTHER_CUSTOMER' && row.customer_id === null);
+      await keep(waits ? wanted : null);
+      return { checkout: null, voucher: outcome(waits ? 'pending' : 'rejected', errorCode) };
+    }
+  }
+
+  /** After the shopper became known: the pending code of a recovery link is tried again. */
+  async function withPendingCode<C>(
+    context: OperationContext,
+    row: CheckoutRow,
+    presented: C,
+  ): Promise<C | Awaited<ReturnType<typeof presentCheckout>>> {
+    if (row.pending_voucher_code === null) return presented;
+    const applied = await applyLinkCode(context, row.id, row.pending_voucher_code);
+    return applied.checkout ?? presented;
+  }
+
   const recover: OperationHandler<typeof checkoutRecover> = async (input, context) => {
     const environment = environmentOf(context);
     context.cache?.private();
@@ -1257,19 +1313,26 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       throw customerError('INVALID_TOKEN', 'token');
     }
     if (row.status === 'completed') throw checkoutError('ALREADY_COMPLETED', 'token');
-    const result = (
-      checkout: Awaited<ReturnType<typeof presentCheckout>> | null,
+    const result = async (
+      restored: Awaited<ReturnType<typeof presentCheckout>>,
+      by: OperationContext,
       full = false,
-    ) => ({
-      checkout,
-      requires_sign_in: false,
-      requires_sign_in_for_full_restore: full,
-      email_hint: null,
-    });
+    ) => {
+      const applied = input.voucher_code
+        ? await applyLinkCode(by, decodePublicId('chk', restored.id) as string, input.voucher_code)
+        : null;
+      return {
+        checkout: applied?.checkout ?? restored,
+        requires_sign_in: false,
+        requires_sign_in_for_full_restore: full,
+        email_hint: null,
+        voucher: applied?.voucher ?? null,
+      };
+    };
     if (row.status !== 'active') {
       const { made, copyId } = await copyLines(context, row);
       await markRecovered(context, row, payload.src, copyId);
-      return result(made);
+      return result(made, context);
     }
     const own = row.customer_id === null || context.customer?.customerId === row.customer_id;
     if (own) {
@@ -1277,7 +1340,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       const settings = await loadCheckoutSettings(row.channel_id);
       const touched = await touchAndBump(context, row, settings);
       const priced = await recalculate(pipeline, touched);
-      return result(await presentCheckout(priced.row, priced.lines));
+      return result(await presentCheckout(priced.row, priced.lines), context);
     }
     const settings = await loadCheckoutSettings(row.channel_id);
     if (settings.recovery_restores_customer_checkout === 'require_sign_in') {
@@ -1286,13 +1349,14 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         requires_sign_in: true,
         requires_sign_in_for_full_restore: false,
         email_hint: maskEmail(row.email),
+        voucher: null,
       };
     }
     const guest: OperationContext = { ...context };
     delete guest.customer;
     const { made, copyId } = await copyLines(guest, row);
     await markRecovered(context, row, payload.src, copyId);
-    return result(made, true);
+    return result(made, guest, true);
   };
 
   return {
