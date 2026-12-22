@@ -332,7 +332,12 @@ function combine(match: 'all' | 'any', parts: SQL[]): SQL {
  * static groups of this environment) and compiles them. Throws `INVALID_RULE` with the path of the
  * first bad part, e.g. `rules.conditions[3].op`.
  */
-export async function compileRules(rules: GroupRules, now: Date): Promise<CompiledRules> {
+export async function compileRules(
+  rules: GroupRules,
+  now: Date,
+  /** `member_of_group` over any group: only for reads that build no group (03 C-28). */
+  options: { anyGroupKind?: boolean } = {},
+): Promise<CompiledRules> {
   const entries = rules.conditions as Entry[];
   const total = entries.reduce(
     (sum, entry) => sum + ('group' in entry ? entry.group.conditions.length : 1),
@@ -355,7 +360,7 @@ export async function compileRules(rules: GroupRules, now: Date): Promise<Compil
     return condition(entry, path, compiler);
   });
   const groupIds = [...compiler.groupIds];
-  if (groupIds.length > 0) {
+  if (groupIds.length > 0 && !options.anyGroupKind) {
     const found = await db.execute<{ id: string }>(sql`
       select id from customer_group where kind = 'static' and id = any(${uuids(groupIds)})`);
     const known = new Set(found.rows.map((row) => row.id));

@@ -13,6 +13,7 @@ import {
   type TopLevelToken,
   type ValueToken,
 } from 'liquidjs';
+import { withVoucher } from './cart-link.js';
 
 // F19 §8.12.1: the Liquid sandbox of message templates (Shopify dialect, LiquidJS per 04 §6.3).
 // No filesystem: `include`, `render` and `layout` are refused, snippets come only through
@@ -454,6 +455,10 @@ function registerFilters(engine: Liquid, builtinDate: (...args: unknown[]) => un
     if (typeof value !== 'string') return value;
     return typeof campaign === 'string' ? addQuery(value, { utm_campaign: campaign }) : value;
   });
+  // The cart link of a visual email; a code already on it is replaced by the block's own.
+  engine.registerFilter('with_voucher', (value: unknown, code?: unknown) =>
+    typeof code === 'string' && code !== '' ? withVoucher(value, code) : value,
+  );
   // Short links are created by the send pipeline (F19.11); rendering keeps the full URL.
   engine.registerFilter('short_link', (value: unknown) => value);
   engine.registerFilter('t', function (this: FilterThis, key: unknown) {

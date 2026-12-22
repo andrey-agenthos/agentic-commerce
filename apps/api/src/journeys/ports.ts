@@ -1,5 +1,5 @@
-// What the automations module needs from others. Audiences and their rules belong to F19.5 (the
-// segment code); until it is bound, nobody is in any audience.
+// What the automations module needs from others. Audiences and their rules belong to F19.5;
+// `audiences.ts` connects them.
 import type { ConditionGroup } from '@commerce/contracts';
 
 export interface AudienceEntrySource {
@@ -7,15 +7,6 @@ export interface AudienceEntrySource {
   exists(environmentId: string, audienceId: string): Promise<boolean>;
   /** Customer ids (raw uuids) in the audience now, for `include_current_members` at publish. */
   currentMembers(environmentId: string, audienceId: string): Promise<string[]>;
-}
-
-export class NoAudiences implements AudienceEntrySource {
-  exists(): Promise<boolean> {
-    return Promise.resolve(false);
-  }
-  currentMembers(): Promise<string[]> {
-    return Promise.resolve([]);
-  }
 }
 
 /**

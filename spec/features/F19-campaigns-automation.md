@@ -2598,7 +2598,7 @@ Compiled graph JSON (abridged to first nodes; all recipes compile to this schema
     {"id":"d3","key":"wait_third","type":"delay","position":{"x":0,"y":720},"config":{"mode":"duration","duration":{"amount":48,"unit":"hour"}}},
     {"id":"s1","key":"value_split","type":"multi_split","position":{"x":0,"y":840},
      "config":{"branches":[{"key":"high","label":"Cart ≥ 200","conditions":{"type":"group","op":"and","conditions":[
-        {"type":"context","path":"checkout.total.amount","operator":"gte","value":"200.00"},
+        {"type":"context","path":"checkout.total","operator":"gte","value":"200.00"},
         {"type":"attribute","attribute":"trait.discount_affinity","operator":"lt","value":0.8}]}}]}},
     {"id":"k1","key":"cart_coupon","type":"issue_coupon","position":{"x":-200,"y":960},
      "config":{"voucher_id":"vch_cart10","expires_in":{"amount":48,"unit":"hour"},"prefix":"CART"}},
@@ -3115,7 +3115,7 @@ Bosnian texts are drafts for a native-speaker review; `hr` and `sr` follow from 
 | Has the tag **[tag]** | Oznaka: **[oznaka]** | `custom.tags contains_any` |
 | Is in the customer group **[group]** | Grupa kupaca: **[grupa]** | `customer_group in` |
 | Clicked an email in the last **[90]** days | Klik na e-poštu u posljednjih **[90]** dana | `message_activity clicked` |
-| Cart is worth at least **[100 KM]** *(check only)* | Vrijednost korpe najmanje **[100 KM]** | `context checkout.total gte` |
+| Cart is worth at least **[100 KM]** *(check only)* | Vrijednost korpe najmanje **[100 KM]** | `context checkout.currency eq` and `checkout.total gte` |
 | This is their first order *(check only)* | Ovo je prva narudžba | `orders_count eq 1` (order events do not carry `is_first_order` yet) |
 
 "Can receive marketing email" is not a phrase. It is always applied and shown beside the count: "1,240 customers, 860 can receive email".
@@ -4046,7 +4046,7 @@ One-time emails and automations do not depend on each other, so either can ship 
 - There are no lease columns: a timer is taken with `for update skip locked` and its step runs in that transaction. A crash rolls back the whole turn, so a step is either done and recorded or not started. `journey_step_execution` is not partitioned yet.
 - Events reach the engine as §16.1 F19.12 does it: the worker consumer `journeys` stores them in `journey_signal` (once per event id); job `automations.journey_tick` (every 5 s, processed by the API, which holds the operations the steps call) routes the signals first and then runs the due timers.
 - Exit conditions, goals and entries compare the event's `customer_id`; a guest's event is resolved to a guest profile by email.
-- **Not yet:** holdout, wait-for-event, A/B, split, schedules, frequency of one automation per order, `migrate`, simulation. The `segment_entered` trigger and `segment` conditions use the ports `AudienceEntrySource` and `ConditionEvaluator` (F19.5 binds them); `startingAudienceIds()` answers which audiences live automations start from.
+- **Not yet:** holdout, wait-for-event, A/B, split, schedules, frequency of one automation per order, `migrate`, simulation. The `segment_entered` trigger, entry filters and check steps reach audiences (F19.5) through the ports `AudienceEntrySource` and `ConditionEvaluator`, bound by `journeys/audiences.ts`; `startingAudienceIds()` tells the daily comparison which audiences live automations start from.
 
 **F19.15 (steps), part 1**
 
@@ -4056,6 +4056,43 @@ One-time emails and automations do not depend on each other, so either can ship 
 - `issue_coupon` calls `voucher.issue_personal_code` with the customer **and their email**, so that a shopper who types that email on another device can use the code (AC-F19-97). `min_days_between_codes` counts earlier successful code steps of the customer in the same automation.
 - Cart link: F15 `checkout.recover` takes `voucher_code` (F15 §8.11).
 - **Not yet:** AC-F19-94 and 95 and the end-to-end AC-F19-97 need the ready-made automations and the storefront passing `voucher`; showing why an email was skipped needs the automation screen (the reason is in the step execution and the message event).
+
+**F19.34 (plain-language layer), as built**
+
+- The phrase catalog is `packages/contracts/src/campaigns/phrases.ts` over the grammar of `definition.ts`; the other shared texts (drop reasons, validator codes, *Starts when*, step and setting names) are `campaigns/texts.ts`. Contract tests: `packages/contracts/test/campaign-phrases.test.ts`.
+- The `campaigns` message namespace carries its banned-word list (`packages/messages/src/namespaces.ts`); `pnpm messages:check` fails with `BANNED_WORD` (F26 §8.8 rule 8). Keys under `campaigns.dev.` are technical details and exempt.
+- *Show technical details* is the user preference `campaigns.technical_details`.
+- The *Campaigns* shell is `/campaigns` with the tabs *Automations*, *One-time emails* and *Audiences*; the *Segments* navigation item is now *Audiences* and `/segments` redirects to the tab.
+- The messaging settings and template screens moved to `campaigns.messaging.*` and `campaigns.templates.*`. Without technical details the template screens hide the webhook tab, template keys and the code of an email.
+- **Not yet:** the F26 glossary terms of §8.20.3 (F26 has no glossary yet); the native review of the translations (§17 question 21).
+
+**F19.35 (ready for marketing), as built**
+
+- `customer.register` and `checkout.email_update` take `accepts_marketing` and `marketing_consent_text` (the sentence the shopper saw). Both go through `MarketingOptIn.capture` (`apps/api/src/automations/marketing-opt-in.ts`); an unticked box changes nothing (03 C-28).
+- The hosted preference page lists the topics per channel with *Subscribe* / *Unsubscribe* buttons and applies one change per post.
+- A changed address puts `subscribed` and `pending` consent back to `not_set` (BR-F19-75); `unsubscribed` stays.
+- Erasure (AC-F19-08) runs on `customer.deleted` with `data.erased = true`. **F14 has no erasure job yet, so nothing sends that flag today.**
+- New environments start with the limit of 4 marketing emails in 7 days (on) and quiet hours 21:00–08:00 (BR-F19-163, 164). Environments that already had settings keep what they had.
+- Screens: *Sent messages* (`/messages`), *Email delivery* (`/deliverability`) and the *Limits* tab of Settings › Messaging (email limits and email quiet hours). Codes, link addresses and references show only with *Show technical details*.
+- **Not yet:** logo and accent colour inputs for the preference page (the settings fields exist); the approvals queue of §12.18; SMS and push limits on screen.
+
+**F19.5 part 1 (audiences), as built**
+
+- Audiences are dynamic only and compiled on demand: `segment` keeps the definition and the last counts; there is no `status`, compiled form or incremental update yet.
+- Conditions are asked of their owners (03 C-28). Geography `default_shipping` uses the default shipping address, else the billing one; `postal_code` `in` matches a prefix; `customer_group` accepts dynamic groups; `aov` ignores the currency; `context` conditions are refused (check steps only).
+- *Can receive email* means a `subscribed` channel-level consent and an address that is not suppressed.
+- `segment.entered` / `segment.exited` come from a daily comparison, only for audiences a live automation starts from. The first comparison, one after a changed definition, and one with a baseline older than 3 days announce nothing (this replaces the diffs of BR-F19-27 for the MVP).
+- The builder offers the phrases of §8.20 with one level of *all* / *any*. A rule that matches no phrase shows as *A custom rule*, is kept unchanged on save, and shows its JSON only with *Show technical details* (AC-F19-90).
+- Not built yet: static audiences, CSV, snapshots, export, description editing.
+
+**F19.10 part 1 (email editor), as built**
+
+- An email message can use `editor: visual`: `body` is `{type: 'visual', blocks[]}` with the eight blocks of §1.4 (`packages/contracts/src/campaigns/email-blocks.ts`). The server compiles them to HTML with Liquid at lint, preview and send time; nothing compiled is stored. Layouts do not apply. MJML, sections, themes and the other blocks of §8.12.2 are not built.
+- Personal details are first name, last name and shop name. The two customer details need a fallback (AC-F19-88).
+- The discount block reads `coupon` (the last code issued) or `coupons.<step_key>`, and aborts the email when there is no code (BR-F19-169). With such a block every *cart* button carries `voucher=<code>` (BR-F19-170). Code-editor templates get neither automatically.
+- Product and picture blocks keep the name, picture URL (`email_600` preset) and link chosen at edit time. No price is shown, so none can go stale.
+- A marketing email keeps its footer; without one the ordinary unsubscribe and address lint blocks publishing.
+- The preview shows the saved draft, at computer or phone width. Sample data includes the code `SAMPLE10`.
 
 ---
 

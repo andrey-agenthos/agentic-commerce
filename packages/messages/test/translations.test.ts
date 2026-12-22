@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bannedWordsIn } from '../src/index.js';
 import { extractFromRepo, validateText } from '../src/tooling.js';
 
 // The shopper-language files in `translations/` (input of `ui_translation.import`): every key is
@@ -37,6 +38,27 @@ describe('translations/', () => {
       for (const issue of result.errors) problems.push(`${key}: ${issue.code} ${issue.message}`);
     }
     expect(problems).toEqual([]);
+  });
+
+  it('AC-F19-94: covers every campaigns message in bs, hr and sr', () => {
+    const keys = [...declared.keys()].filter((key) => key.startsWith('campaigns.'));
+    expect(keys.length).toBeGreaterThan(100);
+    for (const locale of ['bs', 'hr', 'sr']) {
+      const entries = JSON.parse(
+        readFileSync(resolve(directory, `${locale}.json`), 'utf8'),
+      ) as object;
+      expect(
+        keys.filter((key) => !(key in entries)),
+        locale,
+      ).toEqual([]);
+    }
+  });
+
+  it('uses no technical word in the English campaigns texts', () => {
+    const offending = [...declared.values()]
+      .filter((message) => bannedWordsIn(message.key, message.source_text).length > 0)
+      .map((message) => message.key);
+    expect(offending).toEqual([]);
   });
 
   it('covers every hosted checkout message in each locale', () => {

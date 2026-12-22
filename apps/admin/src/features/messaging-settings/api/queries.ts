@@ -1,5 +1,6 @@
 import {
   automationSettingsGet,
+  frequencyCapPolicyList,
   integrationConnectionList,
   messagingChannelConfigList,
   senderIdentityList,
@@ -48,5 +49,12 @@ export function subscriptionTopicsQuery(client: ApiClientOptions, environmentId:
 export function automationSettingsQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, automationSettingsGet, {}),
+  );
+}
+
+/** F19.35 message limits (frequency caps); the list call creates the suggested ones. */
+export function frequencyCapsQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, frequencyCapPolicyList, { first: 100 }),
   );
 }

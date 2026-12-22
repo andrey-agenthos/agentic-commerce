@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useFormat, useT } from '../../../shared/i18n';
 import { Button, Dialog, Input, Select } from '../../../shared/ui';
+import { builderMessages as b } from '../lib/builder-messages';
 import { templatesMessages as m } from '../lib/messages';
 
 type Fixture = (typeof TEMPLATE_FIXTURE_VALUES)[number];
@@ -21,14 +22,25 @@ type Props = {
   locale: string;
 };
 
+/** A common phone width. */
+const PHONE_WIDTH = 375;
+
 const problemOf = (error: unknown): string | undefined =>
   error instanceof ApiRequestError ? error.body?.errors[0]?.message : undefined;
 
 /** F19 §12.13 Preview mode: renders the draft with a sample data set, Liquid errors inline. */
-export function TemplatePreview({ client, environmentId, templateId, locale }: Props) {
+export function TemplatePreview({
+  client,
+  environmentId,
+  templateId,
+  locale,
+  visual = false,
+}: Props & { visual?: boolean }) {
   const t = useT();
   const format = useFormat();
-  const [fixture, setFixture] = useState<Fixture>('generic');
+  // A visual email is usually about a cart, so it starts with the sample that has one.
+  const [fixture, setFixture] = useState<Fixture>(visual ? 'sample_checkout' : 'generic');
+  const [device, setDevice] = useState<'phone' | 'desktop'>('desktop');
   const [problem, setProblem] = useState<string | null>(null);
   const render = useMutation({
     mutationFn: () =>
@@ -49,7 +61,23 @@ export function TemplatePreview({ client, environmentId, templateId, locale }: P
   return (
     <section className="border-border bg-panel flex flex-col gap-3 rounded-lg border p-4">
       <h2 className="text-sm font-medium">{t(m.preview.title)}</h2>
-      <div className="flex items-center gap-2">
+      <p className="text-muted-fg text-xs">{t(b.preview.saveFirst)}</p>
+      <div className="flex gap-1">
+        {(['desktop', 'phone'] as const).map((value) => (
+          <Button
+            key={value}
+            size="sm"
+            variant={device === value ? 'primary' : 'secondary'}
+            aria-pressed={device === value}
+            onClick={() => {
+              setDevice(value);
+            }}
+          >
+            {t(b.preview[value])}
+          </Button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <Select
           aria-label={t(m.preview.data)}
           value={fixture}
@@ -85,7 +113,8 @@ export function TemplatePreview({ client, environmentId, templateId, locale }: P
               title={t(m.preview.frame)}
               sandbox=""
               srcDoc={result.html}
-              className="border-border h-96 w-full rounded border bg-white"
+              className="border-border mx-auto h-[36rem] w-full rounded border bg-white"
+              style={device === 'phone' ? { maxWidth: PHONE_WIDTH } : undefined}
             />
           ) : (
             <pre className="bg-subtle num overflow-auto rounded p-3 text-xs whitespace-pre-wrap">

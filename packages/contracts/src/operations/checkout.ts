@@ -496,8 +496,15 @@ export const checkoutEmailUpdate = registry.define({
   http: { method: 'POST', path: '/checkout/{id}/email' },
   title: 'Set the email of a checkout',
   summary:
-    'Sets the contact email (normalized). The first email emits `checkout.email_captured`. Errors: INVALID_EMAIL, CHECKOUT_OWNED_BY_CUSTOMER.',
-  input: z.object({ ...Id, ...Version, email: z.string().max(254) }),
+    'Sets the contact email (normalized). The first email emits `checkout.email_captured`. With `accepts_marketing: true` (the shopper ticked the box) email consent is recorded with `marketing_consent_text` as proof; false or absent changes nothing. Errors: INVALID_EMAIL, CHECKOUT_OWNED_BY_CUSTOMER.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    email: z.string().max(254),
+    accepts_marketing: z.boolean().optional(),
+    /** The words next to the ticked box, kept as the proof of consent (03 C-28). */
+    marketing_consent_text: z.string().min(1).max(2000).optional(),
+  }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
 });

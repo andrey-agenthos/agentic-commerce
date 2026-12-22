@@ -1,5 +1,5 @@
 import { MESSAGE_KEY_PATTERN } from './key.js';
-import { isRegisteredNamespace, LEGACY_NAMESPACES } from './namespaces.js';
+import { bannedWordsIn, isRegisteredNamespace, LEGACY_NAMESPACES } from './namespaces.js';
 import type { Extraction } from './extract.js';
 import { analyzeIcu, IcuSyntaxError } from './icu.js';
 import { validateSource, type Issue } from './validate.js';
@@ -89,6 +89,17 @@ export function checkExtraction(extraction: Extraction, options: CheckOptions = 
       continue;
     }
     byKey.set(m.key, m);
+
+    const banned = bannedWordsIn(m.key, m.source_text);
+    if (banned.length > 0) {
+      add(
+        'error',
+        m.file,
+        m.line,
+        'BANNED_WORD',
+        `${m.key}: "${banned.join('", "')}" is not a word for merchants (F26 §8.8 rule 8)`,
+      );
+    }
 
     if (m.legacy && LEGACY_NAMESPACES.has(m.namespace)) {
       legacyNamespaces.set(m.namespace, (legacyNamespaces.get(m.namespace) ?? 0) + 1);

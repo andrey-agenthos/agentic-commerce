@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- test fixtures read rows they just created */
-import { decodePublicId, type Journey } from '@commerce/contracts';
+import { decodePublicId, phraseByKey, type Journey } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dispatchTick, MessageDispatcher } from '../src/automations/sending.js';
@@ -480,6 +480,96 @@ describe('the `coupon` variable: the code issued last', () => {
     await after(1, 'day');
     expect(mailsTo(person)).toHaveLength(1);
     expect(await skipsOf(person)).toEqual([{ node_id: 'two', skip_reason: 'coupon_expired' }]);
+    await stop(journey);
+  });
+
+  it('a visual email replaces the code of the cart link; the check reads the cart value', async () => {
+    morning();
+    const made = ok<{ id: string }>(
+      await t.call('POST', '/template', {
+        name: 'visual-offer',
+        key: 'visual-offer',
+        channel: 'email',
+        category: 'marketing',
+        editor: 'visual',
+      }),
+      201,
+    );
+    ok(
+      await t.call('POST', `/template/${made.id}/draft-save`, {
+        default_locale: 'en',
+        contents: {
+          en: {
+            subject: 'visual',
+            preheader: null,
+            text: null,
+            body: {
+              type: 'visual',
+              blocks: [
+                {
+                  id: 'd',
+                  type: 'discount_code',
+                  title: [{ type: 'text', value: 'For you' }],
+                  // Not the code issued last, which the step puts on the link first.
+                  step_key: 'early',
+                  show_expiry: false,
+                  expiry_label: 'Until',
+                },
+                { id: 'b', type: 'button', label: 'Open', target: { kind: 'cart' } },
+                {
+                  id: 'f',
+                  type: 'footer',
+                  text: [],
+                  unsubscribe_label: 'Unsubscribe',
+                  preferences_label: 'Settings',
+                },
+              ],
+            },
+          },
+        },
+      }),
+    );
+    ok(await t.call('POST', `/template/${made.id}/publish`, {}));
+    const worth = (id: string, amount: string) => ({
+      id,
+      type: 'condition',
+      config: {
+        conditions: {
+          type: 'group',
+          op: 'and',
+          conditions: [
+            phraseByKey('check.cart_value')!.compile({ amount: { amount, currency: 'BAM' } }),
+          ],
+        },
+      },
+    });
+    const journey = await automation(
+      [
+        codeStep('a', 'early'),
+        codeStep('b', 'late'),
+        worth('small', '20.00'),
+        worth('large', '5000.00'),
+        email('mail', made.id),
+        email('never', templates.plain),
+      ],
+      [
+        ['start', 'next', 'a'],
+        ['a', 'next', 'b'],
+        ['b', 'next', 'small'],
+        ['small', 'true', 'large'],
+        ['small', 'false', 'never'],
+        ['large', 'true', 'never'],
+        ['large', 'false', 'mail'],
+      ],
+    );
+    const person = await m.customer();
+    await abandon(person);
+    const [run1] = await enrollments(journey, person);
+    const { early, late } = run1!.context.coupons;
+    expect(subjectsTo(person)).toEqual(['visual']);
+    const html = mailsTo(person)[0]!.html;
+    expect(html.match(/voucher=[^"&]*/g)).toEqual([`voucher=${early!.code}`]);
+    expect(html).not.toContain(late!.code);
     await stop(journey);
   });
 

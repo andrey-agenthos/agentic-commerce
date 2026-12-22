@@ -4,18 +4,24 @@ import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
 import { Button, PageHeader, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
+import { LimitsTab } from '../components/limits-tab';
 import { ProvidersTab } from '../components/providers-tab';
 import { SendersTab } from '../components/senders-tab';
 import { TopicsTab } from '../components/topics-tab';
 import { messagingMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/messaging');
-const TABS = ['providers', 'senders', 'topics'] as const;
-const ADD = { providers: m.providers.add, senders: m.senders.add, topics: m.topics.add } as const;
+const TABS = ['providers', 'senders', 'topics', 'limits'] as const;
+const ADD = {
+  providers: m.providers.add,
+  senders: m.senders.add,
+  topics: m.topics.add,
+  limits: m.limits.add,
+} as const;
 
 /**
  * F19 §12.14 Settings › Messaging: Providers and Sender identities & domains (F19.7), Topics &
- * preference center (F19.8).
+ * preference center (F19.8), Limits and quiet hours (F19.35).
  */
 export function MessagingSettingsPage() {
   const t = useT();
@@ -63,7 +69,15 @@ export function MessagingSettingsPage() {
           </TabsList>
         </Tabs>
       </PageHeader>
-      {search.tab === 'topics' ? (
+      {search.tab === 'limits' ? (
+        <LimitsTab
+          client={api}
+          environmentId={environmentId}
+          writable={writable}
+          adding={adding}
+          onAdding={setAdding}
+        />
+      ) : search.tab === 'topics' ? (
         <TopicsTab
           client={api}
           environmentId={environmentId}

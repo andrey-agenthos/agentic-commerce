@@ -3,18 +3,26 @@ import {
   templateArchive,
   templateDraftSave,
   templatePublish,
+  richTextFromLiquid,
+  richTextToLiquid,
+  type EmailBlock,
   type TemplateDetail,
   type TemplateVersion,
 } from '@commerce/contracts';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { useTechnicalDetails } from '../../../shared/preferences';
 import { Button, Input, PageHeader, Select, StatusBadge, Textarea } from '../../../shared/ui';
 import { templateQuery } from '../api/queries';
+import { EmailBuilder } from '../components/email-builder';
+import { RichTextField } from '../components/rich-text-field';
 import { TemplatePreview, TestSendDialog } from '../components/template-preview';
+import { isComplete } from '../lib/blocks';
+import { hasFallbacks } from '../lib/rich-text';
 import { templatesMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/templates/$templateId');
@@ -29,6 +37,7 @@ type LocaleFields = {
   body: string;
   title: string;
   json: string;
+  blocks: EmailBlock[];
 };
 type Values = { default_locale: string; fields: Record<string, LocaleFields> };
 
@@ -43,16 +52,21 @@ function toFields(content: Content): LocaleFields {
     body: str(content['body']),
     title: str(content['title']),
     json: JSON.stringify(content, null, 2),
+    blocks: (content['body'] as { blocks?: EmailBlock[] } | undefined)?.blocks ?? [],
   };
 }
 
 function toContent(
   channel: TemplateDetail['channel'],
   kind: TemplateDetail['kind'],
+  editor: TemplateDetail['editor'],
   fields: LocaleFields,
 ): Content {
   if (channel === 'email') {
-    const body = { type: 'code', html: fields.html };
+    const body =
+      editor === 'visual'
+        ? { type: 'visual', blocks: fields.blocks }
+        : { type: 'code', html: fields.html };
     if (kind !== 'message') return { body };
     return {
       subject: fields.subject,
@@ -76,6 +90,7 @@ export function TemplateEditorPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: template } = useSuspenseQuery(templateQuery(api, environmentId, params.templateId));
   const writable = can(dashboard.permissions, 'templates:write');
+  const [technical] = useTechnicalDetails(api, environmentId);
   const current: TemplateVersion | null = template.draft_version ?? template.published_version;
   const contents = current?.contents ?? {};
   const [locale, setLocale] = useState(current?.default_locale ?? Object.keys(contents)[0] ?? 'en');
@@ -106,7 +121,7 @@ export function TemplateEditorPage() {
       const built: Record<string, Content> = {};
       for (const [key, fields] of Object.entries(values.fields)) {
         try {
-          built[key] = toContent(template.channel, template.kind, fields);
+          built[key] = toContent(template.channel, template.kind, template.editor, fields);
         } catch {
           throw new Error(t(m.editor.jsonInvalid));
         }
@@ -155,15 +170,27 @@ export function TemplateEditorPage() {
   const lint = current?.lint ?? { errors: [], warnings: [] };
   const lintText = (code: string, fallback: string) =>
     code in m.lint.code ? t(m.lint.code[code as keyof typeof m.lint.code]) : fallback;
-  const field = (name: keyof LocaleFields) => `fields.${locale}.${name}` as const;
+  const field = <Name extends keyof LocaleFields>(name: Name) =>
+    `fields.${locale}.${name}` as const;
   const isEmail = template.channel === 'email';
+  const visual = template.editor === 'visual';
+  // A visual email is saved only when every block is filled in.
+  const unfinished =
+    visual &&
+    Object.values(watchedFields).some(
+      (fields) =>
+        !fields.blocks.every(isComplete) ||
+        [fields.subject, fields.preheader].some(
+          (value) => !hasFallbacks(richTextFromLiquid(value) ?? []),
+        ),
+    );
 
   return (
     <>
       <PageHeader
         title={template.name}
         actions={
-          <span className="flex gap-2">
+          <span className="flex flex-wrap justify-end gap-2">
             <Button asChild>
               <Link
                 to="/$orgSlug/$storeSlug/$envSlug/templates"
@@ -200,7 +227,7 @@ export function TemplateEditorPage() {
                   </Button>
                 ) : null}
                 <Button
-                  disabled={save.isPending}
+                  disabled={save.isPending || unfinished}
                   onClick={() => {
                     void handleSubmit((values) => {
                       save.mutate(values);
@@ -223,8 +250,8 @@ export function TemplateEditorPage() {
           </span>
         }
       />
-      <div className="grid gap-4 p-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="flex flex-col gap-3">
+      <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
           {problem !== null ? (
             <p role="alert" className="text-bad-fg text-sm">
               {problem}
@@ -292,17 +319,53 @@ export function TemplateEditorPage() {
           <fieldset key={locale} disabled={!writable} className="flex flex-col gap-3">
             {isEmail && template.kind === 'message' ? (
               <>
-                <label className="flex flex-col gap-1 text-sm">
-                  {t(m.editor.subject)}
-                  <Input maxLength={2000} {...register(field('subject'))} />
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  {t(m.editor.preheader)}
-                  <Input maxLength={2000} {...register(field('preheader'))} />
-                </label>
+                {(['subject', 'preheader'] as const).map((name) => (
+                  <Controller
+                    key={name}
+                    control={control}
+                    name={field(name)}
+                    render={({ field: input }) => {
+                      const label = t(name === 'subject' ? m.editor.subject : m.editor.preheader);
+                      const parts = visual ? richTextFromLiquid(input.value) : null;
+                      // Hand-written Liquid (from the API) stays in a plain input.
+                      return parts ? (
+                        <RichTextField
+                          label={label}
+                          disabled={!writable}
+                          value={parts}
+                          onChange={(next) => {
+                            input.onChange(richTextToLiquid(next));
+                          }}
+                        />
+                      ) : (
+                        <label className="flex flex-col gap-1 text-sm">
+                          {label}
+                          <Input maxLength={2000} {...input} />
+                        </label>
+                      );
+                    }}
+                  />
+                ))}
               </>
             ) : null}
-            {isEmail ? (
+            {visual ? (
+              <Controller
+                control={control}
+                name={field('blocks')}
+                render={({ field: input }) => (
+                  <EmailBuilder
+                    blocks={input.value}
+                    onChange={input.onChange}
+                    marketing={template.category === 'marketing'}
+                    context={{ client: api, environmentId, disabled: !writable, technical }}
+                  />
+                )}
+              />
+            ) : !technical && template.channel !== 'sms' ? (
+              <p className="border-border bg-panel text-muted-fg rounded-lg border p-3 text-sm">
+                {t(m.editor.codeHidden)}
+              </p>
+            ) : isEmail ? (
               <label className="flex flex-col gap-1 text-sm">
                 {t(m.editor.html)}
                 <Textarea className="num min-h-80 text-xs" {...register(field('html'))} />
@@ -318,7 +381,7 @@ export function TemplateEditorPage() {
                 <Textarea className="num min-h-80 text-xs" {...register(field('json'))} />
               </label>
             )}
-            {isEmail && template.kind === 'message' ? (
+            {isEmail && template.kind === 'message' && (!visual || technical) ? (
               <label className="flex flex-col gap-1 text-sm">
                 {t(m.editor.text)}
                 <Textarea className="num min-h-24 text-xs" {...register(field('text'))} />
@@ -360,6 +423,7 @@ export function TemplateEditorPage() {
               environmentId={environmentId}
               templateId={template.id}
               locale={locale}
+              visual={visual}
             />
           ) : null}
         </div>

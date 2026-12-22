@@ -59,6 +59,7 @@ import { checkoutListHandler, checkoutStatsHandler } from './list-handlers.js';
 import { ABANDON_JOB, EXPIRE_JOB, PURGE_JOB, checkoutLifecycle } from './lifecycle.js';
 import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { LateBoundMarketingOptIn, MarketingOptInService } from '../automations/marketing-opt-in.js';
 import { CheckoutPaymentService } from '../payments/checkout-payments.js';
 import { checkoutHandlers, pipelineOf } from './handlers.js';
 import {
@@ -155,6 +156,13 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
 
   onModuleInit(): void {
     this.bindPayments();
+    if (this.deps.marketingOptIn instanceof LateBoundMarketingOptIn) {
+      try {
+        this.deps.marketingOptIn.bind(this.moduleRef.get(MarketingOptInService, { strict: false }));
+      } catch {
+        // No automations module (narrow test apps): the box records nothing.
+      }
+    }
     const pipeline = pipelineOf(this.deps);
     this.#lifecycle = checkoutLifecycle(this.deps);
     this.#auto = autoCompletion(completionHandler(this.deps, pipeline).complete, this.deps.now);

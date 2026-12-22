@@ -84,7 +84,7 @@ describe('dashboard.navigation (F25 8.1)', () => {
       principal: principalWith('messages:read'),
     });
     const marketing = nav.sections.find((section) => section.key === 'marketing');
-    expect(labels(marketing?.items ?? [])).toEqual(['campaigns']);
+    expect(labels(marketing?.items ?? [])).toEqual(['campaigns', 'message_log', 'deliverability']);
   });
 
   it('marks plan-gated items with upsell and keeps them visible (BR-F25-02)', async () => {

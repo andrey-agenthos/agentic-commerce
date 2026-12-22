@@ -129,7 +129,7 @@ describe('message templates (F19 §12.13, F19.9)', () => {
     render(['templates:read']);
     expect(await screen.findByRole('link', { name: 'Welcome' })).toBeInTheDocument();
     expect(screen.getByText('Unpublished changes')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Layouts & snippets' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Designs and saved blocks' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New template' })).toBeNull();
   });
 
@@ -141,12 +141,10 @@ describe('message templates (F19 §12.13, F19.9)', () => {
     );
     const checks = screen.getByRole('region', { name: 'Checks' });
     expect(
-      within(checks).getByText(
-        'Marketing emails must contain the unsubscribe link (links.unsubscribe_url).',
-      ),
+      within(checks).getByText('Marketing emails must contain an unsubscribe link.'),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Render' }));
+    await user.click(screen.getByRole('button', { name: 'Update preview' }));
     expect(await screen.findByText('Subject: Dobro došli, Ana')).toBeInTheDocument();
     expect(screen.getByTitle('Email preview')).toHaveAttribute('sandbox', '');
 

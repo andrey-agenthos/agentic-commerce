@@ -120,8 +120,8 @@ describe('messaging settings (F19 §12.14)', () => {
     expect(within(email).getByText('Last error: Bad key.')).toBeInTheDocument();
     expect(within(email).getByText('Waiting for DNS')).toBeInTheDocument();
     const sms = screen.getByRole('region', { name: 'SMS' });
-    expect(within(sms).getByText('No provider for this channel.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add provider' })).toBeNull();
+    expect(within(sms).getByText('No sending service for this channel.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add service' })).toBeNull();
   });
 
   it('tests a provider and shows the provider error', async () => {
@@ -140,7 +140,7 @@ describe('messaging settings (F19 §12.14)', () => {
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('k1._domainkey.shop.ba')).toBeInTheDocument();
     expect(within(sheet).getByText('Missing')).toBeInTheDocument();
-    expect(within(sheet).getAllByText('Degraded').length).toBeGreaterThan(0);
+    expect(within(sheet).getAllByText('Needs attention').length).toBeGreaterThan(0);
     await user.click(within(sheet).getByRole('button', { name: 'Check now' }));
     await screen.findByRole('dialog');
     expect(sent.at(-1)).toMatchObject({ method: 'POST' });
@@ -244,10 +244,10 @@ describe('topics & preference center (F19.8 §12.14)', () => {
   it('lists topics with their flags, read-only for readers', async () => {
     renderTopics(['messages:read']);
     expect(await screen.findByText('VIP offers')).toBeInTheDocument();
-    expect(screen.getByText('Double opt-in')).toBeInTheDocument();
-    expect(screen.getAllByText('System')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Add topic' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save preference center' })).toBeNull();
+    expect(screen.getByText('Confirmed by email')).toBeInTheDocument();
+    expect(screen.getAllByText('Built in')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Add type' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save page settings' })).toBeNull();
   });
 
   it('reorders, archives and creates topics', async () => {
@@ -264,11 +264,11 @@ describe('topics & preference center (F19.8 §12.14)', () => {
       expect(sent.at(-1)?.url).toContain('/subscription-topic/stp_vip/archive');
     });
 
-    await user.click(screen.getByRole('button', { name: 'Add topic' }));
+    await user.click(screen.getByRole('button', { name: 'Add type' }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(/Key/), 'back_soon');
+    await user.type(within(dialog).getByLabelText(/Short code/), 'back_soon');
     await user.type(within(dialog).getByLabelText('Name'), 'Back soon');
-    await user.click(within(dialog).getByRole('button', { name: 'Save topic' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save type' }));
     await waitFor(() => {
       expect(sent.at(-1)).toMatchObject({
         method: 'POST',
@@ -280,16 +280,16 @@ describe('topics & preference center (F19.8 §12.14)', () => {
   it('switches the preference center to a headless storefront', async () => {
     const user = userEvent.setup();
     const { sent } = renderTopics(['messages:read', 'messages:configure']);
-    const section = await screen.findByRole('region', { name: 'Preference center' });
+    const section = await screen.findByRole('region', { name: 'Preferences page' });
     await user.click(
-      within(section).getByRole('combobox', { name: 'Where shoppers manage their preferences' }),
+      within(section).getByRole('combobox', { name: 'Where customers change what they receive' }),
     );
-    await user.click(await screen.findByRole('option', { name: 'My storefront (headless)' }));
+    await user.click(await screen.findByRole('option', { name: 'My own website' }));
     await user.type(
-      await within(section).findByLabelText(/Storefront preferences URL/),
+      await within(section).findByLabelText(/Address of my preferences page/),
       'https://shop.ba/preferences',
     );
-    await user.click(within(section).getByRole('button', { name: 'Save preference center' }));
+    await user.click(within(section).getByRole('button', { name: 'Save page settings' }));
     await waitFor(() => {
       expect(sent.at(-1)).toMatchObject({
         method: 'PATCH',

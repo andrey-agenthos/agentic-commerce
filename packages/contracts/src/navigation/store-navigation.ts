@@ -90,11 +90,17 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('customer_types', '/customers/types', 'customers:read'),
   ]),
   section('marketing', 'marketing', [
-    node('campaigns', '/campaigns', anyOf('campaigns:read', 'automations:read', 'messages:read')),
+    node(
+      'campaigns',
+      '/campaigns',
+      anyOf('campaigns:read', 'automations:read', 'messages:read', 'segments:read'),
+    ),
     node('promotions', '/promotions', 'discounts:read'),
     node('vouchers', '/vouchers', 'discounts:read'),
     node('segments', '/segments', 'segments:read'),
     node('message_templates', '/templates', 'templates:read'),
+    node('message_log', '/messages', 'messages:read'),
+    node('deliverability', '/deliverability', 'messages:read'),
     node('loyalty', '/loyalty', 'loyalty:read', { planFeature: 'loyalty.enabled' }),
     node('referrals', '/loyalty/referrals', 'loyalty:read', { planFeature: 'loyalty.enabled' }),
     node('gift_cards', '/gift-cards', 'gift_cards:read'),

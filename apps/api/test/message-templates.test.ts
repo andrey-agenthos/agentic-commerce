@@ -207,6 +207,7 @@ describe('templates and versions', () => {
       key: 'visual',
       name: 'Visual',
       channel: 'email',
+      kind: 'layout',
       editor: 'visual',
     });
     expect(errorOf(visual)).toMatchObject({ code: 'INVALID', field: 'editor' });
@@ -509,5 +510,114 @@ describe('lifecycle', () => {
     const html = (imported.content['body'] as Json)['html'] as string;
     expect(html).not.toMatch(/script|onload|<form|<input|javascript:/);
     expect(imported.lint.errors.map((e) => e.code)).toEqual(['missing_alt']);
+  });
+});
+
+describe('visual emails (F19.10, §8.12.2)', () => {
+  const footer = {
+    id: 'f',
+    type: 'footer',
+    text: [],
+    unsubscribe_label: 'Unsubscribe',
+    preferences_label: 'Email settings',
+  };
+  const greeting = {
+    id: 'a',
+    type: 'text',
+    text: [
+      { type: 'text', value: 'Hi ' },
+      { type: 'detail', detail: 'first_name', fallback: 'there' },
+      { type: 'text', value: ', {{ not liquid }} <b>' },
+    ],
+  };
+  const content = (blocks: unknown[], subject = 'Your cart') => ({
+    subject,
+    preheader: null,
+    body: { type: 'visual', blocks },
+    text: null,
+  });
+  const make = (key: string, category = 'marketing') =>
+    create({ key, name: key, channel: 'email', category, editor: 'visual' });
+  type Rendered = { html: string; text: string };
+
+  it('AC-F19-88 writes the fallback for a customer without a first name', async () => {
+    const template = await make('visual-greeting');
+    const version = await save(template.id, { en: content([greeting, footer]) });
+    expect(version.lint.errors).toEqual([]);
+    const nameless = ok<{ id: string }>(
+      await app.call(admin, 'POST', '/customer', { email: 'nameless@example.com' }),
+      201,
+    );
+    const rendered = ok<Rendered>(await preview(template.id, { customer_id: nameless.id }));
+    expect(rendered.text).toContain('Hi there,');
+    expect(rendered.html).toContain(
+      '{{ not liquid }}'.replaceAll('{', '&#123;').replaceAll('}', '&#125;'),
+    );
+    expect(rendered.html).not.toContain('<b>');
+    expect(ok<Rendered>(await preview(template.id)).text).toContain('Hi Ana,');
+  });
+
+  it('AC-F19-97 puts the code into every cart link and shows its value and expiry', async () => {
+    const template = await make('visual-cart');
+    const blocks = [
+      { id: 'c', type: 'cart_items', total_label: 'Total', button_label: 'Back to cart' },
+      {
+        id: 'd',
+        type: 'discount_code',
+        title: [{ type: 'text', value: 'For you' }],
+        step_key: null,
+        show_expiry: true,
+        expiry_label: 'Valid until',
+      },
+      { id: 'b', type: 'button', label: 'Open cart', target: { kind: 'cart' } },
+      footer,
+    ];
+    const version = await save(template.id, { en: content(blocks) });
+    expect(version.lint.errors).toEqual([]);
+    expect(version.required_objects).toEqual(expect.arrayContaining(['checkout', 'coupon']));
+    const rendered = ok<Rendered>(await preview(template.id, { fixture_key: 'sample_checkout' }));
+    const links = [...rendered.html.matchAll(/href="([^"]*checkout\/recover[^"]*)"/g)].map(
+      (m) => m[1],
+    );
+    expect(links).toEqual([
+      'https://shop.example.com/checkout/recover/sample-token?voucher=SAMPLE10',
+      'https://shop.example.com/checkout/recover/sample-token?voucher=SAMPLE10',
+    ]);
+    expect(rendered.text).toContain('SAMPLE10');
+    expect(rendered.text).toContain('10 %');
+    expect(rendered.text).toContain('Valid until');
+    expect(rendered.text).toContain('Linen shirt');
+  });
+
+  it('leaves the cart link alone in an email that shows no code', async () => {
+    const template = await make('visual-no-code');
+    await save(template.id, {
+      en: content([
+        { id: 'b', type: 'button', label: 'Open cart', target: { kind: 'cart' } },
+        footer,
+      ]),
+    });
+    const rendered = ok<Rendered>(await preview(template.id, { fixture_key: 'sample_checkout' }));
+    expect(rendered.html).toContain('checkout/recover/sample-token"');
+    expect(rendered.html).not.toContain('voucher=');
+  });
+
+  it('keeps marketing emails unpublishable without the footer', async () => {
+    const template = await make('visual-no-footer');
+    const version = await save(template.id, { en: content([greeting]) });
+    expect(version.lint.errors.map((e) => e.code).sort()).toEqual([
+      'missing_address',
+      'missing_unsubscribe',
+    ]);
+    expect((await publish(template.id)).status).toBe(422);
+  });
+
+  it('keeps the body type in step with the editor', async () => {
+    const template = await make('visual-mismatch');
+    const result = await app.call(admin, 'POST', `/template/${template.id}/draft-save`, {
+      default_locale: 'en',
+      contents: { en: { subject: 'x', body: { type: 'code', html: '' } } },
+    });
+    expect(errorOf(result)?.code).toBe('INVALID');
   });
 });

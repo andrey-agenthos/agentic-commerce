@@ -28,6 +28,8 @@ import { inOrder, pageIds } from './list.js';
 import { openAddress } from './message-tokens.js';
 import type { AutomationDependencies } from './ports.js';
 import { enqueueMessage, messageId, type MessageDispatcher } from './sending.js';
+import { seedFrequencyCaps } from './seeds.js';
+import { ensureSettings } from './store.js';
 
 // F19 §9.8 frequency caps and §9.9 messages & analytics (slice F19.11).
 
@@ -35,14 +37,6 @@ type MessageRow = schema.MessageRow;
 type CapRow = schema.FrequencyCapPolicyRow;
 
 const MAX_CAPS = 20;
-const DAY_S = 24 * 3600;
-/** §5.27 seeded caps, inactive until the onboarding checklist turns them on. */
-const SEEDED_CAPS = [
-  { name: 'Email: max 4 / 7 days', channel: 'email', max_messages: 4, window_seconds: 7 * DAY_S },
-  { name: 'SMS: max 2 / 7 days', channel: 'sms', max_messages: 2, window_seconds: 7 * DAY_S },
-  { name: 'Push: max 1 / day', channel: 'push', max_messages: 1, window_seconds: DAY_S },
-] as const;
-
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 const ref = (prefix: string, id: string | null) => (id ? encodePublicId(prefix, id) : null);
 
@@ -151,31 +145,16 @@ export function messageHandlers(deps: AutomationDependencies, dispatcher: Messag
     };
   }
 
+  /** The seeded caps of an environment that was set up before they came with its settings. */
   async function ensureCaps(environmentId: string): Promise<void> {
+    const settings = await ensureSettings(environmentId);
+    if (settings.metadata['frequency_caps_seeded']) return;
     const [any] = await db
       .select({ id: schema.frequencyCapPolicy.id })
       .from(schema.frequencyCapPolicy)
       .limit(1);
-    if (any) return;
-    const [settings] = await db
-      .select({ metadata: schema.automationSettings.metadata })
-      .from(schema.automationSettings)
-      .limit(1);
-    if (settings?.metadata['frequency_caps_seeded']) return;
-    await db.insert(schema.frequencyCapPolicy).values(
-      SEEDED_CAPS.map((cap) => ({
-        ...cap,
-        environment_id: environmentId,
-        is_active: false,
-        created_by_type: 'system' as const,
-      })),
-    );
-    await db
-      .update(schema.automationSettings)
-      .set({
-        metadata: sql`${schema.automationSettings.metadata} || '{"frequency_caps_seeded": true}'::jsonb`,
-      })
-      .where(eq(schema.automationSettings.environment_id, environmentId));
+    // An existing store keeps what it has: the caps come switched off.
+    if (!any) await seedFrequencyCaps(environmentId, { emailActive: false });
   }
 
   async function findCap(id: string, lock = false): Promise<CapRow> {

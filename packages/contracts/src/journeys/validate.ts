@@ -1,6 +1,7 @@
 // F19 §8.9 journey validation (slice F19.13 part 1): a pure function over the definition and the
 // facts about what it references. Errors block publishing, warnings do not. The API collects the
 // facts; the step editor can run the same function.
+import { AudienceLeafSchema } from '../campaigns/definition.js';
 import {
   ContextConditionSchema,
   durationSeconds,
@@ -322,7 +323,7 @@ export function validateJourney(
   return { errors, warnings };
 }
 
-/** `context` leaves must read the trigger's own subject. */
+/** Every leaf is a known rule, and `context` leaves read the trigger's own subject. */
 function checkContext(
   group: ConditionGroup,
   node: string,
@@ -335,7 +336,15 @@ function checkContext(
       checkContext(condition as ConditionGroup, node, trigger, error);
       continue;
     }
-    if (condition.type !== 'context') continue;
+    if (condition.type !== 'context') {
+      // `segment` is checked by its shape only; the audience builder does not offer it.
+      const known =
+        condition.type === 'segment'
+          ? Array.isArray(condition['value'])
+          : AudienceLeafSchema.safeParse(condition).success;
+      if (!known) error('JRN_INVALID_CONFIG', node, { path: 'conditions' });
+      continue;
+    }
     const parsed = ContextConditionSchema.safeParse(condition);
     if (!parsed.success) {
       error('JRN_INVALID_CONFIG', node, { path: 'conditions' });

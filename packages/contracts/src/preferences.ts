@@ -54,6 +54,8 @@ export const ENVIRONMENT_PREFERENCES = {
   },
   'explainers.dismissed': { schema: z.array(z.string().max(100)).max(300), fallback: [] },
   'editor.content_locale': { schema: Locale, fallback: null },
+  /** F19 §12.0.2: whether the campaign screens also show ids, names used in code and the code editor. */
+  'campaigns.technical_details': { schema: z.boolean(), fallback: false },
   'notifications.inbox': {
     schema: z.object({
       filter: z.enum(['all', 'unread', 'mentions']),

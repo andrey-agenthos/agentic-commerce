@@ -116,4 +116,24 @@ export const CONSENT_PAGE = {
       'Link on the hosted preference center that unsubscribes the shopper from all marketing of one channel.',
     ui_element: 'message',
   }),
+  subscribeTopic: defineMessage({
+    key: 'automation.consent_page.subscribe',
+    source: 'Subscribe',
+    description: 'Button next to a type of email on the hosted preference page; starts sending it.',
+    ui_element: 'button',
+    max_length: 24,
+  }),
+  unsubscribeTopic: defineMessage({
+    key: 'automation.consent_page.unsubscribe',
+    source: 'Unsubscribe',
+    description: 'Button next to a type of email on the hosted preference page; stops sending it.',
+    ui_element: 'button',
+    max_length: 24,
+  }),
+  saved: defineMessage({
+    key: 'automation.consent_page.saved',
+    source: 'Your choice has been saved.',
+    description: 'Confirmation shown on the hosted preference page after a change.',
+    ui_element: 'message',
+  }),
 } as const;

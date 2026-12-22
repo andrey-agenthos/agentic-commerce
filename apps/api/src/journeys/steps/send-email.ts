@@ -3,6 +3,7 @@
 import { decodePublicId, type SendEmailConfig } from '@commerce/contracts';
 import type { AutomationDependencies } from '../../automations/ports.js';
 import { marketingConsentGiven } from '../../automations/consent.js';
+import { withVoucher } from '../../automations/cart-link.js';
 import { enqueueMessage, systemActor } from '../../automations/sending.js';
 import { findTemplate, publishedVersionOf } from '../../automations/templates.js';
 import type { OperationHandlers } from '../../gateway/handlers.js';
@@ -29,14 +30,6 @@ export function couponsShown(
   }
   const ordered = [...keys].sort((a, b) => Number(b === last) - Number(a === last));
   return ordered.flatMap((key) => context.coupons[key] ?? []);
-}
-
-/** BR-F19-170: the cart link carries the code the email shows (03 C-02). */
-export function withVoucher(url: unknown, code: string): unknown {
-  if (typeof url !== 'string' || !URL.canParse(url)) return url;
-  const link = new URL(url);
-  link.searchParams.set('voucher', code);
-  return link.toString();
 }
 
 export function sendEmailStep(deps: {

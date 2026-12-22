@@ -12,11 +12,15 @@ type PageHeaderProps = {
 /** Row 1 of every page: sidebar toggle, title (16/600), then tabs and actions. No breadcrumb row. */
 export function PageHeader({ title, children, actions }: PageHeaderProps) {
   return (
-    <header className="border-border flex min-h-12 shrink-0 items-center gap-3 border-b px-4">
+    <header className="border-border flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1">
       <SidebarToggle />
       <h1 className="text-base font-semibold">{title}</h1>
       {children}
-      {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          {actions}
+        </div>
+      ) : null}
     </header>
   );
 }

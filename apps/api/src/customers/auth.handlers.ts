@@ -246,6 +246,15 @@ export function authHandlers(deps: CustomerDependencies) {
       }
       const actor = asCustomer(context, customer.id);
       // §5.7: static groups that take every new account; rules see the registered profile.
+      // 03 C-28: a ticked box is email consent with its proof; an unticked one changes nothing.
+      if (input.accepts_marketing === true) {
+        await deps.marketingOptIn.capture(actor, {
+          customer: { id: customer.id },
+          source: 'signup_form',
+          consentText: input.marketing_consent_text ?? null,
+          channelId: channel.id,
+        });
+      }
       await assignSignupGroups(actor, customer.id);
       await refreshMemberships(actor, [customer.id], deps.now());
       const login = await createLogin(deps, customer, false);

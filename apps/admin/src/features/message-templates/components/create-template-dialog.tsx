@@ -6,6 +6,8 @@ import { Controller, useForm } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
 import { Button, Dialog, Input, Select } from '../../../shared/ui';
 import type { TemplateTab } from '../api/queries';
+import { newBlock } from '../lib/blocks';
+import { builderMessages as b } from '../lib/builder-messages';
 import { templatesMessages as m } from '../lib/messages';
 
 type Values = {
@@ -13,6 +15,7 @@ type Values = {
   name: string;
   kind: 'message' | 'layout' | 'snippet';
   category: 'marketing' | 'transactional';
+  editor: 'visual' | 'code';
 };
 
 type Props = {
@@ -21,10 +24,22 @@ type Props = {
   tab: TemplateTab;
   onClose: () => void;
   onCreated: (id: string) => void;
+  /** The environment's default content language. */
+  defaultLocale: string;
+  /** The code editor is offered only with *Show technical details*. */
+  technical: boolean;
 };
 
 /** F19 §9.7 `template.create` dialog: a message of the tab's channel, or a layout or snippet. */
-export function CreateTemplateDialog({ client, environmentId, tab, onClose, onCreated }: Props) {
+export function CreateTemplateDialog({
+  client,
+  environmentId,
+  tab,
+  onClose,
+  onCreated,
+  defaultLocale,
+  technical,
+}: Props) {
   const t = useT();
   const [problem, setProblem] = useState<string | null>(null);
   const layouts = tab === 'layouts';
@@ -34,8 +49,10 @@ export function CreateTemplateDialog({ client, environmentId, tab, onClose, onCr
       name: '',
       kind: layouts ? 'layout' : 'message',
       category: 'marketing',
+      editor: 'visual',
     },
   });
+  const email = !layouts && tab === 'email';
   const create = useMutation({
     mutationFn: (values: Values) =>
       callOperation({ ...client, environmentId }, templateCreate, {
@@ -44,6 +61,21 @@ export function CreateTemplateDialog({ client, environmentId, tab, onClose, onCr
         channel: layouts ? 'email' : tab,
         kind: layouts ? values.kind : 'message',
         ...(layouts ? {} : { category: values.category }),
+        ...(email ? { editor: values.editor } : {}),
+        // A new visual email starts with its footer, which marketing email cannot do without.
+        ...(email && values.editor === 'visual'
+          ? {
+              default_locale: defaultLocale,
+              contents: {
+                [defaultLocale]: {
+                  subject: '',
+                  preheader: null,
+                  text: null,
+                  body: { type: 'visual', blocks: [newBlock('footer', t, 'b1')] },
+                },
+              },
+            }
+          : {}),
       }),
     onSuccess: (created) => {
       onCreated(created.id);
@@ -130,6 +162,26 @@ export function CreateTemplateDialog({ client, environmentId, tab, onClose, onCr
             />
           </div>
         )}
+        {email && technical ? (
+          <div className="flex flex-col gap-1 text-sm">
+            <span>{t(b.create.how)}</span>
+            <Controller
+              control={control}
+              name="editor"
+              render={({ field }) => (
+                <Select
+                  aria-label={t(b.create.how)}
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  options={(['visual', 'code'] as const).map((value) => ({
+                    value,
+                    label: t(b.create[value]),
+                  }))}
+                />
+              )}
+            />
+          </div>
+        ) : null}
         <div className="flex justify-end">
           <Button type="submit" variant="primary" disabled={create.isPending}>
             {t(m.create.submit)}

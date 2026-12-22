@@ -27,11 +27,14 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
+import { AutomationsModule } from '../automations/automations.module.js';
 import type { AutomationDependencies } from '../automations/ports.js';
 import { AUTOMATION_DEPENDENCIES } from '../automations/tokens.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import type { Redis } from 'ioredis';
 import { MessageDispatcher } from '../automations/sending.js';
+import { startingAudienceIds } from './audience-usage.js';
+import { StoredAudiences } from './audiences.js';
 import { enrollmentControl } from './control.js';
 import { definitionHandlers } from './definition.handlers.js';
 import {
@@ -41,12 +44,12 @@ import {
   type JourneyEngine,
 } from './engine.js';
 import { enrollmentHandlers } from './enrollment.handlers.js';
-import { NoAudiences, type AudienceEntrySource, type ConditionEvaluator } from './ports.js';
+import type { AudienceEntrySource, ConditionEvaluator } from './ports.js';
 
 export type JourneysModuleOptions = {
-  /** Audiences (F19.5); until bound nobody is in any of them. */
+  /** Audiences ; default: the stored ones (F19.5). Tests may inject their own. */
   audiences?: AudienceEntrySource;
-  /** Segment-grammar leaves of conditions (F19.5). */
+  /** Customer conditions of entry filters and check steps; default: F19.5. */
   conditions?: ConditionEvaluator;
   /** More engines and which one new enrollments go to (EP-6); default: Postgres only. */
   engines?: EngineDependencies['engines'];
@@ -84,12 +87,16 @@ export class JourneysModule implements OnModuleInit, OnApplicationBootstrap, OnA
     const automation = this.moduleRef.get<AutomationDependencies>(AUTOMATION_DEPENDENCIES, {
       strict: false,
     });
-    const audiences = this.options.audiences ?? new NoAudiences();
     const now = () => automation.now();
+    const stored = new StoredAudiences(now);
+    const audiences = this.options.audiences ?? stored;
+    this.moduleRef
+      .get(AutomationsModule, { strict: false })
+      .audienceUsage.bind({ startingAudienceIds });
     const engine = journeyEngine({
       handlers: this.handlers,
       automation,
-      conditions: this.options.conditions,
+      conditions: this.options.conditions ?? stored,
       engines: this.options.engines,
       defaultEngine: this.options.defaultEngine,
     });

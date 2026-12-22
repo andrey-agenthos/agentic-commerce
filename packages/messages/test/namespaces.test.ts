@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MESSAGE_KEY_PATTERN,
   NAMESPACES,
+  bannedWordsIn,
   isRegisteredNamespace,
   keyFormatProblem,
   namespaceOf,
@@ -11,8 +12,8 @@ import {
 import { sourceHash } from '../src/tooling.js';
 
 describe('namespaces', () => {
-  it('has the 34 v1 namespaces and hosted_checkout (F30), each matching the ui_namespace pattern', () => {
-    expect(NAMESPACES).toHaveLength(35);
+  it('has the v1 namespaces, hosted_checkout (F30) and campaigns (F19), each matching the ui_namespace pattern', () => {
+    expect(NAMESPACES).toHaveLength(36);
     for (const n of NAMESPACES) expect(n.key).toMatch(/^[a-z][a-z0-9_]{1,31}$/);
     expect(isRegisteredNamespace('orders')).toBe(true);
     expect(isRegisteredNamespace('nope')).toBe(false);
@@ -35,7 +36,27 @@ describe('namespaces', () => {
         ),
       ].map((m) => ({ key: m[1], owner_module: m[2], surface: m[3], load: m[4] })),
     );
-    expect(seeded).toEqual(NAMESPACES.map((n) => ({ ...n })));
+    expect(seeded).toEqual(
+      NAMESPACES.map(({ key, owner_module, surface, load }) => ({
+        key,
+        owner_module,
+        surface,
+        load,
+      })),
+    );
+  });
+});
+
+describe('banned words (F26 §8.8 rule 8)', () => {
+  it('finds a whole banned word in any case, also in the plural', () => {
+    expect(bannedWordsIn('campaigns.a.b', 'Choose a Segment')).toEqual(['segment']);
+    expect(bannedWordsIn('campaigns.a.b', 'Two triggers and a JSON')).toEqual(['JSON', 'trigger']);
+    expect(bannedWordsIn('campaigns.a.b', 'Support the eventual report')).toEqual([]);
+    expect(bannedWordsIn('campaigns.a.b', 'Has {event} <b>ordered</b>')).toEqual([]);
+  });
+  it('allows them in the technical texts and in other namespaces', () => {
+    expect(bannedWordsIn('campaigns.dev.json', 'JSON')).toEqual([]);
+    expect(bannedWordsIn('automation.a.b', 'Webhook')).toEqual([]);
   });
 });
 

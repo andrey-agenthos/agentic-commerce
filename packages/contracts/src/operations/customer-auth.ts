@@ -84,6 +84,8 @@ export const customerRegister = registry.define({
     birth_date: z.string().max(10).optional(),
     gender: z.enum(CUSTOMER_GENDER_VALUES).optional(),
     accepts_marketing: z.boolean().optional(),
+    /** The words next to the ticked box, kept as the proof of consent (03 C-28). */
+    marketing_consent_text: z.string().min(1).max(2000).optional(),
     redirect_url: RedirectUrl.optional(),
     channel: ChannelRef,
     metadata: Json.optional(),

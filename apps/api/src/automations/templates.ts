@@ -5,6 +5,7 @@ import {
   encodePublicId,
   TEMPLATE_CONTENT_SCHEMAS,
   TEMPLATE_CONTEXT_OBJECTS,
+  type EmailBlock,
   type Template,
   type TemplateRender,
   type TemplateVersion,
@@ -21,6 +22,7 @@ import {
   variablesOf,
   type RenderEnvironment,
 } from './liquid.js';
+import { compileEmailBlocks } from './email-blocks.js';
 import { TEMPLATE_LINT_MESSAGES, type TemplateLintCode } from './template-lint-messages.js';
 import type { RenderScope } from './template-context.js';
 
@@ -152,9 +154,16 @@ export async function presentDetail(row: TemplateRow) {
 // Contents
 
 /** An empty Content of the channel (the draft of a new template). */
-export function emptyContent(channel: schema.TemplateChannel, kind: schema.TemplateKind): Content {
+export function emptyContent(
+  channel: schema.TemplateChannel,
+  kind: schema.TemplateKind,
+  editor: schema.TemplateEditor,
+): Content {
   switch (channel) {
     case 'email':
+      if (editor === 'visual') {
+        return { subject: '', preheader: null, body: { type: 'visual', blocks: [] }, text: null };
+      }
       return kind === 'message'
         ? { subject: '', preheader: null, body: { type: 'code', html: '' }, text: null }
         : { body: { type: 'code', html: kind === 'layout' ? '{{ content }}' : '' } };
@@ -177,6 +186,7 @@ export function emptyContent(channel: schema.TemplateChannel, kind: schema.Templ
 export function parseContents(
   channel: schema.TemplateChannel,
   contents: Record<string, Content>,
+  editor: schema.TemplateEditor,
 ): Record<string, Content> {
   const parsed: Record<string, Content> = {};
   for (const [locale, content] of Object.entries(contents)) {
@@ -188,6 +198,13 @@ export function parseContents(
         code: 'INVALID',
         field: path,
         details: { reason: issue?.code ?? 'invalid', message: issue?.message ?? '' },
+      });
+    }
+    if (channel === 'email' && isVisual(result.data) !== (editor === 'visual')) {
+      throw new ApiError({
+        code: 'INVALID',
+        field: `contents.${locale}.body.type`,
+        details: { reason: 'editor_mismatch' },
       });
     }
     parsed[locale] = result.data;
@@ -219,6 +236,20 @@ export function liquidFields(content: Content, prefix = ''): { field: string; so
 
 const emailHtml = (content: Content): string =>
   (content['body'] as { html?: string } | undefined)?.html ?? '';
+
+/** A visual body compiled to the HTML the rest of the pipeline works on; others as they are. */
+function compiled(content: Content, category: schema.TemplateCategory | null): Content {
+  const body = content['body'] as { type?: unknown; blocks?: EmailBlock[] } | undefined;
+  if (body?.type !== 'visual' || !body.blocks) return content;
+  const marketing = category === 'marketing';
+  return {
+    ...content,
+    body: { type: 'code', html: compileEmailBlocks(body.blocks, { marketing }) },
+  };
+}
+
+export const isVisual = (content: Content) =>
+  (content['body'] as { type?: unknown } | undefined)?.type === 'visual';
 
 // ---------------------------------------------------------------------------------------------
 // Lint (§5.18 `lint`, §12.13 lint panel)
@@ -275,7 +306,8 @@ export function lintContents(input: LintInput): LintResult {
   }
   const isEmailMessage = template.channel === 'email' && template.kind === 'message';
   const marketing = template.category === 'marketing';
-  for (const [locale, content] of Object.entries(contents)) {
+  for (const [locale, stored] of Object.entries(contents)) {
+    const content = compiled(stored, template.category);
     for (const { field, source } of liquidFields(content)) {
       const error = checkSyntax(source);
       if (error) {
@@ -594,7 +626,9 @@ export type RenderRequest = {
 /** Renders one version in one locale (§8.12.1). Throws TemplateRenderFailure. */
 export async function renderVersion(request: RenderRequest): Promise<TemplateRender> {
   const { template, version } = request;
-  const { locale, content } = contentIn(version, request.locale);
+  const found = contentIn(version, request.locale);
+  const { locale } = found;
+  const content = compiled(found.content, template.category);
   const env: RenderEnvironment = { ...request.env, locale };
   const scope = request.scope;
   const warnings: Finding[] = [];
@@ -609,7 +643,7 @@ export async function renderVersion(request: RenderRequest): Promise<TemplateRen
         : null;
     const messageScope = { ...scope, message: { ...(scope['message'] as object), subject } };
     let html = await renderField(emailHtml(content), messageScope, env, locale, 'body.html');
-    if (request.layout) {
+    if (request.layout && !isVisual(found.content)) {
       const layoutContent = contentIn(request.layout, locale).content;
       html = await renderField(
         emailHtml(layoutContent),

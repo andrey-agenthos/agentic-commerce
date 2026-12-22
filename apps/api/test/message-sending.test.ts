@@ -467,13 +467,25 @@ describe('eligibility (§8.13)', () => {
       await app.call(admin, 'GET', '/frequency-cap-policy'),
     );
     expect(caps.items.map((c) => [c.name, c.is_active])).toEqual([
-      ['Email: max 4 / 7 days', false],
+      // BR-F19-163: a new environment starts with the email cap on.
+      ['Email: max 4 / 7 days', true],
       ['SMS: max 2 / 7 days', false],
       ['Push: max 1 / day', false],
       ['Email 3 / 7 days', true],
     ]);
     // Off again so the other tests are not capped.
     await app.inEnvironment(() => db.update(schema.frequencyCapPolicy).set({ is_active: false }));
+  });
+
+  it('starts a new environment with marketing email quiet 21:00-08:00 (BR-F19-164)', async () => {
+    const settings = ok<{ quiet_hours: Record<string, unknown> }>(
+      await app.call(admin, 'GET', '/automation-settings'),
+    );
+    expect(settings.quiet_hours['email']).toMatchObject({
+      enabled: true,
+      start: '21:00',
+      end: '08:00',
+    });
   });
 
   it('defers SMS in quiet hours to the end of the window (AC-F19-45)', async () => {

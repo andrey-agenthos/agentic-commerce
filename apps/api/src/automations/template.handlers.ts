@@ -458,8 +458,9 @@ export function templateHandlers(deps: AutomationDependencies) {
         throw invalid('kind', 'layouts_and_snippets_are_email_only');
       }
       const editor = input.editor ?? (input.channel === 'email' ? 'code' : 'plain');
-      if (editor === 'visual') throw invalid('editor', 'visual_builder_not_available');
-      if (input.channel === 'email' ? editor !== 'code' : editor !== 'plain') {
+      const allowed =
+        input.channel !== 'email' ? ['plain'] : kind === 'message' ? ['code', 'visual'] : ['code'];
+      if (!allowed.includes(editor)) {
         throw invalid('editor', 'not_for_channel');
       }
       if (kind !== 'message' && input.layout_template_id) {
@@ -472,7 +473,8 @@ export function templateHandlers(deps: AutomationDependencies) {
       const defaultLocale = input.default_locale ?? fallback;
       const contents = parseContents(
         input.channel,
-        input.contents ?? { [defaultLocale]: emptyContent(input.channel, kind) },
+        input.contents ?? { [defaultLocale]: emptyContent(input.channel, kind, editor) },
+        editor,
       );
       await assertLocales([defaultLocale, ...Object.keys(contents)], 'contents');
       const row = await createTemplate(context, {
@@ -539,7 +541,7 @@ export function templateHandlers(deps: AutomationDependencies) {
 
     draftSave: (async (input, context) => {
       const row = await findTemplate(input.id, { lock: true });
-      const contents = parseContents(row.channel, input.contents);
+      const contents = parseContents(row.channel, input.contents, row.editor);
       await assertLocales([input.default_locale, ...Object.keys(contents)], 'contents');
       const linted = await lintFor(row, input.default_locale, contents);
       if (row.draft_version_id) {

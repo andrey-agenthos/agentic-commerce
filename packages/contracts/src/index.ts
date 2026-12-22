@@ -326,6 +326,7 @@ export * from './operations/messaging.js';
 export * from './operations/messaging-consent.js';
 export * from './operations/message-templates.js';
 export * from './operations/messages.js';
+export * from './operations/segments.js';
 export * from './operations/notifications.js';
 export * from './notifications.js';
 export {
@@ -349,3 +350,7 @@ export {
   hostedCheckoutError,
   type HostedCheckoutErrorCode,
 } from './hosted-checkout-errors.js';
+export * from './campaigns/definition.js';
+export * from './campaigns/email-blocks.js';
+export * from './campaigns/phrases.js';
+export * from './campaigns/texts.js';
