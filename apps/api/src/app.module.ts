@@ -30,6 +30,7 @@ import {
 import { resolveOrderDependencies, type OrdersModuleOptions } from './orders/ports.js';
 import { ChannelOrderSettingsProvider } from './orders/settings.js';
 import { AutomationsModule } from './automations/automations.module.js';
+import { JourneysModule, type JourneysModuleOptions } from './journeys/journeys.module.js';
 import {
   resolveAutomationDependencies,
   type AutomationsModuleOptions,
@@ -169,6 +170,8 @@ export class AppModule implements OnApplicationShutdown {
       customers?: CustomersModuleOptions;
       /** F19: the ports of the automation module (customer directory) and its job connection. */
       automations?: AutomationsModuleOptions;
+      /** F19: the ports of the automation engine (audiences). */
+      journeys?: JourneysModuleOptions;
       warehouses?: WarehousesModuleOptions;
       shipping?: ShippingModuleOptions;
       /** F30: handoff secret, nonce store, hosted checkout origin; tests inject fakes. */
@@ -220,6 +223,7 @@ export class AppModule implements OnApplicationShutdown {
       merchandising,
       customers,
       automations,
+      journeys,
       warehouses,
       shipping,
       hostedCheckout,
@@ -352,6 +356,7 @@ export class AppModule implements OnApplicationShutdown {
                 reviewPurchases: customers?.reviewPurchases ?? new F18ReviewPurchases(),
               }),
               AutomationsModule.forRoot(automations),
+              JourneysModule.forRoot(journeys),
               // B1A.10 (F22 subset) suggestions; F22.1 settings, synonyms, redirects, rules.
               // F22.3: index builds run on the worker's tick (jobs connection).
               SearchModule.forRoot(search),

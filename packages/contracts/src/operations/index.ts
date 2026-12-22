@@ -221,3 +221,5 @@ import './messages.js';
 export * from './messages.js';
 import './notifications.js';
 export * from './notifications.js';
+import './journeys.js';
+export * from './journeys.js';
