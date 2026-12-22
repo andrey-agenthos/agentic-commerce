@@ -76,6 +76,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('media', '/media', 'assets:read'),
     node('inventory', '/inventory', 'inventory:read', { badgeSource: 'inventory_low_stock' }),
     node('inventory_movements', '/inventory/movements', 'inventory:read'),
+    node('inventory_notify_me', '/inventory/notify-me', 'inventory:read'),
     node('price_lists', '/price-lists', 'price_lists:read'),
     node('bundles_relations', '/merchandising/relations', 'merchandising:read'),
   ]),
