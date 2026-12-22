@@ -5,7 +5,6 @@ import {
   Background,
   BackgroundVariant,
   MarkerType,
-  MiniMap,
   Position,
   ReactFlow,
   type Connection,
@@ -19,6 +18,7 @@ import { editorMessages as m } from '../../lib/editor-messages';
 import { cardHeight, CARD_WIDTH, portOffset, type Point, type Positions } from '../../lib/geometry';
 import { canConnect, shownPorts, targetOf } from '../../lib/graph';
 import { CanvasContext, type CanvasActions } from './context';
+import { OverviewMap } from './overview-map';
 import { StepLine, type StepEdge } from './step-edge';
 import { StepCard, type StepNode, type StepNodeData } from './step-node';
 import { FIT_VIEW, ViewControls } from './view-controls';
@@ -27,6 +27,8 @@ import { FIT_VIEW, ViewControls } from './view-controls';
 const NODE_TYPES = { step: StepCard };
 const EDGE_TYPES = { step: StepLine };
 const ZOOM_KEYS = ['Meta', 'Control'];
+// The library's own credit link means nothing to a merchant (MIT licence: it may be hidden).
+const PRO_OPTIONS = { hideAttribution: true };
 
 type Props = CanvasActions & {
   graph: JourneyGraph;
@@ -191,6 +193,7 @@ export function Canvas(props: Props) {
         edges={edges}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
+        proOptions={PRO_OPTIONS}
         onNodesChange={onNodesChange}
         onConnect={onConnect}
         onConnectEnd={onConnectEnd}
@@ -226,7 +229,7 @@ export function Canvas(props: Props) {
         }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
-        <MiniMap pannable zoomable ariaLabel={t(c.minimap)} className="max-sm:hidden!" />
+        <OverviewMap />
         <ViewControls />
       </ReactFlow>
     </CanvasContext.Provider>

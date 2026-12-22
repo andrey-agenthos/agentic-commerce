@@ -4,14 +4,18 @@
   --xy-background-pattern-color: var(--border-strong);
   --xy-minimap-background-color: var(--bg);
   --xy-minimap-mask-background-color: color-mix(in oklab, var(--panel) 70%, transparent);
+  --xy-minimap-mask-stroke-color: var(--muted-fg);
+  --xy-minimap-mask-stroke-width: 1;
   --xy-minimap-node-background-color: var(--border-strong);
   --xy-connectionline-stroke: var(--accent);
-  --xy-attribution-background-color: transparent;
 }
 .react-flow__minimap {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
+}
+.react-flow__minimap svg {
+  cursor: pointer;
 }
 .react-flow__node:focus-visible {
   outline: 2px solid var(--accent);
@@ -22,9 +26,6 @@
 .react-flow__handle.valid {
   background: var(--accent) !important;
   box-shadow: var(--glow-selected);
-}
-.react-flow__attribution a {
-  color: var(--muted-fg);
 }
 /* The dot is drawn small, as designed; what can be grabbed around it is 24 px (WCAG 2.5.8). */
 .react-flow__handle::after {

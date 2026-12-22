@@ -419,6 +419,7 @@ describe('the step editor (F19 §12.0.3, F19.18)', () => {
     expect(screen.getByRole('button', { name: 'Turn on' })).toBeDisabled();
     expect(steps()).toHaveTextContent('This automation');
     // The library's own words are not the merchant's (F19 §8.20).
+    expect(screen.queryByText('React Flow')).toBeNull();
     expect(document.body.innerHTML.match(/aria-roledescription="(node|edge)"|Edge from/)?.[0]).toBe(
       undefined,
     );

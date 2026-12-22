@@ -10,3 +10,4 @@ export { connect, insertStep, removeStep, stepNumbers } from './lib/graph';
 export { EMPTY_HISTORY, record, redo, undo } from './lib/history';
 export { dropTarget, resolvePositions } from './lib/geometry';
 export { setupPreview } from './lib/setup-preview';
+export { OverviewMap } from './components/canvas/overview-map';
