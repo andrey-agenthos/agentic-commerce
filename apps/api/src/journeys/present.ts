@@ -14,7 +14,7 @@ export type StepRow = typeof schema.journeyStepExecution.$inferSelect;
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
 export const presentJourney = (row: JourneyRow, activeNumber: number | null): Journey => ({
-  id: encodePublicId('jny', row.id),
+  id: encodePublicId('jrn', row.id),
   name: row.name,
   description: row.description,
   status: row.status as Journey['status'],
@@ -36,8 +36,8 @@ export const presentJourney = (row: JourneyRow, activeNumber: number | null): Jo
 });
 
 export const presentVersion = (row: VersionRow): JourneyVersion => ({
-  id: encodePublicId('jnv', row.id),
-  journey_id: encodePublicId('jny', row.journey_id),
+  id: encodePublicId('jrv', row.id),
+  journey_id: encodePublicId('jrn', row.journey_id),
   version_number: row.version_number,
   status: row.status as JourneyVersion['status'],
   trigger_config: row.trigger_config as JourneyVersion['trigger_config'],
@@ -56,8 +56,8 @@ export const presentVersion = (row: VersionRow): JourneyVersion => ({
 });
 
 export const presentEnrollment = (row: EnrollmentRow, versionNumber: number): Enrollment => ({
-  id: encodePublicId('enr', row.id),
-  journey_id: encodePublicId('jny', row.journey_id),
+  id: encodePublicId('jen', row.id),
+  journey_id: encodePublicId('jrn', row.journey_id),
   version_number: versionNumber,
   customer_id: encodePublicId('cus', row.customer_id),
   status: row.status as Enrollment['status'],

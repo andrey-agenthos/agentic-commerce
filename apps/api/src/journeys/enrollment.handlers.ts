@@ -26,7 +26,7 @@ type In<O extends Operation> = z.output<O['input']>;
 export type EnrollmentDependencies = { audit: AuditWriter; executor: JourneyExecutor };
 
 async function findEnrollment(ref: string): Promise<EnrollmentRow> {
-  const id = decodePublicId('enr', ref);
+  const id = decodePublicId('jen', ref);
   if (!id) throw notFound('id');
   const [row] = await db
     .select()
@@ -184,7 +184,7 @@ export function enrollmentHandlers(deps: EnrollmentDependencies) {
             .where(eq(schema.journeyNodeStat.journey_version_id, version.id))
         : [];
       return {
-        journey_id: encodePublicId('jny', journey.id),
+        journey_id: encodePublicId('jrn', journey.id),
         version_number: version?.version_number ?? null,
         ...total,
         exit_reasons: reasons,

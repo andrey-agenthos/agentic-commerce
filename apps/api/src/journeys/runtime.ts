@@ -352,8 +352,8 @@ export class JourneyRuntime {
         'journey.step.failed',
         enrollment.journey_id,
         {
-          journey_id: encodePublicId('jny', enrollment.journey_id),
-          enrollment_id: encodePublicId('enr', enrollment.id),
+          journey_id: encodePublicId('jrn', enrollment.journey_id),
+          enrollment_id: encodePublicId('jen', enrollment.id),
           node_id: at,
           error_code: 'INTERNAL',
         },
@@ -397,10 +397,10 @@ export class JourneyRuntime {
       for (const step of waiting) await this.count(enrollment, step.node_id, { waiting_now: -1 });
       if (status === 'exited') await this.count(enrollment, nodeId, { exited_here: 1 });
     }
-    const journeyId = encodePublicId('jny', enrollment.journey_id);
+    const journeyId = encodePublicId('jrn', enrollment.journey_id);
     await emit(SYSTEM_EVENT_CONTEXT(enrollment.id), 'journey.exited', enrollment.journey_id, {
       journey_id: journeyId,
-      enrollment_id: encodePublicId('enr', enrollment.id),
+      enrollment_id: encodePublicId('jen', enrollment.id),
       customer_id: encodePublicId('cus', enrollment.customer_id),
       version_number: version.version_number,
       exit_reason: reason,

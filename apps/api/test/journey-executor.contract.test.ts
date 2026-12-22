@@ -250,7 +250,7 @@ beforeAll(async () => {
     }),
   );
   // The unconnected `false` ports would refuse a publish; the engines only need the version.
-  journeyId = decodePublicId('jny', journey.id)!;
+  journeyId = decodePublicId('jrn', journey.id)!;
   await t.app.inEnvironment(async () => {
     const [found] = await db.select().from(schema.journey).where(eq(schema.journey.id, journeyId));
     versionId = found!.draft_version_id!;

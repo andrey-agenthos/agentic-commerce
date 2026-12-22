@@ -149,7 +149,7 @@ const enrollments = (journey: Journey, person: Person) =>
       context: { coupons: Record<string, { code: string; voucher_code_id: string }> };
     }>(sql`
       select status, exit_reason, context from journey_enrollment
-       where journey_id = ${decodePublicId('jny', journey.id)}::uuid and customer_id = ${person.uuid}::uuid
+       where journey_id = ${decodePublicId('jrn', journey.id)}::uuid and customer_id = ${person.uuid}::uuid
        order by entered_at`);
     return found.rows;
   });

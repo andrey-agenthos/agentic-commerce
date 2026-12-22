@@ -150,7 +150,7 @@ export const journeyGet = registry.define({
   surface: 'admin',
   kind: 'get',
   title: 'Get an automation',
-  summary: 'One automation (`jny_…`) with its live version, when one is published.',
+  summary: 'One automation (`jrn_…`) with its live version, when one is published.',
   input: z.object({ id: Ref }),
   output: JourneySchema.extend({ active_version: JourneyVersionSchema.nullable() }),
   permissions: ['automations:read'],
@@ -385,7 +385,7 @@ export const enrollmentGet = registry.define({
   surface: 'admin',
   kind: 'get',
   title: 'Get one person’s run through an automation',
-  summary: 'The enrollment (`enr_…`) with what happened at every step.',
+  summary: 'The enrollment (`jen_…`) with what happened at every step.',
   input: z.object({ id: Ref }),
   output: EnrollmentSchema.extend({ steps: z.array(StepExecutionSchema) }),
   permissions: ['automations:read'],
@@ -418,7 +418,7 @@ const journeyEvent = (
     subjectType,
     description,
     data: z.object({ journey_id: z.string(), ...data }),
-    sample: { journey_id: 'jny_01JA00000000000000000000', ...sample },
+    sample: { journey_id: 'jrn_01JA00000000000000000000', ...sample },
     requiredPermission: 'automations:read',
   });
 
@@ -440,7 +440,7 @@ const enrollmentData = {
   version_number: z.number().int(),
 };
 const enrollmentSample = {
-  enrollment_id: 'enr_01JA00000000000000000000',
+  enrollment_id: 'jen_01JA00000000000000000000',
   customer_id: 'cus_01JA00000000000000000000',
   version_number: 1,
 };

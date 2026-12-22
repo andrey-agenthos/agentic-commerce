@@ -64,7 +64,7 @@ function requirePublish(context: OperationContext): void {
 }
 
 export async function findJourney(ref: string, lock = false): Promise<JourneyRow> {
-  const id = decodePublicId('jny', ref);
+  const id = decodePublicId('jrn', ref);
   if (!id) throw notFound('id');
   const query = db.select().from(schema.journey).where(eq(schema.journey.id, id)).limit(1);
   const [row] = await (lock ? query.for('update') : query);

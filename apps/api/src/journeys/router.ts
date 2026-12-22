@@ -296,10 +296,10 @@ export class SignalRouter {
           },
         })
         .where(eq(schema.journeyEnrollment.id, row.id));
-      const journeyId = encodePublicId('jny', row.journey_id);
+      const journeyId = encodePublicId('jrn', row.journey_id);
       await emit(SYSTEM_EVENT_CONTEXT(row.id), 'journey.converted', row.journey_id, {
         journey_id: journeyId,
-        enrollment_id: encodePublicId('enr', row.id),
+        enrollment_id: encodePublicId('jen', row.id),
         customer_id: encodePublicId('cus', row.customer_id),
         version_number: version.version_number,
         order_id: orderId,
@@ -453,10 +453,10 @@ export class SignalRouter {
       .onConflictDoNothing()
       .returning({ id: schema.journeyEnrollment.id });
     if (inserted.length === 0) return;
-    const journeyId = encodePublicId('jny', journey.id);
+    const journeyId = encodePublicId('jrn', journey.id);
     await emit(SYSTEM_EVENT_CONTEXT(id), 'journey.enrolled', journey.id, {
       journey_id: journeyId,
-      enrollment_id: encodePublicId('enr', id),
+      enrollment_id: encodePublicId('jen', id),
       customer_id: encodePublicId('cus', customerId),
       version_number: version.version_number,
     });
