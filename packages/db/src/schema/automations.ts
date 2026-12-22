@@ -59,7 +59,8 @@ export const DEFAULT_QUIET_HOURS = {
   push: QUIET,
   whatsapp: QUIET,
   viber: QUIET,
-  email: { enabled: false },
+  // BR-F19-164: marketing email waits until the morning too.
+  email: QUIET,
 } as const;
 export const DEFAULT_SANDBOX_ALLOWLIST = { emails: [], domains: [], phones: [] } as const;
 export const DEFAULT_UTM = {

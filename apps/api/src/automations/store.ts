@@ -2,7 +2,7 @@ import { ApiError, decodePublicId } from '@commerce/contracts';
 import { and, db, eq, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import { notFound } from '../attributes/support.js';
 import type { CustomerDirectory } from './ports.js';
-import { seedDefinitions } from './seeds.js';
+import { seedDefinitions, seedFrequencyCaps } from './seeds.js';
 
 // Row access of the F19.1 tables. Every call runs inside the caller's environment scope.
 
@@ -29,7 +29,10 @@ export async function ensureSettings(
     .values({ environment_id: environmentId, created_by_type: 'system' })
     .onConflictDoNothing()
     .returning();
-  if (inserted.length > 0) await seedDefinitions(environmentId);
+  if (inserted.length > 0) {
+    await seedDefinitions(environmentId);
+    await seedFrequencyCaps(environmentId, { emailActive: true });
+  }
   const row = await select();
   if (!row) throw new ApiError({ code: 'INTERNAL' });
   return row;

@@ -1,5 +1,5 @@
 import type { PropertiesSchema } from '@commerce/contracts';
-import { db, schema } from '@commerce/db';
+import { db, eq, schema, sql } from '@commerce/db';
 
 // F19 §8.2.5 standard behavioural events, §8.2.6 projected domain events and the seeded `tags`
 // attribute (BR-F19-05). Seeded once per environment with the automation settings row; the
@@ -218,4 +218,36 @@ export async function seedDefinitions(environmentId: string): Promise<void> {
       created_by_type: 'system',
     })
     .onConflictDoNothing();
+}
+
+const DAY_S = 24 * 3600;
+/** §5.27 seeded caps. */
+const SEEDED_CAPS = [
+  { name: 'Email: max 4 / 7 days', channel: 'email', max_messages: 4, window_seconds: 7 * DAY_S },
+  { name: 'SMS: max 2 / 7 days', channel: 'sms', max_messages: 2, window_seconds: 7 * DAY_S },
+  { name: 'Push: max 1 / day', channel: 'push', max_messages: 1, window_seconds: DAY_S },
+] as const;
+
+/**
+ * BR-F19-163: a new environment starts with the email cap switched on; SMS and push, and every
+ * cap of an environment that existed before, start switched off.
+ */
+export async function seedFrequencyCaps(
+  environmentId: string,
+  options: { emailActive: boolean },
+): Promise<void> {
+  await db.insert(schema.frequencyCapPolicy).values(
+    SEEDED_CAPS.map((cap) => ({
+      ...cap,
+      environment_id: environmentId,
+      is_active: options.emailActive && cap.channel === 'email',
+      created_by_type: 'system' as const,
+    })),
+  );
+  await db
+    .update(schema.automationSettings)
+    .set({
+      metadata: sql`${schema.automationSettings.metadata} || '{"frequency_caps_seeded": true}'::jsonb`,
+    })
+    .where(eq(schema.automationSettings.environment_id, environmentId));
 }
