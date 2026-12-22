@@ -14,6 +14,7 @@ export {
   SEO_TABS,
   SeoSettingsPage,
   patchOf as seoPatchOf,
+  robotsWarnings,
   valuesOf as seoValuesOf,
 } from './pages/seo-settings-page';
 export { seoSettingsQuery } from './api/queries';

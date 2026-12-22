@@ -3,9 +3,13 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
-import { seoPatchOf as patchOf, seoValuesOf as valuesOf } from '../src/features/content';
+import {
+  robotsWarnings,
+  seoPatchOf as patchOf,
+  seoValuesOf as valuesOf,
+} from '../src/features/content';
 
-/** F21.4: Settings › SEO (§12.8), the four tabs over seo_settings.get/update. */
+/** F21.4, F21.9: Settings › SEO (§12.8), its tabs over seo_settings.get/update. */
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const PATH = '/demo/webshop/production/settings/seo';
@@ -58,6 +62,38 @@ describe('SEO settings form', () => {
     });
     expect(patch.default_meta_description).toEqual({});
     expect(patch.expected_version).toBe(3);
+  });
+
+  it('keeps channel robots texts and stored custom URL values (F21.9)', () => {
+    const settings = {
+      ...SETTINGS,
+      robots_txt: { default: 'User-agent: *', pl: 'User-agent: *\nDisallow: /pl' },
+      sitemap_config: {
+        default: { custom_urls: [{ path: '/stores', priority: 0.4 }] },
+        channels: { pl: { enabled: false } },
+      },
+    };
+    const values = valuesOf(settings);
+    expect(values.sitemap.custom_urls).toBe('/stores');
+    values.robots = '';
+    values.sitemap.custom_urls = '/stores\n/about-us';
+    values.sitemap.types.page.enabled = false;
+    values.sitemap.types.product.priority = '0,9';
+    const patch = patchOf(values, settings);
+    expect(patch.robots_txt).toEqual({ pl: 'User-agent: *\nDisallow: /pl' });
+    expect(patch.sitemap_config.channels).toEqual({ pl: { enabled: false } });
+    expect(patch.sitemap_config.default.custom_urls).toEqual([
+      { path: '/stores', priority: 0.4 },
+      { path: '/about-us' },
+    ]);
+    expect(patch.sitemap_config.default.entity_types['page']).toMatchObject({ enabled: false });
+    expect(patch.sitemap_config.default.entity_types['product']).toMatchObject({ priority: 0.9 });
+  });
+
+  it('flags lines that are not robots.txt directives (BR-F21-55)', () => {
+    expect(robotsWarnings('User-agent: *\n# note\n\nDisalow /x\nNoindex: /y\nAllow: /')).toEqual([
+      4, 5,
+    ]);
   });
 });
 
@@ -113,6 +149,19 @@ describe('Settings › SEO', () => {
     expect(sent[1]?.body).toMatchObject({
       confirm_url_change: true,
       url_patterns: { product: '/p/{slug}' },
+    });
+  });
+
+  it('saves robots.txt and the sitemap switches (F21.9)', async () => {
+    const calls: Call[] = [];
+    render('?tab=robots', ['seo:read', 'seo:write'], calls);
+    const robots = await screen.findByLabelText('robots.txt');
+    await userEvent.type(robots, 'User-agent: *{enter}Disalow /x');
+    await screen.findByText('Lines 2 are not robots.txt directives; search engines ignore them.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('SEO settings saved.');
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
+      robots_txt: { default: 'User-agent: *\nDisalow /x' },
     });
   });
 
