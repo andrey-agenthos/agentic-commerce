@@ -389,6 +389,27 @@ export const m = {
     ui_element: 'button',
     max_length: 20,
   }),
+  gift: defineMessage({
+    key: 'hosted_checkout.summary.gift',
+    source: 'Free gift',
+    description: 'Tag of a free gift line in the order summary.',
+    ui_element: 'label',
+    max_length: 30,
+  }),
+  decline_gift: defineMessage({
+    key: 'hosted_checkout.summary.decline_gift',
+    source: 'No thanks',
+    description: 'Button that declines a free gift of a promotion.',
+    ui_element: 'button',
+    max_length: 30,
+  }),
+  minimum_order: defineMessage({
+    key: 'hosted_checkout.summary.minimum_order',
+    source: 'The minimum order is {minimum}. Add {missing} more to place the order.',
+    description:
+      'Banner of the order summary when the subtotal is below the channel minimum; amounts are formatted money.',
+    ui_element: 'message',
+  }),
   price_changed: defineMessage({
     key: 'hosted_checkout.summary.price_changed',
     source: 'Some prices changed since the items were added.',

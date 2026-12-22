@@ -273,6 +273,23 @@ export const hostedCheckoutPermalinkBuild = registry.define({
   http: { method: 'POST', path: '/hosted-checkout/permalink' },
 });
 
+export const hostedCheckoutUrlCreateAdmin = registry.define({
+  name: 'hosted_checkout.url_create_admin',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Create a hosted checkout link for a shopper',
+  summary:
+    'For support staff: a hosted checkout URL (§8.2) of an existing checkout to send to the shopper, valid 10 minutes and usable once. It carries no customer session: a checkout that belongs to a customer asks them to sign in. Errors as `hosted_checkout.url_create`.',
+  input: z.object({
+    checkout_id: z.string().min(1).max(100),
+    return_to: z.string().min(1).max(2048).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: z.object({ url: z.string(), expires_at: z.iso.datetime() }),
+  permissions: ['checkouts:recover'],
+  http: { method: 'POST', path: '/hosted-checkout/support-url' },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Storefront (§9.2)
 

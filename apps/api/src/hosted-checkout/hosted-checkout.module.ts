@@ -11,6 +11,7 @@ import {
   hostedCheckoutSettingsTranslationUpdate,
   hostedCheckoutSettingsUpdate,
   hostedCheckoutUrlCreate,
+  hostedCheckoutUrlCreateAdmin,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
@@ -59,6 +60,7 @@ export class HostedCheckoutModule implements OnModuleInit {
     this.handlers.implement(hostedCheckoutDisable, h.disable);
     this.handlers.implement(hostedCheckoutConfigGet, h.configGet);
     this.handlers.implement(hostedCheckoutUrlCreate, h.urlCreate);
+    this.handlers.implement(hostedCheckoutUrlCreateAdmin, h.urlCreateAdmin);
     this.handlers.implement(hostedCheckoutHandoffRedeem, h.handoffRedeem);
     this.handlers.implement(hostedCheckoutPermalinkBuild, h.permalinkBuild);
   }

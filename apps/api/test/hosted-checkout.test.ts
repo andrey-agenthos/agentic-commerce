@@ -508,6 +508,26 @@ describe('handoff (F30.4)', () => {
     expect(() => verifyHandoff(key, signHandoff(key, claims), new Date())).toThrow();
   });
 
+  it('gives support staff a link to an existing checkout (url_create_admin)', async () => {
+    const checkout = await cart();
+    const staff = await app.seedKey(['checkouts:read', 'checkouts:recover']);
+    const made = ok<{ url: string }>(
+      await app.call(staff, 'POST', '/hosted-checkout/support-url', { checkout_id: checkout.id }),
+    );
+    expect(made.url).toMatch(new RegExp(`/c/${checkout.id}#h=hco1\\.`));
+    const redeemed = ok(
+      await store(await managedKey(), 'POST', '/hosted-checkout/handoff', {
+        token: made.url.split('#h=')[1],
+      }),
+    );
+    expect(redeemed).toMatchObject({ checkout_id: checkout.id, customer_token: null });
+    const reader = await app.seedKey(['checkouts:read']);
+    expect(
+      (await app.call(reader, 'POST', '/hosted-checkout/support-url', { checkout_id: checkout.id }))
+        .status,
+    ).toBe(403);
+  });
+
   it('answers HOSTED_CHECKOUT_DISABLED once disabled', async () => {
     const checkout = await cart();
     ok(await post('/hosted-checkout/disable', { reason: 'test' }));
