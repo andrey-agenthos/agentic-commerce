@@ -43,7 +43,10 @@ function render(permissions: string[], calls: { url: string; body: unknown }[] =
     permissions,
     handle: (url, init) => {
       if (!url.startsWith('/env/api/stock-notification-request')) return undefined;
-      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      calls.push({
+        url,
+        body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
+      });
       if (url.includes('/summary')) return json(200, SUMMARY);
       if (url.includes('/dispatch-now'))
         return json(200, { wave_id: 'wav_1', queued: 3, failed: 0, pending: 0 });
