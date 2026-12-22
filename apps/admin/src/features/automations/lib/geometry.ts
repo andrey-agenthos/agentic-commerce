@@ -19,6 +19,30 @@ export type Positions = Map<string, Point>;
 export const cardHeight = (graph: JourneyGraph, node: JourneyNode) =>
   CARD_HEIGHT + (shownPorts(graph, node).length > 1 ? PORTS_HEIGHT : 0);
 
+type View = { x: number; y: number; zoom: number; width: number; height: number };
+type Box = Point & { width: number; height: number };
+
+/**
+ * Whether the overview map, in the bottom right corner, only gets in the way: every card is on
+ * screen, so there is nowhere to go, and one of them is under it.
+ */
+export function mapInTheWay(
+  cards: readonly Box[],
+  view: View,
+  map: { width: number; height: number },
+) {
+  let covered = false;
+  for (const card of cards) {
+    const left = card.x * view.zoom + view.x;
+    const top = card.y * view.zoom + view.y;
+    const right = left + card.width * view.zoom;
+    const bottom = top + card.height * view.zoom;
+    if (left < 0 || top < 0 || right > view.width || bottom > view.height) return false;
+    if (right > view.width - map.width && bottom > view.height - map.height) covered = true;
+  }
+  return covered;
+}
+
 /** Where output `index` of `count` leaves a card, from its left edge. */
 export const portOffset = (index: number, count: number) => (CARD_WIDTH * (index + 0.5)) / count;
 

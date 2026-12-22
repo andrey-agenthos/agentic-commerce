@@ -293,8 +293,8 @@ it('brings the shopper back with the discount and counts the order (AC-F19-97)',
   expect(after.total).toMatchObject({ orders: 1, revenue });
   // The steps come in the order of the automation, and only the clicked email gets the order.
   expect(after.steps.map((step) => [step.email_name, step.orders])).toEqual([
-    ['Abandoned cart – 1', 0],
-    ['Abandoned cart – 2', 1],
+    ['Cart reminder', 0],
+    ['Cart with a discount', 1],
   ]);
 }, 120_000);
 

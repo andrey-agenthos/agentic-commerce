@@ -34,7 +34,7 @@ import type { OperationContext, OperationHandlers } from '../../gateway/handlers
 import { invoke } from '../../gateway/invoke.js';
 import { findJourney, type definitionHandlers } from '../definition.handlers.js';
 import { presentJourney, type JourneyRow } from '../present.js';
-import { seedContent, seedLanguage } from './emails.js';
+import { seedContent, seedLanguage, seedName } from './emails.js';
 
 /** What `journey.recipe_settings` holds. */
 export type StoredRecipe = {
@@ -195,7 +195,6 @@ export function recipeHandlers(deps: {
   async function templatesFor(
     context: OperationContext,
     key: RecipeKey,
-    name: string,
     settings: AnyRecipeSettings,
     stored: StoredRecipe | null,
   ): Promise<Partial<Record<RecipeEmail, string>>> {
@@ -220,7 +219,7 @@ export function recipeHandlers(deps: {
           channel: 'email',
           editor: 'visual',
           category: 'marketing',
-          name: `${name} – ${String(wanted.indexOf(email) + 1)}`.slice(0, 120),
+          name: seedName(email, seedLanguage(fallback)),
           default_locale: fallback,
           contents: Object.fromEntries(
             languages.map((locale) => [locale, seedContent(email, seedLanguage(locale))]),
@@ -253,7 +252,7 @@ export function recipeHandlers(deps: {
       key === 'win_back'
         ? await audienceFor(context, name, settings as RecipeSettings['win_back'], stored)
         : null;
-    const templates = await templatesFor(context, key, name, settings, stored);
+    const templates = await templatesFor(context, key, settings, stored);
     const compiled = compileRecipe(key, settings as never, {
       templates,
       voucherId: voucher.id,

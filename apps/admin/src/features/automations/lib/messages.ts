@@ -51,11 +51,14 @@ export const automationsMessages = {
   }),
   count: defineMessage({
     key: 'campaigns.automations.count',
-    source: '{count} automations',
+    source: '{total, plural, one {{count} automation} other {{count} automations}}',
     description: 'How many automations there are.',
     ui_element: 'label',
     max_length: 30,
-    placeholders: [{ name: 'count', type: 'string', example: '3' }],
+    placeholders: [
+      { name: 'count', type: 'string', example: '3' },
+      { name: 'total', type: 'plural', example: 3 },
+    ],
   }),
   columnState: defineMessage({
     key: 'campaigns.automations.column_state',

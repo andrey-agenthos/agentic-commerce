@@ -156,6 +156,8 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
     total === undefined
       ? null
       : t(definition.countLabel, {
+          // For the plural form; `count` is already formatted.
+          total,
           count: t(
             total > PLATEAU || query.data?.total_count_is_estimate
               ? listMessages.countAtLeast

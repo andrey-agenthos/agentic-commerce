@@ -2517,7 +2517,7 @@ start (checkout.abandoned, 15 min after the last activity by default)
 #### 8.15.1 Framework
 
 - The recipe catalog is **code-defined and versioned** (global, not a table): `{key, name, category, description, single_instance, requires: [modules/conditions], settings_schema, default_settings, compile(settings, env) → {journey fields, version: {trigger_config, entry_filter, re_entry, concurrency, exit_conditions, goal, graph}}, seed_templates[], supersedes_notifications[]}`.
-- `journey.create_from_recipe {recipe_key, settings}` compiles a **draft** journey with `recipe_key`, `recipe_version`, `recipe_settings` and seeds templates (copied into the environment as normal `message_template`s named `<Recipe> – Email 1`, editable, all environment locales from the platform's translated defaults where available: en, pl, de, fr, es, it, nl, cs; others fall back to `en`).
+- `journey.create_from_recipe {recipe_key, settings}` compiles a **draft** journey with `recipe_key`, `recipe_version`, `recipe_settings` and seeds templates (copied into the environment as normal `message_template`s named after what they are for in the environment's default language, e.g. *Cart reminder*, the same name on the cards, in the setup and in the email list; editable, all environment locales from the platform's translated defaults where available: en, pl, de, fr, es, it, nl, cs; others fall back to `en`).
 - Editing settings recompiles the draft graph (node ids are stable per recipe so migrations map 1:1). Publishing follows §8.8.1 (default policy `migrate`).
 - "Customize in canvas" ⇒ `is_recipe_detached = true` (BR-F19-67).
 - Upgrading a recipe version (platform ships R1 v2) is offered, never automatic.

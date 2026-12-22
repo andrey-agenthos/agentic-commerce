@@ -62,6 +62,74 @@ const SHARED: Record<SeedLanguage, Shared> = {
   },
 };
 
+/** What the merchant calls each email: the names the setup form shows before it is saved. */
+const NAMES: Record<RecipeEmail, Record<SeedLanguage, string>> = {
+  reminder: {
+    en: 'Cart reminder',
+    bs: 'Podsjetnik na korpu',
+    hr: 'Podsjetnik na košaricu',
+    sr: 'Podsetnik na korpu',
+  },
+  offer: {
+    en: 'Cart with a discount',
+    bs: 'Korpa s popustom',
+    hr: 'Košarica s popustom',
+    sr: 'Korpa sa popustom',
+  },
+  expiring: {
+    en: 'Code expires soon',
+    bs: 'Kod uskoro ističe',
+    hr: 'Kod uskoro ističe',
+    sr: 'Kod uskoro ističe',
+  },
+  still_there: {
+    en: 'Cart is still here',
+    bs: 'Korpa je još tu',
+    hr: 'Košarica je još tu',
+    sr: 'Korpa je još tu',
+  },
+  last_call: {
+    en: 'Last reminder',
+    bs: 'Posljednji podsjetnik',
+    hr: 'Posljednji podsjetnik',
+    sr: 'Poslednji podsetnik',
+  },
+  welcome: { en: 'Welcome', bs: 'Dobrodošlica', hr: 'Dobrodošlica', sr: 'Dobrodošlica' },
+  welcome_code: {
+    en: 'Welcome with a discount',
+    bs: 'Dobrodošlica s popustom',
+    hr: 'Dobrodošlica s popustom',
+    sr: 'Dobrodošlica sa popustom',
+  },
+  follow_up: {
+    en: 'Something to like',
+    bs: 'Nešto za vas',
+    hr: 'Nešto za vas',
+    sr: 'Nešto za vas',
+  },
+  thank_you: {
+    en: 'Thank you and care tips',
+    bs: 'Zahvalnica i savjeti za održavanje',
+    hr: 'Zahvalnica i savjeti za održavanje',
+    sr: 'Zahvalnica i saveti za održavanje',
+  },
+  miss_you: {
+    en: 'We miss you',
+    bs: 'Nedostajete nam',
+    hr: 'Nedostajete nam',
+    sr: 'Nedostajete nam',
+  },
+  come_back_code: {
+    en: 'Discount to come back',
+    bs: 'Popust za povratak',
+    hr: 'Popust za povratak',
+    sr: 'Popust za povratak',
+  },
+  come_back: { en: 'Come back', bs: 'Vratite se', hr: 'Vratite se', sr: 'Vratite se' },
+};
+
+export const seedName = (email: RecipeEmail, language: SeedLanguage) => NAMES[email][language];
+
 type Copy = { subject: string; preheader: string; heading: string; body: string };
 
 /** In subjects and preheaders `{value}` and `{expiry}` become the code's value and date. */

@@ -114,13 +114,42 @@ const JOURNEY = {
   version: 1,
 };
 
-const empty = { items: [], page_info: page };
 const recipeStates = [
   'abandoned_cart',
   'welcome_series',
   'post_purchase_thank_you',
   'win_back',
 ].map((key) => ({ key, journey: null, settings: null, templates: {} }));
+/** The saved emails; none are found unless a test says so. */
+let emailNames: { id: string; name: string }[] = [];
+const EMAIL = {
+  id: 'tpl_1',
+  key: 'welcome',
+  name: 'Welcome',
+  kind: 'message',
+  channel: 'email',
+  category: 'marketing',
+  editor: 'code',
+  layout_template_id: null,
+  is_system: false,
+  system_key: null,
+  description: null,
+  folder: null,
+  tags: [],
+  usage: { journeys: [], broadcasts: [], notifications: [] },
+  status: 'active',
+  published: null,
+  draft: {
+    version_number: 1,
+    status: 'draft',
+    locales: ['bs'],
+    published_at: null,
+    updated_at: STAMP,
+  },
+  version: 1,
+  created_at: STAMP,
+  updated_at: STAMP,
+};
 let recipes = recipeList.output.parse({ items: recipeStates });
 
 type Fake = {
@@ -183,7 +212,14 @@ function fakeApi(options: Fake = {}) {
       return json(journeyCreateFromRecipe.output.parse(JOURNEY));
     }
     if (url.includes('/recipe')) return json(recipes);
-    if (url.includes('/template')) return json(templateList.output.parse(empty));
+    if (url.includes('/template')) {
+      return json(
+        templateList.output.parse({
+          items: emailNames.map((email) => ({ ...EMAIL, ...email })),
+          page_info: page,
+        }),
+      );
+    }
     if (url.includes('/validate')) {
       return json(
         journeyValidate.output.parse({
@@ -261,6 +297,7 @@ describe('the Automations tab (F19 §12.0.3, F19.18)', () => {
     expect(screen.getByRole('searchbox')).toBeVisible();
     expect(screen.queryByRole('listitem', { name: 'Win back customers' })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/journey|trigger|payload/i);
+    expect(screen.getByText('1 automation')).toBeVisible();
     // What the emails brought in needs the right to see them.
     expect(screen.queryByText('Revenue')).not.toBeInTheDocument();
   });
@@ -369,6 +406,19 @@ describe('the setup of a ready-made automation (F19 §8.15.0)', () => {
     });
   });
 
+  it('calls a saved email by its own name, on the card and in the panel', async () => {
+    await withRecipe(async () => {
+      emailNames = [{ id: 'tpl_1', name: 'Come and get it' }];
+      try {
+        editor({ journey: { recipe_key: 'abandoned_cart' } });
+        const emails = await screen.findByRole('region', { name: 'Your emails' });
+        expect(await within(emails).findByText('Come and get it')).toBeVisible();
+      } finally {
+        emailNames = [];
+      }
+    });
+  });
+
   it('says that changing a step ends the short setup, before it does (BR-F19-67)', async () => {
     await withRecipe(async () => {
       const user = userEvent.setup();
@@ -423,6 +473,21 @@ describe('the step editor (F19 §12.0.3, F19.18)', () => {
     expect(document.body.innerHTML.match(/aria-roledescription="(node|edge)"|Edge from/)?.[0]).toBe(
       undefined,
     );
+  });
+
+  it('has the secondary buttons in one menu for a phone', async () => {
+    const user = userEvent.setup();
+    editor();
+    await card('Step 1: Wait');
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Tidy up',
+      '1 problem',
+      'Settings',
+      'Customers',
+    ]);
+    await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeVisible();
   });
 
   it('keeps the sidebar as icons while the editor is open', async () => {

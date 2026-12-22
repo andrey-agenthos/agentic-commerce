@@ -9,7 +9,8 @@ import {
 } from '@commerce/contracts';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
-import { ReactFlowProvider } from '@xyflow/react';
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
+import { Network } from 'lucide-react';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { resultsMessages } from '../../results';
@@ -25,8 +26,10 @@ import {
   useCollapsedSidebar,
 } from '../../../shared/ui';
 import { automationQuery, draftQuery, problemsQuery, recipesQuery } from '../api/queries';
+import { FIT_VIEW } from '../components/canvas/view-controls';
 import { CanvasToolbar } from '../components/canvas-toolbar';
 import { CustomersPanel } from '../components/customers-panel';
+import { EditorActions, type EditorAction } from '../components/editor-actions';
 import { PublishDialog, StopDialog } from '../components/lifecycle-dialogs';
 import { SettingsPanel } from '../components/settings-panel';
 import { SetupPanel } from '../components/setup-panel';
@@ -65,6 +68,7 @@ function Editor() {
   useNamespaces(['campaigns']);
   useCollapsedSidebar();
   const t = useT();
+  const { fitView } = useReactFlow();
   const router = useRouter();
   const params = route.useParams();
   const { journeyId } = params;
@@ -271,6 +275,68 @@ function Editor() {
   const step = node && node.type !== 'trigger' ? node : null;
   const Icon = step ? STEP_ICONS[step.type as keyof typeof STEP_ICONS] : null;
 
+  const running = granted('automations:publish') && item.status === 'active';
+  const paused = granted('automations:publish') && item.status === 'paused';
+  const open = (next: Panel) => () => {
+    setPanel(next);
+  };
+  const actions: EditorAction[] = [
+    ...(locked
+      ? []
+      : [
+          {
+            key: 'tidy',
+            icon: Network,
+            label: t(c.tidy),
+            disabled: previewing,
+            run: () => {
+              edit({ layout: {} });
+              requestAnimationFrame(() => {
+                void fitView(FIT_VIEW);
+              });
+            },
+          },
+        ]),
+    { key: 'problems', label: t(m.problems, { count: found.length }), run: open('problems') },
+    { key: 'settings', label: t(m.settings), run: open('settings') },
+    { key: 'customers', label: t(m.customers), run: open('customers') },
+    ...(running
+      ? [
+          {
+            key: 'pause',
+            label: t(m.pause),
+            disabled: pause.isPending,
+            run: () => {
+              pause.mutate();
+            },
+          },
+        ]
+      : []),
+    ...(paused
+      ? [
+          {
+            key: 'resume',
+            label: t(m.resume),
+            disabled: resume.isPending,
+            run: () => {
+              resume.mutate();
+            },
+          },
+        ]
+      : []),
+    ...(running || paused
+      ? [
+          {
+            key: 'stop',
+            label: t(m.stop),
+            run: () => {
+              setDialog('stop');
+            },
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader
@@ -281,65 +347,11 @@ function Editor() {
               <CanvasToolbar
                 canUndo={editing.canUndo}
                 canRedo={editing.canRedo}
-                canTidy={!previewing}
                 onUndo={travel(editing.undo)}
                 onRedo={travel(editing.redo)}
-                onTidy={() => {
-                  edit({ layout: {} });
-                }}
               />
             )}
-            <Button
-              onClick={() => {
-                setPanel('problems');
-              }}
-            >
-              {t(m.problems, { count: found.length })}
-            </Button>
-            <Button
-              onClick={() => {
-                setPanel('settings');
-              }}
-            >
-              {t(m.settings)}
-            </Button>
-            <Button
-              onClick={() => {
-                setPanel('customers');
-              }}
-            >
-              {t(m.customers)}
-            </Button>
-            {granted('automations:publish') && item.status === 'active' ? (
-              <Button
-                disabled={pause.isPending}
-                onClick={() => {
-                  pause.mutate();
-                }}
-              >
-                {t(m.pause)}
-              </Button>
-            ) : null}
-            {granted('automations:publish') && item.status === 'paused' ? (
-              <Button
-                disabled={resume.isPending}
-                onClick={() => {
-                  resume.mutate();
-                }}
-              >
-                {t(m.resume)}
-              </Button>
-            ) : null}
-            {granted('automations:publish') &&
-            (item.status === 'active' || item.status === 'paused') ? (
-              <Button
-                onClick={() => {
-                  setDialog('stop');
-                }}
-              >
-                {t(m.stop)}
-              </Button>
-            ) : null}
+            <EditorActions actions={actions} />
             {granted('automations:publish') && !over ? (
               <Button
                 variant="primary"

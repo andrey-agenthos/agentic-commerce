@@ -39,7 +39,7 @@ export function Pagination({
       aria-label={t(listMessages.pagination)}
       className="border-border bg-panel flex h-11 shrink-0 items-center gap-3 border-t px-4"
     >
-      <span className="num text-muted-fg">{summary}</span>
+      <span className="num text-muted-fg min-w-0 truncate">{summary}</span>
       {selected ? (
         <span className="bg-accent glow-selected rounded-full px-2.5 py-0.5 text-xs font-medium text-white">
           {selected}
@@ -48,8 +48,8 @@ export function Pagination({
       <span className="text-muted-fg ml-auto hidden text-xs xl:block">
         {t(listMessages.keyboardHint)}
       </span>
-      <label className="text-muted-fg flex items-center gap-2 text-xs">
-        {t(listMessages.pageSize)}
+      <label className="text-muted-fg flex shrink-0 items-center gap-2 text-xs">
+        <span className="whitespace-nowrap max-sm:sr-only">{t(listMessages.pageSize)}</span>
         <Select
           className="h-7 w-auto text-xs"
           value={String(size)}
@@ -59,7 +59,7 @@ export function Pagination({
           options={sizes.map((option) => ({ value: String(option), label: String(option) }))}
         />
       </label>
-      <span className="flex gap-1">
+      <span className="flex shrink-0 gap-1">
         <Button
           size="sm"
           aria-label={t(listMessages.previous)}

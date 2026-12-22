@@ -19,7 +19,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch, type Resolver } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
 import { Button, Input, Select, Switch, useToast } from '../../../shared/ui';
-import { discountsQuery } from '../api/queries';
+import { discountsQuery, emailsQuery } from '../api/queries';
 import { canvasMessages as c } from '../lib/canvas-messages';
 import { failureOf, problemText, type Problem } from '../lib/errors';
 import { environmentParams } from '../lib/params';
@@ -127,6 +127,8 @@ export function SetupPanel({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature is the answers
   }, [signature]);
+  // A saved email goes by its own name, as on the cards: the merchant may have renamed it.
+  const emails = useQuery({ ...emailsQuery(client, environmentId), enabled: journey !== null });
   const discounted = 'discount' in defaults && watched['discount'] === true;
   const discounts = useQuery({
     ...discountsQuery(client, environmentId),
@@ -271,7 +273,10 @@ export function SetupPanel({
             <ul className="flex flex-col">
               {savedEmails.map(({ email, id }) => (
                 <li key={email} className="flex items-center justify-between gap-3 py-1 text-sm">
-                  <span>{t(recipeEmailNames[email])}</span>
+                  <span>
+                    {emails.data?.items.find((item) => item.id === id)?.name ??
+                      t(recipeEmailNames[email])}
+                  </span>
                   <Link
                     to="/$orgSlug/$storeSlug/$envSlug/templates/$templateId"
                     params={{ ...params, templateId: id }}
