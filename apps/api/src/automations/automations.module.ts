@@ -74,6 +74,12 @@ import {
   notificationSettingList,
   notificationSettingUpdate,
   templateResetToDefault,
+  segmentCreate,
+  segmentDelete,
+  segmentGet,
+  segmentList,
+  segmentPreview,
+  segmentUpdate,
   type Order,
   type StoreSettings,
 } from '@commerce/contracts';
@@ -91,6 +97,8 @@ import { ModuleRef } from '@nestjs/core';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { IntegrationService } from '../integrations/service.js';
 import { attributeHandlers } from './attribute.handlers.js';
+import { AUDIENCE_COMPARE_JOB, audienceCompareTick, LateBoundAudienceUsage } from './audiences.js';
+import { segmentHandlers } from './segment.handlers.js';
 import { CONSENT_EXPIRY_JOB, consentExpiryTick } from './consent.js';
 import { consentHandlers } from './consent.handlers.js';
 import { MessagingDelivery } from './delivery.js';
@@ -140,7 +148,8 @@ const AUTOMATION_OPTIONS = Symbol('AUTOMATION_OPTIONS');
  * caps, quiet hours, routing, retries), delivery webhooks, open and click tracking, the message
  * log and the messaging analytics. F19.12: transactional notifications (catalog, seeded system
  * templates, settings, the dispatch of domain events stored by the worker's consumer, staff
- * recipients, the double opt-in confirmation and sender alerts).
+ * recipients, the double opt-in confirmation and sender alerts). F19.5 part 1: audiences and
+ * their daily comparison.
  */
 @Module({})
 export class AutomationsModule
@@ -148,6 +157,8 @@ export class AutomationsModule
 {
   readonly #log = new Logger('AutomationsModule');
   readonly #jobs: RunningJobs[] = [];
+  /** Which audiences start an automation; the engine binds the real answer (F19.14). */
+  readonly audienceUsage = new LateBoundAudienceUsage();
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -269,6 +280,13 @@ export class AutomationsModule
     this.handlers.implement(notificationSettingUpdate, n.update);
     this.handlers.implement(notificationSendManual, n.sendManual);
     this.handlers.implement(templateResetToDefault, n.resetToDefault);
+    const seg = segmentHandlers(this.deps, this.audienceUsage);
+    this.handlers.implement(segmentCreate, seg.create);
+    this.handlers.implement(segmentUpdate, seg.update);
+    this.handlers.implement(segmentGet, seg.get);
+    this.handlers.implement(segmentList, seg.list);
+    this.handlers.implement(segmentDelete, seg.delete);
+    this.handlers.implement(segmentPreview, seg.preview);
     // F19.8 / F19.7 ports delivered by the notifications (unless a test passes its own).
     if (!this.options.consentNotifications) {
       this.deps.consentNotifications = new NotificationConsentSender(
@@ -411,6 +429,14 @@ export class AutomationsModule
         connection,
         onError,
       }),
+    );
+    // F19 §8.5: daily counts, and who entered or left the audiences automations start from.
+    this.#jobs.push(
+      startJobProcessor(
+        AUDIENCE_COMPARE_JOB,
+        () => audienceCompareTick(this.audienceUsage, this.deps.now()),
+        { connection, onError },
+      ),
     );
     // F19 §5.1: rendered bodies past message_body_retention_days.
     this.#jobs.push(

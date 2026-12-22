@@ -326,6 +326,7 @@ export * from './operations/messaging.js';
 export * from './operations/messaging-consent.js';
 export * from './operations/message-templates.js';
 export * from './operations/messages.js';
+export * from './operations/segments.js';
 export * from './operations/notifications.js';
 export * from './notifications.js';
 export {

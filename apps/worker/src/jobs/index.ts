@@ -62,6 +62,8 @@ export const jobs: ScheduledJob[] = [
   { name: 'automations.profile_backfill', everyMs: HOUR_MS },
   // F19.7 §7.6: DNS checks of pending sender identities and tracking domains, verified ones every 24 h; processed by the API (`AutomationsModule`).
   { name: 'automations.sender_verification', everyMs: 15 * MINUTE_MS },
+  // F19.5 §8.5: audience counts and who entered the audiences automations start from; processed by the API (`AutomationsModule`).
+  { name: 'automations.audience_compare', everyMs: 24 * HOUR_MS },
   // F19.8 BR-F19-74: double opt-in consents unconfirmed after 7 days go back to not_set; processed by the API (`AutomationsModule`).
   { name: 'automations.consent_expiry', everyMs: HOUR_MS },
   // F18.14 §8.14: unpaid order reminders, expiry and overdue alerts, draft expiry, expired-order cleanup; processed by the API (`OrdersModule`).
