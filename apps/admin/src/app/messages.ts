@@ -45,6 +45,7 @@ export const shellMessages = {
   pages: {
     homeTitle: defineMessage({ key: 'pages.home.title', source: 'Home' }),
     ordersTitle: defineMessage({ key: 'pages.orders.title', source: 'Orders' }),
+    draftOrdersTitle: defineMessage({ key: 'pages.draft_orders.title', source: 'Draft orders' }),
     returnsTitle: defineMessage({ key: 'pages.returns.title', source: 'Returns' }),
     upgradeTitle: defineMessage({ key: 'pages.upgrade.title', source: 'Upgrade' }),
     taxesTitle: defineMessage({ key: 'pages.taxes.title', source: 'Taxes' }),

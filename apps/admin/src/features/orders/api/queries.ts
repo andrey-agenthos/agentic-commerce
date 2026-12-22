@@ -1,6 +1,7 @@
 import {
   channelList,
   channelOrderSettingsGet,
+  draftOrderGet,
   orderGet,
   orderTimeline,
   returnGet,
@@ -49,4 +50,9 @@ export function draftChannelsQuery(client: ApiClientOptions, environmentId: stri
 /** F18 §12.5: one return with its lines. */
 export function returnQuery(client: ApiClientOptions, environmentId: string, id: string) {
   return queryOptions(operationQueryOptions({ ...client, environmentId }, returnGet, { id }));
+}
+
+/** F18 §12.6: one draft order with what completion still needs. */
+export function draftQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(operationQueryOptions({ ...client, environmentId }, draftOrderGet, { id }));
 }
