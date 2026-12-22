@@ -38,18 +38,20 @@ export function slugChange(envelope: EventEnvelope): [string, string] | null {
   return [before, after];
 }
 
+const isSet = (value: unknown) => value !== null && value !== undefined;
+
 /** BR-F21-44: only an entity that is or was public gets an automatic redirect. */
 export function wasPublic(kind: Kind, data: unknown): boolean {
   const snapshot = (data ?? {}) as Record<string, unknown>;
   switch (kind) {
     case 'product':
-      return snapshot['first_published_at'] != null || snapshot['status'] === 'active';
+      return isSet(snapshot['first_published_at']) || snapshot['status'] === 'active';
     case 'collection': {
       const listings = snapshot['channel_listings'];
       return (
         Array.isArray(listings) &&
         listings.some((listing: Record<string, unknown>) => {
-          return listing['is_published'] === true || listing['published_at'] != null;
+          return listing['is_published'] === true || isSet(listing['published_at']);
         })
       );
     }
@@ -115,7 +117,7 @@ function present(row: RedirectRow) {
     starts_at: iso(row.starts_at),
     expires_at: iso(row.expires_at),
     note: row.note,
-    hit_count: Number(row.hit_count),
+    hit_count: row.hit_count,
     last_hit_at: iso(row.last_hit_at),
     version: row.version,
     created_at: iso(row.created_at),
