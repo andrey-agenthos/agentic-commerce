@@ -166,6 +166,37 @@ describe('redirects (F21 §9.4, §9.6)', () => {
     expect(errorOf(again)?.code).toBe('UNIQUE');
   });
 
+  it('counts the hits a storefront lookup answers and filters by them (F21.5, US-F21-25)', async () => {
+    const made = await post('/url-redirect', {
+      source_path: '/counted',
+      target_type: 'path',
+      target_path: '/c/shoes',
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const id = (made.body as { id: string }).id;
+    const read = async () =>
+      (await app.call(reader, 'GET', `/url-redirect/${id}`)).body as {
+        hit_count: number;
+        last_hit_at: string | null;
+      };
+    expect(await read()).toMatchObject({ hit_count: 0, last_hit_at: null });
+    await lookup('/counted');
+    await lookup('/sr/counted');
+    const after = await read();
+    expect(after.hit_count).toBe(2);
+    expect(after.last_hit_at).not.toBeNull();
+    // A Test URL check from the dashboard is no hit.
+    await post('/url-redirect/test', { path: '/counted' });
+    expect((await read()).hit_count).toBe(2);
+
+    const filter = encodeURIComponent(JSON.stringify({ hit_count: { gte: 2 } }));
+    const listed = await app.call(reader, 'GET', `/url-redirect?filter=${filter}`);
+    expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+    const items = listed.body['items'] as { id: string; hit_count: number }[];
+    expect(items.map((item) => item.id)).toContain(id);
+    expect(items.every((item) => item.hit_count >= 2)).toBe(true);
+  });
+
   it('refuses reserved sources, loops and bad patterns', async () => {
     expect(
       errorOf(

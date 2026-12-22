@@ -74,6 +74,8 @@ const LIST_SPEC: ListSpec = {
     origin: ['eq', 'in'],
     is_enabled: ['eq'],
     target_type: ['eq', 'in'],
+    hit_count: ['eq', 'gte', 'lte', 'gt', 'lt', 'between'],
+    last_hit_at: ['gte', 'lte', 'gt', 'lt', 'between', 'is_null'],
   },
   sortable: ['source_path', 'hit_count', 'last_hit_at', 'created_at', 'priority'],
   defaultSort: [{ field: 'created_at', direction: 'desc' }],
@@ -95,6 +97,8 @@ const FILTER_COLUMNS: FilterColumns = {
   origin: { expr: sql`origin`, type: 'text' },
   is_enabled: { expr: sql`is_enabled`, type: 'boolean' },
   target_type: { expr: sql`target_type`, type: 'text' },
+  hit_count: { expr: sql`hit_count`, type: 'number' },
+  last_hit_at: { expr: sql`last_hit_at`, type: 'timestamp' },
 };
 const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 const actorColumns = (context: OperationContext) => ({

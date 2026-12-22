@@ -213,6 +213,13 @@ export const redirectsList: ListDefinition<RedirectRow> = {
       sortable: true,
       default: true,
     },
+    {
+      key: 'last_hit_at',
+      label: m.redirects.columns.lastHit,
+      type: 'datetime',
+      sortable: true,
+      default: true,
+    },
     { key: 'is_enabled', label: m.redirects.columns.enabled, type: 'boolean', default: true },
     {
       key: 'created_at',
@@ -241,6 +248,8 @@ export const redirectsList: ListDefinition<RedirectRow> = {
         label: m.redirects.origins[value],
       })),
     },
+    { key: 'hit_count', label: m.redirects.filters.hits, editor: 'number_range' },
+    { key: 'last_hit_at', label: m.redirects.filters.lastHit, editor: 'date_range' },
   ],
   bulkActions: [
     {

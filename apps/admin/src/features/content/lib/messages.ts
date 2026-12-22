@@ -234,12 +234,15 @@ export const contentMessages = {
       status: m('redirects.column.status', 'Status code'),
       origin: m('redirects.column.origin', 'Origin'),
       hits: m('redirects.column.hits', 'Hits'),
+      lastHit: m('redirects.column.last_hit', 'Last hit'),
       enabled: m('redirects.column.enabled', 'Enabled'),
       created: m('redirects.column.created', 'Created'),
     },
     filters: {
       matchType: m('redirects.filter.match_type', 'Match type'),
       origin: m('redirects.filter.origin', 'Origin'),
+      hits: m('redirects.filter.hits', 'Hits'),
+      lastHit: m('redirects.filter.last_hit', 'Last hit'),
     },
     matchTypes: {
       exact: m('redirects.match.exact', 'Exact'),

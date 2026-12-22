@@ -1,6 +1,6 @@
 // F21 §9.4, §9.6 URL redirects (slice F21.5, MVP part) and their events (§10.1). Handlers:
 // apps/api/src/content. Bulk create (the dashboard CSV import) and bulk delete/enable/disable by
-// ids came with F21.14 (MVP part); F23 import/export jobs, purge and hit flushing come later;
+// ids came with F21.14 (MVP part), hit counting with F21.5; F23 import/export jobs and purge come later;
 // route resolution with live entities (`route.resolve`) with F21.6.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
@@ -165,7 +165,7 @@ export const urlRedirectList = registry.define({
   kind: 'list',
   title: 'List redirects',
   summary:
-    'Redirects of the environment; `search` finds source and target substrings. Filters: match_type, status_code, origin, is_enabled, target_type.',
+    'Redirects of the environment; `search` finds source and target substrings. Filters: match_type, status_code, origin, is_enabled, target_type, hit_count, last_hit_at. Storefront lookups count hits.',
   input: listInput(),
   output: listOutput(UrlRedirectSchema),
   permissions: ['seo:read'],
