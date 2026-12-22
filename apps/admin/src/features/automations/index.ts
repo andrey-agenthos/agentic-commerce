@@ -4,3 +4,5 @@ export { RecipeSetup } from './components/recipe-setup';
 export { AutomationEditorPage } from './pages/automation-editor-page';
 export { automationsMessages } from './lib/messages';
 export { editorMessages } from './lib/editor-messages';
+export { setupMessages, recipeNames } from './lib/setup-messages';
+export { insertStep, removeStep, stepNumbers } from './lib/graph';

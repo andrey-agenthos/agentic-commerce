@@ -1,3 +1,4 @@
+import type { MessageDescriptor } from '@commerce/messages';
 import { callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
   defaultRecipeSettings,
@@ -24,7 +25,12 @@ import type { AutomationPermissions } from './automations-tab';
 import { RecipePreview } from './recipe-preview';
 
 type Values = Record<string, number | boolean | string | null>;
-type NumberField = { name: string; label: typeof m.name; hint?: typeof m.name; locked?: boolean };
+type NumberField = {
+  name: string;
+  label: MessageDescriptor;
+  hint?: MessageDescriptor;
+  locked?: boolean;
+};
 
 export type SetupPermissions = AutomationPermissions & {
   discounts: boolean;

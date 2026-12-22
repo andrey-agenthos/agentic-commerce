@@ -126,6 +126,15 @@ export function AutomationEditorPage() {
   }
   const item = journey.data;
   const version = (writable ? draft.data : item?.active_version) ?? null;
+  if (item && !writable && !version) {
+    // There is no live version to show, and the unpublished one needs the right to change it.
+    return (
+      <>
+        <PageHeader title={item.name} />
+        <p className="text-muted-fg px-4 py-2 text-sm">{t(m.readOnly)}</p>
+      </>
+    );
+  }
   if (!item || !version) return null;
 
   const over = item.status === 'stopped' || item.status === 'archived';
