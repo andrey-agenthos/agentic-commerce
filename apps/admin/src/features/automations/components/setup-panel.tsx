@@ -7,6 +7,7 @@ import {
   journeyRecipeSettingsUpdate,
   RECIPE_EMAILS,
   RECIPE_SETTINGS_SCHEMAS,
+  type AnyRecipeSettings,
   type RecipeEmail,
   type RecipeKey,
   type RecipeState,
@@ -14,11 +15,12 @@ import {
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch, type Resolver } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
-import { Button, ErrorPanel, Input, Select, Switch } from '../../../shared/ui';
-import { discountsQuery, recipesQuery } from '../api/queries';
+import { Button, Input, Select, Switch, useToast } from '../../../shared/ui';
+import { discountsQuery } from '../api/queries';
+import { canvasMessages as c } from '../lib/canvas-messages';
 import { failureOf, problemText, type Problem } from '../lib/errors';
 import { environmentParams } from '../lib/params';
 import { automationsMessages } from '../lib/messages';
@@ -44,25 +46,11 @@ type Props = {
   environmentId: string;
   recipe: RecipeKey;
   permissions: SetupPermissions;
-  onBack: () => void;
-  onOpen: (id: string) => void;
+  state: RecipeState;
+  /** The answers that are not saved yet, for the canvas to draw; null when there is none. */
+  onPreview: (settings: AnyRecipeSettings | null) => void;
+  onSaved: (journeyId: string) => void;
 };
-
-/** F19 §8.15.0: one short form, a preview of what customers get, then *Turn on*. */
-export function RecipeSetup(props: Props) {
-  const t = useT();
-  const recipes = useQuery(recipesQuery(props.client, props.environmentId));
-  if (recipes.isError) return <ErrorPanel error={recipes.error} />;
-  const state = recipes.data?.items.find((item) => item.key === props.recipe);
-  return (
-    <div className="flex flex-col gap-4">
-      <Button variant="ghost" className="self-start" onClick={props.onBack}>
-        {t(m.back)}
-      </Button>
-      {state === undefined ? null : <SetupForm key={state.key} {...props} state={state} />}
-    </div>
-  );
-}
 
 function timingFields(recipe: RecipeKey, permissions: SetupPermissions): NumberField[] {
   switch (recipe) {
@@ -89,18 +77,23 @@ function timingFields(recipe: RecipeKey, permissions: SetupPermissions): NumberF
   }
 }
 
-function SetupForm({
+/**
+ * F19 §8.15.0: one short form in the panel beside the canvas, what customers get, then *Turn on*.
+ * Nothing exists until it is saved or turned on.
+ */
+export function SetupPanel({
   client,
   environmentId,
   recipe,
   permissions,
-  onOpen,
   state,
-}: Props & { state: RecipeState }) {
+  onPreview,
+  onSaved,
+}: Props) {
   const t = useT();
+  const toast = useToast();
   const queryClient = useQueryClient();
   const params = useParams({ strict: false, select: environmentParams });
-  const [done, setDone] = useState<'saved' | 'on' | null>(null);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const { journey } = state;
@@ -115,13 +108,25 @@ function SetupForm({
     control,
     register,
     handleSubmit,
-    formState: { errors },
+    reset,
+    formState: { errors, isDirty },
   } = useForm<Values>({
     defaultValues: defaults,
     resolver: zodResolver(RECIPE_SETTINGS_SCHEMAS[recipe]) as unknown as Resolver<Values>,
   });
   const watched = useWatch({ control });
   const parsed = RECIPE_SETTINGS_SCHEMAS[recipe].safeParse(watched);
+  // A saved automation is drawn as saved until an answer changes; a new one from the answers.
+  const preview = parsed.success && (journey === null || isDirty) ? parsed.data : null;
+  const signature = preview === null ? '' : JSON.stringify(preview);
+  // The canvas is beside the form, not inside it: it is told when the answers change.
+  useEffect(() => {
+    onPreview(preview);
+    return () => {
+      onPreview(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature is the answers
+  }, [signature]);
   const discounted = 'discount' in defaults && watched['discount'] === true;
   const discounts = useQuery({
     ...discountsQuery(client, environmentId),
@@ -142,10 +147,12 @@ function SetupForm({
             settings: values,
           });
       if (turnOn) await callOperation(target, journeyPublish, { id: saved.id });
-      return turnOn;
+      return saved.id;
     },
-    onSuccess: (turnedOn) => {
-      setDone(turnedOn ? 'on' : 'saved');
+    onSuccess: (id, { values, turnOn }) => {
+      reset(values);
+      toast.show({ message: t(turnOn ? m.on : m.saved) });
+      onSaved(id);
     },
     onError: (error) => {
       const found = failureOf(error);
@@ -161,7 +168,6 @@ function SetupForm({
     onSettled: () => queryClient.invalidateQueries(),
   });
   const send = (turnOn: boolean) => {
-    setDone(null);
     setProblems([]);
     setFailure(null);
     void handleSubmit((values) => {
@@ -187,7 +193,7 @@ function SetupForm({
   );
 
   return (
-    <div className="grid max-w-4xl gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    <div className="flex flex-col gap-6">
       <form
         aria-label={t(recipeNames[recipe])}
         className="flex flex-col gap-4"
@@ -196,7 +202,13 @@ function SetupForm({
           send(true);
         }}
       >
-        <h2 className="text-base font-semibold">{t(recipeNames[recipe])}</h2>
+        <h2 className="text-sm font-semibold">{t(c.setupTab)}</h2>
+        {isDirty && journey !== null ? (
+          <p role="status" className="text-warn-fg text-sm">
+            {t(c.previewChanges)}
+          </p>
+        ) : null}
+        {journey === null ? <p className="text-muted-fg text-sm">{t(c.previewOnly)}</p> : null}
         {locked ? <p className="text-muted-fg text-sm">{t(m.detached)}</p> : null}
         {recipe === 'post_purchase_thank_you' ? (
           <p className="text-muted-fg text-sm">{t(m.deliveryNote)}</p>
@@ -290,12 +302,6 @@ function SetupForm({
             )}
           </div>
         ) : null}
-        {done !== null ? (
-          <p role="status" className="text-ok-fg text-sm">
-            {t(done === 'on' ? m.on : m.saved)}
-          </p>
-        ) : null}
-
         <div className="flex flex-wrap gap-2">
           {!locked && permissions.publish ? (
             <Button type="submit" variant="primary" disabled={submit.isPending}>
@@ -310,15 +316,6 @@ function SetupForm({
               }}
             >
               {t(m.save)}
-            </Button>
-          ) : null}
-          {journey ? (
-            <Button
-              onClick={() => {
-                onOpen(journey.id);
-              }}
-            >
-              {t(automationsMessages.steps)}
             </Button>
           ) : null}
         </div>

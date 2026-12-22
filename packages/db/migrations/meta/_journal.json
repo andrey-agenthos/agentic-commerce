@@ -750,6 +750,13 @@
       "when": 1797929763419,
       "tag": "0106_broadcasts",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797947697007,
+      "tag": "0107_journey_layout",
+      "breakpoints": true
     }
   ]
 }

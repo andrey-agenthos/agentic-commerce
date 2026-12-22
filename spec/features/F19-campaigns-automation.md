@@ -517,6 +517,7 @@ Retention: closed rows (exited) kept 395 days.
 | `recipe_version` | integer | Y | | | |
 | `recipe_settings` | jsonb | Y | | recipe schema §8.15 | |
 | `is_recipe_detached` | boolean | N | false | | true ⇒ edited on canvas, recipe form disabled |
+| `layout` | jsonb | Y | | `{node_id: {x, y}}`, ≤ 200 entries | Where the step cards stand on the canvas (§8.7.1). Null: never arranged by hand. Drawing only; the executor never reads it |
 | `folder` | text | Y | | | |
 | `tags` | text[] | N | `{}` | | |
 | `stats` | jsonb | N | `'{}'` | | Cache: `{active, entered_30d, converted_30d, revenue_30d, messages_30d}` refreshed every 5 min |
@@ -1345,7 +1346,7 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-163** The seeded policy "Email: max 4 / 7 days" is active in new environments with `on_exceed = drop`. Skipped emails are recorded with `frequency_cap`. A one-time email shows how many customers will be skipped before it is sent. Existing environments keep their setting.
 - **BR-F19-164** Marketing email has quiet hours 21:00–08:00 by default, shown to the merchant as sending hours 08:00–21:00. Email outside them is deferred, never dropped, because the window is shorter than the 24 h limit of BR-F19-81.
 - **BR-F19-165** In the MVP, publishing affects new enrollments only (`migration_policy = keep`), or the merchant exits everyone (`exit_all`). `migrate` comes with F19.14 part 2.
-- **BR-F19-166** Changing a live automation requires `automations:publish` on every surface: dashboard, API and MCP, including AI agents.
+- **BR-F19-166** Changing a live automation requires `automations:publish` on every surface: dashboard, API and MCP, including AI agents. Moving cards on the canvas (`journey.update` with only `layout`) is not such a change: it needs `automations:write`.
 - **BR-F19-167** Imported or back-dated activity never starts an automation: events emitted by F23 imports and events whose `occurred_at` is more than 24 h old are ignored as triggers.
 - **BR-F19-168** `issue_coupon.min_days_between_codes` limits how often one customer gets a code from the same automation. When an earlier enrollment of the customer in this automation issued a code within that many days, no code is issued and the enrollment continues through `limited`. Test enrollments do not count. A repeated run of the same step is not "earlier" and returns its own code. *Abandoned cart* uses 90 days.
 - **BR-F19-169** An email that shows a code from a `issue_coupon` step reads the code, value and `expires_at` from `coupons.<key>`, never from typed text. If the code is expired, used or deactivated when the email is about to be sent, the email is not sent (`skip_condition`) and the enrollment continues.
@@ -2054,6 +2055,7 @@ Evaluated: on matching events/segment changes for the person (event router keeps
 }
 ```
 - `id`: `^[a-z0-9_]{1,40}$`, unique, stable across versions (migration key). `key`: human key used in Liquid (`journey.data.<key>`, `coupons.<key>`), unique, `^[a-z][a-z0-9_]{0,39}$`.
+- Card positions moved by hand are kept in `journey.layout` (§5.10), by node id, not in the graph: published versions are immutable, so a graph position could only change through a new version. The canvas reads `journey.layout[id]`, else the node's own `position` (set through the API), else it lays the graph out itself; `layout: {}` means *automatic* and ignores `position`.
 - Exactly one `trigger` node with id `start`. Each output port has ≤ 1 edge; a node may have many incoming edges (merge).
 
 #### 8.7.2 Common node config
@@ -3224,7 +3226,7 @@ Operations follow 01 §11 (cursor lists ≤ 100, `expected_version`, `Idempotenc
 | Operation | Input | Output | Permission | Events | Errors |
 |---|---|---|---|---|---|
 | `journey.create` | `name, description?, trigger_type, message_class?, settings…` | Journey (draft) + draft version with `start` node | `automations:write` | | |
-| `journey.update` | `id, expected_version`, journey-level settings (name, priority, rate limit, holdout, schedule, defaults) | Journey | `automations:write` | | |
+| `journey.update` | `id, expected_version`, journey-level settings (name, priority, rate limit, holdout, schedule, defaults, `layout`) | Journey | `automations:write` | | |
 | `journey.draft_get` / `journey.draft_save` | `id` / `id, expected_version, trigger_config, entry_filter, re_entry…, exit_conditions, goal, graph` | Version + `validation` | `automations:write` | | CONFLICT, INVALID (schema) |
 | `journey.draft_create_from_version` | `id, version_number` | Draft (copy) | `automations:write` | | JOURNEY_NOT_EDITABLE (draft exists) |
 | `journey.validate` | `id` | `{errors[], warnings[]}` | `automations:read` | | |
@@ -3534,8 +3536,12 @@ A per-user switch **Show technical details**, off by default. It reveals ids, st
 
 - *Marketing › Campaigns* has the tabs **Automations · One-time emails · Audiences**. The Campaigns and Calendar tabs arrive with the hub (F19.30, F19.31).
 - **Automations:** the four ready-made automations as cards (not set up, on, paused), then the list with name, state, what starts it, customers in it now, orders, revenue.
-- **Ready-made setup:** one short form (timing, texts, optional discount), a preview of what customers receive and when, then *Turn on*.
+- **Ready-made setup:** one short form (timing, texts, optional discount) in the canvas's right panel, the steps drawn from the answers as they change, a preview of what customers receive and when, then *Turn on*. Nothing is created until *Save* or *Turn on*, so looking leaves no draft, discount, email or audience behind.
 - **Step editor:** the accepted canvas (`../design/admin-ui` §6) with four steps: Send an email, Wait, Check, Give a discount code. How often, when to stop and sending hours are automation settings, not steps. An empty path simply ends.
+  - Every automation opens on the canvas. The right panel is always there: the automation's summary, or the form of the selected step. The sidebar is the icon rail while the editor is open.
+  - Steps are added from the list on the left (drag onto a line, or click to add after the selected step) and from the "+" on every line and open end. Cards move freely; dragging from an output to a card connects them. Everything done by dragging can also be done by click or keyboard: the step form names where each path goes next.
+  - Delete joins the path again when the step had at most one step after it; otherwise it also removes the steps only reachable through it, says how many and offers *Undo*. Undo and redo cover every change to the steps and to where the cards stand.
+  - A ready-made automation that is not yet detached shows its setup form in the right panel. A change of the steps or their settings asks first, in plain words, that the short setup stops working for good (BR-F19-67). Moving cards does not ask and does not detach.
 - **One-time email:** Audience → Email → Time → Check and send. The last step lists how many will receive it and how many will be skipped, by reason.
 - **Audiences:** "match all" or "match any", phrase picker by category, live count, 20 sample customers, who can receive email.
 - **Email editor:** eight blocks (§1.4). Personal details are chips such as **First name**; inserting one asks "If we don't know it, write…". The discount block shows the code, its value and its expiry date; **Code expiry date** is also a chip for the subject and text. The footer with unsubscribe link and address cannot be removed from marketing emails.
@@ -4105,16 +4111,20 @@ One-time emails and automations do not depend on each other, so either can ship 
 **F19.18 part 1 (step editor), as built**
 
 - The *Automations* tab shows the four ready-made cards (not set up, not turned on, on, paused) and the list with name, state, *Starts when* and customers in it now. With `messages:read` it also shows orders and revenue (after refunds, per currency) from `journey.results_list`, the rule for counting them and a button to the results. `journey.list` and `journey.get` carry `recipe_key`, `recipe_detached`, `starts_when` and `in_progress`.
-- The editor is `/campaigns/automations/$journeyId`: the four steps as a tree from top to bottom, added on the lines between steps, with side panels for each step, for the automation and for the customers in it. On a narrow screen the branches of a check or a code step stand one below the other.
+- The editor is `/campaigns/automations/$journeyId`: the canvas of §12.0.3, built on React Flow (`@xyflow/react`) with elkjs for the automatic layout. Every automation opens on it, ready-made ones included. It has the dot grid, the inverse *Starts when* card, labelled branch outputs, pan, zoom (buttons, fit, ⌘/Ctrl + scroll), minimap, *Tidy up*, undo and redo (buttons and keyboard), and the main sidebar as the icon rail while it is open.
+- Steps are added from the searchable list on the left (drag onto the canvas, onto a line to insert there, or click to add after the selected step) and with "+" on lines and open ends. Cards are dragged freely; a path is drawn from an output dot to a card, or chosen in the panel under *Then*. *Delete* rejoins the path; where a branching step leaves that open, what only it led to is removed too and the screen offers *Undo*.
+- The right panel is always there: the summary of the automation, the form of the selected step, or the short setup. Below 900 px the list hides and the panel stacks below the canvas.
+- Card positions are `journey.layout`, not part of the version: moving cards publishes nothing, detaches no ready-made setup and needs no publish permission.
 - A check uses the phrases marked `check`; a rule that no phrase matches is shown as a custom rule and saved unchanged.
 - The problems list is `journey.validate` in the texts of §8.20.5. Why an email was not sent is shown per customer in the texts of §8.20.4. *Send test* is `template.test_send`.
 - Sending hours are the environment's quiet hours and are read only here.
 - Screen texts are in the `campaigns` namespace; the page loads it with `useNamespaces`.
-- **Not yet:** drag, pan and zoom, undo, minimap, version history and diff, statistics on the canvas, simulation (F19.17), editing sending hours from the editor.
+- **Not yet:** a left-to-right layout, renaming on the canvas, version history and diff, statistics on the canvas, simulation (F19.17), editing sending hours from the editor. Undo lives as long as the page is open.
 
 **F19.21 part 1 (ready-made automations), as built**
 
 - `recipe.list` answers the four recipes with their automation, stored settings and templates; `journey.create_from_recipe` writes a draft and seeds its emails in the environment's languages (`en`, `bs`, `hr`, `sr`); `journey.recipe_settings_update` recompiles the draft. Settings, graphs and the preview timeline are in `packages/contracts/src/journeys/recipes.ts`, so the form previews what the server compiles.
+- *Set up* opens `/campaigns/automations/setup/$recipe`: the canvas with a read-only preview, compiled in the browser, and the short setup in the right panel. The automation is created only on *Save* or *Turn on*, so looking and leaving leaves no draft. After that the same setup sits in the right panel of the editor and the canvas follows it as it is edited. The first change of the steps by hand asks before it detaches.
 - A recipe has one automation that is not stopped or archived. Editing its steps on the canvas detaches it (BR-F19-67): the setup form is then locked. Changing the setup keeps emails already edited.
 - Turning on is `journey.publish` after saving the setup; there is no `recipe.activate` and no `journey.recipe_detach` operation. Turning on *Abandoned cart* sets the abandonment threshold of every channel to the first wait (BR-F19-171), when the person may change checkout settings.
 - Without a sending channel or a marketing topic the setup answers `RECIPE_REQUIREMENT_MISSING` and the form says which is missing.

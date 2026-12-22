@@ -33,7 +33,6 @@ type Props = {
   node: JourneyNode;
   context: EditorContext;
   onConfig: (config: Record<string, unknown>) => void;
-  onRemove: () => void;
 };
 
 const SEPARATOR = ' · ';
@@ -41,8 +40,7 @@ const SEPARATOR = ' · ';
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 /** The settings of the selected step, in a side panel. */
-export function StepPanel({ node, context, onConfig, onRemove }: Props) {
-  const t = useT();
+export function StepPanel({ node, context, onConfig }: Props) {
   return (
     <div className="flex flex-col gap-4 text-sm">
       {context.technical ? (
@@ -70,11 +68,6 @@ export function StepPanel({ node, context, onConfig, onRemove }: Props) {
       {node.type === 'issue_coupon' ? (
         <CodeStep node={node} context={context} onConfig={onConfig} />
       ) : null}
-      {context.disabled ? null : (
-        <Button variant="danger-outline" className="self-start" onClick={onRemove}>
-          {t(m.removeStep)}
-        </Button>
-      )}
     </div>
   );
 }

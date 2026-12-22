@@ -1,7 +1,7 @@
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { AudiencesTab } from '../../audiences';
-import { AutomationsTab, RecipeSetup } from '../../automations';
+import { AutomationsTab } from '../../automations';
 import { OneTimeTab } from '../../broadcasts';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useNamespaces, useT } from '../../../shared/i18n';
@@ -19,7 +19,7 @@ export function CampaignsPage() {
   useNamespaces(['campaigns']);
   const navigate = route.useNavigate();
   const { environmentId } = route.useRouteContext();
-  const { tab, audience, recipe, email } = route.useSearch();
+  const { tab, audience, email } = route.useSearch();
   const { api } = router.options.context;
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const params = route.useParams();
@@ -72,32 +72,19 @@ export function CampaignsPage() {
         </Tabs>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
-        {tab === 'automations' && granted('automations:read') && recipe === undefined ? (
+        {tab === 'automations' && granted('automations:read') ? (
           <AutomationsTab
             client={api}
             environmentId={environmentId}
             permissions={automationPermissions}
             onSetup={(key) => {
-              void navigate({ search: { tab: 'automations', recipe: key } });
+              void router.navigate({
+                to: '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe',
+                params: { ...params, recipe: key },
+              });
             }}
             onOpen={openAutomation}
             onResults={openResults}
-          />
-        ) : null}
-        {tab === 'automations' && granted('automations:read') && recipe !== undefined ? (
-          <RecipeSetup
-            client={api}
-            environmentId={environmentId}
-            recipe={recipe}
-            permissions={{
-              ...automationPermissions,
-              discounts: granted('discounts:read'),
-              checkoutSettings: granted('checkouts:configure'),
-            }}
-            onBack={() => {
-              void navigate({ search: { tab: 'automations' } });
-            }}
-            onOpen={openAutomation}
           />
         ) : null}
         {tab === 'one_time' && can(dashboard.permissions, 'messages:read') ? (

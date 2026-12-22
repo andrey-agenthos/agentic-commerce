@@ -144,6 +144,37 @@ describe('automation definitions', () => {
     expect(renamed.status).toBe(403);
   });
 
+  it('keeps where the cards stand without a new version or the right to publish', async () => {
+    const writer = await t.app.seedKey(['automations:read', 'automations:write']);
+    const journey = await create('Arranged');
+    ok(
+      await save(journey.id, {
+        graph: graph([email('m1', plainTemplate)], [['start', 'next', 'm1']]),
+      }),
+    );
+    ok(await publish(journey.id));
+    const read = async () =>
+      ok<Journey & { layout: unknown }>(await t.app.call(t.admin, 'GET', `/journey/${journey.id}`));
+    const before = await read();
+    expect(before.layout).toBeNull();
+
+    const layout = { start: { x: 0, y: 0 }, m1: { x: 320, y: 140 } };
+    ok(await t.app.call(writer, 'PATCH', `/journey/${journey.id}`, { layout }));
+    const after = await read();
+    expect(after.layout).toEqual(layout);
+    expect(after.has_draft).toBe(before.has_draft);
+    expect(after.active_version_number).toBe(before.active_version_number);
+
+    // With anything else in the same call, a live automation needs the right to publish.
+    const mixed = await t.app.call(writer, 'PATCH', `/journey/${journey.id}`, {
+      layout,
+      name: 'Renamed',
+    });
+    expect(mixed.status).toBe(403);
+    ok(await t.app.call(writer, 'PATCH', `/journey/${journey.id}`, { layout: null }));
+    expect((await read()).layout).toBeNull();
+  });
+
   it('pauses, resumes and stops; a stopped automation is not editable', async () => {
     const journey = await create('Lifecycle');
     ok(

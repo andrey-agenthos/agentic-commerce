@@ -204,6 +204,15 @@ export const NODE_CONFIG_SCHEMAS = {
   issue_coupon: IssueCouponConfigSchema,
 } as const;
 
+const NodeId = z.string().regex(/^[a-z0-9_]{1,40}$/);
+const Position = z.object({ x: z.number(), y: z.number() }).strict();
+
+/** §5.10 `journey.layout`: where the cards stand on the canvas, by node id. Drawing only. */
+export const JourneyLayoutSchema = z
+  .record(NodeId, Position)
+  .refine((layout) => Object.keys(layout).length <= 200, { error: 'At most 200 cards.' });
+export type JourneyLayout = z.infer<typeof JourneyLayoutSchema>;
+
 /** §8.7.1. Node types and configs are checked by the validator, so a draft can be unfinished. */
 export const GraphSchema = z
   .object({

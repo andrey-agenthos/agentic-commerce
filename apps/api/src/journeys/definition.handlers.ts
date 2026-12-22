@@ -249,6 +249,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       return {
         ...presentJourney(row, active?.version_number ?? null),
         active_version: active ? presentVersion(active) : null,
+        layout: row.layout,
       };
     },
 
@@ -305,7 +306,15 @@ export function definitionHandlers(deps: DefinitionDependencies) {
     update: async (input: In<typeof journeyUpdate>, context: OperationContext) => {
       const row = await findJourney(input.id, true);
       // BR-F19-166: a change to something that has been live needs the publish permission.
-      if (row.status !== 'draft') requirePublish(context);
+      // Moving cards on the canvas changes nothing that runs, so it is not such a change.
+      const { layout } = input;
+      const layoutOnly =
+        layout !== undefined &&
+        Object.entries(input).every(
+          ([field, value]) =>
+            value === undefined || ['id', 'expected_version', 'layout'].includes(field),
+        );
+      if (row.status !== 'draft' && !layoutOnly) requirePublish(context);
       if (row.status === 'stopped' || row.status === 'archived') {
         throw journeyError('JOURNEY_NOT_EDITABLE');
       }
@@ -327,6 +336,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
         ...(input.description === undefined ? {} : { description: input.description }),
         ...(input.priority === undefined ? {} : { priority: input.priority }),
         ...(topic === undefined ? {} : { default_topic_id: topic }),
+        ...(layout === undefined ? {} : { layout }),
         message_class: messageClass,
         transactional_justification: justification,
       });

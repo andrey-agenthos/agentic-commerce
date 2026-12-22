@@ -26,7 +26,7 @@ export { KEY_PALETTE, KEY_SEARCH, Kbd } from './kbd';
 export { uiMessages } from './messages';
 export { PageHeader } from './page-header';
 export { Popover } from './popover';
-export { SidebarProvider, SidebarToggle, useSidebar } from './sidebar-state';
+export { SidebarProvider, SidebarToggle, useSidebar, useCollapsedSidebar } from './sidebar-state';
 export { DatePicker } from './date-picker';
 export { EmptyPanel, ErrorPanel } from './state-panels';
 export { StatusBadge, type StatusTone } from './status-badge';

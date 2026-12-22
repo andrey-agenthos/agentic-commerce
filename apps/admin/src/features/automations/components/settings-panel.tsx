@@ -8,25 +8,7 @@ import { useT } from '../../../shared/i18n';
 import { Button, Checkbox, Input, Select } from '../../../shared/ui';
 import { environmentParams } from '../lib/params';
 import { editorMessages as m } from '../lib/editor-messages';
-
-const EMAIL = { property: 'channel', operator: 'eq', value: 'email' } as const;
-
-/** The stops the editor can switch on and off; anything else is kept as it is. */
-const STOPS = [
-  { event: 'order.created', where: [], label: m.stopOrder },
-  { event: 'order.cancelled', where: [], label: m.stopCancelled },
-  { event: 'order.return.received', where: [], label: m.stopReturned },
-  {
-    event: 'messaging.consent.changed',
-    where: [EMAIL, { property: 'new_status', operator: 'eq', value: 'unsubscribed' }],
-    label: m.stopUnsubscribed,
-  },
-] as const;
-
-const same = (a: ExitCondition, stop: (typeof STOPS)[number]) =>
-  a.event === stop.event &&
-  JSON.stringify(a.where.map((w) => [w.property, w.operator, w.value]).sort()) ===
-    JSON.stringify(stop.where.map((w) => [w.property, w.operator, w.value]).sort());
+import { POLICIES, POLICY_TEXT, same, STOPS } from '../lib/settings';
 
 export type AutomationSettingsChange = {
   re_entry_policy: JourneyVersion['re_entry_policy'];
@@ -41,13 +23,6 @@ type Props = {
   disabled: boolean;
   messaging: boolean;
   onSave: (change: AutomationSettingsChange) => void;
-};
-
-const POLICIES = ['never', 'after_cooldown', 'always'] as const;
-const POLICY_TEXT = {
-  never: SETTING_TEXTS.how_often_once,
-  after_cooldown: SETTING_TEXTS.how_often_after,
-  always: SETTING_TEXTS.how_often_always,
 };
 
 /** How often, when to stop early and sending hours: settings of the automation, not steps (§12.0.3). */

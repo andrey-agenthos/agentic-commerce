@@ -210,6 +210,12 @@ describe('Abandoned cart with the default setup', () => {
     expect((await states())[0]!.templates['reminder']).toBe(before.templates['reminder']);
     await publish(updated);
 
+    // Moving cards is not a change of the steps.
+    const moved = await t.call('PATCH', `/journey/${journey.id}`, {
+      layout: { start: { x: 40, y: 0 } },
+    });
+    expect(ok<Journey>(moved).recipe_detached).toBe(false);
+
     // A change of the steps by hand ends the simple setup.
     ok(
       await t.call('POST', `/journey/${journey.id}/draft-save`, {

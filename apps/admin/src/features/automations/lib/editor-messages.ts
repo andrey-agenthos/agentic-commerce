@@ -126,13 +126,6 @@ export const editorMessages = {
     ui_element: 'button',
     max_length: 20,
   }),
-  continuesAt: defineMessage({
-    key: 'campaigns.editor.continues_at',
-    source: 'Continues at step {number}',
-    description: 'Where a path joins.',
-    ui_element: 'message',
-    placeholders: [{ name: 'number', type: 'number', example: 3 }],
-  }),
   ends: defineMessage({
     key: 'campaigns.editor.ends',
     source: 'Ends here',

@@ -43,6 +43,8 @@ export const journey = pgTable(
     recipe_key: text('recipe_key'),
     recipe_version: integer('recipe_version'),
     recipe_settings: jsonb('recipe_settings').$type<Record<string, unknown>>(),
+    /** Where the canvas cards stand (§5.10): drawing only, never read by the executor. */
+    layout: jsonb('layout').$type<Record<string, { x: number; y: number }>>(),
     activated_at: timestamptz('activated_at'),
     paused_at: timestamptz('paused_at'),
     stopped_at: timestamptz('stopped_at'),

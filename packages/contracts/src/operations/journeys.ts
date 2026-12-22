@@ -8,6 +8,7 @@ import {
   ExitConditionSchema,
   GoalSchema,
   GraphSchema,
+  JourneyLayoutSchema,
   TriggerConfigSchema,
 } from '../journeys/definition.js';
 import { RECIPE_KEYS } from '../journeys/recipes.js';
@@ -161,7 +162,11 @@ export const journeyGet = registry.define({
   title: 'Get an automation',
   summary: 'One automation (`jrn_…`) with its live version, when one is published.',
   input: z.object({ id: Ref }),
-  output: JourneySchema.extend({ active_version: JourneyVersionSchema.nullable() }),
+  output: JourneySchema.extend({
+    active_version: JourneyVersionSchema.nullable(),
+    /** Where the cards stand on the canvas; null when never arranged by hand. */
+    layout: JourneyLayoutSchema.nullable(),
+  }),
   permissions: ['automations:read'],
 });
 
@@ -188,11 +193,12 @@ export const journeyUpdate = registry.define({
   kind: 'update',
   title: 'Update an automation',
   summary:
-    'Changes the name and settings. On an automation that has been published this needs `automations:publish` (BR-F19-166).',
+    'Changes the name and settings. On an automation that has been published this needs `automations:publish` (BR-F19-166), except when only `layout` (where the canvas cards stand) changes.',
   input: z.object({
     id: Ref,
     name: Name.optional(),
     ...settingsFields,
+    layout: JourneyLayoutSchema.nullable().optional(),
     expected_version: ExpectedVersionSchema.optional(),
   }),
   output: JourneySchema,

@@ -1,23 +1,36 @@
 import { PanelLeft } from 'lucide-react';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
 import { Button } from './button';
 import { uiMessages } from './messages';
 
-type SidebarState = { collapsed: boolean; toggle: () => void };
+type SidebarState = {
+  collapsed: boolean;
+  toggle: () => void;
+  /** What a page asks for while it is open; null hands the choice back. */
+  override: (collapsed: boolean | null) => void;
+};
 
-const SidebarContext = createContext<SidebarState>({ collapsed: false, toggle: () => undefined });
+const SidebarContext = createContext<SidebarState>({
+  collapsed: false,
+  toggle: () => undefined,
+  override: () => undefined,
+});
 
 /** Whether the sidebar is the full 240 px column or the 56 px icon rail. Page headers carry the toggle. */
 export function SidebarProvider({ children }: { children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [chosen, setChosen] = useState(false);
+  const [page, setPage] = useState<boolean | null>(null);
   return (
     <SidebarContext.Provider
       value={{
-        collapsed,
+        collapsed: page ?? chosen,
+        // While a page decides, the button changes its choice; what was chosen before stays.
         toggle: () => {
-          setCollapsed(!collapsed);
+          if (page === null) setChosen(!chosen);
+          else setPage(!page);
         },
+        override: setPage,
       }}
     >
       {children}
@@ -27,6 +40,17 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
 
 export function useSidebar(): SidebarState {
   return useContext(SidebarContext);
+}
+
+/** The icon rail while the calling page is open (an editor that needs the width). */
+export function useCollapsedSidebar(): void {
+  const { override } = useSidebar();
+  useEffect(() => {
+    override(true);
+    return () => {
+      override(null);
+    };
+  }, [override]);
 }
 
 /** The sidebar toggle at the start of every page header (row 1 of the design). */

@@ -1,51 +1,69 @@
-import { ApiRequestError, callOperation, type ApiClientOptions } from '@commerce/api-client';
+import { callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
-  journeyDraftSave,
   journeyPause,
   journeyPublish,
   journeyResume,
   journeyStop,
+  type AnyRecipeSettings,
   type JourneyVersion,
 } from '@commerce/contracts';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
+import { ReactFlowProvider } from '@xyflow/react';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { resultsMessages } from '../../results';
 import { useNamespaces, useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
-import { Button, ErrorPanel, PageHeader, Sheet, StatusBadge } from '../../../shared/ui';
 import {
-  automationQuery,
-  discountsQuery,
-  draftQuery,
-  emailsQuery,
-  problemsQuery,
-} from '../api/queries';
-import { Canvas } from '../components/canvas';
+  Button,
+  ConfirmDialog,
+  ErrorPanel,
+  PageHeader,
+  Sheet,
+  StatusBadge,
+  useCollapsedSidebar,
+} from '../../../shared/ui';
+import { automationQuery, draftQuery, problemsQuery, recipesQuery } from '../api/queries';
+import { CanvasToolbar } from '../components/canvas-toolbar';
 import { CustomersPanel } from '../components/customers-panel';
 import { PublishDialog, StopDialog } from '../components/lifecycle-dialogs';
 import { SettingsPanel } from '../components/settings-panel';
+import { SetupPanel } from '../components/setup-panel';
+import { STEP_ICONS } from '../components/step-icons';
+import { StepOutputs } from '../components/step-outputs';
 import { StepPanel, type EditorContext } from '../components/step-panel';
+import { SummaryPanel } from '../components/summary-panel';
+import { RemovedNotice, Workspace, type CanvasEdit } from '../components/workspace';
+import { useCanvasNames } from '../hooks/use-canvas-names';
+import { useDraftEditing, type DraftChange } from '../hooks/use-draft-editing';
+import { canvasMessages as c } from '../lib/canvas-messages';
 import { editorMessages as m } from '../lib/editor-messages';
 import { failureOf, problemText, type Problem } from '../lib/errors';
-import { insertStep, removeStep, setConfig, stepNumbers } from '../lib/graph';
+import { connect, removeStep, setConfig, stepNumbers } from '../lib/graph';
 import { startKey, STATE_TONES } from '../lib/labels';
 import { automationsMessages } from '../lib/messages';
+import { setupPreview } from '../lib/setup-preview';
+import { stepLabel } from '../lib/step-texts';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/');
 
 type Panel = 'settings' | 'problems' | 'customers' | null;
-type Change = Partial<
-  Pick<
-    JourneyVersion,
-    'graph' | 're_entry_policy' | 're_entry_cooldown_seconds' | 'exit_conditions'
-  >
->;
 
-/** F19 §12.0.3 the step editor: the canvas, the step's side panel and the lifecycle buttons. */
+/** F19 §12.0.3 the editor of one automation: its steps on a canvas. */
 export function AutomationEditorPage() {
+  const { journeyId } = route.useParams();
+  return (
+    // The header's buttons move the canvas too, so both are inside the provider.
+    <ReactFlowProvider key={journeyId}>
+      <Editor />
+    </ReactFlowProvider>
+  );
+}
+
+function Editor() {
   useNamespaces(['campaigns']);
+  useCollapsedSidebar();
   const t = useT();
   const router = useRouter();
   const params = route.useParams();
@@ -67,16 +85,21 @@ export function AutomationEditorPage() {
     enabled: writable,
   });
   const problems = useQuery(problemsQuery(client, environmentId, journeyId));
-  const emails = useQuery(emailsQuery(client, environmentId));
-  const discounts = useQuery({
-    ...discountsQuery(client, environmentId),
-    enabled: granted('discounts:read'),
+  // The short setup of a ready-made automation, until its steps are changed by hand.
+  const recipes = useQuery({
+    ...recipesQuery(client, environmentId),
+    enabled: journey.data !== undefined && journey.data.recipe_key !== null,
   });
 
   const [selected, setSelected] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [dialog, setDialog] = useState<'publish' | 'stop' | null>(null);
   const [failure, setFailure] = useState<{ message: string; problems: Problem[] } | null>(null);
+  const [preview, setPreview] = useState<AnyRecipeSettings | null>(null);
+  const [removed, setRemoved] = useState<number | null>(null);
+  // A change that would end the short setup, held back until the merchant agrees.
+  const [held, setHeld] = useState<(() => void) | null>(null);
+  const [detachAccepted, setDetachAccepted] = useState(false);
   const fail = (error: unknown) => {
     const found = failureOf(error);
     setFailure({ message: found.message ?? t(m.failed), problems: found.problems });
@@ -84,14 +107,13 @@ export function AutomationEditorPage() {
   };
   const refresh = () => queryClient.invalidateQueries();
 
-  const save = useMutation({
-    mutationFn: (change: Change & { expected_version: number }) =>
-      callOperation(target, journeyDraftSave, { id: journeyId, ...change }),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(draftQuery(client, environmentId, journeyId).queryKey, saved);
-    },
+  const editing = useDraftEditing({
+    client,
+    environmentId,
+    journeyId,
+    version: draft.data ?? null,
+    layout: journey.data?.layout ?? null,
     onError: fail,
-    onSettled: refresh,
   });
   const publish = useMutation({
     mutationFn: (migration_policy: 'keep' | 'exit_all') =>
@@ -122,12 +144,28 @@ export function AutomationEditorPage() {
     onSettled: refresh,
   });
 
+  const item = journey.data;
+  const version: JourneyVersion | null = (writable ? draft.data : item?.active_version) ?? null;
+  const recipeState = recipes.data?.items.find((state) => state.journey?.id === journeyId);
+  const attached = recipeState !== undefined && item?.recipe_detached === false;
+  const previewed =
+    preview && attached
+      ? setupPreview(recipeState.key, preview, recipeState, version?.graph ?? null)
+      : null;
+  const percent = preview && 'discount_percent' in preview ? preview.discount_percent : null;
+  const names = useCanvasNames(client, environmentId, {
+    discounts: granted('discounts:read'),
+    percent:
+      percent ??
+      (typeof recipeState?.settings?.['discount_percent'] === 'number'
+        ? recipeState.settings['discount_percent']
+        : null),
+  });
+
   if (journey.isError) return <ErrorPanel error={journey.error} />;
-  if (writable && draft.isError && !(draft.error instanceof ApiRequestError)) {
+  if (writable && draft.isError && !(draft.data as unknown)) {
     return <ErrorPanel error={draft.error} />;
   }
-  const item = journey.data;
-  const version = (writable ? draft.data : item?.active_version) ?? null;
   if (item && !writable && !version) {
     // There is no live version to show, and the unpublished one needs the right to change it.
     return (
@@ -140,29 +178,30 @@ export function AutomationEditorPage() {
   if (!item || !version) return null;
 
   const over = item.status === 'stopped' || item.status === 'archived';
-  const disabled = !writable || over || save.isPending;
-  const change = (next: Change) => {
-    setFailure(null);
-    save.mutate({ ...next, expected_version: version.version });
-  };
-  const graph = version.graph;
+  const locked = !writable || over;
+  const previewing = previewed !== null;
+  const graph = previewed?.graph ?? version.graph;
+  const trigger = previewed?.trigger_config ?? version.trigger_config;
+  const current = previewing ? null : selected;
   const numbers = stepNumbers(graph);
   // Every flow ends somewhere: the end of a path is a technical note, not a problem to fix.
   const found = [...(problems.data?.errors ?? []), ...(problems.data?.warnings ?? [])].filter(
     (problem) => technical || problem.code !== 'JRN_DANGLING_PORT',
   );
   const marks = new Map<string, 'error' | 'warning'>();
-  for (const problem of found) {
+  for (const problem of previewing ? [] : found) {
     if (!problem.node_id) continue;
     if (problem.severity === 'error') marks.set(problem.node_id, 'error');
     else if (!marks.has(problem.node_id)) marks.set(problem.node_id, 'warning');
   }
   const errorCount = problems.data?.errors.length ?? 0;
-  const node = graph.nodes.find((candidate) => candidate.id === selected);
+  const node = graph.nodes.find((candidate) => candidate.id === current);
   const unpublished = item.has_draft && item.active_version_number !== null;
   const publishable =
     granted('automations:publish') &&
     !over &&
+    !previewing &&
+    !editing.saving &&
     (item.status === 'draft' || item.has_draft) &&
     errorCount === 0;
   const context: EditorContext = {
@@ -171,17 +210,85 @@ export function AutomationEditorPage() {
     currencies: [...new Set(dashboard.channels.map((channel) => channel.currency))],
     languages: dashboard.content_locales,
     technical,
-    disabled,
+    disabled: locked,
     discounts: granted('discounts:read'),
     sendTest: granted('templates:write'),
   };
 
+  /** Changing the steps by hand ends the short setup (BR-F19-67): say so first, once. */
+  const guarded = (change: () => void) => {
+    setFailure(null);
+    if (attached && !detachAccepted) setHeld(() => change);
+    else change();
+  };
+  const edit = (change: CanvasEdit, applied?: () => void) => {
+    const run = () => {
+      setRemoved(null);
+      editing.edit(change);
+      applied?.();
+    };
+    // Moving cards changes no step.
+    if (change.graph) guarded(run);
+    else run();
+  };
+  const remove = (id: string) => {
+    const next = removeStep(version.graph, id);
+    if (next === version.graph) return;
+    const others = version.graph.nodes.length - next.nodes.length - 1;
+    edit({ graph: next }, () => {
+      setSelected(null);
+      setRemoved(others > 0 ? others : 0);
+    });
+  };
+  const save = (change: DraftChange) => {
+    if (change.graph) {
+      guarded(() => {
+        editing.save(change);
+      });
+    } else editing.save(change);
+  };
+  const travel = (step: () => void) => () => {
+    setRemoved(null);
+    setFailure(null);
+    step();
+  };
+
+  const summary = (
+    <SummaryPanel
+      version={version}
+      startsWhen={startKey(trigger)}
+      steps={graph.nodes.length - 1}
+      problems={found.length}
+      onSettings={() => {
+        setPanel('settings');
+      }}
+      onProblems={() => {
+        setPanel('problems');
+      }}
+    />
+  );
+  const setup = attached && !locked && granted('templates:write');
+  const step = node && node.type !== 'trigger' ? node : null;
+  const Icon = step ? STEP_ICONS[step.type as keyof typeof STEP_ICONS] : null;
+
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-col">
       <PageHeader
         title={item.name}
         actions={
           <>
+            {locked ? null : (
+              <CanvasToolbar
+                canUndo={editing.canUndo}
+                canRedo={editing.canRedo}
+                canTidy={!previewing}
+                onUndo={travel(editing.undo)}
+                onRedo={travel(editing.redo)}
+                onTidy={() => {
+                  edit({ layout: {} });
+                }}
+              />
+            )}
             <Button
               onClick={() => {
                 setPanel('problems');
@@ -285,48 +392,129 @@ export function AutomationEditorPage() {
           )}
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-auto">
-        <Canvas
-          graph={graph}
-          startsWhen={startKey(version.trigger_config)}
-          names={{
-            email: (id) => emails.data?.items.find((e) => e.id === id)?.name,
-            discount: (id) => discounts.data?.items.find((d) => d.id === id)?.name,
-          }}
-          selected={selected}
-          marks={marks}
-          readOnly={disabled}
-          onSelect={setSelected}
-          onInsert={(from, port, type) => {
-            const next = insertStep(graph, from, port, type);
-            change({ graph: next.graph });
-            setSelected(next.id);
-          }}
-        />
-      </div>
-
-      <Sheet
-        open={node !== undefined && node.type !== 'trigger'}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null);
+      <Workspace
+        graph={graph}
+        layout={item.layout}
+        startsWhen={startKey(trigger)}
+        names={names}
+        marks={marks}
+        readOnly={locked || previewing}
+        movable={!locked && !previewing}
+        selected={current}
+        onSelect={(id) => {
+          if (!previewing) setSelected(id);
         }}
-        title={t(m.step, { number: (node && numbers.get(node.id)) ?? 0 })}
-      >
-        {node ? (
-          <StepPanel
-            key={node.id}
-            node={node}
-            context={context}
-            onConfig={(config) => {
-              change({ graph: setConfig(graph, node.id, config) });
-            }}
-            onRemove={() => {
-              change({ graph: removeStep(graph, node.id) });
-              setSelected(null);
-            }}
-          />
-        ) : null}
-      </Sheet>
+        onEdit={edit}
+        onRemove={remove}
+        onUndo={travel(editing.undo)}
+        onRedo={travel(editing.redo)}
+        notice={
+          removed === null ? null : <RemovedNotice count={removed} onUndo={travel(editing.undo)} />
+        }
+        panel={
+          <>
+            {step && Icon ? (
+              <div key={step.id} className="flex flex-col gap-4 text-sm">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => {
+                    setSelected(null);
+                  }}
+                >
+                  {t(c.nothingSelected)}
+                </Button>
+                <div className="flex items-center gap-2">
+                  <span className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-md">
+                    <Icon aria-hidden="true" className="size-4" />
+                  </span>
+                  <h2 className="flex flex-col font-semibold">
+                    <span className="text-muted-fg text-xs font-normal">
+                      {t(m.step, { number: numbers.get(step.id) ?? 0 })}
+                    </span>
+                    {stepLabel(t, step.type)}
+                  </h2>
+                </div>
+                <StepPanel
+                  node={step}
+                  context={context}
+                  onConfig={(config) => {
+                    save({ graph: setConfig(version.graph, step.id, config) });
+                  }}
+                />
+                <StepOutputs
+                  graph={graph}
+                  node={step}
+                  disabled={locked}
+                  onConnect={(port, to) => {
+                    const next = connect(version.graph, step.id, port, to);
+                    if (next !== version.graph) edit({ graph: next });
+                  }}
+                />
+                {locked ? null : (
+                  <div className="border-border flex flex-col gap-1 border-t pt-4">
+                    <Button
+                      className="self-start"
+                      onClick={() => {
+                        remove(step.id);
+                      }}
+                    >
+                      {t(m.removeStep)}
+                    </Button>
+                    <p className="text-muted-fg text-xs">
+                      {t(
+                        version.graph.nodes.length -
+                          removeStep(version.graph, step.id).nodes.length >
+                          1
+                          ? c.removeTakes
+                          : c.removeJoins,
+                      )}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : null}
+            {/* Kept while a step is open, so answers typed into the setup are not lost. */}
+            {setup ? (
+              <div hidden={step !== null}>
+                <SetupPanel
+                  client={client}
+                  environmentId={environmentId}
+                  recipe={recipeState.key}
+                  state={recipeState}
+                  permissions={{
+                    write: writable,
+                    publish: granted('automations:publish'),
+                    templates: granted('templates:write'),
+                    results: granted('messages:read'),
+                    discounts: granted('discounts:read'),
+                    checkoutSettings: granted('checkouts:configure'),
+                  }}
+                  onPreview={setPreview}
+                  onSaved={editing.forget}
+                />
+              </div>
+            ) : step ? null : (
+              summary
+            )}
+          </>
+        }
+      />
+      <ConfirmDialog
+        open={held !== null}
+        onOpenChange={(open) => {
+          if (!open) setHeld(null);
+        }}
+        title={t(c.detachTitle)}
+        body={t(c.detachBody)}
+        confirmLabel={t(c.detachConfirm)}
+        onConfirm={() => {
+          setDetachAccepted(true);
+          setHeld(null);
+          held?.();
+        }}
+      />
       <Sheet
         open={panel === 'settings'}
         onOpenChange={(open) => {
@@ -338,10 +526,10 @@ export function AutomationEditorPage() {
           client={client}
           environmentId={environmentId}
           version={version}
-          disabled={disabled}
+          disabled={locked}
           messaging={granted('messages:read')}
           onSave={(next) => {
-            change(next);
+            save(next);
             setPanel(null);
           }}
         />
@@ -433,6 +621,6 @@ export function AutomationEditorPage() {
           }}
         />
       ) : null}
-    </>
+    </div>
   );
 }

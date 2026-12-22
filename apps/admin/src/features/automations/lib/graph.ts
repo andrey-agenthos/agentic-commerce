@@ -38,6 +38,18 @@ function freeId(graph: JourneyGraph): string {
 /** The ports that lead the same way as the one asked for: *No code this time* covers failures. */
 const together = (port: string) => (port === 'limited' ? ['limited', 'failure'] : [port]);
 
+/** One output of a step. */
+export type Output = { from: string; port: string };
+
+const newNode = (id: string, type: StepType): JourneyNode => ({
+  id,
+  type,
+  config: { ...DEFAULT_CONFIG[type] },
+});
+
+const without = (edges: JourneyGraph['edges'], from: string, ports: readonly string[]) =>
+  edges.filter((edge) => !(edge.from === from && ports.includes(edge.port)));
+
 /** A new step on the line under `from`; what followed there now follows the new step. */
 export function insertStep(
   graph: JourneyGraph,
@@ -48,41 +60,120 @@ export function insertStep(
   const id = freeId(graph);
   const next = targetOf(graph, from, port);
   const ports = together(port);
-  const edges = graph.edges.filter((edge) => !(edge.from === from && ports.includes(edge.port)));
+  const edges = without(graph.edges, from, ports);
   for (const source of ports) edges.push({ from, port: source, to: id });
   if (next) edges.push({ from: id, port: mainPort(type), to: next });
-  return {
-    id,
-    graph: {
-      ...graph,
-      nodes: [...graph.nodes, { id, type, config: { ...DEFAULT_CONFIG[type] } }],
-      edges,
-    },
-  };
+  return { id, graph: { ...graph, nodes: [...graph.nodes, newNode(id, type)], edges } };
 }
 
-/** Takes a step out and joins the path again; steps nothing leads to any more go with it. */
+/** A step nothing leads to yet, to be connected by hand. */
+export function addLooseStep(
+  graph: JourneyGraph,
+  type: StepType,
+): { graph: JourneyGraph; id: string } {
+  const id = freeId(graph);
+  return { id, graph: { ...graph, nodes: [...graph.nodes, newNode(id, type)] } };
+}
+
+/** Whether `to` is `from`, or some path leads from `to` back to it. */
+function leadsTo(graph: JourneyGraph, to: string, from: string): boolean {
+  const seen = new Set<string>();
+  const queue = [to];
+  while (queue.length > 0) {
+    const current = queue.pop() as string;
+    if (current === from) return true;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    queue.push(...graph.edges.filter((edge) => edge.from === current).map((edge) => edge.to));
+  }
+  return false;
+}
+
+/** A path may join another one, but never go back up: nobody may run in a circle. */
+export function canConnect(graph: JourneyGraph, from: string, to: string): boolean {
+  const target = graph.nodes.find((node) => node.id === to);
+  return target !== undefined && target.type !== 'trigger' && !leadsTo(graph, to, from);
+}
+
+/** Points the output at another step, or at nothing (`null`: the path ends there). */
+export function connect(
+  graph: JourneyGraph,
+  from: string,
+  port: string,
+  to: string | null,
+): JourneyGraph {
+  if (to !== null && !canConnect(graph, from, to)) return graph;
+  if ((targetOf(graph, from, port) ?? null) === to) return graph;
+  const ports = together(port);
+  const edges = without(graph.edges, from, ports);
+  if (to !== null) for (const source of ports) edges.push({ from, port: source, to });
+  return { ...graph, edges };
+}
+
+/** Outputs with nothing after them, in the order the steps are numbered. */
+export function openEnds(graph: JourneyGraph): Output[] {
+  const numbers = stepNumbers(graph);
+  return [...graph.nodes]
+    .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
+    .flatMap((node) =>
+      shownPorts(graph, node)
+        .filter((port) => targetOf(graph, node.id, port) === undefined)
+        .map((port) => ({ from: node.id, port })),
+    );
+}
+
+/**
+ * Where a step goes when it is added without saying where: after the selected step (its first
+ * open path, else the line under it), else at the last open end.
+ */
+export function placeAfter(graph: JourneyGraph, selected: string | null): Output | null {
+  const node = graph.nodes.find((candidate) => candidate.id === selected);
+  if (node) {
+    const open = shownPorts(graph, node).find(
+      (port) => port !== 'limited' && targetOf(graph, node.id, port) === undefined,
+    );
+    return { from: node.id, port: open ?? mainPort(node.type) };
+  }
+  // *No code this time* left open means "the same steps": not an end to add to.
+  return openEnds(graph).findLast((end) => end.port !== 'limited') ?? null;
+}
+
+/** Steps some path from the start reaches. */
+function reachable(graph: Pick<JourneyGraph, 'nodes' | 'edges'>): Set<string> {
+  const seen = new Set<string>();
+  const queue = graph.nodes.filter((n) => n.type === 'trigger').map((n) => n.id);
+  while (queue.length > 0) {
+    const current = queue.pop() as string;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    queue.push(...graph.edges.filter((edge) => edge.from === current).map((edge) => edge.to));
+  }
+  return seen;
+}
+
+/**
+ * Takes a step out. With at most one step after it, the path is joined again; a step that
+ * branches takes with it the steps only reached through it. Steps that were not connected
+ * before stay.
+ */
 export function removeStep(graph: JourneyGraph, id: string): JourneyGraph {
   const node = graph.nodes.find((candidate) => candidate.id === id);
   if (!node || node.type === 'trigger') return graph;
-  const next = targetOf(graph, id, mainPort(node.type));
+  const targets = [...new Set(graph.edges.filter((e) => e.from === id).map((e) => e.to))];
+  const next = targets.length === 1 ? targets[0] : undefined;
   const edges = graph.edges.flatMap((edge) => {
     if (edge.from === id) return [];
     if (edge.to !== id) return [edge];
     return next ? [{ ...edge, to: next }] : [];
   });
-  const kept = new Set<string>();
-  const queue = graph.nodes.filter((n) => n.type === 'trigger').map((n) => n.id);
-  while (queue.length > 0) {
-    const current = queue.pop() as string;
-    if (kept.has(current)) continue;
-    kept.add(current);
-    queue.push(...edges.filter((edge) => edge.from === current).map((edge) => edge.to));
-  }
+  const nodes = graph.nodes.filter((n) => n.id !== id);
+  const before = reachable(graph);
+  const after = reachable({ nodes, edges });
+  const gone = new Set(nodes.filter((n) => before.has(n.id) && !after.has(n.id)).map((n) => n.id));
   return {
     ...graph,
-    nodes: graph.nodes.filter((n) => kept.has(n.id)),
-    edges: edges.filter((edge) => kept.has(edge.from) && kept.has(edge.to)),
+    nodes: nodes.filter((n) => !gone.has(n.id)),
+    edges: edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to)),
   };
 }
 

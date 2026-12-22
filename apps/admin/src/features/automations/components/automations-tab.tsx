@@ -139,8 +139,8 @@ function RecipeCard({
   const status = journey?.status ?? 'not_set_up';
   const tone = STATE_TONES[status] ?? 'neutral';
   const stateMessage = m.state[status];
-  // A setup changed step by step is edited as steps from then on.
-  const form = permissions.write && permissions.templates && !journey?.recipe_detached;
+  // Not set up yet: the setup page. After that the automation's own page has the setup.
+  const setUp = !journey && permissions.write && permissions.templates;
   return (
     <li
       aria-label={t(recipeNames[key])}
@@ -152,14 +152,14 @@ function RecipeCard({
       </StatusBadge>
       <p className="text-muted-fg text-xs">{t(recipeDescriptions[key])}</p>
       <div className="mt-auto flex flex-wrap gap-2 pt-1">
-        {form ? (
+        {setUp ? (
           <Button
-            variant={journey ? undefined : 'primary'}
+            variant="primary"
             onClick={() => {
               onSetup(key);
             }}
           >
-            {t(!journey ? m.setUp : journey.status === 'draft' ? m.finish : m.change)}
+            {t(m.setUp)}
           </Button>
         ) : null}
         {journey ? (
@@ -168,7 +168,7 @@ function RecipeCard({
               onOpen(journey.id);
             }}
           >
-            {t(m.steps)}
+            {t(journey.status === 'draft' && !journey.recipe_detached ? m.finish : m.steps)}
           </Button>
         ) : null}
         {journey?.status === 'paused' && permissions.publish ? (
