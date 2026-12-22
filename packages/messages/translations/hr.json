@@ -678,6 +678,8 @@
   "campaigns.setup.include_current": "Uključi i kupce koji već ispunjavaju uvjete",
   "campaigns.setup.invalid": "Unesite broj u dozvoljenom rasponu.",
   "campaigns.setup.lapsed": "Dana bez narudžbe",
+  "campaigns.setup.missing_channel": "Najprije dodajte prodajni kanal u svoju trgovinu.",
+  "campaigns.setup.missing_topic": "Nedostaje vrsta e-maila 'Promotions'. Dodajte je u postavkama poruka.",
   "campaigns.setup.name": "Naziv",
   "campaigns.setup.new_discount": "Napravi novi",
   "campaigns.setup.on": "Uključeno je.",

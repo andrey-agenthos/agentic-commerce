@@ -143,7 +143,12 @@ function SetupForm({
     onError: (error) => {
       const found = failureOf(error);
       setProblems(found.problems);
-      setFailure(found.message ?? t(automationsMessages.failed));
+      const needed = found.missing.includes('channel')
+        ? m.missingChannel
+        : found.missing.includes('topic')
+          ? m.missingTopic
+          : null;
+      setFailure(needed ? t(needed) : (found.message ?? t(automationsMessages.failed)));
     },
     // A failed publish still leaves the saved draft behind.
     onSettled: () => queryClient.invalidateQueries(),

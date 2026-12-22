@@ -150,9 +150,9 @@ export function Canvas(props: Props) {
     };
     if (ports.length === 1) return path(ports[0] as string);
     return (
-      <div className="flex items-start gap-4 pt-2">
+      <div className="flex flex-col items-center gap-4 pt-2 sm:flex-row sm:items-start">
         {ports.map((port) => (
-          <div key={port} className="flex min-w-56 flex-col items-center">
+          <div key={port} className="flex flex-col items-center sm:min-w-56">
             <span className="border-border bg-panel rounded-full border px-2 py-0.5 text-xs">
               {branchLabel(node, port)}
             </span>
@@ -219,7 +219,7 @@ export function Canvas(props: Props) {
     <div
       role="group"
       aria-label={t(m.canvas)}
-      className="min-h-full overflow-auto bg-[radial-gradient(var(--color-border-strong)_1px,transparent_1px)] bg-size-[20px_20px] p-6"
+      className="min-h-full overflow-auto bg-[radial-gradient(var(--color-border-strong)_1px,transparent_1px)] bg-size-[20px_20px] p-3 sm:p-6"
     >
       <div className="mx-auto flex w-max min-w-full flex-col items-center">
         <div className="bg-inverse-bg text-inverse-fg flex w-60 flex-col rounded-md p-2.5 text-sm">

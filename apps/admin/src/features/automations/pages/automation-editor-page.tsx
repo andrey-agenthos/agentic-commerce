@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
-import { useT } from '../../../shared/i18n';
+import { useNamespaces, useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
 import { Button, ErrorPanel, PageHeader, Sheet, StatusBadge } from '../../../shared/ui';
 import {
@@ -44,6 +44,7 @@ type Change = Partial<
 
 /** F19 §12.0.3 the step editor: the canvas, the step's side panel and the lifecycle buttons. */
 export function AutomationEditorPage() {
+  useNamespaces(['campaigns']);
   const t = useT();
   const router = useRouter();
   const params = route.useParams();

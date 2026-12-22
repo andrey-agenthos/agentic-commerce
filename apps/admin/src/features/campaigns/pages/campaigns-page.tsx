@@ -3,7 +3,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { AudiencesTab } from '../../audiences';
 import { AutomationsTab, RecipeSetup } from '../../automations';
 import { can, dashboardContextQuery } from '../../dashboard';
-import { useT } from '../../../shared/i18n';
+import { useNamespaces, useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
 import { EmptyPanel, PageHeader, Switch, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import { CAMPAIGN_TABS } from '../lib/tabs';
@@ -15,6 +15,7 @@ const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/campaigns/');
 export function CampaignsPage() {
   const t = useT();
   const router = useRouter();
+  useNamespaces(['campaigns']);
   const navigate = route.useNavigate();
   const { environmentId } = route.useRouteContext();
   const { tab, audience, recipe } = route.useSearch();

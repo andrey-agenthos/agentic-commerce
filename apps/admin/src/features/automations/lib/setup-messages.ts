@@ -145,6 +145,18 @@ export const setupMessages = {
     description: 'Field error.',
     ui_element: 'message',
   }),
+  missingChannel: defineMessage({
+    key: 'campaigns.setup.missing_channel',
+    source: 'Add a sales channel to your store first.',
+    description: 'Setup cannot continue because the store has no sales channel.',
+    ui_element: 'message',
+  }),
+  missingTopic: defineMessage({
+    key: 'campaigns.setup.missing_topic',
+    source: "The 'Promotions' type of email is missing. Add it in messaging settings.",
+    description: 'Setup cannot continue because the Promotions email type was removed.',
+    ui_element: 'message',
+  }),
   save: defineMessage({
     key: 'campaigns.setup.save',
     source: 'Save without turning on',

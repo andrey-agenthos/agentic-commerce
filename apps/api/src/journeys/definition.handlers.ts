@@ -233,8 +233,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       const counts = new Map(running.rows.map((row) => [row.journey_id, row.n]));
       const items = [];
       for (const row of inOrder(page.ids, rows)) {
-        const version =
-          await versionRow(row.active_version_id ?? row.draft_version_id);
+        const version = await versionRow(row.active_version_id ?? row.draft_version_id);
         items.push({
           ...(await present(row)),
           in_progress: counts.get(row.id) ?? 0,
