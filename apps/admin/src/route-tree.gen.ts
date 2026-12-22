@@ -36,6 +36,7 @@ import { Route as OOrgSlugRolesRouteImport } from './routes/o.$orgSlug.roles'
 import { Route as OOrgSlugSettingsRouteImport } from './routes/o.$orgSlug.settings'
 import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.index'
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
+import { Route as OrgSlugStoreSlugEnvSlugSegmentsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.segments'
 import { Route as OOrgSlugBillingIndexRouteImport } from './routes/o.$orgSlug.billing.index'
 import { Route as OOrgSlugBillingInvoicesRouteImport } from './routes/o.$orgSlug.billing.invoices'
 import { Route as OOrgSlugBillingPaymentRouteImport } from './routes/o.$orgSlug.billing.payment'
@@ -54,6 +55,7 @@ import { Route as OrgSlugStoreSlugEnvSlugAttributesAttributeIdRouteImport } from
 import { Route as OrgSlugStoreSlugEnvSlugAttributesGroupsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.attributes.groups'
 import { Route as OrgSlugStoreSlugEnvSlugAttributesNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.attributes.new'
 import { Route as OrgSlugStoreSlugEnvSlugBrandsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.brands.index'
+import { Route as OrgSlugStoreSlugEnvSlugCampaignsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.campaigns.index'
 import { Route as OrgSlugStoreSlugEnvSlugCategoriesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.categories.index'
 import { Route as OrgSlugStoreSlugEnvSlugCollectionsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.collections.index'
 import { Route as OrgSlugStoreSlugEnvSlugCustomerGroupsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.customer-groups.index'
@@ -277,6 +279,12 @@ const OrgSlugStoreSlugEnvSlugSplatRoute =
     path: '/$',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSegmentsRoute =
+  OrgSlugStoreSlugEnvSlugSegmentsRouteImport.update({
+    id: '/segments',
+    path: '/segments',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OOrgSlugBillingIndexRoute = OOrgSlugBillingIndexRouteImport.update({
   id: '/billing/',
   path: '/billing/',
@@ -372,6 +380,12 @@ const OrgSlugStoreSlugEnvSlugBrandsIndexRoute =
   OrgSlugStoreSlugEnvSlugBrandsIndexRouteImport.update({
     id: '/brands/',
     path: '/brands/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugCampaignsIndexRoute =
+  OrgSlugStoreSlugEnvSlugCampaignsIndexRouteImport.update({
+    id: '/campaigns/',
+    path: '/campaigns/',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugCategoriesIndexRoute =
@@ -920,6 +934,7 @@ export interface FileRoutesByFullPath {
   '/o/$orgSlug/settings': typeof OOrgSlugSettingsRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
+  '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -975,6 +990,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/vouchers/new': typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/': typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/brands/': typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/campaigns/': typeof OrgSlugStoreSlugEnvSlugCampaignsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/categories/': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/collections/': typeof OrgSlugStoreSlugEnvSlugCollectionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/customer-groups/': typeof OrgSlugStoreSlugEnvSlugCustomerGroupsIndexRoute
@@ -1049,6 +1065,7 @@ export interface FileRoutesByTo {
   '/o/$orgSlug/settings': typeof OOrgSlugSettingsRoute
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
+  '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -1104,6 +1121,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/vouchers/new': typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes': typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/brands': typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/campaigns': typeof OrgSlugStoreSlugEnvSlugCampaignsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/categories': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/collections': typeof OrgSlugStoreSlugEnvSlugCollectionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/customer-groups': typeof OrgSlugStoreSlugEnvSlugCustomerGroupsIndexRoute
@@ -1182,6 +1200,7 @@ export interface FileRoutesById {
   '/o/$orgSlug/settings': typeof OOrgSlugSettingsRoute
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
+  '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -1237,6 +1256,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/vouchers/new': typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/': typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/brands/': typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/campaigns/': typeof OrgSlugStoreSlugEnvSlugCampaignsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/categories/': typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/collections/': typeof OrgSlugStoreSlugEnvSlugCollectionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/customer-groups/': typeof OrgSlugStoreSlugEnvSlugCustomerGroupsIndexRoute
@@ -1316,6 +1336,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/settings'
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
+    | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -1371,6 +1392,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/'
     | '/$orgSlug/$storeSlug/$envSlug/brands/'
+    | '/$orgSlug/$storeSlug/$envSlug/campaigns/'
     | '/$orgSlug/$storeSlug/$envSlug/categories/'
     | '/$orgSlug/$storeSlug/$envSlug/collections/'
     | '/$orgSlug/$storeSlug/$envSlug/customer-groups/'
@@ -1445,6 +1467,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/settings'
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
+    | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -1500,6 +1523,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
     | '/$orgSlug/$storeSlug/$envSlug/attributes'
     | '/$orgSlug/$storeSlug/$envSlug/brands'
+    | '/$orgSlug/$storeSlug/$envSlug/campaigns'
     | '/$orgSlug/$storeSlug/$envSlug/categories'
     | '/$orgSlug/$storeSlug/$envSlug/collections'
     | '/$orgSlug/$storeSlug/$envSlug/customer-groups'
@@ -1577,6 +1601,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/settings'
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
+    | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -1632,6 +1657,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/vouchers/new'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/'
     | '/$orgSlug/$storeSlug/$envSlug/brands/'
+    | '/$orgSlug/$storeSlug/$envSlug/campaigns/'
     | '/$orgSlug/$storeSlug/$envSlug/categories/'
     | '/$orgSlug/$storeSlug/$envSlug/collections/'
     | '/$orgSlug/$storeSlug/$envSlug/customer-groups/'
@@ -1888,6 +1914,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSplatRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/segments': {
+      id: '/$orgSlug/$storeSlug/$envSlug/segments'
+      path: '/segments'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/segments'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSegmentsRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/o/$orgSlug/billing/': {
       id: '/o/$orgSlug/billing/'
       path: '/billing'
@@ -2012,6 +2045,13 @@ declare module '@tanstack/react-router' {
       path: '/brands'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/brands/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugBrandsIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/campaigns/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/campaigns/'
+      path: '/campaigns'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/campaigns/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugCampaignsIndexRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/categories/': {
@@ -2685,6 +2725,7 @@ const OOrgSlugRouteWithChildren = OOrgSlugRoute._addFileChildren(
 
 interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
+  OrgSlugStoreSlugEnvSlugSegmentsRoute: typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
   OrgSlugStoreSlugEnvSlugAccountNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute: typeof OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute
@@ -2728,6 +2769,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugVouchersNewRoute: typeof OrgSlugStoreSlugEnvSlugVouchersNewRoute
   OrgSlugStoreSlugEnvSlugAttributesIndexRoute: typeof OrgSlugStoreSlugEnvSlugAttributesIndexRoute
   OrgSlugStoreSlugEnvSlugBrandsIndexRoute: typeof OrgSlugStoreSlugEnvSlugBrandsIndexRoute
+  OrgSlugStoreSlugEnvSlugCampaignsIndexRoute: typeof OrgSlugStoreSlugEnvSlugCampaignsIndexRoute
   OrgSlugStoreSlugEnvSlugCategoriesIndexRoute: typeof OrgSlugStoreSlugEnvSlugCategoriesIndexRoute
   OrgSlugStoreSlugEnvSlugCollectionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugCollectionsIndexRoute
   OrgSlugStoreSlugEnvSlugCustomerGroupsIndexRoute: typeof OrgSlugStoreSlugEnvSlugCustomerGroupsIndexRoute
@@ -2782,6 +2824,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
 const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren =
   {
     OrgSlugStoreSlugEnvSlugSplatRoute: OrgSlugStoreSlugEnvSlugSplatRoute,
+    OrgSlugStoreSlugEnvSlugSegmentsRoute: OrgSlugStoreSlugEnvSlugSegmentsRoute,
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
     OrgSlugStoreSlugEnvSlugAccountNotificationsRoute:
       OrgSlugStoreSlugEnvSlugAccountNotificationsRoute,
@@ -2867,6 +2910,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugAttributesIndexRoute,
     OrgSlugStoreSlugEnvSlugBrandsIndexRoute:
       OrgSlugStoreSlugEnvSlugBrandsIndexRoute,
+    OrgSlugStoreSlugEnvSlugCampaignsIndexRoute:
+      OrgSlugStoreSlugEnvSlugCampaignsIndexRoute,
     OrgSlugStoreSlugEnvSlugCategoriesIndexRoute:
       OrgSlugStoreSlugEnvSlugCategoriesIndexRoute,
     OrgSlugStoreSlugEnvSlugCollectionsIndexRoute:

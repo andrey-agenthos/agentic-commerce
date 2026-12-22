@@ -90,7 +90,11 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('customer_types', '/customers/types', 'customers:read'),
   ]),
   section('marketing', 'marketing', [
-    node('campaigns', '/campaigns', anyOf('campaigns:read', 'automations:read', 'messages:read')),
+    node(
+      'campaigns',
+      '/campaigns',
+      anyOf('campaigns:read', 'automations:read', 'messages:read', 'segments:read'),
+    ),
     node('promotions', '/promotions', 'discounts:read'),
     node('vouchers', '/vouchers', 'discounts:read'),
     node('segments', '/segments', 'segments:read'),

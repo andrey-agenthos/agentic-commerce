@@ -4,6 +4,7 @@
 export { defineMessage, messageKey } from './define.js';
 export { MESSAGE_KEY_PATTERN, keyFormatProblem, namespaceOf } from './key.js';
 export {
+  bannedWordsIn,
   NAMESPACES,
   NAMESPACE_LOADS,
   NAMESPACE_SURFACES,

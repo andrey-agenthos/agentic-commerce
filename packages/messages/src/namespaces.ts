@@ -17,6 +17,10 @@ export interface NamespaceDefinition {
   readonly owner_module: string;
   readonly surface: NamespaceSurface;
   readonly load: NamespaceLoad;
+  /** F26 §8.8 rule 8: words an English source of this namespace may not contain. */
+  readonly banned_words?: readonly string[];
+  /** Keys with this prefix may use the banned words (technical texts behind a switch). */
+  readonly banned_exempt_prefix?: string;
 }
 
 const ns = (
@@ -67,9 +71,48 @@ export const NAMESPACES: readonly NamespaceDefinition[] = [
   ns('storefront', 'F26', 'storefront_messages'),
   ns('console', 'F26', 'platform_console'),
   ns('hosted_checkout', 'F30', 'storefront_messages'),
+  {
+    ...ns('campaigns', 'F19', 'dashboard'),
+    // F19 §8.20.6 (03 R-31): the merchant reads everyday words.
+    banned_words: [
+      'event',
+      'attribute',
+      'node',
+      'port',
+      'segment',
+      'enrollment',
+      'payload',
+      'webhook',
+      'Liquid',
+      'JSON',
+      'boolean',
+      'null',
+      'timestamp',
+      'trigger',
+      'concurrency',
+      'suppression',
+      'UTM',
+    ],
+    banned_exempt_prefix: 'campaigns.dev.',
+  },
 ];
 
 const namespaceKeys = new Set(NAMESPACES.map((n) => n.key));
+
+/**
+ * The banned words an English source message contains (whole word, any case, also with a plural
+ * "s"), for the namespace of its key.
+ */
+export function bannedWordsIn(key: string, source: string): string[] {
+  const namespace = NAMESPACES.find((n) => key.startsWith(`${n.key}.`));
+  if (!namespace?.banned_words) return [];
+  if (namespace.banned_exempt_prefix && key.startsWith(namespace.banned_exempt_prefix)) return [];
+  // ICU argument names and tags are not words the reader sees.
+  const visible = source.replace(/\{\s*[a-z0-9_]+\s*(?=[,}])/gi, '{').replace(/<\/?[a-z]+>/g, ' ');
+  return namespace.banned_words.filter((word) =>
+    new RegExp(`(?<![\\p{L}\\p{N}_])${word}s?(?![\\p{L}\\p{N}_])`, 'iu').test(visible),
+  );
+}
 
 export function isRegisteredNamespace(key: string): boolean {
   return namespaceKeys.has(key);

@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { useTechnicalDetails } from '../../../shared/preferences';
 import { Button, Input, PageHeader, Select, StatusBadge, Textarea } from '../../../shared/ui';
 import { templateQuery } from '../api/queries';
 import { TemplatePreview, TestSendDialog } from '../components/template-preview';
@@ -76,6 +77,7 @@ export function TemplateEditorPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: template } = useSuspenseQuery(templateQuery(api, environmentId, params.templateId));
   const writable = can(dashboard.permissions, 'templates:write');
+  const [technical] = useTechnicalDetails(api, environmentId);
   const current: TemplateVersion | null = template.draft_version ?? template.published_version;
   const contents = current?.contents ?? {};
   const [locale, setLocale] = useState(current?.default_locale ?? Object.keys(contents)[0] ?? 'en');
@@ -302,7 +304,11 @@ export function TemplateEditorPage() {
                 </label>
               </>
             ) : null}
-            {isEmail ? (
+            {!technical && template.channel !== 'sms' ? (
+              <p className="border-border bg-panel text-muted-fg rounded-lg border p-3 text-sm">
+                {t(m.editor.codeHidden)}
+              </p>
+            ) : isEmail ? (
               <label className="flex flex-col gap-1 text-sm">
                 {t(m.editor.html)}
                 <Textarea className="num min-h-80 text-xs" {...register(field('html'))} />

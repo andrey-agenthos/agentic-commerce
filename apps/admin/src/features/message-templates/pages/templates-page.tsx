@@ -4,6 +4,7 @@ import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
+import { useTechnicalDetails } from '../../../shared/preferences';
 import { Button, PageHeader, StatusBadge, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import { TEMPLATE_TABS, templatesQuery } from '../api/queries';
 import { CreateTemplateDialog } from '../components/create-template-dialog';
@@ -24,6 +25,9 @@ export function TemplatesPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data } = useSuspenseQuery(templatesQuery(api, environmentId, tab));
   const writable = can(dashboard.permissions, 'templates:write');
+  const [technical] = useTechnicalDetails(api, environmentId);
+  // Messages to other apps are a developer's tool: listed with technical details (F19 §12.0.2).
+  const tabs = TEMPLATE_TABS.filter((name) => name !== 'webhook' || technical || tab === name);
   const [adding, setAdding] = useState(false);
   const items: Template[] = data.items;
 
@@ -52,7 +56,7 @@ export function TemplatesPage() {
           }}
         >
           <TabsList>
-            {TEMPLATE_TABS.map((name) => (
+            {tabs.map((name) => (
               <TabsTrigger key={name} value={name}>
                 {t(m.tabs[name])}
               </TabsTrigger>
@@ -85,7 +89,7 @@ export function TemplatesPage() {
                     >
                       {item.name}
                     </Link>
-                    <div className="num text-muted-fg text-xs">{item.key}</div>
+                    {technical ? <div className="num text-muted-fg text-xs">{item.key}</div> : null}
                   </td>
                   <td className="px-4 py-2">
                     {item.kind === 'message' ? t(m.category[item.category]) : t(m.kind[item.kind])}

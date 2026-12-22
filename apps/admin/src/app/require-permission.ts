@@ -16,3 +16,17 @@ export async function requirePermission(
   );
   if (!can(dashboard.permissions, permission)) throw new ForbiddenError(permission, section);
 }
+
+/** As {@link requirePermission}, for an area that any one of several permissions opens. */
+export async function requireAnyPermission(
+  context: RouterContext & { environmentId: string },
+  permissions: readonly [string, ...string[]],
+  section: MessageDescriptor,
+): Promise<void> {
+  const dashboard = await context.queryClient.query(
+    dashboardContextQuery(context.api, context.environmentId),
+  );
+  if (!permissions.some((permission) => can(dashboard.permissions, permission))) {
+    throw new ForbiddenError(permissions[0], section);
+  }
+}

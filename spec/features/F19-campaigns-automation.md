@@ -4033,6 +4033,15 @@ One-time emails and automations do not depend on each other, so either can ship 
 - Admin: Settings › Notifications (`/settings/notifications`, `apps/admin/src/features/notification-settings`): grouped table with a switch per channel (a tooltip marks channels without an active provider), template link, status, per-sales-channel override count, the BR-F19-103 confirmation and the missing-email-provider warning; the drawer edits enabled, delay, minimum order total, BCC (customer email), extra staff recipients, attach invoice, reset to default and "Send again" for an order or customer id. Choosing another template or sender, staff user/role pickers, the sales-channel switcher and "Send test with a recent order" are **not yet** in the drawer (the API accepts them).
 - **Not yet:** `notification.dispatch` as a registry operation (callers use `dispatchNotification` in-process), `attach_invoice_pdf` (stored, no attachment until F18 invoices), push/WhatsApp/Viber delivery (F19.23), setting `superseded_by_journey_id` when a recipe is activated (BR-F19-104, F19.14 recipes), the setup-guide step (F25) and the dashboard-wide provider warning outside the settings screen.
 
+**F19.34 (plain-language layer), as built**
+
+- The phrase catalog is `packages/contracts/src/campaigns/phrases.ts` over the grammar of `definition.ts`; the other shared texts (drop reasons, validator codes, *Starts when*, step and setting names) are `campaigns/texts.ts`. Contract tests: `packages/contracts/test/campaign-phrases.test.ts`.
+- The `campaigns` message namespace carries its banned-word list (`packages/messages/src/namespaces.ts`); `pnpm messages:check` fails with `BANNED_WORD` (F26 §8.8 rule 8). Keys under `campaigns.dev.` are technical details and exempt.
+- *Show technical details* is the user preference `campaigns.technical_details`.
+- The *Campaigns* shell is `/campaigns` with the tabs *Automations*, *One-time emails* and *Audiences*; the *Segments* navigation item is now *Audiences* and `/segments` redirects to the tab.
+- The messaging settings and template screens moved to `campaigns.messaging.*` and `campaigns.templates.*`. Without technical details the template screens hide the webhook tab, template keys and the code of an email.
+- **Not yet:** the F26 glossary terms of §8.20.3 (F26 has no glossary yet); the native review of the translations (§17 question 21).
+
 ---
 
 ## 17. Open questions
