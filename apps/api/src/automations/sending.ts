@@ -41,6 +41,9 @@ type SettingsRow = schema.AutomationSettingsRow;
 
 export const messageId = (id: string) => encodePublicId('msg', id);
 
+/** The error code of a message whose provider call left no result (a crash in between). */
+export const SEND_UNCONFIRMED = 'send_unconfirmed';
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
@@ -50,6 +53,8 @@ const EXPIRE_AFTER_MS = 24 * HOUR;
 const MAX_DEFER_MS = 24 * HOUR;
 /** BR-F19-89: transient provider errors retry after 30 s, 2 min, 10 min, 1 h, 4 h. */
 export const RETRY_DELAYS_MS = [30 * SECOND, 2 * MINUTE, 10 * MINUTE, HOUR, 4 * HOUR];
+/** Far longer than any provider call takes. */
+const UNCONFIRMED_AFTER_MS = 15 * MINUTE;
 /** BR-F19-80: the statuses a frequency cap counts. */
 const CAP_COUNTED = ['queued', 'scheduled', 'sending', 'sent', 'delivered'] as const;
 /** Channels the pipeline can deliver until F19.23 adds push, in-app, WhatsApp and Viber. */
@@ -231,7 +236,7 @@ async function updateMessage(
 ): Promise<MessageRow> {
   const [row] = await db
     .update(schema.message)
-    .set({ ...set, updated_at: new Date() })
+    .set({ updated_at: new Date(), ...set })
     .where(eq(schema.message.id, id))
     .returning();
   if (!row) throw new Error(`message ${id} vanished`);
@@ -744,6 +749,37 @@ export class MessageDispatcher {
   }
 
   /**
+   * Gives up on messages left `sending`: the provider may or may not have them, so they are marked
+   * failed and never sent again. A later delivery report corrects them.
+   */
+  async failUnconfirmed(actor: EventContext = systemActor(), limit = 100): Promise<number> {
+    const now = this.deps.now();
+    const stale = await db
+      .select({ id: schema.message.id })
+      .from(schema.message)
+      .where(
+        and(
+          eq(schema.message.status, 'sending'),
+          sql`${schema.message.updated_at} <= ${new Date(now.getTime() - UNCONFIRMED_AFTER_MS)}`,
+        ),
+      )
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    for (const { id } of stale) {
+      const row = await updateMessage(id, {
+        status: 'failed',
+        error_code: SEND_UNCONFIRMED,
+        error_message: null,
+        updated_at: now,
+      });
+      await recordEvent(row, 'failed', now, { detail: { code: SEND_UNCONFIRMED } });
+      await bumpStats(row, now, { failed: 1 });
+      await emitMessage(actor, 'message.failed', row, now);
+    }
+    return stale.length;
+  }
+
+  /**
    * One message through eligibility, render and the provider. With `handOver`, the message is left
    * `sending` and the provider call is given back to be run after this transaction has committed,
    * so that a crash can never send it a second time.
@@ -979,6 +1015,8 @@ export class MessageDispatcher {
     await storeBody(rendered);
     row = await updateMessage(row.id, {
       status: 'sending',
+      // When this attempt started, for `failUnconfirmed`.
+      updated_at: now,
       sender_identity_id: route.sender.id,
       channel_config_id: route.config.id,
       attempts: row.attempts + 1,
@@ -1220,8 +1258,10 @@ export async function dispatchTick(dispatcher: MessageDispatcher, now: Date): Pr
     const found = await db.execute<{ id: string; organization_id: string; type: string }>(sql`
       select distinct e.id, e.organization_id, e.type from message m
         join environment e on e.id = m.environment_id
-       where m.status in ('queued','scheduled')
-         and coalesce(m.scheduled_for, m.queued_at) <= ${now}
+       where (m.status in ('queued','scheduled')
+              and coalesce(m.scheduled_for, m.queued_at) <= ${now})
+          or (m.status = 'sending'
+              and m.updated_at <= ${new Date(now.getTime() - UNCONFIRMED_AFTER_MS)})
        limit 500`);
     return found.rows;
   });
@@ -1237,6 +1277,7 @@ export async function dispatchTick(dispatcher: MessageDispatcher, now: Date): Pr
       organizationId: environment.organization_id,
       kind: environment.type as EnvironmentKind,
     };
+    handled += await runInScope(scope, () => dispatcher.failUnconfirmed());
     const due = await runInScope(scope, () => dispatcher.due());
     for (const id of due) {
       let send: (() => Promise<DispatchOutcome>) | undefined;

@@ -8,7 +8,7 @@ import { addSuppression, handleSmsKeyword, setConsent } from './consent.js';
 import { environmentKey } from './consent-tokens.js';
 import { openAddress } from './message-tokens.js';
 import type { AutomationDependencies } from './ports.js';
-import { bumpStats, emitMessage, recordEvent, systemActor } from './sending.js';
+import { SEND_UNCONFIRMED, bumpStats, emitMessage, recordEvent, systemActor } from './sending.js';
 import { findProfile } from './store.js';
 
 // F19 delivery feedback (slice F19.11): provider webhooks (§9.11 `POST /hooks/messaging/{mcc}`,
@@ -79,6 +79,16 @@ async function update(id: string, set: Partial<typeof schema.message.$inferInser
   return row as MessageRow;
 }
 
+/** A message given up on for want of an answer; a delivery report is that answer. */
+const isUnconfirmed = (row: MessageRow) =>
+  row.status === 'failed' && row.error_code === SEND_UNCONFIRMED;
+
+/** It did leave: counted as sent, and no longer as failed on the day it was given up on. */
+async function takeBackFailure(row: MessageRow, at: Date): Promise<void> {
+  await bumpStats(row, row.updated_at, { failed: -1 });
+  await bumpStats(row, at, { sent: 1 });
+}
+
 const occurredAt = (event: MessagingEvent, fallback: Date) => {
   const at = new Date(event.occurred_at);
   return Number.isNaN(at.getTime()) ? fallback : at;
@@ -120,10 +130,15 @@ export async function applyProviderEvent(
         return 'duplicate';
       }
       if (row.delivered_at) return 'applied';
+      const unconfirmed = isUnconfirmed(row);
       const next = await update(row.id, {
         delivered_at: at,
-        ...(row.status === 'sent' || row.status === 'sending' ? { status: 'delivered' } : {}),
+        ...(row.status === 'sent' || row.status === 'sending' || unconfirmed
+          ? { status: 'delivered' }
+          : {}),
+        ...(unconfirmed ? { sent_at: row.sent_at ?? at, error_code: null } : {}),
       });
+      if (unconfirmed) await takeBackFailure(row, at);
       await bumpStats(next, at, { delivered: 1 });
       await emitMessage(actor, 'message.delivered', next, at);
       return 'applied';
@@ -148,10 +163,13 @@ export async function applyProviderEvent(
       ) {
         return 'duplicate';
       }
+      const unconfirmed = isUnconfirmed(row);
       const next = await update(row.id, {
         status: 'bounced',
         bounced_at: row.bounced_at ?? at,
+        ...(unconfirmed ? { sent_at: row.sent_at ?? at, error_code: null } : {}),
       });
+      if (unconfirmed) await takeBackFailure(row, at);
       await bumpStats(next, at, bounceType === 'soft' ? { bounced_soft: 1 } : { bounced_hard: 1 });
       await emitMessage(actor, 'message.bounced', next, at, { bounce_type: bounceType });
       await suppressAfterBounce(deps, environmentId, actor, next, event, address, now);
@@ -177,6 +195,10 @@ export async function applyProviderEvent(
         }))
       ) {
         return 'duplicate';
+      }
+      if (isUnconfirmed(row) && event.code) {
+        // The provider says it failed: that is the answer, and no later report turns it around.
+        await update(row.id, { error_code: event.code.slice(0, 64) });
       }
       if (row.status === 'failed' || row.status === 'bounced') return 'applied';
       const next = await update(row.id, {
