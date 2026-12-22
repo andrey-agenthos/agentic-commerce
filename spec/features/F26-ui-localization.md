@@ -1,6 +1,6 @@
 # F26 — UI Localization (multi-language dashboards & platform text)
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. This module defines **S-11 (UI localization)**. Contracts and decisions that amend this doc: **C-22, R-23, C-26**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. This module defines **S-11 (UI localization)**. Contracts and decisions that amend this doc: **C-22, R-23, C-26, R-31**. Where they conflict with this doc, 03 wins.
 
 > **Status:** Draft v0.1 · **Owner module:** F26 · **Layer:** 0 Platform core · **Dashboards:** Org + Store + Platform console · **Normative references:** `01-conventions.md` §11, §12, §17; `02-entity-registry.md` (F26 tables); `03-cross-module-contracts.md` S-11, C-22, R-23
 >
@@ -124,7 +124,15 @@ All F26 tables are **global (G)** except `ui_message_override` (O, optional `env
 | `sort` | smallint | N | 100 | | Picker order |
 | `created_at`, `updated_at` | timestamptz | N | now() | | |
 
-Seed (v1): `en` (ga, source), `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` (target: ga at launch for `pl`, `de`; beta for others until gates pass — §6.6), pseudo `en-XA`, `ar-XB` (opt_in). Storefront-message-only locales: `cs`, `sk`, `uk`, `hu`, `ro`, `sv`, `da`, `fi`, `nb`, `lt`, `lv`, `et`, `pt`, `el`, `bg`, `hr`, `sl`, `bs`, `sr` (surfaces `{storefront_messages}`; machine-translated + reviewed core set). `bs`, `hr` and `sr` (Latin script) are `beta` for the first merchant (Bosnia and Herzegovina); the others stay `planned`.
+Seed (v1): `en` (ga, source), `bs`, `hr`, `sr` (user decision 2026-12-22, 90 D8), `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` (target: ga at launch for `bs`, `hr`, `sr`, `pl`, `de`; beta for others until gates pass — §6.6), pseudo `en-XA`, `ar-XB` (opt_in). Storefront-message-only locales: `cs`, `sk`, `uk`, `hu`, `ro`, `sv`, `da`, `fi`, `nb`, `lt`, `lv`, `et`, `pt`, `el`, `bg`, `sl` (surfaces `{storefront_messages}`; machine-translated + reviewed core set).
+
+| `code` | `english_name` | `native_name` | `fallback_chain` | `plural_categories` | `ordinal_categories` | `sort` |
+|---|---|---|---|---|---|---|
+| `bs` | Bosnian | Bosanski | `{en}` | one, few, other | other | 3 |
+| `hr` | Croatian | Hrvatski | `{en}` | one, few, other | other | 4 |
+| `sr` | Serbian (Latin) | Srpski (latinica) | `{en}` | one, few, other | other | 5 |
+
+All three have the surfaces `{dashboard, emails, api_messages, storefront_messages}`. A missing text falls back to English, never to one of the other two languages. `sr` is Serbian in **Latin** script; Serbian in Cyrillic would be a separate locale `sr-Cyrl` (OQ-F26-07). The storefront messages of all three are already built (F26.8 part, `beta` for the first merchant); the dashboard surfaces and `ga` come with F26.5.
 
 ### 5.2 `ui_namespace` (G, PK `key`)
 
@@ -136,7 +144,7 @@ Seed (v1): `en` (ga, source), `pl`, `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` 
 | `load` | enum(eager\|route\|on_demand) | N | `route` | | `eager` = in the shell bundle (`shell`, `errors`, `enums_core`) |
 | `description` | text | Y | | | |
 
-Registered namespaces (v1): `shell` (F25), `errors` (shared error codes, F04), `enums_core` (shared enum labels), `auth` (F01), `org` (F02), `billing` (F03), `developers` (F04), `settings` (F05), `attributes` (F06), `products` (F07), `catalog` (F08), `media` (F09), `inventory` (F10), `merch` (F11), `pricing` (F12), `discounts` (F13), `customers` (F14), `checkout` (F15), `payments` (F16), `shipping` (F17), `orders` (F18), `automation` (F19), `loyalty` (F20), `content` (F21), `analytics` (F22), `data` (F23), `integrations` (F24), `i18n` (F26), `emails_staff` (platform emails to staff, all modules), `notifications` (staff alerts, F05/F25), `activity` (activity & audit sentences, F02/F25), `assistant` (F25), `storefront` (storefront-facing API messages, all modules), `console` (platform console), `hosted_checkout` (F30 hosted checkout page, added with F30.3).
+Registered namespaces (v1): `shell` (F25), `errors` (shared error codes, F04), `enums_core` (shared enum labels), `auth` (F01), `org` (F02), `billing` (F03), `developers` (F04), `settings` (F05), `attributes` (F06), `products` (F07), `catalog` (F08), `media` (F09), `inventory` (F10), `merch` (F11), `pricing` (F12), `discounts` (F13), `customers` (F14), `checkout` (F15), `payments` (F16), `shipping` (F17), `orders` (F18), `automation` (F19), `campaigns` (F19, merchant-facing campaign screens in plain language, F19 §8.20), `loyalty` (F20), `content` (F21), `analytics` (F22), `data` (F23), `integrations` (F24), `i18n` (F26), `emails_staff` (platform emails to staff, all modules), `notifications` (staff alerts, F05/F25), `activity` (activity & audit sentences, F02/F25), `assistant` (F25), `storefront` (storefront-facing API messages, all modules), `console` (platform console), `hosted_checkout` (F30 hosted checkout page, added with F30.3).
 
 ### 5.3 `ui_message` (G, PK `key`)
 
@@ -280,7 +288,7 @@ erDiagram
 
 - **BR-F26-10** **Dashboard UI language** (authenticated) = first match of: `user_account.dashboard_language` if usable (status beta/ga, or alpha for platform staff, or pseudo with `show_test_languages`) → `organization.default_ui_language` → `en`. If the user's language is deprecated, they are moved to `deprecation_target` on the next sign-in and see a notice.
 - **BR-F26-11** **Pre-auth pages** (sign-in, sign-up, invitation accept, password reset, SSO errors): `?lang=` query → `ui_lang` cookie → the invitation's/token's stored language (org default at send time) → RFC 4647 *lookup* of `Accept-Language` against usable locales → `en`. The language chosen at sign-up becomes `dashboard_language`.
-- **BR-F26-12** **Formatting locale** = `user_account.locale` (any CLDR locale). Defaults at sign-up to `dashboard_language` + region from `Accept-Language` (e.g. `pl-PL`). `date_format` preference overrides the date pattern; `numbering_system = latn` forces Latin digits. Timezone is separate (F01/F25).
+- **BR-F26-12** **Formatting locale** = `user_account.locale` (any CLDR locale). Defaults at sign-up to `dashboard_language` + region from `Accept-Language` (e.g. `pl-PL`). **For `sr` the default always names the script: `sr-Latn-<region>`** (e.g. `sr-Latn-BA`, also when the region is unknown: `sr-Latn`), because CLDR formats plain `sr` in Cyrillic (`22. децембар 2026.`, `КМ`). A code path that derives a formatting locale from the UI language, such as `ui_i18n.bootstrap` or a server-rendered text without a user, applies the same mapping. `date_format` preference overrides the date pattern; `numbering_system = latn` forces Latin digits. Timezone is separate (F01/F25).
 - **BR-F26-13** **Server-rendered text language** for a request: dashboard session → the user's UI language (the dashboard sends `Accept-Language` explicitly); OAuth/MCP token → the token user's UI language unless `Accept-Language` is sent; secret API keys and app tokens → `Accept-Language` if present else `en`; Storefront API → `locale` argument → `Accept-Language` → the channel's default content locale (F05) → `en`, resolved against `storefront_messages` locales and environment overrides.
 - **BR-F26-14** **Emails to platform users** (F01 auth emails, invitations, staff alerts and digests, billing emails to a member) are rendered in the recipient's `dashboard_language`; emails to an address without a user account (invitations, billing contact) use `organization.default_ui_language` (invitations may choose a language in the invite modal). Subject and body come from namespace `emails_staff`.
 
@@ -499,6 +507,7 @@ ar-XB:  same text, wrapped with U+202E (RLO) … U+202C, direction rtl, mirrored
 5. Every `ui_visible` enum and every permission code have labels (BR-F26-05/06); every error code in F04's registry has `errors.<CODE>` or `<ns>.errors.<CODE>`.
 6. Every route is screenshot-tested in `en`, `en-XA`, `ar-XB` (visual diff, overflow detector, mirrored-icon check) — the screenshots also feed translator context (`screenshot_asset_url`).
 7. Approved translations in GA locales must validate; failures block the catalog build for that locale only (previous revision stays).
+8. **Plain language (03 R-31):** a namespace can declare banned words and an exempt prefix. English source messages that contain a banned word (whole word, any case) are an **error**. First user: `campaigns`, exempt prefix `campaigns.dev.` (word list: F19 §8.20.6). Merchant terms for technical words are glossary terms (§5.5, F19 §12.0.1).
 
 ### 8.9 TMS synchronization (platform console)
 
@@ -704,6 +713,7 @@ Enabled by user preference `ui.i18n_debug` or `?i18n_debug=1` (non-production en
 - **AC-F26-14** Given an MCP session of a user with UI language `pl`, When a tool call fails with `VOUCHER_NOT_APPLICABLE`, Then the error `message` is Polish and the tool descriptions listed by `tools/list` are English.
 - **AC-F26-15** Given a terminology override whose source text changes in a new release, When catalogs are published, Then the override status becomes `outdated`, it is still served, and org admins receive the "Terminology needs attention" notification.
 - **AC-F26-16** Given a translation republish for the current release, When the localization manager publishes revision 2, Then open dashboards use the new texts on their next navigation without a code deployment.
+- **AC-F26-17** Given a user with `dashboard_language = sr` and no formatting locale chosen, When they open an order placed on 22 December 2026 for 1,249.50 BAM, Then every text, date and amount is in Latin script (`22. decembar 2026.`, `1.249,50 KM`), and nothing falls back to Bosnian or Croatian.
 
 ## 16. Build slices
 
@@ -713,13 +723,13 @@ Enabled by user preference `ui.i18n_debug` or `?i18n_debug=1` (non-production en
 | **F26.2** Locale registry & catalog builds | `ui_locale`, `ui_translation`, `ui_catalog_build`; build & publish (§8.5); manifests on CDN; completeness (§8.6); seed `en` + pseudo-locales | F26.1, F02.1 (`platform_release`), F09 storage/CDN | Catalogs served per release; pseudo builds |
 | **F26.3** Client runtime | Dashboard i18n runtime: bootstrap, lazy namespaces, fallback, override merge, formatting & parsing library (§6.4), language switch without reload, `lang`/`dir`, i18n debug mode | F26.2, F25.1 | AC-F26-01, 02, 03 (en + pseudo) |
 | **F26.4** Server runtime & error envelope | Server rendering (§8.4), `Accept-Language` negotiation in F04 gateway, error envelope `message_key/params`, deferred-message helper (key + typed params) used by F25/F02/F23/F04, `ui_i18n.render` | F26.2, F04.1 | AC-F26-04, 14 |
-| **F26.5** User & org language settings | F01 columns & profile UI §12.1–12.3, pre-auth negotiation, F02 `default_ui_language`, staff email rendering per recipient | F26.3, F26.4, F01.x, F02.x | AC-F26-13 |
+| **F26.5** User & org language settings | F01 columns & profile UI §12.1–12.3, pre-auth negotiation, F02 `default_ui_language`, staff email rendering per recipient; `ui_locale` rows for `bs`, `hr`, `sr` (§5.1) and the `sr` → `sr-Latn` formatting default (BR-F26-12); the profile form reads its languages from `ui_i18n.locales` instead of a fixed list | F26.3, F26.4, F01.x, F02.x | AC-F26-13, 17 |
 | **F26.6** Translation management console | Console §12.6, translator queue, editor, glossary, import/export (XLIFF/JSON/PO), MT pre-fill, gates & locale status, TMS connector (§8.9) | F26.2 | AC-F26-05, 09, 16 |
 | **F26.7** Organization terminology overrides | `ui_message_override` (org scope), ops, UI §12.4, entitlement, outdated/invalid processing, notifications, audit | F26.3, F26.4, F03 entitlements | AC-F26-06, 07, 15 |
 | **F26.8** Storefront messages | `storefront` namespace conventions, storefront error rendering, `storefront_messages.get`, env-scope overrides, UI §12.5, S-04 clone/promotion | F26.4, F05 locales | AC-F26-08 |
 | **F26.9** Apps & connectors localization | Manifest `locales`, iframe context fields + `localeChanged`, F24 definition text keys, marketplace listing locales | F26.3, F04 apps, F24 | AC-F26-12 |
 | **F26.10** RTL & expansion hardening | Logical-CSS lint, icon mirroring registry, `ar-XB`/`en-XA` visual test suite on all routes | F26.3, F25 routes | AC-F26-11 |
-| **F26.11** Launch translations | Professional translation + review of all namespaces for `pl`, `de` (GA) and `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` (beta→GA), storefront-message locales core set, glossary | F26.6, content-complete modules | Gates BR-F26-50/51 met for launch locales |
+| **F26.11** Launch translations | Professional translation + review of all namespaces for `bs`, `hr`, `sr` (first, for the first merchant), `pl`, `de` (GA) and `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` (beta→GA), storefront-message locales core set, glossary | F26.6, content-complete modules | Gates BR-F26-50/51 met for launch locales |
 
 **F26.2 as built** (decisions the implementation made where this doc was open; `apps/api/src/i18n`, `packages/messages/src/catalog`):
 
@@ -761,9 +771,10 @@ Parallelization: F26.1 → F26.2 are M0 (platform foundation). F26.3 and F26.4 r
 
 | # | Question | Proposal |
 |---|---|---|
-| OQ-F26-01 | Launch languages: is `pl` + `en` GA at launch enough, with `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` in beta? Add `cs`, `uk` dashboards? | Yes for v1; decide by first merchants' markets (90 D1) |
+| OQ-F26-01 | Launch languages: is `pl` + `en` GA at launch enough, with `de`, `fr`, `es`, `it`, `nl`, `pt-BR`, `ja` in beta? Add `cs`, `uk` dashboards? | **Decided 2026-12-22 (90 D8):** `bs`, `hr`, `sr` (Latin) join `en`, `pl`, `de` as GA targets at launch; the beta set stays. No `cs` or `uk` dashboard in v1 |
 | OQ-F26-02 | Should terminology overrides be per **store** (different brands in one org) rather than per org? | v1 org-level; per-store overrides later if requested |
 | OQ-F26-03 | Professional vendor vs community translation (merchants suggesting improvements)? | Vendor + internal review in v1; "Suggest a better translation" feedback from i18n debug mode only |
 | OQ-F26-04 | Ship one RTL dashboard language (Arabic or Hebrew) in v1.x? | Not in v1; RTL readiness enforced so it's a translation project |
 | OQ-F26-05 | Developer docs and API reference in Polish? | No; English only |
 | OQ-F26-06 | Should merchants be able to add a dashboard language the platform doesn't offer (self-translated via overrides of every key)? | No in v1 (quality & support burden); revisit with a "custom locale" Enterprise feature |
+| OQ-F26-07 | Serbian dashboard in Cyrillic (`sr-Cyrl`), as also used in Republika Srpska? | Not in v1; generate it from the reviewed Latin texts by transliteration when a merchant asks |

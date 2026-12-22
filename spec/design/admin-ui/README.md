@@ -87,6 +87,7 @@ Design decisions:
 
 - **Vertical by default** (reads like a story, like customer.io); a toolbar switch lays it out **left to right** like n8n. Same graph either way — the layout tweak is also on the board.
 - **Monochrome cards; no colour per step type.** The icon tile tells the type. Colour stays semantic: red outline + dot = error, amber dot = warning; accent glow = selected step, its connected lines, and the dot being dragged.
+- **Wording follows F19 §8.20 and §12.0 (03 R-31), not the board.** The board still shows technical terms such as Trigger, Multi-split, Static segment, Holdout, Re-entry, Webhook and Step key. The campaigns MVP has four steps in the palette: Send an email, Wait, Check, Give a discount code.
 - The trigger is the only inverse (black) tile and carries a "Starts when" tag.
 - Validation is live (unconnected step, required branch left open, missing template, non-https webhook, wait > 365 days, non-template voucher) and mirrors the spec's `JRN_*` codes.
 

@@ -9,7 +9,8 @@
 # this file (and the plan), then re-running `sync_issues.py apply`.
 #
 # A slice that is split across milestones is written as {slice: F04.19, part: 2,
-# title: "..."}; each part becomes its own issue.
+# title: "..."}; each part becomes its own issue. An optional `needs: [F19.9]`
+# replaces the row's "Depends on" for that part.
 
 milestones:
   - id: M0
@@ -170,7 +171,8 @@ milestones:
         notes:
           - "F19.1 customer data foundations moved here from M4: F19.9 templates depend on it."
           - "F24.13 messaging connectors (SES, SMTP, Twilio) moved here from M5: merchants bring their own sender, so MVP email needs a connector."
-        slices: [F19.1, F19.7, F24.13, F19.8, F19.9, F19.11, F19.12]
+          - "F19.35 saves the marketing consent given at sign-up and checkout, which is worth having before the first sale."
+        slices: [F19.1, F19.7, F24.13, F19.8, F19.9, F19.11, F19.12, F19.35]
 
   - id: M4
     title: "M4 — Growth"
@@ -183,7 +185,43 @@ milestones:
         title: Campaigns & automation
         notes:
           - "Added F19.4 computed traits (F19.5 depends on it), F19.10 visual email builder, F19.16–F19.17 timing & simulation, F19.23 extra channels and F19.24 MCP & GDPR, which the plan did not list."
-        slices: [F19.2, F19.26, F19.27, F19.28, F19.3, F19.4, F19.5, F19.6, F19.13, F19.14, F19.15, F19.16, F19.17, F19.18, F19.10, F19.21, F19.20, F19.22, F19.19, F19.29, F19.30, F19.31, F19.33, F19.23, F19.24]
+          - "Campaigns MVP first (03 R-29): F19.34 and the part 1 entries. Their dependencies (`needs`) come from F19 section 16.0; those of the full rows apply to part 2."
+        slices:
+          - F19.34
+          - {slice: F19.5, part: 1, title: "Audiences", needs: [F19.34, F19.35]}
+          - {slice: F19.10, part: 1, title: "Email editor", needs: [F19.9, F19.34]}
+          - {slice: F19.13, part: 1, title: "Automation model for the MVP steps", needs: [F19.9]}
+          - {slice: F19.14, part: 1, title: "Automation engine core", needs: [F19.13, F19.5]}
+          - {slice: F19.15, part: 1, title: "Send an email, Give a discount code", needs: [F19.14, F19.11]}
+          - {slice: F19.19, part: 1, title: "One-time emails", needs: [F19.5, F19.10]}
+          - {slice: F19.20, part: 1, title: "Results by last click", needs: [F19.11]}
+          - {slice: F19.18, part: 1, title: "Step editor", needs: [F19.13, F19.14, F19.15, F19.34]}
+          - {slice: F19.21, part: 1, title: "Four ready-made automations", needs: [F19.10, F19.18, F19.19, F19.20]}
+          - F19.2
+          - F19.26
+          - F19.27
+          - F19.28
+          - F19.3
+          - F19.4
+          - {slice: F19.5, part: 2, title: "Behavioural conditions, nesting and segment builder"}
+          - F19.6
+          - {slice: F19.13, part: 2, title: "Full journey model, version diff"}
+          - {slice: F19.14, part: 2, title: "Remaining triggers, holdout, splits, migration"}
+          - {slice: F19.15, part: 2, title: "Remaining action nodes, draft approvals"}
+          - F19.16
+          - F19.17
+          - {slice: F19.18, part: 2, title: "Full canvas, version history, stats overlay"}
+          - {slice: F19.10, part: 2, title: "Full block catalog, SMS, push and in-app editors"}
+          - {slice: F19.21, part: 2, title: "Recipes framework and R1-R8 in full"}
+          - {slice: F19.20, part: 2, title: "Goal models, holdout lift, analytics dashboards"}
+          - F19.22
+          - {slice: F19.19, part: 2, title: "Time zones, A/B, throttling, follow-ups"}
+          - F19.29
+          - F19.30
+          - F19.31
+          - F19.33
+          - F19.23
+          - F19.24
       - id: T4-B
         title: Cross-sell & bundles
         slices: [F11.1, F11.2, F11.3, F11.4, F11.5, F11.13, F11.14, F11.7, F11.8, F11.9, F11.15, F11.16, F11.6, F11.10, F11.11, F11.12, F11.17, F11.18]
@@ -292,7 +330,7 @@ milestones:
         slices: [F27.11, F27.12]
       - id: T5-H
         title: Launch translations
-        notes: ["F26.11 runs continuously and gates launch; it closes when pl and de reach GA."]
+        notes: ["F26.11 runs continuously and gates launch; it closes when bs, hr, sr, pl and de reach GA. bs, hr and sr go first."]
         slices: [F26.11]
 
   - id: v1.1

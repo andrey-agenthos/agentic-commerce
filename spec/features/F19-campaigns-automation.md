@@ -1,8 +1,8 @@
 # F19 — Campaigns: Campaign Hub, Automations, Broadcasts, Customer Data & Messaging
 
-> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-12, R-07, R-08, R-09, C-20, C-22, C-23, C-25, R-27, C-26**. Where they conflict with this doc, 03 wins.
+> **Spec review (2026-12-02):** all modules implement platform interfaces S-01…S-11 in `../03-cross-module-contracts.md`. Contracts and decisions that amend this doc: **C-12, R-07, R-08, R-09, C-20, C-22, C-23, C-25, R-27, C-26, C-28, R-29, R-30, R-31**. Where they conflict with this doc, 03 wins.
 
-**Module:** F19 · **Layer:** 5 (Growth) · **Dashboard:** Store · **Status:** Draft v0.1 · **Baseline:** customer.io (journeys, segments, messaging), Klaviyo/Shopify Flow (commerce recipes)
+**Module:** F19 · **Layer:** 5 (Growth) · **Dashboard:** Store · **Status:** Draft v0.1 · **Baseline:** customer.io (journeys, segments, messaging; compared in `../_research/customer-io-campaigns-proposal.md`), Klaviyo/Shopify Flow (commerce recipes)
 
 > Normative references: `01-conventions.md` (tenancy, IDs, money, events, API, template), `02-entity-registry.md` (tables, prefixes, core events §4, permission resources §5). Cross-module contract with **F20** is defined in §2.2 and must stay in sync with `F20-loyalty-referrals.md`.
 
@@ -40,6 +40,26 @@ F19 turns every storefront and back-office signal into **automated, measurable, 
 
 - Ad-platform campaign management (creating Google/Meta ads) and automatic ad-spend import; campaign budget is entered manually.
 - Campaign approval workflows (linked items keep their own approvals, e.g. message approvals).
+
+### 1.4 Stages (03 R-29)
+
+This document specifies the full module. It is built in stages, and **a slice builds only what its stage needs**. Everything outside the campaigns MVP stays specified here and is not scheduled ahead of it.
+
+**Campaigns MVP** (first part of M4 track T4-A, after F19.35 in M3):
+
+| Area | In the MVP | Later |
+|---|---|---|
+| Automations | Triggers: `event` (the four recipes' events plus `order.created`, `order.paid`) and `segment_entered`. Nodes: `send_email`, `delay` (mode `duration`), `condition`, `issue_coupon`. Exit conditions, goal "placed an order", re-entry, versions | All other triggers and nodes, holdout, A/B, simulation, `draft_queue`, version migration |
+| Ready-made automations | Abandoned cart, Welcome new subscribers, After a purchase, Win back customers (§8.15.0) | The other recipes |
+| One-time emails | Audience → Email → Time → Check and send; store time; pause and cancel | Recipient time zone, A/B, throttle, follow-ups |
+| Audiences | Computed on demand; one level, "all" or "any"; phrases of §8.20.3 | Stored membership (F19.6), nesting, static lists, CSV, behavioural conditions |
+| Email editor | Eight blocks: text, image, button, product, cart items, discount code, divider, footer | Full block catalog (§8.12.2), saved sections, other channels |
+| Results | Sent, delivered, human opens, clicks, last-click orders and revenue, unsubscribes; per step | Holdout lift, multi-touch, analytics dashboards |
+| Channel | Email | SMS next, then Viber (F19.23) |
+
+Not needed for the MVP: tracking (F19.2, F19.26–F19.28), projection and traits (F19.3, F19.4), membership engine (F19.6), campaign hub (F19.29–F19.33).
+
+**Next, in this order:** birthday · static audiences and CSV · `wait_until` · SMS · tracking and browse abandonment · A/B test for one-time emails · review and replenishment recipes · Viber · campaign hub.
 
 ---
 
@@ -86,9 +106,9 @@ F19 turns every storefront and back-office signal into **automated, measurable, 
 
 | Module | Assumption |
 |---|---|
-| F13 | Internal op `voucher_code.issue {voucher_id (template voucher, `is_template = true`), customer_id?, email?, starts_at?, expires_at?, prefix?, value_override?, min_spend_override?, source_type: journey|broadcast|loyalty|referral, source_ref, idempotency_key}` → `{voucher_code_id, code, starts_at, expires_at, value_display}`; idempotent per key. `promotion` exposes `starts_at`, `ends_at`, `status`, `name`, `storefront_url?` and (for catalogue promotions) a browsable `collection_id?`; `gift_card.expiring` emitted 30 d (configurable) before expiry. `promotion.eligibility.segment_ids` resolved via F19 `segment.is_member`. |
+| F13 | Internal op `voucher_code.issue {voucher_id (template voucher, `is_template = true`), customer_id?, email?, starts_at?, expires_at?, prefix?, value_override?, min_spend_override?, source_type: journey|broadcast|loyalty|referral, source_ref, idempotency_key}` → `{voucher_code_id, code, starts_at, expires_at, value_display}`; idempotent per key. `promotion` exposes `starts_at`, `ends_at`, `status`, `name`, `storefront_url?` and (for catalogue promotions) a browsable `collection_id?`; `gift_card.expiring` emitted 30 d (configurable) before expiry. `promotion.eligibility.segment_ids` resolved via F19 `segment.is_member`. **Amended (03 C-06):** the built operation is `voucher.issue_personal_code` (idempotent by `issue_reference`); F19 uses it. |
 | F14 | Any email captured anywhere (newsletter form, checkout) resolves to a `customer` row (guest profile when no account) via internal op `customer.find_or_create_guest_profile {email, channel_id, locale}`; `customer.merged {source_customer_id, target_customer_id}` event emitted on merge; `customer.birth_date` (date, nullable) and `birth_date_changed_at`. |
-| F15 | `checkout.abandoned` payload includes `furthest_step enum(cart|contact|shipping|delivery|payment)`, `last_activity_at`, `recovery_url`, `email`, `customer_id`, lines with variant ids, `subtotal`, `total`, `currency`, `channel_id`; internal ops `checkout.list_active_containing_variant {variant_id, channel_id, active_within_days}` and storefront op `checkout.create_from_order {order_token}` (reorder links); recovery URL accepts `voucher=<code>` to auto-apply a code. |
+| F15 | `checkout.abandoned` payload includes `furthest_step enum(cart|contact|shipping|delivery|payment)`, `last_activity_at`, `recovery_url`, `email`, `customer_id`, lines with variant ids, `subtotal`, `total`, `currency`, `channel_id`; internal ops `checkout.list_active_containing_variant {variant_id, channel_id, active_within_days}` and storefront op `checkout.create_from_order {order_token}` (reorder links); recovery URL accepts `voucher=<code>` to auto-apply a code. **MVP:** `furthest_step` and `payment_failed` are not in the built event, so one automation covers cart and checkout abandonment (§8.15.0). |
 | F10 | Internal ops `stock_notification_request.list_pending {variant_id, channel_id}` and `stock_notification_request.mark_notified {ids, message_id}`; `stock.updated` payload carries `available_quantity` per channel. |
 | F11 | Internal op `recommendation.get_for_message {placement_key, context: {product_ids[], order_id?, checkout_id?}, customer_id, channel_id, limit, exclude_product_ids[]}` → products (≤ 2 s; fallback strategy of placement). Placements `email_cross_sell`, `email_browse_abandonment`, `email_cart_recovery`, `email_winback`, `email_digest` seeded. |
 | F18 | Order snapshot exposes `status_url` (customer order page), `invoice` asset URL, fulfillment tracking; `order.cancel` internal op accepts actor `automation`; `order.created` payload includes `is_first_order`, `payment_method_types[]`. |
@@ -217,7 +237,7 @@ Purpose: 1:1 per environment; global tracking, messaging and attribution setting
 | `auto_capture` | jsonb | N | `{"enabled":true,"events":{"search_performed":"server","added_to_cart":"server","removed_from_cart":"server","checkout_started":"server","checkout_step_completed":"server","product_list_viewed":"client","product_viewed":"client","page_viewed":"client"}}` | keys ⊆ auto-capturable events §8.2.7; values `server\|client\|both` | Per standard event: who records it. `server` = recorded from the Storefront API call, client copies superseded (BR-F19-141); `client` = only storefront-sent events; `both` = record both (debugging only, double counts) |
 | `tracking_health_thresholds` | jsonb | N | `{"order_session_link_pct":70,"min_daily_sessions":20,"schema_mismatch_pct":5}` | | §8.2.8 alert thresholds |
 | `attribution_click_window_hours` | integer | N | 120 | 1–720 | Last-click window (5 d) |
-| `attribution_open_window_hours` | integer | N | 24 | 0–168; 0 disables open attribution | Human-open window |
+| `attribution_open_window_hours` | integer | N | 0 | 0–168; 0 disables open attribution | Human-open window. Default 0 since R-31 (was 24): opens earn no revenue credit unless the merchant turns it on |
 | `attribution_event` | enum(order_created\|order_paid) | N | `order_created` | | Which order event creates attribution |
 | `attribution_include_transactional` | boolean | N | false | | Whether transactional messages can receive attribution |
 | `default_timezone_fallback` | text | N | store timezone | IANA tz | When person timezone unknown |
@@ -238,7 +258,7 @@ Purpose: 1:1 per environment; global tracking, messaging and attribution setting
 | `template_variables` | jsonb | N | `'{}'` | ≤ 50 keys, key `^[a-z][a-z0-9_]{0,39}$`, value text ≤ 1 000, Liquid not evaluated; per-locale values `{"key": {"default": "…", "de-DE": "…"}}` allowed | Merchant-defined constants exposed as `{{ vars.<key> }}` in every template (e.g. `free_shipping_threshold_text`, `returns_policy_url`). Editable in *Messaging › Settings › Variables*; `automation_settings.update` op; audit-logged |
 
 Notes:
-- §5.1.1 `quiet_hours` schema: `{ "sms": {"enabled": true, "start": "21:00", "end": "08:00", "days": [1,2,3,4,5,6,7]}, "push": {...}, "whatsapp": {...}, "viber": {...}, "email": {"enabled": false} }` — times in recipient local time; `start > end` means overnight window.
+- §5.1.1 `quiet_hours` schema: `{ "sms": {"enabled": true, "start": "21:00", "end": "08:00", "days": [1,2,3,4,5,6,7]}, "push": {...}, "whatsapp": {...}, "viber": {...}, "email": {"enabled": true, "start": "21:00", "end": "08:00", "days": [1,2,3,4,5,6,7]} }` — email is enabled by default for marketing (BR-F19-164); times in recipient local time, or in `default_timezone_fallback` (store time) while the person's timezone is unknown; `start > end` means overnight window.
 
 ### 5.2 `visitor`
 
@@ -548,6 +568,7 @@ Invariant: published/superseded rows are immutable (DB trigger rejects updates e
 | `visitor_id` | uuid | Y | | FK → visitor.id | Anonymous enrollment |
 | `concurrency_value` | text | N | `''` | ≤ 256 | Resolved `concurrency_key` (empty = per person) |
 | `status` | enum(active\|waiting\|completed\|exited\|failed) | N | `active` | §7.3 | |
+| `engine` | text | N | `postgres` | | Executor that runs this enrollment (EP-6) |
 | `current_node_id` | text | Y | | | |
 | `waiting_for` | jsonb | Y | | `{type: delay|event|condition|time_window|send_time|retry, node_id, until, event_names[], wakeup_id}` | |
 | `context` | jsonb | N | `'{}'` | ≤ 256 KB | `{trigger:{...}, event:{...}, events:[...], data:{<node_key>: output}, coupons:{<node_key>: {...}}, vars:{}}` |
@@ -991,7 +1012,7 @@ Indexes: `UNIQUE (environment_id, channel, address_hash) WHERE is_active`; `(env
 | `exempt_journey_ids` | uuid[] | N | `{}` | | Explicit exemptions (also `journey.bypass_frequency_caps`) |
 | `is_active` | boolean | N | true | | |
 
-Indexes: `(environment_id, is_active)`. Limit: ≤ 20 policies. Seeded: "Email: max 4 / 7 days", "SMS: max 2 / 7 days", "Push: max 1 / day" (inactive by default, activated by onboarding checklist).
+Indexes: `(environment_id, is_active)`. Limit: ≤ 20 policies. Seeded: "Email: max 4 / 7 days", "SMS: max 2 / 7 days", "Push: max 1 / day". The email policy is seeded **active** (BR-F19-163); SMS and push are seeded inactive.
 
 ### 5.28 `notification_setting`
 
@@ -1226,7 +1247,7 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-45** Exit conditions are evaluated on every relevant signal for the person (event or segment change) and before each node execution; first match exits the enrollment with `exit_condition`.
 - **BR-F19-46** Goal: evaluated from entry until `goal_deadline_at` (window ≤ 90 days); on match `converted_at` set, `journey.converted` emitted, `conversion_attribution(model=journey_goal)` written; if `exit_on_conversion` the enrollment exits `goal_reached`. Holdout enrollments are evaluated for goals identically.
 - **BR-F19-47** Holdout enrollments traverse the graph but every message node, coupon, loyalty and webhook node is **skipped** (`skip_reason = holdout`); attribute/segment/tag nodes still execute only if `holdout_executes_data_nodes = true` (default false).
-- **BR-F19-48** Node execution is idempotent per `{enrollment_id}:{node_id}:{visit_no}`; external side effects carry this key (messages, `voucher_code.issue`, `loyalty.points_adjust`, webhook header `Idempotency-Key`).
+- **BR-F19-48** Node execution is idempotent per `{enrollment_id}:{node_id}:{visit_no}`; external side effects carry this key (messages, `voucher_code.issue`, `loyalty.points_adjust`, webhook header `Idempotency-Key`). The coupon step calls F13 `voucher.issue_personal_code` with this key as `issue_reference` (03 C-06).
 - **BR-F19-49** Graphs are DAGs (no cycles); max path length 100 nodes; max 200 nodes; delays/timeouts ≤ 365 days; total enrollment lifetime ≤ 400 days (exceeding ⇒ exit `error` with detail `max_lifetime`).
 - **BR-F19-50** Unconnected output ports are allowed and mean "end of path" (enrollment `completed`); validator emits a warning, not an error, except for `wait_until` timeout and `condition` ports (error: every branch must be explicit).
 - **BR-F19-51** Message nodes require a published template of matching channel; a template version is resolved at **execution time** (`latest_published`) unless pinned.
@@ -1237,7 +1258,7 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-56** A journey can be edited by many users; drafts use optimistic locking (`expected_version`); concurrent save ⇒ `CONFLICT` with server copy.
 - **BR-F19-57** Webhook nodes: HTTPS only, no private/loopback/link-local IPs (SSRF guard, resolved IP checked), timeout 1–15 s (default 10), response ≤ 256 KB, only JSON captured; secrets via `secret_ref` headers.
 - **BR-F19-58** `order_action` (cancel/add note/metadata) and `update_metadata` nodes act with actor `{type: automation, id: journey_id}`; publishing such a journey requires the publisher to hold the corresponding permission (`orders:cancel`, `orders:write`, `checkouts:write`).
-- **BR-F19-59** Coupon nodes: the template voucher must be active and `is_template`; generated codes are bound to the customer (and email) and stored in `context.coupons.<node_key>`; re-execution returns the same code (idempotent).
+- **BR-F19-59** Coupon nodes: the voucher must be active and have `personal_code_settings` (F13 §5.8.1). Codes are issued with F13 `voucher.issue_personal_code`, are bound to the customer (and email) and are stored in `context.coupons.<node_key>`; re-execution returns the same code (idempotent). Validity is in whole days (`validity_days`). `value_override`, `min_spend_override` and `starts_at` need an F13 extension and are not in the MVP. Where this document says "template voucher", `is_template` or `voucher_code.issue`, read this rule (03 C-06).
 - **BR-F19-60** Loyalty nodes: `LOYALTY_NOT_MEMBER` ⇒ port `failure` if connected else skip; points magnitude ≤ 100 000 per node.
 - **BR-F19-61** Anonymous enrollments (`allow_anonymous`): only event triggers; email/SMS/WhatsApp/Viber nodes are skipped `no_address` unless the visitor got identified meanwhile (enrollment re-pointed to customer); in-app, web push, webhook, wait, condition (on visitor attributes/events) nodes work.
 - **BR-F19-62** Date triggers fire at `trigger_config.time_of_day` in the **person's timezone** (fallback setting); Feb 29 anniversaries fire on Feb 28 in non-leap years.
@@ -1283,7 +1304,7 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-105** Customer notifications render in the order's language (`sales_order.language`) when present, otherwise per BR-F19-82.
 
 ### 6.6 Attribution
-- **BR-F19-110** Last-touch attribution per order: the most recent non-bot **click** on a marketing message (journey/broadcast; notifications only if `attribution_include_transactional`) within `attribution_click_window_hours` before the order; if none, the most recent **human open** within `attribution_open_window_hours`; else unattributed.
+- **BR-F19-110** Last-touch attribution per order: the most recent non-bot **click** on a marketing message (journey/broadcast; notifications only if `attribution_include_transactional`) within `attribution_click_window_hours` before the order; if none, the most recent **human open** within `attribution_open_window_hours`; else unattributed. With the default open window of 0 (R-31) only clicks count.
 - **BR-F19-111** Only messages sent **before** the order and to the ordering customer (or a visitor that clicked a tracked link and later identified as that customer) are eligible.
 - **BR-F19-112** Journey-goal conversions are independent of last-touch (an order can be both); dashboards label them separately ("attributed revenue" vs "goal revenue").
 - **BR-F19-113** Cancelled orders set attribution `status = reversed`; refunds increase `refunded_amount`; revenue metrics show gross and net.
@@ -1312,6 +1333,24 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-153** Results never double count: orders come from F22 attribution with one model per view (orders with a touchpoint carrying the campaign's `utm_campaign`) plus orders whose F13 discount allocations include a linked promotion/voucher (code-only conversions, credit 1.0); each order counts once per campaign. F19 last-touch message revenue (§8.17) is shown separately and never added to the campaign total.
 - **BR-F19-154** Discount cost = Σ F13 allocations of linked promotions, vouchers and code batches on those orders. Net revenue = attributed net sales − discount cost. ROI = (net revenue − budget) / budget, only when a budget exists.
 - **BR-F19-155** Channel-restricted users see campaigns whose `channel_ids` intersect their channels and results filtered to them (S-02).
+
+### 6.10 Plain language and safe defaults (R-29, R-31)
+
+- **BR-F19-157** Every trigger, condition, step, setting, drop reason and validation code that the dashboard offers has a phrase or message in the §8.20 catalog. An entry without one is not offered.
+- **BR-F19-158** The strict definition (§8.4, §8.6, §8.7) is the only stored form of a rule. Phrases are derived when a rule is read and are never stored.
+- **BR-F19-159** New marketing automations have an exit condition on `order.created` for the same customer. The merchant can turn it off. It is off by default for *Welcome new subscribers* and *After a purchase*.
+- **BR-F19-160** Before every send the subject is re-checked (BR-F19-54): if the checkout was completed or emptied, or the order was cancelled or returned, the email is not sent and the enrollment exits.
+- **BR-F19-161** Inserting a personal detail in the email editor requires a fallback text. A missing value renders the fallback and never causes `render_error`.
+- **BR-F19-162** Publishing an automation with a `segment_entered` trigger asks whether to include customers who already qualify and shows their number. The answer is stored in the version (`include_current_members`, default false) and shown on the automation page.
+- **BR-F19-163** The seeded policy "Email: max 4 / 7 days" is active in new environments with `on_exceed = drop`. Skipped emails are recorded with `frequency_cap`. A one-time email shows how many customers will be skipped before it is sent. Existing environments keep their setting.
+- **BR-F19-164** Marketing email has quiet hours 21:00–08:00 by default, shown to the merchant as sending hours 08:00–21:00. Email outside them is deferred, never dropped, because the window is shorter than the 24 h limit of BR-F19-81.
+- **BR-F19-165** In the MVP, publishing affects new enrollments only (`migration_policy = keep`), or the merchant exits everyone (`exit_all`). `migrate` comes with F19.14 part 2.
+- **BR-F19-166** Changing a live automation requires `automations:publish` on every surface: dashboard, API and MCP, including AI agents.
+- **BR-F19-167** Imported or back-dated activity never starts an automation: events emitted by F23 imports and events whose `occurred_at` is more than 24 h old are ignored as triggers.
+- **BR-F19-168** `issue_coupon.min_days_between_codes` limits how often one customer gets a code from the same automation. When an earlier enrollment of the customer in this automation issued a code within that many days, no code is issued and the enrollment continues through `limited`. Test enrollments do not count. A repeated run of the same step is not "earlier" and returns its own code. *Abandoned cart* uses 90 days.
+- **BR-F19-169** An email that shows a code from a `issue_coupon` step reads the code, value and `expires_at` from `coupons.<key>`, never from typed text. If the code is expired, used or deactivated when the email is about to be sent, the email is not sent (`skip_condition`) and the enrollment continues.
+- **BR-F19-170** In an email with a cart, every cart link carries the code of the discount block as `voucher=<code>`, so the shopper does not type it (03 C-02). The code is not added when the email shows none.
+- **BR-F19-171** The wait before the first *Abandoned cart* email **is** the channel setting `abandonment_threshold_minutes` (F15, 15 minutes to 7 days). Turning the automation on writes the chosen value for its channels through `channel_checkout_settings.update`; 15 minutes is preselected. Without permission for that operation the current value is shown read-only. The F15 default of 60 minutes is unchanged for channels without the automation. Carts are checked every 5 minutes, so an email can be up to 5 minutes later.
 
 ---
 
@@ -2048,7 +2087,7 @@ Evaluated: on matching events/segment changes for the person (event router keeps
 | `customer_group` | `next` | `{action: "add|remove", customer_group_id}` | F14 static groups only |
 | `tag` | `next` | `{action: "add|remove", tags: ["vip-2027"]}` | Updates `custom.tags` string_list |
 | `static_segment` | `next` | `{action: "add|remove", segment_id}` | Static segments only |
-| `issue_coupon` | `next`, `failure` | `{voucher_id (template), expires_in: {amount: 14, unit: "day"} | expires_at_expression, starts_at_expression?, prefix: "CART", value_override?: {type: "percentage|fixed", value}, min_spend_override?: {amount, currency}, channel_id_from: "trigger|customer_last_channel"}` | Calls F13 `voucher_code.issue` with idempotency key; output `context.coupons.<key> = {code, voucher_code_id, expires_at, value_display, starts_at}` |
+| `issue_coupon` | `next`, `failure` | `{voucher_id (template), expires_in: {amount: 14, unit: "day"} | expires_at_expression, starts_at_expression?, prefix: "CART", value_override?: {type: "percentage|fixed", value}, min_spend_override?: {amount, currency}, channel_id_from: "trigger|customer_last_channel", min_days_between_codes?: 1–730}` | **MVP:** config `{voucher_id, validity_days, min_days_between_codes?}` and a third port `limited` (BR-F19-168). Calls F13 `voucher.issue_personal_code` with the idempotency key as `issue_reference` (BR-F19-59); output `context.coupons.<key> = {code, voucher_code_id, expires_at, value_display, starts_at}` |
 | `loyalty_points` | `next`, `failure` | `{points: 100 (signed, ≠ 0, |p| ≤ 100000) | points_expression, note: "Review bonus", expires_in_days?}` | F20 `loyalty.points_adjust` (§2.2) |
 | `notify_staff` | `next` | `{channel: "in_app|email|slack", kind: "notification|task", title (Liquid), body (Liquid), recipients: {user_ids, role_ids, emails}, slack_connection_id?, slack_channel?, task: {assignee_user_id?, due_in_hours: 24}, link: "customer|order|checkout"}` | F25 `staff_notification` / email (staff template) / Slack via F24 |
 | `update_metadata` | `next` | `{target: "order|checkout|customer", visibility: "public|private", set: {"recovery_email_count": "{{ journey.messages_sent }}"}, unset: []}` | Keys must be under `automation.` namespace (`metadata.automation.*`) |
@@ -2059,6 +2098,18 @@ Evaluated: on matching events/segment changes for the person (event router keeps
 Message-node `send_mode`: `send` (default) | `draft_queue` (message created as `draft`, visible in Approvals queue; approve/reject per message or bulk) | `dont_send` (renders & records message as `dropped:skip_condition` — dry production test).
 
 ### 8.8 Executor
+
+> **Engine (03 R-30):** the executor runs in `apps/worker` on Postgres: enrollments are claimed with leases and waits are `scheduled_wakeup` rows (§5.14). It sits behind the `JourneyExecutor` port (`start`, `signal`, `resume`, `exit`), so another engine can replace it without changing definitions, operations or screens.
+
+**Rules that keep the engine replaceable** (user requirement 2026-12-22). They map one to one to Temporal: interpreter = workflow code, step handlers = activities, waits = timers, port calls = start and signal.
+
+- **EP-1 Pure interpreter.** `decide(graph, state, input) → commands[]` (`run_step`, `wait_until`, `finish`) does no I/O, reads no clock and uses no randomness. The current time and step results are inputs. The same inputs always give the same commands.
+- **EP-2 Steps are idempotent functions.** A step handler takes a JSON-serializable input with the key `enrollment:node:visit` and returns a JSON-serializable result. It knows nothing about leases, timers, queues or the loop that called it. Running it twice has one effect.
+- **EP-3 The port is the only way in.** Triggers, operations, jobs and screens call `JourneyExecutor` (`start`, `signal`, `resume`, `exit`). Its types mention no table, transaction, queue or engine.
+- **EP-4 Engine state is private.** Only the Postgres adapter reads or writes `scheduled_wakeup` and the lease columns.
+- **EP-5 Business state is not engine state.** `journey_enrollment`, `journey_step_execution` and `journey_node_stat` are written by shared code that any adapter calls, and are all that operations and screens read. The "next step at" time shown to a merchant is a normal column there, not a read of `scheduled_wakeup`.
+- **EP-6 Engine per enrollment.** `journey_enrollment.engine` (`postgres` now) records which executor runs it. A new engine takes new enrollments while running ones finish where they started, so a switch needs no migration of people in the middle of an automation.
+- **EP-7 One contract test suite.** `journeyExecutorContract(makeExecutor)` covers start, duplicate start, wait, signal, pause and resume, exit, a crash before and after a step, and a repeated step. It runs against the Postgres adapter and an in-memory adapter that shares no code with it. An import check fails when anything outside the adapter imports its internals.
 
 ```
 worker loop (horizontally scaled; partitioned by hash(enrollment_id)):
@@ -2141,6 +2192,7 @@ Run on every draft save (async, < 1 s for 200 nodes) and blocking on publish. Er
 | `JRN_GOAL_WINDOW` | error | Goal window > 90 d |
 | `JRN_SEGMENT_INVALID` | error | Referenced segment archived/missing |
 | `JRN_COUPON_TEMPLATE_INVALID` | error | Voucher not template/inactive |
+| `JRN_COUPON_EXPIRES_EARLY` | warning | The waits between an `issue_coupon` step and a later email that shows its code are not at least 1 day shorter than `validity_days` |
 | `JRN_LOYALTY_PROGRAM_INACTIVE` | error | loyalty node without active F20 program |
 | `JRN_WEBHOOK_URL_INVALID` | error | Not https / private host |
 | `JRN_ORDER_ACTION_UNTRUSTED` | error | order_action with untrusted (storefront) trigger |
@@ -2419,6 +2471,44 @@ decide(test):
 Follow-up waves are separate idempotency waves; recipients = original recipients with status delivered filtered by audience at wave time.
 
 ### 8.15 Prebuilt journey recipes
+
+#### 8.15.0 Ready-made automations in the campaigns MVP
+
+The four MVP automations are reduced settings of R1, R4, R6 and R10. They use only the MVP triggers and nodes (§1.4). The full recipes below are built with F19.21 part 2 and F19.22.
+
+| On screen | Recipe key | Trigger | Default steps | Exit conditions | Re-entry |
+|---|---|---|---|---|---|
+| Abandoned cart | `abandoned_cart` | `checkout.abandoned`, any step, with an email address | Email → wait 1 day → discount code → email → wait 5 days → last email (details below) | `order.created`; cart empty | after 7 days |
+| Welcome new subscribers | `welcome_series` | `messaging.consent.changed` to subscribed, `channel = email` | Email, optional code → wait 3 days → email | unsubscribed | never |
+| After a purchase | `post_purchase_thank_you` | `order.fulfillment.delivered` | Wait 3 days → thank you and care tips | order cancelled or returned | always, once per order |
+| Win back customers | `win_back` | `segment_entered` of the audience "ordered before, but not in the last 90 days" | Email → wait 7 days → email, optional code | `order.created` | after 180 days |
+
+- R1 and R2 are one automation until `checkout.abandoned` carries `furthest_step` (03 C-02). The first email goes out as soon as the event arrives: the channel's abandonment threshold is already the wait (BR-F19-171).
+- *After a purchase* starts only when a delivery is recorded, by tracking or by staff (`fulfillment.mark_delivered`). The setup screen says so.
+- *Win back* uses the daily comparison of F19.5 part 1, not the membership engine.
+- These are marketing emails and go only to people who agreed. Whether a cart reminder may be sent without consent in Bosnia and Herzegovina is part of the legal review (90 §K8).
+- Seeded emails exist in `en`, `bs`, `hr` and `sr` (Latin script).
+- The default publish policy is `keep` (BR-F19-165), not `migrate` as in §8.15.1.
+
+**Abandoned cart, default flow** (decided 2026-12-22)
+
+```
+start (checkout.abandoned, 15 min after the last activity by default)
+ → m1  send_email "You left something behind"                      no discount
+ → d1  delay 1 day
+ → k1  issue_coupon {validity_days: 7, min_days_between_codes: 90}
+      next              → m2  send_email "Here's 10 % off your cart"
+                        → d2  delay 5 days
+                        → m3  send_email "Your 10 % code expires on {date}"
+      limited, failure  → m2b send_email "Your cart is still here"
+                        → d2b delay 5 days
+                        → m3b send_email "Still thinking it over?"
+```
+
+- The first email has no discount: some shoppers were only distracted and buy at full price.
+- The last email is about the code expiring, not about the cart being deleted. Cart lifetime stays at the F15 defaults (60 days for a guest with an email address, 90 for a customer) and the emails never state a deletion date.
+- Setup form: wait before the first email (15 minutes by default), the two waits, texts, discount on/off with value (10 %), validity (7 days) and "at most one code per customer every [90] days". With the discount off, only the `m2b` path is compiled.
+- When no voucher is chosen, the setup creates one of 10 % with personal codes (needs `discounts:write`).
 
 #### 8.15.1 Framework
 
@@ -2968,6 +3058,99 @@ results(c, range = window + tail, model = c.attribution_model ?? F22 default):
 ```
 Read-through, cached 15 min per (campaign, range, model). Until F22 multi-touch (F22.28) exists, `model` is limited to F22's session-based last non-direct.
 
+### 8.20 Phrase catalog (03 R-31)
+
+> Strict words in code. Everyday words on screen. One definition connects them.
+
+#### 8.20.1 Definition
+
+A **phrase** is a complete sentence with a few editable slots. The merchant never picks a field, an operator and a value separately. Phrases are declared in `packages/contracts`:
+
+```ts
+definePhrase({
+  key: 'orders.none_within',
+  category: 'orders',                          // section in the picker
+  usable_in: ['audience', 'check'],
+  message: 'campaigns.phrase.orders_none_within',
+  slots: { days: { type: 'integer', min: 1, max: 730, default: 90 } },
+  compile: ({ days }) => all(                  // strict grammar of §8.4, the only thing stored
+    orderAggregate('orders_count', 'gte', 1),
+    orderAggregate('days_since_last_order', 'gte', days),
+  ),
+  match: (condition) => …,                     // strict grammar → slots, or null
+});
+```
+
+- `compile` output is stored; the screen finds the phrase again with `match` (BR-F19-158).
+- A rule created through the API or MCP that matches no phrase is shown as "Custom rule, made outside this screen". It can be kept or removed, not edited, and saving other changes leaves it intact.
+- The same catalog feeds the picker, the summary under each step, the review page and `journey_explain`.
+- Triggers, steps, settings, drop reasons and `JRN_*` codes have messages in the same namespace (BR-F19-157).
+
+#### 8.20.2 Writing rules
+
+1. **Say the time span in the sentence.** Customer.io's "has been performed" means *ever*, while an exit only looks at what happens after entry. Ours says "ever", "in the last 30 days" or "since this automation started".
+2. **Say who is included.** Customer.io's "not in the past X days" silently skips new customers. We have two separate phrases: "never ordered" and "ordered before, but not in…".
+3. **Left is not the same as isn't in.** "Leaves the audience" and "isn't in the audience" are different phrases.
+4. **Numbers and dates get real inputs:** a number with days, a date picker, an amount with currency. No formats to learn.
+5. **Whole sentences only** (BR-F26-03). Slots are F26 rich tags, so every language can order them freely.
+6. **Avoid gendered verbs.** Bosnian, Croatian and Serbian past tense carries gender ("naručio/naručila"). Prefer noun forms: "Bez narudžbe u…".
+7. **Errors say what to do**, not what failed.
+
+#### 8.20.3 MVP phrases
+
+Bosnian texts are drafts for a native-speaker review; `hr` and `sr` follow from it.
+
+| English | Bosnian (draft) | Strict definition |
+|---|---|---|
+| Has ordered at least **[2]** times | Najmanje **[2]** narudžbe | `orders_count gte 2` |
+| Has never ordered | Bez ijedne narudžbe | `orders_count eq 0` |
+| Ordered in the last **[30]** days | Narudžba u posljednjih **[30]** dana | `last_order_at within_last 30d` |
+| Has ordered before, but not in the last **[90]** days | Ranije narudžbe, ali nijedna u posljednjih **[90]** dana | `orders_count gte 1` and `days_since_last_order gte 90` |
+| Has spent at least **[500 KM]** in total | Ukupna potrošnja najmanje **[500 KM]** | `total_spent gte 500.00 BAM` |
+| Has bought **[product or category]** | Kupljeno: **[proizvod ili kategorija]** | `product_affinity purchased` |
+| Has never bought **[product or category]** | Nikad kupljeno: **[proizvod ili kategorija]** | the same, `count eq 0` |
+| Became a customer in the last **[30]** days | Kupac tek u posljednjih **[30]** dana | `customer.created_at within_last 30d` |
+| Lives in **[place]** | Mjesto: **[mjesto]** | `geography in` |
+| Uses the store in **[language]** | Jezik: **[jezik]** | `customer.locale in` |
+| Has the tag **[tag]** | Oznaka: **[oznaka]** | `custom.tags contains_any` |
+| Is in the customer group **[group]** | Grupa kupaca: **[grupa]** | `customer_group in` |
+| Clicked an email in the last **[90]** days | Klik na e-poštu u posljednjih **[90]** dana | `message_activity clicked` |
+| Cart is worth at least **[100 KM]** *(check only)* | Vrijednost korpe najmanje **[100 KM]** | `context checkout.total gte` |
+| This is their first order *(check only)* | Ovo je prva narudžba | `orders_count eq 1` (order events do not carry `is_first_order` yet) |
+
+"Can receive marketing email" is not a phrase. It is always applied and shown beside the count: "1,240 customers, 860 can receive email".
+
+#### 8.20.4 Drop reasons
+
+| Code | On screen |
+|---|---|
+| `no_consent` | This customer hasn't agreed to marketing emails. |
+| `no_address` | We don't have an email address for this customer. |
+| `suppressed` | This address is blocked because earlier emails bounced or were marked as spam. |
+| `frequency_cap` | This customer already got [4] marketing emails in [7] days. *Change the limit* |
+| `render_error` | Something in this email couldn't be filled in. *Open the email* |
+| `channel_not_configured` | Email sending isn't set up yet. *Set it up* |
+| `sender_unverified` | Your sending address isn't confirmed yet. *Confirm it* |
+
+Every other `drop_reason` also has a text before the feature that can produce it is offered.
+
+#### 8.20.5 Publishing problems
+
+| Code | On screen |
+|---|---|
+| `JRN_PORT_REQUIRED` | Choose what happens when the answer is No. |
+| `JRN_MISSING_TEMPLATE` | This step has no email yet. |
+| `JRN_TEMPLATE_CONTEXT_MISSING` | This email shows cart items, but the automation doesn't start from a cart. |
+| `JRN_COUPON_TEMPLATE_INVALID` | This discount is no longer active. Choose another. |
+| `JRN_COUPON_EXPIRES_EARLY` | The code expires before this email is sent. Make the code valid for longer, or wait less. |
+
+#### 8.20.6 Checks
+
+- **Banned words (F26 §8.8 rule 8).** English source messages in `campaigns.*`, except `campaigns.dev.*`, may not contain: event, attribute, node, port, segment, enrollment, payload, webhook, Liquid, JSON, boolean, null, timestamp, trigger, concurrency, suppression, UTM.
+- **Contract tests.** For every phrase, `match(compile(slots))` returns the same slots, and no definition matches two phrases.
+- **Coverage test.** Every offered drop reason, `JRN_*` code and step type has a text in `en`, `bs`, `hr`, `sr` and every other GA dashboard locale.
+- **People test.** Before release, three shop owners each set up an abandoned cart automation and a win-back audience without help.
+
 ---
 
 ## 9. API
@@ -3300,6 +3483,67 @@ Notes: people views also require `customers:read` (F14); exports require `custom
 ---
 ## 12. Dashboard UI
 
+### 12.0 Language and MVP screens (03 R-29, R-31)
+
+**Names in this chapter are technical names for the people building it.** What the merchant reads comes from the §8.20 catalog and the word list below. Where §12.1–12.24 quote other on-screen text, this section wins.
+
+#### 12.0.1 Word list
+
+Registered as F26 glossary terms (`ui_glossary_term`). They apply to screens, emails to staff and help texts.
+
+| In code and API | On screen |
+| --- | --- |
+| `journey` | Automation |
+| recipe | Ready-made automation |
+| `broadcast` | One-time email |
+| `segment` | Audience |
+| trigger | Starts when |
+| node | Step |
+| `condition`, ports `true` / `false` | Check, Yes / No |
+| `delay` | Wait |
+| enrollment | Customer in this automation |
+| `exit_conditions` | Stop early when |
+| `goal`, conversion | Result: placed an order |
+| `re_entry_policy` | How often can the same customer get this? |
+| `include_current_members` | Include customers who already qualify |
+| `issue_coupon`, template voucher | Give a discount code |
+| frequency cap | Most marketing emails per customer |
+| quiet hours, time window | Sending hours |
+| `topic` | Type of email |
+| suppression | Blocked address |
+| hard / soft bounce | Address doesn't work / temporary problem |
+| human open | Opened |
+| `holdout` *(later)* | Comparison group that gets nothing |
+| `ab_split` *(later)* | Test two versions |
+| `webhook` *(later)* | Send to another app |
+
+"How often" options: Only once · Each time, with at least [30] days between · Every time.
+
+#### 12.0.2 Technical details
+
+A per-user switch **Show technical details**, off by default. It reveals ids, step keys, event names, the JSON definition and the email code editor. It only adds information and is never the only way to do something. Its texts live in `campaigns.dev.*`.
+
+#### 12.0.3 MVP screens
+
+- *Marketing › Campaigns* has the tabs **Automations · One-time emails · Audiences**. The Campaigns and Calendar tabs arrive with the hub (F19.30, F19.31).
+- **Automations:** the four ready-made automations as cards (not set up, on, paused), then the list with name, state, what starts it, customers in it now, orders, revenue.
+- **Ready-made setup:** one short form (timing, texts, optional discount), a preview of what customers receive and when, then *Turn on*.
+- **Step editor:** the accepted canvas (`../design/admin-ui` §6) with four steps: Send an email, Wait, Check, Give a discount code. How often, when to stop and sending hours are automation settings, not steps. An empty path simply ends.
+- **One-time email:** Audience → Email → Time → Check and send. The last step lists how many will receive it and how many will be skipped, by reason.
+- **Audiences:** "match all" or "match any", phrase picker by category, live count, 20 sample customers, who can receive email.
+- **Email editor:** eight blocks (§1.4). Personal details are chips such as **First name**; inserting one asks "If we don't know it, write…". The discount block shows the code, its value and its expiry date; **Code expiry date** is also a chip for the subject and text. The footer with unsubscribe link and address cannot be removed from marketing emails.
+- **Results:** per automation, step and one-time email. The screen states the rule: "An order counts when the customer clicked an email up to 5 days earlier."
+
+Example, as the merchant reads it:
+
+> **Starts when** a customer leaves items in their cart for 15 minutes
+> **1. Send an email** "You left something behind"
+> **2. Wait** 1 day
+> **3. Give a discount code:** 10 %, valid for 7 days, at most one per customer every 90 days
+> – **Got a code:** send "Here's 10 % off your cart", wait 5 days, then send "Your 10 % code expires on 8 March"
+> – **No code this time:** send "Your cart is still here", wait 5 days, then send "Still thinking it over?"
+> **Stop early when** they place an order · **How often:** each time, with at least 7 days between · **Sending hours:** 08:00–21:00
+
 ### 12.1 Navigation (Store dashboard, F25 shell)
 
 `Marketing` section: **Overview · People · Segments · Journeys · Recipes · Broadcasts · Templates · Analytics · Deliverability · Message log**. **Amended (03 R-27):** Journeys and Recipes are the **Automations** tab and Broadcasts the **Broadcasts** tab of *Marketing › Campaigns* (§12.21; routes `/campaigns/automations`, `/campaigns/broadcasts`, old routes redirect); People, Overview, Analytics, Deliverability and Message log stay under Marketing; the F25 nav table is authoritative for placement. `Settings → Messaging` (Providers, Sender identities & domains, Topics & preference center, Frequency caps & quiet hours, Tracking & consent, Sandbox allow-list, Attribution) and `Settings → Notifications` (transactional). `Settings → Customer data` (Attributes, Events, Tracking setup). Sandbox/staging environments show a persistent yellow banner on every Marketing screen: "Sandbox delivery: only allow-listed recipients receive messages".
@@ -3327,51 +3571,51 @@ Tabs:
 5. **Consent & preferences** — per channel × topic matrix with status, source, date; "Change" (requires `messages:manage_consent`, mandatory note); consent history list with proof (IP masked, consent text); suppression entries for this person's addresses with "Unsuppress" (reason required).
 6. **Devices & visitors** — linked visitors (first/last seen, device, first touch UTM), push devices.
 
-### 12.5 Segments list
+### 12.5 Segments list (on screen: Audiences)
 
 Columns: Name, Type (Dynamic/Static/System badge with owner), Members, Reachable email, Trend sparkline (30 d), Status (Ready/Building spinner/Error), Used by (journeys/broadcasts/promotions count), Updated. Filters: type, status, folder, tag, used by. Actions: New segment (dynamic/static/from template: "VIP customers", "Lapsed 90 days", "Never purchased", "Birthday this month", "Cart abandoners 7 d", "High discount affinity"), duplicate, archive (blocked with reasons list if referenced). Empty state with 6 template cards.
 
-### 12.6 Segment builder
+### 12.6 Segment builder (on screen: Audience)
 
 - Layout: left — condition tree editor; right — live **size panel** (count, estimated badge, reachable email/SMS/push, 20 sample profiles with "why matched" popover, refresh status), compile warnings.
-- Condition row: type picker (grouped: Profile, Behaviour, Orders, Products, Cart, Consent, Location, Groups & loyalty, Segments, Messages & journeys, Dates) → field picker (attributes searchable with type icons; event names from registry with volume; property pickers from schema) → operator (filtered by type) → value editor (text, number, money with currency, date picker/relative "in the last [7] [days]", multi-select entity pickers with search for products/categories/brands/collections/groups/tiers/segments, enum chips).
+- Condition row: the **phrase picker** of §8.20 (categories Orders, Products, Customer, Place & language, Emails; search). Slots are edited inside the sentence. Conditions without a phrase are not offered. *(The field–operator–value row that follows is the technical-details view, §12.0.2.)* Type picker (grouped: Profile, Behaviour, Orders, Products, Cart, Consent, Location, Groups & loyalty, Segments, Messages & journeys, Dates) → field picker (attributes searchable with type icons; event names from registry with volume; property pickers from schema) → operator (filtered by type) → value editor (text, number, money with currency, date picker/relative "in the last [7] [days]", multi-select entity pickers with search for products/categories/brands/collections/groups/tiers/segments, enum chips).
 - Groups: "All of / Any of" toggle, nest (max depth 4, button disabled with tooltip at limit), "Exclude group" (negate).
-- Live count recalculates 800 ms after last change; while > 3 s shows skeleton; errors inline in red under the row (e.g. "Lookback exceeds your event retention (13 months)").
-- Footer: Save (name required), refresh mode selector, "Emit enter events for current members on first build" checkbox (default off, warning when the segment triggers journeys).
+- Live count recalculates 800 ms after last change; while > 3 s shows skeleton; errors inline in red under the row (e.g. "We keep activity for 13 months. Choose a shorter period.").
+- Footer: Save (name required), refresh mode selector, "Include customers who already qualify" checkbox (default off, with their number, when an automation starts from this audience).
 - Static segment view: members table with Add (search customers), Import CSV (mapping dialog: column → email/customer id/external ref; mode add/replace; preview unmatched), Remove selected.
-- JSON tab (developer): read/write definition with schema validation.
+- JSON tab (only with technical details on, §12.0.2): read/write definition with schema validation.
 
-### 12.7 Journeys list
+### 12.7 Journeys list (on screen: Automations)
 
-Columns: Name, Status chip, Trigger (icon + text "Checkout abandoned"), Recipe badge, Version, Active enrollments, Entered (30 d), Conversion rate, Revenue (30 d), Last published, Owner. Filters: status, trigger type, recipe, tag, folder. Row actions: Open, Duplicate, Pause/Resume, Stop, Archive. Primary CTA "Create journey" → modal: "Start from recipe" (gallery) or "Start from scratch" (choose trigger type). Empty state: hero "Automate your growth" with top 4 recipe cards (Abandoned cart, Welcome series, Post-purchase, Win-back).
+Columns: Name, Status chip, Trigger (icon + text "Checkout abandoned"), Recipe badge, Version, Active enrollments, Entered (30 d), Conversion rate, Revenue (30 d), Last published, Owner. Filters: status, trigger type, recipe, tag, folder. Row actions: Open, Duplicate, Pause/Resume, Stop, Archive. Primary CTA "New automation" → "Use a ready-made automation" (gallery) or "Start from an empty one" (choose what starts it). Empty state: hero "Automate your growth" with top 4 recipe cards (Abandoned cart, Welcome series, Post-purchase, Win-back).
 
 ### 12.8 Journey canvas builder
 
 Layout:
 - **Top bar**: name (inline edit), status chip, version selector ("Draft (unpublished changes)" / "v3 – published 2 Dec"), Validate (badge with error/warning counts), Test (dropdown: Send test, Simulate, Test enrollment), Settings (journey-level drawer), Publish (primary; disabled with tooltip when errors), overflow (Duplicate, Pause, Stop, Archive, Version history, Export JSON).
 - **Left palette** (searchable, drag to canvas): Messages (Email, SMS, Push, In-app, WhatsApp, Viber), Timing (Delay, Wait until, Time window), Logic (Condition, Multi-split, Random split, A/B test), Data (Update attribute, Tag, Customer group, Static segment, Track event, Update metadata), Commerce (Issue coupon, Loyalty points, Order action), Team (Notify staff), Webhook, Exit, Sticky note.
-- **Canvas**: vertical auto-layout with manual drag; nodes are cards (icon, name, one-line summary e.g. "Wait 23 hours", "Email: Cart reminder 2 — Promotions"); ports labelled (true/false, branch names, timeout); drop zones on edges ("+" inserts node on edge); multi-select, copy/paste (within/between journeys of same environment), undo/redo (50 steps), zoom/fit, minimap; keyboard: Del, ⌘C/⌘V, ⌘Z, ⌘S (save draft), `/` focus palette search.
+- **Canvas**: vertical auto-layout with manual drag; nodes are cards (icon, name, one-line summary e.g. "Wait 23 hours", "Email: Cart reminder 2 — Promotions"); branches labelled (Yes/No, branch names, "Waited long enough"); drop zones on edges ("+" inserts node on edge); multi-select, copy/paste (within/between journeys of same environment), undo/redo (50 steps), zoom/fit, minimap; keyboard: Del, ⌘C/⌘V, ⌘Z, ⌘S (save draft), `/` focus palette search.
 - **Stats overlay** (toggle, published versions): per node entered / waiting now / completed / converted / revenue; per port percentages; A/B node shows variant results & winner badge; heat colouring by drop-off.
-- **Right config panel** (on node select): node-specific form (§12.9), common "Skip if" builder, failure handling, node key (advanced), last 20 executions (published) with links to enrollments.
+- **Right config panel** (on node select): node-specific form (§12.9), common "Skip if" builder, failure handling, step key (technical details only), last 20 executions (published) with links to enrollments.
 - **Validation panel** (bottom, collapsible): list of errors/warnings with code text and "Go to node"; nodes with errors get red outline.
 - **Trigger panel** (start node): trigger type & config, entry filter builder (segment grammar + `event` property refs), re-entry policy, concurrency key & conflict policy, exit conditions list, goal (event/segment + window + exit on conversion), holdout %, schedule (start/end), audience estimate for segment/schedule triggers ("~12 400 people will enter on activation" with toggle *include current members*).
 - **Version history drawer**: versions with publisher, date, change note, enrollments active per version; actions: View (read-only canvas), Diff with draft (added/removed/changed nodes highlighted green/red/amber), Restore as draft.
 - **Publish dialog**: change note; migration policy radio (Keep on current version — default for big changes / Move to matching steps / Exit everyone) with counts of active enrollments per node and which nodes are unmapped; confirmation for transactional class & bypass caps.
-- **Test drawer**: (a) Send test — pick node, profile search or sample fixture, recipients (prefilled current user email); (b) Simulate — profile, trigger payload editor (prefilled from a real recent event), assumed events list, run → vertical timeline with times ("+1h: Email 1 rendered [preview]", "+24h: Condition → false"), warnings; (c) Test enrollment — test profile, time scale slider (1×, 60×, 1440×), live step log.
+- **Test drawer**: (a) Send test — pick node, profile search or sample fixture, recipients (prefilled current user email); (b) Simulate — profile, trigger payload editor (prefilled from a real recent event), assumed events list, run → vertical timeline with times ("+1h: Email 1 rendered [preview]", "+24 h: Check → No"), warnings; (c) Test enrollment — test profile, time scale slider (1×, 60×, 1440×), live step log.
 - Autosave every 5 s of inactivity; conflict banner if another user saved ("Reload / Overwrite (keep mine)").
 
 ### 12.9 Node config panels (key fields & validation messages)
 
 | Node | Fields | Inline validation examples |
 |---|---|---|
-| Email/SMS/Push/In-app/WhatsApp/Viber | Template picker (with thumbnail, "Create new" → opens builder in side sheet and returns), version (Latest published / pinned vN), sender identity, topic, tracking toggles, UTM overrides, send mode, ignore quiet hours (transactional only), `not_sent` port toggle, preview button with profile selector; Viber: TTL, "Fall back to SMS" toggle + SMS template picker | "Template uses `checkout` but this journey is triggered by Segment entered"; "Select a topic for marketing emails"; "Sender hello@shop.pl is not verified" |
-| Delay | Mode tabs (Duration / Until date-time / Relative to a date / Until expression); amount + unit; anchor picker from context paths | "Maximum delay is 365 days" |
-| Wait until | Paths list (add/reorder; condition builder per path; label), timeout amount/unit, "Check immediately on arrival" | "Timeout path must be connected" |
+| Email/SMS/Push/In-app/WhatsApp/Viber | Template picker (with thumbnail, "Create new" → opens builder in side sheet and returns), version (Latest published / pinned vN), sender identity, topic, tracking toggles, UTM overrides, send mode, ignore quiet hours (transactional only), `not_sent` port toggle, preview button with profile selector; Viber: TTL, "Fall back to SMS" toggle + SMS template picker | "This email shows cart items, but the automation doesn't start from a cart."; "Choose the type of email."; "hello@shop.pl isn't confirmed yet." |
+| Delay | Mode tabs (Duration / Until date-time / Relative to a date / Until expression); amount + unit; anchor picker from context paths | "You can wait at most 365 days." |
+| Wait until | Paths list (add/reorder; condition builder per path; label), timeout amount/unit, "Check immediately on arrival" | "Choose what happens when the wait is over." |
 | Time window | Days (weekday chips), from–to, timezone (recipient/store), "Send at best time" toggle + horizon | "End must differ from start" |
 | Condition / Multi-split | Condition builder; branch labels; "else" always present | "Branches overlap: Branch 2 can never match" (warning when identical) |
 | Random split / A/B | Percent sliders summing to 100; A/B: metric, min sample, decide after, confidence, auto promote; message nodes evaluated | "Percentages must add up to 100 % (now 90 %)" |
-| Update attribute / Tag / Group / Static segment | Operations list with attribute picker & typed value (Liquid allowed via `{}` toggle) | "Attribute `pet_type` is a list — use Append/Remove" |
-| Issue coupon | Template voucher picker (only `is_template`), expiry (relative/expression), prefix, value override, min spend override, preview "Example: CART-7KQ2M9 · 10 % · expires in 48 h" | "Voucher Black Friday is not a template voucher" |
+| Update attribute / Tag / Group / Static segment | Operations list with attribute picker & typed value (Liquid allowed via `{}` toggle) | "Pet type can hold several values. Add or remove one." |
+| Issue coupon | Voucher picker (only vouchers with personal codes, BR-F19-59), expiry (relative/expression), prefix, value override, min spend override, preview "Example: CART-7KQ2M9 · 10 % · expires in 48 h" | "Black Friday uses one shared code. Choose a discount that gives each customer their own code." |
 | Loyalty points | Points (+/−), note, expiry days | "Loyalty program is inactive" |
 | Notify staff | Channel, kind (notification/task), recipients (users/roles/emails/Slack channel), title/body (Liquid), link target, task due | |
 | Webhook | Method, URL (Liquid), headers (secret picker), body editor (JSON + Liquid, sample render), timeout, success statuses, capture paths with test call button ("Send test request" with sample profile) | "URL must use https"; "Private addresses are not allowed" |
@@ -3588,7 +3832,7 @@ Journey, broadcast and segment screens here, and F13, F20, F11, F21, F27 screens
 **Notifications, attribution, recipes**
 - **AC-F19-60** Given `order.created` delivered twice, Then exactly one `order.confirmation` message exists (idempotency key).
 - **AC-F19-61** Given staff user restricted to channel PL, Then they do not receive `staff.new_order` for DE orders.
-- **AC-F19-62** Given a click on a journey email 3 days before an order and a broadcast human open 2 h before the same order, Then last-touch attribution credits the journey email (click beats open).
+- **AC-F19-62** Given a click on a journey email 3 days before an order and a broadcast human open 2 h before the same order, Then last-touch attribution credits the journey email (click beats open). *(With an open window of 24 h; the default is 0 since R-31.)*
 - **AC-F19-63** Given an attributed order is cancelled, Then attribution status is `reversed` and attributed revenue for that day decreases.
 - **AC-F19-64** Given R1 activated with coupon threshold 200 PLN, When a 250 PLN cart is abandoned and not recovered, Then 3 emails are sent at ≈1 h/24 h/72 h, the third containing a unique code bound to the customer, expiring 48 h later; for a 150 PLN cart the third email has no code.
 - **AC-F19-65** Given R14 active, Then notification `stock.back_in_stock` is disabled and marked superseded; deactivating R14 offers re-enabling it.
@@ -3617,6 +3861,22 @@ Journey, broadcast and segment screens here, and F13, F20, F11, F21, F27 screens
 - **AC-F19-84** Given a user restricted to channel PL, then DE-only campaigns are not listed and results include PL orders only.
 - **AC-F19-85** Given a linked journey is deleted, then its link disappears and past results remain.
 - **AC-F19-86** Given `campaign_plan_from_brief`, then nothing is saved until owner create tools are called.
+
+**Campaigns MVP**
+- **AC-F19-87** Given a customer in *Abandoned cart* waiting for email 2, when they order, then no further email is sent.
+- **AC-F19-88** Given a customer without a first name and the fallback "there", then the email is sent with "Hi there".
+- **AC-F19-89** Given the "ordered before, but not in the last 90 days" audience, then a customer who never ordered is not in it.
+- **AC-F19-90** Given a rule created through the API that matches no phrase, then the dashboard shows it as a custom rule and saving other changes leaves it intact.
+- **AC-F19-91** Given a shopper registers with the marketing box ticked, then email consent is stored with source, text and time; when it is not ticked, nothing is subscribed.
+- **AC-F19-92** Given a one-time email to 1,000 customers of whom 150 reached the limit, then the *Check and send* step says 150 will be skipped and the results list them with that reason.
+- **AC-F19-93** Given an email clicked on day 1 and an order on day 4, then the order and its revenue appear for that email; a refund reduces the revenue.
+- **AC-F19-94** Given the dashboard language is Bosnian, Croatian or Serbian, then every MVP automation screen contains no banned word and no English text.
+- **AC-F19-95** Given *Abandoned cart* with default settings and a cart left on 1 March at 10:00, when the shopper does nothing, then email 1 is sent at about 10:15, email 2 with a code on 2 March, and email 3 with the same code and its real expiry date on 7 March.
+- **AC-F19-96** Given a customer who got a code from *Abandoned cart* 30 days ago, when they abandon a cart again, then they get the emails without a discount and no code is issued; after 90 days they can get one again.
+- **AC-F19-97** Given the shopper opens the cart link of email 2 on the same or another device, then the cart opens and the code is applied without typing, on another device at the latest when they enter the email address the code belongs to.
+- **AC-F19-98** Given the code was used or deactivated before email 3, then email 3 is not sent and the results show why.
+- **AC-F19-99** Given a code valid for 3 days and a wait of 5 days before the email that shows it, then publishing shows the warning "The code expires before this email is sent."
+- **AC-F19-100** Given the Postgres adapter and the in-memory adapter, when the executor contract suite (EP-7) runs, then both pass with the same interpreter and step handlers, and no module outside the adapter imports its internals.
 
 ---
 
@@ -3647,7 +3907,7 @@ Journey, broadcast and segment screens here, and F13, F20, F11, F21, F27 screens
 | **F19.21** Recipes framework + R1–R8 | Catalog, compile, settings forms, seeded templates (locales), gallery & setup UI, notification supersede | F19.15..20 | AC-64, 65, 67 |
 | **F19.22** Recipes R9–R23 | Remaining recipes incl. staff weekly digest, survey endpoints, sunset policy, R22 broadcast pattern | F19.21, F20, F22 | AC-66, 68, 69 |
 | **F19.23** In-app, push, WhatsApp & Viber channels | `push_device`, storefront inbox ops, in-app display rules, web push (VAPID), WhatsApp templates, Viber sender names, rich messages & SMS fallback | F19.11 | Channel ACs, AC-53, 54 |
-| **F19.24** MCP composite tools & GDPR | `segment_build_from_description`, `journey_explain`, `template_draft_copy`, `messaging_health_check`; erasure/merge handlers (§8.1.3, §8.1.5) | F19.6, F19.14 | AC-08 |
+| **F19.24** MCP composite tools & merge | `segment_build_from_description`, `journey_explain`, `template_draft_copy`, `messaging_health_check`; merge handlers (§8.1.3, §8.1.5; erasure is in F19.35) | F19.6, F19.14 | AC-08 |
 | **F19.26** Auto-capture & enrichment | `automation_settings.auto_capture`, F04 gateway post-response hook, capture table §8.2.7 for F15/F22/F07 ops, `superseded` result, `storefront_api_auto` source, browser/OS families, Auto-capture settings UI | F19.2, F04 gateway hooks, F15 storefront ops | AC-71..74 |
 | **F19.27** Tracking health | `tracking_daily_stat`, health checks §8.2.8 (F22 session-link coverage stubbed until F22.26), `tracking.health/stats` ops, `tracking.health_changed`, Tracking health UI, live debugger filters | F19.26, F25 notifications | AC-75 |
 | **F19.28** Storefront analytics SDK | `analytics-core`, `analytics-react`, `analytics-next`, consent-manager adapters, debug mode, `t.js` rebuilt from core, docs; used by the reference storefront (90 §B5) | F19.26 | AC-76; reference storefront passes all tracking-health checks |
@@ -3657,8 +3917,28 @@ Journey, broadcast and segment screens here, and F13, F20, F11, F21, F27 screens
 | **F19.31** Calendar & launch check | Owner `calendar_entries`, §8.18, §12.23, home widget | F19.29 | AC-82 |
 | **F19.32** Campaign results | §8.19 over F22 attribution and owner stats; results card | F19.29, F19.20, F22.15/F22.27 (sessions; M5), F13 stats | AC-80, 81, 84 |
 | **F19.33** Campaign MCP composites | `campaign_plan_from_brief`, `campaign_report` | F19.29, F13/F27 composites | AC-86 |
+| **F19.34** Plain-language layer | Phrase catalog and contract tests (§8.20), `campaigns` message namespace, word list as F26 glossary terms, banned-word and coverage checks, *Show technical details* switch, *Campaigns* area shell with the MVP tabs (§12.0.3); rewording of the messaging and template screens already built | F26, F25, F19.9 | AC-90, 94 |
+| **F19.35** Ready for marketing | `accepts_marketing` from registration and checkout saved through `consent.capture` with proof (03 C-28); hosted preference page that can change topics, with branding; BR-F19-75; erasure of F19 customer data; message log, deliverability and message-limit screens; email limit active and quiet hours on for new environments (BR-F19-163, 164) | F19.8, F19.11, F19.12, F14, F15 | AC-91, AC-08 (erasure) |
 
-Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F19.2→F19.26→(F19.27 ∥ F19.28)} and {F19.7→F19.8} and {F19.9→F19.10} run in parallel; F19.11 joins them; journeys (F19.13+) need F19.6 & F19.9.
+Parallelisation: the campaigns MVP (§16.0) comes first, in the order F19.35 ∥ F19.34 → (F19.5 ∥ F19.10 ∥ F19.13–F19.15) → (F19.19 ∥ F19.20 ∥ F19.18) → F19.21, all part 1. For the full scope: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F19.2→F19.26→(F19.27 ∥ F19.28)} and {F19.7→F19.8} and {F19.9→F19.10} run in parallel; F19.11 joins them; journeys (F19.13+) need F19.6 & F19.9.
+
+### 16.0 Parts of split slices (03 R-29)
+
+Part 1 of these slices is the campaigns MVP; part 2 is the rest of the row above. A part 1 depends only on what is listed here, not on the row's full dependencies.
+
+| Slice | Part 1 (MVP) | Part 1 needs | Done when (part 1) |
+|---|---|---|---|
+| F19.5 | *Audiences*: stored definitions, compiled on demand; F14 rules through `customer.match_rules`, plus consent, purchases (F18 `order.customers_by_purchase`) and email activity; count, samples; daily comparison for audiences that start an automation | F19.34, F19.35, 03 C-28 | AC-89, 90 |
+| F19.10 | *Email editor*: eight blocks, personal-detail chips with fallback, discount block with expiry date and code in the cart link, phone and desktop preview | F19.9, F19.34 | AC-88, 97 (link) |
+| F19.13 | *Model*: versions, graph schema and validator for the MVP triggers and nodes | F19.9 | AC-27, 28 for MVP nodes |
+| F19.14 | *Engine*: event and audience triggers, entry, re-entry, waits, condition, exit conditions, goal, pause and stop, per-step counts, `JourneyExecutor` port with rules EP-1…EP-7 | F19.13 part 1, F19.5 part 1 | AC-87, 100 |
+| F19.15 | *Steps*: `send_email`, `issue_coupon` | F19.14 part 1, F19.11, F13 personal codes | one code on re-execution; AC-96, 98, 99 |
+| F19.19 | *One-time emails*: four-step flow, schedule in store time, pause and cancel | F19.5 part 1, F19.10 part 1 | AC-92 |
+| F19.20 | *Results*: last-click orders and revenue, cancellations and refunds; default of `attribution_open_window_hours` changed to 0 | F19.11, F18 | AC-93 |
+| F19.18 | *Step editor*: canvas with the four steps, problems list, test email, simplified publish dialog | F19.13–F19.15 part 1, F19.34 | §12.0.3 |
+| F19.21 | *Four ready-made automations* (§8.15.0) with setup forms and seeded emails; default flow of *Abandoned cart* | all of the above, F15 cart link with code (03 C-02) | AC-87, 94, 95, 97 |
+
+One-time emails and automations do not depend on each other, so either can ship first.
 
 ### 16.1 Implementation notes
 
@@ -3759,15 +4039,15 @@ Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F
 
 1. **NEW tables to add to the registry** (F19-owned): `automation_settings`, `customer_profile`, `push_device` (`pdv`), `event_definition` (`evd`), `journey_node_stat`, `messaging_consent_event`, `message_daily_stat`, `subscription_topic_translation`. Approve names/prefixes.
 2. **Guest profiles for every captured email** — F19 relies on F14 creating a `customer` (guest profile) for newsletter-only subscribers and gift card recipients. F14 must confirm this model (vs. a separate "contact" entity), and how guest profiles convert on registration.
-3. **Attribution revenue basis**: order gross total (current default) vs. merchandise subtotal after discounts excl. shipping/tax (aligns with F20 loyalty basis). Which should dashboards show by default?
-4. **Default holdout** for recipes: 0 % (merchant gets full revenue) vs. 5 % (honest lift measurement). Recommendation: 0 % default with a prominent "Measure lift" toggle.
+3. **Attribution revenue basis**: order gross total (current default) vs. merchandise subtotal after discounts excl. shipping/tax (aligns with F20 loyalty basis). Which should dashboards show by default? **Resolved: 03 R-08** (order total gross); opens do not count by default (R-31).
+4. **Default holdout** for recipes: 0 % (merchant gets full revenue) vs. 5 % (honest lift measurement). Recommendation: 0 % default with a prominent "Measure lift" toggle. **Resolved: 03 R-09.**
 5. **Visitor-level segments** (anonymous audiences for on-site messages) are out of scope v1 — confirm.
 6. **WhatsApp** as v1 or v1.1 (requires Meta business verification and template approval sync)?
 7. **Back-in-stock and review request** default ownership: keep both transactional notification and recipe (current spec, recipe supersedes) or recipe only?
 8. **{Brand} Email Messenger shared sender** (`platform_email`, an installable extension, not built in) limits and whether marketing is allowed before domain verification (spec: not allowed).
 9. **SMS short links domain** — platform-owned short domain per region vs. merchant domain only.
-10. **F13 contract**: `voucher_code.issue` with `starts_at`, value/min-spend overrides, template vouchers (`is_template`) and recovery URL `voucher=` auto-apply need F13/F15 confirmation.
-11. **F15 contract**: `checkout.abandoned.furthest_step`, `payment_failed` flag, `checkout.list_active_containing_variant`, `checkout.create_from_order` (reorder) need F15 confirmation.
+10. **F13 contract**: `voucher_code.issue` with `starts_at`, value/min-spend overrides, template vouchers (`is_template`) and recovery URL `voucher=` auto-apply need F13/F15 confirmation. **Resolved for the MVP (03 C-06):** `voucher.issue_personal_code` is used; overrides and `starts_at` stay open.
+11. **F15 contract**: `checkout.abandoned.furthest_step`, `payment_failed` flag, `checkout.list_active_containing_variant`, `checkout.create_from_order` (reorder) need F15 confirmation. **Partly open:** the built event has no `furthest_step` or `payment_failed`; R2 waits for them (§8.15.0).
 12. **Retention plan tiers**: 13 months raw events default; Scale plan 25 months? (F03).
 13. **Ad audience sync** (Meta Custom Audiences / Google Customer Match) as F24 connectors consuming segment membership — v1.1?
 14. **Staff weekly digest** content depends on F22 rollups; if F22 is late, ship digest with F19/F18-only metrics.
@@ -3776,3 +4056,6 @@ Parallelisation: after F19.1, tracks {F19.2→F19.3→F19.4→F19.5→F19.6}, {F
 17. **Campaign approvals** (plan reviewed before items go live): not in v1.
 18. **Ad-spend import** (Google Ads, Meta) to fill campaign budget/actual spend: F24 connector capability in v1.1?
 19. **"Launch now"** that moves every linked item's start to now, with per-item confirmation: later.
+20. **Cart reminders without marketing consent** in Bosnia and Herzegovina: allowed or not? Legal review 90 §K8. Until then only people who agreed receive them.
+21. **Native review** of the `bs`, `hr` and `sr` phrases and word list (§8.20.3, §12.0.1) before release.
+22. **Dashboard in `bs`, `hr`, `sr`:** **Resolved 2026-12-22:** F26 §5.1 now lists all three (Serbian in Latin script). They become selectable with F26.5 once their texts pass the F26 §6.6 gates.
