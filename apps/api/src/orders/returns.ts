@@ -8,6 +8,11 @@ import {
   type ReturnReason,
   type returnApprove,
   type returnCancel,
+  type returnCancelMine,
+  type returnEligibilityMine,
+  type returnGetMine,
+  type returnListMine,
+  type returnRequestMine,
   type returnComplete,
   type returnCreate,
   type returnEligibility,
@@ -21,7 +26,7 @@ import {
   type returnReceive,
   type returnReject,
 } from '@commerce/contracts';
-import { and, db, eq, inArray, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import { environmentOf, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
@@ -31,6 +36,7 @@ import type { OrderDependencies } from './ports.js';
 import { refundHandlers, ratioOf } from './refunds.js';
 import { loadOrderSettings } from './settings.js';
 import { recomputeStatus } from './status.js';
+import { byToken, mine, sameEmail } from './storefront.handlers.js';
 import {
   emitOrder,
   findOrder,
@@ -1183,7 +1189,235 @@ export function returnHandlers(deps: OrderDependencies) {
     );
   }) satisfies OperationHandler<typeof returnCancel>;
 
+  // ------------------------------------------------------------------------------------------
+  // Storefront (§9.11)
+
+  type Access = {
+    order_id?: string | undefined;
+    token?: string | undefined;
+    email?: string | undefined;
+  };
+
+  /** The shopper's order: customer token + `order_id`, or order link `token` + the order's email. */
+  async function ownOrder(
+    context: OperationContext,
+    input: Access,
+    lock = false,
+  ): Promise<OrderRow> {
+    if (input.token !== undefined) {
+      const row = await byToken(context, input.token, lock);
+      if (!sameEmail(input.email, row.customer_email)) throw notFound('token');
+      return row;
+    }
+    if (input.order_id !== undefined) return mine(context, input.order_id, lock);
+    throw new ApiError({ code: 'INVALID', field: 'order_id', details: { reason: 'required' } });
+  }
+
+  const toStorefront = (value: Return) =>
+    omitKeys(value, ['staff_note', 'return_warehouse_id', 'refund_ids', 'version']);
+
+  async function ownReturn(
+    context: OperationContext,
+    input: Access & { id: string },
+    lock = false,
+  ) {
+    const order = await ownOrder(context, input, lock);
+    const id = uuidOf('ret', input.id);
+    const query = db
+      .select()
+      .from(schema.orderReturn)
+      .where(and(eq(schema.orderReturn.id, id ?? ''), eq(schema.orderReturn.order_id, order.id)));
+    const [row] = id === undefined ? [] : await (lock ? query.for('update') : query);
+    if (!row) throw notFound('id');
+    return { order, row };
+  }
+
+  const eligibilityMine = (async (input, context) => {
+    const order = await ownOrder(context, input);
+    const settings = await loadOrderSettings(order.channel_id);
+    await ensureReturnReasons();
+    const lines = await eligibilityOf(order, settings, {
+      now: deps.now(),
+      overridePolicy: false,
+      storefront: true,
+    });
+    const reasons = await db
+      .select()
+      .from(schema.returnReason)
+      .where(
+        and(
+          eq(schema.returnReason.is_active, true),
+          eq(schema.returnReason.is_customer_selectable, true),
+          inArray(schema.returnReason.applies_to, ['return', 'both']),
+        ),
+      )
+      .orderBy(schema.returnReason.sort);
+    return {
+      lines: lines.map((entry) => ({
+        order_line_id: orlId(entry.line.id),
+        returnable_quantity: entry.returnable,
+        window_ends_at: iso(entry.windowEndsAt),
+        reasons_not_returnable: entry.reasons,
+      })),
+      reasons: reasons.map((reason) => ({
+        code: reason.code,
+        name: reason.name,
+        description: reason.description,
+        requires_comment: reason.requires_comment,
+        requires_photo: reason.requires_photo,
+      })),
+      resolutions: [
+        ...settings.allowed_return_resolutions.filter((value) => EXECUTABLE.has(value)),
+      ] as ('refund' | 'store_credit' | 'exchange' | 'none')[],
+    };
+  }) satisfies OperationHandler<typeof returnEligibilityMine>;
+
+  const requestMine = (async (input, context) => {
+    const order = await ownOrder(context, input, true);
+    const created = await request(
+      context,
+      order,
+      {
+        order_id: ordId(order.id),
+        lines: input.lines,
+        ...(input.return_method === undefined ? {} : { return_method: input.return_method }),
+        ...(input.customer_comment === undefined
+          ? {}
+          : { customer_comment: input.customer_comment }),
+        approve_now: false,
+        override_policy: false,
+      },
+      'customer',
+    );
+    return toStorefront(created);
+  }) satisfies OperationHandler<typeof returnRequestMine>;
+
+  const listMine = (async (input, context) => {
+    const order = await ownOrder(context, input);
+    const rows = await db
+      .select()
+      .from(schema.orderReturn)
+      .where(eq(schema.orderReturn.order_id, order.id))
+      .orderBy(sql`${schema.orderReturn.requested_at} desc`);
+    return { items: (await presentReturns(rows)).map(toStorefront) };
+  }) satisfies OperationHandler<typeof returnListMine>;
+
+  const getMine = (async (input, context) => {
+    const { row } = await ownReturn(context, input);
+    return toStorefront(await presentReturn(row));
+  }) satisfies OperationHandler<typeof returnGetMine>;
+
+  const cancelMine = (async (input, context) => {
+    const { order, row } = await ownReturn(context, input, true);
+    if (row.status !== 'requested' && row.status !== 'approved') {
+      throw stateTransition(row, 'cancelled');
+    }
+    const updated = await update(row, {
+      status: 'cancelled',
+      cancellation_reason: 'customer_request',
+      cancelled_at: deps.now(),
+    });
+    return toStorefront(
+      await transition(
+        context,
+        order,
+        updated,
+        {
+          timeline: 'return_cancelled',
+          event: 'order.return.cancelled',
+          operation: 'return.cancel_mine',
+        },
+        { status: row.status },
+      ),
+    );
+  }) satisfies OperationHandler<typeof returnCancelMine>;
+
+  // ------------------------------------------------------------------------------------------
+  // §7.3 deadline job: approved returns not shipped by `return_deadline_at` are cancelled.
+
+  async function deadlineEnvironment(now: Date): Promise<number> {
+    const due = await db
+      .select()
+      .from(schema.orderReturn)
+      .where(
+        and(
+          eq(schema.orderReturn.status, 'approved'),
+          sql`${schema.orderReturn.return_deadline_at} < ${now.toISOString()}::timestamptz`,
+        ),
+      )
+      .limit(200);
+    const context = {
+      requestId: `req_returns_${String(now.getTime())}`,
+      principal: { actor: { type: 'system' as const, id: null } },
+    };
+    let done = 0;
+    for (const candidate of due) {
+      await db.transaction(async () => {
+        const [row] = await db
+          .select()
+          .from(schema.orderReturn)
+          .where(eq(schema.orderReturn.id, candidate.id))
+          .for('update', { skipLocked: true });
+        if (row?.status !== 'approved') return;
+        const [order] = await db
+          .select()
+          .from(schema.salesOrder)
+          .where(eq(schema.salesOrder.id, row.order_id));
+        if (!order) return;
+        const updated = await update(row, {
+          status: 'cancelled',
+          cancellation_reason: 'deadline_passed',
+          cancelled_at: now,
+        });
+        const presented = await presentReturn(updated);
+        await recordEvent(context, order, 'return_cancelled', {
+          return_id: row.id,
+          is_customer_visible: true,
+          data: { return_id: presented.id, number: row.number, reason: 'deadline_passed' },
+        });
+        await emitOrder(
+          context,
+          'order.return.cancelled',
+          row.id,
+          { return: presented, order: { id: ordId(order.id), number: order.number } },
+          { channelId: order.channel_id, isTest: order.is_test },
+        );
+        done += 1;
+      });
+    }
+    return done;
+  }
+
+  async function deadlineTick(now: Date = deps.now()): Promise<number> {
+    const environments = await runCrossEnv('return_deadline_scan', async () => {
+      const found = await db.execute<{ environment_id: string; organization_id: string }>(sql`
+        select e.id as environment_id, e.organization_id from environment e
+        where exists (select 1 from order_return r where r.environment_id = e.id
+          and r.status = 'approved' and r.return_deadline_at < ${now.toISOString()}::timestamptz)
+        limit 500`);
+      return found.rows;
+    });
+    let total = 0;
+    for (const environment of environments) {
+      total += await runInScope(
+        {
+          kind: 'environment',
+          organizationId: environment.organization_id,
+          environmentId: environment.environment_id,
+        },
+        () => deadlineEnvironment(now),
+      );
+    }
+    return total;
+  }
+
   return {
+    eligibilityMine,
+    requestMine,
+    listMine,
+    getMine,
+    cancelMine,
+    deadlineTick,
     reasonList,
     reasonCreate,
     reasonUpdate,

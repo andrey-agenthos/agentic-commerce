@@ -474,3 +474,100 @@ export const orderReturnCancelled = returnEvent(
   'order.return.cancelled',
   'A return was cancelled.',
 );
+
+// ---------------------------------------------------------------------------------------------
+// Storefront (§9.11): the shopper's returns, with the customer token and the order `id`, or with
+// the order link `token` and the order's `email`.
+
+const STOREFRONT = {
+  surface: 'storefront' as const,
+  permissions: [] as string[],
+  mcp: { exclude: true },
+};
+
+const OrderAccess = {
+  order_id: z.string().min(1).max(100).optional(),
+  token: z.string().min(16).max(200).optional(),
+  email: z.string().max(320).optional(),
+};
+
+export const StorefrontReturnSchema = ReturnSchema.omit({
+  staff_note: true,
+  return_warehouse_id: true,
+  refund_ids: true,
+  version: true,
+});
+
+const PublicReasonSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  requires_comment: z.boolean(),
+  requires_photo: z.boolean(),
+});
+
+export const returnEligibilityMine = registry.define({
+  ...STOREFRONT,
+  name: 'return.eligibility_mine',
+  kind: 'read_action',
+  http: { method: 'POST', path: '/returns/eligibility', success: 200 },
+  title: 'What can I return',
+  summary:
+    'The lines of my order with the units I can still return and until when, the reasons I can pick and the resolutions the shop offers.',
+  input: z.object(OrderAccess),
+  output: z.object({
+    lines: z.array(ReturnEligibilitySchema),
+    reasons: z.array(PublicReasonSchema),
+    resolutions: z.array(z.enum(RETURN_LINE_RESOLUTION_VALUES)),
+  }),
+});
+
+export const returnRequestMine = registry.define({
+  ...STOREFRONT,
+  name: 'return.request_mine',
+  kind: 'action',
+  http: { method: 'POST', path: '/returns', success: 201 },
+  title: 'Request a return',
+  summary:
+    'Requests a return of delivered units of my order (BR-F18-50..52): RETURN_NOT_ALLOWED with `details.reason`, RETURN_REASON_DETAILS_REQUIRED when the reason needs a comment or a photo.',
+  input: z.object({
+    ...OrderAccess,
+    lines: z.array(ReturnRequestLine).min(1).max(250),
+    return_method: z.enum(RETURN_METHOD_VALUES).optional(),
+    customer_comment: z.string().max(2000).optional(),
+  }),
+  output: StorefrontReturnSchema,
+});
+
+export const returnListMine = registry.define({
+  ...STOREFRONT,
+  name: 'return.list_mine',
+  kind: 'read_action',
+  http: { method: 'POST', path: '/returns/list', success: 200 },
+  title: 'My returns',
+  summary: 'The returns of my order, newest first.',
+  input: z.object(OrderAccess),
+  output: z.object({ items: z.array(StorefrontReturnSchema) }),
+});
+
+export const returnGetMine = registry.define({
+  ...STOREFRONT,
+  name: 'return.get_mine',
+  kind: 'read_action',
+  http: { method: 'POST', path: '/returns/get', success: 200 },
+  title: 'One of my returns',
+  summary: 'A return of my order by its `id`.',
+  input: z.object({ ...OrderAccess, id: Reference }),
+  output: StorefrontReturnSchema,
+});
+
+export const returnCancelMine = registry.define({
+  ...STOREFRONT,
+  name: 'return.cancel_mine',
+  kind: 'action',
+  http: { method: 'POST', path: '/returns/cancel', success: 200 },
+  title: 'Cancel my return',
+  summary: 'Cancels a return of mine that is still requested or approved (STATE_TRANSITION later).',
+  input: z.object({ ...OrderAccess, id: Reference }),
+  output: StorefrontReturnSchema,
+});

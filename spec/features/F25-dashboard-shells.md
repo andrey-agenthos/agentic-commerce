@@ -893,10 +893,9 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | GDPR requests | `/customers/gdpr-requests` | F14 | `customers:read` | open |
 | | Customer types (gear icon, below a divider — schema item) | `/customers/types` | F14 | `customers:read` | — |
 | | *(app items `navigation.customers`)* | | F04 | | |
-| Marketing (`marketing`) | Campaigns (tabs: **Campaigns** · **Automations** · **Broadcasts** · **Calendar**; R-27) | `/campaigns`, `/campaigns/automations`, `/campaigns/broadcasts`, `/campaigns/calendar` (old `/automations`, `/broadcasts` redirect) | F19 | any of `campaigns:read`, `automations:read`, `messages:read`; each tab needs its own code (Calendar: `campaigns:read`) | — |
+| Marketing (`marketing`) | Campaigns (tabs: **Campaigns** · **Automations** · **One-time emails** · **Audiences** · **Calendar**; R-27, R-31; the campaigns MVP shows only Automations, One-time emails and Audiences) | `/campaigns`, `/campaigns/automations`, `/campaigns/broadcasts`, `/campaigns/audiences`, `/campaigns/calendar` (old `/automations`, `/broadcasts`, `/segments` redirect) | F19 | any of `campaigns:read`, `automations:read`, `messages:read`, `segments:read`; each tab needs its own code (Calendar: `campaigns:read`) | — |
 | | Promotions | `/promotions` | F13 | `discounts:read` | — |
 | | Vouchers | `/vouchers` | F13 | `discounts:read` | — |
-| | Segments | `/segments` | F19 | `segments:read` | — |
 | | Message templates | `/templates` | F19 | `templates:read` | — |
 | | Loyalty | `/loyalty` | F20 | `loyalty:read` | — |
 | | Referrals | `/loyalty/referrals` | F20 | `loyalty:read` | — |

@@ -1,6 +1,6 @@
 # Headless Commerce Platform — Product Specification
 
-**Status:** Draft v0.2 for review (≈ 53 000 lines, 28 modules, 473 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
+**Status:** Draft v0.2 for review (≈ 53 000 lines, 28 modules, 475 build slices) · **Date:** 2026-12-02 · **Reference product:** Saleor / Saleor Cloud (feature parity baseline), customer.io (automation baseline), Shopify/commercetools (gap check)
 
 ---
 

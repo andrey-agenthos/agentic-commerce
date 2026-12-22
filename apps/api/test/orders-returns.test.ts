@@ -1,6 +1,9 @@
 import { decodePublicId, encodePublicId } from '@commerce/contracts';
-import { db, sql } from '@commerce/db';
+import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { generateToken } from '../src/api-keys/token.js';
+import { resolveOrderDependencies } from '../src/orders/ports.js';
+import { returnHandlers } from '../src/orders/returns.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 import {
   MemoryPayments,
@@ -30,6 +33,18 @@ const deps = {
 let app: CatalogApp;
 let admin: string;
 let world: ReturnType<typeof orderWorld>;
+let pk: string;
+
+async function sf(path: string, body: Json) {
+  const response = await app.app.inject({
+    method: 'POST',
+    url: `/storefront/api${path}`,
+    remoteAddress: '198.51.100.9',
+    headers: { host: '127.0.0.1', authorization: `Bearer ${pk}` },
+    payload: body,
+  });
+  return { status: response.statusCode, body: response.json<Json>() };
+}
 
 const post = (url: string, body: Json = {}) => app.call(admin, 'POST', url, body);
 
@@ -101,6 +116,26 @@ beforeAll(async () => {
     }),
     201,
   );
+  const generated = generateToken('publishable', 'live');
+  await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
+    db.insert(schema.apiKey).values({
+      id: newId(),
+      organization_id: app.orgId,
+      store_id: app.env.storeId,
+      environment_id: app.env.id,
+      kind: 'publishable',
+      mode: 'live',
+      name: `storefront-${generated.hint}`,
+      token_prefix: generated.prefix as 'pk_live_',
+      token_hint: generated.hint,
+      secret_hash: null,
+      hash_key_id: null,
+      publishable_token: generated.token,
+      permissions: null,
+      status: 'active',
+    }),
+  );
+  pk = generated.token;
 }, 240_000);
 
 afterAll(async () => {
@@ -241,5 +276,63 @@ describe('returns (F18.11)', () => {
     expect(errorOf(await post(`/return/${approved.id}/approve`, {}))).toMatchObject({
       code: 'STATE_TRANSITION',
     });
+  });
+});
+
+describe('storefront returns and the deadline (F18.11)', () => {
+  it('requests, lists and cancels a return with the order link; the deadline cancels approved ones', async () => {
+    const { order } = await deliveredOrder();
+    const token = (
+      await app.inEnvironment(() =>
+        db.execute<{ public_token: string }>(
+          sql`select public_token from sales_order where id = ${order.uuid}::uuid`,
+        ),
+      )
+    ).rows[0]?.public_token as string;
+    const access = { token, email: 'ana@example.com' };
+
+    const eligible = ok<{ lines: { returnable_quantity: number }[]; reasons: { code: string }[] }>(
+      await sf('/returns/eligibility', access),
+    );
+    expect(eligible.lines[0]?.returnable_quantity).toBe(3);
+    expect(eligible.reasons.map((reason) => reason.code)).toContain('changed_mind');
+    expect((await sf('/returns/eligibility', { token, email: 'eve@example.com' })).status).toBe(
+      404,
+    );
+
+    const requested = ok<{ id: string; status: string; requested_by: string }>(
+      await sf('/returns', {
+        ...access,
+        lines: [{ order_line_id: order.lines[0], quantity: 1, reason_code: 'changed_mind' }],
+      }),
+      201,
+    );
+    expect(requested).toMatchObject({ status: 'requested', requested_by: 'customer' });
+    expect(requested).not.toHaveProperty('staff_note');
+    const listed = ok<{ items: { id: string }[] }>(await sf('/returns/list', access));
+    expect(listed.items.map((item) => item.id)).toEqual([requested.id]);
+    const cancelled = ok<{ status: string }>(
+      await sf('/returns/cancel', { ...access, id: requested.id }),
+    );
+    expect(cancelled.status).toBe('cancelled');
+
+    // An approved return not shipped by its deadline is cancelled by the job.
+    const second = ok<ReturnBody>(
+      await post('/return', {
+        order_id: order.id,
+        lines: [{ order_line_id: order.lines[0], quantity: 1 }],
+        approve_now: true,
+      }),
+      201,
+    );
+    expect(second.status).toBe('approved');
+    const job = returnHandlers(resolveOrderDependencies(deps));
+    expect(await job.deadlineTick(new Date(Date.now() + 30 * 86_400_000))).toBeGreaterThanOrEqual(
+      1,
+    );
+    const after = ok<ReturnBody & { cancellation_reason: string }>(
+      await app.call(admin, 'GET', `/return/${second.id}`),
+    );
+    expect(after).toMatchObject({ status: 'cancelled', cancellation_reason: 'deadline_passed' });
   });
 });

@@ -68,6 +68,11 @@ class Item:
     part_title: str | None
     milestone: str
     track: str
+    needs: list[str] | None = None  # replaces the row's dependencies for this part
+
+    @property
+    def depends_on(self) -> list[str]:
+        return self.slice.depends_on if self.needs is None else self.needs
 
     @property
     def title(self) -> str:
@@ -145,14 +150,18 @@ def build_plan() -> Plan:
             for entry in t["slices"]:
                 if isinstance(entry, dict):
                     sid, part, ptitle = entry["slice"], entry.get("part"), entry.get("title")
+                    needs = entry.get("needs")
                 else:
-                    sid, part, ptitle = str(entry), None, None
+                    sid, part, ptitle, needs = str(entry), None, None, None
                 if sid not in by_id:
                     errors.append(f"{tr.id}: unknown slice {sid}")
                     continue
+                for dep in needs or []:
+                    if dep not in by_id:
+                        errors.append(f"{tr.id}: {sid} needs unknown slice {dep}")
                 key = f"{sid}/{part}" if part else sid
                 seen.setdefault(sid, []).append(f"{tr.id}{f' part {part}' if part else ''}")
-                tr.items.append(Item(key, by_id[sid], part, ptitle, ms.id, tr.id))
+                tr.items.append(Item(key, by_id[sid], part, ptitle, ms.id, tr.id, needs))
             ms.tracks.append(tr)
         milestones.append(ms)
 
@@ -172,16 +181,16 @@ def build_plan() -> Plan:
     # Dependency checks: a dependency scheduled in a later milestone, or later
     # in the same track, means the slice is built against a stub.
     for t in plan.tracks:
-        order = {i.slice.id: n for n, i in enumerate(t.items)}
+        order = {i.key: n for n, i in enumerate(t.items)}
         for n, item in enumerate(t.items):
-            for dep in item.slice.depends_on:
+            for dep in item.depends_on:
                 targets = plan.items_for_slice(dep)
                 if not targets:
                     continue
                 first = min(targets, key=lambda i: (plan.milestone_index(i.milestone), i.part or 0))
                 if plan.milestone_index(first.milestone) > plan.milestone_index(item.milestone):
                     plan.warnings.append((item.key, dep, f"lands later, in {first.milestone} {first.track}"))
-                elif first.track == t.id and order.get(dep, -1) > n:
+                elif first.track == t.id and order.get(first.key, -1) > n:
                     plan.warnings.append((item.key, dep, f"comes later in the same track ({t.id})"))
     return plan
 
@@ -208,7 +217,7 @@ def render_slice_body(plan: Plan, item: Item, repo: str, numbers: dict[str, int]
         other = ", ".join(f"part {i.part} in {i.milestone}" for i in others)
         lines.append(f"**Split:** this is part {item.part} of {s.id}; {other}.")
     lines += ["", "### Scope", s.scope or "_See the spec._", "", "### Depends on"]
-    deps = [d for d in s.depends_on if plan.items_for_slice(d)]
+    deps = [d for d in item.depends_on if plan.items_for_slice(d)]
     if deps:
         for d in deps:
             target = min(plan.items_for_slice(d), key=lambda i: i.part or 0)
@@ -564,7 +573,7 @@ def sync(plan: Plan, gh: GH, only: set[str] | None, project: str | None, show: s
                     stats["sub-issue"] += 1
         dependencies_api = True
         for i in items:
-            deps = [min(plan.items_for_slice(d), key=lambda x: x.part or 0) for d in i.slice.depends_on]
+            deps = [min(plan.items_for_slice(d), key=lambda x: x.part or 0) for d in i.depends_on]
             deps = [d for d in deps if d.key in numbers]
             if not deps or not dependencies_api:
                 continue
@@ -581,7 +590,7 @@ def sync(plan: Plan, gh: GH, only: set[str] | None, project: str | None, show: s
                     stats["blocked-by"] += 1
     else:
         stats["sub-issue"] = sum(len(t.items) for t in tracks)
-        stats["blocked-by"] = sum(len([d for d in i.slice.depends_on if plan.items_for_slice(d)]) for i in items)
+        stats["blocked-by"] = sum(len([d for d in i.depends_on if plan.items_for_slice(d)]) for i in items)
 
     if project and not dry:
         sync_project(plan, gh, project, [*tracks, *items], remote)

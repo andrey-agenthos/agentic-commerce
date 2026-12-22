@@ -23,7 +23,7 @@ import { notFound, uuidOf, type OrderRow } from './support.js';
 type Canceller = ReturnType<typeof cancelHandlers>['cancelWhole'];
 
 const MINUTE_MS = 60 * 1000;
-const sameEmail = (a: string | null | undefined, b: string | null | undefined) =>
+export const sameEmail = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const initial = (value: string | null) => (value ? `${value.slice(0, 1)}.` : null);
@@ -140,7 +140,11 @@ async function selectOrder(where: ReturnType<typeof eq>, lock: boolean) {
 }
 
 /** The signed-in shopper's order by `ord_…`, `#number` or number. */
-async function mine(context: OperationContext, ref: string, lock = false): Promise<OrderRow> {
+export async function mine(
+  context: OperationContext,
+  ref: string,
+  lock = false,
+): Promise<OrderRow> {
   const environment = environmentOf(context);
   const customerId = customerIdOf(context);
   const id = uuidOf('ord', ref);
@@ -156,7 +160,7 @@ async function mine(context: OperationContext, ref: string, lock = false): Promi
   return row;
 }
 
-async function byToken(context: OperationContext, token: string, lock = false) {
+export async function byToken(context: OperationContext, token: string, lock = false) {
   const environment = environmentOf(context);
   const row = await selectOrder(
     and(

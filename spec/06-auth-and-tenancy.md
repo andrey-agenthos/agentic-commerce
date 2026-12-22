@@ -1,6 +1,6 @@
 # 06 — Auth & Tenancy Implementation
 
-> **Status:** Decided 2026-12-04. **Normative** for `packages/db`, `packages/auth`, `apps/api`, `apps/worker` and `apps/journeys-worker`. It turns two decisions from `04-tech-stack.md` (Postgres RLS in §4.3, Better Auth in §6.1) into rules a slice can build against.
+> **Status:** Decided 2026-12-04. **Normative** for `packages/db`, `packages/auth`, `apps/api` and `apps/worker`. It turns two decisions from `04-tech-stack.md` (Postgres RLS in §4.3, Better Auth in §6.1) into rules a slice can build against.
 >
 > **Amends F01 and F14.** Both were written around a hand-built token system (short-lived access tokens plus rotating refresh tokens). That design is replaced by Better Auth's server-side sessions. §8 lists every section this document overrides. Where F01 or F14 still disagrees with this file, this file wins.
 >
@@ -33,7 +33,7 @@
 | Role | Used by | Rights |
 |---|---|---|
 | `commerce_owner` | Migrations only (drizzle-kit in CI and deploy). Never used by a running service. | Owns every table. RLS does not apply to it. |
-| `commerce_app` | `api`, `worker`, `journeys-worker` for all request and job work. | `SELECT/INSERT/UPDATE/DELETE` on tables, no DDL, **not** an owner, `NOBYPASSRLS`. RLS always applies. |
+| `commerce_app` | `api` and `worker` for all request and job work. | `SELECT/INSERT/UPDATE/DELETE` on tables, no DDL, **not** an owner, `NOBYPASSRLS`. RLS always applies. |
 | `commerce_platform` | Cross-environment platform jobs only (TN-07). | `BYPASSRLS`. Separate connection pool and credentials. |
 
 - **TN-01** A running service never connects as `commerce_owner`. Migrations never run from a service process.

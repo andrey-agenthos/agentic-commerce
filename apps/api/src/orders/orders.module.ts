@@ -1,4 +1,9 @@
 import {
+  returnEligibilityMine,
+  returnRequestMine,
+  returnListMine,
+  returnGetMine,
+  returnCancelMine,
   returnReasonList,
   returnReasonCreate,
   returnReasonUpdate,
@@ -95,6 +100,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
   #unpaid: RunningJobs | undefined;
   #risk: RunningJobs | undefined;
   #autoFulfill: RunningJobs | undefined;
+  #returnDeadline: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -138,6 +144,15 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
       },
       { connection, onError },
     );
+    // F18.11 §7.3: approved returns past their ship-by deadline are cancelled.
+    const returns = returnHandlers(this.deps);
+    this.#returnDeadline = startJobProcessor(
+      'orders.return_deadline',
+      async () => {
+        await returns.deadlineTick();
+      },
+      { connection, onError },
+    );
     // F18.7 §8.10: automatic fulfillment of paid digital and service lines.
     const auto = autoFulfillment(this.deps);
     this.#autoFulfill = startJobProcessor(
@@ -153,6 +168,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     await this.#unpaid?.stop();
     await this.#risk?.stop();
     await this.#autoFulfill?.stop();
+    await this.#returnDeadline?.stop();
   }
 
   /** Binds the F16 port to the payments module's services when it is loaded (F18.3, F16.6). */
@@ -225,6 +241,11 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(returnReceive, rt.receive);
     this.handlers.implement(returnComplete, rt.complete);
     this.handlers.implement(returnCancel, rt.cancel);
+    this.handlers.implement(returnEligibilityMine, rt.eligibilityMine);
+    this.handlers.implement(returnRequestMine, rt.requestMine);
+    this.handlers.implement(returnListMine, rt.listMine);
+    this.handlers.implement(returnGetMine, rt.getMine);
+    this.handlers.implement(returnCancelMine, rt.cancelMine);
     const r = refundHandlers(this.deps);
     this.handlers.implement(orderRefundCalculate, r.calculate);
     this.handlers.implement(orderRefundCreate, r.create);

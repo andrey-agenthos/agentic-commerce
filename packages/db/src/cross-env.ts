@@ -125,6 +125,8 @@ export const CROSS_ENV_REASONS = {
     "F17.11: the 1-minute tracking poll lists the environments with purchased labels whose next poll is due (§8.11), then polls the carriers and ingests the events inside each environment's scope.",
   order_auto_fulfill_scan:
     "F18.7: the auto-fulfill job lists the environments with paid orders not on hold that still hold digital or service units to fulfil (§8.10), then fulfils each order inside its environment's scope.",
+  return_deadline_scan:
+    "F18.11: the returns job lists the environments with approved returns past their ship-by deadline (§7.3), then cancels each return inside its environment's scope.",
   order_risk_scan:
     "F18.15: the risk job lists the environments with orders placed in the last day that were not assessed yet (§8.15), then assesses each order inside its environment's scope.",
   message_dispatch:
