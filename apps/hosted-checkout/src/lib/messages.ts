@@ -409,6 +409,10 @@ export const m = {
     description:
       'Banner of the order summary when the subtotal is below the channel minimum; amounts are formatted money.',
     ui_element: 'message',
+    placeholders: [
+      { name: 'minimum', type: 'string', example: '50,00 KM' },
+      { name: 'missing', type: 'string', example: '12,50 KM' },
+    ],
   }),
   price_changed: defineMessage({
     key: 'hosted_checkout.summary.price_changed',
