@@ -34,7 +34,12 @@ import type { Redis } from 'ioredis';
 import { MessageDispatcher } from '../automations/sending.js';
 import { enrollmentControl } from './control.js';
 import { definitionHandlers } from './definition.handlers.js';
-import { JOURNEY_TICK_JOB, journeyEngine, type JourneyEngine } from './engine.js';
+import {
+  JOURNEY_TICK_JOB,
+  journeyEngine,
+  type EngineDependencies,
+  type JourneyEngine,
+} from './engine.js';
 import { enrollmentHandlers } from './enrollment.handlers.js';
 import { NoAudiences, type AudienceEntrySource, type ConditionEvaluator } from './ports.js';
 
@@ -43,6 +48,9 @@ export type JourneysModuleOptions = {
   audiences?: AudienceEntrySource;
   /** Segment-grammar leaves of conditions (F19.5). */
   conditions?: ConditionEvaluator;
+  /** More engines and which one new enrollments go to (EP-6); default: Postgres only. */
+  engines?: EngineDependencies['engines'];
+  defaultEngine?: EngineDependencies['defaultEngine'];
   /** Where the engine's tick job is processed. */
   jobsConnection?: Redis;
 };
@@ -82,6 +90,8 @@ export class JourneysModule implements OnModuleInit, OnApplicationBootstrap, OnA
       handlers: this.handlers,
       automation,
       conditions: this.options.conditions,
+      engines: this.options.engines,
+      defaultEngine: this.options.defaultEngine,
     });
     this.moduleRef.get(MessageDispatcher, { strict: false }).guard('journey', engine.sendGuard);
     this.#engine = engine;

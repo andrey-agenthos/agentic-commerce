@@ -2,6 +2,8 @@
 import type { AutomationDependencies } from '../automations/ports.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
 import { dueEnvironments, PostgresJourneyExecutor } from './engine/postgres/index.js';
+import { RoutingJourneyExecutor } from './engine/routing.js';
+import type { JourneyExecutor } from './executor.js';
 import { NoConditionEvaluator, type ConditionEvaluator } from './ports.js';
 import { environmentsWithSignals, SignalRouter } from './router.js';
 import { JourneyRuntime } from './runtime.js';
@@ -18,7 +20,13 @@ export type EngineDependencies = {
   /** Sending, customers and the clock of F19.11. */
   automation: AutomationDependencies;
   conditions?: ConditionEvaluator | undefined;
+  /** Engines beside the Postgres one, by the name enrollments record (EP-6). */
+  engines?: ((runtime: JourneyRuntime) => Record<string, JourneyExecutor>) | undefined;
+  /** The engine of new enrollments. */
+  defaultEngine?: (() => string) | undefined;
 };
+
+export const POSTGRES_ENGINE = 'postgres';
 
 export function journeyEngine(deps: EngineDependencies) {
   const subjects = new SubjectReader(deps.handlers);
@@ -33,9 +41,19 @@ export function journeyEngine(deps: EngineDependencies) {
     },
     now,
   );
-  const executor = new PostgresJourneyExecutor(runtime);
+  const postgres = new PostgresJourneyExecutor(runtime);
+  const engines = new Map<string, JourneyExecutor>([
+    [POSTGRES_ENGINE, postgres],
+    ...Object.entries(deps.engines?.(runtime) ?? {}),
+  ]);
+  const defaultEngine = deps.defaultEngine ?? (() => POSTGRES_ENGINE);
+  if (!engines.has(defaultEngine())) {
+    throw new Error(`Unknown default automation engine "${defaultEngine()}".`);
+  }
+  const executor: JourneyExecutor = new RoutingJourneyExecutor(engines);
   const router = new SignalRouter({
     executor,
+    defaultEngine,
     customers: automation.customers,
     conditions,
     subjects,
@@ -45,14 +63,14 @@ export function journeyEngine(deps: EngineDependencies) {
     executor,
     router,
     sendGuard: journeySendGuard({ handlers, subjects, executor, now }),
-    /** Signals first, so that an order stops an email that falls due at the same moment. */
+    /** Other engines run by themselves; this drives the Postgres one. Signals first, so that an order stops an email that falls due at the same moment. */
     async tick(): Promise<number> {
       let done = 0;
       for (const environment of await environmentsWithSignals()) {
         done += await router.process(environment);
       }
       for (const environment of await dueEnvironments(now())) {
-        done += await executor.tick(environment);
+        done += await postgres.tick(environment);
       }
       return done;
     },

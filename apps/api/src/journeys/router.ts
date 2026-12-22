@@ -100,6 +100,8 @@ export function environmentsWithSignals(): Promise<EnvironmentRef[]> {
 
 export type RouterDependencies = {
   executor: JourneyExecutor;
+  /** The engine new enrollments are given to (EP-6). */
+  defaultEngine: () => string;
   customers: CustomerDirectory;
   conditions: ConditionEvaluator;
   subjects: SubjectReader;
@@ -439,6 +441,7 @@ export class SignalRouter {
         journey_id: journey.id,
         journey_version_id: version.id,
         customer_id: customerId,
+        engine: this.deps.defaultEngine(),
         concurrency_value: concurrency,
         context: { trigger, events: [], data: {}, coupons: {} },
         trigger_type: (version.trigger_config as TriggerConfig).type,
