@@ -63,6 +63,7 @@ import { MessagingDelivery } from './automations/delivery.js';
 import type { ProductsModuleOptions } from './products/products.module.js';
 import type { CustomersModuleOptions } from './customers/ports.js';
 import type { AutomationsModuleOptions } from './automations/ports.js';
+import type { JourneysModuleOptions } from './journeys/journeys.module.js';
 import type { OrganizationsModuleOptions } from './organizations/organizations.module.js';
 import { DatabaseEnvironmentResolver } from './environments/resolver.js';
 import type { EnvironmentsModuleOptions } from './environments/environments.module.js';
@@ -123,6 +124,7 @@ export async function createApp(
     customers?: CustomersModuleOptions;
     /** F19: the ports of the automation module and the Redis connection of its backfill job. */
     automations?: AutomationsModuleOptions;
+    journeys?: JourneysModuleOptions;
     /** F08: the ports of the category module (redirects, references, bulk operations); tests inject fakes. */
     categories?: CategoriesModuleOptions;
     /** F08: the ports of the brand and tag module; tests inject fakes. */
@@ -258,6 +260,7 @@ export async function createApp(
     customers?: CustomersModuleOptions;
     /** F19: the ports of the automation module and the Redis connection of its backfill job. */
     automations?: AutomationsModuleOptions;
+    journeys?: JourneysModuleOptions;
     categories?: CategoriesModuleOptions;
     /** F08: the ports of the brand and tag module; tests inject fakes. */
     brands?: BrandsModuleOptions;
@@ -369,6 +372,7 @@ export async function createApp(
       media: { jobsConnection: jobsRedis, ...mediaOptions },
       inventory: { jobsConnection: jobsRedis, ...options.inventory },
       automations: { jobsConnection: jobsRedis, ...options.automations },
+      journeys: { jobsConnection: jobsRedis, ...options.journeys },
       orders: { jobsConnection: jobsRedis, ...options.orders },
       shipping: { jobsConnection: jobsRedis, ...options.shipping },
       checkout: { jobsConnection: jobsRedis, ...options.checkout },

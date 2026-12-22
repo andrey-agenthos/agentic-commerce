@@ -1,7 +1,7 @@
 import type { Journey, JourneyVersion } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { errorOf, type ApiResult } from './support/catalog-app.js';
+import { errorOf, type ApiResult, type Json } from './support/catalog-app.js';
 import { ok, startJourneyApp, type JourneyApp } from './support/journey-app.js';
 
 /**
@@ -15,7 +15,6 @@ let plainTemplate: string;
 const audiences = {
   exists: () => Promise.resolve(true),
   currentMembers: () => Promise.resolve([]),
-  matches: () => Promise.resolve(false),
 };
 
 const email = (id: string, template: string, extra: object = {}) => ({
@@ -33,7 +32,7 @@ const cartTrigger = { type: 'event', event: 'checkout.abandoned' };
 async function create(name: string, trigger_config: object = cartTrigger) {
   return ok<Journey>(await t.app.call(t.admin, 'POST', '/journey', { name, trigger_config }), 201);
 }
-const save = (id: string, body: object) =>
+const save = (id: string, body: Json) =>
   t.app.call(t.admin, 'POST', `/journey/${id}/draft-save`, body);
 const publish = (id: string, token = t.admin) =>
   t.app.call(token, 'POST', `/journey/${id}/publish`, {});
@@ -153,7 +152,7 @@ describe('automation definitions', () => {
       }),
     );
     ok(await publish(journey.id));
-    const post = (action: string, body: object = {}) =>
+    const post = (action: string, body: Json = {}) =>
       t.app.call(t.admin, 'POST', `/journey/${journey.id}/${action}`, body);
     expect(ok<Journey>(await post('pause')).status).toBe('paused');
     expect(ok<Journey>(await post('resume')).status).toBe('active');

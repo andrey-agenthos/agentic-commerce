@@ -16,26 +16,45 @@ import {
   journeyUpdate,
   journeyValidate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { AutomationDependencies } from '../automations/ports.js';
 import { AUTOMATION_DEPENDENCIES } from '../automations/tokens.js';
 import { OperationHandlers } from '../gateway/handlers.js';
-import { definitionHandlers, type EnrollmentControl } from './definition.handlers.js';
+import type { Redis } from 'ioredis';
+import { enrollmentControl } from './control.js';
+import { definitionHandlers } from './definition.handlers.js';
+import { JOURNEY_TICK_JOB, journeyEngine, type JourneyEngine } from './engine.js';
 import { enrollmentHandlers } from './enrollment.handlers.js';
-import type { JourneyExecutor } from './executor.js';
-import { NoAudiences, type AudienceEntrySource } from './ports.js';
+import { NoAudiences, type AudienceEntrySource, type ConditionEvaluator } from './ports.js';
 
 export type JourneysModuleOptions = {
   /** Audiences (F19.5); until bound nobody is in any of them. */
   audiences?: AudienceEntrySource;
+  /** Segment-grammar leaves of conditions (F19.5). */
+  conditions?: ConditionEvaluator;
+  /** Where the engine's tick job is processed. */
+  jobsConnection?: Redis;
 };
 
 const JOURNEY_OPTIONS = Symbol('JOURNEY_OPTIONS');
 
 /** F19 automations (slices F19.13–F19.15, part 1): definitions, the engine and its steps. */
 @Module({})
-export class JourneysModule implements OnModuleInit {
+export class JourneysModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger('JourneysModule');
+  readonly #jobs: RunningJobs[] = [];
+  #engine: JourneyEngine | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(JOURNEY_OPTIONS) private readonly options: JourneysModuleOptions,
@@ -50,25 +69,24 @@ export class JourneysModule implements OnModuleInit {
     const automation = this.moduleRef.get<AutomationDependencies>(AUTOMATION_DEPENDENCIES, {
       strict: false,
     });
-    const control: EnrollmentControl = {
-      exitAll: () => Promise.resolve(),
-      resumeAll: () => Promise.resolve(),
-      enterCurrentMembers: () => Promise.resolve(),
-    };
+    const audiences = this.options.audiences ?? new NoAudiences();
+    const now = () => automation.now();
+    const engine = journeyEngine({
+      handlers: this.handlers,
+      customers: automation.customers,
+      conditions: this.options.conditions,
+      steps: () => ({}),
+      now,
+    });
+    this.#engine = engine;
     const d = definitionHandlers({
       handlers: this.handlers,
-      audiences: this.options.audiences ?? new NoAudiences(),
+      audiences,
       audit: automation.audit,
-      now: () => automation.now(),
-      control,
+      now,
+      control: enrollmentControl({ executor: engine.executor, audiences, now }),
     });
-    const executor: JourneyExecutor = {
-      start: () => Promise.resolve(),
-      signal: () => Promise.resolve(),
-      resume: () => Promise.resolve(),
-      exit: () => Promise.resolve(),
-    };
-    const e = enrollmentHandlers({ audit: automation.audit, executor });
+    const e = enrollmentHandlers({ audit: automation.audit, executor: engine.executor });
     this.handlers.implement(enrollmentList, e.list);
     this.handlers.implement(enrollmentGet, e.get);
     this.handlers.implement(enrollmentExit, e.exit);
@@ -85,5 +103,24 @@ export class JourneysModule implements OnModuleInit {
     this.handlers.implement(journeyResume, d.resume);
     this.handlers.implement(journeyStop, d.stop);
     this.handlers.implement(journeyArchive, d.archive);
+  }
+
+  /** The worker schedules the tick; the steps run here, next to the operations they call. */
+  onApplicationBootstrap(): void {
+    const connection = this.options.jobsConnection;
+    const engine = this.#engine;
+    if (!connection || !engine) return;
+    this.#jobs.push(
+      startJobProcessor(JOURNEY_TICK_JOB, () => engine.tick(), {
+        connection,
+        onError: (error: unknown) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      }),
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await Promise.all(this.#jobs.map((job) => job.stop()));
   }
 }

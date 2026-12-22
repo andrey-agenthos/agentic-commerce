@@ -33,3 +33,8 @@ export interface JourneyExecutor {
   /** Ends a running enrollment; nothing runs or is sent for it afterwards. */
   exit(execution: ExecutionRef, request: ExitRequest): Promise<void>;
 }
+
+/** Backoff of a step that failed for a passing reason (F19 §8.8); after the last, it has failed. */
+export const RETRY_DELAYS_SECONDS = [60, 300, 1800, 7200, 21_600] as const;
+/** Steps one enrollment runs before another gets a turn. */
+export const STEPS_PER_TURN = 50;

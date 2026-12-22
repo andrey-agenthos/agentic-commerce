@@ -7,8 +7,6 @@ export interface AudienceEntrySource {
   exists(environmentId: string, audienceId: string): Promise<boolean>;
   /** Customer ids (raw uuids) in the audience now, for `include_current_members` at publish. */
   currentMembers(environmentId: string, audienceId: string): Promise<string[]>;
-  /** Does this customer match now (a `segment` condition of a step). */
-  matches(environmentId: string, audienceId: string, customerId: string): Promise<boolean>;
 }
 
 export class NoAudiences implements AudienceEntrySource {
@@ -18,12 +16,12 @@ export class NoAudiences implements AudienceEntrySource {
   currentMembers(): Promise<string[]> {
     return Promise.resolve([]);
   }
-  matches(): Promise<boolean> {
-    return Promise.resolve(false);
-  }
 }
 
-/** Evaluates the segment-grammar leaves of a condition that are not about the trigger (F19.5). */
+/**
+ * Evaluates the segment-grammar leaves of a condition that are not about the trigger, `segment`
+ * included (F19.5).
+ */
 export interface ConditionEvaluator {
   matches(environmentId: string, customerId: string, group: ConditionGroup): Promise<boolean>;
 }
