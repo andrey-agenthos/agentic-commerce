@@ -339,7 +339,7 @@ export function hostedCheckoutHandlers(
     checkout: {
       id: string;
       status: string;
-      locale: string;
+      locale: string | null;
       channel: { id: string };
       lines: readonly unknown[];
     },
