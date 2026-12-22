@@ -3131,6 +3131,8 @@ Bosnian texts are drafts for a native-speaker review; `hr` and `sr` follow from 
 | `render_error` | Something in this email couldn't be filled in. *Open the email* |
 | `channel_not_configured` | Email sending isn't set up yet. *Set it up* |
 | `sender_unverified` | Your sending address isn't confirmed yet. *Confirm it* |
+| `broadcast_cancelled` | The email was cancelled before it was sent. |
+| `expired` (results only, not a drop reason) | It waited longer than a day, so it was left out. |
 
 Every other `drop_reason` also has a text before the feature that can produce it is offered.
 
@@ -3267,6 +3269,8 @@ Operations follow 01 §11 (cursor lists ≤ 100, `expected_version`, `Idempotenc
 | `broadcast.test_send` | `id, recipients[] ≤ 10, customer_id?` | Messages | `messages:send_broadcast` | | |
 | `broadcast.select_winner` | `id, variant_key` (manual override) | Broadcast | `messages:send_broadcast` | | BROADCAST_STATE |
 | `broadcast.get/list/stats/duplicate` | | | `messages:read` | | |
+
+Part 1 (§16.1) builds `create`, `update`, `delete` (drafts only), `preview_audience` (answers `{count, will_receive, skipped, skipped_by_reason[]}`), `schedule`, `send_now`, `unschedule`, `pause`, `resume`, `cancel`, `get`, `list` and `stats`.
 
 ### 9.7 Templates
 
@@ -4093,6 +4097,28 @@ One-time emails and automations do not depend on each other, so either can ship 
 - Product and picture blocks keep the name, picture URL (`email_600` preset) and link chosen at edit time. No price is shown, so none can go stale.
 - A marketing email keeps its footer; without one the ordinary unsubscribe and address lint blocks publishing.
 - The preview shows the saved draft, at computer or phone width. Sample data includes the code `SAMPLE10`.
+
+**F19.19 part 1 (one-time emails), as built**
+
+- Tables `broadcast` and `broadcast_recipient` (migration 0106); module `apps/api/src/broadcasts`. Events `broadcast.status_changed`, `broadcast.started`, `broadcast.completed`.
+- The audience is taken once, when sending starts (job `automations.broadcast_tick`), and queued into the F19.11 pipeline in batches. A batch is queued in one transaction with its recipients marked while the email's row is locked, and the message's idempotency key is `bct:{broadcast}:{customer}:1`, so a crash or a second worker sends nothing twice. The next batch waits until the pipeline has handed out the previous one.
+- Consent, suppression, limits and sending hours are decided by the dispatcher for each customer at send time. The *Check and send* numbers are the same checks asked in bulk at that moment.
+- Pause holds what has not been sent (the dispatcher leaves those messages alone); cancel drops it with `broadcast_cancelled`. An audience used by a draft, scheduled or running email cannot be deleted.
+- The email must be a published marketing email that needs nothing but the customer and the shop: no cart, order or discount-code blocks.
+- **Deviation:** the default sender and the *promotions* type of email are used; the flow offers no choice of either, and no preview of the email.
+- **Also changed:** the F24 integration service locks a connection `FOR NO KEY UPDATE` instead of `FOR UPDATE`; two send workers deadlocked on it.
+
+**F19.20 part 1 (results), as built**
+
+- Tables `conversion_attribution` and `attribution_signal`. The worker consumer `attribution` stores order events; the API job `automations.attribution_tick` reads the order through F18 `order.get` and counts it for at most one email (the last one clicked in the window). Cancellations and refunds correct the row from the order's current state.
+- Orders of a guest are matched to emails by the hash of the order's email address, besides the customer id.
+- `attribution_open_window_hours` defaults to 0; existing settings at 24 were set to 0.
+- Amounts are added per currency only.
+- `broadcast.stats` (`GET /broadcast/{id}/stats`) and `journey.results` (`GET /journey/{id}/results`: `total` and `steps[]` by `node_id`) answer the same counts: `recipients, waiting, sent, delivered, opened, clicked, unsubscribed, failed, skipped, skipped_by_reason[{reason, count}], orders, revenue[{currency, gross, net}]`, plus `attribution {click_window_hours, open_window_hours}`.
+- **For lists of automations:** `journey.results_list` (`POST /journey/results-list`, `{journey_ids: 1…100}`, permissions `automations:read` and `messages:read`) answers `{attribution, items: [{journey_id, …the counts above}]}`. An automation without emails yet has zeros; an unknown id is left out.
+- Screens: results on the page of a one-time email, and `campaigns/automations/{journeyId}/results` for an automation and its steps (steps are numbered; the node id shows with `campaigns.technical_details`).
+
+**Not yet** (F19.19, F19.20): time-zone send mode, throttling, A/B test, follow-ups, test send and duplicate from the flow, choosing sender and type of email; goal and last-open models beyond the settings, holdout lift, `analytics.*` operations and dashboards, the F22 feed and F25 home widgets; a link from the automations list to the results screen. The one-time emails tab and the results screen ask for the `campaigns` texts (F26.3 `useNamespaces`); the other campaign screens and the rest of the dashboard do not ask for theirs yet, so they stay in English until their tabs or routes are opened after one of these two.
 
 ---
 
