@@ -878,3 +878,86 @@ describe('create a return from the order (F18.11, §12.5)', () => {
     });
   });
 });
+
+describe('invoices card (F18.13, §12.2)', () => {
+  const INVOICE = {
+    id: 'oin_1',
+    order_id: 'ord_1',
+    kind: 'invoice',
+    number: 'F-2026-0042',
+    status: 'issued',
+    provider: 'internal',
+    app_id: null,
+    refund_id: null,
+    corrects_invoice_id: null,
+    issued_on: '2026-12-03',
+    sale_date: '2026-12-03',
+    due_on: null,
+    currency: 'BAM',
+    total_net_amount: '94.02',
+    total_tax_amount: '15.98',
+    total_gross_amount: '110.00',
+    content: null,
+    has_document: true,
+    external_url: null,
+    external_id: null,
+    error_message: null,
+    sent_at: null,
+    sent_to: null,
+    sent_count: 0,
+    voided_at: null,
+    void_reason: null,
+    available_actions: ['download', 'send', 'void'],
+    version: 1,
+    created_at: '2026-12-03T10:00:00.000Z',
+    updated_at: '2026-12-03T10:00:00.000Z',
+  };
+  const CREDIT = {
+    ...INVOICE,
+    id: 'oin_2',
+    kind: 'credit_note',
+    number: 'K-2026-0003',
+    corrects_invoice_id: 'oin_1',
+    available_actions: ['download', 'send'],
+  };
+
+  function renderInvoices(calls: { url: string; body?: string }[], permissions: string[]) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions,
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, ORDER);
+        if (url.startsWith('/env/api/order-invoice/oin_1/send'))
+          return json(200, { ...INVOICE, sent_to: 'ana@example.com' });
+        if (url.startsWith('/env/api/order-invoice'))
+          return json(200, { items: [INVOICE, CREDIT], ...PAGE });
+        return undefined;
+      },
+    });
+  }
+
+  it('lists the invoice with its credit note and sends it to the customer', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderInvoices(calls, ['orders:read', 'orders:write']);
+    expect(await screen.findByText('F-2026-0042')).toBeTruthy();
+    expect(screen.getByText('K-2026-0003')).toBeTruthy();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Send' })[0] as HTMLElement);
+    expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe('ana@example.com');
+    const dialog = screen.getByRole('dialog');
+    const submit = [...dialog.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Send',
+    );
+    await userEvent.click(submit as HTMLButtonElement);
+    const call = calls.find((entry) => entry.url.startsWith('/env/api/order-invoice/oin_1/send'));
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({ to_email: 'ana@example.com' });
+  });
+
+  it('offers only Download without orders:write', async () => {
+    renderInvoices([], ['orders:read']);
+    expect(await screen.findByText('F-2026-0042')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Download' }).length).toBe(2);
+    expect(screen.queryByRole('button', { name: 'Void' })).toBeNull();
+  });
+});
