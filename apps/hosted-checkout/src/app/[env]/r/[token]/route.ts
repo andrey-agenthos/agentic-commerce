@@ -14,7 +14,13 @@ export async function GET(
   const { env, token } = await params;
   const caller = keyCaller(env);
   if (caller === null) return new NextResponse(null, { status: 404 });
-  const recovered = await storefront<Recovered>(caller, 'POST', '/checkout/recover', { token });
+  // A discount email adds `?voucher=` to the link (BR-F19-170): the code goes on without typing.
+  const voucher = request.nextUrl.searchParams.get('voucher')?.trim() ?? '';
+  const recovered = await storefront<Recovered>(caller, 'POST', '/checkout/recover', {
+    token,
+    // Anything that cannot be a code is left out, so a mangled link still opens the cart.
+    ...(voucher !== '' && voucher.length <= 64 ? { voucher_code: voucher } : {}),
+  });
   if (recovered.ok && recovered.data.checkout !== null) {
     const url = new URL(`/${env}/c/${recovered.data.checkout.id}`, request.nextUrl.origin);
     return NextResponse.redirect(url, 303);
