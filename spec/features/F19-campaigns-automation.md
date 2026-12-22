@@ -1351,6 +1351,7 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-169** An email that shows a code from a `issue_coupon` step reads the code, value and `expires_at` from `coupons.<key>`, never from typed text. If the code is expired, used or deactivated when the email is about to be sent, the email is not sent (`skip_condition`) and the enrollment continues.
 - **BR-F19-170** In an email with a cart, every cart link carries the code of the discount block as `voucher=<code>`, so the shopper does not type it (03 C-02). The code is not added when the email shows none.
 - **BR-F19-171** The wait before the first *Abandoned cart* email **is** the channel setting `abandonment_threshold_minutes` (F15, 15 minutes to 7 days). Turning the automation on writes the chosen value for its channels through `channel_checkout_settings.update`; 15 minutes is preselected. Without permission for that operation the current value is shown read-only. The F15 default of 60 minutes is unchanged for channels without the automation. Carts are checked every 5 minutes, so an email can be up to 5 minutes later.
+- **BR-F19-172** An email that shows a discount code can be published only when every path to it issues that code first. It reads the code as `coupon` (the code issued last; any earlier code step will do) or as `coupons.<step key>` (that step), in a visual or a code email. Only the `next` port of a code step carries a code: a path through `limited` or `failure` does not have it. When `limited` is not connected and the step limits its codes (`min_days_between_codes`), the run continues on `next` without a code, so that counts as a path without one. An unconnected `failure` does not count: it is an accident, and the send is stopped by BR-F19-169. **A code shown conditionally is treated like any other read** (`{% if coupon %}`, `{% unless %}`, a `default` filter): the editor cannot tell reliably that the condition protects the whole text, and one email for both cases is replaced by one email per path.
 
 ---
 
@@ -2192,6 +2193,7 @@ Run on every draft save (async, < 1 s for 200 nodes) and blocking on publish. Er
 | `JRN_GOAL_WINDOW` | error | Goal window > 90 d |
 | `JRN_SEGMENT_INVALID` | error | Referenced segment archived/missing |
 | `JRN_COUPON_TEMPLATE_INVALID` | error | Voucher not template/inactive |
+| `JRN_COUPON_MISSING` | error | An email shows a discount code that not every path to it has issued (BR-F19-172) |
 | `JRN_COUPON_EXPIRES_EARLY` | warning | The waits between an `issue_coupon` step and a later email that shows its code are not at least 1 day shorter than `validity_days` |
 | `JRN_LOYALTY_PROGRAM_INACTIVE` | error | loyalty node without active F20 program |
 | `JRN_WEBHOOK_URL_INVALID` | error | Not https / private host |
@@ -3142,6 +3144,7 @@ Every other `drop_reason` also has a text before the feature that can produce it
 | `JRN_MISSING_TEMPLATE` | This step has no email yet. |
 | `JRN_TEMPLATE_CONTEXT_MISSING` | This email shows cart items, but the automation doesn't start from a cart. |
 | `JRN_COUPON_TEMPLATE_INVALID` | This discount is no longer active. Choose another. |
+| `JRN_COUPON_MISSING` | This email shows a discount code, but not every customer gets one before it. Add 'Give a discount code' earlier, or remove the code from the email. |
 | `JRN_COUPON_EXPIRES_EARLY` | The code expires before this email is sent. Make the code valid for longer, or wait less. |
 
 #### 8.20.6 Checks

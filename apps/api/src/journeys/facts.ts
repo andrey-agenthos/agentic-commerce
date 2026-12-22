@@ -50,6 +50,9 @@ async function templateFacts(ref: string): Promise<TemplateFacts | null> {
           .filter((key) => key !== ''),
       ),
     ],
+    showsLastCoupon: (version?.variables_used ?? []).some(
+      (variable) => variable === 'coupon' || variable.startsWith('coupon.'),
+    ),
   };
 }
 

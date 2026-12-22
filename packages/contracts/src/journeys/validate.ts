@@ -44,6 +44,7 @@ export const JOURNEY_PROBLEM_CODES = [
   'JRN_GOAL_WINDOW',
   'JRN_SEGMENT_INVALID',
   'JRN_COUPON_TEMPLATE_INVALID',
+  'JRN_COUPON_MISSING',
   'JRN_COUPON_EXPIRES_EARLY',
   'JRN_NO_MESSAGE',
   'JRN_NO_EXIT_ON_ORDER',
@@ -67,6 +68,8 @@ export type TemplateFacts = {
   requiredObjects: readonly string[];
   /** The `<key>` of every `coupons.<key>` the published version reads. */
   couponKeys: readonly string[];
+  /** It reads `coupon`, the code issued last. */
+  showsLastCoupon: boolean;
 };
 
 export type JourneyFacts = {
@@ -267,6 +270,7 @@ export function validateJourney(
   }
 
   // Emails: template, topic, sender, provider and the codes they show.
+  const issued = loop.found ? null : codesOnArrival(order, nodes, out, configs);
   const provided = new Set([...triggerObjects(trigger), 'customer', 'event', 'trigger', 'journey']);
   for (const node of graph.nodes) {
     if (node.type !== 'send_email') continue;
@@ -284,15 +288,22 @@ export function validateJourney(
     const missing = template.requiredObjects.filter(
       (object) => object !== 'coupon' && object !== 'coupons' && !provided.has(object),
     );
-    for (const key of template.couponKeys) {
-      const coupon = coupons.get(key);
-      const waits = coupon ? longestWait(coupon.node, node.id, out, configs) : null;
-      if (!coupon || waits === null) {
-        missing.push(`coupons.${key}`);
-        continue;
+    // BR-F19-172: a code that is shown must be issued first on every path that leads here.
+    const arrival = issued?.get(node.id);
+    if (arrival) {
+      const unissued = template.couponKeys.filter((key) => !arrival.keys.has(key));
+      const noLastCode = template.showsLastCoupon && !arrival.any;
+      if (noLastCode || unissued.length > 0) {
+        error('JRN_COUPON_MISSING', node.id, {
+          coupons: [...(noLastCode ? ['coupon'] : []), ...unissued.map((key) => `coupons.${key}`)],
+        });
       }
+    }
+    for (const [key, coupon] of coupons) {
+      if (!template.couponKeys.includes(key) && !template.showsLastCoupon) continue;
+      const waits = longestWait(coupon.node, node.id, out, configs);
       // At least one day of validity must be left when the email goes out.
-      if (waits > (coupon.config.validity_days - 1) * 86_400) {
+      if (waits !== null && waits > (coupon.config.validity_days - 1) * 86_400) {
         warn('JRN_COUPON_EXPIRES_EARLY', node.id, { coupon: key });
       }
     }
@@ -321,6 +332,51 @@ export function validateJourney(
     warn('JRN_NO_EXIT_ON_ORDER', null);
   }
   return { errors, warnings };
+}
+
+/** The codes every path into a node has issued: their step keys, and whether there is any. */
+type IssuedCodes = { keys: ReadonlySet<string>; any: boolean };
+
+/**
+ * What each node can rely on, over an acyclic graph in topological `order`. Only the `next` port
+ * of a code step carries a code. `limited` is a routine answer once a step limits its codes, so
+ * when it is not connected it counts as a path to `next` without one. An unconnected `failure`
+ * does not: it is an accident, and the email is then held back when it renders (BR-F19-169).
+ */
+function codesOnArrival(
+  order: readonly string[],
+  nodes: ReadonlyMap<string, JourneyNode>,
+  out: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  configs: ReadonlyMap<string, unknown>,
+): Map<string, IssuedCodes> {
+  const arrival = new Map<string, IssuedCodes>([['start', { keys: new Set(), any: false }]]);
+  const meet = (to: string, codes: IssuedCodes) => {
+    const known = arrival.get(to);
+    arrival.set(
+      to,
+      known
+        ? {
+            keys: new Set([...known.keys].filter((key) => codes.keys.has(key))),
+            any: known.any && codes.any,
+          }
+        : codes,
+    );
+  };
+  for (const id of order) {
+    const node = nodes.get(id);
+    const at = arrival.get(id);
+    if (!node || !at) continue;
+    const ports = out.get(id) ?? new Map<string, string>();
+    for (const [port, to] of ports) {
+      const gives = node.type === 'issue_coupon' && port === 'next';
+      meet(to, gives ? { keys: new Set([...at.keys, nodeKey(node)]), any: true } : at);
+    }
+    const next = ports.get('next');
+    const limited = (configs.get(id) as Partial<IssueCouponConfig> | undefined)
+      ?.min_days_between_codes;
+    if (node.type === 'issue_coupon' && limited && next && !ports.has('limited')) meet(next, at);
+  }
+  return arrival;
 }
 
 /** Every leaf is a known rule, and `context` leaves read the trigger's own subject. */
