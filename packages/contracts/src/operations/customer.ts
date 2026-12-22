@@ -657,6 +657,8 @@ export const customerDeleted = eventRegistry.define({
     id: z.string(),
     email: z.string(),
     erasure_scheduled_for: z.iso.datetime().nullable(),
+    /** Set when F14 has erased the personal data; modules then erase theirs (F19 §8.1.5). */
+    erased: z.literal(true).optional(),
   }),
   sample: {
     id: 'cus_2KqX7mQ2nWc9RtYb1KzLpE',

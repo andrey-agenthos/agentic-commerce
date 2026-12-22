@@ -116,6 +116,8 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { LateBoundMarketingOptIn, MarketingOptInService } from '../automations/marketing-opt-in.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { accountAdminHandlers } from './account-admin.handlers.js';
@@ -158,6 +160,7 @@ export class CustomersModule
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CUSTOMER_DEPENDENCIES) private readonly deps: CustomerDependencies,
     @Inject(CUSTOMER_OPTIONS) private readonly options: CustomersModuleOptions,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
   ) {}
 
   static forRoot(options: CustomersModuleOptions = {}): DynamicModule {
@@ -173,6 +176,13 @@ export class CustomersModule
   }
 
   onModuleInit(): void {
+    if (this.deps.marketingOptIn instanceof LateBoundMarketingOptIn) {
+      try {
+        this.deps.marketingOptIn.bind(this.moduleRef.get(MarketingOptInService, { strict: false }));
+      } catch {
+        // No automations module (narrow test apps): the box records nothing.
+      }
+    }
     const c = customerHandlers(this.deps);
     const a = addressHandlers(this.deps);
     const n = noteHandlers(this.deps);

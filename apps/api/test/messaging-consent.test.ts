@@ -507,6 +507,45 @@ describe('preference center (§8.11.3)', () => {
     );
     expect(errorOf(await sf('/preferences/get', {}))?.code).toBe('PREFERENCE_TOKEN_INVALID');
   });
+
+  it('the hosted page changes topics and carries the store colour (F19.35)', async () => {
+    const shopper = await customer();
+    const token = signConsentToken(KEY, {
+      k: 'p',
+      e: app.env.id,
+      c: shopper.uuid,
+      ch: 'email',
+      x: Math.floor(now.getTime() / 1000) + 3600,
+    });
+    const page = async (query = '') =>
+      (await tracking('GET', `/preferences/${token}${query}`)).body;
+    const press = (topic: string, status: string) =>
+      app.app.inject({
+        method: 'POST',
+        url: `/preferences/${token}`,
+        remoteAddress: '203.0.113.78',
+        headers: { host: 't.platform.test', 'content-type': 'application/x-www-form-urlencoded' },
+        payload: `channel=email&topic=${topic}&status=${status}`,
+      });
+    const first = await page();
+    expect(first).toContain('<form method="post">');
+    expect(first).toContain('border-top:4px solid #');
+    expect(first).toMatch(/value="subscribed" aria-describedby="email-product_updates"/);
+
+    const answer = await press('product_updates', 'subscribed');
+    expect(answer.statusCode).toBe(303);
+    expect(answer.headers['location']).toBe(`/preferences/${token}?saved=1`);
+    const after = await page('?saved=1');
+    expect(after).toContain('role="status"');
+    expect(after).toMatch(/value="unsubscribed" aria-describedby="email-product_updates"/);
+    await press('product_updates', 'unsubscribed');
+    const rows = await consents(shopper.id);
+    expect(rows.find((row) => row.topic_key === 'product_updates')).toMatchObject({
+      status: 'unsubscribed',
+      source: 'preference_center',
+    });
+    expect((await press('product_updates', 'admin')).statusCode).toBe(404);
+  });
 });
 
 describe('suppression (§5.26)', () => {

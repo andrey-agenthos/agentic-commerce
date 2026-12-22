@@ -6,6 +6,7 @@ import type { schema } from '@commerce/db';
 import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { LateBoundMarketingOptIn, type MarketingOptIn } from '../automations/marketing-opt-in.js';
 import { DbCheckoutCustomers } from '../customers/checkout-customers.js';
 import {
   EngineCheckoutDiscounts,
@@ -377,6 +378,8 @@ export type CheckoutDependencies = {
   orders: CheckoutOrders;
   /** F16 payment summary and reassignment (§8.8 steps 5 and 7). */
   payments: CheckoutPayments;
+  /** F19 `consent.capture` for the marketing box at checkout (03 C-28). */
+  marketingOptIn: MarketingOptIn;
   now: () => Date;
   /** §8.11: the platform key the per-environment recovery-token keys derive from. */
   recoveryKey: string;
@@ -420,6 +423,7 @@ export function resolveCheckoutDependencies(
     stock: options.stock ?? new F10CheckoutStock(),
     orders: options.orders ?? new LateBoundCheckoutOrders(),
     payments: options.payments ?? new LateBoundCheckoutPayments(),
+    marketingOptIn: options.marketingOptIn ?? new LateBoundMarketingOptIn(),
     now: options.now ?? (() => new Date()),
     recoveryKey:
       options.recoveryKey ?? process.env['CHECKOUT_RECOVERY_KEY'] ?? DEVELOPMENT_RECOVERY_KEY,

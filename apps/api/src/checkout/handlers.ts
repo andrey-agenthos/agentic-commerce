@@ -516,6 +516,16 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       });
     });
     if (state.captured) await emitEmailCaptured(context, priced.row);
+    // 03 C-28: a ticked box is email consent with its proof; an unticked one changes nothing.
+    const { email, customer_id, channel_id } = priced.row;
+    if (input.accepts_marketing === true && email !== null) {
+      await deps.marketingOptIn.capture(context, {
+        customer: customer_id === null ? { email } : { id: customer_id },
+        source: 'checkout',
+        consentText: input.marketing_consent_text ?? null,
+        channelId: channel_id,
+      });
+    }
     return presentCheckout(priced.row, priced.lines);
   };
 

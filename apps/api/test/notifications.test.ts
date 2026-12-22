@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  decodePublicId,
   encodePublicId,
   NOTIFICATION_CATALOG,
   notificationTemplateKey,
@@ -204,6 +205,7 @@ beforeAll(async () => {
     'messages:read',
     'messages:read_content',
     'messages:configure',
+    'messages:manage_consent',
     'messages:send_transactional',
     'integrations:read',
     'integrations:write',
@@ -557,5 +559,123 @@ describe('manual sends and ports', () => {
     const input = sends.at(-1)?.input as { subject: string; html: string };
     expect(input.subject).toBe('Potvrdite pretplatu');
     expect(input.html).toContain('https://t.platform.test/confirm/abc');
+  });
+});
+
+describe('consent follows the address (BR-F19-75, F19.35)', () => {
+  it('resets consent given for the old email when the customer changes it', async () => {
+    const made = ok<{ id: string }>(
+      await app.call(admin, 'POST', '/customer', { email: 'old.address@example.com' }),
+      201,
+    );
+    const uuid = decodePublicId('cus', made.id) as string;
+    ok(
+      await app.call(admin, 'POST', '/consent/update', {
+        customer_id: made.id,
+        channel: 'email',
+        status: 'subscribed',
+        source_detail: 'asked at the till',
+      }),
+    );
+    const statuses = () =>
+      app.inEnvironment(async () => {
+        const rows = await db
+          .select()
+          .from(schema.messagingConsent)
+          .where(sql`${schema.messagingConsent.customer_id} = ${uuid}`);
+        return rows.map((row) => [row.status, row.source]);
+      });
+    // An update that keeps the email changes nothing.
+    await storeEvent('customer.updated', { id: made.id }, null);
+    await drain();
+    expect(await statuses()).toEqual([['subscribed', 'admin']]);
+    ok(await app.call(admin, 'PATCH', `/customer/${made.id}`, { email: 'new@example.com' }));
+    await storeEvent('customer.updated', { id: made.id }, null);
+    await drain();
+    expect(await statuses()).toEqual([['not_set', 'address_changed']]);
+  });
+});
+
+describe('erasure (AC-F19-08, F19.35)', () => {
+  it('removes profile attributes, addresses, IPs and bodies but keeps consent and suppression', async () => {
+    const email = 'erase.me@example.com';
+    const made = ok<{ id: string }>(await app.call(admin, 'POST', '/customer', { email }), 201);
+    const uuid = decodePublicId('cus', made.id) as string;
+    ok(
+      await app.call(admin, 'POST', '/consent/update', {
+        customer_id: made.id,
+        channel: 'email',
+        status: 'subscribed',
+        source_detail: 'asked at the till',
+      }),
+    );
+    await app.inEnvironment(async () => {
+      await db
+        .insert(schema.customerProfile)
+        .values({ environment_id: app.env.id, customer_id: uuid, attributes: { size: 'L' } })
+        .onConflictDoNothing();
+      await db.insert(schema.suppressionEntry).values({
+        environment_id: app.env.id,
+        channel: 'email',
+        address_hash: 'hash-of-erase-me',
+        address_masked: 'e***@example.com',
+        scope: 'all',
+        reason: 'manual',
+      });
+      const [sent] = await db
+        .insert(schema.message)
+        .values({
+          environment_id: app.env.id,
+          channel: 'email',
+          message_class: 'marketing',
+          audience: 'customer',
+          customer_id: uuid,
+          to_address: email,
+          subject: 'Hello Ana',
+          source_type: 'api',
+          status: 'sent',
+          idempotency_key: randomUUID(),
+        })
+        .returning();
+      await db.insert(schema.messageContent).values({
+        environment_id: app.env.id,
+        message_id: sent?.id as string,
+        html: '<p>Ana</p>',
+      });
+    });
+
+    await storeEvent('customer.deleted', { id: made.id, email, erased: true }, null);
+    await drain();
+
+    await app.inEnvironment(async () => {
+      const mine = sql`customer_id = ${uuid}`;
+      expect(await db.select().from(schema.customerProfile).where(mine)).toEqual([]);
+      const [consent] = await db.select().from(schema.messagingConsent).where(mine);
+      expect(consent).toMatchObject({
+        status: 'subscribed',
+        address_hash: null,
+        ip_address: null,
+        user_agent: null,
+      });
+      const [message] = await db.select().from(schema.message).where(mine);
+      expect(message).toMatchObject({ to_address: null, subject: null });
+      expect(
+        await db
+          .select()
+          .from(schema.messageContent)
+          .where(sql`message_id = ${message?.id as string}`),
+      ).toEqual([]);
+      expect(
+        await db
+          .select()
+          .from(schema.suppressionEntry)
+          .where(sql`address_hash = 'hash-of-erase-me'`),
+      ).toHaveLength(1);
+      const triggers = await db
+        .select()
+        .from(schema.notificationTrigger)
+        .where(sql`subject_id = ${made.id}`);
+      expect(JSON.stringify(triggers.map((row) => row.data))).not.toContain(email);
+    });
   });
 });

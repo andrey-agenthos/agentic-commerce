@@ -95,6 +95,7 @@ import { CONSENT_EXPIRY_JOB, consentExpiryTick } from './consent.js';
 import { consentHandlers } from './consent.handlers.js';
 import { MessagingDelivery } from './delivery.js';
 import { eventHandlers } from './event.handlers.js';
+import { MarketingOptInService } from './marketing-opt-in.js';
 import { messageHandlers } from './message.handlers.js';
 import {
   NotificationConsentSender,
@@ -173,8 +174,13 @@ export class AutomationsModule
           useFactory: (deps: AutomationDependencies) => new MessagingDelivery(deps),
           inject: [AUTOMATION_DEPENDENCIES],
         },
+        {
+          provide: MarketingOptInService,
+          useFactory: (deps: AutomationDependencies) => new MarketingOptInService(deps),
+          inject: [AUTOMATION_DEPENDENCIES],
+        },
       ],
-      exports: [MessageDispatcher, MessagingDelivery],
+      exports: [MessageDispatcher, MessagingDelivery, MarketingOptInService],
     };
   }
 

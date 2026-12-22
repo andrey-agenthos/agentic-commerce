@@ -419,6 +419,46 @@ export async function setConsent(
   return { row: next, old, changed: true };
 }
 
+/**
+ * BR-F19-75: consent is bound to the address. After F14 changed the email or phone, a
+ * `subscribed` or pending consent given for another address goes back to `not_set`; consent
+ * captured again for the new address has its hash and stays. An `unsubscribed` choice stays:
+ * resetting it could only make the store send more.
+ */
+export async function resetChangedAddresses(
+  deps: ConsentDependencies & Pick<AutomationDependencies, 'customers'>,
+  environmentId: string,
+  actor: ConsentActor,
+  customerId: string,
+): Promise<number> {
+  const customer = await deps.customers.byId(environmentId, customerId);
+  if (!customer) return 0;
+  const rows = await db
+    .select()
+    .from(schema.messagingConsent)
+    .where(
+      and(
+        eq(schema.messagingConsent.customer_id, customerId),
+        inArray(schema.messagingConsent.status, ['subscribed', 'pending_confirmation']),
+      ),
+    );
+  const stale = rows.filter((row) => {
+    if (row.address_hash === null || row.channel === 'push') return false;
+    const address = customerAddress(customer, row.channel);
+    return address === null || hashOf(deps, environmentId, address) !== row.address_hash;
+  });
+  if (stale.length === 0) return 0;
+  const topics = await topicsById(stale.map((row) => row.topic_id));
+  for (const row of stale) {
+    const topic = row.topic_id === null ? null : (topics.get(row.topic_id) ?? null);
+    await setConsent(deps, environmentId, actor, customerId, row.channel, topic, {
+      status: 'not_set',
+      source: 'address_changed',
+    });
+  }
+  return stale.length;
+}
+
 // ---------------------------------------------------------------------------------------------
 // §8.11.1 capture and double opt-in
 

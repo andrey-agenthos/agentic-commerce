@@ -1,6 +1,7 @@
 import {
   compareDecimal,
   decodePublicId,
+  newRequestId,
   encodePublicId,
   NOTIFICATION_CATALOG,
   notificationEntry,
@@ -13,8 +14,10 @@ import {
   type Order,
 } from '@commerce/contracts';
 import { and, db, eq, isNull, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
+import { resetChangedAddresses } from './consent.js';
 import type { EventContext } from '../attributes/support.js';
 import type { EnvironmentKind } from '../gateway/ports.js';
+import { eraseCustomerData } from './erasure.js';
 import { seededChannels, seededContents, seededName } from './notification-templates.js';
 import type { StaffMember } from './notification-ports.js';
 import type { AutomationDependencies } from './ports.js';
@@ -815,6 +818,27 @@ export async function requestsFor(
 const MAX_TRIGGER_ATTEMPTS = 5;
 
 /** Handles the pending triggers of the current environment; answers how many it processed. */
+function customerOfTrigger(trigger: schema.NotificationTriggerRow): string | null {
+  const raw = trigger.subject_id;
+  if (!raw) return null;
+  return raw.startsWith('cus_') ? (decodePublicId('cus', raw) ?? null) : raw;
+}
+
+async function resetConsentOfTrigger(
+  deps: NotificationDependencies,
+  environment: NotificationEnvironment,
+  trigger: schema.NotificationTriggerRow,
+): Promise<void> {
+  const customerId = customerOfTrigger(trigger);
+  if (!customerId) return;
+  await resetChangedAddresses(
+    deps,
+    environment.id,
+    { requestId: newRequestId(), principal: { actor: { type: 'system', id: null } } },
+    customerId,
+  );
+}
+
 export async function processTriggers(
   deps: NotificationDependencies,
   dispatcher: MessageDispatcher | null,
@@ -834,6 +858,13 @@ export async function processTriggers(
       eq(schema.notificationTrigger.event_id, trigger.event_id),
     );
     try {
+      if (trigger.event_type === 'customer.updated') {
+        await resetConsentOfTrigger(deps, environment, trigger);
+      }
+      if (trigger.event_type === 'customer.deleted' && trigger.data['erased'] === true) {
+        const customerId = customerOfTrigger(trigger);
+        if (customerId) await eraseCustomerData(customerId);
+      }
       for (const request of await requestsFor(deps, environment, trigger)) {
         await dispatchNotification(deps, dispatcher, environment, request);
       }

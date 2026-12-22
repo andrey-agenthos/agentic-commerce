@@ -56,9 +56,26 @@ async function storeNotificationTrigger(envelope: EventEnvelope, scope: Scope): 
 
 export const automationProfileConsumer: ConsumerDefinition = {
   key: 'automation',
-  types: [...new Set(['customer.created', ...NOTIFICATION_TRIGGER_EVENTS])],
+  types: [
+    ...new Set([
+      'customer.created',
+      'customer.updated',
+      'customer.deleted',
+      ...NOTIFICATION_TRIGGER_EVENTS,
+    ]),
+  ],
   async handle(envelope, { scope }) {
     if (envelope.type === 'customer.created') await createProfile(envelope, scope);
-    if (NOTIFICATION_EVENTS.has(envelope.type)) await storeNotificationTrigger(envelope, scope);
+    // An updated or erased customer goes the same way: the API job resets the consent of an
+    // address that changed (BR-F19-75, it holds the key of the address hashes) and erases the F19
+    // data of an erased customer (§8.1.5).
+    const data = (envelope.data ?? {}) as { erased?: unknown };
+    if (
+      NOTIFICATION_EVENTS.has(envelope.type) ||
+      envelope.type === 'customer.updated' ||
+      (envelope.type === 'customer.deleted' && data.erased === true)
+    ) {
+      await storeNotificationTrigger(envelope, scope);
+    }
   },
 };

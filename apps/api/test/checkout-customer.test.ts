@@ -1,3 +1,4 @@
+import { decodePublicId } from '@commerce/contracts';
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NoCheckoutStock } from '../src/checkout/ports.js';
@@ -574,5 +575,64 @@ describe('cart merge (§8.10)', () => {
     } finally {
       await settings({ max_lines: 500 });
     }
+  });
+});
+
+describe('marketing box (03 C-28)', () => {
+  const history = (customerId: string) =>
+    app.inEnvironment(() =>
+      db
+        .select()
+        .from(schema.messagingConsentEvent)
+        .where(
+          sql`${schema.messagingConsentEvent.customer_id} = ${decodePublicId('cus', customerId) as string}`,
+        ),
+    );
+  const text = 'Šaljite mi ponude i novosti na imejl.';
+
+  it('AC-F19-91: registration with the box ticked stores consent with source, text and time', async () => {
+    const register = async (body: Json) =>
+      ok<{ customer: { id: string } }>(
+        await sf('/customer/register', {
+          email: `optin.${String((sequence += 1))}.${String(Date.now())}@example.com`,
+          password: PASSWORD,
+          channel: ba.id,
+          ...body,
+        }),
+      ).customer.id;
+    const ticked = await register({ accepts_marketing: true, marketing_consent_text: text });
+    const rows = await history(ticked);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      channel: 'email',
+      new_status: 'subscribed',
+      source: 'signup_form',
+      consent_text: text,
+    });
+    expect(rows[0]?.occurred_at).toBeInstanceOf(Date);
+    expect(await history(await register({ accepts_marketing: false }))).toEqual([]);
+    expect(await history(await register({}))).toEqual([]);
+  });
+
+  it('AC-F19-91: the box at checkout stores consent for the email, an unticked box nothing', async () => {
+    const checkout = await create();
+    const email = `box.${String((sequence += 1))}.${String(Date.now())}@example.com`;
+    const set = async (body: Json) =>
+      ok<{ customer_id: string | null }>(
+        await sf(`/checkout/${String(checkout['id'])}/email`, { email, ...body }),
+      );
+    const subscribed = () =>
+      app.inEnvironment(async () => {
+        const found = await db.execute<{ source: string; consent_text: string | null }>(sql`
+          select e.source, e.consent_text from messaging_consent_event e
+            join customer c on c.id = e.customer_id
+           where c.email = ${email}`);
+        return found.rows;
+      });
+    await set({ accepts_marketing: false });
+    expect(await subscribed()).toEqual([]);
+    // Ticking it after the email was already stored counts too.
+    await set({ accepts_marketing: true, marketing_consent_text: text });
+    expect(await subscribed()).toEqual([{ source: 'checkout', consent_text: text }]);
   });
 });
