@@ -10,6 +10,7 @@ import {
   GraphSchema,
   TriggerConfigSchema,
 } from '../journeys/definition.js';
+import { RECIPE_KEYS } from '../journeys/recipes.js';
 import { JOURNEY_PROBLEM_CODES } from '../journeys/validate.js';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { registry } from './registry.js';
@@ -107,6 +108,14 @@ export const JourneySchema = z.object({
   transactional_justification: z.string().nullable(),
   priority: z.number().int(),
   default_topic_id: z.string().nullable(),
+  /** Set when the automation is one of the ready-made ones (§8.15.0). */
+  recipe_key: z.enum(RECIPE_KEYS).nullable(),
+  /** Changed in the step editor, so the setup form no longer applies. */
+  recipe_detached: z.boolean(),
+  /** Customers in it now; `journey.list` fills it in. */
+  in_progress: z.number().int().optional(),
+  /** What starts it, from the live version or else the draft; `journey.list` fills it in. */
+  starts_when: TriggerConfigSchema.optional(),
   /** Why people were not let in, by reason (BR-F19-42). */
   entry_rejections: z.record(z.string(), z.number().int()),
   active_version_number: z.number().int().nullable(),
@@ -400,6 +409,58 @@ export const enrollmentExit = registry.define({
   input: z.object({ id: Ref, reason_note: z.string().max(500).optional() }),
   output: EnrollmentSchema,
   permissions: ['automations:manage_enrollments'],
+});
+
+// ---------------------------------------------------------------------------------------------
+// §9.5 ready-made automations (§8.15.0)
+
+export const RecipeStateSchema = z.object({
+  key: z.enum(RECIPE_KEYS),
+  /** The automation this recipe was set up as; null: not set up, or stopped. */
+  journey: JourneySchema.nullable(),
+  /** The last saved answers of the setup form; null when not set up. */
+  settings: z.record(z.string(), z.unknown()).nullable(),
+  /** The template of each email the automation uses (§8.15.0). */
+  templates: z.record(z.string(), z.string()),
+});
+export type RecipeState = z.infer<typeof RecipeStateSchema>;
+
+export const recipeList = registry.define({
+  name: 'recipe.list',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'List the ready-made automations',
+  summary:
+    'The four ready-made automations (F19 §8.15.0) with the automation each was set up as, if any.',
+  input: z.object({}),
+  output: z.object({ items: z.array(RecipeStateSchema) }),
+  permissions: ['automations:read'],
+});
+
+const recipeSettings = z.record(z.string(), z.unknown());
+
+export const journeyCreateFromRecipe = registry.define({
+  name: 'journey.create_from_recipe',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Set up a ready-made automation',
+  summary:
+    'Creates a draft automation from a recipe with its emails (copied into the environment as templates) and, when a discount is on and no `voucher_id` is given, a discount with personal codes (needs `discounts:write` and `discounts:publish`). *Win back* also saves its audience (`segments:write`). `journey.publish` turns it on. Fails with `RECIPE_SINGLE_INSTANCE`, `RECIPE_SETTINGS_INVALID` or `RECIPE_REQUIREMENT_MISSING` (`details.missing`).',
+  input: z.object({ recipe_key: z.enum(RECIPE_KEYS), name: Name, settings: recipeSettings }),
+  output: JourneySchema,
+  permissions: ['automations:write', 'templates:write'],
+});
+
+export const journeyRecipeSettingsUpdate = registry.define({
+  name: 'journey.recipe_settings_update',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Change the setup of a ready-made automation',
+  summary:
+    'Recompiles the draft from new answers of the setup form; emails already edited stay as they are. Publish to apply to a live automation. `JOURNEY_RECIPE_LOCKED` once the steps were changed by hand.',
+  input: z.object({ id: Ref, settings: recipeSettings }),
+  output: JourneySchema,
+  permissions: ['automations:write', 'templates:write'],
 });
 
 // ---------------------------------------------------------------------------------------------

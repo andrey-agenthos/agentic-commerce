@@ -240,6 +240,13 @@ export const PROBLEM_TEXTS = {
       'What to fix before an automation can be turned on (code JRN_COUPON_TEMPLATE_INVALID).',
     ui_element: 'message',
   }),
+  JRN_COUPON_MISSING: defineMessage({
+    key: 'campaigns.problem.jrn_coupon_missing',
+    source:
+      "This email shows a discount code, but not every customer gets one before it. Add 'Give a discount code' earlier, or remove the code from the email.",
+    description: 'What to fix before an automation can be turned on (code JRN_COUPON_MISSING).',
+    ui_element: 'message',
+  }),
   JRN_COUPON_EXPIRES_EARLY: defineMessage({
     key: 'campaigns.problem.jrn_coupon_expires_early',
     source:

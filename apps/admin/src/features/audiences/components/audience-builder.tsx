@@ -27,7 +27,7 @@ import {
 } from '../../../shared/ui';
 import { previewQuery } from '../api/queries';
 import { audienceMessages as m } from '../lib/messages';
-import { definitionOf, isComplete, newRow } from '../lib/rows';
+import { blanks, definitionOf, isComplete, newRow } from '../lib/rows';
 import { PhraseSentence, type SlotContext } from './phrase-row';
 
 const CATEGORIES: readonly Exclude<PhraseCategory, 'check'>[] = [
@@ -243,18 +243,6 @@ export function AudienceBuilder({ context, segment, technical, onSaved }: Props)
 }
 
 /** The sentence as a menu entry: every field shown as "…". */
-function blanks(slots: Readonly<Record<string, { type: string }>>) {
-  return Object.fromEntries(
-    Object.entries(slots).flatMap(([name, slot]) =>
-      slot.type === 'integer'
-        ? [
-            [name, '…'],
-            [`${name}_count`, 2],
-          ]
-        : [[name, '…']],
-    ),
-  ) as Record<string, string | number>;
-}
 
 function SizePanel(props: {
   client: ApiClientOptions;

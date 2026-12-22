@@ -24,6 +24,7 @@ import {
   type JourneyValidation,
   type Operation,
   type TriggerConfig,
+  TriggerConfigSchema,
 } from '@commerce/contracts';
 import type { z } from 'zod';
 import { db, eq, inArray, newId, schema, sql } from '@commerce/db';
@@ -52,6 +53,8 @@ export type DefinitionDependencies = FactSources & {
   audit: AuditWriter;
   now: () => Date;
   control: EnrollmentControl;
+  /** After a publish; the ready-made automations set up what they need to run. */
+  onTurnedOn?: (journey: JourneyRow, context: OperationContext) => Promise<void>;
 };
 
 function requirePublish(context: OperationContext): void {
@@ -217,8 +220,26 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       const rows = page.ids.length
         ? await db.select().from(schema.journey).where(inArray(schema.journey.id, page.ids))
         : [];
+      const running = page.ids.length
+        ? await db.execute<{ journey_id: string; n: number }>(sql`
+            select journey_id, count(*)::int as n from journey_enrollment
+             where journey_id in (${sql.join(
+               page.ids.map((id) => sql`${id}::uuid`),
+               sql`, `,
+             )})
+               and status in ('active', 'waiting') and not is_test
+             group by journey_id`)
+        : { rows: [] };
+      const counts = new Map(running.rows.map((row) => [row.journey_id, row.n]));
       const items = [];
-      for (const row of inOrder(page.ids, rows)) items.push(await present(row));
+      for (const row of inOrder(page.ids, rows)) {
+        const version = await versionRow(row.active_version_id ?? row.draft_version_id);
+        items.push({
+          ...(await present(row)),
+          in_progress: counts.get(row.id) ?? 0,
+          ...(version ? { starts_when: TriggerConfigSchema.parse(version.trigger_config) } : {}),
+        });
+      }
       return { items, page_info: page.page_info };
     },
 
@@ -458,6 +479,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       if (trigger.type === 'segment_entered' && trigger.include_current_members) {
         await deps.control.enterCurrentMembers(context, next.id);
       }
+      await deps.onTurnedOn?.(next, context);
       return presentJourney(next, draft.version_number);
     },
 

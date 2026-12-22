@@ -23,6 +23,8 @@ export const presentJourney = (row: JourneyRow, activeNumber: number | null): Jo
   transactional_justification: row.transactional_justification,
   priority: row.priority,
   default_topic_id: row.default_topic_id ? encodePublicId('stp', row.default_topic_id) : null,
+  recipe_key: row.recipe_key as Journey['recipe_key'],
+  recipe_detached: (row.recipe_settings as { detached?: boolean } | null)?.detached === true,
   entry_rejections: row.entry_stats,
   active_version_number: activeNumber,
   has_draft: row.draft_version_id !== null,

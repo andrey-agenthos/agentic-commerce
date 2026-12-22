@@ -38,12 +38,6 @@ export const campaignsMessages = {
     ui_element: 'label',
     max_length: 40,
   }),
-  automationsSoon: defineMessage({
-    key: 'campaigns.area.automations_soon',
-    source: 'Automations will appear here.',
-    description: 'Empty state of the Automations tab until automations can be set up.',
-    ui_element: 'message',
-  }),
   oneTimeSoon: defineMessage({
     key: 'campaigns.area.one_time_soon',
     source: 'One-time emails will appear here.',

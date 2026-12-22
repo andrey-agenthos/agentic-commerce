@@ -43,6 +43,47 @@ export const JOURNEY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  RECIPE_SINGLE_INSTANCE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.RECIPE_SINGLE_INSTANCE',
+      source: 'This ready-made automation is already set up.',
+      description:
+        'Message of the automation error code RECIPE_SINGLE_INSTANCE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  RECIPE_SETTINGS_INVALID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RECIPE_SETTINGS_INVALID',
+      source: 'Check the setup: something is not filled in correctly.',
+      description:
+        'Message of the automation error code RECIPE_SETTINGS_INVALID, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  RECIPE_REQUIREMENT_MISSING: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.RECIPE_REQUIREMENT_MISSING',
+      source: 'Something this automation needs is missing.',
+      description:
+        'Message of the automation error code RECIPE_REQUIREMENT_MISSING, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  JOURNEY_RECIPE_LOCKED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.JOURNEY_RECIPE_LOCKED',
+      source:
+        'The steps were changed by hand, so the simple setup no longer applies. Use the step editor.',
+      description:
+        'Message of the automation error code JOURNEY_RECIPE_LOCKED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const;
 export type JourneyErrorCode = keyof typeof JOURNEY_ERRORS;
 

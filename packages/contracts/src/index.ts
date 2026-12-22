@@ -337,6 +337,7 @@ export {
 export * from './operations/journeys.js';
 export * from './journeys/definition.js';
 export * from './journeys/validate.js';
+export * from './journeys/recipes.js';
 export { JOURNEY_ERRORS, journeyError, type JourneyErrorCode } from './journey-errors.js';
 export * from './operations/page.js';
 export * from './operations/menu.js';

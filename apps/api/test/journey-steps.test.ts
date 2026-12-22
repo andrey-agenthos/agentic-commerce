@@ -615,20 +615,45 @@ describe('the `coupon` variable: the code issued last', () => {
     await stop(journey);
   });
 
+  // Publishing needs a code step before an email that shows a code (BR-F19-172); at run time a
+  // code can still be missing, when the step fails and `failure` is not connected.
   it('without a code: a template that needs one aborts, another goes out without it', async () => {
     morning();
+    const paused = ok<{ id: string }>(
+      await t.call('POST', '/voucher', {
+        name: uniqueName('Paused'),
+        type: 'entire_order',
+        reward_value_type: 'percentage',
+        reward_value: '10',
+        channel_listings: [{ channel_id: t.ba.id }],
+        personal_code_settings: {
+          prefix: 'GONE-',
+          length: 10,
+          max_codes_per_customer: 10,
+          reuse_existing: false,
+        },
+        activate: true,
+      }),
+      201,
+    ).id;
     const needs = await m.template('needs', guarded + cart);
     const optional = await m.template(
       'optional',
       '{% if coupon.code %}<p>{{ coupon.code }}</p>{% endif %}' + cart,
     );
     const journey = await automation(
-      [email('one', needs), email('two', optional)],
       [
-        ['start', 'next', 'one'],
+        { id: 'code', type: 'issue_coupon', config: { voucher_id: paused, validity_days: 5 } },
+        email('one', needs),
+        email('two', optional),
+      ],
+      [
+        ['start', 'next', 'code'],
+        ['code', 'next', 'one'],
         ['one', 'next', 'two'],
       ],
     );
+    ok(await t.call('POST', `/voucher/${paused}/pause`, {}));
     const person = await m.customer();
     await abandon(person);
     await run();
