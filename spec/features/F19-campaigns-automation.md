@@ -4052,6 +4052,15 @@ One-time emails and automations do not depend on each other, so either can ship 
 - Screens: *Sent messages* (`/messages`), *Email delivery* (`/deliverability`) and the *Limits* tab of Settings › Messaging (email limits and email quiet hours). Codes, link addresses and references show only with *Show technical details*.
 - **Not yet:** logo and accent colour inputs for the preference page (the settings fields exist); the approvals queue of §12.18; SMS and push limits on screen.
 
+**F19.5 part 1 (audiences), as built**
+
+- Audiences are dynamic only and compiled on demand: `segment` keeps the definition and the last counts; there is no `status`, compiled form or incremental update yet.
+- Conditions are asked of their owners (03 C-28). Geography `default_shipping` uses the default shipping address, else the billing one; `postal_code` `in` matches a prefix; `customer_group` accepts dynamic groups; `aov` ignores the currency; `context` conditions are refused (check steps only).
+- *Can receive email* means a `subscribed` channel-level consent and an address that is not suppressed.
+- `segment.entered` / `segment.exited` come from a daily comparison, only for audiences a live automation starts from. The first comparison, one after a changed definition, and one with a baseline older than 3 days announce nothing (this replaces the diffs of BR-F19-27 for the MVP).
+- The builder offers the phrases of §8.20 with one level of *all* / *any*. A rule that matches no phrase shows as *A custom rule*, is kept unchanged on save, and shows its JSON only with *Show technical details* (AC-F19-90).
+- Not built yet: static audiences, CSV, snapshots, export, description editing.
+
 ---
 
 ## 17. Open questions

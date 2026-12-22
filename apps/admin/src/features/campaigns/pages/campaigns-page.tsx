@@ -1,4 +1,7 @@
 import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { AudiencesTab } from '../../audiences';
+import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
 import { EmptyPanel, PageHeader, Switch, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
@@ -13,9 +16,10 @@ export function CampaignsPage() {
   const router = useRouter();
   const navigate = route.useNavigate();
   const { environmentId } = route.useRouteContext();
-  const { tab } = route.useSearch();
+  const { tab, audience } = route.useSearch();
   const { api } = router.options.context;
   const [technical, setTechnical] = useTechnicalDetails(api, environmentId);
+  const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
 
   return (
     <>
@@ -47,6 +51,26 @@ export function CampaignsPage() {
       <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {tab === 'automations' ? <EmptyPanel title={t(m.automationsSoon)} /> : null}
         {tab === 'one_time' ? <EmptyPanel title={t(m.oneTimeSoon)} /> : null}
+        {tab === 'audiences' && can(dashboard.permissions, 'segments:read') ? (
+          <AudiencesTab
+            client={api}
+            environmentId={environmentId}
+            currencies={[...new Set(dashboard.channels.map((channel) => channel.currency))]}
+            languages={dashboard.content_locales}
+            permissions={{
+              write: can(dashboard.permissions, 'segments:write'),
+              delete: can(dashboard.permissions, 'segments:delete'),
+            }}
+            technical={technical}
+            selected={audience}
+            onSelect={(next) => {
+              void navigate({
+                search:
+                  next === undefined ? { tab: 'audiences' } : { tab: 'audiences', audience: next },
+              });
+            }}
+          />
+        ) : null}
       </div>
     </>
   );
