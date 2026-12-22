@@ -132,6 +132,10 @@ export const CROSS_ENV_REASONS = {
     "F18.7: the auto-fulfill job lists the environments with paid orders not on hold that still hold digital or service units to fulfil (§8.10), then fulfils each order inside its environment's scope.",
   order_risk_scan:
     "F18.15: the risk job lists the environments with orders placed in the last day that were not assessed yet (§8.15), then assesses each order inside its environment's scope.",
+  broadcast_tick:
+    "F19.19: the one-time email job lists the environments with a scheduled email that is due or one being sent, then takes the audience and queues the next batch inside each environment's scope (§8.14.1).",
+  attribution_signals:
+    "F19.20: the results job lists the environments with order events waiting to be counted, then attributes each order inside its environment's scope (§8.17).",
   message_dispatch:
     "F19.11: the message dispatcher lists the environments with queued or scheduled messages that are due, then checks, renders and sends each message inside its environment's scope (§8.13).",
   message_content_purge:

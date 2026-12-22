@@ -15,6 +15,7 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, inArray, isNull, schema, sql } from '@commerce/db';
 import { environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
+import { audienceInUse } from '../broadcasts/runtime.js';
 import { customerCards } from '../customers/match-rules.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { countDefinition, type AudienceUsage } from './audiences.js';
@@ -180,6 +181,9 @@ export function segmentHandlers(deps: AutomationDependencies, usage: AudienceUsa
       const before = await find(environment.id, input.id, true);
       if ((await usage.startingAudienceIds(environment.id)).includes(before.id)) {
         throw new ApiError({ code: 'DEPENDENCY', details: { used_by: 'automation' } });
+      }
+      if (await audienceInUse(input.id)) {
+        throw new ApiError({ code: 'DEPENDENCY', details: { used_by: 'broadcast' } });
       }
       await db
         .update(schema.segment)

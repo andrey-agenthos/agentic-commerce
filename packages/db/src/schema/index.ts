@@ -64,3 +64,4 @@ export * from './reviews.js';
 export * from './hosted-checkout.js';
 export * from './journeys.js';
 export * from './segments.js';
+export * from './broadcasts.js';

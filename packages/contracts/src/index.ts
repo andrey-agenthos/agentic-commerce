@@ -327,6 +327,7 @@ export * from './operations/messaging-consent.js';
 export * from './operations/message-templates.js';
 export * from './operations/messages.js';
 export * from './operations/segments.js';
+export * from './operations/broadcasts.js';
 export * from './operations/notifications.js';
 export * from './notifications.js';
 export {
@@ -338,6 +339,7 @@ export * from './operations/journeys.js';
 export * from './journeys/definition.js';
 export * from './journeys/validate.js';
 export { JOURNEY_ERRORS, journeyError, type JourneyErrorCode } from './journey-errors.js';
+export { BROADCAST_ERRORS, broadcastError, type BroadcastErrorCode } from './broadcast-errors.js';
 export * from './operations/page.js';
 export * from './operations/menu.js';
 export * from './operations/redirect.js';

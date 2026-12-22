@@ -47,6 +47,7 @@ export const MESSAGE_DROP_REASON_VALUES = [
   'channel_not_configured',
   'sender_unverified',
   'person_deleted',
+  'broadcast_cancelled',
 ] as const;
 export const MESSAGE_SOURCE_TYPE_VALUES = [
   'journey',

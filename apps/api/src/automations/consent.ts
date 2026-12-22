@@ -738,18 +738,31 @@ export async function marketingConsentGiven(
         eq(schema.messagingConsent.channel, channel),
       ),
     );
+  const [row] =
+    topic === null
+      ? []
+      : await db
+          .select({ default_status: schema.subscriptionTopic.default_status })
+          .from(schema.subscriptionTopic)
+          .where(eq(schema.subscriptionTopic.id, topic))
+          .limit(1);
+  return consentAllows(rows, channel, topic, row?.default_status);
+}
+
+/** BR-F19-72/73 over the consent rows of one customer on one channel. */
+export function consentAllows(
+  rows: readonly { topic_id: string | null; status: string }[],
+  channel: Channel,
+  topic: string | null,
+  topicDefault: string | undefined,
+): boolean {
   const channelLevel = rows.find((row) => row.topic_id === null)?.status ?? 'not_set';
   if (channelLevel === 'unsubscribed') return false;
   if (topic === null) return channelLevel === 'subscribed';
   const own = rows.find((row) => row.topic_id === topic)?.status ?? 'not_set';
   if (own === 'subscribed') return true;
   if (own === 'unsubscribed' || EXPLICIT_CHANNELS.has(channel)) return false;
-  const [row] = await db
-    .select({ default_status: schema.subscriptionTopic.default_status })
-    .from(schema.subscriptionTopic)
-    .where(eq(schema.subscriptionTopic.id, topic))
-    .limit(1);
-  return row?.default_status === 'opted_in' && channelLevel === 'subscribed';
+  return topicDefault === 'opted_in' && channelLevel === 'subscribed';
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -56,7 +56,7 @@ export const RETRY_DELAYS_MS = [30 * SECOND, 2 * MINUTE, 10 * MINUTE, HOUR, 4 * 
 /** Far longer than any provider call takes. */
 const UNCONFIRMED_AFTER_MS = 15 * MINUTE;
 /** BR-F19-80: the statuses a frequency cap counts. */
-const CAP_COUNTED = ['queued', 'scheduled', 'sending', 'sent', 'delivered'] as const;
+export const CAP_COUNTED = ['queued', 'scheduled', 'sending', 'sent', 'delivered'] as const;
 /** Channels the pipeline can deliver until F19.23 adds push, in-app, WhatsApp and Viber. */
 const DELIVERABLE = new Set(['email', 'sms']);
 const CONSENT_CHANNELS = new Set(['email', 'sms', 'push', 'whatsapp', 'viber']);
@@ -403,7 +403,7 @@ export function domainGroup(email: string): schema.RecipientDomainGroup {
   return 'other';
 }
 
-function allowlisted(settings: SettingsRow, channel: string, address: string): boolean {
+export function allowlisted(settings: SettingsRow, channel: string, address: string): boolean {
   const allow = settings.sandbox_allowlist as {
     emails?: string[];
     domains?: string[];
@@ -741,6 +741,9 @@ export class MessageDispatcher {
         and(
           inArray(schema.message.status, ['queued', 'scheduled']),
           sql`coalesce(${schema.message.scheduled_for}, ${schema.message.queued_at}) <= ${now}`,
+          // F19.19: the emails of a paused one-time email wait until it is resumed.
+          sql`not exists (select 1 from broadcast b
+                           where b.id = ${schema.message.broadcast_id} and b.status = 'paused')`,
         ),
       )
       .orderBy(sql`coalesce(${schema.message.scheduled_for}, ${schema.message.queued_at})`)
@@ -878,7 +881,7 @@ export class MessageDispatcher {
       : undefined;
 
     // Sender and provider routing (§8.12.5), resolved before the checks that need the tracking host.
-    const route = await this.#route(row);
+    const route = await this.route(row);
     const trackingHost =
       route.config?.tracking_domain && route.config.tracking_domain_status === 'verified'
         ? route.config.tracking_domain
@@ -1031,7 +1034,8 @@ export class MessageDispatcher {
     return 'sending';
   }
 
-  async #route(row: MessageRow): Promise<{
+  /** The provider and sender a message would leave through (§8.12.5). */
+  async route(row: Pick<MessageRow, 'channel' | 'message_class' | 'sender_identity_id'>): Promise<{
     config: ConfigRow | undefined;
     sender: schema.SenderIdentityRow | undefined;
     reason?: schema.MessageDropReason;

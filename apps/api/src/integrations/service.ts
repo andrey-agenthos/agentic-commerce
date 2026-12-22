@@ -143,7 +143,7 @@ export class IntegrationService {
       .from(schema.integrationConnection)
       .where(eq(schema.integrationConnection.id, id))
       .limit(1);
-    const rows = await (options.lock ? query.for('update') : query);
+    const rows = await (options.lock ? query.for('no key update') : query);
     const row = rows[0];
     if (!row) throw new ApiError({ code: 'NOT_FOUND' });
     return row;

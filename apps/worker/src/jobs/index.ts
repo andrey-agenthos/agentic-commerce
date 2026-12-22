@@ -86,6 +86,10 @@ export const jobs: ScheduledJob[] = [
   { name: 'automations.notification_dispatch', everyMs: 5 * 1000 },
   // F19.14: matches stored domain events to automations and runs the waits that are due; processed by the API (`JourneysModule`).
   { name: 'automations.journey_tick', everyMs: 5 * 1000 },
+  // F19.19: starts scheduled one-time emails and queues the next batch of those sending; processed by the API (`BroadcastsModule`).
+  { name: 'automations.broadcast_tick', everyMs: 5 * 1000 },
+  // F19.20 §8.17: counts order events for the emails that led to them; processed by the API (`BroadcastsModule`).
+  { name: 'automations.attribution_tick', everyMs: 5 * 1000 },
   // F22.3 §8.9: advances the search index builds (bulk load, validation, alias swap) and retires old versions, every 10 s; processed by the API (`SearchModule`).
   { name: 'search.index_tick', everyMs: 10 * 1000 },
   // F22.4 §8.11: the incremental search index tasks, every second (BR-F22-005: p95 under 5 s); and the weekly drift check (§8.9). Processed by the API (`SearchModule`).

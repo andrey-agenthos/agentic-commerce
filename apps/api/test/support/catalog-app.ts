@@ -12,6 +12,7 @@ import type { EnvironmentResolver, ResolvedEnvironment } from '../../src/gateway
 import type { CategoriesModuleOptions } from '../../src/categories/categories.module.js';
 import type { ProductsModuleOptions } from '../../src/products/products.module.js';
 import type { AutomationsModuleOptions } from '../../src/automations/ports.js';
+import type { BroadcastsModuleOptions } from '../../src/broadcasts/broadcasts.module.js';
 import type { JourneysModuleOptions } from '../../src/journeys/journeys.module.js';
 import type { IntegrationsModuleConfig } from '../../src/integrations/integrations.module.js';
 import type { MediaModuleOptions } from '../../src/media/media.module.js';
@@ -68,6 +69,7 @@ export async function startCatalogApp(options: {
   automations?: AutomationsModuleOptions;
   /** F19: ports of the automation engine (audiences). */
   journeys?: JourneysModuleOptions;
+  broadcasts?: BroadcastsModuleOptions;
   /** The environment kind; default `production`. */
   kind?: ResolvedEnvironment['kind'];
   attributes?: Parameters<typeof createApp>[1] extends infer O
@@ -151,6 +153,7 @@ export async function startCatalogApp(options: {
       ...(options.attributes ? { attributes: options.attributes } : {}),
       ...(options.automations ? { automations: options.automations } : {}),
       ...(options.journeys ? { journeys: options.journeys } : {}),
+      ...(options.broadcasts ? { broadcasts: options.broadcasts } : {}),
     },
   );
   await app.init();

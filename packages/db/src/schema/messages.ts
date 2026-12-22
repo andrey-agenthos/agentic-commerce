@@ -84,6 +84,7 @@ export const MESSAGE_DROP_REASONS = [
   'channel_not_configured',
   'sender_unverified',
   'person_deleted',
+  'broadcast_cancelled',
 ] as const;
 export type MessageDropReason = (typeof MESSAGE_DROP_REASONS)[number];
 export const MESSAGE_EVENT_TYPES = [

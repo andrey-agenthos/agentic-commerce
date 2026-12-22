@@ -119,7 +119,7 @@ export const automationSettings = pgTable(
     attribution_click_window_hours: integer('attribution_click_window_hours')
       .notNull()
       .default(120),
-    attribution_open_window_hours: integer('attribution_open_window_hours').notNull().default(24),
+    attribution_open_window_hours: integer('attribution_open_window_hours').notNull().default(0),
     attribution_event: text('attribution_event', { enum: ATTRIBUTION_EVENTS })
       .notNull()
       .default('order_created'),
