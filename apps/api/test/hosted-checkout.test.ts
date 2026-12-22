@@ -26,6 +26,7 @@ let pk: string;
 let ba: { uuid: string; id: string };
 let productType: string;
 let sequence = 0;
+let translatedLocale = '';
 
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body shape
 const ok = <T = Json>(result: ApiResult, status = 200): T => {
@@ -250,6 +251,37 @@ describe('settings (F30.1)', () => {
     expect((await app.eventsOf('hosted_checkout.settings_updated')).length).toBe(1);
   });
 
+  it('translates the notice per enabled locale (§5.2)', async () => {
+    const [locale] = await app.inEnvironment(() =>
+      db
+        .select({ locale: schema.environmentLocale.locale })
+        .from(schema.environmentLocale)
+        .where(sql`${schema.environmentLocale.is_active}`)
+        .limit(1),
+    );
+    const code = locale?.locale as string;
+    const put = (target: string, notice: string | null) =>
+      app.call(admin, 'PUT', `/hosted-checkout/settings/translations/${target}`, { notice });
+    expect(errorOf(await put('xx-ZZ', 'Nope'))).toMatchObject({ code: 'LOCALE_NOT_ENABLED' });
+    expect(ok(await put(code, 'Narudžbe do 14 h šaljemo danas'))).toMatchObject({
+      locale: code,
+      notice: 'Narudžbe do 14 h šaljemo danas',
+    });
+    const settings = ok<{ translations: Json[] }>(await get('/hosted-checkout/settings'));
+    expect(settings.translations).toEqual([
+      { locale: code, notice: 'Narudžbe do 14 h šaljemo danas' },
+    ]);
+    const events = await app.eventsOf('hosted_checkout.settings_updated');
+    expect(events.at(-1)?.data).toMatchObject({ changed_fields: ['notice'] });
+    // Removing it and putting it back leaves one row.
+    ok(await put(code, null));
+    expect(
+      ok<{ translations: Json[] }>(await get('/hosted-checkout/settings')).translations,
+    ).toEqual([]);
+    ok(await put(code, 'Narudžbe do 14 h šaljemo danas'));
+    translatedLocale = code;
+  });
+
   it('updates a channel and keeps the success URL on an allowed origin', async () => {
     const bad = await post(`/hosted-checkout/channels/${ba.id}`, {
       confirmation_mode: 'redirect',
@@ -396,6 +428,14 @@ describe('handoff (F30.4)', () => {
       store_url: 'https://olymp.example.ba',
       notice: 'Orders before 2 pm ship today',
     });
+    const translated = ok(
+      await store(
+        managed,
+        'GET',
+        `/hosted-checkout/config?channel=${ba.id}&locale=${translatedLocale}`,
+      ),
+    );
+    expect(translated).toMatchObject({ notice: 'Narudžbe do 14 h šaljemo danas' });
   });
 
   it('exchanges a customer token for the customer who owns the checkout (C-26 d)', async () => {

@@ -108,6 +108,16 @@ export const HOSTED_CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  LOCALE_NOT_ENABLED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.LOCALE_NOT_ENABLED',
+      source: 'The locale is not enabled for this environment.',
+      description:
+        'Message of the error code LOCALE_NOT_ENABLED, shown to developers and in the dashboard when a translation names a language the environment does not use.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type HostedCheckoutErrorCode = keyof typeof HOSTED_CHECKOUT_ERRORS;

@@ -8,6 +8,7 @@ import {
   customerError,
   decodePublicId,
   encodePublicId,
+  environmentLocaleList,
   hostedCheckoutError,
   shippingMethodList,
   storeSettingsGet,
@@ -26,6 +27,7 @@ import {
   type hostedCheckoutPermalinkBuild,
   type hostedCheckoutReadiness,
   type hostedCheckoutSettingsGet,
+  type hostedCheckoutSettingsTranslationUpdate,
   type hostedCheckoutSettingsUpdate,
   type hostedCheckoutUrlCreate,
 } from '@commerce/contracts';
@@ -158,6 +160,30 @@ export function hostedCheckoutHandlers(
     return out;
   }
 
+  /** §5.2 rows of the environment, by locale. */
+  async function translations(environmentId: string) {
+    const rows = await db
+      .select({
+        locale: schema.hostedCheckoutSettingsTranslation.locale,
+        notice: schema.hostedCheckoutSettingsTranslation.notice,
+      })
+      .from(schema.hostedCheckoutSettingsTranslation)
+      .where(eq(schema.hostedCheckoutSettingsTranslation.environment_id, environmentId))
+      .orderBy(schema.hostedCheckoutSettingsTranslation.locale);
+    return rows;
+  }
+
+  /** §8.9: the notice of the locale, else of its language, else the base notice. */
+  async function noticeFor(environmentId: string, base: string | null, locale?: string) {
+    if (!locale) return base;
+    const rows = await translations(environmentId);
+    const wanted = locale.toLowerCase();
+    const language = wanted.split('-')[0];
+    const exact = rows.find((row) => row.locale.toLowerCase() === wanted);
+    const near = rows.find((row) => row.locale.toLowerCase().split('-')[0] === language);
+    return (exact ?? near)?.notice ?? base;
+  }
+
   async function present(
     context: OperationContext,
     row: SettingsRow,
@@ -192,6 +218,7 @@ export function hostedCheckoutHandlers(
       permalink_max_lines: row.permalink_max_lines,
       order_page_enabled: row.order_page_enabled,
       order_page_ttl_days: row.order_page_ttl_days,
+      translations: await translations(environment.id),
       theme: resolved,
       warnings,
       channels: items,
@@ -363,6 +390,61 @@ export function hostedCheckoutHandlers(
       });
       return present(context, after);
     }) satisfies OperationHandler<typeof hostedCheckoutSettingsUpdate>,
+
+    translationUpdate: (async (input, context) => {
+      const environment = environmentOf(context);
+      await settingsRow(environment.id);
+      const locales = await invoke(handlers, environmentLocaleList, {}, context);
+      const match = locales.items.find(
+        (item) => item.is_active && item.locale.toLowerCase() === input.locale.toLowerCase(),
+      );
+      if (!match) {
+        throw hostedCheckoutError('LOCALE_NOT_ENABLED', 'locale', { locale: input.locale });
+      }
+      const table = schema.hostedCheckoutSettingsTranslation;
+      const key = and(eq(table.environment_id, environment.id), eq(table.locale, match.locale));
+      const [before] = await db.select().from(table).where(key);
+      const now = deps.now();
+      let after: typeof before;
+      if (input.notice === null) {
+        await db.delete(table).where(key);
+        after = undefined;
+      } else {
+        [after] = await db
+          .insert(table)
+          .values({
+            environment_id: environment.id,
+            locale: match.locale,
+            notice: input.notice,
+            updated_at: now,
+          })
+          .onConflictDoUpdate({
+            target: [table.environment_id, table.locale],
+            set: { notice: input.notice, updated_at: now },
+          })
+          .returning();
+      }
+      if ((before?.notice ?? null) !== input.notice) {
+        await writeAudit(deps.audit, context, {
+          operation: 'hosted_checkout_settings.translation_update',
+          action: 'update',
+          resource: { type: 'hosted_checkout_settings', id: environment.id },
+          before: before ?? null,
+          after: after ?? null,
+          context: { locale: match.locale },
+        });
+        await emit(context, 'hosted_checkout.settings_updated', environment.id, {
+          scope: 'environment',
+          channel_id: null,
+          changed_fields: ['notice'],
+        });
+      }
+      return {
+        locale: match.locale,
+        notice: input.notice,
+        updated_at: new Date(after?.updated_at ?? now).toISOString(),
+      };
+    }) satisfies OperationHandler<typeof hostedCheckoutSettingsTranslationUpdate>,
 
     channelSettingsList: (async (_input, context) => {
       const settings = await present(context, await settingsRow(environmentOf(context).id));
@@ -538,7 +620,7 @@ export function hostedCheckoutHandlers(
       return {
         channel: channel.slug,
         theme: theme(settings, brand).theme,
-        notice: settings.notice,
+        notice: await noticeFor(environment.id, settings.notice, input.locale),
         store_url: own.store_url ?? admin.storefront_base_url ?? brand?.storefront_url ?? null,
         cart_url: own.cart_url,
         confirmation_mode: own.confirmation_mode,

@@ -1,6 +1,5 @@
 // F30 §9 hosted checkout (slices F30.1, F30.2, F30.4 server side, MVP part). Handlers:
-// apps/api/src/hosted-checkout. Previews, permalinks, admin handoff links, translations of the
-// notice and the dashboard come with the later F30 slices.
+// apps/api/src/hosted-checkout. Previews and wallets come with the later F30 slices.
 import { defineMessage } from '@commerce/messages';
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
@@ -78,6 +77,8 @@ export const HostedCheckoutSettingsSchema = z.object({
   permalink_max_lines: z.number().int(),
   order_page_enabled: z.boolean(),
   order_page_ttl_days: z.number().int(),
+  /** §5.2: the notice per locale; the base `notice` applies to a locale without one. */
+  translations: z.array(z.object({ locale: z.string(), notice: z.string().nullable() })),
   /** The resolved theme (§8.8) and its contrast warnings. */
   theme: HostedCheckoutThemeSchema,
   warnings: z.array(z.object({ code: z.string(), detail: z.string() })),
@@ -127,6 +128,26 @@ export const hostedCheckoutSettingsUpdate = registry.define({
   output: HostedCheckoutSettingsSchema,
   permissions: ['checkouts:configure'],
   http: { method: 'PATCH', path: '/hosted-checkout/settings' },
+});
+
+export const hostedCheckoutSettingsTranslationUpdate = registry.define({
+  name: 'hosted_checkout_settings.translation_update',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Translate the hosted checkout notice',
+  summary:
+    'Sets the notice of one locale of the environment (§5.2, at most 280 characters); null removes the translation, so the base notice applies again. LOCALE_NOT_ENABLED when the environment does not use the locale.',
+  input: z.object({
+    locale: z.string().min(2).max(35),
+    notice: z.string().max(280).nullable(),
+  }),
+  output: z.object({
+    locale: z.string(),
+    notice: z.string().nullable(),
+    updated_at: z.iso.datetime(),
+  }),
+  permissions: ['checkouts:configure'],
+  http: { method: 'PUT', path: '/hosted-checkout/settings/translations/{locale}' },
 });
 
 export const hostedCheckoutChannelSettingsList = registry.define({
