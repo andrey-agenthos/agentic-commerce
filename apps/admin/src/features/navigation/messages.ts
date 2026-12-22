@@ -46,6 +46,8 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   vouchers: message('shell.nav.vouchers', 'Vouchers'),
   segments: message('shell.nav.segments', 'Audiences'),
   message_templates: message('shell.nav.message_templates', 'Message templates'),
+  message_log: message('shell.nav.message_log', 'Sent messages'),
+  deliverability: message('shell.nav.deliverability', 'Email delivery'),
   loyalty: message('shell.nav.loyalty', 'Loyalty'),
   referrals: message('shell.nav.referrals', 'Referrals'),
   gift_cards: message('shell.nav.gift_cards', 'Gift cards'),

@@ -2,6 +2,7 @@
 export { MessagingSettingsPage } from './pages/messaging-settings-page';
 export {
   automationSettingsQuery,
+  frequencyCapsQuery,
   channelConfigsQuery,
   senderIdentitiesQuery,
   subscriptionTopicsQuery,

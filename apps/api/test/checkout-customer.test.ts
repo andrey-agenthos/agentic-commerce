@@ -619,7 +619,7 @@ describe('marketing box (03 C-28)', () => {
     const email = `box.${String((sequence += 1))}.${String(Date.now())}@example.com`;
     const set = async (body: Json) =>
       ok<{ customer_id: string | null }>(
-        await sf(`/checkout/${String(checkout['id'])}/email`, { email, ...body }),
+        await sf(`/checkout/${checkout['id']}/email`, { email, ...body }),
       );
     const subscribed = () =>
       app.inEnvironment(async () => {

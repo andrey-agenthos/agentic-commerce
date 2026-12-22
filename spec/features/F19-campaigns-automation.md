@@ -4042,6 +4042,16 @@ One-time emails and automations do not depend on each other, so either can ship 
 - The messaging settings and template screens moved to `campaigns.messaging.*` and `campaigns.templates.*`. Without technical details the template screens hide the webhook tab, template keys and the code of an email.
 - **Not yet:** the F26 glossary terms of §8.20.3 (F26 has no glossary yet); the native review of the translations (§17 question 21).
 
+**F19.35 (ready for marketing), as built**
+
+- `customer.register` and `checkout.email_update` take `accepts_marketing` and `marketing_consent_text` (the sentence the shopper saw). Both go through `MarketingOptIn.capture` (`apps/api/src/automations/marketing-opt-in.ts`); an unticked box changes nothing (03 C-28).
+- The hosted preference page lists the topics per channel with *Subscribe* / *Unsubscribe* buttons and applies one change per post.
+- A changed address puts `subscribed` and `pending` consent back to `not_set` (BR-F19-75); `unsubscribed` stays.
+- Erasure (AC-F19-08) runs on `customer.deleted` with `data.erased = true`. **F14 has no erasure job yet, so nothing sends that flag today.**
+- New environments start with the limit of 4 marketing emails in 7 days (on) and quiet hours 21:00–08:00 (BR-F19-163, 164). Environments that already had settings keep what they had.
+- Screens: *Sent messages* (`/messages`), *Email delivery* (`/deliverability`) and the *Limits* tab of Settings › Messaging (email limits and email quiet hours). Codes, link addresses and references show only with *Show technical details*.
+- **Not yet:** logo and accent colour inputs for the preference page (the settings fields exist); the approvals queue of §12.18; SMS and push limits on screen.
+
 ---
 
 ## 17. Open questions

@@ -5,6 +5,7 @@ import {
   MessagingSettingsPage,
   automationSettingsQuery,
   channelConfigsQuery,
+  frequencyCapsQuery,
   messagingMessages,
   senderIdentitiesQuery,
   subscriptionTopicsQuery,
@@ -12,7 +13,7 @@ import {
 
 export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/settings/messaging')({
   validateSearch: z.object({
-    tab: z.enum(['providers', 'senders', 'topics']).catch('providers'),
+    tab: z.enum(['providers', 'senders', 'topics', 'limits']).catch('providers'),
     sender: z.string().max(64).optional().catch(undefined),
   }),
   staticData: { title: messagingMessages.title },
@@ -24,6 +25,12 @@ export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/settings/mes
       deps.tab === 'senders'
         ? context.queryClient.query(senderIdentitiesQuery(context.api, context.environmentId))
         : Promise.resolve(),
+      ...(deps.tab === 'limits'
+        ? [
+            context.queryClient.query(frequencyCapsQuery(context.api, context.environmentId)),
+            context.queryClient.query(automationSettingsQuery(context.api, context.environmentId)),
+          ]
+        : []),
       ...(deps.tab === 'topics'
         ? [
             context.queryClient.query(subscriptionTopicsQuery(context.api, context.environmentId)),

@@ -12,6 +12,12 @@ export const messagingMessages = {
     ui_element: 'message',
   }),
   tabs: {
+    limits: defineMessage({
+      key: 'campaigns.messaging.tab.limits',
+      source: 'Limits',
+      description: 'Email and SMS sending screen of the dashboard: text "tab.limits".',
+      ui_element: 'message',
+    }),
     providers: defineMessage({
       key: 'campaigns.messaging.tab.providers',
       source: 'Sending services',
@@ -992,5 +998,135 @@ export const messagingMessages = {
         ui_element: 'message',
       }),
     },
+  },
+  limits: {
+    add: defineMessage({
+      key: 'campaigns.messaging.limits.add',
+      source: 'Add a limit',
+      description: 'Email and SMS sending screen, limits tab: text limits.add.',
+      ui_element: 'message',
+    }),
+    howOften: defineMessage({
+      key: 'campaigns.messaging.limits.how_often',
+      source: 'How often a customer hears from you',
+      description: 'Email and SMS sending screen, limits tab: text limits.how_often.',
+      ui_element: 'message',
+    }),
+    howOftenHint: defineMessage({
+      key: 'campaigns.messaging.limits.how_often_hint',
+      source: 'Applies to marketing emails only. Order and account emails are always sent.',
+      description: 'Email and SMS sending screen, limits tab: text limits.how_often_hint.',
+      ui_element: 'message',
+    }),
+    none: defineMessage({
+      key: 'campaigns.messaging.limits.none',
+      source: 'There is no limit.',
+      description: 'Email and SMS sending screen, limits tab: text limits.none.',
+      ui_element: 'message',
+    }),
+    limit: defineMessage({
+      key: 'campaigns.messaging.limits.limit',
+      source: 'Limit {number}',
+      description: 'Email and SMS sending screen, limits tab: text limits.limit.',
+      ui_element: 'message',
+      placeholders: [{ name: 'number', type: 'string', example: 'Example' }],
+    }),
+    on: defineMessage({
+      key: 'campaigns.messaging.limits.on',
+      source: 'Limit is on',
+      description: 'Email and SMS sending screen, limits tab: text limits.on.',
+      ui_element: 'message',
+    }),
+    maximum: defineMessage({
+      key: 'campaigns.messaging.limits.maximum',
+      source: 'Emails at most',
+      description: 'Email and SMS sending screen, limits tab: text limits.maximum.',
+      ui_element: 'message',
+    }),
+    days: defineMessage({
+      key: 'campaigns.messaging.limits.days',
+      source: 'Within this many days',
+      description: 'Email and SMS sending screen, limits tab: text limits.days.',
+      ui_element: 'message',
+    }),
+    over: defineMessage({
+      key: 'campaigns.messaging.limits.over',
+      source: 'When an email is over the limit',
+      description: 'Email and SMS sending screen, limits tab: text limits.over.',
+      ui_element: 'message',
+    }),
+    drop: defineMessage({
+      key: 'campaigns.messaging.limits.drop',
+      source: "Don't send it",
+      description: 'Email and SMS sending screen, limits tab: text limits.drop.',
+      ui_element: 'message',
+    }),
+    delay: defineMessage({
+      key: 'campaigns.messaging.limits.delay',
+      source: 'Send it later, within a day',
+      description: 'Email and SMS sending screen, limits tab: text limits.delay.',
+      ui_element: 'message',
+    }),
+    save: defineMessage({
+      key: 'campaigns.messaging.limits.save',
+      source: 'Save',
+      description: 'Email and SMS sending screen, limits tab: text limits.save.',
+      ui_element: 'message',
+    }),
+    saved: defineMessage({
+      key: 'campaigns.messaging.limits.saved',
+      source: 'Saved.',
+      description: 'Email and SMS sending screen, limits tab: text limits.saved.',
+      ui_element: 'message',
+    }),
+    remove: defineMessage({
+      key: 'campaigns.messaging.limits.remove',
+      source: 'Remove limit',
+      description: 'Email and SMS sending screen, limits tab: text limits.remove.',
+      ui_element: 'message',
+    }),
+    removeTitle: defineMessage({
+      key: 'campaigns.messaging.limits.remove_title',
+      source: 'Remove this limit?',
+      description: 'Email and SMS sending screen, limits tab: text limits.remove_title.',
+      ui_element: 'message',
+    }),
+    removeBody: defineMessage({
+      key: 'campaigns.messaging.limits.remove_body',
+      source: 'Customers can then receive more emails.',
+      description: 'Email and SMS sending screen, limits tab: text limits.remove_body.',
+      ui_element: 'message',
+    }),
+    quietTitle: defineMessage({
+      key: 'campaigns.messaging.limits.quiet_title',
+      source: 'Quiet hours',
+      description: 'Email and SMS sending screen, limits tab: text limits.quiet_title.',
+      ui_element: 'message',
+    }),
+    quietHint: defineMessage({
+      key: 'campaigns.messaging.limits.quiet_hint',
+      source:
+        "Marketing emails due in these hours wait until they end. The customer's local time is used.",
+      description: 'Email and SMS sending screen, limits tab: text limits.quiet_hint.',
+      ui_element: 'message',
+    }),
+    quietOn: defineMessage({
+      key: 'campaigns.messaging.limits.quiet_on',
+      source: 'Hold marketing emails at night',
+      description: 'Email and SMS sending screen, limits tab: text limits.quiet_on.',
+      ui_element: 'message',
+    }),
+    from: defineMessage({
+      key: 'campaigns.messaging.limits.from',
+      source: 'From',
+      description: 'Email and SMS sending screen, limits tab: text limits.from.',
+      ui_element: 'message',
+    }),
+    to: defineMessage({
+      key: 'campaigns.messaging.limits.to',
+      source: 'Until',
+      description: 'Email and SMS sending screen, limits tab: text limits.to.',
+      ui_element: 'message',
+    }),
   },
 };
