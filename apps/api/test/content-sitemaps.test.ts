@@ -67,6 +67,8 @@ beforeAll(async () => {
     'pages:read',
     'pages:write',
     'pages:publish',
+    'seo:read',
+    'seo:write',
   ]);
   const generated = generateToken('publishable', 'live');
   await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
@@ -132,11 +134,20 @@ afterAll(() => app.stop());
 
 describe('sitemap helpers', () => {
   it('renders robots.txt and locale prefixes (§8.7, BR-F21-50)', () => {
-    expect(renderRobots(true, 'https://shop.example.com/sitemap.xml')).toContain(
+    const vars = (url: string) => ({ sitemapIndexUrl: url, storefrontUrl: '' });
+    expect(renderRobots(true, vars('https://shop.example.com/sitemap.xml'))).toContain(
       'Sitemap: https://shop.example.com/sitemap.xml',
     );
-    expect(renderRobots(true, '/sitemap.xml')).toContain('Disallow: /checkout');
-    expect(renderRobots(false, '/sitemap.xml')).toBe('User-agent: *\nDisallow: /\n');
+    expect(renderRobots(true, vars('/sitemap.xml'))).toContain('Disallow: /checkout');
+    expect(renderRobots(false, vars('/sitemap.xml'))).toBe('User-agent: *\nDisallow: /\n');
+    // Own text: variables substituted, the Sitemap line added unless sitemaps are off.
+    const own = { sitemapIndexUrl: '/sitemap.xml', storefrontUrl: 'https://s.example' };
+    expect(renderRobots(true, own, { text: 'User-agent: *\nAllow: {storefront_url}/' })).toBe(
+      'User-agent: *\nAllow: https://s.example/\n\nSitemap: /sitemap.xml\n',
+    );
+    expect(renderRobots(true, own, { text: 'User-agent: *', sitemaps: false })).toBe(
+      'User-agent: *\n',
+    );
     expect(localized('/c/shoes', 'en', 'en')).toBe('/c/shoes');
     expect(localized('/', 'sr', 'en')).toBe('/sr');
     expect(localized('/products/x', 'sr', 'en')).toBe('/sr/products/x');
@@ -188,5 +199,73 @@ describe('sitemaps (F21 §9.6)', () => {
     const robots = await store(`/robots?channel=${pl.id}`);
     expect(robots.status, JSON.stringify(robots.body)).toBe(200);
     expect(robots.body['text']).toContain('Sitemap: https://shop.example.com/sitemap.xml');
+  });
+});
+
+describe('sitemap and robots settings (F21.9)', () => {
+  const settings = (body: Json) => app.call(editor, 'PATCH', '/seo-settings', body);
+
+  it('applies the sitemap config of the channel and its robots text', async () => {
+    const saved = await settings({
+      sitemap_config: {
+        default: {
+          entity_types: {
+            category: { priority: 0.9, changefreq: 'weekly' },
+            page: { enabled: false },
+          },
+          custom_urls: [{ path: '/stores', priority: 0.4, changefreq: 'monthly' }],
+          exclude_paths: ['/c/shoes/*'],
+        },
+        channels: { pl: { max_urls_per_file: 1 } },
+      },
+      robots_txt: {
+        default: 'User-agent: *\nDisallow: /tmp',
+        pl: 'User-agent: *\nDisallow: /pl-only',
+      },
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body).toMatchObject({
+      robots_txt: { pl: 'User-agent: *\nDisallow: /pl-only' },
+      auto_redirect_on_slug_change: true,
+    });
+
+    const index = await store(`/sitemap?channel=${pl.id}&locale=en`);
+    const files = index.body['files'] as File[];
+    expect(files.map((file) => [file.type, file.page, file.count])).toEqual([
+      ['product', 1, 1],
+      ['category', 1, 1],
+      ['custom', 1, 1],
+      ['custom', 2, 1],
+    ]);
+    const categories = await store(`/sitemap/entries?channel=${pl.id}&type=category`);
+    expect(categories.body['entries']).toEqual([
+      expect.objectContaining({ path: '/c/shoes', priority: 0.9, changefreq: 'weekly' }),
+    ]);
+    const custom = await store(`/sitemap/entries?channel=${pl.id}&type=custom&page=2`);
+    expect(custom.body['entries']).toEqual([
+      expect.objectContaining({
+        loc: 'https://shop.example.com/stores',
+        priority: 0.4,
+        changefreq: 'monthly',
+      }),
+    ]);
+    const robots = await store(`/robots?channel=${pl.id}`);
+    expect(robots.body['text']).toBe(
+      'User-agent: *\nDisallow: /pl-only\n\nSitemap: https://shop.example.com/sitemap.xml\n',
+    );
+
+    await settings({ sitemap_config: { default: { enabled: false } }, robots_txt: {} });
+    expect((await store(`/sitemap?channel=${pl.id}`)).body['files']).toEqual([]);
+    const template = await store(`/robots?channel=${pl.id}`);
+    expect(template.body['text']).toContain('Disallow: /checkout');
+    expect(template.body['text']).not.toContain('Sitemap:');
+    await settings({ sitemap_config: {} });
+  });
+
+  it('refuses robots text over 32 KB and bad sitemap values', async () => {
+    const big = await settings({ robots_txt: { default: 'x'.repeat(33 * 1024) } });
+    expect(big.status).toBe(422);
+    const bad = await settings({ sitemap_config: { default: { max_urls_per_file: 60_000 } } });
+    expect(bad.status).toBe(422);
   });
 });

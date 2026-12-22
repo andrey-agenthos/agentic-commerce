@@ -665,7 +665,7 @@ erDiagram
 
 ### 6.3 Identifiers & physical data
 
-- **BR-F07-20** Slug: auto-generated from name on create if not provided (§8.13); unique per environment among non-deleted products; editable. When a **published** product's slug changes, F07 calls F21 `url_redirect.create_auto(from=old_url, to=new_url, type=301)` for each channel's URL template and each localized slug changed.
+- **BR-F07-20** Slug: auto-generated from name on create if not provided (§8.13); unique per environment among non-deleted products; editable. When a **published** product's slug changes, F07 calls F21 `url_redirect.create_auto(from=old_url, to=new_url, type=301)` for each channel's URL template and each localized slug changed. *(As built with F21.6: F21 creates the redirect from the `product.updated` event, `changes.slug`; F07 calls nothing. See F21 §16 "F21.6 as built, part 1".)*
 - **BR-F07-21** SKU: optional unless store setting `sku_required = true` (then `REQUIRED` on create/update). Unique per environment (case-insensitive) among non-deleted variants (`UNIQUE`, `details.conflicting_variant`). Leading/trailing whitespace trimmed; internal whitespace rejected.
 - **BR-F07-22** GTIN: digits only after stripping spaces/hyphens; length 8, 12, 13 or 14; check digit valid (§8.12) → `INVALID_GTIN`. Stored normalized; `gtin_format` derived. A 13-digit GTIN starting `978`/`979` may also be copied to `isbn` on request.
 - **BR-F07-23** ISBN: 10 (last char 0–9 or X) or 13 digits after normalization with valid checksum → `INVALID_ISBN`. ISBN-10 is stored as is; API also exposes `isbn13` computed.

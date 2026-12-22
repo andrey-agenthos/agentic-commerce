@@ -33,6 +33,7 @@ import {
   Textarea,
   useToast,
 } from '../../../shared/ui';
+import { downloadText, exportRedirects, RedirectImportDialog } from '../components/redirect-import';
 import { contentMessages as m } from '../lib/messages';
 import { redirectsList } from '../lib/pages-list';
 import { targetSearch } from '../lib/target-search';
@@ -56,12 +57,47 @@ export function RedirectsPage() {
   const { api } = router.options.context;
   const { data: context } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const [testing, setTesting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const client = { ...api, environmentId };
+  const canWrite = can(context.permissions, 'seo:write');
+  const runExport = async () => {
+    setExporting(true);
+    try {
+      downloadText('redirects.csv', await exportRedirects(client));
+    } catch {
+      toast.show({ message: t(m.redirects.exportFailed) });
+    } finally {
+      setExporting(false);
+    }
+  };
   const close = () => {
     void navigate({ search: (previous) => ({ ...previous, item: undefined }) });
   };
   return (
     <>
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {canWrite ? (
+          <Button
+            type="button"
+            onClick={() => {
+              setImporting(true);
+            }}
+          >
+            {t(m.redirects.importCsv)}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          disabled={exporting}
+          onClick={() => {
+            void runExport();
+          }}
+        >
+          {t(m.redirects.exportCsv)}
+        </Button>
         <Button
           type="button"
           onClick={() => {
@@ -94,13 +130,22 @@ export function RedirectsPage() {
         <RedirectDialog
           key={search.item}
           target={search.item}
-          canWrite={can(context.permissions, 'seo:write')}
+          canWrite={canWrite}
           onClose={close}
         />
       )}
+      {importing ? (
+        <RedirectImportDialog
+          client={client}
+          onDone={() => queryClient.invalidateQueries()}
+          onClose={() => {
+            setImporting(false);
+          }}
+        />
+      ) : null}
       {testing ? (
         <TestDialog
-          client={{ ...api, environmentId }}
+          client={client}
           onClose={() => {
             setTesting(false);
           }}
