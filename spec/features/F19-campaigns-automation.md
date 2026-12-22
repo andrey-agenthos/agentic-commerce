@@ -4061,6 +4061,15 @@ One-time emails and automations do not depend on each other, so either can ship 
 - The builder offers the phrases of §8.20 with one level of *all* / *any*. A rule that matches no phrase shows as *A custom rule*, is kept unchanged on save, and shows its JSON only with *Show technical details* (AC-F19-90).
 - Not built yet: static audiences, CSV, snapshots, export, description editing.
 
+**F19.10 part 1 (email editor), as built**
+
+- An email message can use `editor: visual`: `body` is `{type: 'visual', blocks[]}` with the eight blocks of §1.4 (`packages/contracts/src/campaigns/email-blocks.ts`). The server compiles them to HTML with Liquid at lint, preview and send time; nothing compiled is stored. Layouts do not apply. MJML, sections, themes and the other blocks of §8.12.2 are not built.
+- Personal details are first name, last name and shop name. The two customer details need a fallback (AC-F19-88).
+- The discount block reads `coupon` (the last code issued) or `coupons.<step_key>`, and aborts the email when there is no code (BR-F19-169). With such a block every *cart* button carries `voucher=<code>` (BR-F19-170). Code-editor templates get neither automatically.
+- Product and picture blocks keep the name, picture URL (`email_600` preset) and link chosen at edit time. No price is shown, so none can go stale.
+- A marketing email keeps its footer; without one the ordinary unsubscribe and address lint blocks publishing.
+- The preview shows the saved draft, at computer or phone width. Sample data includes the code `SAMPLE10`.
+
 ---
 
 ## 17. Open questions

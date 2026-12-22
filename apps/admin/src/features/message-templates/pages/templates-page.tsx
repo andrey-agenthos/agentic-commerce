@@ -124,6 +124,8 @@ export function TemplatesPage() {
           client={api}
           environmentId={environmentId}
           tab={tab}
+          defaultLocale={dashboard.default_locale}
+          technical={technical}
           onClose={() => {
             setAdding(false);
           }}
