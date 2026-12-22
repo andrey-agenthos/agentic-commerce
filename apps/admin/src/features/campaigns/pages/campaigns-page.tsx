@@ -1,6 +1,7 @@
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { AudiencesTab } from '../../audiences';
+import { AutomationsTab, RecipeSetup } from '../../automations';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
@@ -16,10 +17,23 @@ export function CampaignsPage() {
   const router = useRouter();
   const navigate = route.useNavigate();
   const { environmentId } = route.useRouteContext();
-  const { tab, audience } = route.useSearch();
+  const { tab, audience, recipe } = route.useSearch();
   const { api } = router.options.context;
-  const [technical, setTechnical] = useTechnicalDetails(api, environmentId);
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
+  const params = route.useParams();
+  const openAutomation = (journeyId: string) => {
+    void router.navigate({
+      to: '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId',
+      params: { ...params, journeyId },
+    });
+  };
+  const granted = (permission: string) => can(dashboard.permissions, permission);
+  const automationPermissions = {
+    write: granted('automations:write'),
+    publish: granted('automations:publish'),
+    templates: granted('templates:write'),
+  };
+  const [technical, setTechnical] = useTechnicalDetails(api, environmentId);
 
   return (
     <>
@@ -49,7 +63,33 @@ export function CampaignsPage() {
         </Tabs>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
-        {tab === 'automations' ? <EmptyPanel title={t(m.automationsSoon)} /> : null}
+        {tab === 'automations' && granted('automations:read') && recipe === undefined ? (
+          <AutomationsTab
+            client={api}
+            environmentId={environmentId}
+            permissions={automationPermissions}
+            onSetup={(key) => {
+              void navigate({ search: { tab: 'automations', recipe: key } });
+            }}
+            onOpen={openAutomation}
+          />
+        ) : null}
+        {tab === 'automations' && granted('automations:read') && recipe !== undefined ? (
+          <RecipeSetup
+            client={api}
+            environmentId={environmentId}
+            recipe={recipe}
+            permissions={{
+              ...automationPermissions,
+              discounts: granted('discounts:read'),
+              checkoutSettings: granted('checkouts:configure'),
+            }}
+            onBack={() => {
+              void navigate({ search: { tab: 'automations' } });
+            }}
+            onOpen={openAutomation}
+          />
+        ) : null}
         {tab === 'one_time' ? <EmptyPanel title={t(m.oneTimeSoon)} /> : null}
         {tab === 'audiences' && can(dashboard.permissions, 'segments:read') ? (
           <AudiencesTab

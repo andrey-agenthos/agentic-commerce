@@ -52,3 +52,17 @@ export function isComplete(row: AudienceRow): boolean {
 export function definitionOf(match: 'all' | 'any', rows: AudienceRow[]): AudienceDefinition {
   return writeAudience(match, rows.filter(isComplete));
 }
+
+/** The sentence with its fields left open, as a menu entry. */
+export function blanks(slots: Readonly<Record<string, { type: string }>>) {
+  return Object.fromEntries(
+    Object.entries(slots).flatMap(([name, slot]) =>
+      slot.type === 'integer'
+        ? [
+            [name, '…'],
+            [`${name}_count`, 2],
+          ]
+        : [[name, '…']],
+    ),
+  ) as Record<string, string | number>;
+}
