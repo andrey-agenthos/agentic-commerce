@@ -119,6 +119,8 @@ export type SearchRequest = {
   /** BR-F22-013: a trimmed query that may equal a SKU, GTIN or MPN. */
   identifier?: string;
   typo?: { enabled: boolean; min_word_length_one_typo: number; min_word_length_two_typos: number };
+  /** §8.7: `or` matches documents with any token (the relaxed zero-result query); default `and`. */
+  operator?: 'and' | 'or';
 };
 
 export type SearchHit = {
@@ -170,6 +172,15 @@ export interface SearchEngine {
   count(name: string): Promise<number>;
   /** The stored document, or null (F22.3 `search_index.document`, debugging). */
   getDocument(name: string, id: string): Promise<Record<string, unknown> | null>;
+  /**
+   * §8.7 did-you-mean: words of the autocomplete fields (names, brands, categories) close to `word`,
+   * with the number of documents that hold them, most frequent first (at most `limit`).
+   */
+  similarTerms(
+    name: string,
+    word: string,
+    limit: number,
+  ): Promise<{ term: string; freq: number }[]>;
   health(): Promise<EngineHealth>;
 }
 

@@ -153,7 +153,13 @@ const SearchResultsShape = {
   banners: z.array(
     z.object({ key: z.string(), position: z.string(), data: z.record(z.string(), z.unknown()) }),
   ),
-  fallback: z.null(),
+  /** §8.7: with zero results, a list to show instead (the channel's best sellers). */
+  fallback: z
+    .object({
+      type: z.enum(['popular_in_channel', 'suggested_category']),
+      items: z.array(SearchHitSchema),
+    })
+    .nullable(),
   flags: z.object({
     locale_fallback: z.boolean(),
     variant_match_approximate: z.boolean(),
