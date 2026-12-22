@@ -8,7 +8,7 @@
   "campaigns.area.title": "Kampanje",
   "campaigns.audiences.add_sentence": "Dodaj rečenicu",
   "campaigns.audiences.back": "Sve publike",
-  "campaigns.audiences.can_receive": "{count, plural, one {# može primiti imejl} other {# može primiti imejl}}",
+  "campaigns.audiences.can_receive": "{count, plural, one {# može primiti imejl} few {# mogu primiti imejl} other {# može primiti imejl}}",
   "campaigns.audiences.category.customer": "Kupac",
   "campaigns.audiences.category.email": "Imejlovi",
   "campaigns.audiences.category.orders": "Porudžbine",
