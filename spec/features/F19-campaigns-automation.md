@@ -4058,7 +4058,7 @@ One-time emails and automations do not depend on each other, so either can ship 
 - A template reads the code issued last as `coupon` and a step's code as `coupons.<key>` (also `coupons['<key>']`). Either way the used and expired check, the guard at send time and the `voucher` on the cart link apply; with several codes the link carries the one issued last among those shown. The enrollment remembers it (`context.last_coupon`). Without a code `coupon` is absent, and the template decides (the discount block aborts, so the email is dropped `aborted_by_template`).
 - `issue_coupon` calls `voucher.issue_personal_code` with the customer **and their email**, so that a shopper who types that email on another device can use the code (AC-F19-97). `min_days_between_codes` counts earlier successful code steps of the customer in the same automation.
 - Cart link: F15 `checkout.recover` takes `voucher_code` (F15 §8.11).
-- **Not yet:** AC-F19-94 and 95 and the end-to-end AC-F19-97 need the ready-made automations and the storefront passing `voucher`; showing why an email was skipped needs the automation screen (the reason is in the step execution and the message event).
+- **Not yet:** the end-to-end AC-F19-97 (see F19.21 part 1 below).
 
 **F19.34 (plain-language layer), as built**
 
@@ -4096,6 +4096,25 @@ One-time emails and automations do not depend on each other, so either can ship 
 - Product and picture blocks keep the name, picture URL (`email_600` preset) and link chosen at edit time. No price is shown, so none can go stale.
 - A marketing email keeps its footer; without one the ordinary unsubscribe and address lint blocks publishing.
 - The preview shows the saved draft, at computer or phone width. Sample data includes the code `SAMPLE10`.
+
+**F19.18 part 1 (step editor), as built**
+
+- The *Automations* tab shows the four ready-made cards (not set up, not turned on, on, paused) and the list with name, state, *Starts when* and customers in it now. Orders and revenue are not on it (F19.20). `journey.list` and `journey.get` carry `recipe_key`, `recipe_detached`, `starts_when` and `in_progress`.
+- The editor is `/campaigns/automations/$journeyId`: the four steps as a tree from top to bottom, added on the lines between steps, with side panels for each step, for the automation and for the customers in it. On a narrow screen the branches of a check or a code step stand one below the other.
+- A check uses the phrases marked `check`; a rule that no phrase matches is shown as a custom rule and saved unchanged.
+- The problems list is `journey.validate` in the texts of §8.20.5. Why an email was not sent is shown per customer in the texts of §8.20.4. *Send test* is `template.test_send`.
+- Sending hours are the environment's quiet hours and are read only here.
+- Screen texts are in the `campaigns` namespace; the page loads it with `useNamespaces`.
+- **Not yet:** drag, pan and zoom, undo, minimap, version history and diff, statistics on the canvas, simulation (F19.17), editing sending hours from the editor.
+
+**F19.21 part 1 (ready-made automations), as built**
+
+- `recipe.list` answers the four recipes with their automation, stored settings and templates; `journey.create_from_recipe` writes a draft and seeds its emails in the environment's languages (`en`, `bs`, `hr`, `sr`); `journey.recipe_settings_update` recompiles the draft. Settings, graphs and the preview timeline are in `packages/contracts/src/journeys/recipes.ts`, so the form previews what the server compiles.
+- A recipe has one automation that is not stopped or archived. Editing its steps on the canvas detaches it (BR-F19-67): the setup form is then locked. Changing the setup keeps emails already edited.
+- Turning on is `journey.publish` after saving the setup; there is no `recipe.activate` and no `journey.recipe_detach` operation. Turning on *Abandoned cart* sets the abandonment threshold of every channel to the first wait (BR-F19-171), when the person may change checkout settings.
+- Without a sending channel or a marketing topic the setup answers `RECIPE_REQUIREMENT_MISSING` and the form says which is missing.
+- The hosted checkout's cart link passes `voucher` to `checkout.recover`, so the code is applied without typing. `apps/storefront` has no cart link route yet.
+- **Not yet:** email subjects and texts as setup form fields (they are edited in the email editor), an end-to-end test of AC-F19-97 from the email to the order (the link, the route and `checkout.recover` are tested separately), settings and recipes of part 2 (§8.15).
 
 ---
 
