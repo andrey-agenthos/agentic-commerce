@@ -90,7 +90,7 @@ export function environmentsWithSignals(): Promise<EnvironmentRef[]> {
     const found = await db.execute<{ environment_id: string; organization_id: string }>(sql`
       select distinct s.environment_id, e.organization_id
         from journey_signal s join environment e on e.id = s.environment_id
-       where s.status = 'pending' and e.status = 'active'`);
+       where s.status = 'pending' and e.status in ('provisioning', 'active', 'maintenance')`);
     return found.rows.map((row) => ({
       environmentId: row.environment_id,
       organizationId: row.organization_id,

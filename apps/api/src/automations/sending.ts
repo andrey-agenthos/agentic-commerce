@@ -677,14 +677,31 @@ async function renderMessage(
 // The dispatcher (§8.13)
 
 export type DispatchOutcome =
-  'sent' | 'dropped' | 'deferred' | 'retry' | 'failed' | 'expired' | 'skipped';
+  'sending' | 'sent' | 'dropped' | 'deferred' | 'retry' | 'failed' | 'expired' | 'skipped';
 
 type Bucket = { tokens: number; at: number };
 
+/** What a message's source still says about it right before it leaves. */
+export type SendGuard = (
+  row: MessageRow,
+  environment: DispatchEnvironment,
+) => Promise<
+  | { drop: schema.MessageDropReason; detail?: Record<string, unknown> }
+  | { defer: Date; why: string }
+  | null
+>;
+
 export class MessageDispatcher {
+  readonly #guards = new Map<schema.MessageSourceType, SendGuard>();
+
   readonly #buckets = new Map<string, Bucket>();
 
   constructor(private readonly deps: SendingDependencies) {}
+
+  /** A module that owns a source of messages checks them again at dispatch. */
+  guard(source: schema.MessageSourceType, guard: SendGuard): void {
+    this.#guards.set(source, guard);
+  }
 
   /** §8.12.5 token bucket per provider config (`rate_limit_per_second`). */
   #take(config: ConfigRow, now: number): boolean {
@@ -701,6 +718,16 @@ export class MessageDispatcher {
 
   /** Dispatches the due messages of the current environment; answers how many it handled. */
   async dispatchDue(environment: DispatchEnvironment, limit = 100): Promise<number> {
+    let handled = 0;
+    for (const id of await this.due(limit)) {
+      const outcome = await this.dispatchOne(environment, id);
+      if (outcome !== 'skipped') handled += 1;
+    }
+    return handled;
+  }
+
+  /** The ids of the current environment's due messages, oldest first. */
+  async due(limit = 100): Promise<string[]> {
     const now = this.deps.now();
     const due = await db
       .select({ id: schema.message.id })
@@ -713,19 +740,19 @@ export class MessageDispatcher {
       )
       .orderBy(sql`coalesce(${schema.message.scheduled_for}, ${schema.message.queued_at})`)
       .limit(limit);
-    let handled = 0;
-    for (const { id } of due) {
-      const outcome = await this.dispatchOne(environment, id);
-      if (outcome !== 'skipped') handled += 1;
-    }
-    return handled;
+    return due.map((message) => message.id);
   }
 
-  /** One message through eligibility, render and the provider. */
+  /**
+   * One message through eligibility, render and the provider. With `handOver`, the message is left
+   * `sending` and the provider call is given back to be run after this transaction has committed,
+   * so that a crash can never send it a second time.
+   */
   async dispatchOne(
     environment: DispatchEnvironment,
     id: string,
     actor: EventContext = systemActor(),
+    handOver?: (send: () => Promise<DispatchOutcome>) => void,
   ): Promise<DispatchOutcome> {
     const deps = this.deps;
     const now = deps.now();
@@ -879,6 +906,9 @@ export class MessageDispatcher {
     ) {
       return drop('person_deleted');
     }
+    const check = await this.#guards.get(row.source_type)?.(row, environment);
+    if (check && 'drop' in check) return drop(check.drop, check.detail);
+    if (check) return defer(check.defer, check.why);
     // 4. Address.
     if (invalidAddress) return drop('invalid_address');
     if (!normalized) return drop('no_address');
@@ -953,7 +983,14 @@ export class MessageDispatcher {
       channel_config_id: route.config.id,
       attempts: row.attempts + 1,
     });
-    return this.#send(actor, row, route.config, route.sender, rendered, normalized, trackingHost);
+    const { config } = route;
+    const { sender } = route;
+    const sending = row;
+    const send = () =>
+      this.#send(actor, sending, config, sender, rendered, normalized, trackingHost);
+    if (!handOver) return send();
+    handOver(send);
+    return 'sending';
   }
 
   async #route(row: MessageRow): Promise<{
@@ -1190,19 +1227,28 @@ export async function dispatchTick(dispatcher: MessageDispatcher, now: Date): Pr
   });
   let handled = 0;
   for (const environment of environments) {
-    handled += await runInScope(
-      {
-        kind: 'environment',
-        organizationId: environment.organization_id,
-        environmentId: environment.id,
-      },
-      () =>
-        dispatcher.dispatchDue({
-          id: environment.id,
-          organizationId: environment.organization_id,
-          kind: environment.type as EnvironmentKind,
+    const scope = {
+      kind: 'environment' as const,
+      organizationId: environment.organization_id,
+      environmentId: environment.id,
+    };
+    const target = {
+      id: environment.id,
+      organizationId: environment.organization_id,
+      kind: environment.type as EnvironmentKind,
+    };
+    const due = await runInScope(scope, () => dispatcher.due());
+    for (const id of due) {
+      let send: (() => Promise<DispatchOutcome>) | undefined;
+      const outcome = await runInScope(scope, () =>
+        dispatcher.dispatchOne(target, id, systemActor(), (next) => {
+          send = next;
         }),
-    );
+      );
+      const provider = send;
+      if (provider) await runInScope(scope, provider);
+      if (outcome !== 'skipped') handled += 1;
+    }
   }
   return handled;
 }

@@ -22,6 +22,7 @@ export type StepContext = {
 export type CouponValue = {
   code: string;
   voucher_code_id: string;
+  voucher_id: string;
   expires_at: string | null;
   value_display: string | null;
 };

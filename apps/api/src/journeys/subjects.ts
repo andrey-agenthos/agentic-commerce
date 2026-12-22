@@ -7,6 +7,7 @@ import { orderObject } from '../automations/notifications.js';
 import { systemOperationContext } from '../automations/sending.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
+import { createCursorCodec } from '../lists/cursor.js';
 import { withPermissions } from './facts.js';
 import type { StepContext } from './steps/types.js';
 
@@ -24,14 +25,23 @@ export type Subject = {
 };
 
 export async function environmentContext(organizationId: string, environmentId: string) {
-  const found = await db.execute<{ type: 'production' | 'staging' | 'development' }>(
-    sql`select ${schema.environment.type} as type from ${schema.environment} where id = ${environmentId}`,
-  );
-  return systemOperationContext({
+  const found = await db.execute<{
+    type: 'production' | 'staging' | 'development';
+    store_id: string;
+  }>(sql`select type, store_id from ${schema.environment} where id = ${environmentId}`);
+  const row = found.rows[0];
+  const context = systemOperationContext({
     id: environmentId,
     organizationId,
-    kind: found.rows[0]?.type ?? 'production',
+    kind: row?.type ?? 'production',
   });
+  // Operations that write (a code is issued) audit under the environment's store.
+  // And their lists sign cursors.
+  return {
+    ...context,
+    environment: { ...context.environment!, storeId: row?.store_id ?? '' },
+    cursors: createCursorCodec('journeys'),
+  };
 }
 
 export class SubjectReader {

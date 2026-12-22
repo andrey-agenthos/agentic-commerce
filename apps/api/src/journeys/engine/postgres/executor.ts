@@ -13,6 +13,13 @@ import { inEnvironmentScope, type EnvironmentRef } from '../../scope.js';
 
 type Wakeup = { id: string; enrollment_id: string; kind: string; attempts: number };
 
+/** The message and, for a failed query, what the database said. */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause instanceof Error ? `${error.cause.message}\n` : '';
+  return `${cause}${error.message}`;
+}
+
 export class PostgresJourneyExecutor implements JourneyExecutor {
   constructor(private readonly runtime: JourneyRuntime) {}
 
@@ -102,7 +109,7 @@ export class PostgresJourneyExecutor implements JourneyExecutor {
   }
 
   private async retry(environment: EnvironmentRef, wakeup: Wakeup, error: unknown): Promise<void> {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeError(error);
     const delay = RETRY_DELAYS_SECONDS[wakeup.attempts];
     if (delay === undefined) {
       await db.execute(
@@ -180,7 +187,7 @@ export function dueEnvironments(now: Date): Promise<EnvironmentRef[]> {
       select distinct w.environment_id, e.organization_id
         from scheduled_wakeup w join environment e on e.id = w.environment_id
        where w.status = 'pending' and w.wake_at <= ${now.toISOString()}::timestamptz
-         and e.status = 'active'`);
+         and e.status in ('provisioning', 'active', 'maintenance')`);
     return found.rows.map((row) => ({
       environmentId: row.environment_id,
       organizationId: row.organization_id,

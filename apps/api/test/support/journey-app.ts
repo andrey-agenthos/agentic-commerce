@@ -15,12 +15,9 @@ export function ok<T = Json>(result: Result, status = 200): T {
   return result.body as unknown as T;
 }
 
-export async function startJourneyApp(
-  slug: string,
-  journeys: JourneysModuleOptions = {},
-  permissions: string[] = [],
-) {
-  const clock = { now: new Date('2026-12-10T10:00:00Z') };
+/** A fake email provider and a clock: what to start the API with. */
+export function fakeMessaging(start: Date) {
+  const clock = { now: start };
   const sends: Sent[] = [];
   const fake: Adapter = {
     call(method, _context, input) {
@@ -48,33 +45,34 @@ export async function startJourneyApp(
     now: () => clock.now,
     confirmSubscription: () => Promise.resolve(),
   };
-  const app: CatalogApp = await startCatalogApp({
-    slug,
-    integrations: { adapters },
-    automations,
-    journeys,
-  });
-  const admin = await app.seedKey([
-    'templates:read',
-    'templates:write',
-    'customers:read',
-    'customers:write',
-    'messages:read',
-    'messages:read_content',
-    'messages:configure',
-    'messages:manage_consent',
-    'messages:manage_suppressions',
-    'integrations:read',
-    'integrations:write',
-    'integrations:manage_credentials',
-    'automations:read',
-    'automations:write',
-    'automations:publish',
-    'automations:delete',
-    'automations:manage_enrollments',
-    ...permissions,
-  ]);
+  return { clock, sends, options: { integrations: { adapters }, automations } };
+}
 
+export const MESSAGING_PERMISSIONS = [
+  'templates:read',
+  'templates:write',
+  'customers:read',
+  'customers:write',
+  'messages:read',
+  'messages:read_content',
+  'messages:configure',
+  'messages:manage_consent',
+  'messages:manage_suppressions',
+  'integrations:read',
+  'integrations:write',
+  'integrations:manage_credentials',
+  'automations:read',
+  'automations:write',
+  'automations:publish',
+  'automations:delete',
+  'automations:manage_enrollments',
+];
+
+/** A verified sender, the promotions topic and helpers for templates and subscribed customers. */
+export async function setUpMessaging(
+  app: Pick<CatalogApp, 'call' | 'inEnvironment'>,
+  admin: string,
+) {
   const connection = ok<{ id: string }>(
     await app.call(admin, 'POST', '/integration-connection', {
       name: 'ses',
@@ -166,6 +164,25 @@ export async function startJourneyApp(
     return { id, uuid: decodePublicId('cus', id)!, email };
   }
 
-  return { app, admin, clock, sends, promotions, template, customer };
+  return { promotions, template, customer };
+}
+
+export async function startJourneyApp(
+  slug: string,
+  journeys: JourneysModuleOptions = {},
+  permissions: string[] = [],
+) {
+  const fake = fakeMessaging(new Date('2026-12-10T10:00:00Z'));
+  const { clock, sends } = fake;
+  const app: CatalogApp = await startCatalogApp({
+    slug,
+    ...fake.options,
+    journeys,
+  });
+  const admin = await app.seedKey([...MESSAGING_PERMISSIONS, ...permissions]);
+
+  const messaging = await setUpMessaging(app, admin);
+
+  return { app, admin, clock, sends, ...messaging };
 }
 export type JourneyApp = Awaited<ReturnType<typeof startJourneyApp>>;

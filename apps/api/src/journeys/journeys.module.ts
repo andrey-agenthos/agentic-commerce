@@ -31,6 +31,7 @@ import type { AutomationDependencies } from '../automations/ports.js';
 import { AUTOMATION_DEPENDENCIES } from '../automations/tokens.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import type { Redis } from 'ioredis';
+import { MessageDispatcher } from '../automations/sending.js';
 import { enrollmentControl } from './control.js';
 import { definitionHandlers } from './definition.handlers.js';
 import { JOURNEY_TICK_JOB, journeyEngine, type JourneyEngine } from './engine.js';
@@ -55,6 +56,12 @@ export class JourneysModule implements OnModuleInit, OnApplicationBootstrap, OnA
   readonly #jobs: RunningJobs[] = [];
   #engine: JourneyEngine | undefined;
 
+  /** The tick job runs it; tests call it instead of waiting for the job. */
+  get engine(): JourneyEngine {
+    if (!this.#engine) throw new Error('The automation engine is not assembled yet.');
+    return this.#engine;
+  }
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(JOURNEY_OPTIONS) private readonly options: JourneysModuleOptions,
@@ -73,11 +80,10 @@ export class JourneysModule implements OnModuleInit, OnApplicationBootstrap, OnA
     const now = () => automation.now();
     const engine = journeyEngine({
       handlers: this.handlers,
-      customers: automation.customers,
+      automation,
       conditions: this.options.conditions,
-      steps: () => ({}),
-      now,
     });
+    this.moduleRef.get(MessageDispatcher, { strict: false }).guard('journey', engine.sendGuard);
     this.#engine = engine;
     const d = definitionHandlers({
       handlers: this.handlers,
