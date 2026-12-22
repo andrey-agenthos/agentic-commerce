@@ -346,6 +346,7 @@ export * from './operations/menu.js';
 export * from './operations/redirect.js';
 export * from './operations/sitemap.js';
 export * from './operations/seo.js';
+export * from './operations/seo-audit.js';
 export * from './operations/search-storefront.js';
 export * from './operations/hosted-checkout.js';
 export {
@@ -357,3 +358,4 @@ export * from './campaigns/definition.js';
 export * from './campaigns/email-blocks.js';
 export * from './campaigns/phrases.js';
 export * from './campaigns/texts.js';
+export * from './redirect-csv.js';

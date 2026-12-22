@@ -323,6 +323,55 @@ describe('redirects (F21 §9.4, §9.6)', () => {
     expect((tested.body['trace'] as { step: string }[]).map((t) => t.step)).toContain('prefix');
   });
 
+  it('resolves a storefront path to an entity, a redirect, gone or not found (route.resolve)', async () => {
+    const route = async (path: string) => {
+      const found = await app.call(
+        pk,
+        'GET',
+        `/route?path=${encodeURIComponent(path)}&channel=${pl.id}`,
+        undefined,
+        'storefront',
+      );
+      expect(found.status, JSON.stringify(found.body)).toBe(200);
+      return found.body;
+    };
+    expect(await route('/')).toMatchObject({
+      type: 'entity',
+      status: 200,
+      entity: { type: 'home' },
+      canonical_path: '/',
+    });
+    expect(await route('/c/shoes')).toMatchObject({
+      type: 'entity',
+      entity: { type: 'category', id: shoes.id, slug: 'shoes' },
+      canonical_path: '/c/shoes',
+    });
+    // A hidden category is no entity; nothing redirects there either.
+    expect(await route('/c/hidden')).toMatchObject({ type: 'not_found', status: 404 });
+    expect(await route('/to-shoes')).toMatchObject({
+      type: 'redirect',
+      status: 301,
+      location: '/c/shoes',
+    });
+    expect(await route('/discontinued')).toMatchObject({ type: 'gone', status: 410 });
+    expect(await route('/nothing-here')).toMatchObject({ type: 'not_found', status: 404 });
+
+    // A forced redirect wins over the live entity (§8.4.3 step 2).
+    const forced = await post('/url-redirect', {
+      source_path: '/c/shoes',
+      target_type: 'path',
+      target_path: '/sale',
+      is_forced: true,
+      status_code: 302,
+    });
+    expect(await route('/c/shoes')).toMatchObject({
+      type: 'redirect',
+      status: 302,
+      location: '/sale',
+    });
+    await app.call(editor, 'DELETE', `/url-redirect/${String(forced.body['id'])}`, {});
+  });
+
   it('turns category path changes into entity redirects and reclaims them (BR-F08-12, BR-F21-43)', async () => {
     const boots = (await post('/category', { name: 'Boots', slug: 'boots' })).body as {
       id: string;
@@ -402,7 +451,8 @@ describe('redirects (F21 §9.4, §9.6)', () => {
     const deleted = await app.call(editor, 'DELETE', `/url-redirect/${id}`, {});
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
     expect((await app.call(editor, 'GET', `/url-redirect/${id}`)).status).toBe(404);
-    expect((await app.eventsOf('url_redirect.deleted')).length).toBe(1);
+    const deletions = await app.eventsOf('url_redirect.deleted');
+    expect(deletions.filter((event) => JSON.stringify(event).includes(id)).length).toBe(1);
   });
 
   it('follows the channel URL templates of the shop (/kategorija/…, locale prefixes)', async () => {
@@ -492,6 +542,40 @@ describe('bulk operations (F21.14, dashboard CSV import)', () => {
     expect(imported.body).toMatchObject({ origin: 'import', status_code: 301 });
     expect(await lookup('/wp/proteini')).toMatchObject({ status: 301, location: '/c/shoes' });
     expect(await lookup('/wp/ugaseno')).toMatchObject({ status: 410, location: null });
+  });
+
+  it('creates redirects from CSV text and reports the unreadable lines (F21.15)', async () => {
+    const csv = [
+      'source;target;status;match',
+      '/csv/stara;/c/shoes;;',
+      '/csv/van;https://olymp.ba/akcija;302;',
+      'bez-kose;/c/shoes;;',
+      '/csv/ugasena;;;',
+      '/csv/robots;/x;999;',
+    ].join('\n');
+    const dry = await post('/redirects/from-csv-text', { csv, dry_run: true });
+    expect(dry.status, JSON.stringify(dry.body)).toBe(200);
+    expect(dry.body).toMatchObject({
+      rows: 3,
+      results: [],
+      problems: [
+        { line: 4, reason: 'source' },
+        { line: 6, reason: 'status' },
+      ],
+    });
+    expect(await lookup('/csv/stara')).toBeNull();
+    const made = await post('/redirects/from-csv-text', { csv });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect(
+      (made.body['results'] as { line: number; status: string }[]).map((r) => [r.line, r.status]),
+    ).toEqual([
+      [2, 'created'],
+      [3, 'created'],
+      [5, 'created'],
+    ]);
+    expect(await lookup('/csv/stara')).toMatchObject({ status: 301, location: '/c/shoes' });
+    expect(await lookup('/csv/van')).toMatchObject({ status: 302 });
+    expect(await lookup('/csv/ugasena')).toMatchObject({ status: 410 });
   });
 
   it('skips, updates or refuses a source that already has a redirect', async () => {

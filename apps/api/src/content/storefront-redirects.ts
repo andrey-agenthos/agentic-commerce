@@ -1,13 +1,20 @@
-import { encodePublicId, type storefrontRedirectLookup } from '@commerce/contracts';
+import {
+  ApiError,
+  encodePublicId,
+  storefrontCategoryGet,
+  type RouteResult,
+  type storefrontRedirectLookup,
+  type storefrontRouteResolve,
+} from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
-import type { OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import type { LayoutStorefrontReads } from '../layouts/storefront-reads.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import { channelUrls } from './entity-urls.js';
 import type { ContentDependencies } from './ports.js';
 import { ENTITY_PREFIX, lookupRedirect, type EntityPathResolver } from './redirects.js';
-import { visiblePages } from './storefront.js';
+import { visiblePageByPath, visiblePages } from './storefront.js';
 
 // F21 §9.6 Storefront redirect lookup (slice F21.5, MVP part). Entity targets resolve through
 // their owners' Storefront reads (03 C-24 b), pages through F21's own visibility; a target not
@@ -28,7 +35,11 @@ export function storefrontRedirectHandlers(
   reads: LayoutStorefrontReads,
   handlers: OperationHandlers,
 ) {
-  const lookup: OperationHandler<typeof storefrontRedirectLookup> = async (input, context) => {
+  /** Entity targets of redirects as paths in the channel (visible ones only). */
+  async function setup(
+    context: OperationContext,
+    input: { channel?: string | undefined; locale?: string | undefined },
+  ) {
     const environment = environmentOf(context);
     const channel = await resolveStorefrontChannel(context, input);
     const scope = { context, channel: encodePublicId('chn', channel.id), locale: channel.locale };
@@ -72,6 +83,11 @@ export function storefrontRedirectHandlers(
       locale: input.locale ?? null,
       isLocale: (segment: string) => deps.locales.isTranslatable(segment),
     };
+    return { environment, channel, scope, urls, resolve, scopeOf };
+  }
+
+  const lookup: OperationHandler<typeof storefrontRedirectLookup> = async (input, context) => {
+    const { environment, urls, resolve, scopeOf } = await setup(context, input);
     const found = await lookupRedirect(environment.id, input.path, scopeOf, resolve);
     if (found) {
       await countHit(found.row.id);
@@ -85,5 +101,150 @@ export function storefrontRedirectHandlers(
     await countHit(again.row.id);
     return { redirect: again.result };
   };
-  return { lookup };
+
+  const NONE = {
+    entity: null,
+    locale: null,
+    canonical_path: null,
+    location: null,
+    redirect_id: null,
+  } as const;
+  const redirected = (
+    status: number,
+    location: string | null,
+    redirectId: string | null,
+  ): RouteResult =>
+    location === null
+      ? { ...NONE, type: 'gone', status: 410, redirect_id: redirectId }
+      : { ...NONE, type: 'redirect', status, location, redirect_id: redirectId };
+
+  /** §8.4.3 route resolution (slice F21.6, part 2). */
+  const route: OperationHandler<typeof storefrontRouteResolve> = async (input, context) => {
+    const { environment, channel, scope, urls, resolve, scopeOf } = await setup(context, input);
+    const [pathOnly = '/', query = ''] = input.path.split('#')[0]?.split('?') ?? [];
+    const requested = pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`;
+    const withQuery = (target: string) => (query === '' ? target : `${target}?${query}`);
+
+    // 2. forced redirects win over live entities.
+    const forced = await lookupRedirect(environment.id, input.path, scopeOf, resolve, [], 'forced');
+    if (forced) {
+      await countHit(forced.row.id);
+      return redirected(forced.result.status, forced.result.location, forced.result.redirect_id);
+    }
+
+    // 1. locale prefix (path-prefix strategy).
+    const first = requested.split('/')[1] ?? '';
+    const prefixed =
+      urls.localeStrategy.strategy === 'path_prefix'
+        ? urls.locales.find((locale) => locale.toLowerCase() === first.toLowerCase())
+        : undefined;
+    const locale = prefixed ?? input.locale ?? urls.defaultLocale;
+    const rest = prefixed ? requested.slice(first.length + 1) || '/' : requested;
+    const inLocale = { ...scope, locale };
+    const entity = (
+      type: NonNullable<RouteResult['entity']>['type'],
+      id: string | null,
+      slug: string | null,
+      canonical: string,
+    ): RouteResult =>
+      canonical.replace(/\/$/, '') !== requested.replace(/\/$/, '') && canonical !== requested
+        ? redirected(301, withQuery(canonical), null)
+        : {
+            ...NONE,
+            type: 'entity',
+            status: 200,
+            entity: { type, id, slug },
+            locale,
+            canonical_path: canonical,
+          };
+
+    // 3. live entities.
+    if (rest === '/') return entity('home', null, null, urls.localize('/', locale));
+    const matched = urls.match(rest);
+    if (matched) {
+      switch (matched.kind) {
+        case 'product': {
+          const found = await reads.product(inLocale, { slug: matched.value });
+          if (found) {
+            const path = urls.of('product', { slug: found.slug, id: found.id }, locale).path;
+            return entity('product', found.id, found.slug, path);
+          }
+          break;
+        }
+        case 'category': {
+          const handler = handlers.get(storefrontCategoryGet.name);
+          let found: { id: string; slug: string; slug_path: string } | null = null;
+          if (handler) {
+            try {
+              found = storefrontCategoryGet.output.parse(
+                await handler(
+                  storefrontCategoryGet.input.parse({ slug_path: matched.value, locale }),
+                  {
+                    ...context,
+                    operation: storefrontCategoryGet.name,
+                    response: { append: () => undefined },
+                  },
+                ),
+              );
+            } catch (error) {
+              if (!(error instanceof ApiError)) throw error;
+            }
+          }
+          if (found) {
+            const path = urls.of(
+              'category',
+              { slug: found.slug, path: found.slug_path },
+              locale,
+            ).path;
+            return entity('category', found.id, found.slug, path);
+          }
+          break;
+        }
+        case 'collection': {
+          const found = await reads.collection(inLocale, { slug: matched.value });
+          if (found) {
+            const path = urls.of('collection', { slug: found.slug }, locale).path;
+            return entity('collection', found.id, found.slug, path);
+          }
+          break;
+        }
+        case 'brand': {
+          const found = await reads.brand(inLocale, { slug: matched.value });
+          if (found) {
+            const path = urls.of('brand', { slug: found.slug }, locale).path;
+            return entity('brand', found.id, found.slug, path);
+          }
+          break;
+        }
+      }
+    }
+    const page = await visiblePageByPath(environment.id, rest, { ...channel, locale });
+    if (page?.page.path) {
+      const own =
+        page.matchedLocale === locale
+          ? page.page.path
+          : (page.page.alternates.find((entry) => entry.locale === locale)?.path ?? page.page.path);
+      return entity('page', page.page.id, page.page.slug, urls.localize(own, locale));
+    }
+
+    // 4–6. the other redirect rules, also in the default URL form of the channel.
+    const found =
+      (await lookupRedirect(environment.id, input.path, scopeOf, resolve, [], 'rest')) ??
+      (urls.canonical(input.path) === null
+        ? null
+        : await lookupRedirect(
+            environment.id,
+            urls.canonical(input.path) as string,
+            scopeOf,
+            resolve,
+            [],
+            'rest',
+          ));
+    if (found && found.result.location !== requested) {
+      await countHit(found.row.id);
+      return redirected(found.result.status, found.result.location, found.result.redirect_id);
+    }
+    return { ...NONE, type: 'not_found', status: 404 };
+  };
+  return { lookup, route };
 }

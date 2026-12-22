@@ -6,6 +6,7 @@ import {
   encodePublicId,
   resolveList,
   type ListSpec,
+  type contentDraftPage,
   type pageCreate,
   type pageDelete,
   type pageGet,
@@ -17,7 +18,7 @@ import {
   type pageUpdate,
 } from '@commerce/contracts';
 import { db, eq, newId, schema, sql } from '@commerce/db';
-import { BLOCK_TYPES } from '@commerce/rich-text';
+import { BLOCK_TYPES, markdownToBlocks } from '@commerce/rich-text';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attributes/support.js';
 import { freeSlug, slugBase } from '../attributes/rules.js';
@@ -459,6 +460,17 @@ export function pageHandlers(deps: ContentDependencies) {
       if (!page) throw new ApiError({ code: 'INTERNAL' });
       return page;
     }) satisfies OperationHandler<typeof pageCreate>,
+
+    /** F21.15 `content_draft_page`: the outline as blocks, created as a draft. */
+    draft: (async (input, context) => {
+      const { outline, ...rest } = input;
+      const page = await saveCreate(
+        { ...rest, content: markdownToBlocks(outline), status: 'draft' },
+        context,
+      );
+      if (!page) throw new ApiError({ code: 'INTERNAL' });
+      return page;
+    }) satisfies OperationHandler<typeof contentDraftPage>,
 
     update: (async (input, context) => {
       const page = await saveUpdate(input, context);

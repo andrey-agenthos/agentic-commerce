@@ -11,6 +11,10 @@ import {
   resolveList,
   type ListSpec,
   type Operation,
+  MAX_REDIRECT_CSV_ROWS,
+  parseRedirectCsv,
+  type RedirectCsvProblem,
+  type redirectsFromCsvText,
   type urlRedirectBulkCreate,
   type urlRedirectBulkDelete,
   type urlRedirectBulkDisable,
@@ -704,6 +708,42 @@ export function redirectHandlers(deps: ContentDependencies, handlers: OperationH
       }
       return { results };
     }) satisfies OperationHandler<typeof urlRedirectBulkCreate>,
+
+    /** F21.15 `redirects_from_csv_text`: the dashboard CSV, read on the server, one row at a time. */
+    fromCsv: (async (input, context) => {
+      const parsed = parseRedirectCsv(input.csv);
+      const problems: { line: number; reason: RedirectCsvProblem['reason'] | 'too_many_rows' }[] = [
+        ...parsed.problems,
+      ];
+      const rows = parsed.rows.slice(0, MAX_REDIRECT_CSV_ROWS);
+      for (const row of parsed.rows.slice(MAX_REDIRECT_CSV_ROWS)) {
+        problems.push({ line: row.line, reason: 'too_many_rows' });
+      }
+      const results = [];
+      if (input.dry_run !== true) {
+        const options: BulkCreateInput = {
+          items: [],
+          origin: 'import',
+          ...(input.on_conflict === undefined ? {} : { on_conflict: input.on_conflict }),
+        };
+        for (const row of rows) {
+          try {
+            results.push({
+              line: row.line,
+              ...(await db.transaction(() => createItem(row.item, options, context))),
+            });
+          } catch (error) {
+            results.push({
+              line: row.line,
+              status: 'failed' as const,
+              redirect_id: null,
+              error: itemError(error),
+            });
+          }
+        }
+      }
+      return { rows: rows.length, problems, results };
+    }) satisfies OperationHandler<typeof redirectsFromCsvText>,
 
     bulkDelete: (async (input, context) =>
       eachId(input.ids, (id) =>

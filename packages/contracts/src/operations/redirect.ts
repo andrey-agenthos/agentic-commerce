@@ -308,6 +308,83 @@ export const storefrontRedirectLookup = registry.define({
   mcp: { exclude: true },
 });
 
+export const MAX_REDIRECT_CSV_ROWS = 1000;
+
+export const redirectsFromCsvText = registry.define({
+  name: 'redirects.from_csv_text',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Create redirects from CSV text',
+  summary:
+    'Reads CSV text (≤ 1 000 rows, comma or semicolon, header row) with the columns `source` and `target`, optional `status` (301 default; 410 needs an empty target) and `match` (exact default, prefix, pattern), and creates the redirects in batches of 100 as `url_redirect.bulk_create` does with `origin: import`. A target starting with `/` is a path, `http(s)://` an external URL. `dry_run` only reads the rows. Answers the unreadable lines and, per created row, its CSV line and result.',
+  input: z.object({
+    csv: z.string().min(1).max(500_000),
+    on_conflict: z.enum(REDIRECT_BULK_CONFLICT_VALUES).optional(),
+    dry_run: z.boolean().optional(),
+  }),
+  output: z.object({
+    rows: z.number().int(),
+    problems: z.array(
+      z.object({
+        line: z.number().int(),
+        reason: z.enum(['columns', 'source', 'target', 'status', 'match', 'too_many_rows']),
+      }),
+    ),
+    results: z.array(
+      z.object({
+        line: z.number().int(),
+        status: z.enum(['created', 'updated', 'skipped', 'failed']),
+        redirect_id: z.string().nullable(),
+        error: BulkItemError.nullable(),
+      }),
+    ),
+  }),
+  permissions: ['seo:write'],
+});
+
+export const ROUTE_RESULT_TYPES = ['entity', 'redirect', 'gone', 'not_found'] as const;
+
+export const RouteResultSchema = z.object({
+  type: z.enum(ROUTE_RESULT_TYPES),
+  /** 200 for an entity, the redirect's 301/302/307/308, 410 or 404. */
+  status: z.number().int(),
+  /** With `entity`: what to render. */
+  entity: z
+    .object({
+      type: z.enum(['home', 'product', 'category', 'collection', 'brand', 'page']),
+      id: z.string().nullable(),
+      slug: z.string().nullable(),
+    })
+    .nullable(),
+  locale: z.string().nullable(),
+  /** With `entity`: the path the storefront should show (canonical form in the locale). */
+  canonical_path: z.string().nullable(),
+  /** With `redirect`: relative path or absolute URL. */
+  location: z.string().nullable(),
+  /** With `redirect`: the rule that answered; null for a canonical-form redirect. */
+  redirect_id: z.string().nullable(),
+});
+export type RouteResult = z.infer<typeof RouteResultSchema>;
+
+export const storefrontRouteResolve = registry.define({
+  name: 'storefront_route.resolve',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Resolve a storefront path',
+  summary:
+    "One call for a storefront catch-all route (§8.4.3, US-F21-30): the entity a path names (product, category, collection, brand, page or home) when it is visible in the channel, else the redirect for it, else 410 (gone) or 404 (not found). Forced redirects win over entities; a path in the form of another locale redirects to the locale's own path. A matched redirect counts a hit.",
+  input: z.object({
+    path: z.string().min(1).max(2048),
+    channel: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: RouteResultSchema,
+  http: { method: 'GET', path: '/route' },
+  channelScoped: true,
+  permissions: [],
+  mcp: { exclude: true },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Events (§10.1)
 

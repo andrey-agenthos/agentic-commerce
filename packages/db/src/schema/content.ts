@@ -21,6 +21,7 @@ import {
   timestamptz,
   type ActorType,
 } from '../columns.js';
+import { newId } from '../id.js';
 import { attribute, attributeGroup } from './attributes.js';
 import { category } from './categories.js';
 import { brand, collection } from './collections.js';
@@ -725,3 +726,97 @@ export const seoSettings = pgTable(
   ],
 );
 export type SeoSettingsRow = typeof seoSettings.$inferSelect;
+
+// F21 §5.10–5.11 SEO audit (F21.10): one row per run and the current state of every issue,
+// upserted per run by fingerprint.
+
+export const SEO_AUDIT_TRIGGERS = ['schedule', 'manual', 'api'] as const;
+export const SEO_AUDIT_RUN_STATUSES = [
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'canceled',
+] as const;
+export const SEO_AUDIT_SEVERITIES = ['error', 'warning', 'info'] as const;
+export const SEO_AUDIT_ISSUE_STATUSES = ['open', 'ignored', 'resolved'] as const;
+export const SEO_AUDIT_ENTITY_TYPES = [
+  'product',
+  'product_variant',
+  'category',
+  'collection',
+  'brand',
+  'page',
+  'menu_item',
+  'url_redirect',
+  'asset',
+  'seo_settings',
+] as const;
+
+export const seoAuditRun = pgTable(
+  'seo_audit_run',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    trigger: text('trigger', { enum: SEO_AUDIT_TRIGGERS }).notNull(),
+    scope: jsonb('scope').$type<JsonObject>().notNull().default({}),
+    status: text('status', { enum: SEO_AUDIT_RUN_STATUSES }).notNull().default('queued'),
+    progress: jsonb('progress').$type<JsonObject>().notNull().default({}),
+    summary: jsonb('summary').$type<JsonObject>().notNull().default({}),
+    started_at: timestamptz('started_at'),
+    finished_at: timestamptz('finished_at'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+    error_message: text('error_message'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('ix_seo_audit_run_created').on(t.environment_id, t.created_at.desc()),
+  ],
+);
+export type SeoAuditRunRow = typeof seoAuditRun.$inferSelect;
+
+export const seoAuditIssue = pgTable(
+  'seo_audit_issue',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    fingerprint: text('fingerprint').notNull(),
+    code: text('code').notNull(),
+    severity: text('severity', { enum: SEO_AUDIT_SEVERITIES }).notNull(),
+    entity_type: text('entity_type', { enum: SEO_AUDIT_ENTITY_TYPES }).notNull(),
+    entity_id: uuid('entity_id').notNull(),
+    entity_label: text('entity_label').notNull(),
+    channel_id: uuid('channel_id'),
+    locale: text('locale'),
+    details: jsonb('details').$type<JsonObject>().notNull().default({}),
+    /** md5 of `details`: an ignored issue re-opens when its details change (AC-F21-27). */
+    details_hash: text('details_hash').notNull(),
+    status: text('status', { enum: SEO_AUDIT_ISSUE_STATUSES }).notNull().default('open'),
+    ignored_reason: text('ignored_reason'),
+    ignored_by_type: text('ignored_by_type').$type<ActorType>(),
+    ignored_by_id: uuid('ignored_by_id'),
+    first_seen_run_id: uuid('first_seen_run_id')
+      .notNull()
+      .references(() => seoAuditRun.id, { onDelete: 'cascade' }),
+    last_seen_run_id: uuid('last_seen_run_id')
+      .notNull()
+      .references(() => seoAuditRun.id, { onDelete: 'cascade' }),
+    first_seen_at: timestamptz('first_seen_at').notNull(),
+    last_seen_at: timestamptz('last_seen_at').notNull(),
+    resolved_at: timestamptz('resolved_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('ux_seo_audit_issue_fingerprint').on(t.environment_id, t.fingerprint),
+    index('ix_seo_audit_issue_status').on(t.environment_id, t.status, t.severity, t.code),
+    index('ix_seo_audit_issue_entity').on(t.environment_id, t.entity_type, t.entity_id),
+    check('seo_audit_issue_label', sql`char_length(${t.entity_label}) <= 255`),
+    check(
+      'seo_audit_issue_reason',
+      sql`${t.ignored_reason} IS NULL OR char_length(${t.ignored_reason}) <= 500`,
+    ),
+  ],
+);
+export type SeoAuditIssueRow = typeof seoAuditIssue.$inferSelect;

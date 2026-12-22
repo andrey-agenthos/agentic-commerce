@@ -36,3 +36,4 @@ export type {
   RichTextDocument,
   Warning,
 } from './types.js';
+export { markdownInline, markdownToBlocks } from './markdown.js';

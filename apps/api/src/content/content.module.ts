@@ -27,6 +27,9 @@ import {
   storefrontPageGet,
   storefrontMenuGet,
   storefrontRedirectLookup,
+  storefrontRouteResolve,
+  contentDraftPage,
+  redirectsFromCsvText,
   storefrontRobotsTxt,
   storefrontSitemapEntries,
   storefrontSitemapIndex,
@@ -41,6 +44,11 @@ import {
   urlRedirectTest,
   urlRedirectUpdate,
   storefrontPageList,
+  seoAuditIgnore,
+  seoAuditIssues,
+  seoAuditRunOp,
+  seoAuditRuns,
+  seoAuditUnignore,
   seoSettingsGet,
   seoSettingsPreviewTitle,
   seoSettingsUpdate,
@@ -65,9 +73,11 @@ import {
 import { storefrontMenuHandlers } from './storefront-menus.js';
 import { redirectHandlers } from './redirect.handlers.js';
 import { seoMetaHandlers } from './seo-meta.js';
+import { seoAuditHandlers } from './seo-audit.js';
 import { seoSettingsHandlers } from './seo-settings.js';
 import { sitemapHandlers } from './sitemaps.js';
 import { englishStarterTexts, installStarterHandler } from './starters.js';
+import { pageRenderer } from './page-render.js';
 import { storefrontPageHandlers } from './storefront.js';
 import { storefrontRedirectHandlers } from './storefront-redirects.js';
 
@@ -127,6 +137,7 @@ export class ContentModule implements OnModuleInit {
     );
     const pages = pageHandlers(this.deps);
     this.handlers.implement(pageCreate, pages.create);
+    this.handlers.implement(contentDraftPage, pages.draft);
     this.handlers.implement(pageUpdate, pages.update);
     this.handlers.implement(pageGet, pages.get);
     this.handlers.implement(pageList, pages.list);
@@ -135,7 +146,9 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(pageDelete, pages.delete);
     this.handlers.implement(pageRestore, pages.restore);
     this.handlers.implement(pageTranslate, pages.translate);
-    const storefront = storefrontPageHandlers();
+    const storefront = storefrontPageHandlers(
+      pageRenderer(this.handlers, new OperationStorefrontReads(this.handlers)),
+    );
     this.handlers.implement(storefrontPageGet, storefront.get);
     this.handlers.implement(storefrontPageList, storefront.list);
     const menus = menuHandlers(this.deps);
@@ -159,6 +172,7 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(urlRedirectDelete, redirects.delete);
     this.handlers.implement(urlRedirectTest, redirects.test);
     this.handlers.implement(urlRedirectBulkCreate, redirects.bulkCreate);
+    this.handlers.implement(redirectsFromCsvText, redirects.fromCsv);
     this.handlers.implement(urlRedirectBulkDelete, redirects.bulkDelete);
     this.handlers.implement(urlRedirectBulkEnable, redirects.bulkEnable);
     this.handlers.implement(urlRedirectBulkDisable, redirects.bulkDisable);
@@ -168,6 +182,7 @@ export class ContentModule implements OnModuleInit {
       this.handlers,
     );
     this.handlers.implement(storefrontRedirectLookup, storefrontRedirects.lookup);
+    this.handlers.implement(storefrontRouteResolve, storefrontRedirects.route);
     const sitemaps = sitemapHandlers(this.handlers);
     this.handlers.implement(storefrontSitemapIndex, sitemaps.index);
     this.handlers.implement(storefrontSitemapEntries, sitemaps.entries);
@@ -175,6 +190,12 @@ export class ContentModule implements OnModuleInit {
     const seo = seoSettingsHandlers(this.deps);
     this.handlers.implement(seoSettingsGet, seo.get);
     this.handlers.implement(seoSettingsUpdate, seo.update);
+    const audit = seoAuditHandlers(this.deps, this.handlers);
+    this.handlers.implement(seoAuditRunOp, audit.run);
+    this.handlers.implement(seoAuditRuns, audit.runs);
+    this.handlers.implement(seoAuditIssues, audit.issues);
+    this.handlers.implement(seoAuditIgnore, audit.ignore);
+    this.handlers.implement(seoAuditUnignore, audit.unignore);
     const meta = seoMetaHandlers({
       handlers: this.handlers,
       reads: new OperationStorefrontReads(this.handlers),

@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
+import { PublicAssetSchema } from './media-delivery.js';
 import { registry } from './registry.js';
 
 export const STRUCTURED_DATA_TYPE_VALUES = [
@@ -439,6 +440,28 @@ export const pageCreate = registry.define({
   permissions: ['pages:write'],
 });
 
+export const contentDraftPage = registry.define({
+  name: 'content.draft_page',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Draft a page from a markdown outline',
+  summary:
+    'Creates a **draft** page of a page type (`ptp_…` or `slug:<type slug>`) from a markdown outline: headings, paragraphs, bulleted and numbered lists, quotes, `---`, images by asset id (`![alt](ast_…)`) and bold, italic, code and links (`entity:product/prd_…` links to an entity). The blocks are normalized like `page.create` content; stripped markup comes back in `warnings`. Publish it with `page.publish` after review.',
+  input: z.object({
+    page_type_id: Reference,
+    title: z.string().min(1).max(255),
+    slug: z.string().min(1).max(255).optional(),
+    outline: z.string().min(1).max(50_000),
+    excerpt: Nullable(z.string().max(500)),
+    parent_page_id: Nullable(Reference),
+    seo_title: Nullable(z.string().max(70)),
+    seo_description: Nullable(z.string().max(300)),
+  }),
+  output: PageSchema,
+  permissions: ['pages:write'],
+  http: { method: 'POST', path: '/content/draft-page', success: 201 },
+});
+
 export const pageUpdate = registry.define({
   name: 'page.update',
   surface: 'admin',
@@ -607,7 +630,7 @@ export const storefrontPageGet = registry.define({
   kind: 'read_action',
   title: 'Get a page',
   summary:
-    'One page visible in the channel and locale (BR-F21-07) by `id` or `slug` (a translated slug of the locale resolves too); NOT_FOUND otherwise.',
+    'One page visible in the channel and locale (BR-F21-07) by `id` or `slug` (a translated slug of the locale resolves too); NOT_FOUND otherwise. `content_format: html` adds the content as HTML (entity links resolved to storefront paths, product and grid blocks as placeholders); `expand_assets` adds the public assets the content uses.',
   input: z
     .object({
       id: z.string().min(1).max(300).optional(),
@@ -615,11 +638,22 @@ export const storefrontPageGet = registry.define({
       page_type: z.string().min(1).max(128).optional(),
       channel: z.string().min(1).max(100).optional(),
       locale: Locale.optional(),
+      /** §8.1.5: `html` adds `content_html`, rendered with links resolved for the channel. */
+      content_format: z.enum(['json', 'html']).optional(),
+      /** Adds `assets`: the public assets the content uses (F09 PublicAsset). */
+      expand_assets: z
+        .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+        .optional(),
     })
     .refine((v) => (v.id === undefined) !== (v.slug === undefined), {
       error: 'Exactly one of id and slug.',
     }),
-  output: StorefrontPageSchema,
+  output: StorefrontPageSchema.extend({
+    /** With `content_format: html`; null otherwise. */
+    content_html: z.string().nullable().optional(),
+    /** With `expand_assets`: the content's public assets; null otherwise. */
+    assets: z.array(PublicAssetSchema).nullable().optional(),
+  }),
   http: { method: 'GET', path: '/page' },
   channelScoped: true,
   ...STOREFRONT,

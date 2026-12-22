@@ -2,13 +2,14 @@ import {
   ApiError,
   decodePublicId,
   encodePublicId,
+  type PublicAsset,
   type StorefrontPage,
   type storefrontPageGet,
   type storefrontPageList,
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
-import type { OperationHandler } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import { pag, pagePath } from './pages.js';
 
@@ -158,6 +159,39 @@ export async function visiblePages(
 }
 
 /**
+ * §8.4.3 step 3 for pages: the visible page of a routable type whose path in the locale is
+ * `path` (without locale prefix). The last segment is the slug (or a translated slug of any
+ * locale); the full path decides, so a child page only answers under its parents.
+ */
+export async function visiblePageByPath(
+  environmentId: string,
+  path: string,
+  channel: { id: string; locale: string; defaultLocale: string },
+): Promise<{ page: StorefrontPage; matchedLocale: string } | null> {
+  const clean = path.replace(/\/$/, '');
+  const slug = decodeURIComponent(clean.split('/').pop() ?? '');
+  if (slug === '') return null;
+  const found = await db.execute<PageRow>(sql`select p.* from page p
+    join page_type pt on pt.id = p.page_type_id
+    where p.environment_id = ${environmentId} and pt.is_routable and ${VISIBLE(channel.id)}
+      and (p.slug = ${slug} or exists (select 1 from page_translation t
+        where t.page_id = p.id and t.slug = ${slug} and t.status = 'published'))
+    limit 20`);
+  const rows = found.rows.map(dated);
+  if (rows.length === 0) return null;
+  const pages = await present(rows, channel.locale, channel.defaultLocale, channel.id);
+  for (const page of pages) {
+    if (page.path === clean) return { page, matchedLocale: channel.locale };
+  }
+  // The path of another locale (a translated slug): the caller redirects to the locale's path.
+  for (const page of pages) {
+    const other = page.alternates.find((entry) => entry.path === clean);
+    if (other) return { page, matchedLocale: other.locale };
+  }
+  return null;
+}
+
+/**
  * The ids of pages that belong in the channel's sitemap (F21.9): visible, of a routable page type
  * with `include_in_sitemap`, not `noindex`; by id, so sitemap files keep their content.
  */
@@ -170,7 +204,16 @@ export async function sitemapPageIds(environmentId: string, channelId: string): 
   return found.rows.map((row) => row.id);
 }
 
-export function storefrontPageHandlers() {
+/** F21.11 extras of `storefront_page.get` (page-render.ts), injected to keep this file free of reads. */
+export type PageExtrasRenderer = (
+  page: StorefrontPage,
+  channel: { id: string; locale: string; defaultLocale: string },
+  environmentId: string,
+  context: OperationContext,
+  options: { html: boolean; assets: boolean },
+) => Promise<{ content_html: string | null; assets: PublicAsset[] | null }>;
+
+export function storefrontPageHandlers(extras?: PageExtrasRenderer) {
   async function typeFilter(environmentId: string, slug: string | undefined) {
     if (slug === undefined) return sql`true`;
     const [type] = await db
@@ -210,7 +253,13 @@ export function storefrontPageHandlers() {
     if (!row) throw notFound();
     const [page] = await present([dated(row)], channel.locale, channel.defaultLocale, channel.id);
     if (!page) throw notFound();
-    return page;
+    const html = input.content_format === 'html';
+    const assets = input.expand_assets === true;
+    if (!extras || (!html && !assets)) return page;
+    return {
+      ...page,
+      ...(await extras(page, channel, environment.id, context, { html, assets })),
+    };
   };
 
   const list: OperationHandler<typeof storefrontPageList> = async (input, context) => {
