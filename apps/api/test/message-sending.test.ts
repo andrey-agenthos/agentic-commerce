@@ -3,6 +3,7 @@ import { db, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveAutomationDependencies } from '../src/automations/ports.js';
 import {
+  dispatchTick,
   enqueueMessage,
   MessageDispatcher,
   messageId,
@@ -638,5 +639,69 @@ describe('provider webhooks and tracking', () => {
     expect(
       deliverability.by_provider.find((g) => g.domain_group === 'other')?.bounced,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe('a message left sending by a crash', () => {
+  /** Dispatches up to the provider call, then "crashes": the call is never made or recorded. */
+  async function crashed(): Promise<{ id: string; email: string }> {
+    const shopper = await customer();
+    await subscribe(shopper.id, 'email');
+    return app.inEnvironment(async () => {
+      const { row } = await enqueueMessage(
+        resolveAutomationDependencies(options),
+        systemActor(),
+        app.env.id,
+        {
+          channel: 'email',
+          messageClass: 'marketing',
+          sourceType: 'journey',
+          customerId: shopper.uuid,
+          templateId: decodePublicId('tpl', marketingTemplate) as string,
+          topicId: decodePublicId('stp', promotions) as string,
+          idempotencyKey: `test:${String((sequence += 1))}`,
+        },
+      );
+      expect(await dispatcher().dispatchOne(env(), row.id, systemActor(), () => undefined)).toBe(
+        'sending',
+      );
+      return { id: messageId(row.id), email: shopper.email };
+    });
+  }
+  const minutes = (count: number) => new Date(now.getTime() + count * 60_000);
+
+  it('is marked failed after a while and never sent', async () => {
+    const { id, email } = await crashed();
+    const sentToThem = () =>
+      sends.filter((sent) => (sent.input['to'] as { email: string }[])[0]?.email === email);
+    now = minutes(14);
+    await dispatchTick(dispatcher(), now);
+    expect((await getMessage(id)).status).toBe('sending');
+    now = minutes(2);
+    await dispatchTick(dispatcher(), now);
+    const failed = await getMessage(id);
+    expect(failed).toMatchObject({ status: 'failed', error_code: 'send_unconfirmed' });
+    expect(failed.events.map((e) => e.event_type)).toContain('failed');
+    now = minutes(60);
+    await dispatchTick(dispatcher(), now);
+    expect(sentToThem()).toEqual([]);
+    const emitted = (await app.eventsOf('message.failed')).filter(
+      (event) => (event.data as { message_id: string }).message_id === id,
+    );
+    expect(emitted).toHaveLength(1);
+
+    // The provider had it after all: its report corrects the message.
+    const response = await webhook(emailConfig, [
+      {
+        type: 'message.delivered',
+        message_id: id,
+        provider_message_id: 'pm-late',
+        provider_event_id: `late-${id}`,
+        recipient: null,
+        occurred_at: now.toISOString(),
+      },
+    ]);
+    expect(response.statusCode).toBe(200);
+    expect(await getMessage(id)).toMatchObject({ status: 'delivered', error_code: null });
   });
 });

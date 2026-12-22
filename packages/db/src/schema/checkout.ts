@@ -160,6 +160,8 @@ export const checkout = pgTable(
     origin: text('origin').$type<CheckoutOrigin>().notNull().default('storefront'),
     customer_id: uuid('customer_id').references(() => customer.id, { onDelete: 'set null' }),
     email: citext('email'),
+    /** A code from a recovery link that needs the shopper's email or account first (F15 §8.11). */
+    pending_voucher_code: text('pending_voucher_code'),
     email_captured_at: timestamptz('email_captured_at'),
     phone: text('phone'),
     locale: text('locale'),

@@ -4033,6 +4033,30 @@ One-time emails and automations do not depend on each other, so either can ship 
 - Admin: Settings › Notifications (`/settings/notifications`, `apps/admin/src/features/notification-settings`): grouped table with a switch per channel (a tooltip marks channels without an active provider), template link, status, per-sales-channel override count, the BR-F19-103 confirmation and the missing-email-provider warning; the drawer edits enabled, delay, minimum order total, BCC (customer email), extra staff recipients, attach invoice, reset to default and "Send again" for an order or customer id. Choosing another template or sender, staff user/role pickers, the sales-channel switcher and "Send test with a recent order" are **not yet** in the drawer (the API accepts them).
 - **Not yet:** `notification.dispatch` as a registry operation (callers use `dispatchNotification` in-process), `attach_invoice_pdf` (stored, no attachment until F18 invoices), push/WhatsApp/Viber delivery (F19.23), setting `superseded_by_journey_id` when a recipe is activated (BR-F19-104, F19.14 recipes), the setup-guide step (F25) and the dashboard-wide provider warning outside the settings screen.
 
+**F19.13 (automations: model, validator, publish), part 1**
+
+- Tables `journey`, `journey_version`, `journey_enrollment`, `journey_step_execution`, `journey_node_stat`, `scheduled_wakeup` and `journey_signal` live in `packages/db/src/schema/journeys.ts`. Only the columns the campaigns MVP uses; A/B, holdout, split, wait-for-event, schedules and `migrate` add theirs.
+- The graph schema and the validator (`validateJourney`, pure) are in `packages/contracts/src/journeys/`; the dashboard can call the same validator. A published version is immutable (trigger `journey_version_immutable`).
+- `journey.draft_get`, `journey.validate` and `journey.stats` are `read_action` operations (`…/draft-get`, `…/validate`, `…/stats`).
+
+**F19.14 (execution engine), part 1**
+
+- The engine is in `apps/api/src/journeys`: `interpreter.ts` (pure `decide`), `runtime.ts` (business state, shared), `steps/`, `executor.ts` (the port), `engine/postgres` and `engine/memory-executor.ts`. `test/journey-executor.contract.test.ts` runs one contract against both engines and checks the import boundary (AC-F19-100).
+- Each enrollment records its engine (`journey_enrollment.engine`, EP-6). Callers hold one port, `RoutingJourneyExecutor`, which passes every call to the adapter the enrollment names; an unknown name is an error. New enrollments get `JourneysModuleOptions.defaultEngine` (`postgres`), and more engines are registered with `engines`. The tick job drives the Postgres engine only; another engine runs itself.
+- There are no lease columns: a timer is taken with `for update skip locked` and its step runs in that transaction. A crash rolls back the whole turn, so a step is either done and recorded or not started. `journey_step_execution` is not partitioned yet.
+- Events reach the engine as §16.1 F19.12 does it: the worker consumer `journeys` stores them in `journey_signal` (once per event id); job `automations.journey_tick` (every 5 s, processed by the API, which holds the operations the steps call) routes the signals first and then runs the due timers.
+- Exit conditions, goals and entries compare the event's `customer_id`; a guest's event is resolved to a guest profile by email.
+- **Not yet:** holdout, wait-for-event, A/B, split, schedules, frequency of one automation per order, `migrate`, simulation. The `segment_entered` trigger and `segment` conditions use the ports `AudienceEntrySource` and `ConditionEvaluator` (F19.5 binds them); `startingAudienceIds()` answers which audiences live automations start from.
+
+**F19.15 (steps), part 1**
+
+- `send_email` queues one message per step execution (idempotency key = step key). A dispatch guard repeats the checks of BR-F19-160 and 169 when a message that waited is about to leave: the run was not taken out, the automation is not paused, the cart or order still stands, the codes it shows are still usable.
+- The dispatch job now commits a message as `sending` in one transaction and calls the provider in the next, so a crash cannot send it again. A message still `sending` after 15 minutes is marked `failed` with `error_code` `send_unconfirmed` (event `message.failed`) by the same job and never resent. A later `message.delivered` or `message.bounced` report, matched by our message id, corrects it and its daily counts.
+- A template reads the code issued last as `coupon` and a step's code as `coupons.<key>` (also `coupons['<key>']`). Either way the used and expired check, the guard at send time and the `voucher` on the cart link apply; with several codes the link carries the one issued last among those shown. The enrollment remembers it (`context.last_coupon`). Without a code `coupon` is absent, and the template decides (the discount block aborts, so the email is dropped `aborted_by_template`).
+- `issue_coupon` calls `voucher.issue_personal_code` with the customer **and their email**, so that a shopper who types that email on another device can use the code (AC-F19-97). `min_days_between_codes` counts earlier successful code steps of the customer in the same automation.
+- Cart link: F15 `checkout.recover` takes `voucher_code` (F15 §8.11).
+- **Not yet:** AC-F19-94 and 95 and the end-to-end AC-F19-97 need the ready-made automations and the storefront passing `voucher`; showing why an email was skipped needs the automation screen (the reason is in the step execution and the message event).
+
 ---
 
 ## 17. Open questions

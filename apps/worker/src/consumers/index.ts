@@ -5,6 +5,7 @@ import { automationProfileConsumer } from './automation.js';
 import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
 import { discountCatalogConsumer } from './discounts.js';
+import { journeyConsumer } from './journeys.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
@@ -46,4 +47,6 @@ export const consumers: ConsumerDefinition[] = [
   analyticsSalesConsumer,
   // F22.4 §8.11: catalogue changes become search index tasks.
   searchIndexingConsumer,
+  // F19.14: events that start, stop or convert automations.
+  journeyConsumer,
 ];
