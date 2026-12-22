@@ -241,5 +241,20 @@ describe('returns (F18.11)', () => {
     expect(errorOf(await post(`/return/${approved.id}/approve`, {}))).toMatchObject({
       code: 'STATE_TRANSITION',
     });
+
+    // §12.5: the dashboard list filters through the generic `filter`.
+    const query = (filter: Json) =>
+      app.call(admin, 'GET', `/return?filter=${encodeURIComponent(JSON.stringify(filter))}`);
+    const byStatus = ok<{ items: ReturnBody[] }>(
+      await query({
+        and: [{ status: { in: ['cancelled'] } }, { number: { eq: approved.number } }],
+      }),
+    );
+    expect(byStatus.items.map((item) => item.id)).toEqual([approved.id]);
+    const none = ok<{ items: ReturnBody[] }>(
+      await query({ and: [{ status: { eq: 'requested' } }, { number: { eq: approved.number } }] }),
+    );
+    expect(none.items).toEqual([]);
+    expect(errorOf(await query({ carrier: { eq: 'x' } }))).toMatchObject({ code: 'INVALID' });
   });
 });

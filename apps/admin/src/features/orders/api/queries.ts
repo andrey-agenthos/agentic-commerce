@@ -1,8 +1,11 @@
 import {
   channelList,
   channelOrderSettingsGet,
+  draftOrderGet,
+  orderEditGet,
   orderGet,
   orderTimeline,
+  returnGet,
   returnReasonList,
 } from '@commerce/contracts';
 import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
@@ -42,5 +45,22 @@ export function allReturnReasonsQuery(client: ApiClientOptions, environmentId: s
 export function draftChannelsQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, channelList, { first: 100 }),
+  );
+}
+
+/** F18 §12.5: one return with its lines. */
+export function returnQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(operationQueryOptions({ ...client, environmentId }, returnGet, { id }));
+}
+
+/** F18 §12.6: one draft order with what completion still needs. */
+export function draftQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(operationQueryOptions({ ...client, environmentId }, draftOrderGet, { id }));
+}
+
+/** F18 §12.7: one order edit with its staged operations and last preview. */
+export function orderEditQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, orderEditGet, { edit_id: id }),
   );
 }

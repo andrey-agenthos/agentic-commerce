@@ -25,6 +25,7 @@ import {
 import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { environmentOf, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { currencyDecimals, formatAmount, parseAmount, toNumeric } from '../payments/money.js';
 import {
@@ -356,6 +357,24 @@ function omitKeys<T extends object, K extends keyof T>(value: T, keys: readonly 
 }
 
 const RETURN_SORT: SortColumns = { id: sql`r.id`, requested_at: sql`r.requested_at` };
+/** §12.5: the dashboard list filters through the generic `filter` as well as the typed inputs. */
+const RETURN_FILTERS = {
+  number: ['eq', 'in', 'starts_with'],
+  status: ['eq', 'neq', 'in', 'nin'],
+  return_method: ['eq', 'in'],
+  requested_at: ['lt', 'lte', 'gt', 'gte', 'between'],
+} as const;
+const RETURN_FILTER_COLUMNS: FilterColumns = {
+  id: { expr: sql`r.id`, type: 'uuid', prefix: 'ret' },
+  /** Returns carry no external reference: the universal filter matches nothing. */
+  external_reference: { expr: sql`null::text`, type: 'text' },
+  created_at: { expr: sql`r.created_at`, type: 'timestamp' },
+  updated_at: { expr: sql`r.updated_at`, type: 'timestamp' },
+  number: { expr: sql`r.number`, type: 'text' },
+  status: { expr: sql`r.status`, type: 'text' },
+  return_method: { expr: sql`r.return_method`, type: 'text' },
+  requested_at: { expr: sql`r.requested_at`, type: 'timestamp' },
+};
 
 export function returnHandlers(deps: OrderDependencies) {
   const refunds = refundHandlers(deps);
@@ -792,6 +811,7 @@ export function returnHandlers(deps: OrderDependencies) {
   const list = (async (input, context) => {
     const environment = environmentOf(context);
     const resolved = resolveList(input, {
+      filters: RETURN_FILTERS,
       sortable: ['requested_at'],
       defaultSort: [{ field: 'requested_at', direction: 'desc' }],
     });
@@ -802,13 +822,13 @@ export function returnHandlers(deps: OrderDependencies) {
     const reason = input.reason_id ? (uuidOf('rrs', input.reason_id) ?? '') : null;
     const cursorQuery = {
       op: 'return.list',
-      filter: { order, warehouse, reason, status: input.status ?? null },
+      filter: { order, warehouse, reason, status: input.status ?? null, where: resolved.filter },
       sort: resolved.sort,
     };
     const after = resolved.after ? context.cursors.verify(resolved.after, cursorQuery) : undefined;
     const found = await db.execute<{ id: string; requested_at: Date }>(sql`
       select r.id, r.requested_at from order_return r
-      where true
+      where ${predicateToSql(resolved.filter, RETURN_FILTER_COLUMNS)}
         ${order !== null ? sql`and r.order_id = ${order}` : sql``}
         ${warehouse !== null ? sql`and r.return_warehouse_id = ${warehouse}` : sql``}
         ${reason !== null ? sql`and exists (select 1 from order_return_line l where l.return_id = r.id and l.reason_id = ${reason})` : sql``}

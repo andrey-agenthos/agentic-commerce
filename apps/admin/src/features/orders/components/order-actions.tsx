@@ -22,6 +22,8 @@ import {
 import { orderMessages as m } from '../messages';
 import { FulfillAction } from './order-fulfillments';
 import { PlaceHoldAction } from './order-hold';
+import { EditOrderAction } from './order-edit-action';
+import { CreateReturnAction } from './order-return';
 
 type Props = {
   client: ApiClientOptions & { environmentId: string };
@@ -162,6 +164,8 @@ export function OrderActions({ client, order }: Props) {
           {t(m.cancel.cancelItems)}
         </Button>
       ) : null}
+      {actions.has('edit') ? <EditOrderAction client={client} order={order} /> : null}
+      {actions.has('return') ? <CreateReturnAction client={client} order={order} /> : null}
       {actions.has('hold') ? <PlaceHoldAction client={client} order={order} /> : null}
       {actions.has('cancel') ? (
         <Button

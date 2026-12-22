@@ -2,224 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
-
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-
-const PAGE = {
-  page_info: {
-    has_next_page: false,
-    has_previous_page: false,
-    start_cursor: null,
-    end_cursor: null,
-  },
-  total_count: 1,
-  total_count_is_estimate: false,
-};
-const NG = { net: '81.30', gross: '100.00' };
-const ADDRESS = {
-  first_name: 'Ana',
-  last_name: 'Kovač',
-  company_name: null,
-  street_address_1: 'Kralja Petra I 1',
-  street_address_2: null,
-  city: 'Banja Luka',
-  city_area: null,
-  postal_code: '78000',
-  country: 'BA',
-  country_area: null,
-  phone: null,
-  vat_id: null,
-};
-
-const SUMMARY = {
-  id: 'ord_1',
-  number: '1042',
-  status: 'unfulfilled',
-  origin: 'checkout',
-  placed_at: '2026-12-02T10:15:00.000Z',
-  customer: { id: null, name: 'Ana Kovač', email: 'ana@example.com', is_guest: true },
-  channel: { id: 'chn_1', code: 'BA', slug: 'ba', color: null },
-  charge_status: 'none',
-  authorize_status: 'none',
-  refund_status: 'none',
-  shipment_status: 'none',
-  total: { amount: '110.00', currency: 'BAM' },
-  items_quantity: 2,
-  delivery_type: 'shipping',
-  shipping_method_name: 'Courier',
-  tags: ['vip'],
-  risk_level: 'unknown',
-  is_on_hold: false,
-  is_test: false,
-  promised_delivery_max_on: null,
-  external_reference: null,
-  metadata: {},
-  version: 1,
-  created_at: '2026-12-02T10:15:00.000Z',
-  updated_at: '2026-12-02T10:15:00.000Z',
-};
-
-const ORDER = {
-  id: 'ord_1',
-  number: '1042',
-  draft_number: null,
-  status: 'unfulfilled',
-  origin: 'checkout',
-  reissue_reason: null,
-  original_order_id: null,
-  channel: { id: 'chn_1', slug: 'ba', code: 'BA', currency: 'BAM', color: null },
-  customer: {
-    id: null,
-    email: 'ana@example.com',
-    first_name: 'Ana',
-    last_name: 'Kovač',
-    is_guest: true,
-  },
-  customer_email: 'ana@example.com',
-  customer_phone: null,
-  customer_locale: 'bs',
-  customer_note: 'Ring twice',
-  billing_address: ADDRESS,
-  shipping_address: ADDRESS,
-  requires_shipping: true,
-  currency: 'BAM',
-  prices_entered_with_tax: true,
-  display_gross_prices: true,
-  lines: [
-    {
-      id: 'orl_1',
-      sort: 0,
-      variant_id: null,
-      product_id: null,
-      product_type_kind: 'standard',
-      product_name: 'Linen shirt',
-      variant_name: 'M',
-      translated_product_name: null,
-      translated_variant_name: null,
-      sku: 'SHIRT-M',
-      gtin: null,
-      attributes: [],
-      category_name: null,
-      brand_name: null,
-      thumbnail_asset_id: null,
-      is_shipping_required: true,
-      quantity: 2,
-      quantity_cancelled: 0,
-      quantity_fulfilled: 0,
-      quantity_in_pending_fulfillments: 0,
-      quantity_to_fulfill: 2,
-      quantity_returned: 0,
-      quantity_refunded: 0,
-      quantity_allocated: 0,
-      quantity_backordered: 0,
-      undiscounted_unit_price: { net: '40.65', gross: '50.00' },
-      unit_price: { net: '40.65', gross: '50.00' },
-      unit_discount: null,
-      line_subtotal: NG,
-      order_discount_allocated: '0.00',
-      total_price: NG,
-      tax: { rate: '0.2300', amount: '18.70', class: null, country: null },
-      is_gift: false,
-      is_gift_card: false,
-      is_preorder: false,
-      preorder_ships_on: null,
-      bundle_parent_line_id: null,
-      fulfillment_status: 'unfulfilled',
-      unit_cost: null,
-      is_price_overridden: false,
-      price_override_reason: null,
-      metadata: {},
-    },
-  ],
-  discounts: [],
-  delivery: {
-    type: 'shipping',
-    method: { id: null, name: 'Courier' },
-    collection_point_warehouse_id: null,
-    snapshot: null,
-    estimate: { min_date: null, max_date: null },
-    total_weight_grams: '0.000',
-  },
-  totals: {
-    undiscounted_subtotal: NG,
-    subtotal: NG,
-    order_discount: '0.00',
-    line_discount: '0.00',
-    shipping: {
-      net: '8.13',
-      gross: '10.00',
-      undiscounted_gross: '10.00',
-      tax_rate: '0.2300',
-      tax: '1.87',
-      discount: '0.00',
-    },
-    total: { net: '89.43', gross: '110.00' },
-    undiscounted_total: { net: '89.43', gross: '110.00' },
-    tax: '20.57',
-    total_discount: '0.00',
-  },
-  payment: {
-    charge_status: 'none',
-    authorize_status: 'none',
-    refund_status: 'none',
-    total_authorized: '0.00',
-    total_charged: '0.00',
-    total_refunded: '0.00',
-    total_refund_pending: '0.00',
-    total_granted_refund: '0.00',
-    gift_card_tender: '0.00',
-    store_credit_tender: '0.00',
-    charge_basis: '110.00',
-    amount_due: '110.00',
-    payment_method_summary: null,
-    payment_due_at: null,
-    payment_reminders_sent: 0,
-    payment_overdue_at: null,
-  },
-  shipment_status: 'none',
-  fulfillments: [],
-  refunds: [],
-  risk: { level: 'unknown', score: null, signals: [] },
-  is_on_hold: false,
-  hold: null,
-  tags: ['vip'],
-  is_test: false,
-  public_token: 'tok',
-  external_reference: null,
-  lines_count: 1,
-  items_quantity: 2,
-  placed_at: '2026-12-02T10:15:00.000Z',
-  confirmed_at: '2026-12-02T10:15:00.000Z',
-  paid_at: null,
-  fulfilled_at: null,
-  delivered_at: null,
-  cancelled_at: null,
-  cancel_reason: null,
-  cancel_note: null,
-  expired_at: null,
-  metadata: {},
-  private_metadata: {},
-  version: 1,
-  created_at: '2026-12-02T10:15:00.000Z',
-  updated_at: '2026-12-02T10:15:00.000Z',
-  available_actions: ['add_note'],
-};
-
-const EVENT = {
-  id: 'oev_1',
-  order_id: 'ord_1',
-  type: 'placed',
-  occurred_at: '2026-12-02T10:15:00.000Z',
-  actor: { type: 'system', id: null },
-  message: null,
-  is_customer_visible: false,
-  data: {},
-  fulfillment_id: null,
-  refund_id: null,
-  transaction_id: null,
-  related_order_id: null,
-  edited_at: null,
-};
+import { EVENT, json, ORDER, PAGE, SUMMARY } from './order-fixture';
 
 const BASE = '/demo/webshop/production';
 
@@ -811,5 +594,153 @@ describe('shipping labels on a fulfillment (F17.10, §12.7)', () => {
     );
     await userEvent.click(buttons[0] as HTMLElement);
     expect(calls.some((entry) => entry.url === '/env/api/shipment-label/lbl_1/void')).toBe(true);
+  });
+});
+
+describe('create a return from the order (F18.11, §12.5)', () => {
+  const returnable = {
+    ...ORDER,
+    status: 'fulfilled',
+    available_actions: ['add_note', 'return'],
+  };
+  const REASON = {
+    id: 'rrs_1',
+    code: 'too_small',
+    name: 'Too small',
+    description: null,
+    applies_to: 'both',
+    fault: 'customer',
+    requires_comment: false,
+    requires_photo: false,
+    default_restock_decision: 'restock',
+    is_customer_selectable: true,
+    is_active: true,
+    sort: 0,
+    version: 1,
+  };
+
+  it('returns delivered units with a reason and opens the new return', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'returns:read', 'returns:write'],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, returnable);
+        if (url.startsWith('/env/api/return/eligibility'))
+          return json(200, {
+            lines: [
+              {
+                order_line_id: 'orl_1',
+                returnable_quantity: 2,
+                window_ends_at: '2027-01-10T00:00:00.000Z',
+                reasons_not_returnable: [],
+              },
+            ],
+          });
+        if (url.startsWith('/env/api/return-reason'))
+          return json(200, { items: [REASON], ...PAGE });
+        if (url === '/env/api/return' && init?.method === 'POST') return json(201, { id: 'ret_9' });
+        return undefined;
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Return items' }));
+    await userEvent.type(await screen.findByLabelText('Units to return (up to 2)'), '1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Approve the return now' }));
+    const dialog = screen.getByRole('dialog');
+    const submit = [...dialog.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Create return',
+    );
+    await userEvent.click(submit as HTMLButtonElement);
+    const call = calls.find((entry) => entry.url === '/env/api/return' && entry.body);
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      order_id: 'ord_1',
+      lines: [{ order_line_id: 'orl_1', quantity: 1, resolution: 'refund' }],
+      approve_now: true,
+    });
+  });
+});
+
+describe('invoices card (F18.13, §12.2)', () => {
+  const INVOICE = {
+    id: 'oin_1',
+    order_id: 'ord_1',
+    kind: 'invoice',
+    number: 'F-2026-0042',
+    status: 'issued',
+    provider: 'internal',
+    app_id: null,
+    refund_id: null,
+    corrects_invoice_id: null,
+    issued_on: '2026-12-03',
+    sale_date: '2026-12-03',
+    due_on: null,
+    currency: 'BAM',
+    total_net_amount: '94.02',
+    total_tax_amount: '15.98',
+    total_gross_amount: '110.00',
+    content: null,
+    has_document: true,
+    external_url: null,
+    external_id: null,
+    error_message: null,
+    sent_at: null,
+    sent_to: null,
+    sent_count: 0,
+    voided_at: null,
+    void_reason: null,
+    available_actions: ['download', 'send', 'void'],
+    version: 1,
+    created_at: '2026-12-03T10:00:00.000Z',
+    updated_at: '2026-12-03T10:00:00.000Z',
+  };
+  const CREDIT = {
+    ...INVOICE,
+    id: 'oin_2',
+    kind: 'credit_note',
+    number: 'K-2026-0003',
+    corrects_invoice_id: 'oin_1',
+    available_actions: ['download', 'send'],
+  };
+
+  function renderInvoices(calls: { url: string; body?: string }[], permissions: string[]) {
+    return renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions,
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, ORDER);
+        if (url.startsWith('/env/api/order-invoice/oin_1/send'))
+          return json(200, { ...INVOICE, sent_to: 'ana@example.com' });
+        if (url.startsWith('/env/api/order-invoice'))
+          return json(200, { items: [INVOICE, CREDIT], ...PAGE });
+        return undefined;
+      },
+    });
+  }
+
+  it('lists the invoice with its credit note and sends it to the customer', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderInvoices(calls, ['orders:read', 'orders:write']);
+    expect(await screen.findByText('F-2026-0042')).toBeTruthy();
+    expect(screen.getByText('K-2026-0003')).toBeTruthy();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Send' })[0] as HTMLElement);
+    expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe('ana@example.com');
+    const dialog = screen.getByRole('dialog');
+    const submit = [...dialog.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Send',
+    );
+    await userEvent.click(submit as HTMLButtonElement);
+    const call = calls.find((entry) => entry.url.startsWith('/env/api/order-invoice/oin_1/send'));
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({ to_email: 'ana@example.com' });
+  });
+
+  it('offers only Download without orders:write', async () => {
+    renderInvoices([], ['orders:read']);
+    expect(await screen.findByText('F-2026-0042')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Download' }).length).toBe(2);
+    expect(screen.queryByRole('button', { name: 'Void' })).toBeNull();
   });
 });

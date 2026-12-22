@@ -7,6 +7,7 @@ import { PageHeader, StatusBadge } from '../../../shared/ui';
 import { orderQuery } from '../api/queries';
 import { OrderActions } from '../components/order-actions';
 import { OrderFulfillments } from '../components/order-fulfillments';
+import { OrderInvoices } from '../components/order-invoices';
 import { OrderPaymentCard } from '../components/order-payment-card';
 import { OrderTimeline } from '../components/order-timeline';
 import { OrderHoldBanner, OrderRiskCard } from '../components/order-hold';
@@ -129,6 +130,11 @@ export function OrderPage() {
             client={client}
             order={order}
             canRefund={can(dashboard.permissions, 'orders:refund')}
+          />
+          <OrderInvoices
+            client={client}
+            order={order}
+            canWrite={can(dashboard.permissions, 'orders:write')}
           />
           <OrderRiskCard order={order} />
           <section className="border-border rounded-lg border p-3 text-sm">
