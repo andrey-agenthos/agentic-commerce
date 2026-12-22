@@ -28,6 +28,7 @@ import {
 } from '@commerce/contracts';
 import type { z } from 'zod';
 import { db, eq, inArray, newId, schema, sql } from '@commerce/db';
+import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { inOrder, likeTerm, pageIds } from '../automations/list.js';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
 import type { AuditWriter } from '../audit/ports.js';
@@ -35,7 +36,10 @@ import type { OperationContext } from '../gateway/handlers.js';
 import { validateDefinition, type FactSources } from './facts.js';
 import { presentJourney, presentVersion, type JourneyRow, type VersionRow } from './present.js';
 
+const LIST_COLUMNS: FilterColumns = { status: { expr: sql`status`, type: 'text' } };
+
 /** What a status change does to the people already in an automation (the engine side). */
+
 export interface EnrollmentControl {
   exitAll(
     context: OperationContext,
@@ -202,11 +206,16 @@ export function definitionHandlers(deps: DefinitionDependencies) {
     list: async (input: In<typeof journeyList>, context: OperationContext) => {
       const environment = environmentOf(context);
       const list = resolveList(input, {
+        filters: { status: ['eq', 'in'] },
         sortable: ['created_at', 'name'],
         defaultSort: [{ field: 'created_at', direction: 'desc' }],
       });
+      // Archived ones show only to a caller that asks for a status.
+      const asksStatus = input.status !== undefined || input.filter !== undefined;
       const where = sql`environment_id = ${environment.id}
-        and ${input.status ? sql`status = ${input.status}` : sql`status <> 'archived'`}
+        and ${asksStatus ? sql`true` : sql`status <> 'archived'`}
+        and ${input.status ? sql`status = ${input.status}` : sql`true`}
+        and ${predicateToSql(list.filter, LIST_COLUMNS)}
         and ${input.trigger_type ? sql`trigger_type = ${input.trigger_type}` : sql`true`}
         and ${input.search ? sql`name ilike ${likeTerm(input.search)}` : sql`true`}`;
       const page = await pageIds(context, {
@@ -215,8 +224,20 @@ export function definitionHandlers(deps: DefinitionDependencies) {
         list,
         columns: { created_at: sql`created_at`, name: sql`name`, id: sql`id` },
         where,
-        filter: [input.status ?? null, input.trigger_type ?? null, input.search ?? null],
+        filter: [
+          input.status ?? null,
+          input.trigger_type ?? null,
+          input.search ?? null,
+          input.filter ?? null,
+        ],
       });
+      let total: number | undefined;
+      if (list.includeTotal) {
+        const counted = await db.execute<{ n: number }>(
+          sql`select count(*)::int as n from journey where ${where}`,
+        );
+        total = counted.rows[0]?.n ?? 0;
+      }
       const rows = page.ids.length
         ? await db.select().from(schema.journey).where(inArray(schema.journey.id, page.ids))
         : [];
@@ -240,7 +261,11 @@ export function definitionHandlers(deps: DefinitionDependencies) {
           ...(version ? { starts_when: TriggerConfigSchema.parse(version.trigger_config) } : {}),
         });
       }
-      return { items, page_info: page.page_info };
+      return {
+        items,
+        page_info: page.page_info,
+        ...(total === undefined ? {} : { total_count: total }),
+      };
     },
 
     get: async (input: In<typeof journeyGet>) => {

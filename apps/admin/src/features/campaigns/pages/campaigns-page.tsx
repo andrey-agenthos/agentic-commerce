@@ -19,19 +19,13 @@ export function CampaignsPage() {
   useNamespaces(['campaigns']);
   const navigate = route.useNavigate();
   const { environmentId } = route.useRouteContext();
-  const { tab, audience, email } = route.useSearch();
+  const { tab, audience, email, ...listSearch } = route.useSearch();
   const { api } = router.options.context;
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const params = route.useParams();
   const openAutomation = (journeyId: string) => {
     void router.navigate({
       to: '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId',
-      params: { ...params, journeyId },
-    });
-  };
-  const openResults = (journeyId: string) => {
-    void router.navigate({
-      to: '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/results',
       params: { ...params, journeyId },
     });
   };
@@ -44,49 +38,68 @@ export function CampaignsPage() {
   };
   const [technical, setTechnical] = useTechnicalDetails(api, environmentId);
 
+  const tabs = (
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        const next = CAMPAIGN_TABS.find((name) => name === value) ?? 'automations';
+        void navigate({ search: { tab: next } });
+      }}
+    >
+      <TabsList className="max-w-full overflow-x-auto">
+        {CAMPAIGN_TABS.map((name) => (
+          <TabsTrigger key={name} value={name}>
+            {t(m.tabs[name])}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  );
+  const technicalToggle = (
+    <label className="text-muted-fg flex items-center gap-2 text-xs">
+      <Switch checked={technical} onCheckedChange={setTechnical} />
+      {t(m.technicalDetails)}
+    </label>
+  );
+
+  if (tab === 'automations' && granted('automations:read')) {
+    return (
+      <AutomationsTab
+        client={api}
+        environmentId={environmentId}
+        environmentType={dashboard.environment.type}
+        permissions={automationPermissions}
+        area={{ title: t(m.title), tabs }}
+        headerActions={technicalToggle}
+        search={listSearch}
+        onSearchChange={(patch) => {
+          void navigate({ search: (previous) => ({ ...previous, ...patch }) });
+        }}
+        base={`/${params.orgSlug}/${params.storeSlug}/${params.envSlug}`}
+        formatting={{
+          locale: dashboard.i18n.formatting_locale,
+          timeZone: dashboard.store_settings.timezone,
+        }}
+        onNavigate={(href) => {
+          void router.navigate({ href });
+        }}
+        onSetup={(key) => {
+          void router.navigate({
+            to: '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe',
+            params: { ...params, recipe: key },
+          });
+        }}
+        onOpen={openAutomation}
+      />
+    );
+  }
+
   return (
     <>
-      <PageHeader
-        title={t(m.title)}
-        actions={
-          <label className="text-muted-fg flex items-center gap-2 text-xs">
-            <Switch checked={technical} onCheckedChange={setTechnical} />
-            {t(m.technicalDetails)}
-          </label>
-        }
-      >
-        <Tabs
-          value={tab}
-          onValueChange={(value) => {
-            const next = CAMPAIGN_TABS.find((name) => name === value) ?? 'automations';
-            void navigate({ search: { tab: next } });
-          }}
-        >
-          <TabsList className="max-w-full overflow-x-auto">
-            {CAMPAIGN_TABS.map((name) => (
-              <TabsTrigger key={name} value={name}>
-                {t(m.tabs[name])}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+      <PageHeader title={t(m.title)} actions={technicalToggle}>
+        {tabs}
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
-        {tab === 'automations' && granted('automations:read') ? (
-          <AutomationsTab
-            client={api}
-            environmentId={environmentId}
-            permissions={automationPermissions}
-            onSetup={(key) => {
-              void router.navigate({
-                to: '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe',
-                params: { ...params, recipe: key },
-              });
-            }}
-            onOpen={openAutomation}
-            onResults={openResults}
-          />
-        ) : null}
         {tab === 'one_time' && can(dashboard.permissions, 'messages:read') ? (
           <OneTimeTab
             client={api}

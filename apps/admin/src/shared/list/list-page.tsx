@@ -38,6 +38,8 @@ const PLATEAU = 10_000;
 
 export type ListPageProps<Row extends ListRow> = {
   definition: ListDefinition<Row>;
+  /** A list that is one section of an area: the area's title and section tabs head the page. */
+  area?: { title: string; tabs: ReactNode };
   /** The route's validated search (`listSearchSchema`). */
   search: ListSearch;
   /** Merges a patch into the URL's search; a key set to `undefined` is removed. */
@@ -224,7 +226,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <PageHeader
-        title={t(definition.title)}
+        title={props.area?.title ?? t(definition.title)}
         actions={
           <>
             {headerActions}
@@ -271,6 +273,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
           </>
         }
       >
+        {props.area?.tabs}
         {count ? <span className="num text-muted-fg">{count}</span> : null}
         {tabs.length > 0 ? (
           <Tabs

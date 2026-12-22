@@ -191,4 +191,18 @@ describe('automation definitions', () => {
     expect(errorOf(await save(journey.id, {}))?.code).toBe('JOURNEY_NOT_EDITABLE');
     expect(errorOf(await post('pause'))?.code).toBe('STATE_TRANSITION');
   });
+
+  it('lists by status filter with a total', async () => {
+    const journey = await create('Listed by status');
+    const list = async (query: string) =>
+      ok<{ items: Journey[]; total_count: number }>(
+        await t.app.call(t.admin, 'GET', `/journey?include_total=true&${query}`),
+      );
+    const filter = (status: string) =>
+      `filter=${encodeURIComponent(JSON.stringify({ status: { in: [status] } }))}`;
+    const drafts = await list(`${filter('draft')}&search=Listed`);
+    expect(drafts.items.map((item) => item.id)).toEqual([journey.id]);
+    expect(drafts.total_count).toBe(1);
+    expect((await list(`${filter('active')}&search=Listed`)).total_count).toBe(0);
+  });
 });

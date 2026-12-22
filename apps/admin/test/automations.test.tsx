@@ -217,7 +217,7 @@ function fakeApi(options: Fake = {}) {
       );
     }
     if (url.includes('/journey')) {
-      return json(journeyList.output.parse({ items: [JOURNEY], page_info: page }));
+      return json(journeyList.output.parse({ items: [JOURNEY], page_info: page, total_count: 1 }));
     }
     return undefined;
   };
@@ -251,19 +251,15 @@ const typesOf = (graph: JourneyGraph) => graph.nodes.map((node) => node.type);
 const steps = () => screen.getByRole('complementary', { name: 'Details' });
 
 describe('the Automations tab (F19 §12.0.3, F19.18)', () => {
-  it('shows the four ready-made automations and the list with who is in each', async () => {
+  const row = () => screen.findByRole('row', { name: /Cart reminders/ });
+
+  it('is the standard list: state, what starts it and who is in it, with search', async () => {
     render();
-    for (const name of [
-      'Abandoned cart',
-      'Welcome new subscribers',
-      'After a purchase',
-      'Win back customers',
-    ]) {
-      expect(await screen.findByRole('listitem', { name })).toHaveTextContent('Not set up');
-    }
-    const row = await screen.findByRole('listitem', { name: 'Cart reminders' });
-    expect(row).toHaveTextContent('Not turned on');
-    expect(row).toHaveTextContent('4');
+    const found = await row();
+    expect(found).toHaveTextContent('Not turned on');
+    expect(found).toHaveTextContent('4');
+    expect(screen.getByRole('searchbox')).toBeVisible();
+    expect(screen.queryByRole('listitem', { name: 'Win back customers' })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/journey|trigger|payload/i);
     // What the emails brought in needs the right to see them.
     expect(screen.queryByText('Revenue')).not.toBeInTheDocument();
@@ -271,15 +267,27 @@ describe('the Automations tab (F19 §12.0.3, F19.18)', () => {
 
   it('shows orders and revenue per automation, after refunds and per currency (F19.20)', async () => {
     render(BASE, ['automations:read', 'messages:read']);
-    const row = await screen.findByRole('listitem', { name: 'Cart reminders' });
+    const found = await row();
     await waitFor(() => {
-      expect(row).toHaveTextContent(/98[.,]50.*20[.,]00/);
+      expect(found).toHaveTextContent(/98[.,]50.*20[.,]00/);
     });
-    expect(row).toHaveTextContent('Orders 2');
+    expect(within(found).getByRole('button', { name: 'Results: 2' })).toBeVisible();
     expect(
       screen.getByText('An order counts when the customer clicked an email up to 5 days earlier.'),
     ).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Results' })).toBeVisible();
+  });
+
+  it('starts a ready-made automation from New automation', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(BASE, [...ALL, 'discounts:read']);
+    await row();
+    await user.click(screen.getByRole('button', { name: 'New automation' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('combobox', { name: 'Start from' }));
+    await user.click(await screen.findByRole('option', { name: 'Abandoned cart' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('form', { name: 'Abandoned cart' })).toBeVisible();
+    expect(sent).toEqual([]);
   });
 });
 

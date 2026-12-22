@@ -2,52 +2,12 @@ import { defineMessage } from '@commerce/messages';
 
 /** F19 §12.0.3 the *Automations* tab. */
 export const automationsMessages = {
-  ready: defineMessage({
-    key: 'campaigns.automations.ready',
-    source: 'Ready-made',
-    description: 'Heading over the four ready-made automations.',
-    ui_element: 'title',
-  }),
-  yours: defineMessage({
-    key: 'campaigns.automations.yours',
-    source: 'Your automations',
-    description: 'Heading over the list of automations.',
-    ui_element: 'title',
-  }),
-  setUp: defineMessage({
-    key: 'campaigns.automations.set_up',
-    source: 'Set up',
-    description: 'Button: set up a ready-made automation.',
-    ui_element: 'button',
-    max_length: 20,
-  }),
-  finish: defineMessage({
-    key: 'campaigns.automations.finish',
-    source: 'Finish setting up',
-    description: 'Button: continue a setup not turned on.',
-    ui_element: 'button',
-    max_length: 40,
-  }),
-  change: defineMessage({
-    key: 'campaigns.automations.change',
-    source: 'Change setup',
-    description: 'Button: change the setup form of an automation.',
-    ui_element: 'button',
-    max_length: 30,
-  }),
   resume: defineMessage({
     key: 'campaigns.automations.resume',
     source: 'Turn on again',
     description: 'Button: resume a paused automation.',
     ui_element: 'button',
     max_length: 30,
-  }),
-  steps: defineMessage({
-    key: 'campaigns.automations.steps',
-    source: 'See steps',
-    description: 'Button: open the steps of an automation.',
-    ui_element: 'button',
-    max_length: 20,
   }),
   add: defineMessage({
     key: 'campaigns.automations.add',
@@ -64,7 +24,7 @@ export const automationsMessages = {
   }),
   emptyBody: defineMessage({
     key: 'campaigns.automations.empty_body',
-    source: 'Set up a ready-made one above, or create your own.',
+    source: 'Start from a ready-made one, or build your own.',
     description: 'Empty state text.',
     ui_element: 'message',
   }),
@@ -74,6 +34,28 @@ export const automationsMessages = {
     description: 'Column of the automation list.',
     ui_element: 'label',
     max_length: 20,
+  }),
+  columnCreated: defineMessage({
+    key: 'campaigns.automations.column_created',
+    source: 'Created',
+    description: 'Column of the automation list.',
+    ui_element: 'label',
+    max_length: 20,
+  }),
+  resource: defineMessage({
+    key: 'campaigns.automations.resource',
+    source: 'automations',
+    description: 'What the list holds, inside a sentence.',
+    ui_element: 'label',
+    max_length: 20,
+  }),
+  count: defineMessage({
+    key: 'campaigns.automations.count',
+    source: '{count} automations',
+    description: 'How many automations there are.',
+    ui_element: 'label',
+    max_length: 30,
+    placeholders: [{ name: 'count', type: 'string', example: '3' }],
   }),
   columnState: defineMessage({
     key: 'campaigns.automations.column_state',
@@ -153,6 +135,27 @@ export const automationsMessages = {
     }),
   },
   create: {
+    startFrom: defineMessage({
+      key: 'campaigns.automations.create_start_from',
+      source: 'Start from',
+      description: 'Field label: an empty automation or a ready-made one.',
+      ui_element: 'label',
+      max_length: 20,
+    }),
+    empty: defineMessage({
+      key: 'campaigns.automations.create_empty',
+      source: 'An empty automation',
+      description: 'Choice: build the automation yourself.',
+      ui_element: 'label',
+      max_length: 40,
+    }),
+    next: defineMessage({
+      key: 'campaigns.automations.create_next',
+      source: 'Continue',
+      description: 'Button: go on to the chosen ready-made automation.',
+      ui_element: 'button',
+      max_length: 20,
+    }),
     title: defineMessage({
       key: 'campaigns.automations.create_title',
       source: 'New automation',
