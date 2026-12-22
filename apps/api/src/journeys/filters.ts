@@ -10,6 +10,12 @@ export function readPath(root: unknown, path: string): unknown {
   return value;
 }
 
+function asText(value: unknown): string | null {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? String(value)
+    : null;
+}
+
 /** Numbers, decimal strings included, compare as numbers; everything else as text. */
 function compare(actual: unknown, expected: unknown): number | null {
   if (actual === null || actual === undefined || expected === undefined) return null;
@@ -18,7 +24,9 @@ function compare(actual: unknown, expected: unknown): number | null {
   if (actual !== '' && expected !== '' && Number.isFinite(a) && Number.isFinite(b)) {
     return Math.sign(a - b);
   }
-  return Math.sign(String(actual).localeCompare(String(expected)));
+  const x = asText(actual);
+  const y = asText(expected);
+  return x === null || y === null ? null : Math.sign(x.localeCompare(y));
 }
 
 export function matches(

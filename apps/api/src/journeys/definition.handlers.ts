@@ -6,18 +6,18 @@ import {
   decodePublicId,
   emptyGraph,
   journeyError,
-  journeyArchive,
-  journeyCreate,
-  journeyDraftGet,
-  journeyDraftSave,
-  journeyGet,
-  journeyList,
-  journeyPause,
-  journeyPublish,
-  journeyResume,
-  journeyStop,
-  journeyUpdate,
-  journeyValidate,
+  type journeyArchive,
+  type journeyCreate,
+  type journeyDraftGet,
+  type journeyDraftSave,
+  type journeyGet,
+  type journeyList,
+  type journeyPause,
+  type journeyPublish,
+  type journeyResume,
+  type journeyStop,
+  type journeyUpdate,
+  type journeyValidate,
   resolveList,
   type ExitCondition,
   type JourneyDefinition,
@@ -26,7 +26,7 @@ import {
   type TriggerConfig,
 } from '@commerce/contracts';
 import type { z } from 'zod';
-import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
+import { db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { inOrder, likeTerm, pageIds } from '../automations/list.js';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
 import type { AuditWriter } from '../audit/ports.js';
@@ -118,7 +118,7 @@ function canonical(value: unknown): string {
       .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
       .join(',')}}`;
   }
-  return JSON.stringify(value) ?? 'null';
+  return JSON.stringify(value ?? null);
 }
 
 export function definitionHandlers(deps: DefinitionDependencies) {
@@ -152,12 +152,13 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       .set({
         ...values,
         version: row.version + 1,
-        updated_by_type: context.principal.actor.type as JourneyRow['updated_by_type'],
+        updated_by_type: context.principal.actor.type,
         updated_by_id: context.principal.actor.id,
       })
       .where(eq(schema.journey.id, row.id))
       .returning();
-    return next!;
+    if (!next) throw new Error('The journey row vanished.');
+    return next;
   }
 
   async function setStatus(
@@ -195,7 +196,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
   }
 
   return {
-    async list(input: In<typeof journeyList>, context: OperationContext) {
+    list: async (input: In<typeof journeyList>, context: OperationContext) => {
       const environment = environmentOf(context);
       const list = resolveList(input, {
         sortable: ['created_at', 'name'],
@@ -221,7 +222,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       return { items, page_info: page.page_info };
     },
 
-    async get(input: In<typeof journeyGet>) {
+    get: async (input: In<typeof journeyGet>) => {
       const row = await findJourney(input.id);
       const active = await versionRow(row.active_version_id);
       return {
@@ -230,7 +231,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       };
     },
 
-    async create(input: In<typeof journeyCreate>, context: OperationContext) {
+    create: async (input: In<typeof journeyCreate>, context: OperationContext) => {
       environmentOf(context);
       const messageClass = input.message_class ?? 'marketing';
       if (messageClass === 'transactional') {
@@ -275,11 +276,12 @@ export function definitionHandlers(deps: DefinitionDependencies) {
         graph_hash: graphHash(graph),
       });
       const [row] = await db.select().from(schema.journey).where(eq(schema.journey.id, id));
-      await audit(context, 'journey.create', 'create', null, row!);
-      return presentJourney(row!, null);
+      if (!row) throw new Error('The journey was not created.');
+      await audit(context, 'journey.create', 'create', null, row);
+      return presentJourney(row, null);
     },
 
-    async update(input: In<typeof journeyUpdate>, context: OperationContext) {
+    update: async (input: In<typeof journeyUpdate>, context: OperationContext) => {
       const row = await findJourney(input.id, true);
       // BR-F19-166: a change to something that has been live needs the publish permission.
       if (row.status !== 'draft') requirePublish(context);
@@ -311,11 +313,11 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       return present(next);
     },
 
-    async draftGet(input: In<typeof journeyDraftGet>) {
+    draftGet: async (input: In<typeof journeyDraftGet>) => {
       return presentVersion(await draftOf(await findJourney(input.id)));
     },
 
-    async draftSave(input: In<typeof journeyDraftSave>, context: OperationContext) {
+    draftSave: async (input: In<typeof journeyDraftSave>, context: OperationContext) => {
       const journey = await findJourney(input.id, true);
       if (journey.status === 'stopped' || journey.status === 'archived') {
         throw journeyError('JOURNEY_NOT_EDITABLE');
@@ -393,12 +395,12 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       return presentVersion(saved);
     },
 
-    async validate(input: In<typeof journeyValidate>, context: OperationContext) {
+    validate: async (input: In<typeof journeyValidate>, context: OperationContext) => {
       const journey = await findJourney(input.id);
       return validate(context, journey, await draftOf(journey));
     },
 
-    async publish(input: In<typeof journeyPublish>, context: OperationContext) {
+    publish: async (input: In<typeof journeyPublish>, context: OperationContext) => {
       const journey = await findJourney(input.id, true);
       if (journey.status === 'stopped' || journey.status === 'archived') throw stateError(journey);
       const draft = await versionRow(journey.draft_version_id);
@@ -459,7 +461,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       return presentJourney(next, draft.version_number);
     },
 
-    async pause(input: In<typeof journeyPause>, context: OperationContext) {
+    pause: async (input: In<typeof journeyPause>, context: OperationContext) => {
       const row = await findJourney(input.id, true);
       if (row.status !== 'active') throw stateError(row);
       return present(
@@ -467,7 +469,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       );
     },
 
-    async resume(input: In<typeof journeyResume>, context: OperationContext) {
+    resume: async (input: In<typeof journeyResume>, context: OperationContext) => {
       const row = await findJourney(input.id, true);
       if (row.status !== 'paused') throw stateError(row);
       const next = await setStatus(context, row, 'active', { paused_at: null }, 'journey.resume');
@@ -475,7 +477,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       return present(next);
     },
 
-    async stop(input: In<typeof journeyStop>, context: OperationContext) {
+    stop: async (input: In<typeof journeyStop>, context: OperationContext) => {
       const row = await findJourney(input.id, true);
       if (row.status !== 'active' && row.status !== 'paused') throw stateError(row);
       const next = await setStatus(
@@ -494,7 +496,7 @@ export function definitionHandlers(deps: DefinitionDependencies) {
       return present(next);
     },
 
-    async archive(input: In<typeof journeyArchive>, context: OperationContext) {
+    archive: async (input: In<typeof journeyArchive>, context: OperationContext) => {
       const row = await findJourney(input.id, true);
       if (row.status !== 'draft' && row.status !== 'stopped') throw stateError(row);
       return present(

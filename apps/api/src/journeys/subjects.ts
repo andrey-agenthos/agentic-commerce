@@ -39,7 +39,7 @@ export async function environmentContext(organizationId: string, environmentId: 
   // And their lists sign cursors.
   return {
     ...context,
-    environment: { ...context.environment!, storeId: row?.store_id ?? '' },
+    environment: context.environment && { ...context.environment, storeId: row?.store_id ?? '' },
     cursors: createCursorCodec('journeys'),
   };
 }
@@ -55,7 +55,7 @@ export class SubjectReader {
     const { subject, data } = context.trigger;
     const isCheckout = context.trigger.type.startsWith('checkout.');
     const orderId = context.trigger.type.startsWith('order.')
-      ? (((data['order'] as { id?: string } | undefined)?.id ?? subject.id) as string | null)
+      ? ((data['order'] as { id?: string } | undefined)?.id ?? subject.id)
       : null;
     if (isCheckout && subject.id) {
       const checkout = await this.find(organizationId, environmentId, checkoutGet, subject.id);

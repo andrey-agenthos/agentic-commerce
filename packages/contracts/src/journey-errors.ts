@@ -2,33 +2,46 @@
 import { defineMessage } from '@commerce/messages';
 import { ApiError } from './errors.js';
 
-const message = (code: string, source: string) =>
-  defineMessage({
-    key: `errors.${code}`,
-    source,
-    description: `Message of the automation error code ${code}, shown to developers and in the dashboard when a request fails.`,
-    ui_element: 'message',
-  });
-
 export const JOURNEY_ERRORS = {
   JOURNEY_VALIDATION_FAILED: {
     status: 422,
-    message: message(
-      'JOURNEY_VALIDATION_FAILED',
-      'The automation has problems. Fix them and try again.',
-    ),
+    message: defineMessage({
+      key: 'errors.JOURNEY_VALIDATION_FAILED',
+      source: 'The automation has problems. Fix them and try again.',
+      description:
+        'Message of the automation error code JOURNEY_VALIDATION_FAILED, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   JOURNEY_NOT_EDITABLE: {
     status: 409,
-    message: message('JOURNEY_NOT_EDITABLE', 'This automation cannot be changed now.'),
+    message: defineMessage({
+      key: 'errors.JOURNEY_NOT_EDITABLE',
+      source: 'This automation cannot be changed now.',
+      description:
+        'Message of the automation error code JOURNEY_NOT_EDITABLE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   JOURNEY_NO_DRAFT: {
     status: 409,
-    message: message('JOURNEY_NO_DRAFT', 'There are no unpublished changes.'),
+    message: defineMessage({
+      key: 'errors.JOURNEY_NO_DRAFT',
+      source: 'There are no unpublished changes.',
+      description:
+        'Message of the automation error code JOURNEY_NO_DRAFT, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
   ENROLLMENT_NOT_ACTIVE: {
     status: 409,
-    message: message('ENROLLMENT_NOT_ACTIVE', 'This customer is no longer in the automation.'),
+    message: defineMessage({
+      key: 'errors.ENROLLMENT_NOT_ACTIVE',
+      source: 'This customer is no longer in the automation.',
+      description:
+        'Message of the automation error code ENROLLMENT_NOT_ACTIVE, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
   },
 } as const;
 export type JourneyErrorCode = keyof typeof JOURNEY_ERRORS;

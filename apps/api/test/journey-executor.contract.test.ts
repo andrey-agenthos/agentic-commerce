@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- test fixtures read rows they just created */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +27,12 @@ let versionId: string;
 let failing: { at: 'beforeStep' | 'afterStep'; node: string } | null = null;
 
 const probe: RuntimeProbe = {
-  beforeStep: (key) => crash('beforeStep', key),
-  afterStep: (key) => crash('afterStep', key),
+  beforeStep: (key) => {
+    crash('beforeStep', key);
+  },
+  afterStep: (key) => {
+    crash('afterStep', key);
+  },
 };
 function crash(at: 'beforeStep' | 'afterStep', key: string) {
   if (failing?.at === at && key.split(':')[1] === failing.node) {
@@ -296,3 +301,4 @@ describe('engine internals stay private (EP-4)', () => {
     expect(offenders.map((path) => relative(root, path))).toEqual([]);
   });
 });
+/* eslint-enable @typescript-eslint/no-non-null-assertion -- the end of the file */

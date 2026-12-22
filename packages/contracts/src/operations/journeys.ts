@@ -405,10 +405,10 @@ export const enrollmentExit = registry.define({
 // ---------------------------------------------------------------------------------------------
 // §10.1 events
 
-const journeyEvent = <Data extends z.ZodRawShape>(
+const journeyEvent = (
   type: string,
   description: string,
-  data: Data,
+  data: z.ZodRawShape,
   sample: Record<string, unknown>,
   subjectType = 'journey',
 ) =>
@@ -417,7 +417,7 @@ const journeyEvent = <Data extends z.ZodRawShape>(
     emitterModule: 'F19',
     subjectType,
     description,
-    data: z.object({ journey_id: z.string(), ...data }) as z.ZodType<Record<string, unknown>>,
+    data: z.object({ journey_id: z.string(), ...data }),
     sample: { journey_id: 'jny_01JA00000000000000000000', ...sample },
     requiredPermission: 'automations:read',
   });

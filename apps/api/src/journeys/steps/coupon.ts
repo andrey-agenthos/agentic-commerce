@@ -103,7 +103,7 @@ export function couponStep(
       return { port: 'next', coupon, output: { code: issued.code } };
     } catch (error) {
       if (error instanceof ApiError && REFUSED.has(error.status)) {
-        return { port: 'failure', skip_reason: error.items[0]!.code };
+        return { port: 'failure', skip_reason: error.items[0]?.code ?? 'refused' };
       }
       throw error;
     }

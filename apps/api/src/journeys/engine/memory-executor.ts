@@ -5,7 +5,6 @@
 import {
   RETRY_DELAYS_SECONDS,
   type ExecutionRef,
-  type ExecutionSignal,
   type ExitRequest,
   type JourneyExecutor,
 } from '../executor.js';
@@ -33,7 +32,7 @@ export class MemoryJourneyExecutor implements JourneyExecutor {
     return Promise.resolve();
   }
 
-  signal(_ref: ExecutionRef, _signal: ExecutionSignal): Promise<void> {
+  signal(): Promise<void> {
     return Promise.resolve();
   }
 

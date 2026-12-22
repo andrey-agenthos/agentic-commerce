@@ -10,6 +10,7 @@ import { startCatalogApp, type CatalogApp, type Json } from './catalog-app.js';
 export type Sent = { input: Json };
 type Result = { status: number; body: Json };
 
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body shape
 export function ok<T = Json>(result: Result, status = 200): T {
   expect(result.status, JSON.stringify(result.body)).toBe(status);
   return result.body as unknown as T;
@@ -161,7 +162,7 @@ export async function setUpMessaging(
         }),
       );
     }
-    return { id, uuid: decodePublicId('cus', id)!, email };
+    return { id, uuid: decodePublicId('cus', id) ?? '', email };
   }
 
   return { promotions, template, customer };

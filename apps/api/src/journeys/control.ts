@@ -1,4 +1,5 @@
 // What publishing, stopping and resuming do to the people already in an automation.
+import { environmentOf } from '../attributes/support.js';
 import { db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type { EnrollmentControl } from './definition.handlers.js';
@@ -15,7 +16,7 @@ export function enrollmentControl(deps: {
     context: OperationContext,
     where: ReturnType<typeof sql>,
   ): Promise<ExecutionRef[]> => {
-    const environment = context.environment!;
+    const environment = environmentOf(context);
     const found = await db.execute<{ id: string }>(
       sql`select id from journey_enrollment where ${where} for update`,
     );
@@ -42,7 +43,7 @@ export function enrollmentControl(deps: {
       for (const ref of paused) await deps.executor.resume(ref);
     },
     async enterCurrentMembers(context, journeyId) {
-      const environment = context.environment!;
+      const environment = environmentOf(context);
       const [row] = await db
         .select({ version: schema.journeyVersion })
         .from(schema.journey)

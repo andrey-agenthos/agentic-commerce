@@ -3,7 +3,6 @@ import {
   RETRY_DELAYS_SECONDS,
   STEPS_PER_TURN,
   type ExecutionRef,
-  type ExecutionSignal,
   type ExitRequest,
   type JourneyExecutor,
 } from '../../executor.js';
@@ -37,7 +36,7 @@ export class PostgresJourneyExecutor implements JourneyExecutor {
   }
 
   /** No step of the campaigns MVP waits for an event. */
-  signal(_execution: ExecutionRef, _signal: ExecutionSignal): Promise<void> {
+  signal(): Promise<void> {
     return Promise.resolve();
   }
 

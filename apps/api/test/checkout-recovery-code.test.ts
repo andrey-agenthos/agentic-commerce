@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- test fixtures read rows they just created */
 import { db, schema, sql } from '@commerce/db';
 import { DEVELOPMENT_RECOVERY_KEY, signRecoveryToken } from '../src/checkout/recovery.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -136,3 +137,4 @@ describe('a code in the recovery link', () => {
     expect(entered.promo_codes.map((promo) => promo.code)).toEqual([code]);
   });
 });
+/* eslint-enable @typescript-eslint/no-non-null-assertion -- the end of the file */

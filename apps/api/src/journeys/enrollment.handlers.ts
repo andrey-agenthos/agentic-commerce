@@ -66,7 +66,7 @@ const presentStep = (row: StepRow) => ({
 
 export function enrollmentHandlers(deps: EnrollmentDependencies) {
   return {
-    async list(input: In<typeof enrollmentList>, context: OperationContext) {
+    list: async (input: In<typeof enrollmentList>, context: OperationContext) => {
       const environment = environmentOf(context);
       const list = resolveList(input, {
         sortable: ['entered_at'],
@@ -101,7 +101,7 @@ export function enrollmentHandlers(deps: EnrollmentDependencies) {
       };
     },
 
-    async get(input: In<typeof enrollmentGet>) {
+    get: async (input: In<typeof enrollmentGet>) => {
       const row = await findEnrollment(input.id);
       const steps = await db
         .select()
@@ -111,7 +111,7 @@ export function enrollmentHandlers(deps: EnrollmentDependencies) {
       return { ...(await presentOne(row)), steps: steps.map(presentStep) };
     },
 
-    async exit(input: In<typeof enrollmentExit>, context: OperationContext) {
+    exit: async (input: In<typeof enrollmentExit>, context: OperationContext) => {
       const environment = environmentOf(context);
       const row = await findEnrollment(input.id);
       if (row.status !== 'active' && row.status !== 'waiting') {
@@ -136,7 +136,7 @@ export function enrollmentHandlers(deps: EnrollmentDependencies) {
       return presentOne(await findEnrollment(input.id));
     },
 
-    async stats(input: In<typeof journeyStats>) {
+    stats: async (input: In<typeof journeyStats>) => {
       const journey = await findJourney(input.id);
       let version = await versionRow(journey.active_version_id);
       if (input.version_number !== undefined) {

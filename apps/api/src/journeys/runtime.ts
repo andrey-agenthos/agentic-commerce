@@ -209,7 +209,7 @@ export class JourneyRuntime {
         current_node_id: node.id,
         waiting_for: null,
         next_step_at: null,
-        context: next as unknown as Record<string, unknown>,
+        context: next,
         step_count: sql`${schema.journeyEnrollment.step_count} + 1`,
         messages_sent: sql`${schema.journeyEnrollment.messages_sent} + ${result.messages_sent ?? 0}`,
         last_step_at: now,

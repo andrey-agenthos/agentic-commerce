@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- test fixtures read rows they just created */
 import { decodePublicId, type Journey } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -422,3 +423,4 @@ describe('Abandoned cart', () => {
     expect(checked.warnings.map((warning) => warning.code)).toContain('JRN_COUPON_EXPIRES_EARLY');
   });
 });
+/* eslint-enable @typescript-eslint/no-non-null-assertion -- the end of the file */

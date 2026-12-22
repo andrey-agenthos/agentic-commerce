@@ -4,7 +4,7 @@ import {
   type Journey,
   type JourneyVersion,
 } from '@commerce/contracts';
-import { schema } from '@commerce/db';
+import type { schema } from '@commerce/db';
 
 export type JourneyRow = typeof schema.journey.$inferSelect;
 export type VersionRow = typeof schema.journeyVersion.$inferSelect;

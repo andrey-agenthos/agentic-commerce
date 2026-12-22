@@ -1276,7 +1276,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       return { checkout, voucher: outcome('applied', null) };
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
-      const errorCode = error.items[0]!.code;
+      const errorCode = error.items[0]?.code ?? 'INVALID';
       // A code for a customer or email the cart does not have yet waits for it.
       const waits =
         errorCode === 'VOUCHER_REQUIRES_EMAIL' ||

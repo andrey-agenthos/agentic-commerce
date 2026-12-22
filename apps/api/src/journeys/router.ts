@@ -390,9 +390,11 @@ export class SignalRouter {
       ...signal.data,
       subject: { type: signal.subject_type, id: signal.subject_id },
     };
-    const concurrency = version.concurrency_key
-      ? String(readPath(event, version.concurrency_key.slice('event.'.length)) ?? '').slice(0, 256)
-      : '';
+    const keyed = version.concurrency_key
+      ? readPath(event, version.concurrency_key.slice('event.'.length))
+      : undefined;
+    const concurrency =
+      typeof keyed === 'string' || typeof keyed === 'number' ? String(keyed).slice(0, 256) : '';
     const [active] = await this.running(
       sql`journey_id = ${journey.id}::uuid and customer_id = ${customerId}::uuid
           and concurrency_value = ${concurrency}`,
@@ -415,7 +417,7 @@ export class SignalRouter {
 
     const trigger = contextOf(signal);
     if (version.entry_filter) {
-      const object = signal.event_type.split('.')[0]!;
+      const [object = ''] = signal.event_type.split('.');
       const holds = await evaluateGroup(
         this.deps.conditions,
         version.entry_filter as ConditionGroup,

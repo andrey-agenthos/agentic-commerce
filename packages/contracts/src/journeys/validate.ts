@@ -185,10 +185,10 @@ export function validateJourney(
   // Cycles (depth-first), then reachability and path length over the acyclic graph.
   const state = new Map<string, 'open' | 'done'>();
   const order: string[] = [];
-  let cyclic = false;
+  const loop = { found: false };
   const visit = (id: string): void => {
     const seen = state.get(id);
-    if (seen === 'open') cyclic = true;
+    if (seen === 'open') loop.found = true;
     if (seen) return;
     state.set(id, 'open');
     for (const to of next(id)) visit(to);
@@ -203,8 +203,8 @@ export function validateJourney(
       visit(node.id);
     }
   }
-  if (cyclic) error('JRN_CYCLE', null);
-  if (!cyclic) {
+  if (loop.found) error('JRN_CYCLE', null);
+  if (!loop.found) {
     const depth = new Map<string, number>([['start', 1]]);
     for (const id of order) {
       const at = depth.get(id);
@@ -364,7 +364,8 @@ function longestWait(
     if (open.has(id)) return null;
     open.add(id);
     const config = configs.get(id) as Partial<DelayConfig> | undefined;
-    const own = config?.mode === 'duration' ? durationSeconds(config.duration!) : 0;
+    const own =
+      config?.mode === 'duration' ? durationSeconds(config.duration as DelayConfig['duration']) : 0;
     let best: number | null = null;
     for (const next of out.get(id)?.values() ?? []) {
       const rest = walk(next);

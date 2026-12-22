@@ -1,5 +1,6 @@
 // Collects what `validateJourney` needs to know about the things a definition references. F19's
 // own tables are read here; the voucher comes through F13 `voucher.get` (03 C-27).
+import { environmentOf } from '../attributes/support.js';
 import {
   decodePublicId,
   validateJourney,
@@ -24,7 +25,7 @@ export function withPermissions(context: OperationContext, ...add: string[]): Op
       ...context.principal,
       permissions: new Set([...context.principal.permissions, ...add]),
     },
-  } as OperationContext;
+  };
 }
 
 async function templateFacts(ref: string): Promise<TemplateFacts | null> {
@@ -62,7 +63,7 @@ export async function validateDefinition(
   context: OperationContext,
   definition: JourneyDefinition & ReEntrySettings,
 ): Promise<JourneyValidation> {
-  const environment = context.environment!;
+  const environment = environmentOf(context);
   const templates = new Map<string, TemplateFacts>();
   const vouchers = new Map<string, { usable: boolean }>();
   const senderRefs = new Set<string>();
