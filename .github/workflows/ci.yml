@@ -28,12 +28,12 @@ jobs:
       - name: Format
         run: pnpm format:check
 
-      # 04 §7: one task at a time, because typed ESLint and tsc of the API need a 6 GB heap and
+      # 04 §7: one task at a time, because typed ESLint and tsc of the API need an 8 GB heap and
       # several at once exhaust the runner (4 vCPUs, 16 GB).
       - name: Lint, typecheck, build
         run: pnpm turbo run lint typecheck build --concurrency 1
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=8192
 
       # Tests start Postgres with Testcontainers on the runner's Docker (04 §7.4).
       - name: Test
