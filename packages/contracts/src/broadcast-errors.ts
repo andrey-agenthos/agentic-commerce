@@ -54,16 +54,6 @@ export const BROADCAST_ERRORS = {
       ui_element: 'message',
     }),
   },
-  SENDER_NOT_VERIFIED: {
-    status: 422,
-    message: defineMessage({
-      key: 'errors.SENDER_NOT_VERIFIED',
-      source: 'Set up email sending and confirm your sending address first.',
-      description:
-        'Message of the one-time email error code SENDER_NOT_VERIFIED, shown to developers and in the dashboard when a request fails.',
-      ui_element: 'message',
-    }),
-  },
 } as const;
 export type BroadcastErrorCode = keyof typeof BROADCAST_ERRORS;
 

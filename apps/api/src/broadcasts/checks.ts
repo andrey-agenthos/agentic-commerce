@@ -1,5 +1,5 @@
 // What must hold before a one-time email is scheduled or sent (§9.6 errors).
-import { broadcastError, decodePublicId } from '@commerce/contracts';
+import { automationError, broadcastError, decodePublicId } from '@commerce/contracts';
 import { findTemplate, publishedVersionOf } from '../automations/templates.js';
 import { findTopic } from '../automations/consent.js';
 import { db, eq, schema } from '@commerce/db';
@@ -58,7 +58,7 @@ export async function assertSendable(
   });
   // As for automations: test environments may send with an unverified address.
   const unverified = !route.sender && (environment.kind === 'production' || !route.config);
-  if (!route.config || unverified) throw broadcastError('SENDER_NOT_VERIFIED');
+  if (!route.config || unverified) throw automationError('SENDER_NOT_VERIFIED');
   return {
     template_version_id: version.id,
     topic_id: row.topic_id ?? (await promotionsTopic(environment.id)),

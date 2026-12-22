@@ -44,10 +44,4 @@ export const campaignsMessages = {
     description: 'Empty state of the Automations tab until automations can be set up.',
     ui_element: 'message',
   }),
-  oneTimeSoon: defineMessage({
-    key: 'campaigns.area.one_time_soon',
-    source: 'One-time emails will appear here.',
-    description: 'Empty state of the One-time emails tab until they can be sent.',
-    ui_element: 'message',
-  }),
 };

@@ -1,6 +1,7 @@
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { AudiencesTab } from '../../audiences';
+import { OneTimeTab } from '../../broadcasts';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
@@ -16,7 +17,7 @@ export function CampaignsPage() {
   const router = useRouter();
   const navigate = route.useNavigate();
   const { environmentId } = route.useRouteContext();
-  const { tab, audience } = route.useSearch();
+  const { tab, audience, email } = route.useSearch();
   const { api } = router.options.context;
   const [technical, setTechnical] = useTechnicalDetails(api, environmentId);
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
@@ -50,7 +51,20 @@ export function CampaignsPage() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {tab === 'automations' ? <EmptyPanel title={t(m.automationsSoon)} /> : null}
-        {tab === 'one_time' ? <EmptyPanel title={t(m.oneTimeSoon)} /> : null}
+        {tab === 'one_time' && can(dashboard.permissions, 'messages:read') ? (
+          <OneTimeTab
+            client={api}
+            environmentId={environmentId}
+            timeZone={dashboard.store_settings.timezone}
+            canSend={can(dashboard.permissions, 'messages:send_broadcast')}
+            selected={email}
+            onSelect={(next) => {
+              void navigate({
+                search: next === undefined ? { tab: 'one_time' } : { tab: 'one_time', email: next },
+              });
+            }}
+          />
+        ) : null}
         {tab === 'audiences' && can(dashboard.permissions, 'segments:read') ? (
           <AudiencesTab
             client={api}

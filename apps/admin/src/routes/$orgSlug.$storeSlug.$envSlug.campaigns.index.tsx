@@ -8,6 +8,7 @@ export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/campaigns/')
   validateSearch: z.object({
     tab: z.enum(CAMPAIGN_TABS).catch('automations'),
     audience: z.string().max(64).optional().catch(undefined),
+    email: z.string().max(64).optional().catch(undefined),
   }),
   staticData: { title: campaignsMessages.title },
   beforeLoad: ({ context }) =>
