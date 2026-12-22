@@ -19,6 +19,7 @@ import {
   type Facet,
   type MerchActions,
   type MerchSelector,
+  type productsFacets,
   type productsList,
   type productsSearch,
   type SearchHit as SearchHitOutput,
@@ -1721,5 +1722,50 @@ export function storefrontSearchHandlers(
     };
   }
 
-  return { search, list };
+  /** §9.1.3 `products.facets`: the facets of a search or browse, without hits. */
+  const facets: OperationHandler<typeof productsFacets> = async (input, context) => {
+    const { q, ...browse } = input;
+    const query = normalizeQuery((q ?? '').slice(0, MAX_QUERY_LENGTH));
+    if (query.length === 0) {
+      const body = await list({ ...browse, per_page: 1 }, context);
+      return { total: body.total, facets: body.facets, active_filters: body.active_filters };
+    }
+    if (
+      browse.category !== undefined ||
+      browse.collection !== undefined ||
+      browse.brand !== undefined
+    ) {
+      throw new ApiError({ code: 'INVALID', field: 'q' });
+    }
+    const started = performance.now();
+    const environment = context.environment;
+    if (!environment) throw new ApiError({ code: 'ENVIRONMENT_REQUIRED' });
+    const channel = await resolveStorefrontChannel(context, {
+      channel: input.channel,
+      locale: input.locale,
+    });
+    const index = await liveIndex(environment.id, channel);
+    if (!index) throw unavailable();
+    const shopper: CommonInput = {
+      channel: input.channel,
+      locale: input.locale,
+      filters: input.filters,
+      facets: input.facets,
+      per_page: 1,
+    };
+    const planned = await plan(
+      shopper,
+      context,
+      channel,
+      index,
+      query,
+      { kind: 'search', query },
+      baseFilters(ports.now()),
+      [],
+    );
+    const body = await respond(planned, false, started);
+    return { total: body.total, facets: body.facets, active_filters: body.active_filters };
+  };
+
+  return { search, list, facets };
 }

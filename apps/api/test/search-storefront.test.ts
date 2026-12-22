@@ -474,6 +474,39 @@ describe('F22.8 zero results (§8.7)', () => {
   });
 });
 
+describe('F22.6 products.facets (§9.1.3)', () => {
+  type FacetsResult = {
+    total: number;
+    facets: Search['facets'];
+    active_filters: { key: string; values: string[] }[];
+    hits?: unknown;
+  };
+  const facetsOf = async (params: Record<string, unknown>) =>
+    ok<FacetsResult>(await store(`/search/facets?${query({ channel: channel.id, ...params })}`));
+
+  it('answers the facets of a search without hits', async () => {
+    const result = await facetsOf({ q: 'sneakers', facets: 'category,price' });
+    expect(result.hits).toBeUndefined();
+    expect(result.total).toBe(2);
+    const price = result.facets.find((facet) => facet.key === 'price');
+    expect(price?.type).toBe('range');
+  });
+
+  it('answers the facets of a category with the shopper filters', async () => {
+    const result = await facetsOf({
+      category: category.id,
+      facets: ['category'],
+      filters: { price: { max: '500.00' } },
+    });
+    expect(result.total).toBe(1);
+    expect(result.active_filters).toEqual([expect.objectContaining({ key: 'price' })]);
+    const both = await store(
+      `/search/facets?${query({ channel: channel.id, q: 'x', category: category.id })}`,
+    );
+    expect(both.status).toBe(422);
+  });
+});
+
 describe('F22.5 products.list (§9.1.2)', () => {
   it('lists a category with its context', async () => {
     const result = await browse({ category: category.id });
