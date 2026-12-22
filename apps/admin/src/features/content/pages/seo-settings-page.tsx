@@ -562,7 +562,9 @@ export function SeoSettingsPage() {
                         <Select
                           aria-label={t(m.sitemaps.changefreq)}
                           value={field.value === '' ? 'default' : field.value}
-                          onValueChange={(next) => field.onChange(next === 'default' ? '' : next)}
+                          onValueChange={(next) => {
+                            field.onChange(next === 'default' ? '' : next);
+                          }}
                           disabled={!canWrite}
                           options={[
                             { value: 'default', label: t(m.sitemaps.defaultFreq) },

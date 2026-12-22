@@ -4,6 +4,7 @@
 // their slices.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
+import { SITEMAP_CHANGEFREQ_VALUES } from './page.js';
 import { registry } from './registry.js';
 
 export const SEO_TEMPLATE_ENTITY_VALUES = [
@@ -52,15 +53,6 @@ const TemplateKey = z
   .string()
   .regex(/^(product|category|collection|brand|page|home|page_type:[a-z0-9][a-z0-9-]{0,98})$/);
 
-export const SITEMAP_CHANGEFREQ_VALUES = [
-  'always',
-  'hourly',
-  'daily',
-  'weekly',
-  'monthly',
-  'yearly',
-  'never',
-] as const;
 export const SITEMAP_CONFIG_TYPE_VALUES = SEO_TEMPLATE_ENTITY_VALUES;
 export const MAX_ROBOTS_TXT_BYTES = 32 * 1024;
 
