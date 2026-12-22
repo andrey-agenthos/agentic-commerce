@@ -9,6 +9,8 @@ export { MenuEditorPage } from './pages/menu-editor-page';
 export { menuQuery } from './api/queries';
 export { indent, move, outdent, rowsFromTree, treeFromRows } from './lib/menu-tree';
 export { RedirectsPage } from './pages/redirects-page';
+export { SeoAuditPage } from './pages/seo-audit-page';
+export { entityHref as seoAuditEntityHref, seoAuditList } from './lib/seo-audit-list';
 export { parseRedirectCsv, redirectsToCsv } from './lib/redirect-csv';
 export {
   SEO_TABS,

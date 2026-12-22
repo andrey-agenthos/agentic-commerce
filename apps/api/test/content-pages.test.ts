@@ -178,6 +178,19 @@ describe('page types (F21 §9.1)', () => {
 });
 
 describe('pages (F21 §9.2)', () => {
+  it('drafts a page from a markdown outline (F21.15 content_draft_page)', async () => {
+    const made = await app.call(publisher, 'POST', '/content/draft-page', {
+      page_type_id: info.id,
+      title: uniqueName('Returns'),
+      outline: '## How to return\n\nWithin **14 days**.\n\n- Pack it\n- Send it',
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body).toMatchObject({ status: 'draft' });
+    const blocks = (made.body['content'] as { blocks: { type: string; data: unknown }[] }).blocks;
+    expect(blocks.map((block) => block.type)).toEqual(['header', 'paragraph', 'list']);
+    expect(blocks[1]?.data).toMatchObject({ text: 'Within <b>14 days</b>.' });
+  });
+
   it('AC-F21-06: strips scripts with a warning and rejects unknown and disallowed blocks', async () => {
     const made = await page({
       title: uniqueName('Delivery'),
@@ -250,6 +263,14 @@ describe('pages (F21 §9.2)', () => {
     const seen = await store(`/page?slug=${live.slug}&channel=${pl.id}`);
     expect(seen.status, JSON.stringify(seen.body)).toBe(200);
     expect(seen.body).toMatchObject({ id: live.id, path: `/${live.slug}`, locale: 'en' });
+    expect(seen.body['content_html']).toBeUndefined();
+    // §8.1.5 HTML rendering and asset expansion (F21.11).
+    const html = await store(
+      `/page?slug=${live.slug}&channel=${pl.id}&content_format=html&expand_assets=true`,
+    );
+    expect(html.status, JSON.stringify(html.body)).toBe(200);
+    expect(html.body['content_html']).toContain('<p>Terms text</p>');
+    expect(html.body['assets']).toEqual([]);
 
     const later = await page({ title: uniqueName('Black Friday') });
     const scheduled = await app.call(publisher, 'POST', `/page/${later.id}/publish`, {

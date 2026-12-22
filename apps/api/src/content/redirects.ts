@@ -162,6 +162,8 @@ export async function lookupRedirect(
   },
   resolve: EntityPathResolver,
   trace: LookupTrace = [],
+  /** `forced` stops after the forced rules, `rest` skips them (route resolution, §8.4.3). */
+  stage: 'all' | 'forced' | 'rest' = 'all',
 ): Promise<{ row: RedirectRow; result: RedirectResult } | null> {
   const now = new Date();
   const pathPart = normalizePath(rawPath, { caseSensitive: true, field: 'path' });
@@ -245,8 +247,10 @@ export async function lookupRedirect(
     return null;
   };
 
-  const forced = await exact(true);
-  if (forced) return forced;
+  if (stage !== 'rest') {
+    const forced = await exact(true);
+    if (forced || stage === 'forced') return forced;
+  }
   const plain = await exact(false);
   if (plain) return plain;
 

@@ -85,6 +85,12 @@ export type ChannelUrls = {
    * template prefix matches. A leading locale segment is kept.
    */
   canonical: (path: string) => string | null;
+  /**
+   * §8.4.3 step 3: the entity a path (without locale prefix) names by its URL form, the
+   * channel's F05 template or else the `url_patterns` of the settings. Only forms that end in
+   * the slug (or the category path) are matched; pages are matched by the caller.
+   */
+  match: (path: string) => { kind: Exclude<EntityKind, 'page'>; value: string } | null;
 };
 
 const MARK = 'zz0entity0zz';
@@ -195,7 +201,46 @@ export async function channelUrls(
     return null;
   };
 
+  // The literal prefix of each kind's own URL form, longest first (§8.4.3 "literal-prefix
+  // patterns first").
+  const own: [Exclude<EntityKind, 'page'>, string][] = [];
+  for (const kind of ['product', 'category', 'collection', 'brand'] as const) {
+    const key = TEMPLATE_KEY[kind];
+    const template = key ? channel.effective_url_templates[key] : undefined;
+    if (key && template) {
+      if (/\{locale(_short)?\}/.test(template)) continue;
+      const rendered = renderUrlTemplate(
+        key,
+        template,
+        {
+          baseUrl: baseUrl ?? 'https://storefront.invalid',
+          channelSlug: channel.slug,
+          values: values(kind, { slug: MARK, path: MARK, id: MARK }),
+        },
+        { production: false },
+      );
+      if (!rendered.ok) continue;
+      const pathname = new URL(rendered.url).pathname;
+      const at = pathname.indexOf(MARK);
+      if (at > 0 && at + MARK.length === pathname.length) own.push([kind, pathname.slice(0, at)]);
+      continue;
+    }
+    const pattern = patterns[kind] ?? '';
+    if (/^[^{]*\{(slug|path)\}$/.test(pattern)) own.push([kind, literalPrefix(pattern)]);
+  }
+  own.sort((a, b) => b[1].length - a[1].length);
+  const match = (path: string) => {
+    for (const [kind, prefix] of own) {
+      if (prefix === '/' || !path.startsWith(prefix) || path.length <= prefix.length) continue;
+      const value = path.slice(prefix.length).replace(/\/$/, '');
+      if (value === '' || (kind !== 'category' && value.includes('/'))) continue;
+      return { kind, value: decodeURIComponent(value) };
+    }
+    return null;
+  };
+
   return {
+    match,
     baseUrl,
     locales,
     defaultLocale: channel.default_locale,

@@ -83,7 +83,7 @@ const stripHtml = (value: unknown) =>
         .trim()
     : '';
 
-function plain(document: unknown): string | null {
+export function plain(document: unknown): string | null {
   if (typeof document !== 'object' || document === null) return null;
   const blocks = (document as { blocks?: unknown }).blocks;
   if (!Array.isArray(blocks)) return null;
@@ -478,8 +478,13 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
 }
 
 /** §8.5 title and description of a subject. */
+export type TitleSubject = Pick<
+  Subject,
+  'type' | 'name' | 'customTitle' | 'customDescription' | 'text' | 'templateKeys' | 'vars'
+>;
+
 export function titleOf(
-  subject: Subject,
+  subject: TitleSubject,
   settings: Settings,
   locale: string,
   storeName: string,
