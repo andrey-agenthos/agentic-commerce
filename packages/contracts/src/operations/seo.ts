@@ -1,6 +1,7 @@
 // F21 §9.5, §9.6 SEO settings and SEO meta (slices F21.4 and F21.8, MVP part). Handlers:
-// apps/api/src/content. The settings expose the fields these slices use; robots and sitemap
-// config, hreflang groups, redirects on URL changes and the audit come with their slices.
+// apps/api/src/content. The settings expose the fields these slices use; robots text and sitemap
+// config came with F21.9, automatic redirects with F21.6; hreflang groups and the audit come with
+// their slices.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { registry } from './registry.js';
@@ -50,6 +51,51 @@ const Localized = (max: number) =>
 const TemplateKey = z
   .string()
   .regex(/^(product|category|collection|brand|page|home|page_type:[a-z0-9][a-z0-9-]{0,98})$/);
+
+export const SITEMAP_CHANGEFREQ_VALUES = [
+  'always',
+  'hourly',
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+  'never',
+] as const;
+export const SITEMAP_CONFIG_TYPE_VALUES = SEO_TEMPLATE_ENTITY_VALUES;
+export const MAX_ROBOTS_TXT_BYTES = 32 * 1024;
+
+const SitemapTypeConfig = z.object({
+  enabled: z.boolean().optional(),
+  priority: z.number().min(0).max(1).optional(),
+  changefreq: z.enum(SITEMAP_CHANGEFREQ_VALUES).optional(),
+});
+
+/** §8.6.1 one level of `sitemap_config` (the default or a channel override); all optional. */
+export const SitemapConfigLevelSchema = z.object({
+  enabled: z.boolean().optional(),
+  max_urls_per_file: z.number().int().min(1).max(50_000).optional(),
+  entity_types: z.partialRecord(z.enum(SITEMAP_CONFIG_TYPE_VALUES), SitemapTypeConfig).optional(),
+  custom_urls: z
+    .array(
+      z.object({
+        path: z.string().regex(/^\//).max(2048),
+        priority: z.number().min(0).max(1).optional(),
+        changefreq: z.enum(SITEMAP_CHANGEFREQ_VALUES).optional(),
+      }),
+    )
+    .max(1000)
+    .optional(),
+  /** Glob patterns (`*` any characters) over the path without locale prefix. */
+  exclude_paths: z.array(z.string().regex(/^\//).max(500)).max(200).optional(),
+});
+export type SitemapConfigLevel = z.infer<typeof SitemapConfigLevelSchema>;
+
+/** §8.6.1 `sitemap_config`: `default`, and overrides per channel slug merged onto it. */
+export const SitemapConfigSchema = z.object({
+  default: SitemapConfigLevelSchema.optional(),
+  channels: z.record(z.string().max(100), SitemapConfigLevelSchema).optional(),
+});
+export type SitemapConfig = z.infer<typeof SitemapConfigSchema>;
 
 export const SeoOrganizationSchema = z.object({
   type: z.enum(['Organization', 'OnlineStore', 'Store', 'LocalBusiness']).optional(),
@@ -110,6 +156,13 @@ const SeoSettingsFields = {
     home_label: Localized(60),
   }),
   structured_data_enabled: z.partialRecord(z.enum(SEO_STRUCTURED_DATA_KEYS), z.boolean()),
+  /** §8.7 per channel slug or `default`; ≤ 32 KB each (BR-F21-55). Empty: the §8.7 template. */
+  robots_txt: z.record(
+    z.string().regex(/^(default|[a-z0-9][a-z0-9-]{0,99})$/),
+    z.string().max(MAX_ROBOTS_TXT_BYTES),
+  ),
+  sitemap_config: SitemapConfigSchema,
+  auto_redirect_on_slug_change: z.boolean(),
 };
 
 export const SeoSettingsSchema = z.object({
@@ -135,6 +188,9 @@ export const SAMPLE_SEO_SETTINGS: SeoSettings = {
   website_search_action: { enabled: true, target_template: '{storefront_url}/search?q=x' },
   breadcrumbs: { enabled: true, include_home: true, home_label: { en: 'Home' } },
   structured_data_enabled: { product: true },
+  robots_txt: {},
+  sitemap_config: {},
+  auto_redirect_on_slug_change: true,
   updated_at: null,
   version: 1,
 };
@@ -158,7 +214,7 @@ export const seoSettingsUpdate = registry.define({
   kind: 'action',
   title: 'Update SEO settings',
   summary:
-    'Changes SEO settings; jsonb fields are replaced per top-level key. Changing a product, category, collection or brand URL pattern needs `confirm_url_change`.',
+    'Changes SEO settings; jsonb fields are replaced per top-level key (`robots_txt` and `sitemap_config` as a whole). Changing a product, category, collection or brand URL pattern needs `confirm_url_change`.',
   input: z.object(SeoSettingsFields).partial().extend({
     confirm_url_change: z.boolean().optional(),
     expected_version: z.number().int().optional(),
