@@ -3,6 +3,7 @@ import {
   channelOrderSettingsGet,
   orderGet,
   orderTimeline,
+  returnGet,
   returnReasonList,
 } from '@commerce/contracts';
 import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
@@ -43,4 +44,9 @@ export function draftChannelsQuery(client: ApiClientOptions, environmentId: stri
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, channelList, { first: 100 }),
   );
+}
+
+/** F18 §12.5: one return with its lines. */
+export function returnQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(operationQueryOptions({ ...client, environmentId }, returnGet, { id }));
 }

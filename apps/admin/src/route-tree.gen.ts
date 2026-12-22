@@ -87,6 +87,8 @@ import { Route as OrgSlugStoreSlugEnvSlugPromotionsIndexRouteImport } from './ro
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.$promotionId'
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsCalendarRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.calendar'
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.new'
+import { Route as OrgSlugStoreSlugEnvSlugReturnsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.returns.index'
+import { Route as OrgSlugStoreSlugEnvSlugReturnsReturnIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.returns.$returnId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.branding'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsCustomerDataRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.customer-data'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.data-retention'
@@ -572,6 +574,18 @@ const OrgSlugStoreSlugEnvSlugPromotionsNewRoute =
     path: '/promotions/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugReturnsIndexRoute =
+  OrgSlugStoreSlugEnvSlugReturnsIndexRouteImport.update({
+    id: '/returns/',
+    path: '/returns/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute =
+  OrgSlugStoreSlugEnvSlugReturnsReturnIdRouteImport.update({
+    id: '/returns/$returnId',
+    path: '/returns/$returnId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsBrandingRoute =
   OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport.update({
     id: '/settings/branding',
@@ -955,6 +969,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/returns/$returnId': typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
@@ -990,6 +1005,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/product-types/': typeof OrgSlugStoreSlugEnvSlugProductTypesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/returns/': typeof OrgSlugStoreSlugEnvSlugReturnsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/templates/': typeof OrgSlugStoreSlugEnvSlugTemplatesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -1084,6 +1100,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/returns/$returnId': typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
@@ -1119,6 +1136,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/product-types': typeof OrgSlugStoreSlugEnvSlugProductTypesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/returns': typeof OrgSlugStoreSlugEnvSlugReturnsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/templates': typeof OrgSlugStoreSlugEnvSlugTemplatesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -1217,6 +1235,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/returns/$returnId': typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
@@ -1252,6 +1271,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/product-types/': typeof OrgSlugStoreSlugEnvSlugProductTypesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/products/': typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/': typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/returns/': typeof OrgSlugStoreSlugEnvSlugReturnsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/tags/': typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/templates/': typeof OrgSlugStoreSlugEnvSlugTemplatesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -1351,6 +1371,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+    | '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
@@ -1386,6 +1407,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/product-types/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/'
+    | '/$orgSlug/$storeSlug/$envSlug/returns/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/templates/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
@@ -1480,6 +1502,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+    | '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
@@ -1515,6 +1538,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/product-types'
     | '/$orgSlug/$storeSlug/$envSlug/products'
     | '/$orgSlug/$storeSlug/$envSlug/promotions'
+    | '/$orgSlug/$storeSlug/$envSlug/returns'
     | '/$orgSlug/$storeSlug/$envSlug/tags'
     | '/$orgSlug/$storeSlug/$envSlug/templates'
     | '/$orgSlug/$storeSlug/$envSlug/translations'
@@ -1612,6 +1636,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+    | '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
     | '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
@@ -1647,6 +1672,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/product-types/'
     | '/$orgSlug/$storeSlug/$envSlug/products/'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/'
+    | '/$orgSlug/$storeSlug/$envSlug/returns/'
     | '/$orgSlug/$storeSlug/$envSlug/tags/'
     | '/$orgSlug/$storeSlug/$envSlug/templates/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
@@ -2245,6 +2271,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/returns/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/returns/'
+      path: '/returns'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/returns/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugReturnsIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/returns/$returnId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
+      path: '/returns/$returnId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/branding': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
       path: '/settings/branding'
@@ -2708,6 +2748,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   OrgSlugStoreSlugEnvSlugPromotionsNewRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute: typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
   OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
@@ -2743,6 +2784,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugProductTypesIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductTypesIndexRoute
   OrgSlugStoreSlugEnvSlugProductsIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   OrgSlugStoreSlugEnvSlugPromotionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
+  OrgSlugStoreSlugEnvSlugReturnsIndexRoute: typeof OrgSlugStoreSlugEnvSlugReturnsIndexRoute
   OrgSlugStoreSlugEnvSlugTagsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   OrgSlugStoreSlugEnvSlugTemplatesIndexRoute: typeof OrgSlugStoreSlugEnvSlugTemplatesIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -2827,6 +2869,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute,
     OrgSlugStoreSlugEnvSlugPromotionsNewRoute:
       OrgSlugStoreSlugEnvSlugPromotionsNewRoute,
+    OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute:
+      OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
       OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
     OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute:
@@ -2897,6 +2941,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugProductsIndexRoute,
     OrgSlugStoreSlugEnvSlugPromotionsIndexRoute:
       OrgSlugStoreSlugEnvSlugPromotionsIndexRoute,
+    OrgSlugStoreSlugEnvSlugReturnsIndexRoute:
+      OrgSlugStoreSlugEnvSlugReturnsIndexRoute,
     OrgSlugStoreSlugEnvSlugTagsIndexRoute:
       OrgSlugStoreSlugEnvSlugTagsIndexRoute,
     OrgSlugStoreSlugEnvSlugTemplatesIndexRoute:

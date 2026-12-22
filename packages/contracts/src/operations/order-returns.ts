@@ -231,7 +231,7 @@ export const returnList = registry.define({
   kind: 'list',
   title: 'List returns',
   summary:
-    'Returns, newest request first. Filter by `status`, `order_id`, `warehouse_id` and `reason_id`.',
+    'Returns, newest request first. Filter by `status`, `order_id`, `warehouse_id` and `reason_id`, or with `filter` on `number`, `status`, `return_method` and `requested_at`.',
   input: listInput({
     status: z.array(z.enum(RETURN_STATUS_VALUES)).max(7).optional(),
     order_id: Reference.optional(),
