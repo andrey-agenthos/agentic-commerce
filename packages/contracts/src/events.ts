@@ -34,6 +34,7 @@ export const CONSUMER_KEYS = [
   'wishlist_alerts',
   'review_requests',
   'journeys',
+  'attribution',
 ] as const;
 export type ConsumerKey = (typeof CONSUMER_KEYS)[number];
 

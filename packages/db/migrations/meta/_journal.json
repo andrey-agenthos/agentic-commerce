@@ -743,6 +743,13 @@
       "when": 1797920941984,
       "tag": "0105_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797929763419,
+      "tag": "0106_broadcasts",
+      "breakpoints": true
     }
   ]
 }

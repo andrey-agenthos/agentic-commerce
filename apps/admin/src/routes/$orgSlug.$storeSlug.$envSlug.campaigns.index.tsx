@@ -11,6 +11,7 @@ export const Route = createFileRoute('/$orgSlug/$storeSlug/$envSlug/campaigns/')
     audience: z.string().max(64).optional().catch(undefined),
     /** The setup form of a ready-made automation. */
     recipe: z.enum(RECIPE_KEYS).optional().catch(undefined),
+    email: z.string().max(64).optional().catch(undefined),
   }),
   staticData: { title: campaignsMessages.title },
   beforeLoad: ({ context }) =>

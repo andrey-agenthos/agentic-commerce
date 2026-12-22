@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
+import { resultsMessages } from '../../results';
 import { useNamespaces, useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
 import { Button, ErrorPanel, PageHeader, Sheet, StatusBadge } from '../../../shared/ui';
@@ -32,7 +33,7 @@ import { insertStep, removeStep, setConfig, stepNumbers } from '../lib/graph';
 import { startKey, STATE_TONES } from '../lib/labels';
 import { automationsMessages } from '../lib/messages';
 
-const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId');
+const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/');
 
 type Panel = 'settings' | 'problems' | 'customers' | null;
 type Change = Partial<
@@ -146,7 +147,10 @@ export function AutomationEditorPage() {
   };
   const graph = version.graph;
   const numbers = stepNumbers(graph);
-  const found = [...(problems.data?.errors ?? []), ...(problems.data?.warnings ?? [])];
+  // Every flow ends somewhere: the end of a path is a technical note, not a problem to fix.
+  const found = [...(problems.data?.errors ?? []), ...(problems.data?.warnings ?? [])].filter(
+    (problem) => technical || problem.code !== 'JRN_DANGLING_PORT',
+  );
   const marks = new Map<string, 'error' | 'warning'>();
   for (const problem of found) {
     if (!problem.node_id) continue;
@@ -252,6 +256,15 @@ export function AutomationEditorPage() {
         >
           {t(m.back)}
         </Link>
+        {granted('messages:read') ? (
+          <Link
+            to="/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/results"
+            params={params}
+            className="text-muted-fg text-sm underline underline-offset-4"
+          >
+            {t(resultsMessages.title)}
+          </Link>
+        ) : null}
         <StatusBadge tone={STATE_TONES[item.status] ?? 'neutral'}>
           {t(automationsMessages.state[item.status])}
         </StatusBadge>

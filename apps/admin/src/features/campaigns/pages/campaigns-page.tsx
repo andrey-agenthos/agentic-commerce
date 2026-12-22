@@ -2,10 +2,11 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { AudiencesTab } from '../../audiences';
 import { AutomationsTab, RecipeSetup } from '../../automations';
+import { OneTimeTab } from '../../broadcasts';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useNamespaces, useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
-import { EmptyPanel, PageHeader, Switch, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
+import { PageHeader, Switch, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import { CAMPAIGN_TABS } from '../lib/tabs';
 import { campaignsMessages as m } from '../lib/messages';
 
@@ -18,7 +19,7 @@ export function CampaignsPage() {
   useNamespaces(['campaigns']);
   const navigate = route.useNavigate();
   const { environmentId } = route.useRouteContext();
-  const { tab, audience, recipe } = route.useSearch();
+  const { tab, audience, recipe, email } = route.useSearch();
   const { api } = router.options.context;
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const params = route.useParams();
@@ -28,11 +29,18 @@ export function CampaignsPage() {
       params: { ...params, journeyId },
     });
   };
+  const openResults = (journeyId: string) => {
+    void router.navigate({
+      to: '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/results',
+      params: { ...params, journeyId },
+    });
+  };
   const granted = (permission: string) => can(dashboard.permissions, permission);
   const automationPermissions = {
     write: granted('automations:write'),
     publish: granted('automations:publish'),
     templates: granted('templates:write'),
+    results: granted('messages:read'),
   };
   const [technical, setTechnical] = useTechnicalDetails(api, environmentId);
 
@@ -54,7 +62,7 @@ export function CampaignsPage() {
             void navigate({ search: { tab: next } });
           }}
         >
-          <TabsList>
+          <TabsList className="max-w-full overflow-x-auto">
             {CAMPAIGN_TABS.map((name) => (
               <TabsTrigger key={name} value={name}>
                 {t(m.tabs[name])}
@@ -73,6 +81,7 @@ export function CampaignsPage() {
               void navigate({ search: { tab: 'automations', recipe: key } });
             }}
             onOpen={openAutomation}
+            onResults={openResults}
           />
         ) : null}
         {tab === 'automations' && granted('automations:read') && recipe !== undefined ? (
@@ -91,7 +100,20 @@ export function CampaignsPage() {
             onOpen={openAutomation}
           />
         ) : null}
-        {tab === 'one_time' ? <EmptyPanel title={t(m.oneTimeSoon)} /> : null}
+        {tab === 'one_time' && can(dashboard.permissions, 'messages:read') ? (
+          <OneTimeTab
+            client={api}
+            environmentId={environmentId}
+            timeZone={dashboard.store_settings.timezone}
+            canSend={can(dashboard.permissions, 'messages:send_broadcast')}
+            selected={email}
+            onSelect={(next) => {
+              void navigate({
+                search: next === undefined ? { tab: 'one_time' } : { tab: 'one_time', email: next },
+              });
+            }}
+          />
+        ) : null}
         {tab === 'audiences' && can(dashboard.permissions, 'segments:read') ? (
           <AudiencesTab
             client={api}

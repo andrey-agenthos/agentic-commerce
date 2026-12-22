@@ -2180,7 +2180,7 @@ Run on every draft save (async, < 1 s for 200 nodes) and blocking on publish. Er
 | `JRN_UNREACHABLE_NODE` | error | Node not reachable from `start` |
 | `JRN_CYCLE` | error | Graph has a cycle |
 | `JRN_PORT_REQUIRED` | error | `condition` true/false, `wait_until` timeout, `ab_split`/`random_split` branches unconnected |
-| `JRN_DANGLING_PORT` | warning | Other unconnected ports (end of path) |
+| `JRN_DANGLING_PORT` | warning | Other unconnected ports (end of path). The dashboard shows it only with *Show technical details*: every flow ends somewhere |
 | `JRN_NODE_LIMIT` | error | > 200 nodes / > 100 path length |
 | `JRN_INVALID_CONFIG` | error | Node config fails schema (details: path) |
 | `JRN_MISSING_TEMPLATE` / `JRN_TEMPLATE_NOT_PUBLISHED` / `JRN_TEMPLATE_CHANNEL_MISMATCH` | error | |
@@ -3133,6 +3133,8 @@ Bosnian texts are drafts for a native-speaker review; `hr` and `sr` follow from 
 | `render_error` | Something in this email couldn't be filled in. *Open the email* |
 | `channel_not_configured` | Email sending isn't set up yet. *Set it up* |
 | `sender_unverified` | Your sending address isn't confirmed yet. *Confirm it* |
+| `broadcast_cancelled` | The email was cancelled before it was sent. |
+| `expired` (results only, not a drop reason) | It waited longer than a day, so it was left out. |
 
 Every other `drop_reason` also has a text before the feature that can produce it is offered.
 
@@ -3270,6 +3272,8 @@ Operations follow 01 §11 (cursor lists ≤ 100, `expected_version`, `Idempotenc
 | `broadcast.test_send` | `id, recipients[] ≤ 10, customer_id?` | Messages | `messages:send_broadcast` | | |
 | `broadcast.select_winner` | `id, variant_key` (manual override) | Broadcast | `messages:send_broadcast` | | BROADCAST_STATE |
 | `broadcast.get/list/stats/duplicate` | | | `messages:read` | | |
+
+Part 1 (§16.1) builds `create`, `update`, `delete` (drafts only), `preview_audience` (answers `{count, will_receive, skipped, skipped_by_reason[]}`), `schedule`, `send_now`, `unschedule`, `pause`, `resume`, `cancel`, `get`, `list` and `stats`.
 
 ### 9.7 Templates
 
@@ -4058,7 +4062,8 @@ One-time emails and automations do not depend on each other, so either can ship 
 - A template reads the code issued last as `coupon` and a step's code as `coupons.<key>` (also `coupons['<key>']`). Either way the used and expired check, the guard at send time and the `voucher` on the cart link apply; with several codes the link carries the one issued last among those shown. The enrollment remembers it (`context.last_coupon`). Without a code `coupon` is absent, and the template decides (the discount block aborts, so the email is dropped `aborted_by_template`).
 - `issue_coupon` calls `voucher.issue_personal_code` with the customer **and their email**, so that a shopper who types that email on another device can use the code (AC-F19-97). `min_days_between_codes` counts earlier successful code steps of the customer in the same automation.
 - Cart link: F15 `checkout.recover` takes `voucher_code` (F15 §8.11).
-- **Not yet:** the end-to-end AC-F19-97 (see F19.21 part 1 below).
+- Events name their subject by UUID; the engine turns the id of a checkout, order or customer into the public id when it reads an event, so `trigger.subject.id` and the data of the event agree.
+- AC-F19-97 from the email to the order and its revenue is tested in `apps/api/test/journey-cart-to-order.test.ts`.
 
 **F19.34 (plain-language layer), as built**
 
@@ -4099,7 +4104,7 @@ One-time emails and automations do not depend on each other, so either can ship 
 
 **F19.18 part 1 (step editor), as built**
 
-- The *Automations* tab shows the four ready-made cards (not set up, not turned on, on, paused) and the list with name, state, *Starts when* and customers in it now. Orders and revenue are not on it (F19.20). `journey.list` and `journey.get` carry `recipe_key`, `recipe_detached`, `starts_when` and `in_progress`.
+- The *Automations* tab shows the four ready-made cards (not set up, not turned on, on, paused) and the list with name, state, *Starts when* and customers in it now. With `messages:read` it also shows orders and revenue (after refunds, per currency) from `journey.results_list`, the rule for counting them and a button to the results. `journey.list` and `journey.get` carry `recipe_key`, `recipe_detached`, `starts_when` and `in_progress`.
 - The editor is `/campaigns/automations/$journeyId`: the four steps as a tree from top to bottom, added on the lines between steps, with side panels for each step, for the automation and for the customers in it. On a narrow screen the branches of a check or a code step stand one below the other.
 - A check uses the phrases marked `check`; a rule that no phrase matches is shown as a custom rule and saved unchanged.
 - The problems list is `journey.validate` in the texts of §8.20.5. Why an email was not sent is shown per customer in the texts of §8.20.4. *Send test* is `template.test_send`.
@@ -4114,7 +4119,29 @@ One-time emails and automations do not depend on each other, so either can ship 
 - Turning on is `journey.publish` after saving the setup; there is no `recipe.activate` and no `journey.recipe_detach` operation. Turning on *Abandoned cart* sets the abandonment threshold of every channel to the first wait (BR-F19-171), when the person may change checkout settings.
 - Without a sending channel or a marketing topic the setup answers `RECIPE_REQUIREMENT_MISSING` and the form says which is missing.
 - The hosted checkout's cart link passes `voucher` to `checkout.recover`, so the code is applied without typing. `apps/storefront` has no cart link route yet.
-- **Not yet:** email subjects and texts as setup form fields (they are edited in the email editor), an end-to-end test of AC-F19-97 from the email to the order (the link, the route and `checkout.recover` are tested separately), settings and recipes of part 2 (§8.15).
+- **Not yet:** email subjects and texts as setup form fields (they are edited in the email editor), settings and recipes of part 2 (§8.15).
+
+**F19.19 part 1 (one-time emails), as built**
+
+- Tables `broadcast` and `broadcast_recipient` (migration 0106); module `apps/api/src/broadcasts`. Events `broadcast.status_changed`, `broadcast.started`, `broadcast.completed`.
+- The audience is taken once, when sending starts (job `automations.broadcast_tick`), and queued into the F19.11 pipeline in batches. A batch is queued in one transaction with its recipients marked while the email's row is locked, and the message's idempotency key is `bct:{broadcast}:{customer}:1`, so a crash or a second worker sends nothing twice. The next batch waits until the pipeline has handed out the previous one.
+- Consent, suppression, limits and sending hours are decided by the dispatcher for each customer at send time. The *Check and send* numbers are the same checks asked in bulk at that moment.
+- Pause holds what has not been sent (the dispatcher leaves those messages alone); cancel drops it with `broadcast_cancelled`. An audience used by a scheduled email cannot be deleted; a running email already has its list of customers, and a draft that lost its audience cannot be sent.
+- The email must be a published marketing email that needs nothing but the customer and the shop: no cart, order or discount-code blocks.
+- **Deviation:** the default sender and the *promotions* type of email are used; the flow offers no choice of either, and no preview of the email.
+- **Also changed:** the F24 integration service locks a connection `FOR NO KEY UPDATE` instead of `FOR UPDATE`; two send workers deadlocked on it.
+
+**F19.20 part 1 (results), as built**
+
+- Tables `conversion_attribution` and `attribution_signal`. The worker consumer `attribution` stores order events; the API job `automations.attribution_tick` reads the order through F18 `order.get` and counts it for at most one email (the last one clicked in the window). Cancellations and refunds correct the row from the order's current state.
+- Orders of a guest are matched to emails by the hash of the order's email address, besides the customer id.
+- `attribution_open_window_hours` defaults to 0; existing settings at 24 were set to 0.
+- Amounts are added per currency only.
+- `broadcast.stats` (`GET /broadcast/{id}/stats`) and `journey.results` (`GET /journey/{id}/results`: `total` and `steps[]` by `node_id`) answer the same counts: `recipients, waiting, sent, delivered, opened, clicked, unsubscribed, failed, skipped, skipped_by_reason[{reason, count}], orders, revenue[{currency, gross, net}]`, plus `attribution {click_window_hours, open_window_hours}`.
+- **For lists of automations:** `journey.results_list` (`POST /journey/results-list`, `{journey_ids: 1…100}`, permissions `automations:read` and `messages:read`) answers `{attribution, items: [{journey_id, …the counts above}]}`. An automation without emails yet has zeros; an unknown id is left out.
+- Screens: results on the page of a one-time email, and `campaigns/automations/{journeyId}/results` for an automation and its steps (steps come in the order of the newest version, numbered and with the name of their email (`email_name`), and those no longer in it last; the node id shows with `campaigns.technical_details`).
+
+**Not yet** (F19.19, F19.20): time-zone send mode, throttling, A/B test, follow-ups, test send and duplicate from the flow, choosing sender and type of email; goal and last-open models beyond the settings, holdout lift, `analytics.*` operations and dashboards, the F22 feed and F25 home widgets. The one-time emails tab and the results screen ask for the `campaigns` texts (F26.3 `useNamespaces`); the other campaign screens and the rest of the dashboard do not ask for theirs yet, so they stay in English until their tabs or routes are opened after one of these two.
 
 ---
 

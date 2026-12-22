@@ -96,6 +96,12 @@ export const automationsMessages = {
     ui_element: 'label',
     max_length: 40,
   }),
+  resultsFailed: defineMessage({
+    key: 'campaigns.automations.results_failed',
+    source: 'Orders and revenue could not be loaded.',
+    description: 'Shown under the list of automations when only the numbers are missing.',
+    ui_element: 'message',
+  }),
   failed: defineMessage({
     key: 'campaigns.automations.failed',
     source: "That didn't work. Try again.",

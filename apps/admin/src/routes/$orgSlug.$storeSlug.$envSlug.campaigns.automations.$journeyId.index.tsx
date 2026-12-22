@@ -4,7 +4,7 @@ import { AutomationEditorPage, editorMessages } from '../features/automations';
 import { technicalDetailsQuery } from '../shared/preferences';
 
 export const Route = createFileRoute(
-  '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId',
+  '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/',
 )({
   staticData: { title: editorMessages.title },
   beforeLoad: ({ context }) => requirePermission(context, 'automations:read', editorMessages.title),

@@ -5,7 +5,9 @@ import {
   journeyCreateFromRecipe,
   journeyPublish,
   journeyRecipeSettingsUpdate,
+  RECIPE_EMAILS,
   RECIPE_SETTINGS_SCHEMAS,
+  type RecipeEmail,
   type RecipeKey,
   type RecipeState,
 } from '@commerce/contracts';
@@ -103,6 +105,11 @@ function SetupForm({
   const [failure, setFailure] = useState<string | null>(null);
   const { journey } = state;
   const locked = journey?.recipe_detached === true;
+  // The stored record has no order; the recipe lists its emails as customers get them.
+  const savedEmails = (RECIPE_EMAILS[recipe] as readonly RecipeEmail[]).flatMap((email) => {
+    const id = state.templates[email];
+    return id === undefined ? [] : [{ email, id }];
+  });
   const defaults = (state.settings ?? defaultRecipeSettings(recipe)) as Values;
   const {
     control,
@@ -250,9 +257,9 @@ function SetupForm({
           <section aria-label={t(m.emails)} className="flex flex-col gap-1">
             <h3 className="text-sm font-semibold">{t(m.emails)}</h3>
             <ul className="flex flex-col">
-              {Object.entries(state.templates).map(([email, id]) => (
+              {savedEmails.map(({ email, id }) => (
                 <li key={email} className="flex items-center justify-between gap-3 py-1 text-sm">
-                  <span>{t(recipeEmailNames[email as keyof typeof recipeEmailNames])}</span>
+                  <span>{t(recipeEmailNames[email])}</span>
                   <Link
                     to="/$orgSlug/$storeSlug/$envSlug/templates/$templateId"
                     params={{ ...params, templateId: id }}

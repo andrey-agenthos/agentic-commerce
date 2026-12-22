@@ -111,6 +111,12 @@ export const DROP_REASON_TEXTS = {
     description: 'Why an email was not sent to a customer (reason code person_deleted).',
     ui_element: 'message',
   }),
+  broadcast_cancelled: defineMessage({
+    key: 'campaigns.drop.broadcast_cancelled',
+    source: 'The email was cancelled before it was sent.',
+    description: 'Why an email was not sent to a customer (reason code broadcast_cancelled).',
+    ui_element: 'message',
+  }),
 } as const;
 
 export const PROBLEM_TEXTS = {
@@ -463,3 +469,11 @@ export const SETTING_TEXTS = {
     ui_element: 'message',
   }),
 } as const;
+
+/** The skip reason `expired` (§8.20.4): not a drop reason, the message waited too long. */
+export const EXPIRED_SKIP_TEXT = defineMessage({
+  key: 'campaigns.drop.expired',
+  source: 'It waited more than a day to be sent, so it was left out.',
+  description: 'Why an email was not sent to a customer (it expired while waiting).',
+  ui_element: 'message',
+});

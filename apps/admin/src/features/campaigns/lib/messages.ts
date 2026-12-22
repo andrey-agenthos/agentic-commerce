@@ -38,10 +38,4 @@ export const campaignsMessages = {
     ui_element: 'label',
     max_length: 40,
   }),
-  oneTimeSoon: defineMessage({
-    key: 'campaigns.area.one_time_soon',
-    source: 'One-time emails will appear here.',
-    description: 'Empty state of the One-time emails tab until they can be sent.',
-    ui_element: 'message',
-  }),
 };

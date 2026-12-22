@@ -1,5 +1,6 @@
 import type { ConsumerDefinition } from '@commerce/events';
 import { analyticsSalesConsumer } from './analytics.js';
+import { attributionConsumer } from './attribution.js';
 import { storefrontCachePurgeConsumer } from './cache-purge.js';
 import { automationProfileConsumer } from './automation.js';
 import { catalogMembershipConsumer } from './categories.js';
@@ -49,4 +50,6 @@ export const consumers: ConsumerDefinition[] = [
   searchIndexingConsumer,
   // F19.14: events that start, stop or convert automations.
   journeyConsumer,
+  // F19.20: order events that count an order for an email or correct the count.
+  attributionConsumer,
 ];

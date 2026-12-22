@@ -53,12 +53,17 @@ function morning(): void {
 
 type Person = Awaited<ReturnType<Awaited<ReturnType<typeof setUpMessaging>>['customer']>>;
 
+const rawId = (id: Signal['subject_id']) =>
+  (id && (decodePublicId('chk', id) ?? decodePublicId('ord', id) ?? decodePublicId('cus', id))) ||
+  id;
+
 async function signal(person: Person, type: string, subject: Signal['subject_id'], data: Json) {
   await recordSignal(environment(), {
     event_id: crypto.randomUUID(),
     event_type: type,
     subject_type: type.split('.')[0]!,
-    subject_id: subject,
+    // The outbox names the subject by its UUID.
+    subject_id: rawId(subject),
     channel_id: t.ba.uuid,
     data: { customer_id: person.id, email: person.email, ...data },
     occurred_at: clock.now.toISOString(),

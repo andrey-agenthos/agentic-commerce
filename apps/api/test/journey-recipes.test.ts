@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- test fixtures read rows they just created */
-import { type Journey, type RecipeState } from '@commerce/contracts';
+import { decodePublicId, type Journey, type RecipeState } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dispatchTick, MessageDispatcher } from '../src/automations/sending.js';
@@ -49,12 +49,17 @@ async function afterDays(days: number): Promise<void> {
 
 type Person = Awaited<ReturnType<Awaited<ReturnType<typeof setUpMessaging>>['customer']>>;
 
+const rawId = (id: string) =>
+  (id && (decodePublicId('chk', id) ?? decodePublicId('ord', id) ?? decodePublicId('cus', id))) ||
+  id;
+
 async function signal(person: Person, type: string, subject: string, data: Json) {
   await recordSignal({ organizationId: t.app.orgId, environmentId: t.app.env.id }, {
     event_id: crypto.randomUUID(),
     event_type: type,
     subject_type: type.split('.')[0]!,
-    subject_id: subject,
+    // The outbox names the subject by its UUID.
+    subject_id: rawId(subject),
     channel_id: t.ba.uuid,
     data: { customer_id: person.id, email: person.email, ...data },
     occurred_at: clock.now.toISOString(),

@@ -51,6 +51,18 @@ const uuidOf = (prefix: string, value: unknown): string | null =>
       : value
     : null;
 
+const SUBJECT_PREFIXES: Record<string, string> = { checkout: 'chk', order: 'ord', customer: 'cus' };
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * The outbox names a subject by its UUID, while its data, the operations and the filters
+ * (`trigger.subject.id`) use the public id: an automation sees the public one.
+ */
+const publicSubject = (type: string | null, id: string | null): string | null => {
+  const prefix = SUBJECT_PREFIXES[type ?? ''];
+  return prefix && id && UUID.test(id) ? encodePublicId(prefix, id) : id;
+};
+
 const channelOf = (signal: Signal): string | null =>
   uuidOf(
     'chn',
@@ -143,7 +155,11 @@ export class SignalRouter {
              for update skip locked`);
           const row = found.rows[0];
           if (!row) return;
-          signal = { ...row, occurred_at: new Date(row.occurred_at).toISOString() };
+          signal = {
+            ...row,
+            subject_id: publicSubject(row.subject_type, row.subject_id),
+            occurred_at: new Date(row.occurred_at).toISOString(),
+          };
           await this.route(environment, signal);
           await db.execute(
             sql`update journey_signal set status = 'done' where event_id = ${row.event_id}::uuid`,

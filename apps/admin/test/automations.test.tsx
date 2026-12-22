@@ -2,11 +2,12 @@ import {
   journeyDraftGet,
   journeyGet,
   journeyList,
+  journeyResultsList,
   journeyValidate,
   recipeList,
   templateList,
 } from '@commerce/contracts';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { insertStep, removeStep, stepNumbers } from '../src/features/automations';
@@ -95,14 +96,13 @@ const JOURNEY = {
 };
 
 const empty = { items: [], page_info: page };
-const recipes = recipeList.output.parse({
-  items: ['abandoned_cart', 'welcome_series', 'post_purchase_thank_you', 'win_back'].map((key) => ({
-    key,
-    journey: null,
-    settings: null,
-    templates: {},
-  })),
-});
+const recipeStates = [
+  'abandoned_cart',
+  'welcome_series',
+  'post_purchase_thank_you',
+  'win_back',
+].map((key) => ({ key, journey: null, settings: null, templates: {} }));
+let recipes = recipeList.output.parse({ items: recipeStates });
 
 function render(
   path = BASE,
@@ -120,13 +120,40 @@ function render(
           defaults: ['campaigns.technical_details'],
         });
       }
+      if (url.includes('/journey/results-list')) {
+        const { journey_ids } = JSON.parse(init?.body as string) as { journey_ids: string[] };
+        return json(
+          journeyResultsList.output.parse({
+            attribution: { click_window_hours: 120, open_window_hours: 0 },
+            items: journey_ids.map((journey_id) => ({
+              journey_id,
+              recipients: 9,
+              waiting: 0,
+              sent: 9,
+              delivered: 9,
+              opened: 5,
+              clicked: 4,
+              unsubscribed: 0,
+              failed: 0,
+              skipped: 0,
+              skipped_by_reason: [],
+              orders: 2,
+              revenue: [
+                { currency: 'BAM', gross: '120.00', net: '98.50' },
+                { currency: 'EUR', gross: '20.00', net: '20.00' },
+              ],
+            })),
+          }),
+        );
+      }
       if (url.includes('/recipe')) return json(recipes);
       if (url.includes('/template')) return json(templateList.output.parse(empty));
       if (url.includes('/validate')) {
         return json(
           journeyValidate.output.parse({
             errors: [{ code: 'JRN_COUPON_MISSING', node_id: 'check', severity: 'error' }],
-            warnings: [],
+            // The end of a path is not counted as a problem.
+            warnings: [{ code: 'JRN_DANGLING_PORT', node_id: 'check', severity: 'warning' }],
           }),
         );
       }
@@ -164,6 +191,51 @@ describe('the Automations tab (F19 §12.0.3, F19.18)', () => {
     expect(row).toHaveTextContent('Not turned on');
     expect(row).toHaveTextContent('4');
     expect(document.body.textContent).not.toMatch(/journey|trigger|payload/i);
+    // What the emails brought in needs the right to see them.
+    expect(screen.queryByText('Revenue')).not.toBeInTheDocument();
+  });
+
+  it('shows orders and revenue per automation, after refunds and per currency (F19.20)', async () => {
+    render(BASE, ['automations:read', 'messages:read']);
+    const row = await screen.findByRole('listitem', { name: 'Cart reminders' });
+    await waitFor(() => {
+      expect(row).toHaveTextContent(/98[.,]50.*20[.,]00/);
+    });
+    expect(row).toHaveTextContent('Orders 2');
+    expect(
+      screen.getByText('An order counts when the customer clicked an email up to 5 days earlier.'),
+    ).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Results' })).toBeVisible();
+  });
+});
+
+describe('the setup of a ready-made automation (F19 §8.15.0)', () => {
+  it('lists the emails in the order customers get them', async () => {
+    const untouched = recipes;
+    // The database keeps the keys of the record in its own order.
+    recipes = recipeList.output.parse({
+      items: recipeStates.map((state) =>
+        state.key === 'abandoned_cart'
+          ? {
+              ...state,
+              journey: { ...JOURNEY, recipe_key: 'abandoned_cart', status: 'active' },
+              templates: { offer: 'tpl_2', reminder: 'tpl_1', last_call: 'tpl_5' },
+            }
+          : state,
+      ),
+    });
+    render(`${BASE}?recipe=abandoned_cart`);
+    const emails = await screen.findByRole('region', { name: 'Your emails' });
+    recipes = untouched;
+    expect(
+      within(emails)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Cart reminderEdit email',
+      'Cart with a discountEdit email',
+      'Last reminderEdit email',
+    ]);
   });
 });
 

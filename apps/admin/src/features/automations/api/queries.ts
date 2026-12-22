@@ -3,6 +3,7 @@ import {
   journeyDraftGet,
   journeyGet,
   journeyList,
+  journeyResultsList,
   journeyValidate,
   recipeList,
   templateList,
@@ -13,6 +14,19 @@ import { queryOptions } from '@tanstack/react-query';
 export function automationsQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, journeyList, { first: 100 }),
+  );
+}
+
+/** Orders and revenue of the automations in the list (F19.20). */
+export function automationResultsQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  journeyIds: string[],
+) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, journeyResultsList, {
+      journey_ids: journeyIds,
+    }),
   );
 }
 
