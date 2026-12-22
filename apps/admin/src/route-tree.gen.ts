@@ -145,6 +145,7 @@ import { Route as OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdResultsRou
 import { Route as OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.campaigns.automations.setup.$recipe'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.connect.$definitionKey'
 import { Route as OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.$productId.variants.$variantId'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.checkout.hosted_.links'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.carriers.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.carriers.$carrierAccountId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.packages.index'
@@ -937,6 +938,12 @@ const OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute =
     path: '/products/$productId/variants/$variantId',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute =
+  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport.update({
+    id: '/settings/checkout/hosted_/links',
+    path: '/settings/checkout/hosted/links',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRouteImport.update({
     id: '/settings/shipping/carriers/',
@@ -1122,6 +1129,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
@@ -1264,6 +1272,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
@@ -1410,6 +1419,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
@@ -1557,6 +1567,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/'
@@ -1699,6 +1710,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId'
@@ -1844,6 +1856,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/setup/$recipe'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/'
@@ -2822,6 +2835,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links'
+      path: '/settings/checkout/hosted/links'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/'
       path: '/settings/shipping/carriers'
@@ -3044,6 +3064,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRoute: typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRoute
   OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute: typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
@@ -3248,6 +3269,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute,
     OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute:
       OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute:
+      OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute:
       OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute:

@@ -4,10 +4,12 @@ import {
   channelGet,
   channelList,
   channelPaymentMethodList,
+  checkoutGet,
   checkoutError,
   customerError,
   decodePublicId,
   encodePublicId,
+  environmentLocaleList,
   hostedCheckoutError,
   shippingMethodList,
   storeSettingsGet,
@@ -26,8 +28,10 @@ import {
   type hostedCheckoutPermalinkBuild,
   type hostedCheckoutReadiness,
   type hostedCheckoutSettingsGet,
+  type hostedCheckoutSettingsTranslationUpdate,
   type hostedCheckoutSettingsUpdate,
   type hostedCheckoutUrlCreate,
+  type hostedCheckoutUrlCreateAdmin,
 } from '@commerce/contracts';
 import { and, db, eq, schema, sql } from '@commerce/db';
 import type { z } from 'zod';
@@ -158,6 +162,30 @@ export function hostedCheckoutHandlers(
     return out;
   }
 
+  /** §5.2 rows of the environment, by locale. */
+  async function translations(environmentId: string) {
+    const rows = await db
+      .select({
+        locale: schema.hostedCheckoutSettingsTranslation.locale,
+        notice: schema.hostedCheckoutSettingsTranslation.notice,
+      })
+      .from(schema.hostedCheckoutSettingsTranslation)
+      .where(eq(schema.hostedCheckoutSettingsTranslation.environment_id, environmentId))
+      .orderBy(schema.hostedCheckoutSettingsTranslation.locale);
+    return rows;
+  }
+
+  /** §8.9: the notice of the locale, else of its language, else the base notice. */
+  async function noticeFor(environmentId: string, base: string | null, locale?: string) {
+    if (!locale) return base;
+    const rows = await translations(environmentId);
+    const wanted = locale.toLowerCase();
+    const language = wanted.split('-')[0];
+    const exact = rows.find((row) => row.locale.toLowerCase() === wanted);
+    const near = rows.find((row) => row.locale.toLowerCase().split('-')[0] === language);
+    return (exact ?? near)?.notice ?? base;
+  }
+
   async function present(
     context: OperationContext,
     row: SettingsRow,
@@ -192,6 +220,7 @@ export function hostedCheckoutHandlers(
       permalink_max_lines: row.permalink_max_lines,
       order_page_enabled: row.order_page_enabled,
       order_page_ttl_days: row.order_page_ttl_days,
+      translations: await translations(environment.id),
       theme: resolved,
       warnings,
       channels: items,
@@ -304,6 +333,65 @@ export function hostedCheckoutHandlers(
     return { settings, channel };
   };
 
+  /** §8.2 for both the storefront and the support link: checks, signed token, URL. */
+  async function handoffUrl(
+    context: OperationContext,
+    checkout: {
+      id: string;
+      status: string;
+      locale: string | null;
+      channel: { id: string };
+      lines: readonly unknown[];
+    },
+    input: {
+      return_to?: string | undefined;
+      locale?: string | undefined;
+      visitor_id?: string | undefined;
+      session_id?: string | undefined;
+      consent?: string | undefined;
+      customerId: string | null;
+    },
+  ) {
+    const environment = environmentOf(context);
+    const channelId = decodePublicId('chn', checkout.channel.id) as string;
+    const { channel: own } = await enabledFor(environment.id, channelId);
+    if (checkout.status === 'completed' || checkout.status === 'completing') {
+      throw hostedCheckoutError('CHECKOUT_ALREADY_COMPLETED');
+    }
+    if (checkout.status === 'expired') {
+      throw checkoutError('CHECKOUT_EXPIRED', 'checkout_id');
+    }
+    if (checkout.lines.length === 0) throw hostedCheckoutError('CHECKOUT_EMPTY');
+    if (input.return_to !== undefined) {
+      const origin = originOf(input.return_to);
+      const allowed = await allowedOrigins(context, checkout.channel.id, own);
+      if (!origin || !allowed.has(origin)) {
+        throw hostedCheckoutError('RETURN_URL_NOT_ALLOWED', 'return_to');
+      }
+    }
+    const now = deps.now();
+    const claims: HandoffClaims = {
+      v: 1,
+      env: environment.id,
+      ch: channelId,
+      c: checkout.id,
+      cu: input.customerId,
+      vid: input.visitor_id ?? null,
+      sid: input.session_id ?? null,
+      cn: input.consent ?? null,
+      rt: input.return_to ?? null,
+      lc: input.locale ?? checkout.locale,
+      jti: newJti(),
+      iat: Math.floor(now.getTime() / 1000),
+      exp: Math.floor((now.getTime() + HANDOFF_TTL_MS) / 1000),
+    };
+    const token = signHandoff(handoffKey(deps.secret, environment.id), claims);
+    return {
+      url: `${checkoutBase(deps.platformUrl, environment.id)}/c/${checkout.id}#h=${token}`,
+      expires_at: new Date(claims.exp * 1000).toISOString(),
+    };
+  }
+
   return {
     settingsGet: (async (_input, context) =>
       present(context, await settingsRow(environmentOf(context).id))) satisfies OperationHandler<
@@ -363,6 +451,61 @@ export function hostedCheckoutHandlers(
       });
       return present(context, after);
     }) satisfies OperationHandler<typeof hostedCheckoutSettingsUpdate>,
+
+    translationUpdate: (async (input, context) => {
+      const environment = environmentOf(context);
+      await settingsRow(environment.id);
+      const locales = await invoke(handlers, environmentLocaleList, {}, context);
+      const match = locales.items.find(
+        (item) => item.is_active && item.locale.toLowerCase() === input.locale.toLowerCase(),
+      );
+      if (!match) {
+        throw hostedCheckoutError('LOCALE_NOT_ENABLED', 'locale', { locale: input.locale });
+      }
+      const table = schema.hostedCheckoutSettingsTranslation;
+      const key = and(eq(table.environment_id, environment.id), eq(table.locale, match.locale));
+      const [before] = await db.select().from(table).where(key);
+      const now = deps.now();
+      let after: typeof before;
+      if (input.notice === null) {
+        await db.delete(table).where(key);
+        after = undefined;
+      } else {
+        [after] = await db
+          .insert(table)
+          .values({
+            environment_id: environment.id,
+            locale: match.locale,
+            notice: input.notice,
+            updated_at: now,
+          })
+          .onConflictDoUpdate({
+            target: [table.environment_id, table.locale],
+            set: { notice: input.notice, updated_at: now },
+          })
+          .returning();
+      }
+      if ((before?.notice ?? null) !== input.notice) {
+        await writeAudit(deps.audit, context, {
+          operation: 'hosted_checkout_settings.translation_update',
+          action: 'update',
+          resource: { type: 'hosted_checkout_settings', id: environment.id },
+          before: before ?? null,
+          after: after ?? null,
+          context: { locale: match.locale },
+        });
+        await emit(context, 'hosted_checkout.settings_updated', environment.id, {
+          scope: 'environment',
+          channel_id: null,
+          changed_fields: ['notice'],
+        });
+      }
+      return {
+        locale: match.locale,
+        notice: input.notice,
+        updated_at: new Date(after?.updated_at ?? now).toISOString(),
+      };
+    }) satisfies OperationHandler<typeof hostedCheckoutSettingsTranslationUpdate>,
 
     channelSettingsList: (async (_input, context) => {
       const settings = await present(context, await settingsRow(environmentOf(context).id));
@@ -538,7 +681,7 @@ export function hostedCheckoutHandlers(
       return {
         channel: channel.slug,
         theme: theme(settings, brand).theme,
-        notice: settings.notice,
+        notice: await noticeFor(environment.id, settings.notice, input.locale),
         store_url: own.store_url ?? admin.storefront_base_url ?? brand?.storefront_url ?? null,
         cart_url: own.cart_url,
         confirmation_mode: own.confirmation_mode,
@@ -553,7 +696,6 @@ export function hostedCheckoutHandlers(
     }) satisfies OperationHandler<typeof hostedCheckoutConfigGet>,
 
     urlCreate: (async (input, context) => {
-      const environment = environmentOf(context);
       // Authorized exactly like the checkout read (BR-F30-20): NOT_FOUND otherwise.
       const checkout = await invoke(
         handlers,
@@ -561,44 +703,18 @@ export function hostedCheckoutHandlers(
         { id: input.checkout_id },
         context,
       );
-      const channelId = decodePublicId('chn', checkout.channel.id) as string;
-      const { channel: own } = await enabledFor(environment.id, channelId);
-      if (checkout.status === 'completed' || checkout.status === 'completing') {
-        throw hostedCheckoutError('CHECKOUT_ALREADY_COMPLETED');
-      }
-      if (checkout.status === 'expired') {
-        throw checkoutError('CHECKOUT_EXPIRED', 'checkout_id');
-      }
-      if (checkout.lines.length === 0) throw hostedCheckoutError('CHECKOUT_EMPTY');
-      if (input.return_to !== undefined) {
-        const origin = originOf(input.return_to);
-        const allowed = await allowedOrigins(context, checkout.channel.id, own);
-        if (!origin || !allowed.has(origin)) {
-          throw hostedCheckoutError('RETURN_URL_NOT_ALLOWED', 'return_to');
-        }
-      }
-      const now = deps.now();
-      const claims: HandoffClaims = {
-        v: 1,
-        env: environment.id,
-        ch: channelId,
-        c: checkout.id,
-        cu: context.customer && checkout.customer ? checkout.customer.id : null,
-        vid: input.visitor_id ?? null,
-        sid: input.session_id ?? null,
-        cn: input.consent ?? null,
-        rt: input.return_to ?? null,
-        lc: input.locale ?? checkout.locale,
-        jti: newJti(),
-        iat: Math.floor(now.getTime() / 1000),
-        exp: Math.floor((now.getTime() + HANDOFF_TTL_MS) / 1000),
-      };
-      const token = signHandoff(handoffKey(deps.secret, environment.id), claims);
-      return {
-        url: `${checkoutBase(deps.platformUrl, environment.id)}/c/${checkout.id}#h=${token}`,
-        expires_at: new Date(claims.exp * 1000).toISOString(),
-      };
+      return handoffUrl(context, checkout, {
+        ...input,
+        customerId: context.customer && checkout.customer ? checkout.customer.id : null,
+      });
     }) satisfies OperationHandler<typeof hostedCheckoutUrlCreate>,
+
+    urlCreateAdmin: (async (input, context) => {
+      // §9.1: support staff send a shopper a link to an existing checkout. It carries no
+      // customer: a customer-owned checkout opens on the sign-in panel (BR-F30-24).
+      const checkout = await invoke(handlers, checkoutGet, { id: input.checkout_id }, context);
+      return handoffUrl(context, checkout, { ...input, customerId: null });
+    }) satisfies OperationHandler<typeof hostedCheckoutUrlCreateAdmin>,
 
     permalinkBuild: (async (input, context) => {
       const environment = environmentOf(context);

@@ -239,6 +239,14 @@ export async function removeLine(env: string, id: string, lineId: string): Promi
   });
 }
 
+/** F15 `checkout.gift_decline`: the shopper does not want the free gift of a promotion rule. */
+export async function declineGift(env: string, id: string, ruleId: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/gifts/decline`, { promotion_rule_id: ruleId });
+    return { ok: true };
+  });
+}
+
 /** F15 `checkout.acknowledge_price_changes` for every line (§8.4 "Accept new prices"). */
 export async function acceptPrices(env: string, id: string): Promise<StepResult> {
   return run(env, id, async (call) => {

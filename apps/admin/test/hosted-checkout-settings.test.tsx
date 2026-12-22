@@ -61,6 +61,7 @@ const SETTINGS = hostedCheckoutSettingsGet.output.parse({
   permalink_max_lines: 20,
   order_page_enabled: true,
   order_page_ttl_days: 90,
+  translations: [],
   theme: {
     colors: THEME_COLORS,
     font: 'system_sans',
@@ -230,5 +231,130 @@ describe('Settings › Hosted checkout', () => {
     await screen.findByTestId('hosted-status');
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Enable hosted checkout' })).toBeNull();
+  });
+});
+
+const LOCALE = (locale: string, is_default: boolean, name: string) => ({
+  locale,
+  is_default,
+  display_name: null,
+  effective_name: name,
+  native_name: name,
+  fallback_locale: null,
+  is_active: true,
+  text_direction: 'ltr',
+  sort_order: 0,
+  used_by_channels: [],
+  coverage: null,
+  created_at: NOW,
+  updated_at: NOW,
+});
+
+const VARIANT = {
+  id: 'var_1',
+  product_id: 'prd_1',
+  sku: 'SHIRT-M',
+  name: 'M',
+  display_name: 'Linen shirt · M',
+  sort_order: 0,
+  is_default: true,
+  selection_signature: null,
+  gtin: null,
+  gtin_format: null,
+  isbn: null,
+  isbn13: null,
+  mpn: null,
+  weight_grams: null,
+  effective_weight_grams: '0',
+  dimensions_mm: { length: null, width: null, height: null },
+  track_inventory: true,
+  quantity_limits: { min_per_order: 1, max_per_order: null, increment: 1, max_per_customer: null },
+  preorder: { enabled: false, end_at: null, global_threshold: null, ships_on: null },
+  is_shipping_required: null,
+  is_open_amount: false,
+  external_reference: null,
+  deleted_at: null,
+  channel_listings: [],
+  media: [],
+  thumbnail: null,
+  metadata: {},
+  private_metadata: {},
+  version: 1,
+  created_at: NOW,
+  updated_at: NOW,
+};
+
+describe('notice translations and the link builder (F30 §5.2, §12.3)', () => {
+  it('saves the notice of another language', async () => {
+    const calls: Call[] = [];
+    render(['checkouts:read', 'checkouts:configure', 'settings:read'], calls, (call) => {
+      if (call.url.startsWith('/env/api/environment-locale'))
+        return json(200, {
+          items: [LOCALE('en', true, 'English'), LOCALE('bs', false, 'Bosnian')],
+        });
+      if (call.url.startsWith('/env/api/hosted-checkout/settings/translations/'))
+        return json(200, { locale: 'bs', notice: 'Dostava 24h', updated_at: NOW });
+      return undefined;
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Translations (0)' }));
+    await userEvent.type(await screen.findByLabelText('Bosnian'), 'Dostava 24h');
+    await userEvent.click(screen.getByRole('button', { name: 'Save translation' }));
+    await waitFor(() => {
+      const put = calls.find((call) => call.method === 'PUT');
+      expect(put?.url).toBe('/env/api/hosted-checkout/settings/translations/bs');
+      expect(put?.body).toMatchObject({ notice: 'Dostava 24h' });
+    });
+  });
+
+  it('builds a cart link with a code and lists its warnings', async () => {
+    const calls: Call[] = [];
+    renderDashboard(`${PATH}/links`, {
+      permissions: ['checkouts:read', 'products:read'],
+      handle: (url, init) => {
+        const method = init?.method ?? 'GET';
+        const body =
+          typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+        calls.push({ url, method, body });
+        if (url.startsWith('/env/api/hosted-checkout/settings'))
+          return json(200, { ...SETTINGS, cart_permalinks_enabled: true });
+        if (url.startsWith('/env/api/variant'))
+          return json(200, {
+            items: [VARIANT],
+            total_count: 1,
+            page_info: {
+              has_next_page: false,
+              has_previous_page: false,
+              start_cursor: null,
+              end_cursor: null,
+            },
+          });
+        if (url.startsWith('/env/api/hosted-checkout/permalink'))
+          return json(200, {
+            url: 'http://localhost:3300/env_1/cart/pl?items=var_1:2&code=ZIMA',
+            html_snippet: '<a href="#">Buy now</a>',
+            warnings: [{ code: 'VARIANT_NOT_PURCHASABLE', ref: 'var_1' }],
+          });
+        return undefined;
+      },
+    });
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Add a product' }), 'lin');
+    await userEvent.click(await screen.findByRole('option', { name: /Linen shirt/ }));
+    const quantity = screen.getByLabelText('Quantity of Linen shirt · M');
+    await userEvent.tripleClick(quantity);
+    await userEvent.keyboard('2');
+    await userEvent.type(screen.getByLabelText(/Discount or gift code/), 'ZIMA');
+    await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    expect(
+      await screen.findByDisplayValue(
+        'http://localhost:3300/env_1/cart/pl?items=var_1:2&code=ZIMA',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/cannot be bought in this channel/)).toBeTruthy();
+    const build = calls.find((call) => call.url.startsWith('/env/api/hosted-checkout/permalink'));
+    expect(build?.body).toMatchObject({
+      channel_id: 'chn_pl_prod',
+      items: [{ variant_id: 'var_1', quantity: 2 }],
+      code: 'ZIMA',
+    });
   });
 });

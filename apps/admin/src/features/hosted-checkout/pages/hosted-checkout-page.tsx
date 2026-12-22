@@ -32,6 +32,7 @@ import { usePreviews } from '../../../shared/uploads';
 import { hostedCheckoutReadinessQuery, hostedCheckoutSettingsQuery } from '../api/queries';
 import { BrandingPreview } from '../components/branding-preview';
 import { ChannelSettingsCard } from '../components/channel-settings-card';
+import { NoticeTranslations } from '../components/notice-translations';
 import { hostedCheckoutMessages as m } from '../lib/messages';
 import { problemText } from '../lib/problems';
 import { effectiveColors, isHex, pairsOf, type ColorKey } from '../lib/theme';
@@ -154,7 +155,18 @@ export function HostedCheckoutPage() {
 
   return (
     <>
-      <PageHeader title={t(m.title)} />
+      <PageHeader
+        title={t(m.title)}
+        actions={
+          <Button
+            onClick={() => {
+              void router.navigate({ href: `${router.state.location.pathname}/links` });
+            }}
+          >
+            {t(m.builder.open)}
+          </Button>
+        }
+      />
       <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="flex min-w-0 flex-col gap-6">
           <p className="text-muted-fg text-sm">{t(m.description)}</p>
@@ -328,6 +340,14 @@ export function HostedCheckoutPage() {
                   {...register('notice', { maxLength: 280 })}
                 />
               </Field>
+              <div>
+                <NoticeTranslations
+                  client={api}
+                  environmentId={environmentId}
+                  settings={settings}
+                  disabled={!canWrite}
+                />
+              </div>
               <Toggle
                 control={control}
                 name="show_express_checkout"

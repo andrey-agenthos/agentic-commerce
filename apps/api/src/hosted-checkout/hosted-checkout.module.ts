@@ -8,8 +8,10 @@ import {
   hostedCheckoutPermalinkBuild,
   hostedCheckoutReadiness,
   hostedCheckoutSettingsGet,
+  hostedCheckoutSettingsTranslationUpdate,
   hostedCheckoutSettingsUpdate,
   hostedCheckoutUrlCreate,
+  hostedCheckoutUrlCreateAdmin,
 } from '@commerce/contracts';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
@@ -50,6 +52,7 @@ export class HostedCheckoutModule implements OnModuleInit {
     const h = hostedCheckoutHandlers(this.deps, this.handlers);
     this.handlers.implement(hostedCheckoutSettingsGet, h.settingsGet);
     this.handlers.implement(hostedCheckoutSettingsUpdate, h.settingsUpdate);
+    this.handlers.implement(hostedCheckoutSettingsTranslationUpdate, h.translationUpdate);
     this.handlers.implement(hostedCheckoutChannelSettingsList, h.channelSettingsList);
     this.handlers.implement(hostedCheckoutChannelSettingsUpdate, h.channelSettingsUpdate);
     this.handlers.implement(hostedCheckoutReadiness, h.readiness);
@@ -57,6 +60,7 @@ export class HostedCheckoutModule implements OnModuleInit {
     this.handlers.implement(hostedCheckoutDisable, h.disable);
     this.handlers.implement(hostedCheckoutConfigGet, h.configGet);
     this.handlers.implement(hostedCheckoutUrlCreate, h.urlCreate);
+    this.handlers.implement(hostedCheckoutUrlCreateAdmin, h.urlCreateAdmin);
     this.handlers.implement(hostedCheckoutHandoffRedeem, h.handoffRedeem);
     this.handlers.implement(hostedCheckoutPermalinkBuild, h.permalinkBuild);
   }

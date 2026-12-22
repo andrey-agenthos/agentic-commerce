@@ -11,6 +11,7 @@ import { Input } from '../../../../shared/ui/input';
 import {
   acceptPrices,
   addGiftCard,
+  declineGift,
   promoCode,
   removeGiftCard,
   removeLine,
@@ -88,6 +89,11 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui }: P
   };
 
   const priceChanged = c.problems.some((p) => p.code === 'PRICE_CHANGED');
+  const minimum = c.problems.find((p) => p.code === 'MINIMUM_ORDER_AMOUNT_NOT_REACHED');
+  const minimumOf = (key: string) => {
+    const value = minimum?.details[key];
+    return typeof value === 'string' || typeof value === 'number' ? String(value) : null;
+  };
   const tenders = tendersOf(c.totals);
 
   return (
@@ -107,6 +113,16 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui }: P
           >
             {t.t(m.accept_prices)}
           </button>
+        </div>
+      ) : null}
+      {minimum && minimumOf('minimum') !== null && minimumOf('missing') !== null ? (
+        <div className="hc-notice" role="status">
+          <p>
+            {t.t(m.minimum_order, {
+              minimum: fmt(minimumOf('minimum') ?? '0'),
+              missing: fmt(minimumOf('missing') ?? '0'),
+            })}
+          </p>
         </div>
       ) : null}
       {c.lines.map((line) => {
@@ -156,6 +172,22 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui }: P
                   }}
                 >
                   {t.t(m.remove)}
+                </button>
+              </div>
+            ) : null}
+            {line.is_gift && line.gift_promotion_rule_id !== null ? (
+              <div className="hc-line-actions">
+                <span className="hc-muted">{t.t(m.gift)}</span>
+                <button
+                  type="button"
+                  className="hc-link"
+                  disabled={pending}
+                  onClick={() => {
+                    const rule = line.gift_promotion_rule_id;
+                    if (rule !== null) act('lines', () => declineGift(environment, c.id, rule));
+                  }}
+                >
+                  {t.t(m.decline_gift)}
                 </button>
               </div>
             ) : null}
