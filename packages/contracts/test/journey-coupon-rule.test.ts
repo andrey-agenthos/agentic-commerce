@@ -63,7 +63,7 @@ function missing(steps: Step[], links: Link[]) {
     edges: links.map(([from, port, to]) => ({ from, port, to })),
   };
   const definition: JourneyDefinition = {
-    trigger_config: { type: 'event', event: 'checkout.abandoned', where: [] },
+    trigger_config: { type: 'event', event: 'checkout.abandoned', where: [], channel_ids: [] },
     entry_filter: null,
     exit_conditions: [],
     goal: null,

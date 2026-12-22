@@ -111,5 +111,8 @@ function cartUrl(blocks: EmailBlock[]): string {
 }
 
 export function compileEmailBlocks(blocks: EmailBlock[], options: { marketing: boolean }): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#111827">${cartUrl(blocks)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px 8px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:8px">${blocks.map((block) => compileBlock(block, options.marketing)).join('')}</table></td></tr></table></body></html>`;
+  const rows = blocks.map((block) => compileBlock(block, options.marketing)).join('');
+  // Only an email that links to the cart needs one: a welcome email starts without a checkout.
+  const cart = rows.includes(CART_HREF) ? cartUrl(blocks) : '';
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head><body style="margin:0;padding:0;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#111827">${cart}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px 8px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:8px">${rows}</table></td></tr></table></body></html>`;
 }

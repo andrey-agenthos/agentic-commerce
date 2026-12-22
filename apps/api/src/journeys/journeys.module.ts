@@ -4,6 +4,9 @@ import {
   enrollmentList,
   journeyArchive,
   journeyCreate,
+  journeyCreateFromRecipe,
+  journeyRecipeSettingsUpdate,
+  recipeList,
   journeyDraftGet,
   journeyDraftSave,
   journeyGet,
@@ -45,6 +48,7 @@ import {
 } from './engine.js';
 import { enrollmentHandlers } from './enrollment.handlers.js';
 import type { AudienceEntrySource, ConditionEvaluator } from './ports.js';
+import { recipeHandlers } from './recipes/handlers.js';
 
 export type JourneysModuleOptions = {
   /** Audiences ; default: the stored ones (F19.5). Tests may inject their own. */
@@ -102,7 +106,14 @@ export class JourneysModule implements OnModuleInit, OnApplicationBootstrap, OnA
     });
     this.moduleRef.get(MessageDispatcher, { strict: false }).guard('journey', engine.sendGuard);
     this.#engine = engine;
+    const recipes: ReturnType<typeof recipeHandlers> = recipeHandlers({
+      handlers: this.handlers,
+      get journeys() {
+        return d;
+      },
+    });
     const d = definitionHandlers({
+      onTurnedOn: (journey, context) => recipes.turnedOn(journey, context),
       handlers: this.handlers,
       audiences,
       audit: automation.audit,
@@ -119,7 +130,14 @@ export class JourneysModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(journeyCreate, d.create);
     this.handlers.implement(journeyUpdate, d.update);
     this.handlers.implement(journeyDraftGet, d.draftGet);
-    this.handlers.implement(journeyDraftSave, d.draftSave);
+    this.handlers.implement(journeyDraftSave, async (input, context) => {
+      const saved = await d.draftSave(input, context);
+      if (input.graph ?? input.trigger_config) await recipes.detach(input.id);
+      return saved;
+    });
+    this.handlers.implement(recipeList, recipes.list);
+    this.handlers.implement(journeyCreateFromRecipe, recipes.create);
+    this.handlers.implement(journeyRecipeSettingsUpdate, recipes.settingsUpdate);
     this.handlers.implement(journeyValidate, d.validate);
     this.handlers.implement(journeyPublish, d.publish);
     this.handlers.implement(journeyPause, d.pause);

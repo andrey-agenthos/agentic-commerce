@@ -59,7 +59,7 @@ const actorColumns = (context: OperationContext) => ({
 });
 
 /** Active locales of the environment and the default one (F05 `environment_locale`). */
-async function environmentLocales(): Promise<{ locales: Set<string>; fallback: string }> {
+export async function environmentLocales(): Promise<{ locales: Set<string>; fallback: string }> {
   const rows = await db
     .select({
       locale: schema.environmentLocale.locale,
