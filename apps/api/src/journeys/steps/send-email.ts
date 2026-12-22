@@ -8,18 +8,27 @@ import { findTemplate, publishedVersionOf } from '../../automations/templates.js
 import type { OperationHandlers } from '../../gateway/handlers.js';
 import type { SubjectReader } from '../subjects.js';
 import { codeProblem } from './coupon.js';
-import type { CouponValue, StepHandler } from './types.js';
+import type { CouponValue, StepContext, StepHandler } from './types.js';
 
-/** The keys of the coupon steps whose values the published template shows. */
-export function couponKeysOf(variables: readonly string[]): string[] {
-  return [
-    ...new Set(
-      variables
-        .filter((variable) => variable.startsWith('coupons.'))
-        .map((variable) => variable.split('.')[1] ?? '')
-        .filter((key) => key !== ''),
-    ),
-  ];
+/**
+ * The codes the published template shows, the one for the cart link first: `coupon` (the code
+ * issued last), then every `coupons.<step key>`; a template that walks `coupons` shows them all.
+ */
+export function couponsShown(
+  variables: readonly string[],
+  context: Pick<StepContext, 'coupons' | 'last_coupon'>,
+): CouponValue[] {
+  const last = context.last_coupon;
+  const keys = new Set<string>();
+  for (const variable of variables) {
+    const [root, key] = variable.split('.');
+    if (root === 'coupon' && last) keys.add(last);
+    if (root !== 'coupons') continue;
+    if (key) keys.add(key);
+    else for (const issued of Object.keys(context.coupons)) keys.add(issued);
+  }
+  const ordered = [...keys].sort((a, b) => Number(b === last) - Number(a === last));
+  return ordered.flatMap((key) => context.coupons[key] ?? []);
 }
 
 /** BR-F19-170: the cart link carries the code the email shows (03 C-02). */
@@ -63,10 +72,8 @@ export function sendEmailStep(deps: {
       return skip('no_consent');
     }
 
-    const shown: CouponValue[] = [];
-    for (const key of couponKeysOf(version.variables_used)) {
-      const coupon = input.context.coupons[key];
-      if (!coupon) continue;
+    const shown = couponsShown(version.variables_used, input.context);
+    for (const coupon of shown) {
       const problem = await codeProblem(
         deps.handlers,
         input.organization_id,
@@ -74,8 +81,10 @@ export function sendEmailStep(deps: {
         coupon,
       );
       if (problem) return skip(problem);
-      shown.push(coupon);
     }
+    const lastCoupon = input.context.last_coupon
+      ? input.context.coupons[input.context.last_coupon]
+      : undefined;
     const objects = { ...subject.objects };
     const cart = objects['checkout'] as Record<string, unknown> | undefined;
     if (cart && shown[0]) {
@@ -102,6 +111,7 @@ export function sendEmailStep(deps: {
       data: {
         ...objects,
         coupons: input.context.coupons,
+        ...(lastCoupon ? { coupon: lastCoupon } : {}),
         journey: input.context.data,
         trigger: input.context.trigger,
         // What the send-time guard checks again, should the message be deferred.

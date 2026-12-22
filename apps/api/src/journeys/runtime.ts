@@ -200,7 +200,9 @@ export class JourneyRuntime {
     const next: StepContext = {
       ...context,
       ...(result.output ? { data: { ...context.data, [nodeKey]: result.output } } : {}),
-      ...(result.coupon ? { coupons: { ...context.coupons, [nodeKey]: result.coupon } } : {}),
+      ...(result.coupon
+        ? { coupons: { ...context.coupons, [nodeKey]: result.coupon }, last_coupon: nodeKey }
+        : {}),
     };
     await db
       .update(schema.journeyEnrollment)

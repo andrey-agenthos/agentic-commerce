@@ -17,6 +17,8 @@ export type StepContext = {
   data: Record<string, unknown>;
   /** Codes issued by earlier steps by step key (`coupons.<key>`). */
   coupons: Record<string, CouponValue>;
+  /** Step key of the code issued last (`coupon`); the order of `coupons` keys means nothing. */
+  last_coupon?: string;
 };
 
 export type CouponValue = {

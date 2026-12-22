@@ -423,4 +423,134 @@ describe('Abandoned cart', () => {
     expect(checked.warnings.map((warning) => warning.code)).toContain('JRN_COUPON_EXPIRES_EARLY');
   });
 });
+
+describe('the `coupon` variable: the code issued last', () => {
+  const cart = '<a href="{{ checkout.recovery_url }}">Cart</a>';
+  const guarded =
+    "{% unless coupon.code %}{% abort_message 'no_discount_code' %}{% endunless %}" +
+    '<p>last:{{ coupon.code }}</p>';
+  const codeStep = (id: string, key: string) => ({
+    id,
+    key,
+    type: 'issue_coupon',
+    config: { voucher_id: voucher, validity_days: 5 },
+  });
+  const skipsOf = (person: Person) =>
+    t.app.inEnvironment(async () => {
+      const found = await db.execute<{ node_id: string; skip_reason: string | null }>(sql`
+        select s.node_id, s.skip_reason from journey_step_execution s
+          join journey_enrollment e on e.id = s.enrollment_id
+         where e.customer_id = ${person.uuid}::uuid and s.skip_reason is not null`);
+      return found.rows;
+    });
+
+  async function oneCodeThenTwoEmails(templateId: string) {
+    morning();
+    return automation(
+      [
+        codeStep('code', 'discount'),
+        email('one', templateId),
+        delay('wait', 1, 'day'),
+        email('two', templateId),
+      ],
+      [
+        ['start', 'next', 'code'],
+        ['code', 'next', 'one'],
+        ['one', 'next', 'wait'],
+        ['wait', 'next', 'two'],
+      ],
+      { re_entry_policy: 'always' },
+    );
+  }
+
+  it('shows it, puts it in the cart link, and is not sent once it expired', async () => {
+    const journey = await oneCodeThenTwoEmails(await m.template('last', guarded + cart));
+    const person = await m.customer();
+    await abandon(person);
+    const [run1] = await enrollments(journey, person);
+    const issued = run1!.context.coupons['discount']!;
+    expect(mailsTo(person)[0]!.html).toContain(`last:${issued.code}`);
+    expect(mailsTo(person)[0]!.html).toContain(`voucher=${issued.code}`);
+
+    await t.app.inEnvironment(() =>
+      db.execute(sql`
+        update voucher_code set expires_at = now() - interval '1 minute'
+         where code = ${issued.code}`),
+    );
+    await after(1, 'day');
+    expect(mailsTo(person)).toHaveLength(1);
+    expect(await skipsOf(person)).toEqual([{ node_id: 'two', skip_reason: 'coupon_expired' }]);
+    await stop(journey);
+  });
+
+  it('is the second of two codes; `coupons[...]` still reads the first', async () => {
+    morning();
+    // Stored as jsonb the shorter key sorts first, so key order would name the wrong code.
+    const both =
+      guarded + "<p>first:{{ coupons['earlier_one'].code }}</p><p>by-key:{{ coupons.z.code }}</p>";
+    const template = await m.template('both', both + cart);
+    const journey = await automation(
+      [codeStep('a', 'earlier_one'), codeStep('b', 'z'), email('mail', template)],
+      [
+        ['start', 'next', 'a'],
+        ['a', 'next', 'b'],
+        ['b', 'next', 'mail'],
+      ],
+    );
+    const person = await m.customer();
+    await abandon(person);
+    const [run1] = await enrollments(journey, person);
+    const first = run1!.context.coupons['earlier_one']!.code;
+    const second = run1!.context.coupons['z']!.code;
+    const html = mailsTo(person)[0]!.html;
+    expect(html).toContain(`last:${second}`);
+    expect(html).toContain(`first:${first}`);
+    expect(html).toContain(`by-key:${second}`);
+    expect(html).toContain(`voucher=${second}`);
+    await stop(journey);
+  });
+
+  it('checks a code read only as coupons[...]', async () => {
+    const journey = await oneCodeThenTwoEmails(
+      await m.template('bracket', "<p>{{ coupons['discount'].code }}</p>" + cart),
+    );
+    const person = await m.customer();
+    await abandon(person);
+    const [run1] = await enrollments(journey, person);
+    const issued = run1!.context.coupons['discount']!;
+    expect(mailsTo(person)[0]!.html).toContain(`voucher=${issued.code}`);
+    ok(await t.call('PATCH', `/voucher-code/${issued.voucher_code_id}`, { is_active: false }));
+    await after(1, 'day');
+    expect(await skipsOf(person)).toEqual([{ node_id: 'two', skip_reason: 'coupon_inactive' }]);
+    await stop(journey);
+  });
+
+  it('without a code: a template that needs one aborts, another goes out without it', async () => {
+    morning();
+    const needs = await m.template('needs', guarded + cart);
+    const optional = await m.template(
+      'optional',
+      '{% if coupon.code %}<p>{{ coupon.code }}</p>{% endif %}' + cart,
+    );
+    const journey = await automation(
+      [email('one', needs), email('two', optional)],
+      [
+        ['start', 'next', 'one'],
+        ['one', 'next', 'two'],
+      ],
+    );
+    const person = await m.customer();
+    await abandon(person);
+    await run();
+    expect(subjectsTo(person)).toEqual(['optional']);
+    expect(mailsTo(person)[0]!.html).not.toContain('voucher=');
+    const dropped = await t.app.inEnvironment(() =>
+      db.execute<{ drop_reason: string }>(sql`
+        select drop_reason from message
+         where customer_id = ${person.uuid}::uuid and status = 'dropped'`),
+    );
+    expect(dropped.rows).toEqual([{ drop_reason: 'aborted_by_template' }]);
+    await stop(journey);
+  });
+});
 /* eslint-enable @typescript-eslint/no-non-null-assertion -- the end of the file */
