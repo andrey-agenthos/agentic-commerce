@@ -69,6 +69,11 @@ import { Route as OrgSlugStoreSlugEnvSlugDraftOrdersDraftIdRouteImport } from '.
 import { Route as OrgSlugStoreSlugEnvSlugDraftOrdersNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.draft-orders.new'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.index'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsExploreRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.explore'
+import { Route as OrgSlugStoreSlugEnvSlugGiftCardsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.gift-cards.index'
+import { Route as OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.gift-cards.$giftCardId'
+import { Route as OrgSlugStoreSlugEnvSlugGiftCardsBulkRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.gift-cards.bulk'
+import { Route as OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.gift-cards.liability'
+import { Route as OrgSlugStoreSlugEnvSlugGiftCardsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.gift-cards.new'
 import { Route as OrgSlugStoreSlugEnvSlugInventoryIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.index'
 import { Route as OrgSlugStoreSlugEnvSlugInventoryAdjustRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.adjust'
 import { Route as OrgSlugStoreSlugEnvSlugInventoryMovementsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.movements'
@@ -477,6 +482,36 @@ const OrgSlugStoreSlugEnvSlugExtensionsExploreRoute =
   OrgSlugStoreSlugEnvSlugExtensionsExploreRouteImport.update({
     id: '/extensions/explore',
     path: '/extensions/explore',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute =
+  OrgSlugStoreSlugEnvSlugGiftCardsIndexRouteImport.update({
+    id: '/gift-cards/',
+    path: '/gift-cards/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute =
+  OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRouteImport.update({
+    id: '/gift-cards/$giftCardId',
+    path: '/gift-cards/$giftCardId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute =
+  OrgSlugStoreSlugEnvSlugGiftCardsBulkRouteImport.update({
+    id: '/gift-cards/bulk',
+    path: '/gift-cards/bulk',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute =
+  OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRouteImport.update({
+    id: '/gift-cards/liability',
+    path: '/gift-cards/liability',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugGiftCardsNewRoute =
+  OrgSlugStoreSlugEnvSlugGiftCardsNewRouteImport.update({
+    id: '/gift-cards/new',
+    path: '/gift-cards/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugInventoryIndexRoute =
@@ -1052,6 +1087,10 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/$draftId': typeof OrgSlugStoreSlugEnvSlugDraftOrdersDraftIdRoute
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/new': typeof OrgSlugStoreSlugEnvSlugDraftOrdersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/explore': typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId': typeof OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk': typeof OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability': typeof OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/new': typeof OrgSlugStoreSlugEnvSlugGiftCardsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/media/$assetId': typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
@@ -1096,6 +1135,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/customers/': typeof OrgSlugStoreSlugEnvSlugCustomersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/': typeof OrgSlugStoreSlugEnvSlugDraftOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/': typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/media/': typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/menus/': typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
@@ -1196,6 +1236,10 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/$draftId': typeof OrgSlugStoreSlugEnvSlugDraftOrdersDraftIdRoute
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/new': typeof OrgSlugStoreSlugEnvSlugDraftOrdersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/explore': typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId': typeof OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk': typeof OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability': typeof OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/new': typeof OrgSlugStoreSlugEnvSlugGiftCardsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/media/$assetId': typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
@@ -1240,6 +1284,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/customers': typeof OrgSlugStoreSlugEnvSlugCustomersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/draft-orders': typeof OrgSlugStoreSlugEnvSlugDraftOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards': typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/media': typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/menus': typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
@@ -1344,6 +1389,10 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/$draftId': typeof OrgSlugStoreSlugEnvSlugDraftOrdersDraftIdRoute
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/new': typeof OrgSlugStoreSlugEnvSlugDraftOrdersNewRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/explore': typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId': typeof OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk': typeof OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability': typeof OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/new': typeof OrgSlugStoreSlugEnvSlugGiftCardsNewRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/media/$assetId': typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
@@ -1388,6 +1437,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/customers/': typeof OrgSlugStoreSlugEnvSlugCustomersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/draft-orders/': typeof OrgSlugStoreSlugEnvSlugDraftOrdersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/gift-cards/': typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/media/': typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/menus/': typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
@@ -1493,6 +1543,10 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/$draftId'
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/new'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/explore'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/new'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/media/$assetId'
@@ -1537,6 +1591,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/customers/'
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
     | '/$orgSlug/$storeSlug/$envSlug/media/'
     | '/$orgSlug/$storeSlug/$envSlug/menus/'
@@ -1637,6 +1692,10 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/$draftId'
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/new'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/explore'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/new'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/media/$assetId'
@@ -1681,6 +1740,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/customers'
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders'
     | '/$orgSlug/$storeSlug/$envSlug/extensions'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards'
     | '/$orgSlug/$storeSlug/$envSlug/inventory'
     | '/$orgSlug/$storeSlug/$envSlug/media'
     | '/$orgSlug/$storeSlug/$envSlug/menus'
@@ -1784,6 +1844,10 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/$draftId'
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/new'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/explore'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/new'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/media/$assetId'
@@ -1828,6 +1892,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/customers/'
     | '/$orgSlug/$storeSlug/$envSlug/draft-orders/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/'
+    | '/$orgSlug/$storeSlug/$envSlug/gift-cards/'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
     | '/$orgSlug/$storeSlug/$envSlug/media/'
     | '/$orgSlug/$storeSlug/$envSlug/menus/'
@@ -2314,6 +2379,41 @@ declare module '@tanstack/react-router' {
       path: '/extensions/explore'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/extensions/explore'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/gift-cards/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/gift-cards/'
+      path: '/gift-cards'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/gift-cards/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId'
+      path: '/gift-cards/$giftCardId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/gift-cards/$giftCardId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk': {
+      id: '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk'
+      path: '/gift-cards/bulk'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsBulkRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability': {
+      id: '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability'
+      path: '/gift-cards/liability'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/gift-cards/liability'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/gift-cards/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/gift-cards/new'
+      path: '/gift-cards/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/gift-cards/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/inventory/': {
@@ -3000,6 +3100,10 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugDraftOrdersDraftIdRoute: typeof OrgSlugStoreSlugEnvSlugDraftOrdersDraftIdRoute
   OrgSlugStoreSlugEnvSlugDraftOrdersNewRoute: typeof OrgSlugStoreSlugEnvSlugDraftOrdersNewRoute
   OrgSlugStoreSlugEnvSlugExtensionsExploreRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsExploreRoute
+  OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute
+  OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute
+  OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute
+  OrgSlugStoreSlugEnvSlugGiftCardsNewRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsNewRoute
   OrgSlugStoreSlugEnvSlugInventoryAdjustRoute: typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   OrgSlugStoreSlugEnvSlugInventoryMovementsRoute: typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   OrgSlugStoreSlugEnvSlugMediaAssetIdRoute: typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
@@ -3044,6 +3148,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugCustomersIndexRoute: typeof OrgSlugStoreSlugEnvSlugCustomersIndexRoute
   OrgSlugStoreSlugEnvSlugDraftOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugDraftOrdersIndexRoute
   OrgSlugStoreSlugEnvSlugExtensionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
+  OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   OrgSlugStoreSlugEnvSlugInventoryIndexRoute: typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
   OrgSlugStoreSlugEnvSlugMediaIndexRoute: typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   OrgSlugStoreSlugEnvSlugMenusIndexRoute: typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
@@ -3122,6 +3227,14 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugDraftOrdersNewRoute,
     OrgSlugStoreSlugEnvSlugExtensionsExploreRoute:
       OrgSlugStoreSlugEnvSlugExtensionsExploreRoute,
+    OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute:
+      OrgSlugStoreSlugEnvSlugGiftCardsGiftCardIdRoute,
+    OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute:
+      OrgSlugStoreSlugEnvSlugGiftCardsBulkRoute,
+    OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute:
+      OrgSlugStoreSlugEnvSlugGiftCardsLiabilityRoute,
+    OrgSlugStoreSlugEnvSlugGiftCardsNewRoute:
+      OrgSlugStoreSlugEnvSlugGiftCardsNewRoute,
     OrgSlugStoreSlugEnvSlugInventoryAdjustRoute:
       OrgSlugStoreSlugEnvSlugInventoryAdjustRoute,
     OrgSlugStoreSlugEnvSlugInventoryMovementsRoute:
@@ -3210,6 +3323,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugDraftOrdersIndexRoute,
     OrgSlugStoreSlugEnvSlugExtensionsIndexRoute:
       OrgSlugStoreSlugEnvSlugExtensionsIndexRoute,
+    OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute:
+      OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute,
     OrgSlugStoreSlugEnvSlugInventoryIndexRoute:
       OrgSlugStoreSlugEnvSlugInventoryIndexRoute,
     OrgSlugStoreSlugEnvSlugMediaIndexRoute:

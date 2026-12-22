@@ -108,6 +108,7 @@ beforeAll(async () => {
     'gift_cards:adjust_balance',
     'gift_cards:reveal_code',
     'gift_cards:delete',
+    'gift_cards:export',
     'discounts:read',
     'discounts:write',
     'checkouts:write',
@@ -311,6 +312,96 @@ describe('ledger and lifecycle', () => {
       await call('POST', `/gift-card/${card.id}/add-note`, { note: 'Called the customer' }),
     );
     expect(note).toMatchObject({ type: 'note_added', note: 'Called the customer' });
+  });
+});
+
+describe('liability report (§8.11.7, F13.13)', () => {
+  it('sums issued, outstanding and breakage per currency, source and month', async () => {
+    const first = await issue({
+      currency: 'BAM',
+      initial_balance: '100.00',
+      source: 'loyalty',
+      is_promotional: true,
+    });
+    await issue({
+      currency: 'BAM',
+      initial_balance: '50.00',
+      source: 'loyalty',
+      is_promotional: true,
+    });
+    ok(
+      await call('POST', `/gift-card/${first.id}/adjust-balance`, { delta: '-30', reason: 'test' }),
+    );
+    const finance = await app.seedKey(['gift_cards:read', 'analytics:read']);
+    const report = ok<{ rows: Record<string, unknown>[] }>(
+      await app.call(finance, 'GET', '/gift-card-liability?currency=BAM&source=loyalty'),
+    );
+    expect(report.rows).toHaveLength(1);
+    expect(report.rows[0]).toMatchObject({
+      currency: 'BAM',
+      is_promotional: true,
+      source: 'loyalty',
+      issue_month: new Date().toISOString().slice(0, 7),
+      cards_count: 2,
+      issued_amount: '150.0000',
+      redeemed_amount: '0.0000',
+      expired_amount: '0.0000',
+      outstanding_amount: '120.0000',
+      estimated_breakage: '0.0000',
+    });
+    // Before the cards existed there is nothing to owe.
+    const before = ok<{ rows: unknown[] }>(
+      await app.call(
+        finance,
+        'GET',
+        '/gift-card-liability?currency=BAM&source=loyalty&as_of=2020-01-01T00:00:00.000Z',
+      ),
+    );
+    expect(before.rows).toEqual([]);
+    // analytics:read is required besides gift_cards:read.
+    expect((await app.call(support, 'GET', '/gift-card-liability')).status).toBe(403);
+  });
+});
+
+describe('bulk issue (F13.13)', () => {
+  it('issues a batch of deactivated cards and returns their codes once', async () => {
+    const made = ok<{
+      batch_id: string;
+      created_count: number;
+      file_name: string;
+      content: string;
+    }>(
+      await call('POST', '/gift-card/bulk-create', {
+        count: 3,
+        currency: 'PLN',
+        balance: '25.00',
+        status: 'deactivated',
+        tags: ['fair'],
+      }),
+    );
+    expect(made.created_count).toBe(3);
+    expect(made.batch_id).toMatch(/^dcb_/);
+    const rows = made.content.trim().split('\n');
+    expect(rows[0]).toBe('code,balance,currency,expires_at');
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toMatch(/^[0-9A-Z-]+,25\.0000,PLN,/);
+    const filter = encodeURIComponent(JSON.stringify({ batch_id: { eq: made.batch_id } }));
+    const listed = ok<{ items: { status: string; source: string; has_pin: boolean }[] }>(
+      await call('GET', `/gift-card?filter=${filter}`),
+    );
+    expect(listed.items).toHaveLength(3);
+    for (const card of listed.items)
+      expect(card).toMatchObject({ status: 'deactivated', source: 'bulk', has_pin: false });
+    // gift_cards:export is required besides gift_cards:write.
+    expect(
+      (
+        await app.call(support, 'POST', '/gift-card/bulk-create', {
+          count: 1,
+          currency: 'PLN',
+          balance: '5',
+        })
+      ).status,
+    ).toBe(403);
   });
 });
 
