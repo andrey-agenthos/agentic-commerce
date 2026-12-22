@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { registry } from './registry.js';
+import { VisualBodySchema } from '../campaigns/email-blocks.js';
 
 export const TEMPLATE_KIND_VALUES = ['message', 'layout', 'snippet'] as const;
 export const TEMPLATE_CHANNEL_VALUES = [
@@ -56,8 +57,8 @@ const Liquid = z.string().max(1_000_000);
 const ShortLiquid = z.string().max(2000);
 
 // ---------------------------------------------------------------------------------------------
-// §5.18.1 Content per channel. F19.9 stores the code editor's HTML; the visual block tree
-// (`body.type = "visual"`) arrives with the email builder (F19.10).
+// §5.18.1 Content per channel. An email body is the code editor's HTML (F19.9) or the visual
+// block list (F19.10), matching the template's `editor`.
 
 export const EmailContentSchema = z.object({
   /** Required on a published `message` template; layouts and snippets have none. */
@@ -65,7 +66,10 @@ export const EmailContentSchema = z.object({
   preheader: ShortLiquid.nullable().optional(),
   from_name: z.string().max(200).nullable().optional(),
   reply_to: z.string().max(254).nullable().optional(),
-  body: z.object({ type: z.literal('code'), html: Liquid }),
+  body: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('code'), html: Liquid }),
+    VisualBodySchema,
+  ]),
   /** Plain-text part; generated from the HTML when null. */
   text: Liquid.nullable().optional(),
   headers: z.record(z.string().max(100), ShortLiquid).optional(),
@@ -282,7 +286,7 @@ export const templateCreate = registry.define({
   kind: 'create',
   title: 'Create a message template',
   summary:
-    "Creates a message template, an email layout (wraps messages through `{{ content }}`) or an email snippet (`{% snippet 'key' %}`) with draft version 1. Email templates use the code editor until the visual builder ships (F19.10); other channels use `plain`. `contents` defaults to an empty content in `default_locale` (default: the environment default locale).",
+    "Creates a message template, an email layout (wraps messages through `{{ content }}`) or an email snippet (`{% snippet 'key' %}`) with draft version 1. Email messages use the `visual` block builder or the `code` editor, layouts and snippets `code`; other channels use `plain`. `contents` defaults to an empty content in `default_locale` (default: the environment default locale).",
   input: z.object({
     key: TemplateKey,
     kind: z.enum(TEMPLATE_KIND_VALUES).optional(),

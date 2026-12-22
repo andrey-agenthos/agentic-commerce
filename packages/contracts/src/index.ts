@@ -347,5 +347,6 @@ export {
   type HostedCheckoutErrorCode,
 } from './hosted-checkout-errors.js';
 export * from './campaigns/definition.js';
+export * from './campaigns/email-blocks.js';
 export * from './campaigns/phrases.js';
 export * from './campaigns/texts.js';

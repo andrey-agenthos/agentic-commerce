@@ -89,7 +89,10 @@ function groupRulesOf(leaf: AudienceLeaf): GroupRules {
     }
     case 'customer_group':
       return all({ field: 'member_of_group', op: leaf.operator, value: leaf.value });
-    default:
+    case 'consent':
+    case 'context':
+    case 'message_activity':
+    case 'product_affinity':
       throw bad('not_a_customer_rule');
   }
 }
@@ -200,7 +203,10 @@ async function leafSet(leaf: AudienceLeaf, universe: Set_, scope: Scope): Promis
     }
     case 'context':
       throw bad('context_is_not_an_audience_condition');
-    default:
+    case 'attribute':
+    case 'customer_group':
+    case 'geography':
+    case 'order_aggregate':
       return new Set(
         await matchCustomerRules(groupRulesOf(leaf), {
           now: scope.now,

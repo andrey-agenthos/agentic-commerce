@@ -154,6 +154,12 @@ const SAMPLE_PRODUCT = {
   attributes: {},
 };
 
+const SAMPLE_COUPON = {
+  code: 'SAMPLE10',
+  value_display: '10 %',
+  expires_at: '2026-12-31T22:59:59Z',
+};
+
 const FIXTURES: Record<FixtureKey, RenderScope> = {
   generic: {},
   sample_order: { order: SAMPLE_ORDER },
@@ -194,7 +200,13 @@ const FIXTURES: Record<FixtureKey, RenderScope> = {
 
 /** The objects of a sample data set, plus the sample customer. */
 export function fixtureScope(key: FixtureKey): RenderScope {
-  return structuredClone({ customer: SAMPLE_CUSTOMER, ...FIXTURES[key] });
+  // Every sample has a code, under the usual step key and as the last one issued.
+  return structuredClone({
+    customer: SAMPLE_CUSTOMER,
+    coupon: SAMPLE_COUPON,
+    coupons: { discount: SAMPLE_COUPON },
+    ...FIXTURES[key],
+  });
 }
 
 /** §8.12.1 `links`: preview and test messages carry placeholder links on the tracking host. */

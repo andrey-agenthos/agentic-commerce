@@ -64,7 +64,12 @@ async function order(customer: Shopper, daysAgo: number, withProduct = false) {
       customer_id: customer.uuid,
       customer_email: customer.email,
       customer_locale: 'bs',
-      billing_address: { first_name: 'Ana', country: 'BA' },
+      billing_address: {
+        first_name: 'Ana',
+        street_address_1: 'Fejićeva 1',
+        city: 'Mostar',
+        country: 'BA',
+      },
       requires_shipping: false,
       currency: 'BAM',
       prices_entered_with_tax: true,
