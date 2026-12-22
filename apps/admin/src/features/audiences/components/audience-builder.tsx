@@ -121,7 +121,7 @@ export function AudienceBuilder({ context, segment, technical, onSaved }: Props)
           <span>{t(m.match)}</span>
           <Select
             aria-label={t(m.match)}
-            className="w-56"
+            className="w-56!"
             disabled={!writable}
             value={match}
             onValueChange={(value) => {

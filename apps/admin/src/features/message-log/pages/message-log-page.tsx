@@ -89,7 +89,7 @@ export function MessageLogPage() {
       >
         <Select
           aria-label={t(m.range.label)}
-          className="w-40"
+          className="w-40!"
           value={search.range ?? '7d'}
           onValueChange={(value) => {
             update({ range: MESSAGE_RANGES.find((range) => range === value) });
@@ -98,7 +98,7 @@ export function MessageLogPage() {
         />
         <Select
           aria-label={t(m.filter.status)}
-          className="w-36"
+          className="w-36!"
           value={search.status ?? ''}
           onValueChange={(value) => {
             update({ status: MESSAGE_STATUS_VALUES.find((status) => status === value) });
@@ -113,7 +113,7 @@ export function MessageLogPage() {
         />
         <Select
           aria-label={t(m.filter.channel)}
-          className="w-36"
+          className="w-36!"
           value={search.channel ?? ''}
           onValueChange={(value) => {
             update({ channel: MESSAGE_CHANNEL_VALUES.find((channel) => channel === value) });
@@ -128,7 +128,7 @@ export function MessageLogPage() {
         />
         <Select
           aria-label={t(m.filter.source)}
-          className="w-36"
+          className="w-52!"
           value={search.source_type ?? ''}
           onValueChange={(value) => {
             update({ source_type: MESSAGE_SOURCE_TYPE_VALUES.find((source) => source === value) });
@@ -143,7 +143,7 @@ export function MessageLogPage() {
         />
         <Select
           aria-label={t(m.filter.dropReason)}
-          className="w-56"
+          className="w-56!"
           value={search.drop_reason ?? ''}
           onValueChange={(value) => {
             update({
@@ -163,7 +163,7 @@ export function MessageLogPage() {
             key={`customer-${search.customer_id ?? ''}`}
             aria-label={t(m.person)}
             placeholder={t(m.person)}
-            className="w-52"
+            className="w-52!"
             defaultValue={search.customer_id ?? ''}
             onBlur={(event) => {
               if (event.target.value !== (search.customer_id ?? ''))

@@ -80,7 +80,7 @@ export function DeliverabilityPage() {
         actions={
           <Select
             aria-label={t(m.range.label)}
-            className="w-40"
+            className="w-40!"
             value={search.range}
             onValueChange={(value) => {
               const range = DELIVERABILITY_RANGES.find((item) => item === value) ?? '30d';

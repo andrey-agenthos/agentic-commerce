@@ -93,7 +93,7 @@ export function RichTextField({ label, value, onChange, disabled, multiline = fa
         <label key={detail} className="text-muted-fg flex flex-wrap items-center gap-2 text-xs">
           {t(m.detail.fallback, { detail: labels[detail] })}
           <Input
-            className="w-40"
+            className="w-40!"
             required
             maxLength={100}
             disabled={disabled}

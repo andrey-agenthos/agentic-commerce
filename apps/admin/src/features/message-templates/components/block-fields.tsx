@@ -260,7 +260,7 @@ export function BlockFields({ block, onChange, context }: Props<EmailBlock['type
             <span>{t(m.field.style)}</span>
             <Select
               aria-label={t(m.field.style)}
-              className="w-44"
+              className="w-44!"
               disabled={disabled}
               value={block.style}
               onValueChange={(style) => {

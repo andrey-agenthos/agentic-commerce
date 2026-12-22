@@ -92,7 +92,7 @@ function SlotField(props: {
         <Input
           type="number"
           aria-label={t(slot.max >= 100 && slot.default >= 30 ? m.slot.days : m.slot.number)}
-          className="w-24"
+          className="w-24!"
           min={slot.min}
           max={slot.max}
           disabled={disabled}
@@ -109,7 +109,7 @@ function SlotField(props: {
           <Input
             inputMode="decimal"
             aria-label={t(m.slot.amount)}
-            className="w-28"
+            className="w-28!"
             disabled={disabled}
             value={money.amount}
             onChange={(event) => {
@@ -118,7 +118,7 @@ function SlotField(props: {
           />
           <Select
             aria-label={t(m.slot.currency)}
-            className="w-24"
+            className="w-24!"
             disabled={disabled}
             value={money.currency}
             onValueChange={(currency) => {
@@ -140,7 +140,7 @@ function SlotField(props: {
         <>
           <Select
             aria-label={t(m.slot.placeKind)}
-            className="w-32"
+            className="w-32!"
             disabled={disabled}
             value={place.field}
             onValueChange={(field) => {
@@ -153,7 +153,7 @@ function SlotField(props: {
           />
           <Input
             aria-label={t(place.field === 'city' ? m.slot.city : m.slot.country)}
-            className={place.field === 'city' ? 'w-48' : 'w-20'}
+            className={place.field === 'city' ? 'w-48!' : 'w-20!'}
             maxLength={place.field === 'city' ? 100 : 2}
             disabled={disabled}
             value={place.value}
@@ -173,7 +173,7 @@ function SlotField(props: {
       return (
         <Select
           aria-label={t(m.slot.language)}
-          className="w-44"
+          className="w-44!"
           disabled={disabled}
           value={value as string}
           onValueChange={onChange}
@@ -190,7 +190,7 @@ function SlotField(props: {
       return (
         <Input
           aria-label={t(m.slot.tag)}
-          className="w-40"
+          className="w-40!"
           maxLength={64}
           disabled={disabled}
           value={value as string}
@@ -213,7 +213,7 @@ function GroupField(props: {
   return (
     <Select
       aria-label={t(m.slot.group)}
-      className="w-52"
+      className="w-52!"
       disabled={context.disabled}
       placeholder={t(m.slot.group)}
       value={props.value}
@@ -254,7 +254,7 @@ function TargetField(props: {
     <>
       <Select
         aria-label={t(m.slot.targetKind)}
-        className="w-36"
+        className="w-36!"
         disabled={context.disabled}
         value={kind}
         onValueChange={(next) => {

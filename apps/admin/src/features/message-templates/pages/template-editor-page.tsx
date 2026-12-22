@@ -190,7 +190,7 @@ export function TemplateEditorPage() {
       <PageHeader
         title={template.name}
         actions={
-          <span className="flex gap-2">
+          <span className="flex flex-wrap justify-end gap-2">
             <Button asChild>
               <Link
                 to="/$orgSlug/$storeSlug/$envSlug/templates"
@@ -251,7 +251,7 @@ export function TemplateEditorPage() {
         }
       />
       <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="flex flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-3">
           {problem !== null ? (
             <p role="alert" className="text-bad-fg text-sm">
               {problem}

@@ -8,7 +8,10 @@ export const Tabs = RadixTabs.Root;
 export function TabsList({ className, ...props }: ComponentProps<typeof RadixTabs.List>) {
   return (
     <RadixTabs.List
-      className={cn('bg-subtle inline-flex items-center gap-0.5 rounded-md p-0.5', className)}
+      className={cn(
+        'bg-subtle inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md p-0.5',
+        className,
+      )}
       {...props}
     />
   );
