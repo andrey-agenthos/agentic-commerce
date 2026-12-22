@@ -134,6 +134,33 @@ export const returnMessages = {
       'Refund lines are refunded to the original payment, minus the fees. Exchange lines create the exchange order.',
     ),
   },
+  create: {
+    action: msg('create.action', 'Return items'),
+    title: msg('create.title', 'Return items from order #{number}'),
+    body: msg(
+      'create.body',
+      'Choose the delivered units the customer returns. Lines that cannot be returned show why.',
+    ),
+    quantityOf: msg('create.quantity_of', 'Units to return (up to {max})'),
+    reason: msg('create.reason', 'Reason'),
+    resolution: msg('create.resolution', 'Resolution'),
+    comment: msg('create.comment', 'Comment'),
+    windowEnds: msg('create.window_ends', 'Returnable until {date}'),
+    approveNow: msg('create.approve_now', 'Approve the return now'),
+    submit: msg('create.submit', 'Create return'),
+    notReturnable: {
+      returns_disabled: msg('create.not.returns_disabled', 'Returns are off for this channel'),
+      order_cancelled: msg('create.not.order_cancelled', 'The order is cancelled'),
+      not_delivered: msg('create.not.not_delivered', 'Not delivered yet'),
+      window_expired: msg('create.not.window_expired', 'The return window has ended'),
+      non_returnable: msg('create.not.non_returnable', 'This product cannot be returned'),
+      quantity_exceeded: msg('create.not.quantity_exceeded', 'Every unit is already returned'),
+      resolution_not_allowed: msg(
+        'create.not.resolution_not_allowed',
+        'No resolution is allowed for this line',
+      ),
+    },
+  },
   cancel: {
     title: msg('cancel.title', 'Cancel return'),
     reason: msg('cancel.reason', 'Reason'),

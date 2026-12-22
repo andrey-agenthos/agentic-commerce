@@ -813,3 +813,68 @@ describe('shipping labels on a fulfillment (F17.10, §12.7)', () => {
     expect(calls.some((entry) => entry.url === '/env/api/shipment-label/lbl_1/void')).toBe(true);
   });
 });
+
+describe('create a return from the order (F18.11, §12.5)', () => {
+  const returnable = {
+    ...ORDER,
+    status: 'fulfilled',
+    available_actions: ['add_note', 'return'],
+  };
+  const REASON = {
+    id: 'rrs_1',
+    code: 'too_small',
+    name: 'Too small',
+    description: null,
+    applies_to: 'both',
+    fault: 'customer',
+    requires_comment: false,
+    requires_photo: false,
+    default_restock_decision: 'restock',
+    is_customer_selectable: true,
+    is_active: true,
+    sort: 0,
+    version: 1,
+  };
+
+  it('returns delivered units with a reason and opens the new return', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'returns:read', 'returns:write'],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, returnable);
+        if (url.startsWith('/env/api/return/eligibility'))
+          return json(200, {
+            lines: [
+              {
+                order_line_id: 'orl_1',
+                returnable_quantity: 2,
+                window_ends_at: '2027-01-10T00:00:00.000Z',
+                reasons_not_returnable: [],
+              },
+            ],
+          });
+        if (url.startsWith('/env/api/return-reason'))
+          return json(200, { items: [REASON], ...PAGE });
+        if (url === '/env/api/return' && init?.method === 'POST') return json(201, { id: 'ret_9' });
+        return undefined;
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Return items' }));
+    await userEvent.type(await screen.findByLabelText('Units to return (up to 2)'), '1');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Approve the return now' }));
+    const dialog = screen.getByRole('dialog');
+    const submit = [...dialog.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Create return',
+    );
+    await userEvent.click(submit as HTMLButtonElement);
+    const call = calls.find((entry) => entry.url === '/env/api/return' && entry.body);
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      order_id: 'ord_1',
+      lines: [{ order_line_id: 'orl_1', quantity: 1, resolution: 'refund' }],
+      approve_now: true,
+    });
+  });
+});
