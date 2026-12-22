@@ -152,4 +152,53 @@ describe('SEO audit (F21 §8.9)', () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({ status: 'completed' });
   });
+
+  it('proposes and applies a meta description (F21.15 seo.fix_issues)', async () => {
+    const fixer = await app.seedKey(['seo:read', 'pages:read', 'pages:write']);
+    const target = await page({ title: uniqueName('Returns and exchanges policy') });
+    await runAudit();
+    const proposed = await app.call(fixer, 'POST', '/seo/fix-issues', {
+      codes: ['MISSING_META_DESCRIPTION'],
+      limit: 50,
+    });
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(200);
+    type Proposal = {
+      issue_id: string;
+      entity: { id: string };
+      field: string;
+      min: number;
+      max: number;
+      current: string | null;
+    };
+    const proposal = (proposed.body['proposals'] as Proposal[]).find(
+      (entry) => entry.entity.id === target.id,
+    );
+    expect(proposal).toMatchObject({ field: 'seo_description', current: null, min: 50, max: 160 });
+    const issueId = (proposal as Proposal).issue_id;
+    const text = 'Return any item within 14 days for a refund or an exchange, free of charge.';
+
+    const denied = await app.call(seo, 'POST', '/seo/fix-issues', {
+      apply: true,
+      fixes: [{ issue_id: issueId, value: text }],
+    });
+    expect(denied.body['results']).toMatchObject([
+      { issue_id: issueId, status: 'failed', error: { code: 'PERMISSION_DENIED' } },
+    ]);
+    const applied = await app.call(fixer, 'POST', '/seo/fix-issues', {
+      apply: true,
+      fixes: [
+        { issue_id: issueId, value: 'Too short' },
+        { issue_id: issueId, value: text },
+      ],
+    });
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    expect(applied.body['results']).toMatchObject([
+      { status: 'invalid', error: { code: 'INVALID', field: 'value' } },
+      { status: 'applied', error: null },
+    ]);
+    const stored = await app.call(pages, 'GET', `/page/${target.id}`);
+    expect(stored.body['seo']).toMatchObject({ description: text });
+    await runAudit();
+    expect(of(await issues(), 'MISSING_META_DESCRIPTION', target.id)).toBeUndefined();
+  });
 });

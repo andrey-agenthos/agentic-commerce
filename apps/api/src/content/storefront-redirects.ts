@@ -119,7 +119,11 @@ export function storefrontRedirectHandlers(
       : { ...NONE, type: 'redirect', status, location, redirect_id: redirectId };
 
   /** §8.4.3 route resolution (slice F21.6, part 2). */
-  const route: OperationHandler<typeof storefrontRouteResolve> = async (input, context) => {
+  async function resolveRoute(
+    input: Parameters<OperationHandler<typeof storefrontRouteResolve>>[0],
+    context: OperationContext,
+    countHits: boolean,
+  ): Promise<RouteResult> {
     const { environment, channel, scope, urls, resolve, scopeOf } = await setup(context, input);
     const [pathOnly = '/', query = ''] = input.path.split('#')[0]?.split('?') ?? [];
     const requested = pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`;
@@ -128,7 +132,7 @@ export function storefrontRedirectHandlers(
     // 2. forced redirects win over live entities.
     const forced = await lookupRedirect(environment.id, input.path, scopeOf, resolve, [], 'forced');
     if (forced) {
-      await countHit(forced.row.id);
+      if (countHits) await countHit(forced.row.id);
       return redirected(forced.result.status, forced.result.location, forced.result.redirect_id);
     }
 
@@ -241,10 +245,18 @@ export function storefrontRedirectHandlers(
             'rest',
           ));
     if (found && found.result.location !== requested) {
-      await countHit(found.row.id);
+      if (countHits) await countHit(found.row.id);
       return redirected(found.result.status, found.result.location, found.result.redirect_id);
     }
     return { ...NONE, type: 'not_found', status: 404 };
-  };
-  return { lookup, route };
+  }
+
+  const route: OperationHandler<typeof storefrontRouteResolve> = (input, context) =>
+    resolveRoute(input, context, true);
+  /** The same resolution without counting hits, for `content.route_debug` (F21.15). */
+  const debugRoute = (
+    input: Parameters<OperationHandler<typeof storefrontRouteResolve>>[0],
+    context: OperationContext,
+  ) => resolveRoute(input, context, false);
+  return { lookup, route, debugRoute };
 }

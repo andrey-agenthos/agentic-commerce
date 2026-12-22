@@ -385,6 +385,27 @@ export const storefrontRouteResolve = registry.define({
   mcp: { exclude: true },
 });
 
+export const contentRouteDebug = registry.define({
+  name: 'content.route_debug',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Explain how a storefront URL resolves',
+  summary:
+    'For a full URL or a path: the redirect rules tried for it (`redirect_test`, as `url_redirect.test`) and what the storefront route resolution answers in the channel (`route`: entity, redirect, 410 or 404, with the canonical path), without counting a hit. `channel_id` is needed when the store has more than one active channel.',
+  input: z.object({
+    url: z.string().min(1).max(2048),
+    channel_id: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+  }),
+  output: z.object({
+    path: z.string(),
+    redirect_test: urlRedirectTest.output,
+    route: RouteResultSchema,
+  }),
+  permissions: ['seo:read'],
+  http: { method: 'POST', path: '/content/route-debug' },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Events (§10.1)
 
