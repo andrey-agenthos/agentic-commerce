@@ -5,6 +5,7 @@ import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
 import { awardSignups, drainEventWork } from './engagement.js';
 import { drainOrderWork } from './order-earn.js';
+import { expireRedemptions } from './rewards.js';
 import { tierDaily } from './tiers.js';
 import { computeExpiry, debitPoints, llt, lle, refreshMemberCaches } from './points.js';
 
@@ -82,6 +83,8 @@ async function tickEnvironment(
         ? await expireInactive(environment, program, now)
         : 0;
   const warned = await warnExpiring(environment, program, now);
+  // F20.8: unused reward codes past their end.
+  await expireRedemptions(environment, program, now);
   // F20.6 §8.7: tier validity, grace and downgrades (idempotent, so every run rather than daily).
   const tiers = program.status === 'active' ? await tierDaily(environment, program, now) : 0;
   return { released, expired, warned, tiers };

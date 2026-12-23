@@ -1,6 +1,7 @@
 import { db, newId, runInScope, schema } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
+import { loyaltyPointsTick } from '../src/loyalty/jobs.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 
 /**
@@ -305,5 +306,33 @@ describe('F20.8 rewards', () => {
       await sf(`/loyalty/me?channel=${channelId}`, shopper.token, undefined, 'GET'),
     );
     expect(me.rewards_available.map((item) => item.id)).toContain(credit.id);
+  });
+
+  it('expires an unused code and gives the points back when the reward says so', async () => {
+    const shipping = ok<Reward>(
+      await reward({
+        reward_type: 'free_shipping',
+        name: 'Besplatna dostava',
+        points_cost: 200,
+        voucher_validity_days: 1,
+        refund_points_on_expiry: true,
+      }),
+      201,
+    );
+    const made = ok<Redeemed>(await redeem(shipping.id, 'key-shipping'), 201);
+    const before = made.balance_after.available;
+    await loyaltyPointsTick(new Date(Date.now() + 2 * 86_400_000));
+    const expired = ok<{ status: string; points_restored: number }>(
+      await call('GET', `/loyalty/redemptions/${made.redemption.id}`),
+    );
+    expect(expired).toMatchObject({ status: 'expired', points_restored: 200 });
+    const after = ok<{ balance_available: number }>(
+      await call('GET', `/loyalty/member?customer_id=${shopper.id}`),
+    );
+    expect(after.balance_available).toBe(before + 200);
+    const reversed = (await app.eventsOf('loyalty.points_reversed')).map(
+      (row) => (row.data as Json)['reason'],
+    );
+    expect(reversed).toContain('voucher_expired');
   });
 });

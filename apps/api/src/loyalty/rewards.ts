@@ -39,6 +39,7 @@ import {
   writeAudit,
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { jobContext } from '../checkout/auto-complete.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { creditPoints, debitPoints, lle } from './points.js';
 import type { LoyaltyDependencies } from './ports.js';
@@ -346,6 +347,106 @@ export async function rewardsAvailable(
 }
 
 type Handler = (input: unknown, context: OperationContext) => Promise<unknown>;
+
+/** Points of a redemption back to the member as a new available lot (BR-F20-37), once. */
+async function restorePoints(
+  context: OperationContext,
+  program: ProgramRow,
+  row: RedemptionRow,
+  reason: 'redemption_cancelled' | 'voucher_expired',
+): Promise<MemberRow | null> {
+  if (row.ledger_entry_id === null) return null;
+  const movement = await creditPoints({
+    program,
+    memberId: row.member_id,
+    entryType: 'redeem_reversal',
+    sourceType: 'redemption',
+    sourceId: row.id,
+    relatedEntryId: row.ledger_entry_id,
+    points: row.points,
+    status: 'available',
+    availableAt: null,
+    countsAsEarned: false,
+    key: `redeem_reversal:${row.id}`,
+    actor: context.principal.actor,
+  });
+  if (movement.created) {
+    await emit(context, 'loyalty.points_reversed', row.member_id, {
+      member_id: lmb(row.member_id),
+      customer_id: cus(row.customer_id),
+      ledger_entry_id: lle(movement.entry.id),
+      related_entry_id: lle(row.ledger_entry_id),
+      points: row.points,
+      direction: 'redemption_restored',
+      reason,
+      order_id: null,
+      refund_id: null,
+      debt_after: movement.member.points_debt,
+      balance_after: {
+        available: movement.member.balance_available,
+        pending: movement.member.balance_pending,
+      },
+    });
+  }
+  return movement.member;
+}
+
+/**
+ * §5.10 `issued → expired`: personal codes past their end that were not used. A reward with
+ * `refund_points_on_expiry` gives the points back. Idempotent (status and the ledger key).
+ */
+export async function expireRedemptions(
+  environment: { id: string; organization_id: string; store_id: string; type: string },
+  program: ProgramRow,
+  now: Date,
+): Promise<number> {
+  const due = await db
+    .select()
+    .from(schema.loyaltyRedemption)
+    .where(
+      and(
+        eq(schema.loyaltyRedemption.program_id, program.id),
+        eq(schema.loyaltyRedemption.status, 'issued'),
+        eq(schema.loyaltyRedemption.redemption_type, 'account_voucher'),
+        sql`${schema.loyaltyRedemption.issued_expires_at} <= ${now}`,
+      ),
+    )
+    .limit(500);
+  if (due.length === 0) return 0;
+  const context = jobContext(environment);
+  const rewardIds = [...new Set(due.flatMap((row) => (row.reward_id ? [row.reward_id] : [])))];
+  const rewards =
+    rewardIds.length === 0
+      ? []
+      : await db
+          .select()
+          .from(schema.loyaltyReward)
+          .where(inArray(schema.loyaltyReward.id, rewardIds));
+  const refund = new Set(rewards.filter((r) => r.refund_points_on_expiry).map((r) => r.id));
+  let expired = 0;
+  for (const row of due) {
+    const restored =
+      row.reward_id && refund.has(row.reward_id)
+        ? await restorePoints(context, program, row, 'voucher_expired')
+        : null;
+    const [updated] = await db
+      .update(schema.loyaltyRedemption)
+      .set({
+        status: 'expired',
+        points_restored: restored ? row.points : 0,
+        version: row.version + 1,
+        updated_at: now,
+        updated_by_type: 'system',
+        updated_by_id: null,
+      })
+      .where(
+        and(eq(schema.loyaltyRedemption.id, row.id), eq(schema.loyaltyRedemption.status, 'issued')),
+      )
+      .returning({ id: schema.loyaltyRedemption.id });
+    if (updated) expired += 1;
+  }
+  return expired;
+}
 
 export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHandlers) {
   /** Runs an F13 operation as the loyalty module (§9.5 service call), with its own permission. */
@@ -870,47 +971,6 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
     };
   }
 
-  async function restore(
-    context: OperationContext,
-    program: ProgramRow,
-    row: RedemptionRow,
-  ): Promise<MemberRow | null> {
-    if (row.ledger_entry_id === null) return null;
-    const movement = await creditPoints({
-      program,
-      memberId: row.member_id,
-      entryType: 'redeem_reversal',
-      sourceType: 'redemption',
-      sourceId: row.id,
-      relatedEntryId: row.ledger_entry_id,
-      points: row.points,
-      status: 'available',
-      availableAt: null,
-      countsAsEarned: false,
-      key: `redeem_reversal:${row.id}`,
-      actor: context.principal.actor,
-    });
-    if (movement.created) {
-      await emit(context, 'loyalty.points_reversed', row.member_id, {
-        member_id: lmb(row.member_id),
-        customer_id: cus(row.customer_id),
-        ledger_entry_id: lle(movement.entry.id),
-        related_entry_id: lle(row.ledger_entry_id),
-        points: row.points,
-        direction: 'redemption_restored',
-        reason: 'redemption_cancelled',
-        order_id: null,
-        refund_id: null,
-        debt_after: movement.member.points_debt,
-        balance_after: {
-          available: movement.member.balance_available,
-          pending: movement.member.balance_pending,
-        },
-      });
-    }
-    return movement.member;
-  }
-
   const redemptionList = (async (input, context) => {
     const environment = environmentOf(context);
     const program = await programOf(environment.id);
@@ -1214,7 +1274,9 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
           throw loyaltyError('LOYALTY_REDEMPTION_STATE', 'id', { reason: 'code_used' });
         }
       }
-      const restored = input.restore_points ? await restore(context, program, before) : null;
+      const restored = input.restore_points
+        ? await restorePoints(context, program, before, 'redemption_cancelled')
+        : null;
       const [row] = await db
         .update(schema.loyaltyRedemption)
         .set({
