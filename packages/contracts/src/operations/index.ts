@@ -96,6 +96,8 @@ import './merchandising-bundle.js';
 export * from './merchandising-bundle.js';
 import './merchandising-rule.js';
 export * from './merchandising-rule.js';
+import './merchandising-mining.js';
+export * from './merchandising-mining.js';
 import './recommendations.js';
 export * from './recommendations.js';
 import './search-settings.js';

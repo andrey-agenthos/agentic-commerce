@@ -92,4 +92,25 @@ export class DatabaseMerchandisingProducts implements MerchandisingProducts {
       );
     return new Map(rows.map((row) => [row.id, new Date(row.at)]));
   }
+
+  async kinds(
+    environmentId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, { category_id: string | null; product_type_id: string | null }>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db
+      .select({
+        id: schema.product.id,
+        categoryId: schema.product.primary_category_id,
+        typeId: schema.product.product_type_id,
+      })
+      .from(schema.product)
+      .where(
+        sql`${schema.product.environment_id} = ${environmentId} and ${inArray(schema.product.id, [...ids])}
+          and ${schema.product.deleted_at} is null`,
+      );
+    return new Map(
+      rows.map((row) => [row.id, { category_id: row.categoryId, product_type_id: row.typeId }]),
+    );
+  }
 }

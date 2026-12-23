@@ -2054,6 +2054,52 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 - **Preview:** sample source products (up to 10) or 5 picked by the API; shows sources, targets and estimated edges, `truncated`, warnings, and per sample source its targets with match score and each condition ✓/✗ (required marked).
 - **Not built:** the template picker cards and the templates as generators (the template is a stored label, as in F11.4), the category map matrix editor and "AI propose map" (the contract has no category map field; a `category_map` rule is edited as selectors and conditions), live counts in the selector builders, attribute pickers and colour swatches (attributes are typed as slugs), a price ratio slider (two number fields), drag to reorder ranking, bulk actions on the list, Duplicate and View edges, the Sources matched column and run duration, run scope by products from the UI, and translations of the `merch.rules.*` messages (English source only, like the other dashboard messages).
 
+
+**F11.6 co-purchase mining as built (part 1).** Migration 0119 adds `copurchase_stat` (§5.4, unique on the pair with `coalesce(channel_id, nil uuid)` instead of a primary key) and the working store `copurchase_order` (not a registry entity). Mining runs are F11.4's `relation_rule_run` rows (`mjr_…`) with `job_type = copurchase_mining` and `rule_id` null; 0119 adds a partial unique index so an environment has at most one queued or running `copurchase_mining` (or `coview_mining`) run.
+
+- **Inputs.** The F11 worker consumer `recommendations` (`apps/worker/src/consumers/merchandising.ts`, the one F11.4 added for product events) also keeps one `copurchase_order` row per order from F18 events; F11 never reads F18 tables.
+  - Snapshot events (`order.created/updated/confirmed/paid/fulfilled/cancelled/expired/reactivated`) replace the row's lines unless the stored `order_version` is newer. Cancelled and expired orders are void; drafts and test orders are not stored.
+  - Each line keeps its quantities and an `excluded` flag (gift, gift card, bundle child).
+  - `order.lines_cancelled`, `order.refunded` (lines that are not `is_cancellation`) and `order.return.completed` (`quantity_received`) add a correction keyed by event id, so a redelivered event changes nothing.
+  - The customer is a SHA-256 key of the customer id, else of the normalized email; the email is not stored.
+  - Co-view sessions come through the port `MerchandisingSessions` (sessions with viewed, carted and bought-within-24 h products, F19 session ids per R-25). F19 tracked event ingestion is not built, so the default adapter returns no sessions (91 rule 3) and co-view, co-cart and view-then-buy statistics stay empty until F19 adds its adapter.
+- **Job.** `merchandising.copurchase` runs every 5 minutes in the API (`MerchandisingModule`, next to F11.4's `merchandising.rules` on the same connection). It runs a queued run, or creates a scheduled one when the last finished run is older than `copurchase.schedule`: `daily` (default), `weekly`, or `manual` (never scheduled). It does not wait for 03:00.
+  - Every run recomputes the whole window from the stored orders; the per-day partial counts of §8.4.2 are not built.
+  - One run (`job_type = copurchase_mining`) computes co-purchase and co-view together, since the classification needs both; `coview_mining` runs are not used.
+  - Orders older than the window (plus the merge hours) are purged from the working store.
+  - A failed run rolls back, keeps the previous statistics and edges and is marked `failed` with `error = internal`. A run still `running` after 2 hours is failed by the next tick.
+- **Statistics (§8.4.1–8.4.3, §8.5).**
+  - Baskets: one customer's orders within `merge_customer_orders_hours` of the basket's first order are one basket. Items are distinct products of lines that are not excluded and have units left. Removed units = cancelled + the larger of returned and (refunded − cancelled), so a refund of cancelled units does not count twice. Baskets with fewer than 2 or more than `max_basket_size` items are dropped.
+  - Weights and scores: `half_life_days = 0` means no decay. The score, seasonality (`recent_window_days` against `window_days`), substitution index and classification are as specified; pairs that match no §8.5.2 rule are `noise`.
+  - `same_kind` uses the product's primary category as its leaf category, and its product type, read through `MerchandisingProducts.kinds` (F07 adapter).
+  - `copurchase_stat` keeps every pair with `raw ≥ min_pair_orders` (or `min_pair_sessions` for session signals), the top 200 per antecedent, replaced on each run:
+    - `co_purchase` per window, with classification and substitution index on the long window;
+    - `co_purchase` at category level (primary categories);
+    - `co_view` (with classification), `co_cart` and `view_then_buy` over `coview.window_days`.
+  - The thresholds `min_confidence` and `min_lift` gate edges only, so the evidence of weaker pairs stays readable. Statistics are environment-wide (`channel_id` null, open question 8).
+- **Edges (§8.4.3, §8.5.2).** Both products must exist; at most `top_k` per source and type.
+  - `complement` pairs above the thresholds give `frequently_bought_together` (`origin = algorithm`, `origin_detail = copurchase`, status `copurchase.auto_status`, `reason_params.orders`).
+  - `ambiguous` co-purchase pairs (same kind) give a `suggested` `cross_sell` with `reason_params.classification = ambiguous`.
+  - `substitute` pairs give `alternative` (`origin_detail = coview`, `reason_code = customers_also_viewed`, status `coview.auto_status`, default `suggested`). Ambiguous co-view-only pairs give no edge.
+  - Existing edges:
+    - A manual or rule complement-class edge for the pair only gets `origin_scores.copurchase` (no FBT row).
+    - An edge of another origin with the same key only gets its `origin_scores` entry (BR-F11-01).
+    - A rejected tombstone is skipped (`stats.skipped_rejected`).
+    - Mined edges (active or suggested) that a run no longer produces are deleted.
+  - The edge score is the §8.8.2 blend of its `origin_scores` with `origin_weights`. Mined alternatives are not linked as inverses.
+- **Idempotence.** A re-run on the same data and clock changes no edge and no evidence (`edges_created/updated/removed = 0`).
+- **Events.**
+  - F11.4's `merchandising.job.started` (when a run is queued: by `copurchase.run` or the schedule), `merchandising.job.completed` and `merchandising.job.failed`, with `job_type = copurchase_mining`, `rule_id` null and the stats.
+  - Per-edge `merchandising.relation.created/updated/deleted` up to 100 changes, else one `merchandising.relations.bulk_changed` (F11.4's event).
+  - `merchandising.relation.suggested` (new with F11.6) when a run created suggestions.
+  - Edge changes made by the job carry no audit entries; `copurchase.run` is audited.
+- **Operations (§9.1.2; the registry's operation names have two parts).**
+  - `copurchase.run` (`POST /copurchase/run`, `merchandising:write`) queues a run; `CONFLICT` with `details.job_run_id` while one is queued or running. `full` is accepted, and every run is full.
+  - `copurchase.stats` (`GET /product/{product_id}/copurchase-stats`, `signal`, `window_days` default the long window of the signal, `limit ≤ 100`).
+  - Runs are listed, read and cancelled (while queued) with F11.4's `merchandising_job.list/get/cancel`; filter `job_type = copurchase_mining`.
+  - `relation.evidence` (`GET /relation-evidence`) returns the long-window co-purchase, co-view, co-cart and view-then-buy rows and the classification. `rules_matching`, `embedding_cosine` and `llm` are empty: the F11.4 rules matching the pair are not looked up yet, and embeddings and the LLM judge come with F11.10 and F11.11.
+- **Not built.** The F19 session adapter; per-channel statistics; per-day incremental buckets and the separate weekly full run; `rules_matching` in `relation.evidence`; the F11.4 ranking key `copurchase_lift` (still compares equal); BR-F11-07 re-suggestion after a fingerprint change; the §8.7.1 feedback buckets (F11.12); the co-purchase settings section of the dashboard (F11.18); and the E8 small-store notice.
+
 ---
 
 ## 17. Open questions

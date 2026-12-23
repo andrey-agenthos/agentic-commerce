@@ -28,8 +28,9 @@ import { environment } from './tenancy.js';
 
 // F11 §5, the part F11.1–F11.2 and the F11.7 read path need (MVP part): relations, placements
 // and their translations, and the merchandising settings; relation rules and their job runs
-// (F11.4). Co-purchase stats (F11.6), embeddings (F11.10), recommendation events and daily stats
-// (F11.9) and post-purchase offers (F11.17) arrive with their slices.
+// (F11.4); co-purchase stats and the order basket store of mining (F11.6, at the end). Embeddings
+// (F11.10), recommendation events and daily stats (F11.9) and post-purchase offers (F11.17) arrive
+// with their slices.
 
 export const RELATION_TYPES = [
   'complementary',
@@ -407,6 +408,12 @@ export const relationRuleRun = pgTable(
     index('relation_rule_run_queue_idx')
       .on(t.environment_id, t.created_at)
       .where(sql`status in ('queued', 'running')`),
+    // F11.6: one queued or running mining run per job type (`copurchase.run` answers CONFLICT).
+    uniqueIndex('relation_rule_run_active_mining')
+      .on(t.environment_id, t.job_type)
+      .where(
+        sql`status in ('queued', 'running') and job_type in ('copurchase_mining', 'coview_mining')`,
+      ),
     check('relation_rule_run_job_type', sql`${t.job_type} in (${inList(MERCHANDISING_JOB_TYPES)})`),
     check(
       'relation_rule_run_trigger',
@@ -698,3 +705,124 @@ export const bundleComponent = pgTable(
 export type BundleDefinitionRow = typeof bundleDefinition.$inferSelect;
 export type BundleChoiceGroupRow = typeof bundleChoiceGroup.$inferSelect;
 export type BundleComponentRow = typeof bundleComponent.$inferSelect;
+
+// F11 §5.4 pair statistics and the order basket working store of co-purchase mining (F11.6,
+// §8.4.1). Mining runs are `relation_rule_run` rows of job type `copurchase_mining`.
+
+export const COPURCHASE_SIGNALS = ['co_purchase', 'co_view', 'co_cart', 'view_then_buy'] as const;
+export type CopurchaseSignal = (typeof COPURCHASE_SIGNALS)[number];
+export const COPURCHASE_LEVELS = ['product', 'category'] as const;
+export type CopurchaseLevel = (typeof COPURCHASE_LEVELS)[number];
+export const COPURCHASE_CLASSIFICATIONS = [
+  'complement',
+  'substitute',
+  'ambiguous',
+  'noise',
+] as const;
+export type CopurchaseClassification = (typeof COPURCHASE_CLASSIFICATIONS)[number];
+
+/** F11 §5.4 `copurchase_stat`: pair statistics per signal, level and window; replaced on each run. */
+export const copurchaseStat = pgTable(
+  'copurchase_stat',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    signal: text('signal').$type<CopurchaseSignal>().notNull(),
+    level: text('level').$type<CopurchaseLevel>().notNull().default('product'),
+    antecedent_id: uuid('antecedent_id').notNull(),
+    consequent_id: uuid('consequent_id').notNull(),
+    window_days: smallint('window_days').notNull(),
+    channel_id: uuid('channel_id'),
+    pair_count: numeric('pair_count', { precision: 14, scale: 4 }).notNull(),
+    pair_count_raw: integer('pair_count_raw').notNull(),
+    antecedent_count: numeric('antecedent_count', { precision: 14, scale: 4 }).notNull(),
+    consequent_count: numeric('consequent_count', { precision: 14, scale: 4 }).notNull(),
+    total_count: numeric('total_count', { precision: 16, scale: 4 }).notNull(),
+    support: numeric('support', { precision: 10, scale: 8 }).notNull(),
+    confidence: numeric('confidence', { precision: 7, scale: 6 }).notNull(),
+    lift: numeric('lift', { precision: 12, scale: 4 }).notNull(),
+    score: numeric('score', { precision: 7, scale: 6 }).notNull(),
+    seasonal_factor: numeric('seasonal_factor', { precision: 6, scale: 4 }),
+    substitution_index: numeric('substitution_index', { precision: 10, scale: 4 }),
+    classification: text('classification').$type<CopurchaseClassification>(),
+    computed_at: timestamptz('computed_at').notNull(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('copurchase_stat_pair_unique').on(
+      t.environment_id,
+      t.signal,
+      t.level,
+      t.antecedent_id,
+      t.consequent_id,
+      t.window_days,
+      sql`coalesce(${t.channel_id}, ${NIL})`,
+    ),
+    index('copurchase_stat_top_idx').on(
+      t.environment_id,
+      t.signal,
+      t.level,
+      t.antecedent_id,
+      sql`${t.score} DESC`,
+    ),
+    check('copurchase_stat_signal', sql`${t.signal} in (${inList(COPURCHASE_SIGNALS)})`),
+    check('copurchase_stat_level', sql`${t.level} in (${inList(COPURCHASE_LEVELS)})`),
+    check(
+      'copurchase_stat_classification',
+      sql`${t.classification} is null or ${t.classification} in (${inList(COPURCHASE_CLASSIFICATIONS)})`,
+    ),
+    check('copurchase_stat_score', sql`${t.score} between 0 and 1`),
+    check(
+      'copurchase_stat_seasonal',
+      sql`${t.seasonal_factor} is null or ${t.seasonal_factor} between 0.5 and 2`,
+    ),
+  ],
+);
+
+/** One order line as F18 order events show it, what §8.4.1 basket building needs. */
+export type CopurchaseOrderLine = {
+  line_id: string;
+  product_id: string | null;
+  quantity: number;
+  cancelled: number;
+  returned: number;
+  refunded: number;
+  excluded: boolean;
+};
+/** Quantities removed by one F18 delta event (`order.lines_cancelled`, `order.refunded`, `order.return.completed`). */
+export type CopurchaseOrderCorrection = {
+  kind: 'cancelled' | 'refunded' | 'returned';
+  lines: Record<string, number>;
+};
+
+/**
+ * F11 §8.4 working store (not a registry entity): the order facts of co-purchase mining, written
+ * by the worker's merchandising consumer from F18 order events, never read from F18 tables.
+ * `lines` is the latest order snapshot (by `order_version`); `corrections` the delta events by
+ * event id, so a redelivered event changes nothing. `customer_key` is a hash, never the email.
+ */
+export const copurchaseOrder = pgTable(
+  'copurchase_order',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id').notNull(),
+    channel_id: uuid('channel_id'),
+    customer_key: text('customer_key'),
+    placed_at: timestamptz('placed_at').notNull(),
+    is_void: boolean('is_void').notNull().default(false),
+    lines: jsonb('lines').$type<CopurchaseOrderLine[]>().notNull().default([]),
+    corrections: jsonb('corrections')
+      .$type<Record<string, CopurchaseOrderCorrection>>()
+      .notNull()
+      .default({}),
+    order_version: integer('order_version').notNull().default(0),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ name: 'copurchase_order_pk', columns: [t.environment_id, t.order_id] }),
+    index('copurchase_order_placed_idx').on(t.environment_id, t.placed_at),
+  ],
+);
+
+export type CopurchaseStatRow = typeof copurchaseStat.$inferSelect;
+export type CopurchaseOrderRow = typeof copurchaseOrder.$inferSelect;

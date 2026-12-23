@@ -95,7 +95,8 @@ export function presentRun(row: RunRow): MerchandisingJobRun {
   };
 }
 
-const jobEventData = (row: RunRow) => ({
+/** Data of `merchandising.job.*` events, for every job type (F11.6 mining uses it too). */
+export const jobEventData = (row: RunRow) => ({
   job_run_id: mjr(row.id),
   job_type: row.job_type,
   rule_id: row.rule_id === null ? null : rlr(row.rule_id),

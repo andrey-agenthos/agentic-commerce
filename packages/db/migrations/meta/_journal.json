@@ -834,6 +834,13 @@
       "when": 1798126334234,
       "tag": "0118_f11_relation_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1798126380483,
+      "tag": "0119_f11_copurchase",
+      "breakpoints": true
     }
   ]
 }
