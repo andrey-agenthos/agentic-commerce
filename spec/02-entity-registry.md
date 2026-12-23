@@ -602,6 +602,7 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `discount_refresh_queue`, `discount_price_state` | F13 | E | — | Materialization / price cache work queue and the boundary index of the read guard (F13.4) |
 | `loyalty_order_work` | F20 | E | — | F18 order events queued for purchase points: earn, anchor, reverse (F20.3) |
 | `loyalty_event_work` | F20 | E | — | F14 review and F19 newsletter consent events queued for engagement points and review reversals (F20.4) |
+| `gift_card_order_work` | F13 | E | — | Paid or fulfilled orders queued for purchase issuance of gift cards (F13.13) |
 | `voucher_translation` | F13 | E | — | (03 R-21) |
 | `customer_account_settings`, `review_settings` | F14 | E | — | |
 | `review_report` | F14 | E | `rrp` | Abuse reports on reviews |

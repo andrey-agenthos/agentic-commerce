@@ -1365,3 +1365,36 @@ export const discountPriceState = pgTable(
       .where(sql`${t.next_boundary_at} IS NOT NULL`),
   ],
 );
+
+export const GIFT_CARD_ORDER_WORK_KINDS = ['paid', 'fulfilled'] as const;
+
+/**
+ * F13.13 §8.11.5: F18 order events (`order.paid`, `order.fulfillment.created`) the worker queued
+ * for the `gift_cards.issue` job, which reads the order and issues the purchased cards. One row
+ * per order and kind; the cards themselves are idempotent per order line and unit.
+ */
+export const giftCardOrderWork = pgTable(
+  'gift_card_order_work',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => newId()),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id').notNull(),
+    kind: text('kind').$type<(typeof GIFT_CARD_ORDER_WORK_KINDS)[number]>().notNull(),
+    attempts: smallint('attempts').notNull().default(0),
+    last_error: text('last_error'),
+    processed_at: timestamptz('processed_at'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('ux_gift_card_order_work').on(t.environment_id, t.order_id, t.kind),
+    index('ix_gift_card_order_work_due')
+      .on(t.environment_id, t.created_at)
+      .where(sql`${t.processed_at} IS NULL`),
+    check('gift_card_order_work_kind', inList('kind', GIFT_CARD_ORDER_WORK_KINDS)),
+  ],
+);
+
+export type GiftCardOrderWorkRow = typeof giftCardOrderWork.$inferSelect;

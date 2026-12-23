@@ -79,6 +79,12 @@ import { constraintError, inList } from './voucher.handlers.js';
 type Settings = schema.DiscountSettingsRow;
 type CardInsert = typeof schema.giftCard.$inferInsert;
 type CreateInput = Parameters<OperationHandler<typeof giftCardCreate>>[0];
+export type PurchaseOrigin = {
+  orderId: string;
+  orderLineId: string;
+  variantId: string | null;
+  channelId: string;
+};
 type UpdateInput = Parameters<OperationHandler<typeof giftCardUpdate>>[0];
 
 /** The name of the violated constraint of a database error (walking `cause`). */
@@ -462,11 +468,16 @@ export function giftCardHandlers(deps: DiscountDependencies) {
   const now = () => deps.now();
 
   // ---- create ---------------------------------------------------------------------------------
+  /**
+   * `bulk` (`gift_card.bulk_create`): the batch, source `bulk` and the initial status of its cards.
+   * `purchase` (F13.13 §8.11.5): the card a paid order line bought, with its order, line, variant
+   * and channel; `source = purchase`.
+   */
   async function create(
     input: CreateInput,
     context: OperationContext,
-    /** `gift_card.bulk_create`: the batch, source `bulk` and the initial status of its cards. */
     bulk?: { batchId: string; status: 'active' | 'deactivated' },
+    purchase?: PurchaseOrigin,
   ) {
     const environment = environmentOf(context);
     const settings = await loadSettings(environment.id);
@@ -518,8 +529,12 @@ export function giftCardHandlers(deps: DiscountDependencies) {
       status: 'active',
       is_promotional: input.is_promotional,
       expires_at: expiresAt,
-      source: bulk ? 'bulk' : input.source,
+      source: bulk ? 'bulk' : purchase ? 'purchase' : input.source,
       batch_id: bulk?.batchId ?? null,
+      source_order_id: purchase?.orderId ?? null,
+      source_order_line_id: purchase?.orderLineId ?? null,
+      source_variant_id: purchase?.variantId ?? null,
+      bought_in_channel_id: purchase?.channelId ?? null,
       usable_channel_ids: channels,
       issued_to_customer_id: customerOf(input.issued_to_customer_id) ?? null,
       issued_to_email: input.issued_to_email ?? null,
@@ -578,7 +593,11 @@ export function giftCardHandlers(deps: DiscountDependencies) {
     if (input.tags) await writeTags(environment.id, row.id, input.tags);
     const issued = await postLedger(
       row,
-      { type: 'issued', delta: initial, data: { source: input.source } },
+      {
+        type: 'issued',
+        delta: initial,
+        data: { source: purchase ? 'purchase' : input.source },
+      },
       context,
     );
     row = issued.card;
@@ -857,6 +876,9 @@ export function giftCardHandlers(deps: DiscountDependencies) {
         content: `${lines.join('\n')}\n`,
       };
     }) satisfies OperationHandler<typeof giftCardBulkCreate>,
+    /** F13.13: issues one purchased card (the `gift_cards.issue` job). */
+    issuePurchased: (input: CreateInput, context: OperationContext, purchase: PurchaseOrigin) =>
+      create(input, context, undefined, purchase),
     update: update satisfies OperationHandler<typeof giftCardUpdate>,
 
     get: (async (input, context) => {
