@@ -115,6 +115,58 @@ function allocateBundles(priced: readonly PricedLine[], decimals: number): void 
   }
 }
 
+/**
+ * Step 4b: the lines loyalty points discount (F20 §8.9 `discountable`): merchandise the engine
+ * priced (no bundle components, gift lines or gift card products).
+ */
+function loyaltyBasisLines(priced: readonly PricedLine[]): PricedLine[] {
+  return priced.filter(
+    (line) =>
+      line.row.line_kind !== 'bundle_component' &&
+      !line.row.is_gift &&
+      line.variant?.productKind !== 'gift_card',
+  );
+}
+
+/**
+ * F20 §8.9 `discountable` from the stored prices (the `checkout.loyalty_quote` read): what F13 left
+ * of the merchandise, the loyalty discount added back. Same lines as step 4b.
+ */
+export async function loyaltyDiscountable(
+  deps: Pick<PipelineDeps, 'catalog'>,
+  row: CheckoutRow,
+  now: Date,
+): Promise<bigint> {
+  const lines = await linesOf(row.id);
+  const variantIds = [...new Set(lines.flatMap((l) => (l.variant_id ? [l.variant_id] : [])))];
+  const variants = await deps.catalog.variants(row.channel_id, variantIds, now);
+  const loyaltyShare = new Map<string, bigint>();
+  for (const d of await discountsOf(row.id)) {
+    if (d.source !== 'loyalty') continue;
+    for (const a of d.allocations) {
+      loyaltyShare.set(a.line_id, (loyaltyShare.get(a.line_id) ?? ZERO) + unitsOf(a.amount));
+    }
+  }
+  return sum(
+    lines
+      .filter(
+        (line) =>
+          line.line_kind !== 'bundle_component' &&
+          !line.is_gift &&
+          (line.variant_id ? variants.get(line.variant_id)?.productKind : undefined) !==
+            'gift_card',
+      )
+      .map((line) =>
+        max0(
+          unitsOf(line.base_unit_price_amount) * BigInt(line.quantity) -
+            unitsOf(line.line_discount_amount) -
+            unitsOf(line.order_discount_allocated_amount) +
+            (loyaltyShare.get(line.id) ?? ZERO),
+        ),
+      ),
+  );
+}
+
 /** A parent shows the sums of its children after step 6 (display only, never summed again). */
 function sumBundleParents(priced: readonly PricedLine[]): void {
   for (const parent of priced) {
@@ -611,6 +663,8 @@ export async function recalculate(
     ),
     // §8.2 `gift_cards`: the attached cards in tender order.
     Promise.resolve(`gift_cards:${ctx.giftCards.map((card) => card.id).join(',')}`),
+    // §8.2 `loyalty`: the F20 hold (id and points).
+    steps.loyalty ? steps.loyalty.version(ctx).then((v) => `loyalty:${v}`) : Promise.resolve(''),
   ]);
   const hash = priceHash({ row, settings, lines, variants, versions, now });
   if (
@@ -795,6 +849,49 @@ export async function recalculate(
     for (const allocation of discount.allocations) {
       const line = byId.get(allocation.lineId);
       if (line) line.orderAllocated += allocation.amount;
+    }
+  }
+  // ---- Step 4b: loyalty points (F20, BR-F15-24) -------------------------------------------
+  // Applied last among the order discounts, on what F13 left of the merchandise (gift lines and
+  // gift card products excluded), spread over those lines by their amounts.
+  if (steps.loyalty) {
+    const basis = loyaltyBasisLines(priced);
+    const weights = basis.map((line) =>
+      max0(line.undiscounted - line.lineDiscount - line.orderAllocated),
+    );
+    const discountable = sum(weights);
+    const loyalty = await steps.loyalty.requote(ctx, discountable);
+    if (loyalty !== null && loyalty.amount > ZERO && discountable > ZERO) {
+      const amount = loyalty.amount > discountable ? discountable : loyalty.amount;
+      const parts = allocateByWeight(amount, weights, decimals);
+      const allocations = basis.map((line, index) => ({
+        lineId: line.row.id,
+        amount: parts[index] ?? ZERO,
+      }));
+      for (const allocation of allocations) {
+        const line = byId.get(allocation.lineId);
+        if (line) line.orderAllocated += allocation.amount;
+      }
+      applied.push({
+        scope: 'order',
+        lineId: null,
+        source: 'loyalty',
+        sourceId: loyalty.redemptionId,
+        promotionRuleId: null,
+        voucherCode: null,
+        voucherCodeId: null,
+        discountClass: 'order',
+        promotionType: null,
+        name: loyalty.name,
+        reason: null,
+        valueType: 'fixed',
+        value: amount,
+        amount,
+        allocations: allocations.filter((a) => a.amount > ZERO),
+        quantityAffected: null,
+        applicationCount: loyalty.points,
+        isGiftReward: false,
+      });
     }
   }
   for (const line of priced) {

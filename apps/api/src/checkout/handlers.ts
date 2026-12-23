@@ -14,6 +14,10 @@ import {
   type checkoutPromoCodeAdd,
   type checkoutPromoCodeRemove,
   type checkoutStoreCreditSet,
+  type checkoutLoyaltyPointsApply,
+  type checkoutLoyaltyPointsRemove,
+  type checkoutLoyaltyQuote,
+  loyaltyError,
   type checkoutGiftCardAdd,
   type checkoutGiftCardRemove,
   type checkoutGiftDecline,
@@ -68,10 +72,13 @@ import {
 import type { CheckoutDependencies } from './ports.js';
 import { verifyRecoveryToken, type RecoverySource } from './recovery.js';
 import { normalizeCode } from '../discounts/codes.js';
+import { formatDecimal, roundCurrency } from '../taxes/engine/money.js';
 import {
   currencyDecimals,
+  discountsOf,
   giftCardsOf,
   linesOf,
+  loyaltyDiscountable,
   pricingContextOf,
   recalculate,
   type PipelineDeps,
@@ -1013,6 +1020,93 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     return presentCheckout(priced.row, priced.lines);
   };
 
+  // ---- Loyalty points (F20.9, F20 §8.9, BR-F15-24) -------------------------------------------
+
+  /** The points and amount of the checkout's loyalty discount (none: 0). */
+  async function appliedLoyalty(checkoutId: string) {
+    const rows = (await discountsOf(checkoutId)).filter((d) => d.source === 'loyalty');
+    return {
+      points: rows.reduce((total, d) => total + (d.application_count ?? 0), 0),
+      amount: rows.reduce((total, d) => total + unitsOf(d.amount), 0n),
+    };
+  }
+
+  const loyaltyQuote: OperationHandler<typeof checkoutLoyaltyQuote> = async (input, context) => {
+    const row = await loadStorefrontCheckout(context, input.id);
+    context.cache?.private();
+    const decimals = await currencyDecimals(row.currency);
+    const money = (units: bigint) => formatDecimal(roundCurrency(units, 1n, decimals), decimals);
+    const applied = await appliedLoyalty(row.id);
+    const shopper = context.customer;
+    if (!shopper || row.customer_id !== shopper.customerId) {
+      return {
+        eligible: false,
+        reason: 'not_signed_in' as const,
+        min_points: 0,
+        max_points: 0,
+        step: 1,
+        point_value: '0',
+        currency: row.currency,
+        spendable_points: 0,
+        applied_points: 0,
+        discount_amount: money(0n),
+      };
+    }
+    const now = deps.now();
+    const ctx = await pricingContextOf(row, decimals, now);
+    const quote = await deps.loyalty.quote(ctx, await loyaltyDiscountable(deps, row, now));
+    return {
+      eligible: quote.eligible,
+      reason: quote.reason as never,
+      min_points: quote.minPoints,
+      max_points: quote.maxPoints,
+      step: quote.step,
+      point_value: quote.pointValue,
+      currency: row.currency,
+      spendable_points: quote.spendable,
+      applied_points: applied.points,
+      discount_amount: money(applied.amount),
+    };
+  };
+
+  const loyaltyPointsApply: OperationHandler<typeof checkoutLoyaltyPointsApply> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw new ApiError({ code: 'UNAUTHENTICATED' });
+    let before = 0;
+    const priced = await mutate(context, input, async ({ row }) => {
+      if (row.customer_id !== shopper.customerId) throw new ApiError({ code: 'UNAUTHENTICATED' });
+      before = (await appliedLoyalty(row.id)).points;
+      const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), deps.now());
+      await deps.loyalty.hold(context, ctx, input.points, row.expires_at);
+      return { force: true, changes: { loyalty_points: [before, input.points] } };
+    });
+    // BR-F20-31: the pipeline caps the hold at the program's share of the order; a request over
+    // the cap is refused (the transaction rolls back).
+    if ((await appliedLoyalty(priced.row.id)).points !== input.points) {
+      throw loyaltyError('LOYALTY_REDEMPTION_LIMIT', 'points');
+    }
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const loyaltyPointsRemove: OperationHandler<typeof checkoutLoyaltyPointsRemove> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw new ApiError({ code: 'UNAUTHENTICATED' });
+    const priced = await mutate(context, input, async ({ row }) => {
+      if (row.customer_id !== shopper.customerId) throw new ApiError({ code: 'UNAUTHENTICATED' });
+      const before = (await appliedLoyalty(row.id)).points;
+      if (before === 0) return { silent: true };
+      await deps.loyalty.release(context, row.id);
+      return { force: true, changes: { loyalty_points: [before, 0] } };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
   // ---- Delivery (F15.6, §8.4) --------------------------------------------------------------
 
   const deliveryOptions: OperationHandler<typeof checkoutDeliveryOptions> = async (
@@ -1394,6 +1488,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     giftRestore,
     giftSelect,
     storeCreditSet,
+    loyaltyQuote,
+    loyaltyPointsApply,
+    loyaltyPointsRemove,
     deliveryOptions,
     discountHints,
     setDelivery,
