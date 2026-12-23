@@ -118,17 +118,74 @@ export async function queueOrderWork(envelope: EventEnvelope): Promise<boolean> 
   return (inserted.rowCount ?? 0) > 0;
 }
 
+const REVIEW_WORK: Record<string, 'review_published' | 'review_removed'> = {
+  'review.published': 'review_published',
+  'review.rejected': 'review_removed',
+  'review.deleted': 'review_removed',
+};
+
+type ReviewEventData = {
+  id?: string;
+  customer_id?: string | null;
+  rating?: number;
+  body?: string | null;
+  is_verified_purchase?: boolean;
+  media?: unknown[];
+  incentive_eligible?: boolean;
+};
+
+/**
+ * F20.4 (BR-F20-20): a published review a customer may earn for, or a removed one whose award is
+ * reversed, becomes a row of `loyalty_event_work` with what the rules check. Only queued while a
+ * program runs.
+ */
+export async function queueReviewWork(envelope: EventEnvelope): Promise<boolean> {
+  const kind = REVIEW_WORK[envelope.type];
+  if (!kind) return false;
+  const data = (envelope.data ?? {}) as ReviewEventData;
+  const reviewId = data.id ? decodePublicId('rev', data.id) : undefined;
+  if (!reviewId) return false;
+  if (kind === 'review_published' && (data.incentive_eligible !== true || !data.customer_id)) {
+    return false;
+  }
+  const payload =
+    kind === 'review_published'
+      ? {
+          customer_id: data.customer_id,
+          rating: data.rating ?? 0,
+          body_length: (data.body ?? '').length,
+          verified_purchase: data.is_verified_purchase ?? false,
+          has_media: (data.media?.length ?? 0) > 0,
+        }
+      : {};
+  const inserted = await db.execute(sql`
+    insert into loyalty_event_work (id, kind, subject_id, payload, occurred_at)
+    select gen_random_uuid(), ${kind}, ${reviewId}::uuid, ${JSON.stringify(payload)}::jsonb,
+           ${envelope.occurred_at}::timestamptz
+     where exists (select 1 from loyalty_program p where p.status in ('active', 'paused'))
+    on conflict (environment_id, kind, subject_id) do nothing`);
+  return (inserted.rowCount ?? 0) > 0;
+}
+
 export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
   key: 'loyalty',
-  types: ['customer.created', 'customer.updated', 'customer.deleted', ...Object.keys(ORDER_WORK)],
+  types: [
+    'customer.created',
+    'customer.updated',
+    'customer.deleted',
+    ...Object.keys(ORDER_WORK),
+    ...Object.keys(REVIEW_WORK),
+  ],
   async handle(envelope, { scope }) {
     if (scope.kind !== 'environment') return;
     await runInScope(scope, () =>
       envelope.type in ORDER_WORK
         ? queueOrderWork(envelope)
-        : envelope.type === 'customer.deleted'
-          ? closeFromCustomerDeleted(envelope)
-          : enrollFromCustomerEvent(envelope),
+        : envelope.type in REVIEW_WORK
+          ? queueReviewWork(envelope)
+          : envelope.type === 'customer.deleted'
+            ? closeFromCustomerDeleted(envelope)
+            : enrollFromCustomerEvent(envelope),
     );
   },
 };

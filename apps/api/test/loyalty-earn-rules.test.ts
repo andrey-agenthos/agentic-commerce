@@ -270,4 +270,50 @@ describe('F20.4 earn rules', () => {
     );
     expect(signup).toHaveLength(1);
   });
+
+  it('awards a review once, a photo review on top, and reverses both when the review goes', async () => {
+    ok(
+      await rule({
+        rule_type: 'review',
+        name: 'Review',
+        award_mode: 'fixed',
+        points_fixed: 20,
+        pending_override: 'immediate',
+        conditions: { review: { min_body_length: 10 } },
+      }),
+      201,
+    );
+    ok(
+      await rule({
+        rule_type: 'photo_review',
+        name: 'Photo',
+        award_mode: 'fixed',
+        points_fixed: 30,
+        pending_override: 'immediate',
+      }),
+      201,
+    );
+    const before = (await member()).balance_available;
+    const reviewId = newId();
+    const queue = (kind: string, payload: Json) =>
+      app.inEnvironment(() =>
+        db.execute(sql`insert into loyalty_event_work (id, kind, subject_id, payload, occurred_at)
+          values (${newId()}, ${kind}, ${reviewId}, ${JSON.stringify(payload)}::jsonb, now())
+          on conflict do nothing`),
+      );
+    await queue('review_published', {
+      customer_id: customerId,
+      rating: 5,
+      body_length: 40,
+      verified_purchase: true,
+      has_media: true,
+    });
+    await loyaltyPointsTick();
+    await loyaltyPointsTick();
+    expect((await member()).balance_available).toBe(before + 50);
+
+    await queue('review_removed', {});
+    await loyaltyPointsTick();
+    expect((await member()).balance_available).toBe(before);
+  });
 });

@@ -3,7 +3,7 @@ import { and, db, eq, inArray, runCrossEnv, runInScope, schema, sql } from '@com
 import { emit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
-import { awardSignups } from './engagement.js';
+import { awardSignups, drainEventWork } from './engagement.js';
 import { drainOrderWork } from './order-earn.js';
 import { computeExpiry, debitPoints, llt, lle, refreshMemberCaches } from './points.js';
 
@@ -66,6 +66,7 @@ async function tickEnvironment(
   if (handlers) await drainOrderWork(handlers, environment, program, now);
   // F20.4: signup bonuses of members who joined while the rule was live.
   await awardSignups(environment, program, now);
+  await drainEventWork(environment, program, now);
   const released = await releasePending(environment, program, now);
   const expired =
     program.expiry_policy === 'fixed_lot'

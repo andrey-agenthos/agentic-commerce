@@ -176,4 +176,49 @@ describe('loyalty order work (F20.3)', () => {
       { kind: 'refunded', ref: 'rfd_1' },
     ]);
   });
+
+  it('queues eligible published reviews and removals (F20.4)', async () => {
+    const reviewId = newId();
+    const rev = encodePublicId('rev', reviewId);
+    const event = (type: string, data: Record<string, unknown>) =>
+      ({
+        ...customerEvent(type, reviewId, {}),
+        subject: { type: 'review', id: reviewId },
+        data,
+      }) as EventEnvelope;
+    const review = {
+      id: rev,
+      customer_id: encodePublicId('cus', newId()),
+      rating: 4,
+      body: 'Odlična patika.',
+      is_verified_purchase: true,
+      media: [{ id: 'med_1' }],
+    };
+    await handle(event('review.published', { ...review, incentive_eligible: false }));
+    await handle(event('review.published', { ...review, incentive_eligible: true }));
+    await handle(event('review.published', { ...review, incentive_eligible: true }));
+    await handle(event('review.deleted', { id: rev, product_id: 'prd_1' }));
+    const rows = await runInScope(
+      scope,
+      async () =>
+        (
+          await db.execute<{ kind: string; payload: Record<string, unknown> }>(
+            sql`select kind, payload from loyalty_event_work where subject_id = ${reviewId} order by kind`,
+          )
+        ).rows,
+    );
+    expect(rows).toEqual([
+      {
+        kind: 'review_published',
+        payload: {
+          customer_id: review.customer_id,
+          rating: 4,
+          body_length: 15,
+          verified_purchase: true,
+          has_media: true,
+        },
+      },
+      { kind: 'review_removed', payload: {} },
+    ]);
+  });
 });

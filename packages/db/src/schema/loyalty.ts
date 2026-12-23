@@ -592,3 +592,36 @@ export const loyaltyEarnRule = pgTable(
 );
 
 export type LoyaltyEarnRuleRow = typeof loyaltyEarnRule.$inferSelect;
+
+export const LOYALTY_EVENT_WORK_KINDS = ['review_published', 'review_removed'] as const;
+export type LoyaltyEventWorkKind = (typeof LOYALTY_EVENT_WORK_KINDS)[number];
+
+/**
+ * F20.4: engagement events (F14 reviews) queued by the worker consumer `loyalty` for the points
+ * job, with the event data it needs (`payload`). One row per kind and subject.
+ */
+export const loyaltyEventWork = pgTable(
+  'loyalty_event_work',
+  {
+    id: uuid('id').primaryKey(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<LoyaltyEventWorkKind>().notNull(),
+    subject_id: uuid('subject_id').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    occurred_at: timestamptz('occurred_at').notNull(),
+    attempts: smallint('attempts').notNull().default(0),
+    last_error: text('last_error'),
+    processed_at: timestamptz('processed_at'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('loyalty_event_work_unique').on(t.environment_id, t.kind, t.subject_id),
+    index('loyalty_event_work_due')
+      .on(t.environment_id, t.created_at)
+      .where(sql`${t.processed_at} is null`),
+    check('loyalty_event_work_kind', sql`${t.kind} in (${inList(LOYALTY_EVENT_WORK_KINDS)})`),
+  ],
+);
+
+export type LoyaltyEventWorkRow = typeof loyaltyEventWork.$inferSelect;

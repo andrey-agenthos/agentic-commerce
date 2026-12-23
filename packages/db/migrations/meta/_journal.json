@@ -792,6 +792,13 @@
       "when": 1798000339489,
       "tag": "0112_loyalty_earn_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1798003629036,
+      "tag": "0113_loyalty_event_work",
+      "breakpoints": true
     }
   ]
 }
