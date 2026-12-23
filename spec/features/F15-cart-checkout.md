@@ -990,6 +990,8 @@ for c in checkouts where status='completing' and completing_started_at < now −
 
 #### 8.8.2 Order snapshot handed to F18
 
+`product_kind` is the variant's F06 product type kind at completion; with `metadata` (the line properties) F18 stores `product_type_kind`, `is_gift_card` and the line metadata, which F13.13 gift card issuance and F18 digital fulfilment read.
+
 ```json
 {
   "checkout_id": "chk_…", "channel_id": "chn_PL", "currency": "PLN", "locale": "pl-PL",
@@ -999,7 +1001,7 @@ for c in checkouts where status='completing' and completing_started_at < now −
   "terms": { "accepted_at": "…", "version": "2026-06" },
   "lines": [
     { "checkout_line_id": "chl_1", "line_kind": "standard", "variant_id": "var_…", "product_id": "prd_…",
-      "product_name": "Classic Tee", "variant_name": "Navy / M", "sku": "TEE-NV-M", "quantity": 2,
+      "product_name": "Classic Tee", "variant_name": "Navy / M", "product_kind": "standard", "sku": "TEE-NV-M", "quantity": 2,
       "is_gift": false, "bundle_parent_line_id": null, "is_shipping_required": true, "unit_weight_grams": "180.000",
       "price_source": "listing", "price_list_id": null, "price_override": null,
       "base_unit_price": "99.00", "catalogue_unit_price": "79.20",

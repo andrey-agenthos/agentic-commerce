@@ -166,7 +166,12 @@ export class OrderFromCheckout implements CheckoutOrders {
       lines: snapshot.lines.map((line) => ({
         variantId: line.variantId,
         productId: line.productId,
-        ...(line.lineKind === 'bundle_parent' ? { productTypeKind: 'bundle' as const } : {}),
+        ...(line.lineKind === 'bundle_parent'
+          ? { productTypeKind: 'bundle' as const }
+          : line.productKind && line.productKind !== 'bundle'
+            ? { productTypeKind: line.productKind }
+            : {}),
+        metadata: line.metadata,
         parentCheckoutLineId: line.parentLineId,
         productName: line.productName,
         variantName: line.variantName,

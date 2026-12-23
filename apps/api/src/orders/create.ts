@@ -16,6 +16,8 @@ export type OrderLineSnapshot = {
   variantId?: string | null;
   productId?: string | null;
   productTypeKind?: schema.OrderLineRow['product_type_kind'];
+  /** Line properties (e.g. the gift card recipient, F13 §8.11.5); `{}` when none. */
+  metadata?: Record<string, unknown>;
   productName: string;
   variantName?: string;
   sku?: string | null;
@@ -225,6 +227,8 @@ export async function insertOrder(
         variant_id: line.variantId ?? null,
         product_id: line.productId ?? null,
         product_type_kind: line.productTypeKind ?? 'standard',
+        is_gift_card: line.productTypeKind === 'gift_card',
+        metadata: line.metadata ?? {},
         product_name: line.productName,
         variant_name: line.variantName ?? '',
         sku: line.sku ?? null,
