@@ -12,7 +12,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 04 §7.4: the API tests alone take 21–37 minutes depending on the runner.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 

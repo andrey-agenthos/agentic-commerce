@@ -36,6 +36,7 @@ export const CONSUMER_KEYS = [
   'journeys',
   'attribution',
   'url_redirect_auto',
+  'gift_card_purchase',
 ] as const;
 export type ConsumerKey = (typeof CONSUMER_KEYS)[number];
 

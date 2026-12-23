@@ -101,6 +101,7 @@ import {
 import type { Redis } from 'ioredis';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { catalogueCache, DISCOUNTS_REFRESH_JOB } from './catalogue-cache.js';
+import { GIFT_CARDS_ISSUE_JOB, giftCardPurchaseJob } from './gift-card-purchases.js';
 import { catalogueHandlers } from './catalogue.handlers.js';
 import { evaluateHandlers } from './evaluate.handlers.js';
 import { giftCardHandlers } from './gift-card.handlers.js';
@@ -170,6 +171,7 @@ export class DiscountsModule
     const batches = codeBatchJob(this.deps);
     const sweeper = reservationSweeper();
     const storeCredit = storeCreditExpiry(() => this.deps.now());
+    const purchases = this.giftCardPurchases();
     const onError = (error: unknown) => {
       this.#log.error(error instanceof Error ? error.stack : String(error));
     };
@@ -205,6 +207,14 @@ export class DiscountsModule
         },
         { connection, onError },
       ),
+      // F13.13 §8.11.5: cards bought by paid (or fulfilled) orders.
+      startJobProcessor(
+        GIFT_CARDS_ISSUE_JOB,
+        async () => {
+          await purchases.tick();
+        },
+        { connection, onError },
+      ),
       // F13.14 §8.15: store credit lots past their expiry.
       startJobProcessor(
         DISCOUNTS_STORE_CREDIT_JOB,
@@ -214,6 +224,11 @@ export class DiscountsModule
         { connection, onError },
       ),
     ];
+  }
+
+  /** F13.13 §8.11.5: the `gift_cards.issue` job over this module's handlers. */
+  giftCardPurchases() {
+    return giftCardPurchaseJob(this.handlers, giftCardHandlers(this.deps).issuePurchased);
   }
 
   async onApplicationShutdown(): Promise<void> {

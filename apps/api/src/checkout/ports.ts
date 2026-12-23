@@ -233,6 +233,10 @@ export type CheckoutOrderSnapshot = {
     productId: string | null;
     productName: string;
     variantName: string;
+    /** F06 `product_type.kind` of the variant (null when the variant is gone); F13.13, F18 digital lines. */
+    productKind: CheckoutVariant['productKind'] | null;
+    /** The line's public metadata (line properties, e.g. the gift card recipient, F13 §8.11.5). */
+    metadata: Record<string, unknown>;
     sku: string | null;
     quantity: number;
     isShippingRequired: boolean;

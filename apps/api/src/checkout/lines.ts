@@ -10,6 +10,7 @@ import {
 } from '@commerce/contracts';
 import { db, eq, inArray, schema, sql } from '@commerce/db';
 import type { CheckoutSettings } from './settings.js';
+import { validateGiftCardLine } from '../discounts/gift-card-line.js';
 import { actorColumns, assertStorefrontMetadata, type CheckoutRow, type LineRow } from './store.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import type {
@@ -304,6 +305,7 @@ export async function addLines(
     const variant = lookup(variants, input.variant_id, `${at}.variant_id`);
     const metadata = input.metadata ?? {};
     assertStorefrontMetadata(metadata, `${at}.metadata`);
+    validateGiftCardLine(metadata, `${at}.metadata`, lc.now);
     let bundle: Bundle | null = null;
     if (variant.productKind === 'bundle') {
       const cacheKey = `${variant.variantId}|${canonical(input.bundle_choices ?? null)}`;
@@ -504,6 +506,7 @@ export async function updateLines(
     }
     if (input.metadata !== undefined) {
       assertStorefrontMetadata(input.metadata, `${at}.metadata`);
+      validateGiftCardLine(input.metadata, `${at}.metadata`, lc.now);
       set.metadata = input.metadata;
     }
     if (Object.keys(set).length === 0) continue;

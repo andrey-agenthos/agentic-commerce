@@ -1,5 +1,6 @@
-import { db, schema, sql } from '@commerce/db';
+import { db, newId, schema, sql } from '@commerce/db';
 import { CheckoutModule } from '../src/checkout/checkout.module.js';
+import { DiscountsModule } from '../src/discounts/discounts.module.js';
 import { DEVELOPMENT_RECOVERY_KEY, signRecoveryToken } from '../src/checkout/recovery.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uniqueName, type Json } from './support/catalog-app.js';
@@ -784,5 +785,81 @@ describe('expiry and purge (§8.12)', () => {
     expect((await t.call('GET', `/checkout/${checkout.id}`)).status).toBe(200);
     await module.purgeTick(new Date(Date.now() + 31 * day));
     expect((await t.call('GET', `/checkout/${checkout.id}`)).status).toBe(404);
+  });
+
+  it('hands the product kind and line metadata to the order (F13.13 gift cards)', async () => {
+    const giftType = ok<{ id: string }>(
+      await t.call('POST', '/product-type', {
+        name: uniqueName('Gift card'),
+        has_variants: false,
+        kind: 'gift_card',
+      }),
+      201,
+    ).id;
+    const card = await t.product('Poklon kartica', '50.00', { product_type: giftType });
+    await t.settings({ completion_payment_requirement: 'none' });
+    try {
+      const refused = await t.sf('/checkout', {
+        channel: t.ba.id,
+        lines: [
+          {
+            variant_id: variantOf(card),
+            quantity: 1,
+            metadata: { gift_card: { recipient_email: 'x' } },
+          },
+        ],
+      });
+      expect(errorCode(refused)).toBe('INVALID');
+      const recipient = { recipient_email: 'ana@example.com', message: 'Sretan rođendan' };
+      const checkout = await t.create({
+        email: 'gift@example.com',
+        shipping_address: ADDRESS,
+        lines: [
+          { variant_id: variantOf(tee), quantity: 1 },
+          { variant_id: variantOf(card), quantity: 1, metadata: { gift_card: recipient } },
+        ],
+      });
+      ok(await t.sf(`/checkout/${checkout.id}/delivery`, { option_id: courier }));
+      const done = ok<Completed>(await t.sf(`/checkout/${checkout.id}/complete`, {}));
+      const lines = await t.app.inEnvironment(() =>
+        db
+          .select({
+            kind: schema.orderLine.product_type_kind,
+            isGiftCard: schema.orderLine.is_gift_card,
+            metadata: schema.orderLine.metadata,
+          })
+          .from(schema.orderLine)
+          .where(sql`${schema.orderLine.order_id} = ${raw('ord', done.order.id)}`)
+          .orderBy(schema.orderLine.sort),
+      );
+      expect(lines).toEqual([
+        { kind: 'standard', isGiftCard: false, metadata: {} },
+        { kind: 'gift_card', isGiftCard: true, metadata: { gift_card: recipient } },
+      ]);
+
+      // order.paid (queued by the worker) issues the card with the recipient from the line.
+      await t.app.inEnvironment(() =>
+        db.execute(sql`insert into gift_card_order_work (id, order_id, kind)
+          values (${newId()}, ${raw('ord', done.order.id)}, 'paid')`),
+      );
+      expect(
+        await t.app.app.get(DiscountsModule, { strict: false }).giftCardPurchases().tick(),
+      ).toBe(1);
+      const cards = await t.app.inEnvironment(() =>
+        db
+          .select({
+            source: schema.giftCard.source,
+            initial: schema.giftCard.initial_balance_amount,
+            recipient: schema.giftCard.recipient_email,
+          })
+          .from(schema.giftCard)
+          .where(sql`${schema.giftCard.source_order_id} = ${raw('ord', done.order.id)}`),
+      );
+      expect(cards).toEqual([
+        { source: 'purchase', initial: '50.0000', recipient: 'ana@example.com' },
+      ]);
+    } finally {
+      await t.settings({ completion_payment_requirement: 'full_authorization' });
+    }
   });
 });

@@ -10,7 +10,7 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { channelPricesEnteredWithTax } from '../taxes/channel-tax.js';
 import { formatDecimal } from '../taxes/engine/money.js';
 import { loadDelivery } from './delivery.js';
-import type { CheckoutDependencies, CheckoutOrderSnapshot } from './ports.js';
+import type { CheckoutDependencies, CheckoutOrderSnapshot, CheckoutVariant } from './ports.js';
 import {
   currencyDecimals,
   discountsOf,
@@ -47,10 +47,23 @@ const PRICE_CHANGING = new Set([
 const money = (value: string, decimals: number) => formatDecimal(unitsOf(value), decimals);
 const four = (value: string) => formatDecimal(unitsOf(value), 4);
 
+/** The product kind of every line's variant (gift cards and digital lines, F13.13 / F18). */
+async function productKindsOf(
+  deps: CheckoutDependencies,
+  row: CheckoutRow,
+  lines: readonly LineRow[],
+): Promise<Map<string, CheckoutVariant['productKind']>> {
+  const ids = [...new Set(lines.flatMap((line) => (line.variant_id ? [line.variant_id] : [])))];
+  if (ids.length === 0) return new Map();
+  const variants = await deps.catalog.variants(row.channel_id, ids, deps.now());
+  return new Map([...variants].map(([id, variant]) => [id, variant.productKind]));
+}
+
 /** §8.8.2 the order snapshot of a priced checkout. */
 async function snapshotOf(
   row: CheckoutRow,
   lines: readonly LineRow[],
+  kinds: ReadonlyMap<string, CheckoutVariant['productKind']>,
 ): Promise<CheckoutOrderSnapshot> {
   const delivery = await loadDelivery(row.id);
   // F18.2: the entered basis is the channel's tax setting (F12 `channel_tax_config`); a channel
@@ -79,6 +92,8 @@ async function snapshotOf(
       productId: line.product_id,
       productName: line.product_name ?? '',
       variantName: line.variant_name ?? '',
+      productKind: line.variant_id ? (kinds.get(line.variant_id) ?? null) : null,
+      metadata: line.metadata,
       sku: line.sku,
       quantity: line.quantity,
       isShippingRequired: line.is_shipping_required,
@@ -232,7 +247,11 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
     const facts = await redemptionFactsOf(current, deps.now());
     try {
       await deps.discounts.reserve(facts);
-      const order = await deps.orders.create(context, await snapshotOf(current, priced.lines));
+      const kinds = await productKindsOf(deps, current, priced.lines);
+      const order = await deps.orders.create(
+        context,
+        await snapshotOf(current, priced.lines, kinds),
+      );
       const credit = unitsOf(current.store_credit_applied_amount);
       const giftCards = (await giftCardsOf(current.id))
         .filter((card) => card.status === 'applied' && unitsOf(card.applied_amount) > 0n)
