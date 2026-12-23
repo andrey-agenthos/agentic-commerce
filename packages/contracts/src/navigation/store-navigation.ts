@@ -86,6 +86,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
         node('tags', '/tags', 'tags:read'),
         node('bundles_relations', '/merchandising/relations', 'merchandising:read'),
         node('products_trash', '/products/trash', 'products:delete'),
+        node('relation_rules', '/merchandising/rules', 'merchandising:read'),
       ],
     }),
     node('categories', '/categories', 'categories:read'),

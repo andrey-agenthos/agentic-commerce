@@ -1,5 +1,5 @@
 import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
-import { productList, relationListForProduct } from '@commerce/contracts';
+import { collectionList, productList, relationListForProduct } from '@commerce/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import type { PickerOption } from '../../../shared/inputs';
 
@@ -26,5 +26,18 @@ export function productSearch(client: ApiClientOptions, environmentId: string) {
       { signal },
     );
     return page.items.map((product) => ({ id: product.id, label: product.name }));
+  };
+}
+
+/** The collections whose name matches, for the `same_collection` condition. */
+export function collectionSearch(client: ApiClientOptions, environmentId: string) {
+  return async (query: string, signal: AbortSignal): Promise<PickerOption[]> => {
+    const page = await callOperation(
+      { ...client, environmentId },
+      collectionList,
+      { first: 20, search: query },
+      { signal },
+    );
+    return page.items.map((collection) => ({ id: collection.id, label: collection.name }));
   };
 }

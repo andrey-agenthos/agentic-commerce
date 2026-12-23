@@ -39,6 +39,7 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   channel_pricing: message('shell.nav.channel_pricing', 'Channel pricing'),
   bundles_relations: message('shell.nav.bundles_relations', 'Bundles & relations'),
   products_trash: message('shell.nav.products_trash', 'Trash'),
+  relation_rules: message('shell.nav.relation_rules', 'Relation rules'),
   customers: message('shell.nav.customers', 'Customers'),
   customer_groups: message('shell.nav.customer_groups', 'Customer groups'),
   reviews: message('shell.nav.reviews', 'Reviews'),

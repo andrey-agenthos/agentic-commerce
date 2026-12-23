@@ -886,6 +886,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | Catalog (`catalog`) | Products | `/products` | F07 | `products:read` | — |
 | | ↳ Tags | `/tags` | F08 | `tags:read` | — |
 | | ↳ Bundles & relations | `/merchandising/relations` | F11 | `merchandising:read` | — |
+| | ↳ Relation rules | `/merchandising/rules` | F11 | `merchandising:read` | — |
 | | Categories | `/categories` | F08 | `categories:read` | — |
 | | Collections | `/collections` | F08 | `collections:read` | — |
 | | Brands | `/brands` | F08 | `brands:read` | — |

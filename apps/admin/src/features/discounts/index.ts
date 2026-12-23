@@ -12,6 +12,8 @@ export { discountsMessages, discountSettingsMessages } from './lib/messages';
 export { voucherMessages } from './lib/voucher-messages';
 export { voucherQuery } from './api/voucher-queries';
 export { builderMessages } from './lib/builder-messages';
+// The F13 catalogue condition builder, shared with the F11 relation rule builder (§12.4 step 3).
+export { PredicateBuilder, type ChannelRef } from './components/predicate-builder';
 export {
   promotionCalendarSearchSchema,
   promotionCreateSearchSchema,
