@@ -156,3 +156,62 @@ export const seoAuditUnignore = registry.define({
   output: z.object({ count: z.number().int() }),
   permissions: ['seo:write'],
 });
+
+/** The issue codes `seo.fix_issues` can fix by writing an SEO title or description. */
+export const SEO_FIXABLE_CODES = [
+  'MISSING_SEO_TITLE',
+  'TITLE_TOO_LONG',
+  'TITLE_TOO_SHORT',
+  'MISSING_META_DESCRIPTION',
+  'DESCRIPTION_TOO_LONG',
+  'DESCRIPTION_TOO_SHORT',
+] as const satisfies readonly (typeof SEO_AUDIT_CODES)[number][];
+export const MAX_SEO_FIXES = 50;
+
+export const seoFixIssues = registry.define({
+  name: 'seo.fix_issues',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Fix SEO title and description issues',
+  summary:
+    "Without `apply`: the open title and description issues of the last audit (pages, categories, collections, brands), each with the field to write, its current value and the length limits, for the agent to write new text. With `apply: true` and `fixes`: checks each text against the limits and writes it through the entity's own update operation, which needs pages:write, categories:write, collections:write or brands:write for that entity. Run `seo_audit.run` again to close the issues.",
+  input: z.object({
+    codes: z.array(z.enum(SEO_FIXABLE_CODES)).min(1).max(SEO_FIXABLE_CODES.length).optional(),
+    limit: z.number().int().min(1).max(MAX_SEO_FIXES).default(20),
+    apply: z.boolean().default(false),
+    fixes: z
+      .array(
+        z.object({
+          issue_id: z.string().min(1).max(100),
+          value: z.string().trim().min(1).max(300),
+        }),
+      )
+      .min(1)
+      .max(MAX_SEO_FIXES)
+      .optional(),
+  }),
+  output: z.object({
+    proposals: z.array(
+      z.object({
+        issue_id: z.string(),
+        code: z.enum(SEO_FIXABLE_CODES),
+        entity: SeoAuditIssueSchema.shape.entity,
+        field: z.enum(['seo_title', 'seo_description']),
+        current: z.string().nullable(),
+        min: z.number().int(),
+        max: z.number().int(),
+      }),
+    ),
+    results: z.array(
+      z.object({
+        issue_id: z.string(),
+        status: z.enum(['applied', 'invalid', 'skipped', 'failed']),
+        error: z
+          .object({ code: z.string(), field: z.string().nullable(), message: z.string() })
+          .nullable(),
+      }),
+    ),
+  }),
+  permissions: ['seo:read'],
+  http: { method: 'POST', path: '/seo/fix-issues' },
+});

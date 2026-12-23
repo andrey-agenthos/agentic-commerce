@@ -28,6 +28,8 @@ import {
   storefrontMenuGet,
   storefrontRedirectLookup,
   storefrontRouteResolve,
+  contentRouteDebug,
+  seoFixIssues,
   contentDraftPage,
   redirectsFromCsvText,
   storefrontRobotsTxt,
@@ -74,6 +76,7 @@ import { storefrontMenuHandlers } from './storefront-menus.js';
 import { redirectHandlers } from './redirect.handlers.js';
 import { seoMetaHandlers } from './seo-meta.js';
 import { seoAuditHandlers } from './seo-audit.js';
+import { seoFixHandlers } from './seo-fix.js';
 import { seoSettingsHandlers } from './seo-settings.js';
 import { sitemapHandlers } from './sitemaps.js';
 import { englishStarterTexts, installStarterHandler } from './starters.js';
@@ -196,6 +199,9 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(seoAuditIssues, audit.issues);
     this.handlers.implement(seoAuditIgnore, audit.ignore);
     this.handlers.implement(seoAuditUnignore, audit.unignore);
+    const fixes = seoFixHandlers(this.handlers, storefrontRedirects.debugRoute);
+    this.handlers.implement(contentRouteDebug, fixes.routeDebug);
+    this.handlers.implement(seoFixIssues, fixes.fixIssues);
     const meta = seoMetaHandlers({
       handlers: this.handlers,
       reads: new OperationStorefrontReads(this.handlers),

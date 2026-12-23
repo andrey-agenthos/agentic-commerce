@@ -68,7 +68,7 @@ type Subject = TitleSubject & {
 };
 
 /** `audit_config.thresholds` defaults (§8.9.1). */
-const THRESHOLDS = {
+export const THRESHOLDS = {
   title_max: 60,
   title_min: 15,
   description_max: 160,

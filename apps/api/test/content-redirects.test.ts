@@ -356,6 +356,27 @@ describe('redirects (F21 §9.4, §9.6)', () => {
     expect(await route('/discontinued')).toMatchObject({ type: 'gone', status: 410 });
     expect(await route('/nothing-here')).toMatchObject({ type: 'not_found', status: 404 });
 
+    // F21.15 content.route_debug: the redirect steps and the route, from a full URL.
+    const debug = await app.call(reader, 'POST', '/content/route-debug', {
+      url: 'https://shop.example.test/to-shoes?utm_source=mail',
+      channel_id: pl.id,
+    });
+    expect(debug.status, JSON.stringify(debug.body)).toBe(200);
+    expect(debug.body).toMatchObject({
+      path: '/to-shoes?utm_source=mail',
+      redirect_test: { result: { status: 301 } },
+      route: { type: 'redirect', status: 301 },
+    });
+    expect((debug.body['redirect_test'] as { trace: unknown[] }).trace.length).toBeGreaterThan(0);
+    const entityDebug = await app.call(reader, 'POST', '/content/route-debug', {
+      url: '/c/shoes',
+      channel_id: pl.id,
+    });
+    expect(entityDebug.body).toMatchObject({
+      redirect_test: { result: null },
+      route: { type: 'entity', entity: { type: 'category', id: shoes.id } },
+    });
+
     // A forced redirect wins over the live entity (§8.4.3 step 2).
     const forced = await post('/url-redirect', {
       source_path: '/c/shoes',
