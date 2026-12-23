@@ -1,0 +1,145 @@
+import 'reflect-metadata';
+import { encodePublicId, type EventEnvelope } from '@commerce/contracts';
+import { configureDatabase, closeDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
+import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loyaltyEnrollmentConsumer } from '../src/consumers/loyalty.js';
+
+/** F20.1 BR-F20-03 / BR-F20-06: customer events enroll and close loyalty members. */
+
+const orgId = newId();
+const envId = newId();
+const scope = { kind: 'environment', organizationId: orgId, environmentId: envId } as const;
+let database: TestDatabase;
+
+function customerEvent(type: string, id: string, data: Record<string, unknown>): EventEnvelope {
+  return {
+    id: newId(),
+    type,
+    schema_version: 1,
+    occurred_at: '2026-12-20T10:00:00.000Z',
+    organization_id: orgId,
+    environment_id: envId,
+    actor: { type: 'system', id: null },
+    subject: { type: 'customer', id },
+    data: { id: encodePublicId('cus', id), ...data },
+  } as unknown as EventEnvelope;
+}
+
+const handle = (envelope: EventEnvelope) =>
+  loyaltyEnrollmentConsumer.handle(envelope, { scope } as never);
+
+const members = () =>
+  runInScope(
+    scope,
+    async () =>
+      (
+        await db.execute<{ customer_id: string; status: string }>(
+          sql`select customer_id, status from loyalty_member order by created_at`,
+        )
+      ).rows,
+  );
+
+async function customer(guest: boolean): Promise<string> {
+  const id = newId();
+  await runInScope(scope, () =>
+    db.execute(
+      sql`insert into customer (id, email, is_guest_profile) values (${id}, ${`${id}@example.com`}, ${guest})`,
+    ),
+  );
+  return id;
+}
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  configureDatabase({ appUrl: database.appUrl, platformUrl: database.platformUrl });
+  const storeId = newId();
+  await runInScope({ kind: 'platform' }, () =>
+    db.insert(schema.organization).values({
+      id: orgId,
+      name: 'Org',
+      slug: 'loyalty-worker-org',
+      primary_email: 'o@example.com',
+      default_region_code: 'eu-central',
+      home_region_code: 'eu-central',
+    }),
+  );
+  await runInScope({ kind: 'organization', organizationId: orgId }, async () => {
+    await db.insert(schema.store).values({
+      id: storeId,
+      organization_id: orgId,
+      name: 'Shop',
+      slug: 'shop',
+      default_region_code: 'eu-central',
+    });
+    await db.insert(schema.environment).values({
+      id: envId,
+      organization_id: orgId,
+      store_id: storeId,
+      name: 'Production',
+      slug: 'production',
+      type: 'production',
+      region_code: 'eu-central',
+      platform_version: '1.0.0',
+    });
+  });
+}, 120_000);
+
+afterAll(async () => {
+  await closeDatabase();
+  await database.stop();
+});
+
+describe('loyalty enrollment by customer events (F20.1)', () => {
+  it('enrolls registered customers of an active automatic program and closes deleted ones', async () => {
+    const early = await customer(false);
+    // No program yet: nothing happens.
+    await handle(
+      customerEvent('customer.created', early, { is_guest_profile: false, status: 'active' }),
+    );
+    expect(await members()).toEqual([]);
+
+    await runInScope(scope, () =>
+      db.insert(schema.loyaltyProgram).values({
+        id: newId(),
+        name: 'Club',
+        status: 'active',
+        liability_currency: 'BAM',
+        liability_point_value_amount: '0.01',
+      }),
+    );
+    const guest = await customer(true);
+    await handle(
+      customerEvent('customer.created', guest, { is_guest_profile: true, status: 'active' }),
+    );
+    const person = await customer(false);
+    await handle(
+      customerEvent('customer.created', person, { is_guest_profile: false, status: 'active' }),
+    );
+    // A guest converted to an account is enrolled by the update; a repeat changes nothing.
+    await handle(
+      customerEvent('customer.updated', guest, { is_guest_profile: false, status: 'active' }),
+    );
+    await handle(
+      customerEvent('customer.updated', guest, { is_guest_profile: false, status: 'active' }),
+    );
+    expect((await members()).map((row) => row.customer_id)).toEqual([person, guest]);
+
+    await handle(customerEvent('customer.deleted', person, { email: 'x@example.com' }));
+    expect((await members()).find((row) => row.customer_id === person)?.status).toBe('closed');
+    const emitted = await runInScope(
+      scope,
+      async () =>
+        (
+          await db.execute<{ type: string }>(
+            sql`select type from domain_event where type like 'loyalty.member.%' order by occurred_at`,
+          )
+        ).rows,
+    );
+    expect(emitted.map((row) => row.type).sort()).toEqual([
+      'loyalty.member.closed',
+      'loyalty.member.enrolled',
+      'loyalty.member.enrolled',
+    ]);
+  });
+});

@@ -1,0 +1,51 @@
+import { ApiRequestError, callOperation, type ApiClientOptions } from '@commerce/api-client';
+import {
+  loyaltyMemberList,
+  loyaltyProgramGet,
+  type LOYALTY_MEMBER_STATUS_VALUES,
+  type LoyaltyProgram,
+} from '@commerce/contracts';
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+
+/** The loyalty program of the environment, or null before one is created (F20 §12.1). */
+export function loyaltyProgramQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyProgramGet.name, environmentId] as const,
+    queryFn: async ({ signal }): Promise<LoyaltyProgram | null> => {
+      try {
+        return await callOperation({ ...client, environmentId }, loyaltyProgramGet, {}, { signal });
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.status === 404) return null;
+        throw error;
+      }
+    },
+  });
+}
+
+export type LoyaltyMemberStatus = (typeof LOYALTY_MEMBER_STATUS_VALUES)[number];
+
+export function loyaltyMembersQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  status: LoyaltyMemberStatus | null,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return infiniteQueryOptions({
+    queryKey: [loyaltyMemberList.name, environmentId, status] as const,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      callOperation(
+        { ...client, environmentId },
+        loyaltyMemberList,
+        {
+          first: 50,
+          ...(pageParam === undefined ? {} : { after: pageParam }),
+          ...(status === null ? {} : { status }),
+        },
+        { signal },
+      ),
+    getNextPageParam: (last) =>
+      last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
+  });
+}

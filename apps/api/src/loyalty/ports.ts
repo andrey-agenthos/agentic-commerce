@@ -1,0 +1,51 @@
+import type { AuditWriter } from '../audit/ports.js';
+import { DatabaseAuditWriter } from '../audit/writer.js';
+import { DatabaseLoyaltyChannels } from '../channels/loyalty-links.js';
+import { DatabaseLoyaltyCustomers } from '../customers/loyalty-links.js';
+
+// Ports of the loyalty module (F20). F14 owns customers and F05 channels: F20 reads them through
+// these, never from their tables.
+
+export type LoyaltyCustomer = {
+  id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  is_guest_profile: boolean;
+  status: string;
+};
+
+export interface LoyaltyCustomers {
+  /** The customers among `ids` (raw uuids) of the environment. */
+  find(environmentId: string, ids: readonly string[]): Promise<Map<string, LoyaltyCustomer>>;
+  /**
+   * A page of registered (not guest) active customers after `after` (raw id), ordered by id,
+   * for the activation backfill (§8.1).
+   */
+  registeredAfter(environmentId: string, after: string | null, limit: number): Promise<string[]>;
+}
+
+export interface LoyaltyChannels {
+  /** raw id → currency code of the channels among `ids` that exist in the environment. */
+  currencies(environmentId: string, ids: readonly string[]): Promise<Map<string, string>>;
+  /** The raw id of a channel by public id or slug. */
+  resolve(environmentId: string, ref: string): Promise<string | undefined>;
+}
+
+export type LoyaltyDependencies = {
+  audit: AuditWriter;
+  customers: LoyaltyCustomers;
+  channels: LoyaltyChannels;
+};
+
+export type LoyaltyModuleOptions = Partial<LoyaltyDependencies>;
+
+export function resolveLoyaltyDependencies(
+  options: LoyaltyModuleOptions = {},
+): LoyaltyDependencies {
+  return {
+    audit: options.audit ?? new DatabaseAuditWriter(),
+    customers: options.customers ?? new DatabaseLoyaltyCustomers(),
+    channels: options.channels ?? new DatabaseLoyaltyChannels(),
+  };
+}

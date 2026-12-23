@@ -144,6 +144,8 @@ import './inventory-preorders.js';
 export * from './inventory-preorders.js';
 import './inventory-notifications.js';
 export * from './inventory-notifications.js';
+import './loyalty.js';
+export * from './loyalty.js';
 import './product-digital.js';
 export * from './product-digital.js';
 import './order-returns.js';

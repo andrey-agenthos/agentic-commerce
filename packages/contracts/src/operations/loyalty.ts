@@ -1,0 +1,463 @@
+// F20 §9.2–§9.3 loyalty program, channels and members (slice F20.1). Operation names have two
+// parts (`loyalty_program.get` for the spec's `loyalty.program.get`). Handlers: apps/api/src/loyalty.
+import { z } from 'zod';
+import { eventRegistry } from '../events.js';
+import { listInput, listOutput } from '../list.js';
+import { registry } from './registry.js';
+
+const Ref = z.string().min(1).max(100);
+const Timestamp = z.iso.datetime({ offset: true });
+const Money = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/);
+const Decimal = z.string().regex(/^\d{1,8}(\.\d{1,4})?$/);
+const Currency = z.string().regex(/^[A-Z]{3}$/);
+
+export const LOYALTY_PROGRAM_STATUS_VALUES = ['draft', 'active', 'paused', 'archived'] as const;
+export const LOYALTY_MEMBER_STATUS_VALUES = ['active', 'suspended', 'opted_out', 'closed'] as const;
+export const LOYALTY_ENROLLMENT_SOURCE_VALUES = [
+  'auto_signup',
+  'storefront_opt_in',
+  'admin',
+  'import',
+  'journey',
+  'checkout',
+  'referral',
+  'api',
+] as const;
+
+/** §5.1 program settings that `loyalty_program.create` / `.update` take. */
+const ProgramSettingsShape = {
+  name: z.string().trim().min(1).max(120),
+  points_name: z.string().trim().min(1).max(32),
+  points_name_singular: z.string().trim().min(1).max(32),
+  enrollment_mode: z.enum(['automatic', 'opt_in']),
+  require_marketing_consent_to_enroll: z.boolean(),
+  allow_guest_earning_claim: z.boolean(),
+  guest_claim_lookback_days: z.number().int().min(0).max(365),
+  earn_basis_tax_mode: z.enum(['net', 'gross']),
+  earn_include_shipping: z.boolean(),
+  earn_exclude_gift_card_tender: z.boolean(),
+  earn_exclude_store_credit_tender: z.boolean(),
+  earn_excluded_product_kinds: z.array(z.string().min(1).max(40)).max(20),
+  earn_trigger: z.enum(['order_paid', 'order_fulfilled']),
+  rounding_mode: z.enum(['floor', 'round_half_up', 'ceil']),
+  pending_mode: z.enum(['immediate', 'fixed_days', 'return_window']),
+  pending_days: z.number().int().min(0).max(365),
+  delivery_fallback_days: z.number().int().min(1).max(90),
+  expiry_policy: z.enum(['none', 'fixed_lot', 'inactivity']),
+  expiry_months: z.number().int().min(1).max(120).nullable(),
+  inactivity_months: z.number().int().min(1).max(60).nullable(),
+  inactivity_activity_types: z
+    .array(z.enum(['earn_purchase', 'earn_any', 'redeem', 'login']))
+    .min(1)
+    .max(4),
+  expiry_warning_days: z.array(z.number().int().min(1).max(180)).max(5),
+  negative_balance_policy: z.enum(['allow_debt', 'clamp_to_zero']),
+  max_points_per_order: z.number().int().positive().nullable(),
+  max_balance: z.number().int().positive().nullable(),
+  restore_points_on_order_cancel: z.boolean(),
+  restore_points_on_refund: z.boolean(),
+  restored_expired_grace_days: z.number().int().min(0).max(365),
+  tier_metric: z.enum(['points', 'spend', 'orders']),
+  tier_period: z.enum(['rolling_12_months', 'calendar_year', 'lifetime']),
+  tier_count_adjustments: z.boolean(),
+  tier_spend_currency: Currency.nullable(),
+  tier_retention_months: z.number().int().min(1).max(36),
+  tier_grace_days: z.number().int().min(0).max(365),
+  tier_downgrade_mode: z.enum(['one_level', 'to_qualified', 'never']),
+  liability_currency: Currency,
+  liability_point_value_amount: Money,
+  expected_breakage_percent: Decimal.nullable(),
+  terms_url: z.url().max(2000).nullable(),
+  description: z.record(z.string(), z.unknown()).nullable(),
+};
+
+export const LoyaltyProgramChannelSchema = z.object({
+  channel_id: z.string(),
+  currency: z.string(),
+  is_enabled: z.boolean(),
+  is_redemption_enabled: z.boolean(),
+  earn_points_per_unit: z.string(),
+  point_value_amount: z.string(),
+  min_redeem_points: z.number().int(),
+  redeem_step_points: z.number().int(),
+  max_redeem_percent_of_order: z.string(),
+  min_order_amount_for_redeem: z.string().nullable(),
+  /** `earn_points_per_unit × point_value_amount` as a percentage (§5.2 note). */
+  return_rate_percent: z.string(),
+  version: z.number().int(),
+  updated_at: Timestamp,
+});
+export type LoyaltyProgramChannel = z.infer<typeof LoyaltyProgramChannelSchema>;
+
+export const LoyaltyProgramSchema = z.object(ProgramSettingsShape).extend({
+  id: z.string(),
+  status: z.enum(LOYALTY_PROGRAM_STATUS_VALUES),
+  terms_url: z.string().nullable(),
+  launched_at: Timestamp.nullable(),
+  paused_at: Timestamp.nullable(),
+  channels: z.array(LoyaltyProgramChannelSchema),
+  member_counts: z.record(z.enum(LOYALTY_MEMBER_STATUS_VALUES), z.number().int()),
+  metadata: z.record(z.string(), z.unknown()),
+  version: z.number().int(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+});
+export type LoyaltyProgram = z.infer<typeof LoyaltyProgramSchema>;
+
+const ChannelInputShape = {
+  channel_id: Ref,
+  earn_points_per_unit: Decimal.optional(),
+  point_value_amount: Money,
+  min_redeem_points: z.number().int().min(0).optional(),
+  redeem_step_points: z.number().int().min(1).optional(),
+  max_redeem_percent_of_order: Decimal.optional(),
+  min_order_amount_for_redeem: Money.nullable().optional(),
+  is_enabled: z.boolean().optional(),
+  is_redemption_enabled: z.boolean().optional(),
+};
+
+const ProgramCreateInput = z
+  .object(ProgramSettingsShape)
+  .partial()
+  .extend({
+    name: ProgramSettingsShape.name,
+    liability_currency: Currency,
+    liability_point_value_amount: Money,
+    channels: z.array(z.object(ChannelInputShape)).max(50).optional(),
+  });
+
+export const loyaltyProgramGet = registry.define({
+  name: 'loyalty_program.get',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Get the loyalty program',
+  summary:
+    'The loyalty program of the environment with its channels and member counts by status. NOT_FOUND until one is created.',
+  input: z.object({}),
+  output: LoyaltyProgramSchema,
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/program' },
+});
+
+export const loyaltyProgramCreate = registry.define({
+  name: 'loyalty_program.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create the loyalty program',
+  summary:
+    'Creates the one loyalty program of the environment, as a draft (LOYALTY_PROGRAM_EXISTS for a second one), with its channel economics. Unset settings take the §5.1 defaults.',
+  input: ProgramCreateInput,
+  output: LoyaltyProgramSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/program', success: 201 },
+});
+
+export const loyaltyProgramUpdate = registry.define({
+  name: 'loyalty_program.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update the loyalty program',
+  summary:
+    'Changes program settings; `expected_version` guards concurrent edits. The status changes through activate, pause, resume and archive.',
+  input: z
+    .object(ProgramSettingsShape)
+    .partial()
+    .extend({ expected_version: z.number().int().optional() }),
+  output: LoyaltyProgramSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'PATCH', path: '/loyalty/program' },
+});
+
+export const loyaltyProgramActivate = registry.define({
+  name: 'loyalty_program.activate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Activate the loyalty program',
+  summary:
+    'Starts a draft program (BR-F20-01: at least one enabled channel; the liability currency and value are set). With `backfill_existing_customers` and automatic enrollment, every registered customer becomes a member.',
+  input: z.object({
+    backfill_existing_customers: z.boolean().default(false),
+  }),
+  output: LoyaltyProgramSchema.extend({ enrolled_count: z.number().int() }),
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/program/activate', success: 200 },
+});
+
+const ProgramStateInput = z.object({ reason: z.string().max(500).optional() });
+
+export const loyaltyProgramPause = registry.define({
+  name: 'loyalty_program.pause',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Pause the loyalty program',
+  summary: 'Stops new earning and redemption of an active program (BR-F20-02).',
+  input: ProgramStateInput,
+  output: LoyaltyProgramSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/program/pause', success: 200 },
+});
+
+export const loyaltyProgramResume = registry.define({
+  name: 'loyalty_program.resume',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Resume the loyalty program',
+  summary: 'Makes a paused program active again.',
+  input: ProgramStateInput,
+  output: LoyaltyProgramSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/program/resume', success: 200 },
+});
+
+export const loyaltyProgramArchive = registry.define({
+  name: 'loyalty_program.archive',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Archive the loyalty program',
+  summary:
+    'Ends an active or paused program for good. Refused with DEPENDENCY while members hold points, unless `force`.',
+  input: z.object({ force: z.boolean().default(false) }),
+  output: LoyaltyProgramSchema,
+  permissions: ['loyalty:write'],
+  destructive: true,
+  http: { method: 'POST', path: '/loyalty/program/archive', success: 200 },
+});
+
+export const loyaltyProgramChannelUpsert = registry.define({
+  name: 'loyalty_program_channel.upsert',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Set the loyalty economics of a channel',
+  summary:
+    'Creates or changes the earn rate, point value and redemption limits of a channel; the currency is the channel’s.',
+  input: z.object(ChannelInputShape),
+  output: LoyaltyProgramChannelSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'PUT', path: '/loyalty/program/channels/{channel_id}', success: 200 },
+});
+
+export const loyaltyProgramChannelDelete = registry.define({
+  name: 'loyalty_program_channel.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Remove a channel from the loyalty program',
+  summary: 'The channel no longer earns or redeems points.',
+  input: z.object({ channel_id: Ref }),
+  output: z.object({ deleted: z.boolean() }),
+  permissions: ['loyalty:write'],
+  destructive: true,
+  http: { method: 'DELETE', path: '/loyalty/program/channels/{channel_id}', success: 200 },
+});
+
+export const LoyaltyMemberSchema = z.object({
+  id: z.string(),
+  customer_id: z.string(),
+  customer: z
+    .object({
+      email: z.string(),
+      first_name: z.string().nullable(),
+      last_name: z.string().nullable(),
+    })
+    .nullable(),
+  status: z.enum(LOYALTY_MEMBER_STATUS_VALUES),
+  enrolled_at: Timestamp,
+  enrollment_source: z.enum(LOYALTY_ENROLLMENT_SOURCE_VALUES),
+  suspended_reason: z.string().nullable(),
+  opted_out_at: Timestamp.nullable(),
+  closed_at: Timestamp.nullable(),
+  balance_available: z.number().int(),
+  balance_pending: z.number().int(),
+  balance_held: z.number().int(),
+  points_debt: z.number().int(),
+  lifetime_points_earned: z.number().int(),
+  lifetime_points_redeemed: z.number().int(),
+  lifetime_points_expired: z.number().int(),
+  tier_id: z.string().nullable(),
+  next_expiry_on: z.string().nullable(),
+  next_expiry_points: z.number().int().nullable(),
+  last_activity_at: Timestamp.nullable(),
+  version: z.number().int(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+});
+export type LoyaltyMember = z.infer<typeof LoyaltyMemberSchema>;
+
+export const loyaltyMemberList = registry.define({
+  name: 'loyalty_member.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List loyalty members',
+  summary:
+    'Members of the program with their balances, newest first. Narrow by `status` or `customer_id`. The customer name and email come with `customers:read`.',
+  input: listInput({
+    status: z.enum(LOYALTY_MEMBER_STATUS_VALUES).optional(),
+    customer_id: Ref.optional(),
+  }),
+  output: listOutput(LoyaltyMemberSchema),
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/members' },
+});
+
+export const loyaltyMemberGet = registry.define({
+  name: 'loyalty_member.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a loyalty member',
+  summary: 'A member by its id (`lmb_…`) or by `customer_id`.',
+  input: z.object({ id: Ref.optional(), customer_id: Ref.optional() }),
+  output: LoyaltyMemberSchema,
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/member' },
+});
+
+export const loyaltyMemberEnroll = registry.define({
+  name: 'loyalty_member.enroll',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Enroll a customer in the loyalty program',
+  summary:
+    'Makes a registered customer a member (INVALID for a guest profile, BR-F20-03); an opted-out member comes back active with a zero balance. Enrolling an active member answers it unchanged.',
+  input: z.object({
+    customer_id: Ref,
+    source: z.enum(['admin', 'import', 'journey', 'api']).default('admin'),
+  }),
+  output: LoyaltyMemberSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/members/enroll', success: 200 },
+});
+
+export const loyaltyMemberSuspend = registry.define({
+  name: 'loyalty_member.suspend',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Suspend a loyalty member',
+  summary: 'Stops earning and redemption of an active member (BR-F20-05).',
+  input: z.object({ id: Ref, reason: z.string().trim().min(1).max(500) }),
+  output: LoyaltyMemberSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/members/{id}/suspend', success: 200 },
+});
+
+export const loyaltyMemberReactivate = registry.define({
+  name: 'loyalty_member.reactivate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reactivate a loyalty member',
+  summary: 'Makes a suspended member active again.',
+  input: z.object({ id: Ref }),
+  output: LoyaltyMemberSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/members/{id}/reactivate', success: 200 },
+});
+
+export const loyaltyMemberOptOut = registry.define({
+  name: 'loyalty_member.opt_out',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Opt a member out of the loyalty program',
+  summary:
+    'Takes an active member out of the program (BR-F20-04). Points are expired with the ledger (F20.2); until then the balance caches are set to zero.',
+  input: z.object({ id: Ref }),
+  output: LoyaltyMemberSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/members/{id}/opt-out', success: 200 },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Events (§10.1)
+
+const ProgramEventData = z.object({
+  program_id: z.string(),
+  status: z.enum(LOYALTY_PROGRAM_STATUS_VALUES),
+  name: z.string(),
+  reason: z.string().nullable(),
+});
+const SAMPLE_PROGRAM = {
+  program_id: 'lpg_4fQx2',
+  status: 'active' as const,
+  name: 'Stars Club',
+  reason: null,
+};
+
+const programEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F20',
+    subjectType: 'loyalty_program',
+    description,
+    data: ProgramEventData,
+    sample: SAMPLE_PROGRAM,
+    requiredPermission: 'loyalty:read',
+  });
+
+export const loyaltyProgramCreated = programEvent(
+  'loyalty.program.created',
+  'The loyalty program was created (as a draft).',
+);
+export const loyaltyProgramUpdated = programEvent(
+  'loyalty.program.updated',
+  'Loyalty program settings or channel economics changed; `changes` lists them.',
+);
+export const loyaltyProgramActivated = programEvent(
+  'loyalty.program.activated',
+  'The loyalty program went live.',
+);
+export const loyaltyProgramPaused = programEvent(
+  'loyalty.program.paused',
+  'The loyalty program was paused: no earning or redemption.',
+);
+export const loyaltyProgramResumed = programEvent(
+  'loyalty.program.resumed',
+  'A paused loyalty program is active again.',
+);
+export const loyaltyProgramArchived = programEvent(
+  'loyalty.program.archived',
+  'The loyalty program ended.',
+);
+
+const MemberEventData = z.object({
+  member_id: z.string(),
+  customer_id: z.string(),
+  status: z.enum(LOYALTY_MEMBER_STATUS_VALUES),
+  enrollment_source: z.enum(LOYALTY_ENROLLMENT_SOURCE_VALUES),
+  reason: z.string().nullable(),
+});
+const SAMPLE_MEMBER = {
+  member_id: 'lmb_7Hk2',
+  customer_id: 'cus_2Lm9',
+  status: 'active' as const,
+  enrollment_source: 'auto_signup' as const,
+  reason: null,
+};
+
+const memberEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F20',
+    subjectType: 'loyalty_member',
+    description,
+    data: MemberEventData,
+    sample: SAMPLE_MEMBER,
+    requiredPermission: 'loyalty:read',
+  });
+
+export const loyaltyMemberEnrolled = memberEvent(
+  'loyalty.member.enrolled',
+  'A customer joined the loyalty program (sign-up, opt-in, admin, import).',
+);
+export const loyaltyMemberSuspended = memberEvent(
+  'loyalty.member.suspended',
+  'A member was suspended: no earning or redemption.',
+);
+export const loyaltyMemberReactivated = memberEvent(
+  'loyalty.member.reactivated',
+  'A suspended member is active again.',
+);
+export const loyaltyMemberOptedOut = memberEvent(
+  'loyalty.member.opted_out',
+  'A member left the loyalty program.',
+);
+export const loyaltyMemberClosed = memberEvent(
+  'loyalty.member.closed',
+  'The customer account of a member was deleted; the membership is closed (BR-F20-06).',
+);

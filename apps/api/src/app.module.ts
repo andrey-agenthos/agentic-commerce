@@ -12,6 +12,7 @@ import type { GatewayConfig } from './gateway/tokens.js';
 import { BrandsModule } from './brands/brands.module.js';
 import { F11BundleComponents } from './merchandising/inventory-links.js';
 import { MerchandisingModule } from './merchandising/merchandising.module.js';
+import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { ContentModule } from './content/content.module.js';
 import { ContentCategoryRedirects } from './content/category-redirects.js';
 import { resolveContentDependencies } from './content/ports.js';
@@ -86,6 +87,7 @@ import {
 import { resolveCustomerDependencies, type CustomersModuleOptions } from './customers/ports.js';
 import type { BrandsModuleOptions } from './brands/ports.js';
 import type { MerchandisingModuleOptions } from './merchandising/ports.js';
+import type { LoyaltyModuleOptions } from './loyalty/ports.js';
 import { CategoriesModule, type CategoriesModuleOptions } from './categories/categories.module.js';
 import {
   CollectionsModule,
@@ -168,6 +170,8 @@ export class AppModule implements OnApplicationShutdown {
       categories?: CategoriesModuleOptions;
       brands?: BrandsModuleOptions;
       merchandising?: MerchandisingModuleOptions;
+      /** F20: the loyalty ports (customers, channels); tests inject fakes. */
+      loyalty?: LoyaltyModuleOptions;
       customers?: CustomersModuleOptions;
       /** F19: the ports of the automation module (customer directory) and its job connection. */
       automations?: AutomationsModuleOptions;
@@ -224,6 +228,7 @@ export class AppModule implements OnApplicationShutdown {
       categories,
       brands,
       merchandising,
+      loyalty,
       customers,
       automations,
       journeys,
@@ -353,6 +358,8 @@ export class AppModule implements OnApplicationShutdown {
                 ...merchandising,
               }),
               ContentModule.forRoot(),
+              // F20.1: loyalty program and members.
+              LoyaltyModule.forRoot(loyalty),
               CustomersModule.forRoot({
                 orders: new OrderHistoryOfF18(),
                 ...customers,

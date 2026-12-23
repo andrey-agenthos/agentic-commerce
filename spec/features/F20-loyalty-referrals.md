@@ -1532,6 +1532,20 @@ Liability report (as-of date picker, group by channel/tier, CSV export), points 
 - **AC-F20-31** Given the program is paused, When an order is paid, Then no points are earned and storefront redemption ops return `LOYALTY_PROGRAM_INACTIVE`, while `member.me` still returns balances.
 - **AC-F20-32** Given a guest placed an order 20 days ago with email X and `allow_guest_earning_claim`, When the customer registers with X and verifies the email, Then purchase points for that order are credited (available if its return window already passed).
 
+### F20.1 as built (part 1)
+
+The program and member core is built (migration `0109_loyalty_core`, `apps/api/src/loyalty`, worker consumer `loyalty`). Where it differs from the sections above:
+
+- **Operation names have two parts** (01 naming): `loyalty_program.get/create/update/activate/pause/resume/archive`, `loyalty_program_channel.upsert/delete`, `loyalty_member.list/get/enroll/suspend/reactivate/opt_out` stand for the `loyalty.program.*`, `loyalty.member.*` names of §9.2–§9.3. Event types keep the §10.1 names (`loyalty.program.activated`, `loyalty.member.enrolled`, …); `loyalty.program.updated` also carries channel changes (`changes["channels.<chn_id>"]`). Added: `loyalty.member.closed` (BR-F20-06).
+- **Not yet built:** `loyalty_program_translation` (the program name and description are single-language until F26 content lands), the storefront opt-in (`member.me`/`join`, with F20.10), `backfill_historical_orders_days` (needs the ledger, F20.2), the "system purchase rule" activation check (F20.4) and the tier checks (F20.6). Activation now checks: ≥ 1 enabled channel and a set liability value; failures are `INVALID` with `details.problems`.
+- **Backfill** runs inside `loyalty_program.activate` (pages of 500 registered active customers) and returns `enrolled_count`; a background job replaces it when F20.2 adds historical orders.
+- **Opt-out** sets the balance caches to zero; the `expire` ledger rows (reason `opt_out`) come with F20.2. `customer.deleted` closes the member the same way (reason `account_closed`).
+- **Archive** without `force` answers `DEPENDENCY` with `details.members_with_points` (BR-F20-02).
+- `loyalty_member.tier_id` has no foreign key until `loyalty_tier` exists (F20.6).
+- Customer name and email in member responses need `customers:read` as well; otherwise `customer` is null.
+- **Dashboard (part 1):** `/loyalty` shows a one-page setup form instead of the §12.1 five-step wizard (basics, enrollment mode, liability currency and point value; channels are added in Settings), then tabs Overview (member counts by status), Members (§12.3 columns without tier and expiry; status filter; suspend with reason, reactivate, opt out; enroll by customer id) and Settings (basics and expiry; per-channel earn rate, point value, return % badge per §12.1 step 2, redemption limits, add/remove). Activate offers the backfill; blocked activation lists the `details.problems`. Tiers, earn rules, rewards, redemptions, referrals and reports come with their slices.
+- Customers (F14) and channels (F05) are read through the `LoyaltyCustomers` / `LoyaltyChannels` ports, implemented on the owner side (`customers/loyalty-links.ts`, `channels/loyalty-links.ts`). The worker consumer writes only F20 tables.
+
 ## 16. Build slices
 
 | Slice | Scope | Depends on | Deliverables |

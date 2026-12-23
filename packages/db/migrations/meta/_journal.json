@@ -764,6 +764,13 @@
       "when": 1797963696267,
       "tag": "0108_seo_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1797980294860,
+      "tag": "0109_loyalty_core",
+      "breakpoints": true
     }
   ]
 }

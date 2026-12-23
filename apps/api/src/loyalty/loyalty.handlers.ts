@@ -1,0 +1,900 @@
+import {
+  ApiError,
+  assertExpectedVersion,
+  decodePublicId,
+  encodePublicId,
+  loyaltyError,
+  resolveList,
+  type LoyaltyMember,
+  type LoyaltyProgram,
+  type LoyaltyProgramChannel,
+  type loyaltyMemberEnroll,
+  type loyaltyMemberGet,
+  type loyaltyMemberList,
+  type loyaltyMemberOptOut,
+  type loyaltyMemberReactivate,
+  type loyaltyMemberSuspend,
+  type loyaltyProgramActivate,
+  type loyaltyProgramArchive,
+  type loyaltyProgramChannelDelete,
+  type loyaltyProgramChannelUpsert,
+  type loyaltyProgramCreate,
+  type loyaltyProgramGet,
+  type loyaltyProgramPause,
+  type loyaltyProgramResume,
+  type loyaltyProgramUpdate,
+} from '@commerce/contracts';
+import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
+import {
+  diffFields,
+  emit,
+  environmentOf,
+  invalid,
+  notFound,
+  writeAudit,
+} from '../attributes/support.js';
+import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
+
+// F20 §9.2–§9.3 program and member core (slice F20.1). The loyalty_* tables are F20's; customers
+// (F14) and channels (F05) are read through the ports in ./ports.ts.
+
+type ProgramRow = schema.LoyaltyProgramRow;
+type ChannelRow = schema.LoyaltyProgramChannelRow;
+type MemberRow = schema.LoyaltyMemberRow;
+
+const MEMBER_SORT: SortColumns = { id: sql`m.id`, created_at: sql`m.created_at` };
+const BACKFILL_PAGE = 500;
+const MEMBER_STATUSES = ['active', 'suspended', 'opted_out', 'closed'] as const;
+
+const iso = (value: Date | null) => (value ? value.toISOString() : null);
+const lpg = (id: string) => encodePublicId('lpg', id);
+const lmb = (id: string) => encodePublicId('lmb', id);
+const cus = (id: string) => encodePublicId('cus', id);
+const chn = (id: string) => encodePublicId('chn', id);
+
+const actor = (context: OperationContext) => ({
+  updated_by_type: context.principal.actor.type as ProgramRow['updated_by_type'],
+  updated_by_id: context.principal.actor.id,
+});
+
+/** §5.2 note: the return rate is earn rate × point value, in percent. */
+function returnRate(row: ChannelRow): string {
+  return (Number(row.earn_points_per_unit) * Number(row.point_value_amount) * 100).toFixed(2);
+}
+
+function presentChannel(row: ChannelRow): LoyaltyProgramChannel {
+  return {
+    channel_id: chn(row.channel_id),
+    currency: row.currency,
+    is_enabled: row.is_enabled,
+    is_redemption_enabled: row.is_redemption_enabled,
+    earn_points_per_unit: row.earn_points_per_unit,
+    point_value_amount: row.point_value_amount,
+    min_redeem_points: row.min_redeem_points,
+    redeem_step_points: row.redeem_step_points,
+    max_redeem_percent_of_order: row.max_redeem_percent_of_order,
+    min_order_amount_for_redeem: row.min_order_amount_for_redeem,
+    return_rate_percent: returnRate(row),
+    version: row.version,
+    updated_at: row.updated_at.toISOString(),
+  };
+}
+
+async function channelsOf(programId: string): Promise<ChannelRow[]> {
+  return db
+    .select()
+    .from(schema.loyaltyProgramChannel)
+    .where(eq(schema.loyaltyProgramChannel.program_id, programId))
+    .orderBy(schema.loyaltyProgramChannel.created_at);
+}
+
+async function memberCounts(programId: string): Promise<LoyaltyProgram['member_counts']> {
+  const rows = await db
+    .select({ status: schema.loyaltyMember.status, count: sql<number>`count(*)::int` })
+    .from(schema.loyaltyMember)
+    .where(eq(schema.loyaltyMember.program_id, programId))
+    .groupBy(schema.loyaltyMember.status);
+  const counts = Object.fromEntries(MEMBER_STATUSES.map((s) => [s, 0])) as Record<
+    (typeof MEMBER_STATUSES)[number],
+    number
+  >;
+  for (const row of rows) counts[row.status] = row.count;
+  return counts;
+}
+
+async function presentProgram(row: ProgramRow): Promise<LoyaltyProgram> {
+  const [channels, counts] = await Promise.all([channelsOf(row.id), memberCounts(row.id)]);
+  return {
+    id: lpg(row.id),
+    status: row.status,
+    name: row.name,
+    points_name: row.points_name,
+    points_name_singular: row.points_name_singular,
+    enrollment_mode: row.enrollment_mode,
+    require_marketing_consent_to_enroll: row.require_marketing_consent_to_enroll,
+    allow_guest_earning_claim: row.allow_guest_earning_claim,
+    guest_claim_lookback_days: row.guest_claim_lookback_days,
+    earn_basis_tax_mode: row.earn_basis_tax_mode,
+    earn_include_shipping: row.earn_include_shipping,
+    earn_exclude_gift_card_tender: row.earn_exclude_gift_card_tender,
+    earn_exclude_store_credit_tender: row.earn_exclude_store_credit_tender,
+    earn_excluded_product_kinds: row.earn_excluded_product_kinds,
+    earn_trigger: row.earn_trigger,
+    rounding_mode: row.rounding_mode,
+    pending_mode: row.pending_mode,
+    pending_days: row.pending_days,
+    delivery_fallback_days: row.delivery_fallback_days,
+    expiry_policy: row.expiry_policy,
+    expiry_months: row.expiry_months,
+    inactivity_months: row.inactivity_months,
+    inactivity_activity_types:
+      row.inactivity_activity_types as LoyaltyProgram['inactivity_activity_types'],
+    expiry_warning_days: row.expiry_warning_days,
+    negative_balance_policy: row.negative_balance_policy,
+    max_points_per_order: row.max_points_per_order,
+    max_balance: row.max_balance,
+    restore_points_on_order_cancel: row.restore_points_on_order_cancel,
+    restore_points_on_refund: row.restore_points_on_refund,
+    restored_expired_grace_days: row.restored_expired_grace_days,
+    tier_metric: row.tier_metric,
+    tier_period: row.tier_period,
+    tier_count_adjustments: row.tier_count_adjustments,
+    tier_spend_currency: row.tier_spend_currency,
+    tier_retention_months: row.tier_retention_months,
+    tier_grace_days: row.tier_grace_days,
+    tier_downgrade_mode: row.tier_downgrade_mode,
+    liability_currency: row.liability_currency,
+    liability_point_value_amount: row.liability_point_value_amount,
+    expected_breakage_percent: row.expected_breakage_percent,
+    terms_url: row.terms_url,
+    description: row.description ?? null,
+    launched_at: iso(row.launched_at),
+    paused_at: iso(row.paused_at),
+    channels: channels.map(presentChannel),
+    member_counts: counts,
+    metadata: row.metadata,
+    version: row.version,
+    created_at: row.created_at.toISOString(),
+    updated_at: row.updated_at.toISOString(),
+  };
+}
+
+function presentMember(row: MemberRow, customer: LoyaltyCustomer | null): LoyaltyMember {
+  return {
+    id: lmb(row.id),
+    customer_id: cus(row.customer_id),
+    customer: customer
+      ? { email: customer.email, first_name: customer.first_name, last_name: customer.last_name }
+      : null,
+    status: row.status,
+    enrolled_at: row.enrolled_at.toISOString(),
+    enrollment_source: row.enrollment_source,
+    suspended_reason: row.suspended_reason,
+    opted_out_at: iso(row.opted_out_at),
+    closed_at: iso(row.closed_at),
+    balance_available: row.balance_available,
+    balance_pending: row.balance_pending,
+    balance_held: row.balance_held,
+    points_debt: row.points_debt,
+    lifetime_points_earned: row.lifetime_points_earned,
+    lifetime_points_redeemed: row.lifetime_points_redeemed,
+    lifetime_points_expired: row.lifetime_points_expired,
+    tier_id: row.tier_id ? encodePublicId('ltr', row.tier_id) : null,
+    next_expiry_on: row.next_expiry_on,
+    next_expiry_points: row.next_expiry_points,
+    last_activity_at: iso(row.last_activity_at),
+    version: row.version,
+    created_at: row.created_at.toISOString(),
+    updated_at: row.updated_at.toISOString(),
+  };
+}
+
+async function findProgram(environmentId: string): Promise<ProgramRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(schema.loyaltyProgram)
+    .where(eq(schema.loyaltyProgram.environment_id, environmentId))
+    .limit(1);
+  return row;
+}
+
+async function requireProgram(environmentId: string, lock = false): Promise<ProgramRow> {
+  const query = db
+    .select()
+    .from(schema.loyaltyProgram)
+    .where(eq(schema.loyaltyProgram.environment_id, environmentId))
+    .limit(1);
+  const [row] = lock ? await query.for('update') : await query;
+  if (!row) throw notFound();
+  return row;
+}
+
+const stateError = (from: string, to: string) =>
+  new ApiError({ code: 'STATE_TRANSITION', details: { from, to } });
+
+function programEventData(row: ProgramRow, reason: string | null = null) {
+  return { program_id: lpg(row.id), status: row.status, name: row.name, reason };
+}
+
+function memberEventData(row: MemberRow, reason: string | null = null) {
+  return {
+    member_id: lmb(row.id),
+    customer_id: cus(row.customer_id),
+    status: row.status,
+    enrollment_source: row.enrollment_source,
+    reason,
+  };
+}
+
+/** The setting columns of `loyalty_program.create` / `.update` input, as row values. */
+function settingValues(input: Record<string, unknown>): Partial<ProgramRow> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined || key === 'expected_version' || key === 'channels') continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+/** Cross-field rules the columns alone do not catch (§5.1). */
+function assertSettings(row: Partial<ProgramRow>): void {
+  if (row.expiry_policy === 'fixed_lot' && (row.expiry_months ?? null) === null) {
+    throw invalid('expiry_months', 'required_for_fixed_lot');
+  }
+  if (row.expiry_policy === 'inactivity' && (row.inactivity_months ?? null) === null) {
+    throw invalid('inactivity_months', 'required_for_inactivity');
+  }
+  if (row.tier_metric === 'spend' && (row.tier_spend_currency ?? null) === null) {
+    throw invalid('tier_spend_currency', 'required_for_spend_metric');
+  }
+}
+
+type ChannelInput = {
+  channel_id: string;
+  earn_points_per_unit?: string | undefined;
+  point_value_amount: string;
+  min_redeem_points?: number | undefined;
+  redeem_step_points?: number | undefined;
+  max_redeem_percent_of_order?: string | undefined;
+  min_order_amount_for_redeem?: string | null | undefined;
+  is_enabled?: boolean | undefined;
+  is_redemption_enabled?: boolean | undefined;
+};
+
+function channelValues(input: ChannelInput) {
+  const out: Partial<ChannelRow> = { point_value_amount: input.point_value_amount };
+  if (input.earn_points_per_unit !== undefined) {
+    out.earn_points_per_unit = input.earn_points_per_unit;
+  }
+  if (input.min_redeem_points !== undefined) out.min_redeem_points = input.min_redeem_points;
+  if (input.redeem_step_points !== undefined) out.redeem_step_points = input.redeem_step_points;
+  if (input.max_redeem_percent_of_order !== undefined) {
+    if (Number(input.max_redeem_percent_of_order) > 100) {
+      throw invalid('max_redeem_percent_of_order', 'out_of_range');
+    }
+    out.max_redeem_percent_of_order = input.max_redeem_percent_of_order;
+  }
+  if (input.min_order_amount_for_redeem !== undefined) {
+    out.min_order_amount_for_redeem = input.min_order_amount_for_redeem;
+  }
+  if (input.is_enabled !== undefined) out.is_enabled = input.is_enabled;
+  if (input.is_redemption_enabled !== undefined) {
+    out.is_redemption_enabled = input.is_redemption_enabled;
+  }
+  return out;
+}
+
+export function loyaltyHandlers(deps: LoyaltyDependencies) {
+  async function resolveChannel(environmentId: string, ref: string, field: string) {
+    const id = await deps.channels.resolve(environmentId, ref);
+    if (!id) throw notFound(field);
+    const currencies = await deps.channels.currencies(environmentId, [id]);
+    return { id, currency: currencies.get(id) ?? '' };
+  }
+
+  async function bumpProgram(row: ProgramRow, context: OperationContext): Promise<ProgramRow> {
+    const [updated] = await db
+      .update(schema.loyaltyProgram)
+      .set({ version: row.version + 1, ...actor(context) })
+      .where(eq(schema.loyaltyProgram.id, row.id))
+      .returning();
+    return updated ?? row;
+  }
+
+  async function enrollOne(
+    program: ProgramRow,
+    customerId: string,
+    source: MemberRow['enrollment_source'],
+    context: OperationContext,
+  ): Promise<{ row: MemberRow; created: boolean }> {
+    const [existing] = await db
+      .select()
+      .from(schema.loyaltyMember)
+      .where(
+        and(
+          eq(schema.loyaltyMember.program_id, program.id),
+          eq(schema.loyaltyMember.customer_id, customerId),
+        ),
+      )
+      .for('update')
+      .limit(1);
+    if (existing) {
+      if (existing.status === 'active') return { row: existing, created: false };
+      if (existing.status !== 'opted_out') {
+        throw loyaltyError('LOYALTY_MEMBER_SUSPENDED', 'customer_id', { status: existing.status });
+      }
+      // BR-F20-04: re-enrollment brings the same row back, active, with a zero balance.
+      const [row] = await db
+        .update(schema.loyaltyMember)
+        .set({
+          status: 'active',
+          enrolled_at: new Date(),
+          enrollment_source: source,
+          opted_out_at: null,
+          balance_available: 0,
+          balance_pending: 0,
+          balance_held: 0,
+          points_debt: 0,
+          version: existing.version + 1,
+          ...actor(context),
+        })
+        .where(eq(schema.loyaltyMember.id, existing.id))
+        .returning();
+      if (!row) throw notFound('customer_id');
+      return { row, created: true };
+    }
+    const [row] = await db
+      .insert(schema.loyaltyMember)
+      .values({
+        id: newId(),
+        environment_id: program.environment_id,
+        program_id: program.id,
+        customer_id: customerId,
+        enrollment_source: source,
+        created_by_type: context.principal.actor.type as MemberRow['created_by_type'],
+        created_by_id: context.principal.actor.id,
+        ...actor(context),
+      })
+      .returning();
+    if (!row) throw notFound('customer_id');
+    return { row, created: true };
+  }
+
+  async function findMember(
+    environmentId: string,
+    ref: { id?: string | undefined; customer_id?: string | undefined },
+    lock = false,
+  ): Promise<MemberRow> {
+    const program = await findProgram(environmentId);
+    if (!program) throw loyaltyError('LOYALTY_NOT_MEMBER', ref.id ? 'id' : 'customer_id');
+    const memberId = ref.id ? decodePublicId('lmb', ref.id) : undefined;
+    const customerId = ref.customer_id ? decodePublicId('cus', ref.customer_id) : undefined;
+    if (ref.id && !memberId) throw notFound('id');
+    if (!ref.id && !customerId) throw invalid('customer_id', 'required');
+    const query = db
+      .select()
+      .from(schema.loyaltyMember)
+      .where(
+        and(
+          eq(schema.loyaltyMember.program_id, program.id),
+          memberId
+            ? eq(schema.loyaltyMember.id, memberId)
+            : eq(schema.loyaltyMember.customer_id, customerId ?? ''),
+        ),
+      )
+      .limit(1);
+    const [row] = lock ? await query.for('update') : await query;
+    if (!row) {
+      if (memberId) throw notFound('id');
+      throw loyaltyError('LOYALTY_NOT_MEMBER', 'customer_id');
+    }
+    return row;
+  }
+
+  async function customerOf(context: OperationContext, row: MemberRow) {
+    if (!context.principal.permissions.has('customers:read')) return null;
+    const found = await deps.customers.find(environmentOf(context).id, [row.customer_id]);
+    return found.get(row.customer_id) ?? null;
+  }
+
+  async function memberTransition(
+    context: OperationContext,
+    ref: string,
+    allowed: readonly MemberRow['status'][],
+    to: MemberRow['status'],
+    operation: string,
+    eventType: string,
+    patch: Partial<MemberRow>,
+    reason: string | null = null,
+  ): Promise<LoyaltyMember> {
+    const environment = environmentOf(context);
+    const before = await findMember(environment.id, { id: ref }, true);
+    if (!allowed.includes(before.status)) throw stateError(before.status, to);
+    const [row] = await db
+      .update(schema.loyaltyMember)
+      .set({ ...patch, status: to, version: before.version + 1, ...actor(context) })
+      .where(eq(schema.loyaltyMember.id, before.id))
+      .returning();
+    if (!row) throw notFound('id');
+    await writeAudit(deps.audit, context, {
+      operation,
+      action: 'update',
+      resource: { type: 'loyalty_member', id: row.id },
+      before,
+      after: row,
+      ...(reason ? { context: { reason } } : {}),
+    });
+    await emit(context, eventType, row.id, memberEventData(row, reason), {
+      status: [before.status, row.status],
+    });
+    return presentMember(row, await customerOf(context, row));
+  }
+
+  async function programTransition(
+    context: OperationContext,
+    allowed: readonly ProgramRow['status'][],
+    to: ProgramRow['status'],
+    operation: string,
+    eventType: string,
+    patch: Partial<ProgramRow>,
+    reason: string | null = null,
+  ): Promise<ProgramRow> {
+    const environment = environmentOf(context);
+    const before = await requireProgram(environment.id, true);
+    if (!allowed.includes(before.status)) throw stateError(before.status, to);
+    const [row] = await db
+      .update(schema.loyaltyProgram)
+      .set({ ...patch, status: to, version: before.version + 1, ...actor(context) })
+      .where(eq(schema.loyaltyProgram.id, before.id))
+      .returning();
+    if (!row) throw notFound();
+    await writeAudit(deps.audit, context, {
+      operation,
+      action: 'update',
+      resource: { type: 'loyalty_program', id: row.id, display: row.name },
+      before,
+      after: row,
+      ...(reason ? { context: { reason } } : {}),
+    });
+    await emit(context, eventType, row.id, programEventData(row, reason), {
+      status: [before.status, row.status],
+    });
+    return row;
+  }
+
+  return {
+    programGet: (async (_input, context) => {
+      const row = await requireProgram(environmentOf(context).id);
+      return presentProgram(row);
+    }) satisfies OperationHandler<typeof loyaltyProgramGet>,
+
+    programCreate: (async (input, context) => {
+      const environment = environmentOf(context);
+      if (await findProgram(environment.id)) throw loyaltyError('LOYALTY_PROGRAM_EXISTS');
+      const values = settingValues(input);
+      assertSettings({ expiry_policy: 'fixed_lot', expiry_months: 12, ...values });
+      const channelInputs = input.channels ?? [];
+      const ids = new Set<string>();
+      const resolved = [];
+      for (const [index, channel] of channelInputs.entries()) {
+        const found = await resolveChannel(
+          environment.id,
+          channel.channel_id,
+          `channels.${String(index)}.channel_id`,
+        );
+        if (ids.has(found.id)) throw invalid(`channels.${String(index)}.channel_id`, 'duplicate');
+        ids.add(found.id);
+        resolved.push({ ...found, input: channel });
+      }
+      const [row] = await db
+        .insert(schema.loyaltyProgram)
+        .values({
+          ...values,
+          id: newId(),
+          environment_id: environment.id,
+          name: input.name,
+          liability_currency: input.liability_currency,
+          liability_point_value_amount: input.liability_point_value_amount,
+          created_by_type: context.principal.actor.type as ProgramRow['created_by_type'],
+          created_by_id: context.principal.actor.id,
+          ...actor(context),
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (!row) throw loyaltyError('LOYALTY_PROGRAM_EXISTS');
+      if (resolved.length > 0) {
+        await db.insert(schema.loyaltyProgramChannel).values(
+          resolved.map((channel) => ({
+            ...channelValues(channel.input),
+            id: newId(),
+            environment_id: environment.id,
+            program_id: row.id,
+            channel_id: channel.id,
+            currency: channel.currency,
+            point_value_amount: channel.input.point_value_amount,
+            ...actor(context),
+          })),
+        );
+      }
+      await writeAudit(deps.audit, context, {
+        operation: 'loyalty_program.create',
+        action: 'create',
+        resource: { type: 'loyalty_program', id: row.id, display: row.name },
+        after: row,
+        context: { channels: resolved.length },
+      });
+      await emit(context, 'loyalty.program.created', row.id, programEventData(row));
+      return presentProgram(row);
+    }) satisfies OperationHandler<typeof loyaltyProgramCreate>,
+
+    programUpdate: (async (input, context) => {
+      const environment = environmentOf(context);
+      const before = await requireProgram(environment.id, true);
+      assertExpectedVersion(before.version, input.expected_version);
+      if (before.status === 'archived') throw stateError('archived', 'archived');
+      const values = settingValues(input);
+      assertSettings({ ...before, ...values });
+      if (Object.keys(values).length === 0) return presentProgram(before);
+      const [row] = await db
+        .update(schema.loyaltyProgram)
+        .set({ ...values, version: before.version + 1, ...actor(context) })
+        .where(eq(schema.loyaltyProgram.id, before.id))
+        .returning();
+      if (!row) throw notFound();
+      const changes = diffFields(before, row, Object.keys(values));
+      await writeAudit(deps.audit, context, {
+        operation: 'loyalty_program.update',
+        action: 'update',
+        resource: { type: 'loyalty_program', id: row.id, display: row.name },
+        before,
+        after: row,
+      });
+      await emit(context, 'loyalty.program.updated', row.id, programEventData(row), changes);
+      return presentProgram(row);
+    }) satisfies OperationHandler<typeof loyaltyProgramUpdate>,
+
+    programActivate: (async (input, context) => {
+      const environment = environmentOf(context);
+      const current = await requireProgram(environment.id, true);
+      if (current.status !== 'draft') throw stateError(current.status, 'active');
+      // BR-F20-01 (the system purchase rule joins the list with F20.4, tiers with F20.6).
+      const problems: string[] = [];
+      const channels = await channelsOf(current.id);
+      if (!channels.some((channel) => channel.is_enabled)) problems.push('no_enabled_channel');
+      if (!current.liability_currency || Number(current.liability_point_value_amount) <= 0) {
+        problems.push('liability_value_missing');
+      }
+      if (problems.length > 0) throw invalid('status', 'activation_blocked', { problems });
+      const row = await programTransition(
+        context,
+        ['draft'],
+        'active',
+        'loyalty_program.activate',
+        'loyalty.program.activated',
+        { launched_at: new Date(), paused_at: null },
+      );
+      let enrolled = 0;
+      if (input.backfill_existing_customers && row.enrollment_mode === 'automatic') {
+        let after: string | null = null;
+        for (;;) {
+          const ids = await deps.customers.registeredAfter(environment.id, after, BACKFILL_PAGE);
+          if (ids.length === 0) break;
+          after = ids[ids.length - 1] ?? null;
+          const inserted = await db
+            .insert(schema.loyaltyMember)
+            .values(
+              ids.map((customerId) => ({
+                id: newId(),
+                environment_id: environment.id,
+                program_id: row.id,
+                customer_id: customerId,
+                enrollment_source: 'auto_signup' as const,
+                created_by_type: 'system' as const,
+              })),
+            )
+            .onConflictDoNothing()
+            .returning();
+          for (const member of inserted) {
+            await emit(context, 'loyalty.member.enrolled', member.id, memberEventData(member));
+          }
+          enrolled += inserted.length;
+          if (ids.length < BACKFILL_PAGE) break;
+        }
+      }
+      return { ...(await presentProgram(row)), enrolled_count: enrolled };
+    }) satisfies OperationHandler<typeof loyaltyProgramActivate>,
+
+    programPause: (async (input, context) => {
+      const row = await programTransition(
+        context,
+        ['active'],
+        'paused',
+        'loyalty_program.pause',
+        'loyalty.program.paused',
+        { paused_at: new Date() },
+        input.reason ?? null,
+      );
+      return presentProgram(row);
+    }) satisfies OperationHandler<typeof loyaltyProgramPause>,
+
+    programResume: (async (input, context) => {
+      const row = await programTransition(
+        context,
+        ['paused'],
+        'active',
+        'loyalty_program.resume',
+        'loyalty.program.resumed',
+        { paused_at: null },
+        input.reason ?? null,
+      );
+      return presentProgram(row);
+    }) satisfies OperationHandler<typeof loyaltyProgramResume>,
+
+    programArchive: (async (input, context) => {
+      const environment = environmentOf(context);
+      const current = await requireProgram(environment.id);
+      if (!input.force) {
+        // BR-F20-02: archiving needs every balance at zero, or `force`.
+        const [held] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(schema.loyaltyMember)
+          .where(
+            and(
+              eq(schema.loyaltyMember.program_id, current.id),
+              sql`(${schema.loyaltyMember.balance_available} <> 0 or ${schema.loyaltyMember.balance_pending} <> 0 or ${schema.loyaltyMember.balance_held} <> 0)`,
+            ),
+          );
+        if ((held?.count ?? 0) > 0) {
+          throw new ApiError({
+            code: 'DEPENDENCY',
+            details: { members_with_points: held?.count ?? 0 },
+          });
+        }
+      }
+      const row = await programTransition(
+        context,
+        ['active', 'paused'],
+        'archived',
+        'loyalty_program.archive',
+        'loyalty.program.archived',
+        {},
+        input.force ? 'force' : null,
+      );
+      return presentProgram(row);
+    }) satisfies OperationHandler<typeof loyaltyProgramArchive>,
+
+    channelUpsert: (async (input, context) => {
+      const environment = environmentOf(context);
+      const program = await requireProgram(environment.id, true);
+      if (program.status === 'archived') throw stateError('archived', 'archived');
+      const channel = await resolveChannel(environment.id, input.channel_id, 'channel_id');
+      const values = channelValues(input);
+      const [existing] = await db
+        .select()
+        .from(schema.loyaltyProgramChannel)
+        .where(
+          and(
+            eq(schema.loyaltyProgramChannel.program_id, program.id),
+            eq(schema.loyaltyProgramChannel.channel_id, channel.id),
+          ),
+        )
+        .limit(1);
+      const [row] = existing
+        ? await db
+            .update(schema.loyaltyProgramChannel)
+            .set({ ...values, version: existing.version + 1, ...actor(context) })
+            .where(eq(schema.loyaltyProgramChannel.id, existing.id))
+            .returning()
+        : await db
+            .insert(schema.loyaltyProgramChannel)
+            .values({
+              ...values,
+              id: newId(),
+              environment_id: environment.id,
+              program_id: program.id,
+              channel_id: channel.id,
+              currency: channel.currency,
+              point_value_amount: input.point_value_amount,
+              created_by_type: context.principal.actor.type as ChannelRow['created_by_type'],
+              created_by_id: context.principal.actor.id,
+              ...actor(context),
+            })
+            .returning();
+      if (!row) throw notFound('channel_id');
+      const bumped = await bumpProgram(program, context);
+      await writeAudit(deps.audit, context, {
+        operation: 'loyalty_program_channel.upsert',
+        action: existing ? 'update' : 'create',
+        resource: {
+          type: 'loyalty_program_channel',
+          id: row.id,
+          parent: { type: 'loyalty_program', id: program.id },
+        },
+        before: existing ?? null,
+        after: row,
+      });
+      await emit(context, 'loyalty.program.updated', program.id, programEventData(bumped), {
+        [`channels.${chn(channel.id)}`]: [
+          existing ? presentChannel(existing) : null,
+          presentChannel(row),
+        ],
+      });
+      return presentChannel(row);
+    }) satisfies OperationHandler<typeof loyaltyProgramChannelUpsert>,
+
+    channelDelete: (async (input, context) => {
+      const environment = environmentOf(context);
+      const program = await requireProgram(environment.id, true);
+      const channelId = await deps.channels.resolve(environment.id, input.channel_id);
+      if (!channelId) throw notFound('channel_id');
+      const [row] = await db
+        .delete(schema.loyaltyProgramChannel)
+        .where(
+          and(
+            eq(schema.loyaltyProgramChannel.program_id, program.id),
+            eq(schema.loyaltyProgramChannel.channel_id, channelId),
+          ),
+        )
+        .returning();
+      if (!row) return { deleted: false };
+      if (program.status === 'active') {
+        const left = await channelsOf(program.id);
+        if (!left.some((channel) => channel.is_enabled)) {
+          throw invalid('channel_id', 'last_enabled_channel');
+        }
+      }
+      const bumped = await bumpProgram(program, context);
+      await writeAudit(deps.audit, context, {
+        operation: 'loyalty_program_channel.delete',
+        action: 'delete',
+        resource: {
+          type: 'loyalty_program_channel',
+          id: row.id,
+          parent: { type: 'loyalty_program', id: program.id },
+        },
+        before: row,
+      });
+      await emit(context, 'loyalty.program.updated', program.id, programEventData(bumped), {
+        [`channels.${chn(channelId)}`]: [presentChannel(row), null],
+      });
+      return { deleted: true };
+    }) satisfies OperationHandler<typeof loyaltyProgramChannelDelete>,
+
+    memberList: (async (input, context) => {
+      const environment = environmentOf(context);
+      const resolved = resolveList(input, {
+        sortable: ['created_at'],
+        defaultSort: [{ field: 'created_at', direction: 'desc' }],
+      });
+      const program = await findProgram(environment.id);
+      if (!program)
+        return {
+          items: [],
+          page_info: {
+            has_next_page: false,
+            has_previous_page: false,
+            start_cursor: null,
+            end_cursor: null,
+          },
+        };
+      const customer = input.customer_id ? decodePublicId('cus', input.customer_id) : null;
+      if (input.customer_id && !customer) throw invalid('customer_id', 'invalid_reference');
+      const cursorQuery = {
+        op: 'loyalty_member.list',
+        filter: { status: input.status ?? null, customer },
+        sort: resolved.sort,
+      };
+      const after = resolved.after
+        ? context.cursors.verify(resolved.after, cursorQuery)
+        : undefined;
+      const found = await db.execute<{ id: string; created_at: Date }>(sql`
+        select m.id, m.created_at from loyalty_member m
+        where m.program_id = ${program.id}
+          ${input.status ? sql`and m.status = ${input.status}` : sql``}
+          ${customer ? sql`and m.customer_id = ${customer}` : sql``}
+          ${after ? sql`and ${keysetWhere(resolved.sort, after, MEMBER_SORT)}` : sql``}
+        order by ${orderBy(resolved.sort, MEMBER_SORT)}
+        limit ${resolved.first + 1}`);
+      const page = buildPage(found.rows, resolved, cursorQuery, context.cursors);
+      const ids = page.items.map((row) => row.id);
+      const rows =
+        ids.length === 0
+          ? []
+          : await db
+              .select()
+              .from(schema.loyaltyMember)
+              .where(inArray(schema.loyaltyMember.id, ids));
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const customers = context.principal.permissions.has('customers:read')
+        ? await deps.customers.find(
+            environment.id,
+            rows.map((row) => row.customer_id),
+          )
+        : new Map<string, LoyaltyCustomer>();
+      return {
+        items: ids.flatMap((id) => {
+          const row = byId.get(id);
+          return row ? [presentMember(row, customers.get(row.customer_id) ?? null)] : [];
+        }),
+        page_info: page.page_info,
+      };
+    }) satisfies OperationHandler<typeof loyaltyMemberList>,
+
+    memberGet: (async (input, context) => {
+      if (!input.id && !input.customer_id) throw invalid('id', 'required');
+      const row = await findMember(environmentOf(context).id, input);
+      return presentMember(row, await customerOf(context, row));
+    }) satisfies OperationHandler<typeof loyaltyMemberGet>,
+
+    memberEnroll: (async (input, context) => {
+      const environment = environmentOf(context);
+      const program = await findProgram(environment.id);
+      if (!program || program.status === 'archived') {
+        throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+      }
+      const customerId = decodePublicId('cus', input.customer_id);
+      if (!customerId) throw notFound('customer_id');
+      const customer = (await deps.customers.find(environment.id, [customerId])).get(customerId);
+      if (!customer || customer.status !== 'active') throw notFound('customer_id');
+      // BR-F20-03: only registered customers.
+      if (customer.is_guest_profile) throw invalid('customer_id', 'guest_profile');
+      const { row, created } = await enrollOne(program, customerId, input.source, context);
+      if (created) {
+        await writeAudit(deps.audit, context, {
+          operation: 'loyalty_member.enroll',
+          action: 'create',
+          resource: { type: 'loyalty_member', id: row.id },
+          after: row,
+        });
+        await emit(context, 'loyalty.member.enrolled', row.id, memberEventData(row));
+      }
+      return presentMember(
+        row,
+        context.principal.permissions.has('customers:read') ? customer : null,
+      );
+    }) satisfies OperationHandler<typeof loyaltyMemberEnroll>,
+
+    memberSuspend: (async (input, context) =>
+      memberTransition(
+        context,
+        input.id,
+        ['active'],
+        'suspended',
+        'loyalty_member.suspend',
+        'loyalty.member.suspended',
+        { suspended_reason: input.reason },
+        input.reason,
+      )) satisfies OperationHandler<typeof loyaltyMemberSuspend>,
+
+    memberReactivate: (async (input, context) =>
+      memberTransition(
+        context,
+        input.id,
+        ['suspended'],
+        'active',
+        'loyalty_member.reactivate',
+        'loyalty.member.reactivated',
+        { suspended_reason: null },
+      )) satisfies OperationHandler<typeof loyaltyMemberReactivate>,
+
+    memberOptOut: (async (input, context) =>
+      memberTransition(
+        context,
+        input.id,
+        ['active'],
+        'opted_out',
+        'loyalty_member.opt_out',
+        'loyalty.member.opted_out',
+        // BR-F20-04: the ledger (F20.2) writes the `expire` rows; until then the caches go to zero.
+        {
+          opted_out_at: new Date(),
+          balance_available: 0,
+          balance_pending: 0,
+          balance_held: 0,
+        },
+        'opt_out',
+      )) satisfies OperationHandler<typeof loyaltyMemberOptOut>,
+  };
+}
