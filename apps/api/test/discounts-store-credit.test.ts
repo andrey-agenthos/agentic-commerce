@@ -1,5 +1,5 @@
 import { MemoryAbuseStore } from '@commerce/auth';
-import { decodePublicId } from '@commerce/contracts';
+import { decodePublicId, encodePublicId } from '@commerce/contracts';
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
@@ -404,21 +404,28 @@ describe('spending, cancellation and refunds', () => {
     expect(
       ok<{ current_balance: string }>(await call('GET', `/gift-card/${card.id}`)).current_balance,
     ).toBe('15.0000');
+    // `new`: gift_card.issue_for_refund (F13.13), idempotent per refund.
+    const newCardRefund = newId();
+    const issue = () =>
+      app.inEnvironment(() =>
+        port.refundToGiftCard(context, {
+          orderId: paid,
+          orderRefundId: newCardRefund,
+          currency: 'PLN',
+          amount: 10_000n,
+          target: 'new',
+          customerId: null,
+          email: 'buyer@example.com',
+        }),
+      );
+    const fresh = await issue();
+    expect(fresh.giftCardId).not.toBe(raw('gc', card.id));
+    expect((await issue()).giftCardId).toBe(fresh.giftCardId);
     expect(
-      await failure(
-        app.inEnvironment(() =>
-          port.refundToGiftCard(context, {
-            orderId: paid,
-            orderRefundId: newId(),
-            currency: 'PLN',
-            amount: 10_000n,
-            target: 'new',
-            customerId: null,
-            email: null,
-          }),
-        ),
+      ok<{ current_balance: string; source: string; is_promotional: boolean }>(
+        await call('GET', `/gift-card/${encodePublicId('gc', fresh.giftCardId)}`),
       ),
-    ).toBe('SERVICE_UNAVAILABLE');
+    ).toMatchObject({ current_balance: '1.0000', source: 'refund', is_promotional: false });
   });
 
   it('applies the tender after gift cards (§8.11.3) and refuses frozen accounts (§13 E25)', async () => {

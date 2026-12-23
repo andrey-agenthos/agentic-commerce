@@ -12,6 +12,7 @@ import {
   type giftCardAddNote,
   type giftCardAdjustBalance,
   type giftCardBulkActivate,
+  type giftCardBulkCreate,
   type giftCardBulkDeactivate,
   type giftCardBulkDelete,
   type giftCardCreate,
@@ -21,6 +22,7 @@ import {
   type giftCardEvents,
   type giftCardFindByCode,
   type giftCardGet,
+  type giftCardLiabilityReport,
   type giftCardList,
   type giftCardResetPin,
   type giftCardRevealCode,
@@ -254,7 +256,7 @@ export async function presentCard(row: CardRow): Promise<GiftCard> {
   return card;
 }
 
-async function eventData(row: CardRow) {
+export async function eventData(row: CardRow) {
   return omit(await presentCard(row), 'private_metadata');
 }
 
@@ -460,7 +462,12 @@ export function giftCardHandlers(deps: DiscountDependencies) {
   const now = () => deps.now();
 
   // ---- create ---------------------------------------------------------------------------------
-  async function create(input: CreateInput, context: OperationContext) {
+  async function create(
+    input: CreateInput,
+    context: OperationContext,
+    /** `gift_card.bulk_create`: the batch, source `bulk` and the initial status of its cards. */
+    bulk?: { batchId: string; status: 'active' | 'deactivated' },
+  ) {
     const environment = environmentOf(context);
     const settings = await loadSettings(environment.id);
     const issuedAt = now();
@@ -511,7 +518,8 @@ export function giftCardHandlers(deps: DiscountDependencies) {
       status: 'active',
       is_promotional: input.is_promotional,
       expires_at: expiresAt,
-      source: input.source,
+      source: bulk ? 'bulk' : input.source,
+      batch_id: bulk?.batchId ?? null,
       usable_channel_ids: channels,
       issued_to_customer_id: customerOf(input.issued_to_customer_id) ?? null,
       issued_to_email: input.issued_to_email ?? null,
@@ -523,6 +531,9 @@ export function giftCardHandlers(deps: DiscountDependencies) {
       delivery_status:
         recipient === null ? 'not_required' : sendAt && sendAt > issuedAt ? 'scheduled' : 'pending',
       activated_at: issuedAt,
+      ...(bulk?.status === 'deactivated'
+        ? { status: 'deactivated' as const, deactivated_at: issuedAt, activated_at: null }
+        : {}),
       external_reference: input.external_reference ?? null,
       metadata: input.metadata ?? {},
       private_metadata: input.private_metadata ?? {},
@@ -793,7 +804,59 @@ export function giftCardHandlers(deps: DiscountDependencies) {
   }
 
   return {
-    create: create satisfies OperationHandler<typeof giftCardCreate>,
+    create: ((input, context) => create(input, context)) satisfies OperationHandler<
+      typeof giftCardCreate
+    >,
+
+    bulkCreate: (async (input, context) => {
+      const environment = environmentOf(context);
+      const [batch] = await db
+        .insert(schema.discountCodeBatch)
+        .values({
+          environment_id: environment.id,
+          target: 'gift_card',
+          kind: 'generate',
+          status: 'running',
+          params: { ...input },
+          requested_count: input.count,
+          started_at: now(),
+          created_by_type: context.principal.actor.type,
+          created_by_id: context.principal.actor.id,
+        })
+        .returning();
+      if (!batch) throw new ApiError({ code: 'INTERNAL' });
+      const lines = ['code,balance,currency,expires_at'];
+      for (let index = 0; index < input.count; index += 1) {
+        const card = await create(
+          {
+            currency: input.currency,
+            initial_balance: input.balance,
+            is_promotional: input.is_promotional,
+            source: 'manual',
+            require_pin: false,
+            ...(input.expires_at === undefined ? {} : { expires_at: input.expires_at }),
+            ...(input.tags ? { tags: input.tags } : {}),
+            ...(input.usable_channel_ids ? { usable_channel_ids: input.usable_channel_ids } : {}),
+          },
+          context,
+          { batchId: batch.id, status: input.status },
+        );
+        lines.push(
+          [card.code, card.initial_balance, card.currency, card.expires_at ?? ''].join(','),
+        );
+      }
+      await db
+        .update(schema.discountCodeBatch)
+        .set({ status: 'completed', created_count: input.count, completed_at: now() })
+        .where(eq(schema.discountCodeBatch.id, batch.id));
+      const id = encodePublicId('dcb', batch.id);
+      return {
+        batch_id: id,
+        created_count: input.count,
+        file_name: `gift-cards-${id}.csv`,
+        content: `${lines.join('\n')}\n`,
+      };
+    }) satisfies OperationHandler<typeof giftCardBulkCreate>,
     update: update satisfies OperationHandler<typeof giftCardUpdate>,
 
     get: (async (input, context) => {
@@ -1055,6 +1118,71 @@ export function giftCardHandlers(deps: DiscountDependencies) {
         where environment_id = ${environment.id} order by currency`);
       return { items: rows.rows.map((row) => row.currency) };
     }) satisfies OperationHandler<typeof giftCardCurrencies>,
+
+    liability: (async (input, context) => {
+      const environment = environmentOf(context);
+      const asOf = input.as_of ? new Date(input.as_of) : new Date();
+      const idleSince = new Date(asOf);
+      idleSince.setUTCMonth(idleSince.getUTCMonth() - 24);
+      const filters = [
+        input.currency === undefined ? sql`` : sql`and c.currency = ${input.currency}`,
+        input.is_promotional === undefined
+          ? sql``
+          : sql`and c.is_promotional = ${input.is_promotional}`,
+        input.source === undefined ? sql`` : sql`and c.source = ${input.source}`,
+      ];
+      const rows = await db.execute<{
+        currency: string;
+        is_promotional: boolean;
+        source: GiftCard['source'];
+        issue_month: string;
+        cards_count: number;
+        issued: string;
+        redeemed: string;
+        expired: string;
+        outstanding: string;
+        breakage: string;
+      }>(sql`
+        with card as (
+          select c.id, c.currency::text as currency, c.is_promotional, c.source,
+            to_char(c.created_at at time zone 'UTC', 'YYYY-MM') as issue_month,
+            coalesce(sum(e.balance_delta_amount) filter (where e.type in ('issued', 'bought')), 0) as issued,
+            -coalesce(sum(e.balance_delta_amount)
+              filter (where e.type in ('used_in_order', 'refunded_in_order')), 0) as redeemed,
+            -coalesce(sum(e.balance_delta_amount) filter (where e.type = 'expired'), 0)
+              - coalesce(sum(e.balance_delta_amount)
+                filter (where e.type = 'reversed' and e.reason = 'expiry_extended'), 0) as expired,
+            coalesce(sum(e.balance_delta_amount), 0) as outstanding,
+            max(e.occurred_at) as last_activity
+          from gift_card c
+          left join gift_card_event e on e.gift_card_id = c.id and e.occurred_at <= ${asOf}
+          where c.environment_id = ${environment.id} and c.created_at <= ${asOf}
+            ${filters[0]} ${filters[1]} ${filters[2]}
+          group by c.id
+        )
+        select currency, is_promotional, source, issue_month, count(*)::int as cards_count,
+          sum(issued)::text as issued, sum(redeemed)::text as redeemed,
+          sum(expired)::text as expired, sum(outstanding)::text as outstanding,
+          coalesce(sum(outstanding) filter (where last_activity is null or last_activity < ${idleSince}), 0)::text as breakage
+        from card group by currency, is_promotional, source, issue_month
+        order by currency, is_promotional, source, issue_month`);
+      const fmt = (value: string) => numeric(units(value) ?? 0n);
+      return {
+        as_of: asOf.toISOString(),
+        rows: rows.rows.map((row) => ({
+          currency: row.currency,
+          is_promotional: row.is_promotional,
+          source: row.source,
+          issue_month: row.issue_month,
+          cards_count: row.cards_count,
+          issued_amount: fmt(row.issued),
+          redeemed_amount: fmt(row.redeemed),
+          expired_amount: fmt(row.expired),
+          outstanding_amount: fmt(row.outstanding),
+          estimated_breakage: fmt(row.breakage),
+        })),
+      };
+    }) satisfies OperationHandler<typeof giftCardLiabilityReport>,
 
     checkBalance: (async (input, context) => {
       const started = Date.now();

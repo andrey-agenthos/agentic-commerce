@@ -8,10 +8,12 @@ import {
   giftCardAddNote,
   giftCardAdjustBalance,
   giftCardBulkActivate,
+  giftCardBulkCreate,
   giftCardBulkDeactivate,
   giftCardBulkDelete,
   giftCardCreate,
   giftCardCurrencies,
+  giftCardLiabilityReport,
   giftCardDeactivate,
   giftCardDelete,
   giftCardEvents,
@@ -288,6 +290,7 @@ export class DiscountsModule
     this.handlers.implement(giftCardGet, g.get);
     this.handlers.implement(giftCardFindByCode, g.findByCode);
     this.handlers.implement(giftCardCreate, g.create);
+    this.handlers.implement(giftCardBulkCreate, g.bulkCreate);
     this.handlers.implement(giftCardUpdate, g.update);
     this.handlers.implement(giftCardActivate, g.activate);
     this.handlers.implement(giftCardDeactivate, g.deactivate);
@@ -302,6 +305,7 @@ export class DiscountsModule
     this.handlers.implement(giftCardBulkDelete, g.bulkDelete);
     this.handlers.implement(giftCardTagList, g.tags);
     this.handlers.implement(giftCardCurrencies, g.currencies);
+    this.handlers.implement(giftCardLiabilityReport, g.liability);
     this.handlers.implement(storefrontGiftCardCheckBalance, g.checkBalance);
     const sc = storeCreditHandlers(this.deps);
     this.handlers.implement(storeCreditAccountList, sc.list);

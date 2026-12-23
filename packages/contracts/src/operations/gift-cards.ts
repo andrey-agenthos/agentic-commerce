@@ -232,6 +232,35 @@ export const giftCardCreate = registry.define({
   permissions: ['gift_cards:write'],
 });
 
+export const MAX_GIFT_CARD_BULK_SYNC = 500;
+
+export const giftCardBulkCreate = registry.define({
+  name: 'gift_card.bulk_create',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Issue gift cards in bulk',
+  summary:
+    'Issues `count` cards (at most 500 in one request) of `balance` in `currency`, source `bulk`, without PIN, active or deactivated. They share a batch (`discount_code_batch`, target `gift_card`, `batch_id` in the list filter). The response carries the batch and a CSV of the plaintext codes (`code,balance,currency,expires_at`) exactly once; later the codes are only revealed one by one. Emits `gift_card.issued` per card.',
+  input: z.object({
+    count: z.number().int().min(1).max(MAX_GIFT_CARD_BULK_SYNC),
+    currency: Currency,
+    balance: Money,
+    expires_at: Nullable(z.iso.datetime()),
+    is_promotional: z.boolean().default(false),
+    status: z.enum(['active', 'deactivated']).default('active'),
+    tags: z.array(Tag).max(MAX_GIFT_CARD_TAGS).optional(),
+    usable_channel_ids: z.array(Id).max(100).optional(),
+  }),
+  output: z.object({
+    batch_id: z.string(),
+    created_count: z.number().int(),
+    file_name: z.string(),
+    content: z.string(),
+  }),
+  permissions: ['gift_cards:write', 'gift_cards:export'],
+  http: { method: 'POST', path: '/gift-card/bulk-create' },
+});
+
 export const giftCardUpdate = registry.define({
   name: 'gift_card.update',
   surface: 'admin',
@@ -432,6 +461,49 @@ export const giftCardCurrencies = registry.define({
   output: z.object({ items: z.array(z.string()) }),
   permissions: ['gift_cards:read'],
   http: { method: 'GET', path: '/gift-card-currencies' },
+});
+
+export const GiftCardLiabilityRowSchema = z.object({
+  currency: z.string(),
+  is_promotional: z.boolean(),
+  source: z.enum(GIFT_CARD_SOURCES),
+  /** `YYYY-MM` of issuance (UTC). */
+  issue_month: z.string(),
+  cards_count: z.number().int(),
+  /** Σ `issued` / `bought` entries. */
+  issued_amount: z.string(),
+  /** Σ spent in orders less what orders refunded to the cards. */
+  redeemed_amount: z.string(),
+  /** Balance forfeited at expiry less what an expiry extension gave back (breakage realized). */
+  expired_amount: z.string(),
+  /** Σ every ledger entry up to `as_of`. */
+  outstanding_amount: z.string(),
+  /** Outstanding on cards without any ledger entry in the 24 months before `as_of`. */
+  estimated_breakage: z.string(),
+});
+export type GiftCardLiabilityRow = z.infer<typeof GiftCardLiabilityRowSchema>;
+
+export const giftCardLiabilityReport = registry.define({
+  name: 'gift_card.liability_report',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Gift card liability',
+  summary:
+    'Gift card liability at `as_of` (default now) reconstructed from the ledger (§8.11.7), one row per currency, promotional flag, source and issue month: cards, issued, redeemed, expired (breakage realized), outstanding and estimated breakage (outstanding of cards idle for 24 months). JSON only; CSV/XLSX export comes with F23.',
+  input: z.object({
+    as_of: z.iso.datetime().optional(),
+    currency: Currency.optional(),
+    is_promotional: z
+      .union([z.boolean(), z.enum(['true', 'false']).transform((value) => value === 'true')])
+      .optional(),
+    source: z.enum(GIFT_CARD_SOURCES).optional(),
+  }),
+  output: z.object({
+    as_of: z.iso.datetime(),
+    rows: z.array(GiftCardLiabilityRowSchema),
+  }),
+  permissions: ['gift_cards:read', 'analytics:read'],
+  http: { method: 'GET', path: '/gift-card-liability' },
 });
 
 // ---------------------------------------------------------------------------------------------
