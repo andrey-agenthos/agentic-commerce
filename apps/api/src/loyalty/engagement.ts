@@ -203,9 +203,7 @@ async function capRoom(rule: RuleRow, memberId: string, at: Date): Promise<numbe
 }
 
 function reviewMatches(rule: RuleRow, facts: ReviewFacts, at: Date): boolean {
-  if (!rule.is_active || rule.points_fixed === null) return false;
-  if (rule.starts_at && rule.starts_at > at) return false;
-  if (rule.ends_at && rule.ends_at <= at) return false;
+  if (!live(rule, at)) return false;
   if (rule.rule_type === 'photo_review' && facts.has_media !== true) return false;
   const review = (rule.conditions as { review?: ReviewConditions }).review ?? {};
   if (review.min_rating !== undefined && (facts.rating ?? 0) < review.min_rating) return false;
@@ -242,72 +240,140 @@ async function earnReview(environment: Environment, program: Program, work: Even
   for (const rule of rules.filter((candidate) =>
     reviewMatches(candidate, facts, work.occurred_at),
   )) {
-    const [current] = await db
-      .select()
-      .from(schema.loyaltyEarnRule)
-      .where(eq(schema.loyaltyEarnRule.id, rule.id))
-      .for('update')
-      .limit(1);
-    if (!current?.is_active) continue;
-    let points = current.points_fixed ?? 0;
-    const room = await capRoom(current, member.id, work.occurred_at);
-    if (room !== null) points = Math.min(points, room);
-    if (current.budget_points_total !== null) {
-      points = Math.min(points, current.budget_points_total - current.awarded_points_total);
-    }
-    const [fresh] = await db
-      .select()
-      .from(schema.loyaltyMember)
-      .where(eq(schema.loyaltyMember.id, member.id))
-      .limit(1);
-    if (program.max_balance !== null && fresh) {
-      points = Math.min(
-        points,
-        program.max_balance - fresh.balance_available - fresh.balance_pending,
-      );
-    }
-    if (points <= 0) continue;
-    const immediate = current.pending_override === 'immediate';
-    const movement = await creditPoints({
-      program,
-      memberId: member.id,
-      points,
-      status: immediate ? 'available' : 'pending',
-      availableAt: immediate ? null : work.occurred_at,
-      entryType: 'earn',
+    await awardFixed(environment, program, member.id, rule.id, work.occurred_at, {
+      key: `earn:review:${work.subject_id}:${rule.id}`,
       sourceType: 'review',
       sourceId: work.subject_id,
-      ruleType: current.rule_type,
-      earnRuleId: current.id,
-      key: `earn:review:${work.subject_id}:${current.id}`,
-      actor: SYSTEM,
-      countsAsActivity: true,
-      ...(current.expiry_months_override
-        ? { expiryMonthsOverride: current.expiry_months_override }
-        : {}),
-    });
-    if (!movement.created) continue;
-    await countAward(environment, current, points);
-    await emit(jobContext(environment), 'loyalty.points_earned', member.id, {
-      member_id: lmb(member.id),
-      customer_id: cus(member.customer_id),
-      ledger_entry_id: lle(movement.entry.id),
-      points,
-      status: immediate ? 'available' : 'pending',
-      earn_rule_id: ler(current.id),
-      rule_type: current.rule_type,
-      source_type: 'review',
-      source_id: encodePublicId('rev', work.subject_id),
-      order_id: null,
-      available_at: null,
-      expires_at: null,
-      breakdown_summary: null,
-      balance_after: {
-        available: movement.member.balance_available,
-        pending: movement.member.balance_pending,
-      },
+      publicSourceId: encodePublicId('rev', work.subject_id),
     });
   }
+}
+
+type AwardSource = {
+  key: string;
+  sourceType: 'review' | 'consent';
+  sourceId: string;
+  publicSourceId: string;
+};
+
+/**
+ * One fixed award of a non-purchase rule, within its per-member caps, budget and `max_balance`
+ * (truncated, BR-F20-17/18); the rule row is locked so concurrent awards respect the budget.
+ */
+async function awardFixed(
+  environment: Environment,
+  program: Program,
+  memberId: string,
+  ruleId: string,
+  at: Date,
+  source: AwardSource,
+): Promise<number> {
+  const [current] = await db
+    .select()
+    .from(schema.loyaltyEarnRule)
+    .where(eq(schema.loyaltyEarnRule.id, ruleId))
+    .for('update')
+    .limit(1);
+  if (!current?.is_active) return 0;
+  let points = current.points_fixed ?? 0;
+  const room = await capRoom(current, memberId, at);
+  if (room !== null) points = Math.min(points, room);
+  if (current.budget_points_total !== null) {
+    points = Math.min(points, current.budget_points_total - current.awarded_points_total);
+  }
+  const [member] = await db
+    .select()
+    .from(schema.loyaltyMember)
+    .where(eq(schema.loyaltyMember.id, memberId))
+    .limit(1);
+  if (!member) return 0;
+  if (program.max_balance !== null) {
+    points = Math.min(
+      points,
+      program.max_balance - member.balance_available - member.balance_pending,
+    );
+  }
+  if (points <= 0) return 0;
+  const immediate = current.pending_override === 'immediate';
+  const movement = await creditPoints({
+    program,
+    memberId,
+    points,
+    status: immediate ? 'available' : 'pending',
+    availableAt: immediate ? null : at,
+    entryType: 'earn',
+    sourceType: source.sourceType,
+    sourceId: source.sourceId,
+    ruleType: current.rule_type,
+    earnRuleId: current.id,
+    key: source.key,
+    actor: SYSTEM,
+    countsAsActivity: true,
+    ...(current.expiry_months_override
+      ? { expiryMonthsOverride: current.expiry_months_override }
+      : {}),
+  });
+  if (!movement.created) return 0;
+  await countAward(environment, current, points);
+  await emit(jobContext(environment), 'loyalty.points_earned', memberId, {
+    member_id: lmb(memberId),
+    customer_id: cus(member.customer_id),
+    ledger_entry_id: lle(movement.entry.id),
+    points,
+    status: immediate ? 'available' : 'pending',
+    earn_rule_id: ler(current.id),
+    rule_type: current.rule_type,
+    source_type: source.sourceType,
+    source_id: source.publicSourceId,
+    order_id: null,
+    available_at: null,
+    expires_at: null,
+    breakdown_summary: null,
+    balance_after: {
+      available: movement.member.balance_available,
+      pending: movement.member.balance_pending,
+    },
+  });
+  return points;
+}
+
+/** A rule that is on and inside its window at `at`. */
+function live(rule: RuleRow, at: Date): boolean {
+  return (
+    rule.is_active &&
+    rule.points_fixed !== null &&
+    (rule.starts_at === null || rule.starts_at <= at) &&
+    (rule.ends_at === null || rule.ends_at > at)
+  );
+}
+
+/** BR-F20-15: the newsletter opt-in rule, once per customer lifetime (`earn:newsletter:{member}`). */
+async function earnNewsletter(environment: Environment, program: Program, work: EventWork) {
+  if (program.status !== 'active') return;
+  const [member] = await db
+    .select()
+    .from(schema.loyaltyMember)
+    .where(eq(schema.loyaltyMember.customer_id, work.subject_id))
+    .limit(1);
+  if (member?.status !== 'active') return;
+  const rules = await db
+    .select()
+    .from(schema.loyaltyEarnRule)
+    .where(
+      and(
+        eq(schema.loyaltyEarnRule.program_id, program.id),
+        eq(schema.loyaltyEarnRule.rule_type, 'newsletter_opt_in'),
+      ),
+    )
+    .orderBy(asc(schema.loyaltyEarnRule.priority));
+  const rule = rules.find((candidate) => live(candidate, work.occurred_at));
+  if (!rule) return;
+  await awardFixed(environment, program, member.id, rule.id, work.occurred_at, {
+    key: `earn:newsletter:${member.id}`,
+    sourceType: 'consent',
+    sourceId: work.subject_id,
+    publicSourceId: cus(work.subject_id),
+  });
 }
 
 /** BR-F20-20: a review rejected or deleted within 30 days of its award gives the points back. */
@@ -377,6 +443,7 @@ export async function drainEventWork(
     try {
       await db.transaction(async () => {
         if (row.kind === 'review_published') await earnReview(environment, program, row);
+        else if (row.kind === 'newsletter_opt_in') await earnNewsletter(environment, program, row);
         else await reverseReview(environment, program, row);
         await db
           .update(schema.loyaltyEventWork)

@@ -593,11 +593,15 @@ export const loyaltyEarnRule = pgTable(
 
 export type LoyaltyEarnRuleRow = typeof loyaltyEarnRule.$inferSelect;
 
-export const LOYALTY_EVENT_WORK_KINDS = ['review_published', 'review_removed'] as const;
+export const LOYALTY_EVENT_WORK_KINDS = [
+  'review_published',
+  'review_removed',
+  'newsletter_opt_in',
+] as const;
 export type LoyaltyEventWorkKind = (typeof LOYALTY_EVENT_WORK_KINDS)[number];
 
 /**
- * F20.4: engagement events (F14 reviews) queued by the worker consumer `loyalty` for the points
+ * F20.4: engagement events (F14 reviews, F19 newsletter consent) queued by the worker consumer `loyalty` for the points
  * job, with the event data it needs (`payload`). One row per kind and subject.
  */
 export const loyaltyEventWork = pgTable(

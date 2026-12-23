@@ -1,4 +1,4 @@
-import { encodePublicId, type Order } from '@commerce/contracts';
+import { decodePublicId, encodePublicId, type Order } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loyaltyPointsTick } from '../src/loyalty/jobs.js';
@@ -315,5 +315,35 @@ describe('F20.4 earn rules', () => {
     await queue('review_removed', {});
     await loyaltyPointsTick();
     expect((await member()).balance_available).toBe(before);
+  });
+
+  it('pays the newsletter opt-in once per customer', async () => {
+    ok(
+      await rule({
+        rule_type: 'newsletter_opt_in',
+        name: 'Newsletter',
+        award_mode: 'fixed',
+        points_fixed: 15,
+        pending_override: 'immediate',
+      }),
+      201,
+    );
+    const before = (await member()).balance_available;
+    const subject = decodePublicId('cus', customerId) ?? '';
+    const queue = () =>
+      app.inEnvironment(() =>
+        db.execute(sql`insert into loyalty_event_work (id, kind, subject_id, occurred_at)
+          values (${newId()}, 'newsletter_opt_in', ${subject}, now()) on conflict do nothing`),
+      );
+    await queue();
+    await loyaltyPointsTick();
+    // Running the row again (a retry) earns nothing: the ledger key is per member.
+    await app.inEnvironment(() =>
+      db.execute(
+        sql`update loyalty_event_work set processed_at = null where kind = 'newsletter_opt_in'`,
+      ),
+    );
+    await loyaltyPointsTick();
+    expect((await member()).balance_available).toBe(before + 15);
   });
 });

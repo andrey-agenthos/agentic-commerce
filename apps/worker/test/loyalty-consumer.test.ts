@@ -221,4 +221,37 @@ describe('loyalty order work (F20.3)', () => {
       { kind: 'review_removed', payload: {} },
     ]);
   });
+
+  it('queues an email newsletter subscription once per customer (F20.4)', async () => {
+    const customerId = newId();
+    const event = (data: Record<string, unknown>) =>
+      ({
+        ...customerEvent('messaging.consent.changed', customerId, {}),
+        data: {
+          customer_id: encodePublicId('cus', customerId),
+          channel: 'email',
+          topic_id: null,
+          topic_key: null,
+          old_status: 'unsubscribed',
+          new_status: 'subscribed',
+          ...data,
+        },
+      }) as EventEnvelope;
+    await handle(event({ channel: 'sms' }));
+    await handle(event({ topic_key: 'promotions' }));
+    await handle(event({ new_status: 'unsubscribed' }));
+    expect(await count()).toBe(0);
+    await handle(event({}));
+    await handle(event({ topic_key: 'newsletter' }));
+    expect(await count()).toBe(1);
+
+    async function count() {
+      return runInScope(scope, async () => {
+        const result = await db.execute<{ n: number }>(
+          sql`select count(*)::int as n from loyalty_event_work where subject_id = ${customerId}`,
+        );
+        return result.rows[0]?.n ?? 0;
+      });
+    }
+  });
 });

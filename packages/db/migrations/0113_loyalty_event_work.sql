@@ -9,7 +9,7 @@ CREATE TABLE "loyalty_event_work" (
 	"last_error" text,
 	"processed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "loyalty_event_work_kind" CHECK ("loyalty_event_work"."kind" in ('review_published', 'review_removed'))
+	CONSTRAINT "loyalty_event_work_kind" CHECK ("loyalty_event_work"."kind" in ('review_published', 'review_removed', 'newsletter_opt_in'))
 );
 --> statement-breakpoint
 ALTER TABLE "loyalty_event_work" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

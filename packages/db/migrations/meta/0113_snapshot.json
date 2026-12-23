@@ -1,5 +1,5 @@
 {
-  "id": "2a27cd9f-1bee-4b5c-af91-3cacb4f0b72b",
+  "id": "7ef8d253-1089-431c-9a5d-ddda7e5832d4",
   "prevId": "7acf4a75-5424-4ae7-aeb1-0bed28ea3b8e",
   "version": "7",
   "dialect": "postgresql",
@@ -85538,7 +85538,7 @@
       "checkConstraints": {
         "loyalty_event_work_kind": {
           "name": "loyalty_event_work_kind",
-          "value": "\"loyalty_event_work\".\"kind\" in ('review_published', 'review_removed')"
+          "value": "\"loyalty_event_work\".\"kind\" in ('review_published', 'review_removed', 'newsletter_opt_in')"
         }
       },
       "isRLSEnabled": false

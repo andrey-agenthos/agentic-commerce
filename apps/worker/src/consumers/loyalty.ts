@@ -167,6 +167,33 @@ export async function queueReviewWork(envelope: EventEnvelope): Promise<boolean>
   return (inserted.rowCount ?? 0) > 0;
 }
 
+/** Topics that count as the newsletter (F20 §10: default `newsletter`; channel-level consent too). */
+const NEWSLETTER_TOPICS = new Set(['newsletter']);
+
+/**
+ * F20.4 (BR-F20-15): an email marketing subscription queues the newsletter opt-in award once per
+ * customer (`messaging.consent.changed`, channel `email`, `new_status = subscribed`).
+ */
+export async function queueNewsletterWork(envelope: EventEnvelope): Promise<boolean> {
+  const data = (envelope.data ?? {}) as {
+    customer_id?: string;
+    channel?: string;
+    topic_key?: string | null;
+    new_status?: string;
+  };
+  if (data.channel !== 'email' || data.new_status !== 'subscribed') return false;
+  if (data.topic_key && !NEWSLETTER_TOPICS.has(data.topic_key)) return false;
+  const customerId = data.customer_id ? decodePublicId('cus', data.customer_id) : undefined;
+  if (!customerId) return false;
+  const inserted = await db.execute(sql`
+    insert into loyalty_event_work (id, kind, subject_id, payload, occurred_at)
+    select gen_random_uuid(), 'newsletter_opt_in', ${customerId}::uuid, '{}'::jsonb,
+           ${envelope.occurred_at}::timestamptz
+     where exists (select 1 from loyalty_program p where p.status = 'active')
+    on conflict (environment_id, kind, subject_id) do nothing`);
+  return (inserted.rowCount ?? 0) > 0;
+}
+
 export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
   key: 'loyalty',
   types: [
@@ -175,6 +202,7 @@ export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
     'customer.deleted',
     ...Object.keys(ORDER_WORK),
     ...Object.keys(REVIEW_WORK),
+    'messaging.consent.changed',
   ],
   async handle(envelope, { scope }) {
     if (scope.kind !== 'environment') return;
@@ -183,9 +211,11 @@ export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
         ? queueOrderWork(envelope)
         : envelope.type in REVIEW_WORK
           ? queueReviewWork(envelope)
-          : envelope.type === 'customer.deleted'
-            ? closeFromCustomerDeleted(envelope)
-            : enrollFromCustomerEvent(envelope),
+          : envelope.type === 'messaging.consent.changed'
+            ? queueNewsletterWork(envelope)
+            : envelope.type === 'customer.deleted'
+              ? closeFromCustomerDeleted(envelope)
+              : enrollFromCustomerEvent(envelope),
     );
   },
 };
