@@ -43,7 +43,8 @@ type Search = {
   active_filters: { key: string; values: string[]; label: string }[];
   sort: { applied: string; options: string[] };
   flags: { degraded: boolean; locale_fallback: boolean };
-  query?: { normalized: string; query_truncated: boolean };
+  query?: { normalized: string; query_truncated: boolean; corrected: string | null };
+  fallback: { type: string; items: unknown[] } | null;
   context?: { type: string; id: string | null; name: string | null };
 };
 type Product = { id: string; variants: { id: string }[] };
@@ -423,6 +424,86 @@ describe('F22.5 products.search (§9.1.1)', () => {
     const none = await searchRaw({ q: 'x' }, other);
     expect(none.status).toBe(503);
     expect(errorCode(none)?.code).toBe('SEARCH_UNAVAILABLE');
+  });
+});
+
+describe('F22.8 zero results (§8.7)', () => {
+  async function typo(enabled: boolean) {
+    const updated = ok<{ version: number }>(
+      await patch('/search-settings', {
+        ...(settingsVersion > 0 ? { expected_version: settingsVersion } : {}),
+        typo_tolerance: enabled
+          ? null
+          : {
+              enabled: false,
+              min_word_length_one_typo: 4,
+              min_word_length_two_typos: 8,
+              disable_on_fields: ['sku', 'gtin', 'mpn'],
+              disable_on_words: [],
+              allow_on_numbers: false,
+            },
+      }),
+    );
+    settingsVersion = updated.version;
+  }
+
+  it('searches the corrected query when nothing matches (AC-F22-16)', async () => {
+    await typo(false);
+    try {
+      const result = await search({ q: 'sneekers' });
+      expect(result.query?.corrected).toBe('sneakers');
+      expect(names(result)).toEqual(expect.arrayContaining(['Sneakers Run', 'Sneakers Walk']));
+      expect(result.fallback).toBeNull();
+    } finally {
+      await typo(true);
+    }
+  });
+
+  it('relaxes to any word before giving up', async () => {
+    const result = await search({ q: 'sneakers lozko' });
+    expect(names(result)).toEqual(expect.arrayContaining(['Sneakers Run', 'Łóżko drewniane']));
+    expect(result.query?.corrected).toBeNull();
+  });
+
+  it('answers the popular products when nothing matches at all', async () => {
+    const result = await search({ q: 'qqxxzzwv' });
+    expect(result.total).toBe(0);
+    expect(result.hits).toEqual([]);
+    expect(result.fallback?.type).toBe('popular_in_channel');
+    expect(result.fallback?.items.length ?? 0).toBeGreaterThan(0);
+  });
+});
+
+describe('F22.6 products.facets (§9.1.3)', () => {
+  type FacetsResult = {
+    total: number;
+    facets: Search['facets'];
+    active_filters: { key: string; values: string[] }[];
+    hits?: unknown;
+  };
+  const facetsOf = async (params: Record<string, unknown>) =>
+    ok<FacetsResult>(await store(`/search/facets?${query({ channel: channel.id, ...params })}`));
+
+  it('answers the facets of a search without hits', async () => {
+    const result = await facetsOf({ q: 'sneakers', facets: 'category,price' });
+    expect(result.hits).toBeUndefined();
+    expect(result.total).toBe(2);
+    const price = result.facets.find((facet) => facet.key === 'price');
+    expect(price?.type).toBe('range');
+  });
+
+  it('answers the facets of a category with the shopper filters', async () => {
+    const result = await facetsOf({
+      category: category.id,
+      facets: ['category'],
+      filters: { price: { max: '500.00' } },
+    });
+    expect(result.total).toBe(1);
+    expect(result.active_filters).toEqual([expect.objectContaining({ key: 'price' })]);
+    const both = await store(
+      `/search/facets?${query({ channel: channel.id, q: 'x', category: category.id })}`,
+    );
+    expect(both.status).toBe(422);
   });
 });
 

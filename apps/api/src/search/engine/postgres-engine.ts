@@ -320,6 +320,29 @@ export class PostgresSearchEngine implements SearchEngine {
     return Number(found.rows[0]?.n ?? 0);
   }
 
+  async similarTerms(
+    name: string,
+    word: string,
+    limit: number,
+  ): Promise<{ term: string; freq: number }[]> {
+    const target = await this.index(name);
+    const folded = fold(word).trim();
+    if (folded.length < 2) return [];
+    const found = await db.execute<{ term: string; freq: string }>(sql`
+      select w as term, count(distinct d.doc_id)::text as freq
+      from search_engine_document d,
+        lateral regexp_split_to_table(d.autocomplete, '[^[:alnum:]]+') w
+      where d.index_name = ${target.name}
+        and w <> ''
+        and left(w, 1) = left(${folded}, 1)
+        and length(w) between ${Math.floor(folded.length * 0.7)} and ${Math.ceil(folded.length * 1.4)}
+        and similarity(w, ${folded}) >= 0.2
+      group by w
+      order by count(distinct d.doc_id) desc, w
+      limit ${limit}`);
+    return found.rows.map((row) => ({ term: row.term, freq: Number(row.freq) }));
+  }
+
   async getDocument(name: string, id: string): Promise<Record<string, unknown> | null> {
     const target = await this.index(name);
     const found = await db.execute<{ doc: Record<string, unknown> }>(
@@ -426,7 +449,7 @@ export class PostgresSearchEngine implements SearchEngine {
           ? sql`true`
           : sql`((${sql.join(
               tokenSql.map((token) => token.match),
-              sql` and `,
+              request.operator === 'or' ? sql` or ` : sql` and `,
             )}) or ${identifierMatch})`;
       const anyQuery =
         tokenSql.length === 0

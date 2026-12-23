@@ -153,7 +153,13 @@ const SearchResultsShape = {
   banners: z.array(
     z.object({ key: z.string(), position: z.string(), data: z.record(z.string(), z.unknown()) }),
   ),
-  fallback: z.null(),
+  /** §8.7: with zero results, a list to show instead (the channel's best sellers). */
+  fallback: z
+    .object({
+      type: z.enum(['popular_in_channel', 'suggested_category']),
+      items: z.array(SearchHitSchema),
+    })
+    .nullable(),
   flags: z.object({
     locale_fallback: z.boolean(),
     variant_match_approximate: z.boolean(),
@@ -201,6 +207,36 @@ export const productsSearch = registry.define({
   input: z.object({ ...SearchInputShape, q: z.string().max(2000).optional() }),
   output: SearchResultsSchema,
   http: { method: 'GET', path: '/search/products' },
+  channelScoped: true,
+  ...STOREFRONT,
+});
+
+export const productsFacets = registry.define({
+  name: 'products.facets',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Product facets',
+  summary:
+    'The facets of a search (`q`) or of a browse context (`category`, `collection`, `brand`, or the whole channel), with the same filters and disjunctive counts as `products.search` / `products.list`, without hits: `{ total, facets, active_filters }`, for filter drawers. No search redirect and no zero-result handling; not logged. Without a live index a browse answers no facets.',
+  input: z.object({
+    channel: SearchInputShape.channel,
+    locale: SearchInputShape.locale,
+    filters: SearchInputShape.filters,
+    facets: SearchInputShape.facets,
+    q: z.string().max(2000).optional(),
+    category: z.string().min(1).max(300).optional(),
+    collection: z.string().min(1).max(300).optional(),
+    brand: z.string().min(1).max(300).optional(),
+    include_subcategories: z
+      .union([z.boolean(), z.enum(['true', 'false']).transform((value) => value === 'true')])
+      .optional(),
+  }),
+  output: z.object({
+    total: SearchResultsShape.total,
+    facets: SearchResultsShape.facets,
+    active_filters: SearchResultsShape.active_filters,
+  }),
+  http: { method: 'GET', path: '/search/facets' },
   channelScoped: true,
   ...STOREFRONT,
 });

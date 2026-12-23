@@ -27,6 +27,7 @@ import {
   searchIndexRollback,
   searchSuggest,
   productsSearch,
+  productsFacets,
   productsList,
   searchSynonymBulkImport,
   searchSynonymCreate,
@@ -158,6 +159,7 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     });
     h.implement(productsSearch, storefront.search);
     h.implement(productsList, storefront.list);
+    h.implement(productsFacets, storefront.facets);
 
     const settings = settingsHandlers(this.deps);
     h.implement(searchSettingsGet, settings.get);

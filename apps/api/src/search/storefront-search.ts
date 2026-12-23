@@ -19,6 +19,7 @@ import {
   type Facet,
   type MerchActions,
   type MerchSelector,
+  type productsFacets,
   type productsList,
   type productsSearch,
   type SearchHit as SearchHitOutput,
@@ -84,6 +85,22 @@ export type StorefrontSearchPorts = {
 };
 
 type Settings = EffectiveSearchSettings;
+
+/** Levenshtein distance of two words (§8.7). */
+export function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current.push(
+        Math.min((previous[j] ?? 0) + 1, (current[j - 1] ?? 0) + 1, (previous[j - 1] ?? 0) + cost),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length] ?? 0;
+}
 type Doc = Record<string, unknown>;
 type SearchInput = z.output<(typeof productsSearch)['input']>;
 type ListInput = z.output<(typeof productsList)['input']>;
@@ -1370,21 +1387,133 @@ export function storefrontSearchHandlers(
       } satisfies SearchResults;
     }
     if (!index) throw unavailable();
-    const planned = await plan(
-      input,
-      context,
-      channel,
-      index,
-      query,
-      query.length === 0
-        ? { kind: 'browse', category: null, collection: null, brand: null }
-        : { kind: 'search', query },
-      baseFilters(now),
-      [],
-    );
-    const body = await respond(planned, query.length === 0, started);
-    return { ...body, query: queryInfo } satisfies SearchResults;
+    const browseTrigger: Trigger = {
+      kind: 'browse',
+      category: null,
+      collection: null,
+      brand: null,
+    };
+    const planFor = (text: string, shopper: CommonInput = input) =>
+      plan(
+        shopper,
+        context,
+        channel,
+        index,
+        text,
+        text.length === 0 ? browseTrigger : { kind: 'search', query: text },
+        baseFilters(now),
+        [],
+      );
+    const planned = await planFor(query);
+    let body = await respond(planned, query.length === 0, started);
+    if (query.length === 0) return { ...body, query: queryInfo } satisfies SearchResults;
+
+    // §8.7 zero results: the relaxed query, did-you-mean, then a fallback list.
+    const zero = planned.settings.zero_results;
+    if (body.total === 0 && zero.relax_operator && planned.tokens.length > 1) {
+      const typo = planned.request.typo;
+      const relaxed = await respond(
+        {
+          ...planned,
+          request: {
+            ...planned.request,
+            operator: 'or',
+            ...(typo
+              ? { typo: { ...typo, min_word_length_two_typos: typo.min_word_length_one_typo } }
+              : {}),
+          },
+        },
+        false,
+        started,
+      );
+      if (relaxed.total > 0) body = relaxed;
+    }
+    let corrected: string | null = null;
+    let didYouMean: string | null = null;
+    if (body.total < 3 && zero.did_you_mean) {
+      const best = await spellSuggest(planned, query, zero.max_edit_distance);
+      if (best !== null && body.total === 0) {
+        const again = await respond(await planFor(best), false, started);
+        if (again.total > 0) {
+          body = again;
+          corrected = best;
+        } else {
+          didYouMean = best;
+        }
+      } else if (best !== null) {
+        didYouMean = best;
+      }
+    }
+    let fallback: SearchResults['fallback'] = null;
+    if (body.total === 0 && zero.fallback === 'popular_in_channel') {
+      // The shopper's filters stay; the list is the channel's best sellers (or its browse default).
+      const popularSort = planned.settings.sort_options.enabled.includes('best_selling')
+        ? ('best_selling' as const)
+        : undefined;
+      const shopper: CommonInput = { ...input };
+      delete shopper.after;
+      delete shopper.page;
+      delete shopper.sort;
+      const popular = await respond(
+        await planFor('', {
+          ...shopper,
+          per_page: zero.fallback_limit,
+          ...(popularSort ? { sort: popularSort } : {}),
+        }),
+        true,
+        started,
+      );
+      if (popular.hits.length > 0) fallback = { type: 'popular_in_channel', items: popular.hits };
+    }
+    return {
+      ...body,
+      fallback,
+      query: { ...queryInfo, corrected, did_you_mean: didYouMean },
+      took_ms: Math.round(performance.now() - started),
+    } satisfies SearchResults;
   };
+
+  /** §8.7 did-you-mean: each word replaced by a close, frequent word of the index, if any. */
+  async function spellSuggest(
+    planned: Plan,
+    query: string,
+    maxEdit: number,
+  ): Promise<string | null> {
+    const engine = ports.engine();
+    const words = query.split(/\s+/).filter((word) => word.length > 0);
+    let changed = false;
+    const out: string[] = [];
+    for (const word of words) {
+      const folded = fold(word);
+      if (folded.length < 3 || /\d/.test(folded)) {
+        out.push(word);
+        continue;
+      }
+      const candidates = await engine.similarTerms(planned.index.alias, folded, 50);
+      if (candidates.some((candidate) => candidate.term === folded)) {
+        out.push(word);
+        continue;
+      }
+      let best: string | null = null;
+      let bestScore = 0;
+      for (const candidate of candidates) {
+        const distance = editDistance(folded, candidate.term);
+        if (distance === 0 || distance > maxEdit) continue;
+        const score = candidate.freq / (1 + distance * distance);
+        if (score > bestScore) {
+          best = candidate.term;
+          bestScore = score;
+        }
+      }
+      if (best === null) {
+        out.push(word);
+      } else {
+        out.push(best);
+        changed = true;
+      }
+    }
+    return changed ? out.join(' ') : null;
+  }
 
   // ---------------------------------------------------------------------------------------------
   // products.list (browse)
@@ -1593,5 +1722,50 @@ export function storefrontSearchHandlers(
     };
   }
 
-  return { search, list };
+  /** §9.1.3 `products.facets`: the facets of a search or browse, without hits. */
+  const facets: OperationHandler<typeof productsFacets> = async (input, context) => {
+    const { q, ...browse } = input;
+    const query = normalizeQuery((q ?? '').slice(0, MAX_QUERY_LENGTH));
+    if (query.length === 0) {
+      const body = await list({ ...browse, per_page: 1 }, context);
+      return { total: body.total, facets: body.facets, active_filters: body.active_filters };
+    }
+    if (
+      browse.category !== undefined ||
+      browse.collection !== undefined ||
+      browse.brand !== undefined
+    ) {
+      throw new ApiError({ code: 'INVALID', field: 'q' });
+    }
+    const started = performance.now();
+    const environment = context.environment;
+    if (!environment) throw new ApiError({ code: 'ENVIRONMENT_REQUIRED' });
+    const channel = await resolveStorefrontChannel(context, {
+      channel: input.channel,
+      locale: input.locale,
+    });
+    const index = await liveIndex(environment.id, channel);
+    if (!index) throw unavailable();
+    const shopper: CommonInput = {
+      channel: input.channel,
+      locale: input.locale,
+      filters: input.filters,
+      facets: input.facets,
+      per_page: 1,
+    };
+    const planned = await plan(
+      shopper,
+      context,
+      channel,
+      index,
+      query,
+      { kind: 'search', query },
+      baseFilters(ports.now()),
+      [],
+    );
+    const body = await respond(planned, false, started);
+    return { total: body.total, facets: body.facets, active_filters: body.active_filters };
+  };
+
+  return { search, list, facets };
 }
