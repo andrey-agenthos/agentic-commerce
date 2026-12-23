@@ -969,3 +969,229 @@ export const storefrontLoyaltyLedger = registry.define({
   permissions: [],
   http: { method: 'GET', path: '/loyalty/me/ledger' },
 });
+
+// ---------------------------------------------------------------------------------------------
+// F20.4 earn rules (§5.6, §9.3), part 1
+
+export const LOYALTY_EARN_RULE_TYPE_VALUES = [
+  'purchase',
+  'signup',
+  'newsletter_opt_in',
+  'first_order',
+  'review',
+  'photo_review',
+  'birthday',
+  'account_anniversary',
+  'social_follow',
+  'custom_event',
+] as const;
+
+const ProductSelector = z
+  .object({
+    product_ids: z.array(Ref).max(500).optional(),
+    variant_ids: z.array(Ref).max(500).optional(),
+    category_ids: z.array(Ref).max(100).optional(),
+    collection_ids: z.array(Ref).max(100).optional(),
+    brand_ids: z.array(Ref).max(100).optional(),
+    tag_ids: z.array(Ref).max(100).optional(),
+  })
+  .strict();
+
+export const LoyaltyRuleConditionsSchema = z
+  .object({
+    channel_ids: z.array(Ref).max(50).optional(),
+    tier_ids: z.array(Ref).max(20).optional(),
+    segment_ids: z.array(Ref).max(20).optional(),
+    min_order_amount: z.record(z.string().length(3), Money).optional(),
+    products: z
+      .object({ include: ProductSelector.optional(), exclude: ProductSelector.optional() })
+      .strict()
+      .optional(),
+    order_number_in_lifetime: z
+      .object({ op: z.enum(['eq', 'gte', 'lte']), value: z.number().int().min(1) })
+      .optional(),
+    review: z.record(z.string(), z.unknown()).optional(),
+    event: z.record(z.string(), z.unknown()).optional(),
+    birthday: z.record(z.string(), z.unknown()).optional(),
+    anniversary: z.record(z.string(), z.unknown()).optional(),
+    social: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export const LoyaltyEarnRuleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  rule_type: z.enum(LOYALTY_EARN_RULE_TYPE_VALUES),
+  award_mode: z.enum(['fixed', 'per_currency_unit', 'multiplier']),
+  points_fixed: z.number().int().nullable(),
+  points_per_unit_override: z.string().nullable(),
+  multiplier: z.string().nullable(),
+  scope: z.enum(['order', 'line']),
+  conditions: LoyaltyRuleConditionsSchema,
+  stacking: z.enum(['max', 'multiply']),
+  priority: z.number().int(),
+  is_active: z.boolean(),
+  starts_at: Timestamp.nullable(),
+  ends_at: Timestamp.nullable(),
+  cap_count_per_member: z.number().int().nullable(),
+  cap_points_per_member: z.number().int().nullable(),
+  cap_period: z.enum(['day', 'week', 'month', 'year', 'lifetime']).nullable(),
+  budget_points_total: z.number().int().nullable(),
+  awarded_points_total: z.number().int(),
+  awarded_count: z.number().int(),
+  pending_override: z.enum(['program_default', 'immediate']),
+  expiry_months_override: z.number().int().nullable(),
+  show_in_storefront: z.boolean(),
+  storefront_action: z.record(z.string(), z.unknown()).nullable(),
+  is_system: z.boolean(),
+  version: z.number().int(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+});
+export type LoyaltyEarnRule = z.infer<typeof LoyaltyEarnRuleSchema>;
+
+const RuleFields = {
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(500).nullable().optional(),
+  award_mode: z.enum(['fixed', 'per_currency_unit', 'multiplier']),
+  points_fixed: z.number().int().min(1).max(1_000_000).nullable().optional(),
+  points_per_unit_override: Decimal.nullable().optional(),
+  multiplier: Decimal.nullable().optional(),
+  scope: z.enum(['order', 'line']).optional(),
+  conditions: LoyaltyRuleConditionsSchema.optional(),
+  stacking: z.enum(['max', 'multiply']).optional(),
+  priority: z.number().int().min(0).max(10_000).optional(),
+  is_active: z.boolean().optional(),
+  starts_at: Timestamp.nullable().optional(),
+  ends_at: Timestamp.nullable().optional(),
+  cap_count_per_member: z.number().int().min(1).nullable().optional(),
+  cap_points_per_member: z.number().int().min(1).nullable().optional(),
+  cap_period: z.enum(['day', 'week', 'month', 'year', 'lifetime']).nullable().optional(),
+  budget_points_total: z.number().int().min(1).nullable().optional(),
+  pending_override: z.enum(['program_default', 'immediate']).optional(),
+  expiry_months_override: z.number().int().min(1).max(120).nullable().optional(),
+  show_in_storefront: z.boolean().optional(),
+  storefront_action: z.record(z.string(), z.unknown()).nullable().optional(),
+};
+
+export const loyaltyEarnRuleList = registry.define({
+  name: 'loyalty_earn_rule.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List loyalty earn rules',
+  summary:
+    'The earn rules of the program by priority: the system purchase rule, purchase multipliers and bonuses, and the other ways to earn. Narrow by `rule_type`, `is_active` or `active_at` (rules whose window contains it).',
+  input: listInput({
+    rule_type: z.enum(LOYALTY_EARN_RULE_TYPE_VALUES).optional(),
+    is_active: z.boolean().optional(),
+    active_at: Timestamp.optional(),
+  }),
+  output: listOutput(LoyaltyEarnRuleSchema),
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/earn-rules' },
+});
+
+export const loyaltyEarnRuleGet = registry.define({
+  name: 'loyalty_earn_rule.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a loyalty earn rule',
+  summary: 'One earn rule by id (`ler_…`).',
+  input: z.object({ id: Ref }),
+  output: LoyaltyEarnRuleSchema,
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/earn-rules/{id}' },
+});
+
+export const loyaltyEarnRuleCreate = registry.define({
+  name: 'loyalty_earn_rule.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a loyalty earn rule',
+  summary:
+    'Adds an earn rule. Purchase rules are multipliers (order or line scope), per-unit rates (line scope) or fixed bonuses; the other types award fixed points (LOYALTY_RULE_INVALID otherwise). Campaign windows are evaluated against the order placement time.',
+  input: z.object({ rule_type: z.enum(LOYALTY_EARN_RULE_TYPE_VALUES), ...RuleFields }),
+  output: LoyaltyEarnRuleSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/earn-rules', success: 201 },
+});
+
+export const loyaltyEarnRuleUpdate = registry.define({
+  name: 'loyalty_earn_rule.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a loyalty earn rule',
+  summary:
+    'Changes an earn rule; `expected_version` guards concurrent edits. Of the system purchase rule only the rate (`points_per_unit_override`), name and description change.',
+  input: z.object({
+    id: Ref,
+    expected_version: z.number().int().optional(),
+    ...RuleFields,
+    name: RuleFields.name.optional(),
+    award_mode: RuleFields.award_mode.optional(),
+  }),
+  output: LoyaltyEarnRuleSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'PATCH', path: '/loyalty/earn-rules/{id}' },
+});
+
+export const loyaltyEarnRuleDelete = registry.define({
+  name: 'loyalty_earn_rule.delete',
+  surface: 'admin',
+  kind: 'delete',
+  title: 'Delete a loyalty earn rule',
+  summary:
+    'Removes an earn rule; a rule that already awarded points is deactivated instead (its ledger history stays). The system purchase rule cannot be deleted (DEPENDENCY).',
+  input: z.object({ id: Ref }),
+  output: z.object({ id: z.string(), deleted: z.boolean(), is_active: z.boolean() }),
+  permissions: ['loyalty:write'],
+  destructive: true,
+  http: { method: 'DELETE', path: '/loyalty/earn-rules/{id}' },
+});
+
+const earnRuleEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F20',
+    subjectType: 'loyalty_earn_rule',
+    description,
+    data: z.object({
+      id: z.string(),
+      name: z.string(),
+      rule_type: z.string(),
+      award_mode: z.string(),
+      is_active: z.boolean(),
+    }),
+    sample: {
+      id: 'ler_winter_x2',
+      name: 'Winter ×2',
+      rule_type: 'purchase',
+      award_mode: 'multiplier',
+      is_active: true,
+    },
+    requiredPermission: 'loyalty:read',
+  });
+
+export const loyaltyEarnRuleCreated = earnRuleEvent(
+  'loyalty.earn_rule.created',
+  'An earn rule was added to the loyalty program.',
+);
+export const loyaltyEarnRuleUpdated = earnRuleEvent(
+  'loyalty.earn_rule.updated',
+  'An earn rule changed (also when it was deactivated instead of deleted).',
+);
+export const loyaltyEarnRuleDeleted = earnRuleEvent(
+  'loyalty.earn_rule.deleted',
+  'An earn rule that never awarded points was deleted.',
+);
+
+export const loyaltyEarnRuleBudgetExhausted = eventRegistry.define({
+  type: 'loyalty.earn_rule.budget_exhausted',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_earn_rule',
+  description: 'An earn rule used up its points budget and was deactivated (BR-F20-17).',
+  data: z.object({ earn_rule_id: z.string(), budget_points_total: z.number().int() }),
+  sample: { earn_rule_id: 'ler_winter_x2', budget_points_total: 100000 },
+  requiredPermission: 'loyalty:read',
+});

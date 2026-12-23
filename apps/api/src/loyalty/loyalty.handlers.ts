@@ -47,6 +47,7 @@ import {
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { createSystemRule } from './earn-rules.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
 import {
   creditPoints,
@@ -593,6 +594,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         .onConflictDoNothing()
         .returning();
       if (!row) throw loyaltyError('LOYALTY_PROGRAM_EXISTS');
+      await createSystemRule(row.id, context);
       if (resolved.length > 0) {
         await db.insert(schema.loyaltyProgramChannel).values(
           resolved.map((channel) => ({

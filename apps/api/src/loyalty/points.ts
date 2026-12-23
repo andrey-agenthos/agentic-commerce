@@ -30,6 +30,7 @@ type Common = {
   orderId?: string | null;
   relatedEntryId?: string | null;
   ruleType?: string | null;
+  earnRuleId?: string | null;
   reasonCode?: string | null;
   note?: string | null;
   isNotePublic?: boolean;
@@ -158,6 +159,7 @@ function ledgerValues(input: Common, member: MemberRow) {
     order_id: input.orderId ?? null,
     related_entry_id: input.relatedEntryId ?? null,
     rule_type: input.ruleType ?? null,
+    earn_rule_id: input.earnRuleId ?? null,
     reason_code: input.reasonCode ?? null,
     note: input.note ?? null,
     is_note_public: input.isNotePublic ?? false,
@@ -175,6 +177,8 @@ export async function creditPoints(
     status: 'available' | 'pending';
     availableAt: Date | null;
     expiresInDays?: number | null;
+    /** F20.4 `expiry_months_override` of the earning rule. */
+    expiryMonthsOverride?: number | null;
     countsAsEarned?: boolean;
     /** Whether the credit counts as activity for `inactivity` expiry (purchase earn, BR-F20-05). */
     countsAsActivity?: boolean;
@@ -224,7 +228,9 @@ export async function creditPoints(
       available_at: availableAt,
       expires_at:
         input.status === 'available' && availableAt
-          ? computeExpiry(input.program, availableAt, input.expiresInDays)
+          ? input.expiryMonthsOverride
+            ? addMonthsEndOfDay(availableAt, input.expiryMonthsOverride)
+            : computeExpiry(input.program, availableAt, input.expiresInDays)
           : null,
     });
   }

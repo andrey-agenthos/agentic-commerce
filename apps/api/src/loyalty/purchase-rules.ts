@@ -1,0 +1,186 @@
+import type { Order } from '@commerce/contracts';
+import { and, db, eq, schema } from '@commerce/db';
+
+// F20.4 §8.2: purchase rules on top of the channel rate (part 1). Tier multipliers stay 1 until
+// F20.6; rules that need tiers, segments or the lifetime order number do not apply yet.
+
+type RuleRow = schema.LoyaltyEarnRuleRow;
+type Selector = Partial<Record<string, string[]>>;
+type Conditions = {
+  channel_ids?: string[];
+  tier_ids?: string[];
+  segment_ids?: string[];
+  min_order_amount?: Record<string, string>;
+  order_number_in_lifetime?: unknown;
+  products?: { include?: Selector; exclude?: Selector };
+};
+type Line = { product_id: string | null; variant_id: string | null };
+
+const SUPPORTED_SELECTORS = new Set(['product_ids', 'variant_ids']);
+/** Scaled integers: rate × 10⁴, multipliers × 10³, money in minor units (× 10²). */
+const RATE = 10_000n;
+const MULT = 1_000n;
+const MAX_CAMPAIGN = 10n * MULT;
+
+export const scaled = (value: string, scale: bigint) =>
+  BigInt(Math.round(Number(value) * Number(scale)));
+
+export async function purchaseRules(programId: string) {
+  const rows = await db
+    .select()
+    .from(schema.loyaltyEarnRule)
+    .where(
+      and(
+        eq(schema.loyaltyEarnRule.program_id, programId),
+        eq(schema.loyaltyEarnRule.rule_type, 'purchase'),
+      ),
+    );
+  return {
+    system: rows.find((rule) => rule.is_system) ?? null,
+    rules: rows.filter((rule) => !rule.is_system && rule.is_active),
+  };
+}
+
+/** Whether a rule applies to the order (window at placement, channel, minimum basis). */
+export function ruleMatchesOrder(
+  rule: RuleRow,
+  order: Pick<Order, 'channel' | 'currency'>,
+  basisTotalMinor: number,
+  placedAt: Date,
+): boolean {
+  if (rule.starts_at && rule.starts_at > placedAt) return false;
+  if (rule.ends_at && rule.ends_at <= placedAt) return false;
+  if (rule.budget_points_total !== null && rule.awarded_points_total >= rule.budget_points_total) {
+    return false;
+  }
+  const conditions = rule.conditions as Conditions;
+  if (conditions.channel_ids?.length && !conditions.channel_ids.includes(order.channel.id)) {
+    return false;
+  }
+  if (
+    (conditions.tier_ids?.length ?? 0) > 0 ||
+    (conditions.segment_ids?.length ?? 0) > 0 ||
+    conditions.order_number_in_lifetime !== undefined
+  ) {
+    return false;
+  }
+  const minimum = conditions.min_order_amount?.[order.currency];
+  if (minimum !== undefined && basisTotalMinor < Math.round(Number(minimum) * 100)) return false;
+  return true;
+}
+
+/** The product selector of a rule: product and variant ids (other selectors never match yet). */
+export function ruleMatchesLine(rule: RuleRow, line: Line): boolean {
+  const products = (rule.conditions as Conditions).products;
+  const matches = (selector: Selector | undefined): boolean | null => {
+    const keys = Object.entries(selector ?? {}).filter(([, ids]) => (ids?.length ?? 0) > 0);
+    if (keys.length === 0) return null;
+    if (keys.some(([key]) => !SUPPORTED_SELECTORS.has(key))) return false;
+    return keys.some(([key, ids]) => {
+      const value = key === 'product_ids' ? line.product_id : line.variant_id;
+      return value !== null && (ids ?? []).includes(value);
+    });
+  };
+  if (matches(products?.exclude) === true) return false;
+  return matches(products?.include) ?? true;
+}
+
+export type RatedLine = {
+  line_id: string;
+  basis: string;
+  basis_minor: number;
+  quantity: number;
+  rate: string;
+  line_mult: string;
+  points: string;
+  rule_ids?: string[];
+};
+
+/**
+ * §8.2 base points of the purchase rule: per line the best per-unit override and line multiplier,
+ * shipping at the channel rate, then the order campaign multiplier (max ⨯ Π multiply, ≤ 10).
+ * Returns the product in points × 10¹² for exact rounding.
+ */
+export function ratePurchase(
+  rules: RuleRow[],
+  channelRate: string,
+  lines: { line_id: string; basis: string; basis_minor: number; quantity: number; line: Line }[],
+  shippingMinor: number,
+  publicId: (id: string) => string,
+) {
+  const baseRate = scaled(channelRate, RATE);
+  let raw = 0n; // points × 10⁹ (minor × rate⁴ × mult³)
+  const rated: RatedLine[] = lines.map((entry) => {
+    const matching = rules.filter(
+      (rule) => rule.scope === 'line' && ruleMatchesLine(rule, entry.line),
+    );
+    const perUnit = matching.filter(
+      (rule) => rule.award_mode === 'per_currency_unit' && rule.points_per_unit_override !== null,
+    );
+    const multipliers = matching.filter(
+      (rule) => rule.award_mode === 'multiplier' && rule.multiplier !== null,
+    );
+    const rate = perUnit.reduce(
+      (best, rule) => {
+        const value = scaled(rule.points_per_unit_override ?? '0', RATE);
+        return value > best ? value : best;
+      },
+      perUnit.length > 0 ? 0n : baseRate,
+    );
+    const lineMult = multipliers.reduce((best, rule) => {
+      const value = scaled(rule.multiplier ?? '1', MULT);
+      return value > best ? value : best;
+    }, MULT);
+    const points = BigInt(entry.basis_minor) * rate * lineMult;
+    raw += points;
+    const ruleIds = [...perUnit, ...multipliers].map((rule) => publicId(rule.id));
+    return {
+      line_id: entry.line_id,
+      basis: entry.basis,
+      basis_minor: entry.basis_minor,
+      quantity: entry.quantity,
+      rate: (Number(rate) / Number(RATE)).toFixed(4),
+      line_mult: (Number(lineMult) / Number(MULT)).toFixed(3),
+      points: (Number(points) / 1e9).toFixed(4),
+      ...(ruleIds.length > 0 ? { rule_ids: ruleIds } : {}),
+    };
+  });
+  raw += BigInt(shippingMinor) * baseRate * MULT;
+
+  const campaign = rules.filter(
+    (rule) =>
+      rule.scope === 'order' && rule.award_mode === 'multiplier' && rule.multiplier !== null,
+  );
+  const best = campaign
+    .filter((rule) => rule.stacking === 'max')
+    .reduce((top, rule) => {
+      const value = scaled(rule.multiplier ?? '1', MULT);
+      return value > top ? value : top;
+    }, MULT);
+  let campaignMult = campaign
+    .filter((rule) => rule.stacking === 'multiply')
+    .reduce((product, rule) => (product * scaled(rule.multiplier ?? '1', MULT)) / MULT, best);
+  if (campaignMult > MAX_CAMPAIGN) campaignMult = MAX_CAMPAIGN;
+  const applied = [
+    ...new Set([
+      ...rated.flatMap((line) => line.rule_ids ?? []),
+      ...campaign.map((rule) => publicId(rule.id)),
+    ]),
+  ];
+  return {
+    lines: rated,
+    product: raw * campaignMult, // points × 10¹²
+    raw: (Number(raw) / 1e9).toFixed(4),
+    campaign_mult: (Number(campaignMult) / Number(MULT)).toFixed(3),
+    applied_rule_ids: applied,
+  };
+}
+
+/** Rounds `product / unit` with the program's rounding mode. */
+export function roundScaled(product: bigint, unit: bigint, mode: string): number {
+  const whole = product / unit;
+  const rest = product % unit;
+  if (mode === 'ceil' && rest > 0n) return Number(whole + 1n);
+  if (mode === 'round_half_up' && rest * 2n >= unit) return Number(whole + 1n);
+  return Number(whole);
+}

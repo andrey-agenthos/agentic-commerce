@@ -511,3 +511,84 @@ export const loyaltyOrderWork = pgTable(
 );
 
 export type LoyaltyOrderWorkRow = typeof loyaltyOrderWork.$inferSelect;
+
+export const LOYALTY_EARN_RULE_TYPES = [
+  'purchase',
+  'signup',
+  'newsletter_opt_in',
+  'first_order',
+  'review',
+  'photo_review',
+  'birthday',
+  'account_anniversary',
+  'social_follow',
+  'custom_event',
+] as const;
+export type LoyaltyEarnRuleType = (typeof LOYALTY_EARN_RULE_TYPES)[number];
+export const LOYALTY_AWARD_MODES = ['fixed', 'per_currency_unit', 'multiplier'] as const;
+export const LOYALTY_CAP_PERIODS = ['day', 'week', 'month', 'year', 'lifetime'] as const;
+
+/** F20.4 §5.6: earning actions, purchase multipliers and campaigns of the program. */
+export const loyaltyEarnRule = pgTable(
+  'loyalty_earn_rule',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    program_id: uuid('program_id')
+      .notNull()
+      .references(() => loyaltyProgram.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    rule_type: text('rule_type').$type<LoyaltyEarnRuleType>().notNull(),
+    award_mode: text('award_mode').$type<(typeof LOYALTY_AWARD_MODES)[number]>().notNull(),
+    points_fixed: integer('points_fixed'),
+    points_per_unit_override: numeric('points_per_unit_override', { precision: 12, scale: 4 }),
+    multiplier: numeric('multiplier', { precision: 6, scale: 3 }),
+    scope: text('scope').$type<'order' | 'line'>().notNull().default('order'),
+    conditions: jsonb('conditions').$type<Record<string, unknown>>().notNull().default({}),
+    stacking: text('stacking').$type<'max' | 'multiply'>().notNull().default('max'),
+    priority: integer('priority').notNull().default(100),
+    is_active: boolean('is_active').notNull().default(true),
+    starts_at: timestamptz('starts_at'),
+    ends_at: timestamptz('ends_at'),
+    cap_count_per_member: integer('cap_count_per_member'),
+    cap_points_per_member: integer('cap_points_per_member'),
+    cap_period: text('cap_period').$type<(typeof LOYALTY_CAP_PERIODS)[number]>(),
+    budget_points_total: bigint('budget_points_total', { mode: 'number' }),
+    awarded_points_total: bigint('awarded_points_total', { mode: 'number' }).notNull().default(0),
+    awarded_count: bigint('awarded_count', { mode: 'number' }).notNull().default(0),
+    pending_override: text('pending_override')
+      .$type<'program_default' | 'immediate'>()
+      .notNull()
+      .default('program_default'),
+    expiry_months_override: integer('expiry_months_override'),
+    show_in_storefront: boolean('show_in_storefront').notNull().default(true),
+    storefront_action: jsonb('storefront_action').$type<Record<string, unknown>>(),
+    is_system: boolean('is_system').notNull().default(false),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('loyalty_earn_rule_type').on(t.environment_id, t.program_id, t.rule_type, t.is_active),
+    index('loyalty_earn_rule_window').on(t.environment_id, t.starts_at, t.ends_at),
+    uniqueIndex('loyalty_earn_rule_system')
+      .on(t.environment_id, t.program_id)
+      .where(sql`${t.is_system}`),
+    check('loyalty_earn_rule_type', sql`${t.rule_type} in (${inList(LOYALTY_EARN_RULE_TYPES)})`),
+    check('loyalty_earn_rule_mode', sql`${t.award_mode} in (${inList(LOYALTY_AWARD_MODES)})`),
+    check(
+      'loyalty_earn_rule_values',
+      sql`(${t.points_fixed} is null or ${t.points_fixed} between 1 and 1000000)
+        and (${t.multiplier} is null or ${t.multiplier} between 1.001 and 10)
+        and (${t.points_per_unit_override} is null or ${t.points_per_unit_override} > 0)
+        and (${t.ends_at} is null or ${t.starts_at} is null or ${t.ends_at} > ${t.starts_at})
+        and (${t.priority} between 0 and 10000)
+        and (${t.expiry_months_override} is null or ${t.expiry_months_override} between 1 and 120)`,
+    ),
+    check(
+      'loyalty_earn_rule_cap',
+      sql`(${t.cap_count_per_member} is null and ${t.cap_points_per_member} is null) or ${t.cap_period} is not null`,
+    ),
+  ],
+);
+
+export type LoyaltyEarnRuleRow = typeof loyaltyEarnRule.$inferSelect;

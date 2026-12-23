@@ -4,6 +4,11 @@ import {
   storefrontLoyaltyMe,
   storefrontLoyaltyOptOut,
   storefrontLoyaltyProgram,
+  loyaltyEarnRuleCreate,
+  loyaltyEarnRuleDelete,
+  loyaltyEarnRuleGet,
+  loyaltyEarnRuleList,
+  loyaltyEarnRuleUpdate,
   loyaltyLedgerList,
   loyaltyLotList,
   loyaltyMemberRecalculate,
@@ -36,6 +41,7 @@ import {
 } from '@nestjs/common';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { LOYALTY_POINTS_JOB, loyaltyPointsTick } from './jobs.js';
+import { earnRuleHandlers } from './earn-rules.js';
 import { loyaltyHandlers } from './loyalty.handlers.js';
 import {
   resolveLoyaltyDependencies,
@@ -82,6 +88,12 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyMemberOptOut, h.memberOptOut);
     this.handlers.implement(loyaltyPointsAdjust, h.pointsAdjust);
     this.handlers.implement(loyaltyLedgerList, h.ledgerList);
+    const rules = earnRuleHandlers(this.deps);
+    this.handlers.implement(loyaltyEarnRuleList, rules.ruleList);
+    this.handlers.implement(loyaltyEarnRuleGet, rules.ruleGet);
+    this.handlers.implement(loyaltyEarnRuleCreate, rules.ruleCreate);
+    this.handlers.implement(loyaltyEarnRuleUpdate, rules.ruleUpdate);
+    this.handlers.implement(loyaltyEarnRuleDelete, rules.ruleDelete);
     this.handlers.implement(loyaltyLotList, h.lotList);
     this.handlers.implement(loyaltyMemberRecalculate, h.memberRecalculate);
     this.handlers.implement(storefrontLoyaltyProgram, h.storefrontProgram);
