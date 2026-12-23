@@ -750,3 +750,92 @@ export const loyaltyPointsExpiring = eventRegistry.define({
   },
   requiredPermission: 'loyalty:read',
 });
+
+export const loyaltyPointsEarned = eventRegistry.define({
+  type: 'loyalty.points_earned',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description:
+    'A member earned points (purchase or another earn rule), pending until `available_at` or available now.',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    ledger_entry_id: z.string(),
+    points: z.number().int(),
+    status: z.enum(['pending', 'available']),
+    earn_rule_id: z.string().nullable(),
+    rule_type: z.string(),
+    source_type: z.string(),
+    source_id: z.string().nullable(),
+    order_id: z.string().nullable(),
+    available_at: z.string().nullable(),
+    expires_at: z.string().nullable(),
+    breakdown_summary: z
+      .object({
+        basis: z.string(),
+        currency: z.string(),
+        multipliers: z.array(z.record(z.string(), z.unknown())),
+      })
+      .nullable(),
+    balance_after: z.object({ available: z.number().int(), pending: z.number().int() }),
+  }),
+  sample: {
+    member_id: 'lmb_7Hk2',
+    customer_id: 'cus_2Lm9',
+    ledger_entry_id: 'lle_9Qw1',
+    points: 412,
+    status: 'pending',
+    earn_rule_id: null,
+    rule_type: 'purchase',
+    source_type: 'order',
+    source_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    available_at: '2026-12-19T10:00:00.000Z',
+    expires_at: null,
+    breakdown_summary: { basis: '412.50', currency: 'BAM', multipliers: [] },
+    balance_after: { available: 1240, pending: 722 },
+  },
+  requiredPermission: 'loyalty:read',
+});
+
+export const loyaltyPointsReversed = eventRegistry.define({
+  type: 'loyalty.points_reversed',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description:
+    'Earned points were taken back (order cancelled or refunded) or redeemed points restored.',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    ledger_entry_id: z.string(),
+    related_entry_id: z.string().nullable(),
+    points: z.number().int(),
+    direction: z.enum(['earn_reversed', 'redemption_restored']),
+    reason: z.enum([
+      'order_cancelled',
+      'order_refunded',
+      'return_completed',
+      'review_removed',
+      'redemption_cancelled',
+      'voucher_expired',
+    ]),
+    order_id: z.string().nullable(),
+    refund_id: z.string().nullable(),
+    debt_after: z.number().int(),
+    balance_after: z.object({ available: z.number().int(), pending: z.number().int() }),
+  }),
+  sample: {
+    member_id: 'lmb_7Hk2',
+    customer_id: 'cus_2Lm9',
+    ledger_entry_id: 'lle_4Rt8',
+    related_entry_id: 'lle_9Qw1',
+    points: 206,
+    direction: 'earn_reversed',
+    reason: 'order_refunded',
+    order_id: 'ord_2KqX7mQ2nWc9RtYb1KzLpE',
+    refund_id: 'rfd_8Hh2',
+    debt_after: 0,
+    balance_after: { available: 1240, pending: 516 },
+  },
+  requiredPermission: 'loyalty:read',
+});

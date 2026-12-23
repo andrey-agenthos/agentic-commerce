@@ -5,7 +5,7 @@ import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loyaltyEnrollmentConsumer } from '../src/consumers/loyalty.js';
 
-/** F20.1 BR-F20-03 / BR-F20-06: customer events enroll and close loyalty members. */
+/** F20.1 BR-F20-03 / BR-F20-06: customer events enroll and close loyalty members; F20.3: order events are queued. */
 
 const orgId = newId();
 const envId = newId();
@@ -140,6 +140,40 @@ describe('loyalty enrollment by customer events (F20.1)', () => {
       'loyalty.member.closed',
       'loyalty.member.enrolled',
       'loyalty.member.enrolled',
+    ]);
+  });
+});
+
+describe('loyalty order work (F20.3)', () => {
+  it('queues each order event once for the points job', async () => {
+    const orderId = newId();
+    const event = (type: string, data: Record<string, unknown>) =>
+      ({
+        ...customerEvent(type, orderId, {}),
+        subject: { type: 'order', id: orderId },
+        data,
+      }) as EventEnvelope;
+    const ord = encodePublicId('ord', orderId);
+    await handle(event('order.paid', { id: ord }));
+    await handle(event('order.paid', { id: ord }));
+    await handle(event('order.refunded', { order: { id: ord }, refund: { id: 'rfd_1' } }));
+    await handle(
+      event('order.fulfillment.delivered', { order: { id: ord }, fulfillment: { id: 'ful_1' } }),
+    );
+    await handle(event('order.updated', { id: ord }));
+    const rows = await runInScope(
+      scope,
+      async () =>
+        (
+          await db.execute<{ kind: string; ref: string }>(
+            sql`select kind, ref from loyalty_order_work where order_id = ${orderId} order by kind`,
+          )
+        ).rows,
+    );
+    expect(rows).toEqual([
+      { kind: 'delivered', ref: 'ful_1' },
+      { kind: 'paid', ref: 'paid' },
+      { kind: 'refunded', ref: 'rfd_1' },
     ]);
   });
 });

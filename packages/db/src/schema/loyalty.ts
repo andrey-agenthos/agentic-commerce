@@ -470,3 +470,44 @@ export const loyaltyPointsLot = pgTable(
 
 export type LoyaltyPointsLedgerRow = typeof loyaltyPointsLedger.$inferSelect;
 export type LoyaltyPointsLotRow = typeof loyaltyPointsLot.$inferSelect;
+
+/** What the order work queue asks the points job to do with an order (F20.3). */
+export const LOYALTY_ORDER_WORK_KINDS = [
+  'paid',
+  'fulfilled',
+  'delivered',
+  'cancelled',
+  'refunded',
+] as const;
+export type LoyaltyOrderWorkKind = (typeof LOYALTY_ORDER_WORK_KINDS)[number];
+
+/**
+ * F20.3: order events (F18) queued by the worker consumer `loyalty` for the API points job, which
+ * reads the order through `order.get` and earns or reverses purchase points. One row per order,
+ * kind and reference (event or refund id), so a redelivered event is queued once.
+ */
+export const loyaltyOrderWork = pgTable(
+  'loyalty_order_work',
+  {
+    id: uuid('id').primaryKey(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    order_id: uuid('order_id').notNull(),
+    kind: text('kind').$type<LoyaltyOrderWorkKind>().notNull(),
+    ref: text('ref').notNull(),
+    occurred_at: timestamptz('occurred_at').notNull(),
+    attempts: smallint('attempts').notNull().default(0),
+    last_error: text('last_error'),
+    processed_at: timestamptz('processed_at'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('loyalty_order_work_unique').on(t.environment_id, t.order_id, t.kind, t.ref),
+    index('loyalty_order_work_due')
+      .on(t.environment_id, t.created_at)
+      .where(sql`${t.processed_at} is null`),
+    check('loyalty_order_work_kind', sql`${t.kind} in (${inList(LOYALTY_ORDER_WORK_KINDS)})`),
+  ],
+);
+
+export type LoyaltyOrderWorkRow = typeof loyaltyOrderWork.$inferSelect;

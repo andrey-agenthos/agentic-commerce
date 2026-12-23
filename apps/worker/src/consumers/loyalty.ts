@@ -8,6 +8,7 @@ import { emitEvent, type ConsumerDefinition } from '@commerce/events';
  *   program is active and enrolls automatically (a guest converted to an account counts too). A
  *   customer who opted out is not enrolled again.
  * - `customer.deleted` closes the member. Expiring the remaining points is the ledger's (F20.2).
+ * - F18 order events are queued for the API points job (F20.3, `queueOrderWork`).
  */
 
 type CustomerData = { id?: string; is_guest_profile?: boolean; status?: string };
@@ -78,15 +79,56 @@ export async function closeFromCustomerDeleted(envelope: EventEnvelope): Promise
   return closed.rows.length > 0;
 }
 
+const ORDER_WORK: Record<string, string> = {
+  'order.paid': 'paid',
+  'order.fulfilled': 'fulfilled',
+  'order.fulfillment.delivered': 'delivered',
+  'order.cancelled': 'cancelled',
+  'order.refunded': 'refunded',
+};
+
+type OrderEventData = {
+  id?: string;
+  order?: { id?: string };
+  refund?: { id?: string };
+  fulfillment?: { id?: string };
+};
+
+/**
+ * F20.3: an order event becomes a row of `loyalty_order_work` for the API points job, which reads
+ * the order and earns or reverses purchase points. Only queued while a program runs.
+ */
+export async function queueOrderWork(envelope: EventEnvelope): Promise<boolean> {
+  const kind = ORDER_WORK[envelope.type];
+  if (!kind) return false;
+  const data = (envelope.data ?? {}) as OrderEventData;
+  const orderId = decodePublicId('ord', String(data.order?.id ?? data.id));
+  if (!orderId) return false;
+  const ref =
+    kind === 'refunded'
+      ? (data.refund?.id ?? envelope.id)
+      : kind === 'delivered'
+        ? (data.fulfillment?.id ?? envelope.id)
+        : kind;
+  const inserted = await db.execute(sql`
+    insert into loyalty_order_work (id, order_id, kind, ref, occurred_at)
+    select gen_random_uuid(), ${orderId}::uuid, ${kind}, ${ref}, ${envelope.occurred_at}::timestamptz
+     where exists (select 1 from loyalty_program p where p.status in ('active', 'paused'))
+    on conflict (environment_id, order_id, kind, ref) do nothing`);
+  return (inserted.rowCount ?? 0) > 0;
+}
+
 export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
   key: 'loyalty',
-  types: ['customer.created', 'customer.updated', 'customer.deleted'],
+  types: ['customer.created', 'customer.updated', 'customer.deleted', ...Object.keys(ORDER_WORK)],
   async handle(envelope, { scope }) {
     if (scope.kind !== 'environment') return;
     await runInScope(scope, () =>
-      envelope.type === 'customer.deleted'
-        ? closeFromCustomerDeleted(envelope)
-        : enrollFromCustomerEvent(envelope),
+      envelope.type in ORDER_WORK
+        ? queueOrderWork(envelope)
+        : envelope.type === 'customer.deleted'
+          ? closeFromCustomerDeleted(envelope)
+          : enrollFromCustomerEvent(envelope),
     );
   },
 };

@@ -1559,6 +1559,16 @@ Ledger and lots are built (migration `0110_loyalty_ledger`, `apps/api/src/loyalt
 - Archive with `force` does not expire balances yet.
 - Dashboard: the Members tab has **Adjust points** (direction, points, reason, note, public note, available now / allow debt, balance preview, BR-F20-50 note rule) and **History** (ledger: date, type, points, reason, balance after).
 
+### F20.3 as built (part 1)
+
+Purchase points (`apps/api/src/loyalty/order-earn.ts`, migration `0111_loyalty_order_work`):
+
+- **Order events through a queue:** the worker consumer `loyalty` writes `order.paid`, `order.fulfilled`, `order.fulfillment.delivered`, `order.cancelled` and `order.refunded` into `loyalty_order_work` (one row per order, kind and reference: refund id, fulfilment id), only while a program is active or paused. The points job drains it first in each run: it reads the order through F18 `order.get` and the return window through `channel_order_settings.get` (03 C-27), never F18 tables. A row that fails is retried up to 5 times and keeps its last error.
+- **Earn (§8.1–§8.3):** at `earn_trigger`, one `earn` entry per order (key `earn:order:{id}:purchase`, `rule_type = purchase`, `earn_rule_id` NULL until the system purchase rule of F20.4) from the line totals after discounts (net or gross), without gift lines, gift cards and `earn_excluded_product_kinds`, plus shipping when included; points = basis × `earn_points_per_unit` with `rounding_mode`, exact in minor units. `max_points_per_order` and `max_balance` truncate. Multipliers (line, campaign, tier) are 1 until F20.4 and F20.6. Not yet: the gift card / store credit tender exclusion, the first-order rule and the guest claim (AC-F20-32).
+- **Pending (BR-F20-13):** `immediate` ⇒ available; `fixed_days` ⇒ `paid_at + pending_days`; `return_window` ⇒ pending without date until delivery sets `max(paid_at + pending_days, delivered + return_window_days)`; `order.fulfilled` sets `fulfilled_at + delivery_fallback_days + return_window_days` while no delivery did. The points job releases them (§8.6).
+- **Reversal (§8.4):** cancellation reverses everything; a refund reverses pro rata to the refunded basis (line `quantity_refunded`, shipping by the share of shipping refunded), cumulative and ROUND_HALF_UP, from the order's own lot first and then FIFO; what cannot be taken becomes debt (`allow_debt`) or is written off. Refunds of amounts without quantities do not reduce the basis yet; `order.return.completed` and order edits (E9) come later.
+- Events `loyalty.points_earned` and `loyalty.points_reversed` are declared with the payloads of §10. AC-F20-01, 03 and 04 are tests (`loyalty-order-earn`).
+
 ## 16. Build slices
 
 | Slice | Scope | Depends on | Deliverables |

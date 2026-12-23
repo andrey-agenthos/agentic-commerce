@@ -2,9 +2,11 @@ import { encodePublicId } from '@commerce/contracts';
 import { and, db, eq, inArray, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
+import type { OperationHandlers } from '../gateway/handlers.js';
+import { drainOrderWork } from './order-earn.js';
 import { computeExpiry, debitPoints, llt, lle, refreshMemberCaches } from './points.js';
 
-// F20 §8.6 points jobs (slice F20.2): pending lots that are due become available, lots past their
+// F20 §8.6 points jobs (slices F20.2, F20.3): pending lots that are due become available, lots past their
 // expiry and balances of inactive members expire, and members are warned before points expire.
 // Every step is idempotent (ledger keys, lot status, the lot's `expiry_warnings_sent`), so the
 // job runs every 15 minutes rather than at fixed store-time hours.
@@ -24,7 +26,10 @@ const day = (date: Date) => date.toISOString().slice(0, 10);
 export type PointsTickResult = { released: number; expired: number; warned: number };
 
 /** Every environment with an active or paused program, each in its own scope. */
-export async function loyaltyPointsTick(now: Date = new Date()): Promise<PointsTickResult> {
+export async function loyaltyPointsTick(
+  now: Date = new Date(),
+  handlers?: OperationHandlers,
+): Promise<PointsTickResult> {
   const environments = await runCrossEnv('loyalty_points_scan', async () => {
     const found = await db.execute<Environment>(sql`
       select e.id, e.organization_id, e.store_id, e.type
@@ -40,7 +45,7 @@ export async function loyaltyPointsTick(now: Date = new Date()): Promise<PointsT
         organizationId: environment.organization_id,
         environmentId: environment.id,
       },
-      () => tickEnvironment(environment, now),
+      () => tickEnvironment(environment, now, handlers),
     );
     total.released += result.released;
     total.expired += result.expired;
@@ -49,9 +54,15 @@ export async function loyaltyPointsTick(now: Date = new Date()): Promise<PointsT
   return total;
 }
 
-async function tickEnvironment(environment: Environment, now: Date): Promise<PointsTickResult> {
+async function tickEnvironment(
+  environment: Environment,
+  now: Date,
+  handlers?: OperationHandlers,
+): Promise<PointsTickResult> {
   const [program] = await db.select().from(schema.loyaltyProgram).limit(1);
   if (!program) return { released: 0, expired: 0, warned: 0 };
+  // F20.3: queued order events first, so their lots take part in this run.
+  if (handlers) await drainOrderWork(handlers, environment, program, now);
   const released = await releasePending(environment, program, now);
   const expired =
     program.expiry_policy === 'fixed_lot'

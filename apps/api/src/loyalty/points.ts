@@ -28,6 +28,8 @@ type Common = {
   sourceType: LedgerRow['source_type'];
   sourceId?: string | null;
   orderId?: string | null;
+  relatedEntryId?: string | null;
+  ruleType?: string | null;
   reasonCode?: string | null;
   note?: string | null;
   isNotePublic?: boolean;
@@ -154,6 +156,8 @@ function ledgerValues(input: Common, member: MemberRow) {
     source_type: input.sourceType,
     source_id: input.sourceId ?? null,
     order_id: input.orderId ?? null,
+    related_entry_id: input.relatedEntryId ?? null,
+    rule_type: input.ruleType ?? null,
     reason_code: input.reasonCode ?? null,
     note: input.note ?? null,
     is_note_public: input.isNotePublic ?? false,

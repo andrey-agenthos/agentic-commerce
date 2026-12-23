@@ -85,12 +85,16 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     const connection = this.deps.jobsConnection;
     if (!connection) return;
     // F20.2 §8.6: release, expiry and expiry warnings of points.
-    this.#points = startJobProcessor(LOYALTY_POINTS_JOB, () => loyaltyPointsTick(), {
-      connection,
-      onError: (error: unknown) => {
-        this.#log.error(error instanceof Error ? error.stack : String(error));
+    this.#points = startJobProcessor(
+      LOYALTY_POINTS_JOB,
+      () => loyaltyPointsTick(new Date(), this.handlers),
+      {
+        connection,
+        onError: (error: unknown) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
       },
-    });
+    );
   }
 
   async onApplicationShutdown(): Promise<void> {
