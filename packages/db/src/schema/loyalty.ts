@@ -25,6 +25,7 @@ import {
 } from '../columns.js';
 import { channel } from './channels.js';
 import { customer } from './customers.js';
+import { giftCard, storeCreditAccount, voucher, voucherCode } from './discounts.js';
 import { environment } from './tenancy.js';
 
 // F20 §5.1, §5.2, §5.5 (slice F20.1): the loyalty program, its channels and its members. The
@@ -735,3 +736,190 @@ export const loyaltyTierHistory = pgTable(
 
 export type LoyaltyTierRow = typeof loyaltyTier.$inferSelect;
 export type LoyaltyTierHistoryRow = typeof loyaltyTierHistory.$inferSelect;
+
+// F20 §5.7 and §5.10 (slice F20.8, part 1): the rewards catalog and the redemptions of points. The
+// codes, gift cards and store credit a redemption issues are F13's; F20 keeps their ids only.
+
+export const LOYALTY_REWARD_TYPES = [
+  'fixed_amount_off',
+  'percent_off',
+  'free_shipping',
+  'free_product',
+  'gift_card',
+  'store_credit',
+  'custom',
+] as const;
+export type LoyaltyRewardType = (typeof LOYALTY_REWARD_TYPES)[number];
+export const LOYALTY_REWARD_REDEEM_IN = ['account', 'checkout', 'both'] as const;
+export const LOYALTY_REWARD_STATUSES = ['active', 'inactive', 'archived'] as const;
+export const LOYALTY_LIMIT_PERIODS = ['day', 'week', 'month', 'year', 'lifetime'] as const;
+
+/** §5.7 `loyalty_reward`: a reward members buy with points. */
+export const loyaltyReward = pgTable(
+  'loyalty_reward',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    program_id: uuid('program_id')
+      .notNull()
+      .references(() => loyaltyProgram.id),
+    name: text('name').notNull(),
+    description: text('description'),
+    reward_type: text('reward_type').$type<LoyaltyRewardType>().notNull(),
+    points_cost: integer('points_cost').notNull(),
+    value_by_currency: jsonb('value_by_currency').$type<Record<string, string>>(),
+    percent_value: numeric('percent_value', { precision: 7, scale: 4 }),
+    max_discount_by_currency: jsonb('max_discount_by_currency').$type<Record<string, string>>(),
+    free_product_variant_ids: uuid('free_product_variant_ids').array(),
+    voucher_template_id: uuid('voucher_template_id').references(() => voucher.id, {
+      onDelete: 'set null',
+    }),
+    voucher_validity_days: integer('voucher_validity_days').notNull().default(90),
+    min_order_by_currency: jsonb('min_order_by_currency').$type<Record<string, string>>(),
+    redeem_in: text('redeem_in')
+      .$type<(typeof LOYALTY_REWARD_REDEEM_IN)[number]>()
+      .notNull()
+      .default('both'),
+    channel_ids: uuid('channel_ids').array(),
+    tier_ids: uuid('tier_ids').array(),
+    min_tier_rank: smallint('min_tier_rank'),
+    max_per_member: integer('max_per_member'),
+    limit_period: text('limit_period').$type<(typeof LOYALTY_LIMIT_PERIODS)[number]>(),
+    stock_total: integer('stock_total'),
+    redeemed_count: integer('redeemed_count').notNull().default(0),
+    refund_points_on_expiry: boolean('refund_points_on_expiry').notNull().default(false),
+    status: text('status')
+      .$type<(typeof LOYALTY_REWARD_STATUSES)[number]>()
+      .notNull()
+      .default('active'),
+    starts_at: timestamptz('starts_at'),
+    ends_at: timestamptz('ends_at'),
+    sort: integer('sort').notNull().default(0),
+    fulfillment_instructions: text('fulfillment_instructions'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('loyalty_reward_program').on(t.environment_id, t.program_id, t.status, t.sort),
+    index('loyalty_reward_cost').on(t.environment_id, t.points_cost),
+    check('loyalty_reward_type', sql`${t.reward_type} in (${inList(LOYALTY_REWARD_TYPES)})`),
+    check('loyalty_reward_redeem_in', sql`${t.redeem_in} in (${inList(LOYALTY_REWARD_REDEEM_IN)})`),
+    check('loyalty_reward_status', sql`${t.status} in (${inList(LOYALTY_REWARD_STATUSES)})`),
+    check(
+      'loyalty_reward_limit_period',
+      sql`${t.limit_period} is null or ${t.limit_period} in (${inList(LOYALTY_LIMIT_PERIODS)})`,
+    ),
+    check(
+      'loyalty_reward_numbers',
+      sql`${t.points_cost} between 1 and 10000000 and ${t.voucher_validity_days} between 1 and 730 and (${t.percent_value} is null or ${t.percent_value} between 0.01 and 100) and (${t.max_per_member} is null or ${t.max_per_member} >= 1) and (${t.stock_total} is null or ${t.stock_total} >= 0) and ${t.redeemed_count} >= 0`,
+    ),
+    check(
+      'loyalty_reward_text',
+      sql`length(${t.name}) between 1 and 120 and (${t.description} is null or length(${t.description}) <= 1000) and (${t.fulfillment_instructions} is null or length(${t.fulfillment_instructions}) <= 2000)`,
+    ),
+  ],
+);
+
+export const LOYALTY_REDEMPTION_TYPES = [
+  'checkout_points',
+  'checkout_reward',
+  'account_voucher',
+  'gift_card',
+  'store_credit',
+  'custom',
+] as const;
+export type LoyaltyRedemptionType = (typeof LOYALTY_REDEMPTION_TYPES)[number];
+export const LOYALTY_REDEMPTION_STATUSES = [
+  'held',
+  'committed',
+  'issued',
+  'used',
+  'pending_fulfillment',
+  'fulfilled',
+  'released',
+  'expired',
+  'cancelled',
+  'reversed',
+  'partially_reversed',
+] as const;
+export type LoyaltyRedemptionStatus = (typeof LOYALTY_REDEMPTION_STATUSES)[number];
+
+/** §5.10 `loyalty_redemption`: points spent on a reward (account) or at checkout (F20.9). */
+export const loyaltyRedemption = pgTable(
+  'loyalty_redemption',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    program_id: uuid('program_id')
+      .notNull()
+      .references(() => loyaltyProgram.id),
+    member_id: uuid('member_id')
+      .notNull()
+      .references(() => loyaltyMember.id),
+    customer_id: uuid('customer_id')
+      .notNull()
+      .references(() => customer.id),
+    reward_id: uuid('reward_id').references(() => loyaltyReward.id),
+    redemption_type: text('redemption_type').$type<LoyaltyRedemptionType>().notNull(),
+    status: text('status').$type<LoyaltyRedemptionStatus>().notNull(),
+    points: integer('points').notNull(),
+    points_restored: integer('points_restored').notNull().default(0),
+    channel_id: uuid('channel_id').references(() => channel.id),
+    currency: char('currency', { length: 3 }),
+    discount_amount: numeric('discount_amount', { precision: 19, scale: 4 }),
+    point_value_amount: numeric('point_value_amount', { precision: 19, scale: 4 }),
+    checkout_id: uuid('checkout_id'),
+    order_id: uuid('order_id'),
+    voucher_code_id: uuid('voucher_code_id').references(() => voucherCode.id),
+    /** The personal code handed to the shopper, for their list of redemptions (F20.8). */
+    issued_code: text('issued_code'),
+    gift_card_id: uuid('gift_card_id').references(() => giftCard.id),
+    store_credit_account_id: uuid('store_credit_account_id').references(
+      () => storeCreditAccount.id,
+    ),
+    selected_variant_id: uuid('selected_variant_id'),
+    hold_expires_at: timestamptz('hold_expires_at'),
+    issued_expires_at: timestamptz('issued_expires_at'),
+    ledger_entry_id: uuid('ledger_entry_id').references(() => loyaltyPointsLedger.id),
+    idempotency_key: text('idempotency_key').notNull(),
+    fulfilled_note: text('fulfilled_note'),
+    cancel_reason: text('cancel_reason'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('loyalty_redemption_key').on(t.environment_id, t.idempotency_key),
+    uniqueIndex('loyalty_redemption_held')
+      .on(
+        t.environment_id,
+        t.checkout_id,
+        t.redemption_type,
+        sql`coalesce(${t.reward_id}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      )
+      .where(sql`${t.status} = 'held'`),
+    index('loyalty_redemption_member').on(t.environment_id, t.member_id, t.created_at.desc()),
+    index('loyalty_redemption_hold')
+      .on(t.environment_id, t.status, t.hold_expires_at)
+      .where(sql`${t.status} = 'held'`),
+    index('loyalty_redemption_voucher_code').on(t.environment_id, t.voucher_code_id),
+    index('loyalty_redemption_order').on(t.environment_id, t.order_id),
+    index('loyalty_redemption_reward').on(t.environment_id, t.reward_id, t.member_id),
+    check(
+      'loyalty_redemption_type',
+      sql`${t.redemption_type} in (${inList(LOYALTY_REDEMPTION_TYPES)})`,
+    ),
+    check(
+      'loyalty_redemption_status',
+      sql`${t.status} in (${inList(LOYALTY_REDEMPTION_STATUSES)})`,
+    ),
+    check(
+      'loyalty_redemption_points',
+      sql`${t.points} > 0 and ${t.points_restored} between 0 and ${t.points}`,
+    ),
+    check(
+      'loyalty_redemption_text',
+      sql`(${t.fulfilled_note} is null or length(${t.fulfilled_note}) <= 1000) and (${t.cancel_reason} is null or length(${t.cancel_reason}) <= 500)`,
+    ),
+  ],
+);
+
+export type LoyaltyRewardRow = typeof loyaltyReward.$inferSelect;
+export type LoyaltyRedemptionRow = typeof loyaltyRedemption.$inferSelect;

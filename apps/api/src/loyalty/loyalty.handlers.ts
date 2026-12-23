@@ -49,6 +49,7 @@ import {
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { createSystemRule, ler } from './earn-rules.js';
+import { liveRewards, rewardsAvailable, storefrontReward } from './rewards.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
 import {
   activeTiers,
@@ -1297,7 +1298,11 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         order_id: lot.order_id ? encodePublicId('ord', lot.order_id) : null,
       })),
       referral: null,
-      rewards_available: [],
+      rewards_available: await rewardsAvailable(
+        program,
+        member,
+        programChannel?.channel_id ?? null,
+      ),
       earn_preview: {},
     };
   }
@@ -1358,7 +1363,9 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         tier_metric: program.tier_metric,
         tier_period: program.tier_period,
         tiers: (await activeTiers(program.id)).map(storefrontTier),
-        rewards: [],
+        rewards: (await liveRewards(program.id, programChannel.channel_id, new Date())).map(
+          (reward) => storefrontReward(reward, programChannel.currency),
+        ),
         terms_url: program.terms_url,
         description: program.description,
       };

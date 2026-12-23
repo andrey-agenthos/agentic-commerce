@@ -891,7 +891,7 @@ export const StorefrontLoyaltyProgramSchema = z.object({
   tier_metric: z.enum(['points', 'spend', 'orders']),
   tier_period: z.enum(['rolling_12_months', 'calendar_year', 'lifetime']),
   tiers: z.array(StorefrontLoyaltyTierSchema),
-  rewards: z.array(z.record(z.string(), z.unknown())),
+  rewards: z.array(z.lazy(() => StorefrontLoyaltyRewardSchema)),
   terms_url: z.string().nullable(),
   description: z.record(z.string(), z.unknown()).nullable(),
 });
@@ -928,7 +928,9 @@ export const LoyaltySummarySchema = z.object({
     }),
   ),
   referral: z.record(z.string(), z.unknown()).nullable(),
-  rewards_available: z.array(z.record(z.string(), z.unknown())),
+  rewards_available: z.array(
+    z.object({ id: z.string(), name: z.string(), points_cost: z.number().int() }),
+  ),
   earn_preview: z.record(z.string(), z.number().int()),
 });
 export type LoyaltySummary = z.infer<typeof LoyaltySummarySchema>;
@@ -952,7 +954,7 @@ export const storefrontLoyaltyProgram = registry.define({
   kind: 'get',
   title: 'Get the loyalty program',
   summary:
-    'What the shop shows about its loyalty program: names, how points are earned in the channel and what a point is worth. LOYALTY_PROGRAM_INACTIVE when no program runs. `tiers` is the active tier ladder (invite-only tiers included, marked); rewards are empty until F20.8.',
+    'What the shop shows about its loyalty program: names, how points are earned in the channel and what a point is worth. LOYALTY_PROGRAM_INACTIVE when no program runs. `tiers` is the active tier ladder (invite-only tiers included, marked); `rewards` the rewards of the channel that are live now.',
   input: z.object({ channel: Ref }),
   output: StorefrontLoyaltyProgramSchema,
   permissions: [],
@@ -1546,3 +1548,499 @@ export const loyaltyTierGraceStarted = eventRegistry.define({
   },
   requiredPermission: 'loyalty:read',
 });
+
+// ---------------------------------------------------------------------------------------------
+// F20.8 rewards catalog and account redemption (§5.7, §5.10, §8.8, §9.3, §9.6), part 1
+
+export const LOYALTY_REWARD_TYPE_VALUES = [
+  'fixed_amount_off',
+  'percent_off',
+  'free_shipping',
+  'free_product',
+  'gift_card',
+  'store_credit',
+  'custom',
+] as const;
+export const LOYALTY_REDEMPTION_TYPE_VALUES = [
+  'checkout_points',
+  'checkout_reward',
+  'account_voucher',
+  'gift_card',
+  'store_credit',
+  'custom',
+] as const;
+export const LOYALTY_REDEMPTION_STATUS_VALUES = [
+  'held',
+  'committed',
+  'issued',
+  'used',
+  'pending_fulfillment',
+  'fulfilled',
+  'released',
+  'expired',
+  'cancelled',
+  'reversed',
+  'partially_reversed',
+] as const;
+const LimitPeriod = z.enum(['day', 'week', 'month', 'year', 'lifetime']);
+const ByCurrency = z.record(Currency, Money);
+
+export const LoyaltyRewardSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  reward_type: z.enum(LOYALTY_REWARD_TYPE_VALUES),
+  points_cost: z.number().int(),
+  value_by_currency: z.record(z.string(), z.string()).nullable(),
+  percent_value: z.string().nullable(),
+  max_discount_by_currency: z.record(z.string(), z.string()).nullable(),
+  free_product_variant_ids: z.array(z.string()),
+  voucher_template_id: z.string().nullable(),
+  voucher_validity_days: z.number().int(),
+  min_order_by_currency: z.record(z.string(), z.string()).nullable(),
+  redeem_in: z.enum(['account', 'checkout', 'both']),
+  channel_ids: z.array(z.string()).nullable(),
+  tier_ids: z.array(z.string()).nullable(),
+  min_tier_rank: z.number().int().nullable(),
+  max_per_member: z.number().int().nullable(),
+  limit_period: LimitPeriod.nullable(),
+  stock_total: z.number().int().nullable(),
+  redeemed_count: z.number().int(),
+  refund_points_on_expiry: z.boolean(),
+  status: z.enum(['active', 'inactive', 'archived']),
+  starts_at: Timestamp.nullable(),
+  ends_at: Timestamp.nullable(),
+  sort: z.number().int(),
+  fulfillment_instructions: z.string().nullable(),
+  version: z.number().int(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+});
+export type LoyaltyReward = z.infer<typeof LoyaltyRewardSchema>;
+
+const RewardFields = {
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(1000).nullable().optional(),
+  points_cost: z.number().int().min(1).max(10_000_000),
+  value_by_currency: ByCurrency.nullable().optional(),
+  percent_value: Decimal.nullable().optional(),
+  max_discount_by_currency: ByCurrency.nullable().optional(),
+  free_product_variant_ids: z.array(Ref).max(20).optional(),
+  voucher_validity_days: z.number().int().min(1).max(730).optional(),
+  min_order_by_currency: ByCurrency.nullable().optional(),
+  redeem_in: z.enum(['account', 'checkout', 'both']).optional(),
+  channel_ids: z.array(Ref).max(50).nullable().optional(),
+  tier_ids: z.array(Ref).max(20).nullable().optional(),
+  min_tier_rank: z.number().int().min(0).max(20).nullable().optional(),
+  max_per_member: z.number().int().min(1).nullable().optional(),
+  limit_period: LimitPeriod.nullable().optional(),
+  stock_total: z.number().int().min(0).nullable().optional(),
+  refund_points_on_expiry: z.boolean().optional(),
+  status: z.enum(['active', 'inactive']).optional(),
+  starts_at: Timestamp.nullable().optional(),
+  ends_at: Timestamp.nullable().optional(),
+  sort: z.number().int().min(0).max(100_000).optional(),
+  fulfillment_instructions: z.string().trim().max(2000).nullable().optional(),
+};
+
+export const loyaltyRewardList = registry.define({
+  name: 'loyalty_reward.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List loyalty rewards',
+  summary:
+    'The rewards catalog by `sort`, then points cost. Archived rewards only with `status: archived`. Narrow by `reward_type` or `tier_id` (rewards open to the tier).',
+  input: listInput({
+    status: z.enum(['active', 'inactive', 'archived']).optional(),
+    reward_type: z.enum(LOYALTY_REWARD_TYPE_VALUES).optional(),
+    tier_id: Ref.optional(),
+  }),
+  output: listOutput(LoyaltyRewardSchema),
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/rewards' },
+});
+
+export const loyaltyRewardGet = registry.define({
+  name: 'loyalty_reward.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a loyalty reward',
+  summary: 'One reward by id (`lrw_…`).',
+  input: z.object({ id: Ref }),
+  output: LoyaltyRewardSchema,
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/rewards/{id}' },
+});
+
+export const loyaltyRewardCreate = registry.define({
+  name: 'loyalty_reward.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a loyalty reward',
+  summary:
+    'Adds a reward. `fixed_amount_off`, `gift_card` and `store_credit` need `value_by_currency`, `percent_off` needs `percent_value`, `free_product` needs `free_product_variant_ids`; gift cards, store credit and custom rewards are redeemed in the account only (INVALID otherwise). Code rewards are issued as single-use personal codes of an F13 voucher the reward creates on first redemption.',
+  input: z.object({ reward_type: z.enum(LOYALTY_REWARD_TYPE_VALUES), ...RewardFields }),
+  output: LoyaltyRewardSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/rewards', success: 201 },
+});
+
+export const loyaltyRewardUpdate = registry.define({
+  name: 'loyalty_reward.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a loyalty reward',
+  summary:
+    'Changes a reward; `expected_version` guards concurrent edits. Codes already issued keep their value; a change of value, percent, minimum order or validity applies to codes issued afterwards. `stock_total` cannot drop below the redemptions counted.',
+  input: z.object({
+    id: Ref,
+    expected_version: z.number().int().optional(),
+    ...RewardFields,
+    name: RewardFields.name.optional(),
+    points_cost: RewardFields.points_cost.optional(),
+  }),
+  output: LoyaltyRewardSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'PATCH', path: '/loyalty/rewards/{id}' },
+});
+
+export const loyaltyRewardArchive = registry.define({
+  name: 'loyalty_reward.archive',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Archive a loyalty reward',
+  summary:
+    'Takes a reward out of the catalog for good; redemptions already made keep it. Archiving again answers the reward.',
+  input: z.object({ id: Ref }),
+  output: LoyaltyRewardSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/rewards/{id}/archive', success: 200 },
+});
+
+export const loyaltyRewardReorder = registry.define({
+  name: 'loyalty_reward.reorder',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reorder loyalty rewards',
+  summary:
+    'Sets the catalog order: `ids` in the order to show (sort 0, 10, 20 …); rewards not listed keep their place after them.',
+  input: z.object({ ids: z.array(Ref).min(1).max(500) }),
+  output: z.object({ ok: z.literal(true) }),
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/rewards/reorder', success: 200 },
+});
+
+export const LoyaltyRedemptionSchema = z.object({
+  id: z.string(),
+  member_id: z.string(),
+  customer_id: z.string(),
+  reward_id: z.string().nullable(),
+  reward_name: z.string().nullable(),
+  redemption_type: z.enum(LOYALTY_REDEMPTION_TYPE_VALUES),
+  status: z.enum(LOYALTY_REDEMPTION_STATUS_VALUES),
+  points: z.number().int(),
+  points_restored: z.number().int(),
+  channel_id: z.string().nullable(),
+  currency: z.string().nullable(),
+  discount_amount: z.string().nullable(),
+  checkout_id: z.string().nullable(),
+  order_id: z.string().nullable(),
+  voucher_code_id: z.string().nullable(),
+  gift_card_id: z.string().nullable(),
+  store_credit_account_id: z.string().nullable(),
+  issued_expires_at: Timestamp.nullable(),
+  ledger_entry_id: z.string().nullable(),
+  fulfilled_note: z.string().nullable(),
+  cancel_reason: z.string().nullable(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+});
+export type LoyaltyRedemption = z.infer<typeof LoyaltyRedemptionSchema>;
+
+export const loyaltyRedemptionList = registry.define({
+  name: 'loyalty_redemption.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List loyalty redemptions',
+  summary:
+    'Redemptions of points, newest first. Narrow by `member_id`, `status`, `redemption_type`, `reward_id` or a `created_from`/`created_to` range.',
+  input: listInput({
+    member_id: Ref.optional(),
+    status: z.enum(LOYALTY_REDEMPTION_STATUS_VALUES).optional(),
+    redemption_type: z.enum(LOYALTY_REDEMPTION_TYPE_VALUES).optional(),
+    reward_id: Ref.optional(),
+    created_from: Timestamp.optional(),
+    created_to: Timestamp.optional(),
+  }),
+  output: listOutput(LoyaltyRedemptionSchema),
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/redemptions' },
+});
+
+export const loyaltyRedemptionGet = registry.define({
+  name: 'loyalty_redemption.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a loyalty redemption',
+  summary: 'One redemption by id (`lrd_…`).',
+  input: z.object({ id: Ref }),
+  output: LoyaltyRedemptionSchema,
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/redemptions/{id}' },
+});
+
+/** What a redemption hands the shopper: the code or card number once, and the balance after. */
+export const LoyaltyRedeemResultSchema = z.object({
+  redemption: LoyaltyRedemptionSchema,
+  voucher_code: z.object({ code: z.string(), expires_at: Timestamp.nullable() }).nullable(),
+  gift_card_code: z.string().nullable(),
+  balance_after: z.object({
+    available: z.number().int(),
+    pending: z.number().int(),
+    held: z.number().int(),
+  }),
+});
+
+export const loyaltyRedemptionCreateForMember = registry.define({
+  name: 'loyalty_redemption.create_for_member',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Redeem a reward for a member',
+  summary:
+    "Redeems an account reward on a member's behalf, as the shop would (§8.8): the points are spent and F13 issues the code, gift card or store credit; custom rewards wait for fulfilment. `waive_points` gives the reward without spending points. The same `idempotency_key` answers the same redemption.",
+  input: z.object({
+    customer_id: Ref,
+    reward_id: Ref,
+    channel_id: Ref,
+    waive_points: z.boolean().default(false),
+    selected_variant_id: Ref.optional(),
+    idempotency_key: z.string().min(1).max(128).optional(),
+  }),
+  output: LoyaltyRedeemResultSchema,
+  permissions: ['loyalty:adjust_points'],
+  http: { method: 'POST', path: '/loyalty/redemptions', success: 201 },
+});
+
+export const loyaltyRedemptionCancel = registry.define({
+  name: 'loyalty_redemption.cancel',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Cancel a loyalty redemption',
+  summary:
+    'Cancels an issued code redemption (the code is deactivated; LOYALTY_REDEMPTION_STATE when it was used) or a custom reward awaiting fulfilment, and gives the points back unless `restore_points` is false. Gift cards and store credit, once issued, are not cancelled here.',
+  input: z.object({
+    id: Ref,
+    reason: z.string().trim().min(1).max(500),
+    restore_points: z.boolean().default(true),
+  }),
+  output: LoyaltyRedemptionSchema,
+  permissions: ['loyalty:adjust_points'],
+  destructive: true,
+  http: { method: 'POST', path: '/loyalty/redemptions/{id}/cancel', success: 200 },
+});
+
+export const loyaltyRedemptionMarkFulfilled = registry.define({
+  name: 'loyalty_redemption.mark_fulfilled',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Mark a reward fulfilled',
+  summary: 'Records that staff delivered a custom reward (`pending_fulfillment` → `fulfilled`).',
+  input: z.object({ id: Ref, note: z.string().trim().max(1000).nullable().optional() }),
+  output: LoyaltyRedemptionSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/redemptions/{id}/fulfil', success: 200 },
+});
+
+/** §9.6 a reward as the shop shows it to everyone. */
+export const StorefrontLoyaltyRewardSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  reward_type: z.enum(LOYALTY_REWARD_TYPE_VALUES),
+  points_cost: z.number().int(),
+  value: PointsMoney.nullable(),
+  percent_value: z.string().nullable(),
+  min_order: PointsMoney.nullable(),
+  min_tier_rank: z.number().int().nullable(),
+  tier_ids: z.array(z.string()).nullable(),
+  redeem_in: z.enum(['account', 'checkout', 'both']),
+  ends_at: Timestamp.nullable(),
+});
+
+/** §9.6 `loyalty.rewards.list_mine`: a reward with what it means for the signed-in shopper. */
+export const LoyaltyRewardMineSchema = StorefrontLoyaltyRewardSchema.extend({
+  affordable: z.boolean(),
+  points_missing: z.number().int(),
+  eligible: z.boolean(),
+  ineligible_reason: z
+    .enum(['tier', 'limit', 'stock', 'not_in_account', 'program', 'member'])
+    .nullable(),
+  remaining_limit: z.number().int().nullable(),
+});
+
+export const LoyaltyRedemptionMineSchema = z.object({
+  id: z.string(),
+  reward_id: z.string().nullable(),
+  reward_name: z.string().nullable(),
+  reward_type: z.enum(LOYALTY_REWARD_TYPE_VALUES).nullable(),
+  points: z.number().int(),
+  status: z.enum(LOYALTY_REDEMPTION_STATUS_VALUES),
+  code: z.string().nullable(),
+  expires_at: Timestamp.nullable(),
+  created_at: Timestamp,
+});
+
+export const storefrontLoyaltyRewards = registry.define({
+  name: 'storefront_loyalty.rewards',
+  surface: 'storefront',
+  kind: 'get',
+  title: 'List rewards for me',
+  summary:
+    'The rewards of the channel with whether the signed-in shopper can redeem each one now: `affordable` and `points_missing` from the spendable balance, `eligible` with `ineligible_reason` (tier, per-member limit, stock, checkout-only) and `remaining_limit`.',
+  input: z.object({ channel: Ref }),
+  output: z.object({ items: z.array(LoyaltyRewardMineSchema) }),
+  permissions: [],
+  http: { method: 'GET', path: '/loyalty/me/rewards' },
+});
+
+export const storefrontLoyaltyRedeem = registry.define({
+  name: 'storefront_loyalty.redeem',
+  surface: 'storefront',
+  kind: 'action',
+  title: 'Redeem a reward',
+  summary:
+    'The signed-in shopper spends points on an account reward: a code reward answers a personal single-use code (`voucher_code`), a gift card reward its number once (`gift_card_code`), store credit lands in their account and a custom reward waits for the shop. Retrying with the same `idempotency_key` answers the same redemption without the code or number again. LOYALTY_INSUFFICIENT_POINTS, LOYALTY_REWARD_UNAVAILABLE, LOYALTY_REDEMPTION_LIMIT.',
+  input: z.object({
+    reward_id: Ref,
+    channel: Ref,
+    selected_variant_id: Ref.optional(),
+    idempotency_key: z.string().min(8).max(128),
+  }),
+  output: LoyaltyRedeemResultSchema.omit({ redemption: true }).extend({
+    redemption: LoyaltyRedemptionMineSchema,
+  }),
+  permissions: [],
+  http: { method: 'POST', path: '/loyalty/me/redemptions', success: 201 },
+});
+
+export const storefrontLoyaltyRedemptions = registry.define({
+  name: 'storefront_loyalty.redemptions',
+  surface: 'storefront',
+  kind: 'list',
+  title: 'List my redemptions',
+  summary:
+    "The signed-in shopper's redemptions, newest first, with the personal code of code rewards.",
+  input: listInput(),
+  output: listOutput(LoyaltyRedemptionMineSchema),
+  permissions: [],
+  http: { method: 'GET', path: '/loyalty/me/redemptions' },
+});
+
+const rewardEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F20',
+    subjectType: 'loyalty_reward',
+    description,
+    data: z.object({
+      id: z.string(),
+      name: z.string(),
+      reward_type: z.string(),
+      points_cost: z.number().int(),
+      status: z.string(),
+    }),
+    sample: {
+      id: 'lrw_20bam',
+      name: '20 KM off',
+      reward_type: 'fixed_amount_off',
+      points_cost: 2000,
+      status: 'active',
+    },
+    requiredPermission: 'loyalty:read',
+  });
+
+export const loyaltyRewardCreated = rewardEvent(
+  'loyalty.reward.created',
+  'A reward was added to the loyalty catalog.',
+);
+export const loyaltyRewardUpdated = rewardEvent(
+  'loyalty.reward.updated',
+  'A loyalty reward changed (also when it was archived).',
+);
+
+export const loyaltyPointsRedeemed = eventRegistry.define({
+  type: 'loyalty.points_redeemed',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description:
+    'A member spent points: an account reward was issued (F20.8) or a checkout redemption committed (F20.9). The code is in the event for subscribers with loyalty:read.',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    redemption_id: z.string(),
+    reward_id: z.string().nullable(),
+    reward_type: z.string().nullable(),
+    redemption_type: z.string(),
+    points: z.number().int(),
+    discount_amount: PointsMoney.nullable(),
+    voucher_code_id: z.string().nullable(),
+    voucher_code: z.string().nullable(),
+    checkout_id: z.string().nullable(),
+    order_id: z.string().nullable(),
+    balance_after: z.object({
+      available: z.number().int(),
+      pending: z.number().int(),
+      held: z.number().int(),
+    }),
+  }),
+  sample: {
+    member_id: 'lmb_7Hk2',
+    customer_id: 'cus_2Lm9',
+    redemption_id: 'lrd_5Tt1',
+    reward_id: 'lrw_20bam',
+    reward_type: 'fixed_amount_off',
+    redemption_type: 'account_voucher',
+    points: 2000,
+    discount_amount: null,
+    voucher_code_id: 'vcc_8Jk3',
+    voucher_code: 'LOY7K2M9Q4XP',
+    checkout_id: null,
+    order_id: null,
+    balance_after: { available: 340, pending: 120, held: 0 },
+  },
+  requiredPermission: 'loyalty:read',
+});
+
+const redemptionEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F20',
+    subjectType: 'loyalty_redemption',
+    description,
+    data: z.object({
+      redemption_id: z.string(),
+      member_id: z.string(),
+      customer_id: z.string(),
+      reward_id: z.string().nullable(),
+      points: z.number().int(),
+      points_restored: z.number().int(),
+    }),
+    sample: {
+      redemption_id: 'lrd_5Tt1',
+      member_id: 'lmb_7Hk2',
+      customer_id: 'cus_2Lm9',
+      reward_id: 'lrw_tshirt',
+      points: 1500,
+      points_restored: 1500,
+    },
+    requiredPermission: 'loyalty:read',
+  });
+
+export const loyaltyRedemptionCancelled = redemptionEvent(
+  'loyalty.redemption.cancelled',
+  'A redemption was cancelled by staff; `points_restored` went back to the member.',
+);
+export const loyaltyRedemptionFulfilled = redemptionEvent(
+  'loyalty.redemption.fulfilled',
+  'Staff delivered a custom reward.',
+);

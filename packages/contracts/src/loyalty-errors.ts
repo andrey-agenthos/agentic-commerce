@@ -85,6 +85,46 @@ export const LOYALTY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  LOYALTY_REWARD_UNAVAILABLE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.LOYALTY_REWARD_UNAVAILABLE',
+      source: 'The reward cannot be redeemed now.',
+      description:
+        'Message of the loyalty error code LOYALTY_REWARD_UNAVAILABLE (inactive, outside its window, out of stock, wrong channel or tier), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  LOYALTY_REDEMPTION_LIMIT: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.LOYALTY_REDEMPTION_LIMIT',
+      source: 'The redemption is over its limit.',
+      description:
+        'Message of the loyalty error code LOYALTY_REDEMPTION_LIMIT (per-member limit, minimum, step or maximum share of the order), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  LOYALTY_REWARD_ISSUE_FAILED: {
+    status: 502,
+    message: defineMessage({
+      key: 'errors.LOYALTY_REWARD_ISSUE_FAILED',
+      source: 'The reward could not be issued; the points were not spent.',
+      description:
+        'Message of the loyalty error code LOYALTY_REWARD_ISSUE_FAILED (the gift card, store credit or code could not be issued), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  LOYALTY_REDEMPTION_STATE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.LOYALTY_REDEMPTION_STATE',
+      source: 'The redemption cannot change in its current state.',
+      description:
+        'Message of the loyalty error code LOYALTY_REDEMPTION_STATE (cancel or fulfil not allowed in the state, or the code was used), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type LoyaltyErrorCode = keyof typeof LOYALTY_ERRORS;

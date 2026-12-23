@@ -4,6 +4,8 @@ import {
   loyaltyLedgerList,
   loyaltyMemberList,
   loyaltyProgramGet,
+  loyaltyRedemptionList,
+  loyaltyRewardList,
   loyaltyTierList,
   type LOYALTY_MEMBER_STATUS_VALUES,
   type LoyaltyProgram,
@@ -105,6 +107,40 @@ export function loyaltyTiersQuery(client: ApiClientOptions, environmentId: strin
         { ...client, environmentId },
         loyaltyTierList,
         { first: 100 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The rewards catalog (F20 §12.7); a catalog has tens of rewards. */
+export function loyaltyRewardsQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyRewardList.name, environmentId] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        loyaltyRewardList,
+        { first: 100 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The latest redemptions (F20 §12.7), newest first. */
+export function loyaltyRedemptionsQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyRedemptionList.name, environmentId] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        loyaltyRedemptionList,
+        { first: 50 },
         { signal },
       );
       return page.items;

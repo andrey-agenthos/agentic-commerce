@@ -813,6 +813,13 @@
       "when": 1798062286056,
       "tag": "0115_loyalty_tiers",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798062294361,
+      "tag": "0116_loyalty_rewards",
+      "breakpoints": true
     }
   ]
 }
