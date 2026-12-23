@@ -100,6 +100,7 @@ export function LoyaltyPage() {
             environmentId={environmentId}
             program={program}
             canWrite={canWrite}
+            canAdjust={can(dashboard.permissions, 'loyalty:adjust_points')}
             canSeePeople={can(dashboard.permissions, 'customers:read')}
           />
         ) : null}

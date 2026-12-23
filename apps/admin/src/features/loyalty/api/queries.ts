@@ -1,5 +1,6 @@
 import { ApiRequestError, callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
+  loyaltyLedgerList,
   loyaltyMemberList,
   loyaltyProgramGet,
   type LOYALTY_MEMBER_STATUS_VALUES,
@@ -42,6 +43,31 @@ export function loyaltyMembersQuery(
           first: 50,
           ...(pageParam === undefined ? {} : { after: pageParam }),
           ...(status === null ? {} : { status }),
+        },
+        { signal },
+      ),
+    getNextPageParam: (last) =>
+      last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
+  });
+}
+
+export function loyaltyLedgerQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  memberId: string,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return infiniteQueryOptions({
+    queryKey: [loyaltyLedgerList.name, environmentId, memberId] as const,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      callOperation(
+        { ...client, environmentId },
+        loyaltyLedgerList,
+        {
+          first: 50,
+          member_id: memberId,
+          ...(pageParam === undefined ? {} : { after: pageParam }),
         },
         { signal },
       ),

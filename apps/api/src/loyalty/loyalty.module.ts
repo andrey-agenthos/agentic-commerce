@@ -1,4 +1,8 @@
 import {
+  loyaltyLedgerList,
+  loyaltyLotList,
+  loyaltyMemberRecalculate,
+  loyaltyPointsAdjust,
   loyaltyMemberEnroll,
   loyaltyMemberGet,
   loyaltyMemberList,
@@ -58,5 +62,9 @@ export class LoyaltyModule implements OnModuleInit {
     this.handlers.implement(loyaltyMemberSuspend, h.memberSuspend);
     this.handlers.implement(loyaltyMemberReactivate, h.memberReactivate);
     this.handlers.implement(loyaltyMemberOptOut, h.memberOptOut);
+    this.handlers.implement(loyaltyPointsAdjust, h.pointsAdjust);
+    this.handlers.implement(loyaltyLedgerList, h.ledgerList);
+    this.handlers.implement(loyaltyLotList, h.lotList);
+    this.handlers.implement(loyaltyMemberRecalculate, h.memberRecalculate);
   }
 }

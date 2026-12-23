@@ -5,11 +5,17 @@ import {
   encodePublicId,
   loyaltyError,
   resolveList,
+  type LoyaltyLedgerEntry,
+  type LoyaltyLot,
   type LoyaltyMember,
   type LoyaltyProgram,
   type LoyaltyProgramChannel,
   type loyaltyMemberEnroll,
+  type loyaltyLedgerList,
+  type loyaltyLotList,
   type loyaltyMemberGet,
+  type loyaltyMemberRecalculate,
+  type loyaltyPointsAdjust,
   type loyaltyMemberList,
   type loyaltyMemberOptOut,
   type loyaltyMemberReactivate,
@@ -36,6 +42,15 @@ import {
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
+import {
+  creditPoints,
+  debitPoints,
+  expireAll,
+  lle,
+  llt,
+  refreshMemberCaches,
+  type Movement,
+} from './points.js';
 
 // F20 §9.2–§9.3 program and member core (slice F20.1). The loyalty_* tables are F20's; customers
 // (F14) and channels (F05) are read through the ports in ./ports.ts.
@@ -286,6 +301,55 @@ function channelValues(input: ChannelInput) {
   return out;
 }
 
+const LEDGER_SORT: SortColumns = { id: sql`l.id`, occurred_at: sql`l.occurred_at` };
+
+function presentEntry(row: schema.LoyaltyPointsLedgerRow): LoyaltyLedgerEntry {
+  return {
+    id: lle(row.id),
+    member_id: lmb(row.member_id),
+    customer_id: cus(row.customer_id),
+    entry_type: row.entry_type,
+    points: row.points,
+    credit_status: row.credit_status,
+    lot_id: row.lot_id ? llt(row.lot_id) : null,
+    lot_allocations: row.lot_allocations
+      ? row.lot_allocations.map((entry) => ({ lot_id: llt(entry.lot_id), points: entry.points }))
+      : null,
+    unallocated_points: row.unallocated_points,
+    debt_repaid_points: row.debt_repaid_points,
+    source_type: row.source_type,
+    source_id: row.source_id,
+    order_id: row.order_id ? encodePublicId('ord', row.order_id) : null,
+    related_entry_id: row.related_entry_id ? lle(row.related_entry_id) : null,
+    reason_code: row.reason_code,
+    note: row.note,
+    is_note_public: row.is_note_public,
+    breakdown: row.breakdown,
+    balance_after_available: row.balance_after_available,
+    balance_after_pending: row.balance_after_pending,
+    actor: { type: row.actor_type, id: row.actor_id },
+    occurred_at: row.occurred_at.toISOString(),
+  };
+}
+
+function presentLot(row: schema.LoyaltyPointsLotRow): LoyaltyLot {
+  return {
+    id: llt(row.id),
+    member_id: lmb(row.member_id),
+    ledger_entry_id: lle(row.ledger_entry_id),
+    source_type: row.source_type,
+    points_original: row.points_original,
+    points_remaining: row.points_remaining,
+    points_reversed: row.points_reversed,
+    points_expired: row.points_expired,
+    status: row.status,
+    earned_at: row.earned_at.toISOString(),
+    available_at: iso(row.available_at),
+    expires_at: iso(row.expires_at),
+    closed_at: iso(row.closed_at),
+  };
+}
+
 export function loyaltyHandlers(deps: LoyaltyDependencies) {
   async function resolveChannel(environmentId: string, ref: string, field: string) {
     const id = await deps.channels.resolve(environmentId, ref);
@@ -397,6 +461,25 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
     if (!context.principal.permissions.has('customers:read')) return null;
     const found = await deps.customers.find(environmentOf(context).id, [row.customer_id]);
     return found.get(row.customer_id) ?? null;
+  }
+
+  async function emitExpired(
+    context: OperationContext,
+    movement: Movement & { lotIds: string[] },
+    reason: 'opt_out' | 'account_closed' | 'program_archived',
+  ): Promise<void> {
+    await emit(context, 'loyalty.points_expired', movement.member.id, {
+      member_id: lmb(movement.member.id),
+      customer_id: cus(movement.member.customer_id),
+      points: -movement.entry.points - movement.entry.unallocated_points,
+      reason,
+      lot_ids: movement.lotIds.map(llt),
+      balance_after: {
+        available: movement.member.balance_available,
+        pending: movement.member.balance_pending,
+        held: movement.member.balance_held,
+      },
+    });
   }
 
   async function memberTransition(
@@ -879,22 +962,217 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         { suspended_reason: null },
       )) satisfies OperationHandler<typeof loyaltyMemberReactivate>,
 
-    memberOptOut: (async (input, context) =>
-      memberTransition(
+    memberOptOut: (async (input, context) => {
+      const environment = environmentOf(context);
+      const member = await findMember(environment.id, { id: input.id }, true);
+      if (member.status !== 'active') throw stateError(member.status, 'opted_out');
+      const program = await requireProgram(environment.id);
+      // BR-F20-04: the whole balance expires with the opt-out.
+      const expired = await expireAll(
+        program,
+        member.id,
+        'opt_out',
+        `expire:opt_out:${member.id}:${String(member.version)}`,
+        context.principal.actor,
+      );
+      if (expired) await emitExpired(context, expired, 'opt_out');
+      return memberTransition(
         context,
         input.id,
         ['active'],
         'opted_out',
         'loyalty_member.opt_out',
         'loyalty.member.opted_out',
-        // BR-F20-04: the ledger (F20.2) writes the `expire` rows; until then the caches go to zero.
-        {
-          opted_out_at: new Date(),
-          balance_available: 0,
-          balance_pending: 0,
-          balance_held: 0,
-        },
+        { opted_out_at: new Date() },
         'opt_out',
-      )) satisfies OperationHandler<typeof loyaltyMemberOptOut>,
+      );
+    }) satisfies OperationHandler<typeof loyaltyMemberOptOut>,
+
+    pointsAdjust: (async (input, context) => {
+      const environment = environmentOf(context);
+      const program = await findProgram(environment.id);
+      if (!program || program.status === 'archived') {
+        throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+      }
+      // BR-F20-50: `other` needs a note of at least 10 characters.
+      if (input.reason_code === 'other' && (input.note ?? '').length < 10) {
+        throw invalid('note', 'required_for_other', { min_length: 10 });
+      }
+      const member = await findMember(environment.id, { customer_id: input.customer_id });
+      if (member.status === 'opted_out' || member.status === 'closed') {
+        throw loyaltyError('LOYALTY_MEMBER_SUSPENDED', 'customer_id', { status: member.status });
+      }
+      const key = input.idempotency_key ?? `adj:${newId()}`;
+      const common = {
+        program,
+        memberId: member.id,
+        entryType: input.source_type === 'import' ? ('import' as const) : ('adjust' as const),
+        sourceType: input.source_type,
+        reasonCode: input.reason_code,
+        note: input.note ?? null,
+        isNotePublic: input.is_note_public,
+        key,
+        actor: context.principal.actor,
+      };
+      const movement =
+        input.points > 0
+          ? await creditPoints({
+              ...common,
+              points: input.points,
+              status: input.available_immediately ? 'available' : 'pending',
+              availableAt: input.available_immediately
+                ? new Date()
+                : new Date(Date.now() + Math.max(program.pending_days, 1) * 86_400_000),
+              expiresInDays: input.expires_in_days ?? null,
+            })
+          : await debitPoints({ ...common, points: -input.points, allowDebt: input.allow_debt });
+      const balance = {
+        available: movement.member.balance_available,
+        pending: movement.member.balance_pending,
+        held: movement.member.balance_held,
+      };
+      if (movement.created) {
+        await writeAudit(deps.audit, context, {
+          operation: 'loyalty_points.adjust',
+          action: 'execute',
+          resource: { type: 'loyalty_member', id: member.id },
+          context: {
+            points: input.points,
+            reason_code: input.reason_code,
+            ledger_entry_id: movement.entry.id,
+          },
+        });
+        await emit(context, 'loyalty.points_adjusted', member.id, {
+          member_id: lmb(member.id),
+          customer_id: cus(member.customer_id),
+          ledger_entry_id: lle(movement.entry.id),
+          points: input.points,
+          reason_code: input.reason_code,
+          note_public: input.is_note_public ? (input.note ?? null) : null,
+          source_type: input.source_type,
+          source_id: null,
+          balance_after: balance,
+        });
+      }
+      return { ledger_entry_id: lle(movement.entry.id), balance_after: balance };
+    }) satisfies OperationHandler<typeof loyaltyPointsAdjust>,
+
+    ledgerList: (async (input, context) => {
+      const environment = environmentOf(context);
+      const resolved = resolveList(input, {
+        sortable: ['occurred_at'],
+        defaultSort: [{ field: 'occurred_at', direction: 'desc' }],
+      });
+      const program = await findProgram(environment.id);
+      const empty = {
+        items: [],
+        page_info: {
+          has_next_page: false,
+          has_previous_page: false,
+          start_cursor: null,
+          end_cursor: null,
+        },
+      };
+      if (!program) return empty;
+      let memberId: string | null = null;
+      if (input.member_id || input.customer_id) {
+        memberId = (
+          await findMember(environment.id, {
+            id: input.member_id,
+            customer_id: input.member_id ? undefined : input.customer_id,
+          })
+        ).id;
+      }
+      const orderId = input.order_id ? (decodePublicId('ord', input.order_id) ?? null) : null;
+      if (input.order_id && !orderId) throw invalid('order_id', 'invalid_reference');
+      const cursorQuery = {
+        op: 'loyalty_ledger.list',
+        filter: {
+          member: memberId,
+          entry_type: input.entry_type ?? null,
+          source_type: input.source_type ?? null,
+          order: orderId,
+        },
+        sort: resolved.sort,
+      };
+      const after = resolved.after
+        ? context.cursors.verify(resolved.after, cursorQuery)
+        : undefined;
+      const found = await db.execute<{ id: string; occurred_at: Date }>(sql`
+        select l.id, l.occurred_at from loyalty_points_ledger l
+        where l.program_id = ${program.id}
+          ${memberId ? sql`and l.member_id = ${memberId}` : sql``}
+          ${input.entry_type ? sql`and l.entry_type = ${input.entry_type}` : sql``}
+          ${input.source_type ? sql`and l.source_type = ${input.source_type}` : sql``}
+          ${orderId ? sql`and l.order_id = ${orderId}` : sql``}
+          ${after ? sql`and ${keysetWhere(resolved.sort, after, LEDGER_SORT)}` : sql``}
+        order by ${orderBy(resolved.sort, LEDGER_SORT)}
+        limit ${resolved.first + 1}`);
+      const page = buildPage(found.rows, resolved, cursorQuery, context.cursors);
+      const ids = page.items.map((row) => row.id);
+      const rows =
+        ids.length === 0
+          ? []
+          : await db
+              .select()
+              .from(schema.loyaltyPointsLedger)
+              .where(inArray(schema.loyaltyPointsLedger.id, ids));
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return {
+        items: ids.flatMap((id) => {
+          const row = byId.get(id);
+          return row ? [presentEntry(row)] : [];
+        }),
+        page_info: page.page_info,
+      };
+    }) satisfies OperationHandler<typeof loyaltyLedgerList>,
+
+    lotList: (async (input, context) => {
+      const member = await findMember(environmentOf(context).id, { id: input.member_id });
+      const rows = await db
+        .select()
+        .from(schema.loyaltyPointsLot)
+        .where(
+          and(
+            eq(schema.loyaltyPointsLot.member_id, member.id),
+            input.status && input.status.length > 0
+              ? inArray(schema.loyaltyPointsLot.status, input.status)
+              : undefined,
+          ),
+        )
+        .orderBy(
+          sql`${schema.loyaltyPointsLot.expires_at} asc nulls last`,
+          schema.loyaltyPointsLot.available_at,
+          schema.loyaltyPointsLot.id,
+        );
+      return { items: rows.map(presentLot) };
+    }) satisfies OperationHandler<typeof loyaltyLotList>,
+
+    memberRecalculate: (async (input, context) => {
+      const environment = environmentOf(context);
+      const before = await findMember(environment.id, { id: input.id }, true);
+      const [totals] = await db
+        .select({
+          earned: sql<number>`coalesce(sum(${schema.loyaltyPointsLedger.points}) filter (where ${schema.loyaltyPointsLedger.entry_type} in ('earn', 'adjust', 'import') and ${schema.loyaltyPointsLedger.points} > 0), 0)::int`,
+          expired: sql<number>`coalesce(-sum(${schema.loyaltyPointsLedger.points} + ${schema.loyaltyPointsLedger.unallocated_points}) filter (where ${schema.loyaltyPointsLedger.entry_type} = 'expire'), 0)::int`,
+          redeemed: sql<number>`coalesce(-sum(${schema.loyaltyPointsLedger.points}) filter (where ${schema.loyaltyPointsLedger.entry_type} = 'redeem'), 0)::int`,
+        })
+        .from(schema.loyaltyPointsLedger)
+        .where(eq(schema.loyaltyPointsLedger.member_id, before.id));
+      const row = await refreshMemberCaches(before.id, {
+        lifetime_points_earned: totals?.earned ?? 0,
+        lifetime_points_expired: totals?.expired ?? 0,
+        lifetime_points_redeemed: totals?.redeemed ?? 0,
+        ...actor(context),
+      });
+      await writeAudit(deps.audit, context, {
+        operation: 'loyalty_member.recalculate',
+        action: 'update',
+        resource: { type: 'loyalty_member', id: row.id },
+        before,
+        after: row,
+      });
+      return presentMember(row, await customerOf(context, row));
+    }) satisfies OperationHandler<typeof loyaltyMemberRecalculate>,
   };
 }

@@ -128,6 +128,12 @@ function render(program: unknown, permissions: string[], calls: Call[] = []) {
           ? json(404, { errors: [{ code: 'NOT_FOUND', message: 'Not found' }] })
           : json(200, program);
       }
+      if (url.startsWith('/env/api/loyalty/points/adjust')) {
+        return json(200, {
+          ledger_entry_id: 'lle_1',
+          balance_after: { available: 370, pending: 0, held: 0 },
+        });
+      }
       if (url.includes('/suspend')) return json(200, { ...MEMBER, status: 'suspended' });
       return json(200, { items: [MEMBER], page_info: PAGE_INFO });
     },
@@ -184,6 +190,31 @@ describe('loyalty dashboard (F20 §12)', () => {
       const call = calls.find((entry) => entry.url.includes('/suspend'));
       expect(call?.url).toContain('/loyalty/members/lmb_1/suspend');
       expect(call?.body).toEqual({ reason: 'fraud' });
+    });
+  });
+
+  it('adjusts points with a reason', async () => {
+    const calls: Call[] = [];
+    render(
+      { ...PROGRAM, status: 'active' },
+      ['loyalty:read', 'loyalty:write', 'loyalty:adjust_points', 'customers:read'],
+      calls,
+    );
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Members' }));
+    const table = await screen.findByTestId('loyalty-members');
+    await userEvent.click(within(table).getByRole('button', { name: 'Adjust points' }));
+    const form = await screen.findByTestId('loyalty-adjust');
+    await userEvent.type(within(form).getByLabelText('Points'), '250');
+    expect(form.textContent).toContain('New available balance: 370');
+    await userEvent.click(within(form).getByRole('button', { name: 'Adjust' }));
+    await waitFor(() => {
+      expect(calls.find((call) => call.url.includes('/points/adjust'))?.body).toMatchObject({
+        customer_id: 'cus_1',
+        points: 250,
+        reason_code: 'goodwill',
+        available_immediately: true,
+      });
     });
   });
 });

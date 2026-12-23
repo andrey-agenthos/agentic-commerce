@@ -15,7 +15,13 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { environmentId, standardColumns, tenantIsolation, timestamptz } from '../columns.js';
+import {
+  environmentId,
+  standardColumns,
+  tenantIsolation,
+  timestamptz,
+  type ActorType,
+} from '../columns.js';
 import { channel } from './channels.js';
 import { customer } from './customers.js';
 import { environment } from './tenancy.js';
@@ -296,3 +302,171 @@ export const loyaltyMember = pgTable(
 export type LoyaltyProgramRow = typeof loyaltyProgram.$inferSelect;
 export type LoyaltyProgramChannelRow = typeof loyaltyProgramChannel.$inferSelect;
 export type LoyaltyMemberRow = typeof loyaltyMember.$inferSelect;
+
+// F20 §5.8, §5.9 (slice F20.2): the append-only points ledger and the lots it credits.
+
+export const LOYALTY_LEDGER_ENTRY_TYPES = [
+  'earn',
+  'earn_reversal',
+  'redeem',
+  'redeem_reversal',
+  'expire',
+  'adjust',
+  'import',
+  'debt_settlement',
+] as const;
+export type LoyaltyLedgerEntryType = (typeof LOYALTY_LEDGER_ENTRY_TYPES)[number];
+export const LOYALTY_LEDGER_SOURCE_TYPES = [
+  'order',
+  'review',
+  'customer',
+  'consent',
+  'tracked_event',
+  'referral',
+  'birthday',
+  'anniversary',
+  'social',
+  'journey',
+  'admin',
+  'import',
+  'redemption',
+  'system',
+  'api',
+] as const;
+export type LoyaltyLedgerSourceType = (typeof LOYALTY_LEDGER_SOURCE_TYPES)[number];
+export const LOYALTY_LOT_STATUSES = [
+  'pending',
+  'available',
+  'consumed',
+  'expired',
+  'reversed',
+] as const;
+export type LoyaltyLotStatus = (typeof LOYALTY_LOT_STATUSES)[number];
+export type LoyaltyLotAllocation = { lot_id: string; points: number };
+
+/** Append-only: no `updated_at` or `version`; rows are never updated except `note` on erasure. */
+export const loyaltyPointsLedger = pgTable(
+  'loyalty_points_ledger',
+  {
+    id: uuid('id').primaryKey(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    program_id: uuid('program_id')
+      .notNull()
+      .references(() => loyaltyProgram.id, { onDelete: 'cascade' }),
+    member_id: uuid('member_id')
+      .notNull()
+      .references(() => loyaltyMember.id, { onDelete: 'cascade' }),
+    customer_id: uuid('customer_id').notNull(),
+    entry_type: text('entry_type').$type<LoyaltyLedgerEntryType>().notNull(),
+    points: integer('points').notNull(),
+    credit_status: text('credit_status').$type<'pending' | 'available'>(),
+    lot_id: uuid('lot_id'),
+    lot_allocations: jsonb('lot_allocations').$type<LoyaltyLotAllocation[]>(),
+    unallocated_points: integer('unallocated_points').notNull().default(0),
+    debt_repaid_points: integer('debt_repaid_points').notNull().default(0),
+    earn_rule_id: uuid('earn_rule_id'),
+    rule_type: text('rule_type'),
+    source_type: text('source_type').$type<LoyaltyLedgerSourceType>().notNull(),
+    source_id: uuid('source_id'),
+    source_ref: text('source_ref'),
+    order_id: uuid('order_id'),
+    related_entry_id: uuid('related_entry_id'),
+    reason_code: text('reason_code'),
+    note: text('note'),
+    is_note_public: boolean('is_note_public').notNull().default(false),
+    breakdown: jsonb('breakdown').$type<Record<string, unknown>>(),
+    idempotency_key: text('idempotency_key').notNull(),
+    balance_after_available: integer('balance_after_available').notNull(),
+    balance_after_pending: integer('balance_after_pending').notNull(),
+    actor_type: text('actor_type').$type<ActorType>().notNull(),
+    actor_id: uuid('actor_id'),
+    occurred_at: timestamptz('occurred_at').notNull().defaultNow(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('loyalty_ledger_idempotency').on(t.environment_id, t.idempotency_key),
+    index('loyalty_ledger_member').on(t.environment_id, t.member_id, t.occurred_at.desc()),
+    index('loyalty_ledger_order')
+      .on(t.environment_id, t.order_id)
+      .where(sql`${t.order_id} is not null`),
+    index('loyalty_ledger_type').on(t.environment_id, t.entry_type, t.occurred_at),
+    index('loyalty_ledger_rule').on(t.environment_id, t.earn_rule_id, t.occurred_at),
+    index('loyalty_ledger_source').on(t.environment_id, t.source_type, t.source_id),
+    check('loyalty_ledger_points', sql`${t.points} <> 0`),
+    check(
+      'loyalty_ledger_entry_type',
+      sql`${t.entry_type} in (${inList(LOYALTY_LEDGER_ENTRY_TYPES)})`,
+    ),
+    check(
+      'loyalty_ledger_source_type',
+      sql`${t.source_type} in (${inList(LOYALTY_LEDGER_SOURCE_TYPES)})`,
+    ),
+    check(
+      'loyalty_ledger_amounts',
+      sql`${t.unallocated_points} >= 0 and ${t.debt_repaid_points} >= 0`,
+    ),
+    check('loyalty_ledger_note', sql`${t.note} is null or length(${t.note}) <= 500`),
+  ],
+);
+
+export const loyaltyPointsLot = pgTable(
+  'loyalty_points_lot',
+  {
+    id: uuid('id').primaryKey(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    member_id: uuid('member_id')
+      .notNull()
+      .references(() => loyaltyMember.id, { onDelete: 'cascade' }),
+    ledger_entry_id: uuid('ledger_entry_id')
+      .notNull()
+      .references(() => loyaltyPointsLedger.id, { onDelete: 'cascade' }),
+    source_type: text('source_type').$type<LoyaltyLedgerSourceType>().notNull(),
+    order_id: uuid('order_id'),
+    points_original: integer('points_original').notNull(),
+    points_remaining: integer('points_remaining').notNull(),
+    points_reversed: integer('points_reversed').notNull().default(0),
+    points_expired: integer('points_expired').notNull().default(0),
+    status: text('status').$type<LoyaltyLotStatus>().notNull(),
+    earned_at: timestamptz('earned_at').notNull(),
+    available_at: timestamptz('available_at'),
+    expires_at: timestamptz('expires_at'),
+    expiry_warnings_sent: integer('expiry_warnings_sent')
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
+    closed_at: timestamptz('closed_at'),
+    updated_at: timestamptz('updated_at')
+      .notNull()
+      .defaultNow()
+      .$onUpdateFn(() => new Date()),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('loyalty_lot_ledger_entry').on(t.environment_id, t.ledger_entry_id),
+    index('loyalty_lot_fifo').on(
+      t.environment_id,
+      t.member_id,
+      t.status,
+      t.expires_at,
+      t.available_at,
+      t.id,
+    ),
+    index('loyalty_lot_release')
+      .on(t.environment_id, t.status, t.available_at)
+      .where(sql`${t.status} = 'pending'`),
+    index('loyalty_lot_expiry')
+      .on(t.environment_id, t.status, t.expires_at)
+      .where(sql`${t.status} = 'available'`),
+    index('loyalty_lot_order').on(t.environment_id, t.order_id),
+    check('loyalty_lot_status', sql`${t.status} in (${inList(LOYALTY_LOT_STATUSES)})`),
+    check(
+      'loyalty_lot_points',
+      sql`${t.points_original} > 0 and ${t.points_remaining} >= 0 and ${t.points_remaining} <= ${t.points_original}`,
+    ),
+  ],
+);
+
+export type LoyaltyPointsLedgerRow = typeof loyaltyPointsLedger.$inferSelect;
+export type LoyaltyPointsLotRow = typeof loyaltyPointsLot.$inferSelect;

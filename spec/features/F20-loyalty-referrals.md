@@ -1546,6 +1546,18 @@ The program and member core is built (migration `0109_loyalty_core`, `apps/api/s
 - **Dashboard (part 1):** `/loyalty` shows a one-page setup form instead of the §12.1 five-step wizard (basics, enrollment mode, liability currency and point value; channels are added in Settings), then tabs Overview (member counts by status), Members (§12.3 columns without tier and expiry; status filter; suspend with reason, reactivate, opt out; enroll by customer id) and Settings (basics and expiry; per-channel earn rate, point value, return % badge per §12.1 step 2, redemption limits, add/remove). Activate offers the backfill; blocked activation lists the `details.problems`. Tiers, earn rules, rewards, redemptions, referrals and reports come with their slices.
 - Customers (F14) and channels (F05) are read through the `LoyaltyCustomers` / `LoyaltyChannels` ports, implemented on the owner side (`customers/loyalty-links.ts`, `channels/loyalty-links.ts`). The worker consumer writes only F20 tables.
 
+### F20.2 as built (part 1)
+
+Ledger and lots are built (migration `0110_loyalty_ledger`, `apps/api/src/loyalty/points.ts`): `creditPoints` (§8.3, debt repaid first), `debitPoints` (§8.5 FIFO by `expires_at`, `available_at`, id; pending lots only through `prefer_lot` or a whole-balance expiry) and `expireAll` (BR-F20-04). After every movement the member's balance caches and next-expiry cache are rebuilt from the open lots. Where it differs from the sections above:
+
+- **Operations:** `loyalty_points.adjust` (POST `/loyalty/points/adjust`, `loyalty:adjust_points`; output `{ ledger_entry_id, balance_after }`), `loyalty_ledger.list`, `loyalty_lot.list` (POST `/loyalty/lots`), `loyalty_member.recalculate`. Not yet: `points_adjust_bulk`, export/import (F23), the journey auto-enroll path of §9.5.
+- **Public ids:** ledger entries are `lle_…` (prefix added to 02 with this slice); lots `llt_…`.
+- `loyalty_points_ledger.customer_id`, `order_id`, `earn_rule_id`, `related_entry_id` and `lot_id` carry no foreign keys (customer is F14's; the others arrive with their slices or point at the same table); the member FK cascades.
+- An adjustment with `available_immediately: false` is pending until now + `pending_days` (at least one day); the release job that makes pending lots available, the expiry and expiry-warning jobs (§8.6) are the next part.
+- Opt-out expires every open lot (pending too) in one `expire` entry with `reason_code = opt_out` and emits `loyalty.points_expired`. `customer.deleted` in the worker still only zeroes the caches (the worker has no ledger code yet).
+- Archive with `force` does not expire balances yet.
+- Dashboard: the Members tab has **Adjust points** (direction, points, reason, note, public note, available now / allow debt, balance preview, BR-F20-50 note rule) and **History** (ledger: date, type, points, reason, balance after).
+
 ## 16. Build slices
 
 | Slice | Scope | Depends on | Deliverables |

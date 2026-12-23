@@ -55,6 +55,16 @@ export const LOYALTY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  LOYALTY_INSUFFICIENT_POINTS: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.LOYALTY_INSUFFICIENT_POINTS',
+      source: 'The member does not have enough points.',
+      description:
+        'Message of the loyalty error code LOYALTY_INSUFFICIENT_POINTS, shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type LoyaltyErrorCode = keyof typeof LOYALTY_ERRORS;

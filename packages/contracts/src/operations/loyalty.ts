@@ -461,3 +461,237 @@ export const loyaltyMemberClosed = memberEvent(
   'loyalty.member.closed',
   'The customer account of a member was deleted; the membership is closed (BR-F20-06).',
 );
+
+// ---------------------------------------------------------------------------------------------
+// F20.2 ledger, lots and adjustments (§9.3)
+
+export const LOYALTY_LEDGER_ENTRY_TYPE_VALUES = [
+  'earn',
+  'earn_reversal',
+  'redeem',
+  'redeem_reversal',
+  'expire',
+  'adjust',
+  'import',
+  'debt_settlement',
+] as const;
+export const LOYALTY_LEDGER_SOURCE_TYPE_VALUES = [
+  'order',
+  'review',
+  'customer',
+  'consent',
+  'tracked_event',
+  'referral',
+  'birthday',
+  'anniversary',
+  'social',
+  'journey',
+  'admin',
+  'import',
+  'redemption',
+  'system',
+  'api',
+] as const;
+export const LOYALTY_LOT_STATUS_VALUES = [
+  'pending',
+  'available',
+  'consumed',
+  'expired',
+  'reversed',
+] as const;
+/** BR-F20-50: the reasons of a manual adjustment; `other` needs a note of 10 characters. */
+export const LOYALTY_ADJUST_REASON_VALUES = [
+  'goodwill',
+  'correction',
+  'compensation',
+  'promotion',
+  'migration',
+  'fraud',
+  'automation',
+  'import',
+  'other',
+] as const;
+
+const BalanceAfter = z.object({
+  available: z.number().int(),
+  pending: z.number().int(),
+  held: z.number().int(),
+});
+
+export const LoyaltyLedgerEntrySchema = z.object({
+  id: z.string(),
+  member_id: z.string(),
+  customer_id: z.string(),
+  entry_type: z.enum(LOYALTY_LEDGER_ENTRY_TYPE_VALUES),
+  points: z.number().int(),
+  credit_status: z.enum(['pending', 'available']).nullable(),
+  lot_id: z.string().nullable(),
+  lot_allocations: z.array(z.object({ lot_id: z.string(), points: z.number().int() })).nullable(),
+  unallocated_points: z.number().int(),
+  debt_repaid_points: z.number().int(),
+  source_type: z.enum(LOYALTY_LEDGER_SOURCE_TYPE_VALUES),
+  source_id: z.string().nullable(),
+  order_id: z.string().nullable(),
+  related_entry_id: z.string().nullable(),
+  reason_code: z.string().nullable(),
+  note: z.string().nullable(),
+  is_note_public: z.boolean(),
+  breakdown: z.record(z.string(), z.unknown()).nullable(),
+  balance_after_available: z.number().int(),
+  balance_after_pending: z.number().int(),
+  actor: z.object({ type: z.string(), id: z.string().nullable() }),
+  occurred_at: Timestamp,
+});
+export type LoyaltyLedgerEntry = z.infer<typeof LoyaltyLedgerEntrySchema>;
+
+export const LoyaltyLotSchema = z.object({
+  id: z.string(),
+  member_id: z.string(),
+  ledger_entry_id: z.string(),
+  source_type: z.enum(LOYALTY_LEDGER_SOURCE_TYPE_VALUES),
+  points_original: z.number().int(),
+  points_remaining: z.number().int(),
+  points_reversed: z.number().int(),
+  points_expired: z.number().int(),
+  status: z.enum(LOYALTY_LOT_STATUS_VALUES),
+  earned_at: Timestamp,
+  available_at: Timestamp.nullable(),
+  expires_at: Timestamp.nullable(),
+  closed_at: Timestamp.nullable(),
+});
+export type LoyaltyLot = z.infer<typeof LoyaltyLotSchema>;
+
+const AdjustInput = z.object({
+  customer_id: Ref,
+  points: z
+    .number()
+    .int()
+    .min(-1_000_000)
+    .max(1_000_000)
+    .refine((value) => value !== 0),
+  reason_code: z.enum(LOYALTY_ADJUST_REASON_VALUES),
+  note: z.string().trim().max(500).optional(),
+  is_note_public: z.boolean().default(false),
+  available_immediately: z.boolean().default(true),
+  expires_in_days: z.number().int().min(1).max(3650).optional(),
+  allow_debt: z.boolean().default(false),
+  idempotency_key: z.string().min(1).max(200).optional(),
+  source_type: z.enum(['admin', 'journey', 'api', 'import']).default('admin'),
+});
+
+export const loyaltyPointsAdjust = registry.define({
+  name: 'loyalty_points.adjust',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Adjust loyalty points',
+  summary:
+    'Adds (points > 0) or removes (points < 0) points of a member with a reason (BR-F20-50; `other` needs a note of at least 10 characters). Removal consumes the oldest-expiring points first and fails with LOYALTY_INSUFFICIENT_POINTS unless `allow_debt`. The same `idempotency_key` answers the first result.',
+  input: AdjustInput,
+  output: z.object({ ledger_entry_id: z.string(), balance_after: BalanceAfter }),
+  permissions: ['loyalty:adjust_points'],
+  destructive: true,
+  http: { method: 'POST', path: '/loyalty/points/adjust', success: 200 },
+});
+
+export const loyaltyLedgerList = registry.define({
+  name: 'loyalty_ledger.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List loyalty ledger entries',
+  summary:
+    'Points movements, newest first, of a member (`member_id` or `customer_id`), or of the program narrowed by `entry_type`, `source_type` or `order_id`.',
+  input: listInput({
+    member_id: Ref.optional(),
+    customer_id: Ref.optional(),
+    entry_type: z.enum(LOYALTY_LEDGER_ENTRY_TYPE_VALUES).optional(),
+    source_type: z.enum(LOYALTY_LEDGER_SOURCE_TYPE_VALUES).optional(),
+    order_id: Ref.optional(),
+  }),
+  output: listOutput(LoyaltyLedgerEntrySchema),
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/ledger' },
+});
+
+export const loyaltyLotList = registry.define({
+  name: 'loyalty_lot.list',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'List the points lots of a member',
+  summary:
+    'The lots of a member in FIFO order (soonest expiry first): original, remaining, status, availability and expiry.',
+  input: z.object({
+    member_id: Ref,
+    status: z.array(z.enum(LOYALTY_LOT_STATUS_VALUES)).max(5).optional(),
+  }),
+  output: z.object({ items: z.array(LoyaltyLotSchema) }),
+  permissions: ['loyalty:read'],
+  http: { method: 'POST', path: '/loyalty/lots', success: 200 },
+});
+
+export const loyaltyMemberRecalculate = registry.define({
+  name: 'loyalty_member.recalculate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Recalculate a member balance',
+  summary:
+    'Rebuilds the balance caches of a member from its lots and lifetime totals from the ledger; answers the member.',
+  input: z.object({ id: Ref }),
+  output: LoyaltyMemberSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/members/{id}/recalculate', success: 200 },
+});
+
+export const loyaltyPointsAdjusted = eventRegistry.define({
+  type: 'loyalty.points_adjusted',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description:
+    'Points of a member were added or removed by staff, an API client, a journey or an import.',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    ledger_entry_id: z.string(),
+    points: z.number().int(),
+    reason_code: z.string().nullable(),
+    note_public: z.string().nullable(),
+    source_type: z.string(),
+    source_id: z.string().nullable(),
+    balance_after: BalanceAfter,
+  }),
+  sample: {
+    member_id: 'lmb_7Hk2',
+    customer_id: 'cus_2Lm9',
+    ledger_entry_id: 'lle_9Qw1',
+    points: 250,
+    reason_code: 'goodwill',
+    note_public: null,
+    source_type: 'admin',
+    source_id: null,
+    balance_after: { available: 1440, pending: 0, held: 0 },
+  },
+  requiredPermission: 'loyalty:read',
+});
+
+export const loyaltyPointsExpired = eventRegistry.define({
+  type: 'loyalty.points_expired',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description: 'Points of a member expired (lot expiry, inactivity, opt-out, closed account).',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    points: z.number().int(),
+    reason: z.enum(['lot_expiry', 'inactivity', 'opt_out', 'account_closed', 'program_archived']),
+    lot_ids: z.array(z.string()),
+    balance_after: BalanceAfter,
+  }),
+  sample: {
+    member_id: 'lmb_7Hk2',
+    customer_id: 'cus_2Lm9',
+    points: 120,
+    reason: 'opt_out',
+    lot_ids: ['llt_3Xa'],
+    balance_after: { available: 0, pending: 0, held: 0 },
+  },
+  requiredPermission: 'loyalty:read',
+});

@@ -380,7 +380,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `loyalty_member` | E | `lmb` | Customer enrollment: balance cache, tier, lifetime points, status |
 | `loyalty_earn_rule` | E | `ler` | Earn actions (purchase, signup, review, birthday, referral, social follow, custom event) |
 | `loyalty_reward` | E | `lrw` | Redeemable rewards (fixed discount, % discount, free shipping, free product, gift card, custom) |
-| `loyalty_points_ledger` | E | — | Immutable ledger: earn (pending/available), redeem, expire, adjust, reverse — with lot expiry |
+| `loyalty_points_ledger` | E | `lle` | Immutable ledger: earn (pending/available), redeem, expire, adjust, reverse — with lot expiry |
 | `loyalty_redemption` | E | `lrd` | Redemption of reward → generated voucher code / applied checkout discount |
 | `referral_program` | E | `rfp` | Referrer & referee rewards, conditions |
 | `referral_code` | E | — | Per customer code/link |

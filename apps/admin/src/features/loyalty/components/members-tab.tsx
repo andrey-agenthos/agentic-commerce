@@ -25,6 +25,7 @@ import {
 import { loyaltyMembersQuery, type LoyaltyMemberStatus } from '../api/queries';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
+import { AdjustPointsDialog, LedgerDialog } from './points-dialogs';
 
 const m = loyaltyMessages;
 const ALL = 'all';
@@ -46,11 +47,13 @@ export function MembersTab({
   environmentId,
   program,
   canWrite,
+  canAdjust,
   canSeePeople,
 }: {
   environmentId: string;
   program: LoyaltyProgram;
   canWrite: boolean;
+  canAdjust: boolean;
   canSeePeople: boolean;
 }) {
   const t = useT();
@@ -64,6 +67,8 @@ export function MembersTab({
   const [suspending, setSuspending] = useState<LoyaltyMember | null>(null);
   const [optingOut, setOptingOut] = useState<LoyaltyMember | null>(null);
   const [enrolling, setEnrolling] = useState(false);
+  const [adjusting, setAdjusting] = useState<LoyaltyMember | null>(null);
+  const [history, setHistory] = useState<LoyaltyMember | null>(null);
   const members = useInfiniteQuery(loyaltyMembersQuery(api, environmentId, status));
   const rows = members.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -140,6 +145,23 @@ export function MembersTab({
                 </td>
                 <td className="py-1.5">{format.dateTime(row.enrolled_at)}</td>
                 <td className="flex justify-end gap-2 py-1.5">
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setHistory(row);
+                    }}
+                  >
+                    {t(m.members.history)}
+                  </Button>
+                  {canAdjust && (row.status === 'active' || row.status === 'suspended') ? (
+                    <Button
+                      onClick={() => {
+                        setAdjusting(row);
+                      }}
+                    >
+                      {t(m.members.adjust)}
+                    </Button>
+                  ) : null}
                   {canWrite && row.status === 'active' ? (
                     <>
                       <Button
@@ -215,6 +237,24 @@ export function MembersTab({
           }
         }}
       />
+      {adjusting === null ? null : (
+        <AdjustPointsDialog
+          environmentId={environmentId}
+          member={adjusting}
+          onClose={() => {
+            setAdjusting(null);
+          }}
+        />
+      )}
+      {history === null ? null : (
+        <LedgerDialog
+          environmentId={environmentId}
+          member={history}
+          onClose={() => {
+            setHistory(null);
+          }}
+        />
+      )}
       {enrolling ? (
         <EnrollDialog
           onClose={() => {
