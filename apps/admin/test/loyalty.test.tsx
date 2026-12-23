@@ -92,6 +92,11 @@ const MEMBER = {
   lifetime_points_redeemed: 0,
   lifetime_points_expired: 0,
   tier_id: null,
+  tier_achieved_at: null,
+  tier_valid_until: null,
+  tier_grace_until: null,
+  tier_locked_until: null,
+  tier_qualifying_value: '0',
   next_expiry_on: null,
   next_expiry_points: null,
   last_activity_at: null,
@@ -138,6 +143,25 @@ const RULE = {
   updated_at: '2026-12-20T10:00:00.000Z',
 };
 
+const TIER = {
+  id: 'ltr_1',
+  program_id: 'lpg_1',
+  name: 'Base',
+  description: null,
+  rank: 0,
+  threshold_value: '0',
+  retention_threshold_value: null,
+  is_invite_only: false,
+  earn_multiplier: '1.000',
+  benefits: {},
+  color_hex: null,
+  status: 'active',
+  member_count: 12,
+  version: 1,
+  created_at: '2026-12-20T10:00:00.000Z',
+  updated_at: '2026-12-20T10:00:00.000Z',
+};
+
 type Call = { url: string; body: unknown };
 
 function render(program: unknown, permissions: string[], calls: Call[] = []) {
@@ -167,6 +191,12 @@ function render(program: unknown, permissions: string[], calls: Call[] = []) {
         });
       }
       if (url.includes('/suspend')) return json(200, { ...MEMBER, status: 'suspended' });
+      if (url.startsWith('/env/api/loyalty/tiers') && init?.method === 'POST') {
+        return json(201, { ...TIER, id: 'ltr_2', name: 'Gold', rank: 1, member_count: 0 });
+      }
+      if (url.startsWith('/env/api/loyalty/tiers')) {
+        return json(200, { items: [TIER], page_info: PAGE_INFO });
+      }
       if (url.startsWith('/env/api/loyalty/earn-rules') && init?.method === 'POST') {
         return json(201, { ...RULE, id: 'ler_2', is_system: false });
       }
@@ -308,6 +338,35 @@ describe('loyalty dashboard (F20 §12)', () => {
         conditions: { review: { min_body_length: 50 } },
         cap_count_per_member: 5,
         cap_period: 'month',
+      });
+    });
+  });
+
+  it('adds a tier with a multiplier and benefits (F20.6)', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'loyalty:write'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Tiers' }));
+    const tab = await screen.findByTestId('loyalty-tiers');
+    expect(await within(tab).findByText('12 members')).toBeTruthy();
+    await userEvent.click(within(tab).getByRole('button', { name: 'New tier' }));
+    const form = await screen.findByTestId('loyalty-tier-form');
+    await userEvent.type(within(form).getByLabelText('Name'), 'Gold');
+    await userEvent.type(within(form).getByLabelText('Qualifying threshold'), '3000');
+    const multiplier = within(form).getByLabelText('Points multiplier');
+    await userEvent.clear(multiplier);
+    await userEvent.type(multiplier, '2');
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'Free shipping' }));
+    await userEvent.type(within(form).getByLabelText('Bonus points on reaching the tier'), '100');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/tiers' && call.body !== null)?.body,
+      ).toMatchObject({
+        name: 'Gold',
+        threshold_value: '3000',
+        earn_multiplier: '2',
+        benefits: { free_shipping: { enabled: true }, signup_bonus_on_reach: { points: 100 } },
       });
     });
   });

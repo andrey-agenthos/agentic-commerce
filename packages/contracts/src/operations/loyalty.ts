@@ -273,6 +273,11 @@ export const LoyaltyMemberSchema = z.object({
   lifetime_points_redeemed: z.number().int(),
   lifetime_points_expired: z.number().int(),
   tier_id: z.string().nullable(),
+  tier_achieved_at: Timestamp.nullable(),
+  tier_valid_until: z.string().nullable(),
+  tier_grace_until: z.string().nullable(),
+  tier_locked_until: z.string().nullable(),
+  tier_qualifying_value: z.string(),
   next_expiry_on: z.string().nullable(),
   next_expiry_points: z.number().int().nullable(),
   last_activity_at: Timestamp.nullable(),
@@ -845,6 +850,25 @@ export const loyaltyPointsReversed = eventRegistry.define({
 
 const PointsMoney = z.object({ amount: z.string(), currency: z.string() });
 
+/** F20.6: a tier as the shop shows it (public benefits only). */
+export const StorefrontLoyaltyTierSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  rank: z.number().int(),
+  threshold_value: z.string(),
+  earn_multiplier: z.string(),
+  color_hex: z.string().nullable(),
+  is_invite_only: z.boolean(),
+  benefits: z.object({
+    free_shipping: z.boolean(),
+    early_access_hours: z.number().int().nullable(),
+    birthday_points: z.number().int().nullable(),
+    custom_perks: z.array(z.object({ title: z.string(), description: z.string().nullable() })),
+  }),
+});
+export type StorefrontLoyaltyTier = z.infer<typeof StorefrontLoyaltyTierSchema>;
+
 export const StorefrontLoyaltyProgramSchema = z.object({
   name: z.string(),
   points_name: z.string(),
@@ -864,7 +888,9 @@ export const StorefrontLoyaltyProgramSchema = z.object({
       ends_at: z.string().nullable(),
     }),
   ),
-  tiers: z.array(z.record(z.string(), z.unknown())),
+  tier_metric: z.enum(['points', 'spend', 'orders']),
+  tier_period: z.enum(['rolling_12_months', 'calendar_year', 'lifetime']),
+  tiers: z.array(StorefrontLoyaltyTierSchema),
   rewards: z.array(z.record(z.string(), z.unknown())),
   terms_url: z.string().nullable(),
   description: z.record(z.string(), z.unknown()).nullable(),
@@ -879,8 +905,20 @@ export const LoyaltySummarySchema = z.object({
   points_debt: z.number().int(),
   lifetime_points: z.number().int(),
   balance_value: PointsMoney.nullable(),
-  tier: z.record(z.string(), z.unknown()).nullable(),
-  next_tier: z.record(z.string(), z.unknown()).nullable(),
+  tier: StorefrontLoyaltyTierSchema.extend({
+    achieved_at: Timestamp.nullable(),
+    valid_until: z.string().nullable(),
+    grace_until: z.string().nullable(),
+    qualifying_value: z.string(),
+    metric: z.enum(['points', 'spend', 'orders']),
+  }).nullable(),
+  next_tier: z
+    .object({
+      tier: StorefrontLoyaltyTierSchema,
+      remaining_value: z.string(),
+      progress_percent: z.number().int().min(0).max(100),
+    })
+    .nullable(),
   points_expiring_next: z.object({ points: z.number().int(), expires_on: z.string() }).nullable(),
   pending_schedule: z.array(
     z.object({
@@ -914,7 +952,7 @@ export const storefrontLoyaltyProgram = registry.define({
   kind: 'get',
   title: 'Get the loyalty program',
   summary:
-    'What the shop shows about its loyalty program: names, how points are earned in the channel and what a point is worth. LOYALTY_PROGRAM_INACTIVE when no program runs; tiers and rewards are empty until F20.6 and F20.8.',
+    'What the shop shows about its loyalty program: names, how points are earned in the channel and what a point is worth. LOYALTY_PROGRAM_INACTIVE when no program runs. `tiers` is the active tier ladder (invite-only tiers included, marked); rewards are empty until F20.8.',
   input: z.object({ channel: Ref }),
   output: StorefrontLoyaltyProgramSchema,
   permissions: [],
@@ -1197,5 +1235,314 @@ export const loyaltyEarnRuleBudgetExhausted = eventRegistry.define({
   description: 'An earn rule used up its points budget and was deactivated (BR-F20-17).',
   data: z.object({ earn_rule_id: z.string(), budget_points_total: z.number().int() }),
   sample: { earn_rule_id: 'ler_winter_x2', budget_points_total: 100000 },
+  requiredPermission: 'loyalty:read',
+});
+
+// ---------------------------------------------------------------------------------------------
+// F20.6 tiers (§5.3, §5.4, §8.7, §9.2), part 1
+
+export const LOYALTY_TIER_REASON_VALUES = [
+  'qualification',
+  'grace_expired',
+  'period_reset',
+  'manual',
+  'program_change',
+  'import',
+] as const;
+
+export const LoyaltyTierBenefitsSchema = z
+  .object({
+    free_shipping: z
+      .object({
+        enabled: z.boolean(),
+        channel_ids: z.array(Ref).max(50).optional(),
+        min_order_amount: z.record(z.string(), Money).optional(),
+        shipping_method_ids: z.array(Ref).max(50).optional(),
+      })
+      .optional(),
+    early_access: z
+      .object({
+        enabled: z.boolean(),
+        collection_ids: z.array(Ref).max(50).optional(),
+        hours_before: z.number().int().min(1).max(720),
+      })
+      .optional(),
+    birthday_gift: z
+      .object({
+        enabled: z.boolean(),
+        points: z.number().int().min(0).max(100_000),
+        reward_id: Ref.nullable().optional(),
+      })
+      .optional(),
+    signup_bonus_on_reach: z.object({ points: z.number().int().min(1).max(1_000_000) }).optional(),
+    custom_perks: z
+      .array(
+        z.object({
+          title: z.string().trim().min(1).max(120),
+          description: z.string().trim().max(500).nullable().optional(),
+          icon: z.string().max(40).nullable().optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();
+
+export const LoyaltyTierSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  rank: z.number().int(),
+  threshold_value: z.string(),
+  retention_threshold_value: z.string().nullable(),
+  is_invite_only: z.boolean(),
+  earn_multiplier: z.string(),
+  benefits: LoyaltyTierBenefitsSchema,
+  color_hex: z.string().nullable(),
+  status: z.enum(['active', 'archived']),
+  member_count: z.number().int(),
+  version: z.number().int(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+});
+export type LoyaltyTier = z.infer<typeof LoyaltyTierSchema>;
+
+const TierFields = {
+  name: z.string().trim().min(1).max(64),
+  description: z.string().trim().max(1000).nullable().optional(),
+  threshold_value: Money,
+  retention_threshold_value: Money.nullable().optional(),
+  is_invite_only: z.boolean().optional(),
+  earn_multiplier: Decimal.optional(),
+  benefits: LoyaltyTierBenefitsSchema.optional(),
+  color_hex: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .nullable()
+    .optional(),
+};
+
+export const loyaltyTierList = registry.define({
+  name: 'loyalty_tier.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List loyalty tiers',
+  summary:
+    'The tier ladder of the program by rank, with the number of members in each tier. Archived tiers only with `status: archived`.',
+  input: listInput({ status: z.enum(['active', 'archived']).optional() }),
+  output: listOutput(LoyaltyTierSchema),
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/tiers' },
+});
+
+export const loyaltyTierGet = registry.define({
+  name: 'loyalty_tier.get',
+  surface: 'admin',
+  kind: 'get',
+  title: 'Get a loyalty tier',
+  summary: 'One tier by id (`ltr_…`) with its member count.',
+  input: z.object({ id: Ref }),
+  output: LoyaltyTierSchema,
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/tiers/{id}' },
+});
+
+export const loyaltyTierCreate = registry.define({
+  name: 'loyalty_tier.create',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Create a loyalty tier',
+  summary:
+    'Adds a tier; its rank follows from the threshold (the base tier has threshold 0 and rank 0, BR-F20-40). The first tier must be the base tier, and thresholds are unique (LOYALTY_TIER_INVALID). Members are placed in the new ladder at once: upgrades apply, nobody is downgraded (BR-F20-44).',
+  input: z.object(TierFields),
+  output: LoyaltyTierSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/tiers', success: 201 },
+});
+
+export const loyaltyTierUpdate = registry.define({
+  name: 'loyalty_tier.update',
+  surface: 'admin',
+  kind: 'update',
+  title: 'Update a loyalty tier',
+  summary:
+    'Changes a tier; `expected_version` guards concurrent edits. A threshold change re-ranks the ladder and re-evaluates members (upgrades only, BR-F20-44). The base tier keeps threshold 0.',
+  input: z.object({
+    id: Ref,
+    expected_version: z.number().int().optional(),
+    ...TierFields,
+    name: TierFields.name.optional(),
+    threshold_value: TierFields.threshold_value.optional(),
+  }),
+  output: LoyaltyTierSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'PATCH', path: '/loyalty/tiers/{id}' },
+});
+
+export const loyaltyTierArchive = registry.define({
+  name: 'loyalty_tier.archive',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Archive a loyalty tier',
+  summary:
+    'Retires a tier. Its members move to `move_members_to_tier_id` (default: the next lower tier) with a `lateral` history entry. The base tier cannot be archived while other tiers exist (DEPENDENCY).',
+  input: z.object({ id: Ref, move_members_to_tier_id: Ref.optional() }),
+  output: LoyaltyTierSchema,
+  permissions: ['loyalty:write'],
+  destructive: true,
+  http: { method: 'POST', path: '/loyalty/tiers/{id}/archive', success: 200 },
+});
+
+export const loyaltyTierReevaluate = registry.define({
+  name: 'loyalty_tier.reevaluate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Re-evaluate loyalty tiers',
+  summary:
+    'Recomputes the qualifying value of every member and applies the upgrades it earns (reason `program_change`); downgrades wait for validity and grace (BR-F20-44).',
+  input: z.object({}),
+  output: z.object({ evaluated: z.number().int(), upgraded: z.number().int() }),
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/tiers/reevaluate', success: 200 },
+});
+
+export const loyaltyMemberSetTier = registry.define({
+  name: 'loyalty_member.set_tier',
+  surface: 'admin',
+  kind: 'action',
+  title: "Set a loyalty member's tier",
+  summary:
+    'Assigns a tier by hand (invite-only tiers included) and locks it until `locked_until` (at most 3 years ahead, BR-F20-43): the daily job does not downgrade a locked member, qualification can still upgrade.',
+  input: z.object({
+    id: Ref,
+    tier_id: Ref,
+    locked_until: z.iso.date(),
+    note: z.string().trim().max(500).optional(),
+  }),
+  output: LoyaltyMemberSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'POST', path: '/loyalty/members/{id}/tier', success: 200 },
+});
+
+export const LoyaltyTierHistorySchema = z.object({
+  id: z.string(),
+  from_tier: z.object({ id: z.string(), name: z.string(), rank: z.number().int() }).nullable(),
+  to_tier: z.object({ id: z.string(), name: z.string(), rank: z.number().int() }),
+  direction: z.enum(['initial', 'upgrade', 'downgrade', 'lateral']),
+  reason: z.enum(LOYALTY_TIER_REASON_VALUES),
+  qualifying_value: z.string().nullable(),
+  locked_until: z.string().nullable(),
+  note: z.string().nullable(),
+  occurred_at: Timestamp,
+});
+
+export const loyaltyMemberTierHistory = registry.define({
+  name: 'loyalty_member.tier_history',
+  surface: 'admin',
+  kind: 'list',
+  title: "List a loyalty member's tier changes",
+  summary: 'The tier timeline of a member, newest first (§5.4).',
+  input: listInput({ member_id: Ref }),
+  output: listOutput(LoyaltyTierHistorySchema),
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/members/{member_id}/tier-history' },
+});
+
+const TierRef = z.object({ id: z.string(), name: z.string(), rank: z.number().int() });
+
+const tierEvent = (type: string, description: string) =>
+  eventRegistry.define({
+    type,
+    emitterModule: 'F20',
+    subjectType: 'loyalty_tier',
+    description,
+    data: z.object({
+      id: z.string(),
+      name: z.string(),
+      rank: z.number().int(),
+      threshold_value: z.string(),
+      status: z.string(),
+    }),
+    sample: { id: 'ltr_gold', name: 'Gold', rank: 2, threshold_value: '3000', status: 'active' },
+    requiredPermission: 'loyalty:read',
+  });
+
+export const loyaltyTierCreated = tierEvent(
+  'loyalty.tier.created',
+  'A tier was added to the loyalty program.',
+);
+export const loyaltyTierUpdated = tierEvent('loyalty.tier.updated', 'A loyalty tier changed.');
+export const loyaltyTierArchived = tierEvent(
+  'loyalty.tier.archived',
+  'A loyalty tier was retired; its members moved to another tier.',
+);
+
+export const loyaltyTierChanged = eventRegistry.define({
+  type: 'loyalty.tier_changed',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description:
+    'A member moved to another tier: qualification upgrade, downgrade after grace, manual assignment or a program change.',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    old_tier: TierRef.nullable(),
+    new_tier: TierRef,
+    direction: z.enum(['initial', 'upgrade', 'downgrade', 'lateral']),
+    reason: z.enum(LOYALTY_TIER_REASON_VALUES),
+    qualifying_value: z.string(),
+    metric: z.enum(['points', 'spend', 'orders']),
+    period_end: z.string().nullable(),
+    valid_until: z.string().nullable(),
+    benefits: z.object({
+      earn_multiplier: z.string(),
+      free_shipping: z.boolean(),
+      early_access_hours: z.number().int().nullable(),
+      custom_perks: z.array(z.string()),
+    }),
+  }),
+  sample: {
+    member_id: 'lmb_7Hq',
+    customer_id: 'cus_2Wd',
+    old_tier: { id: 'ltr_silver', name: 'Silver', rank: 1 },
+    new_tier: { id: 'ltr_gold', name: 'Gold', rank: 2 },
+    direction: 'upgrade',
+    reason: 'qualification',
+    qualifying_value: '3042',
+    metric: 'points',
+    period_end: '2027-12-02',
+    valid_until: '2027-12-02',
+    benefits: {
+      earn_multiplier: '1.500',
+      free_shipping: true,
+      early_access_hours: 48,
+      custom_perks: ['Priority support'],
+    },
+  },
+  requiredPermission: 'loyalty:read',
+});
+
+export const loyaltyTierGraceStarted = eventRegistry.define({
+  type: 'loyalty.tier_grace_started',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description:
+    'A member no longer qualifies for their tier after its validity; the grace period before a downgrade started (BR-F20-42).',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    tier: TierRef,
+    grace_until: z.string(),
+    qualifying_value: z.string(),
+    required_value: z.string(),
+  }),
+  sample: {
+    member_id: 'lmb_7Hq',
+    customer_id: 'cus_2Wd',
+    tier: { id: 'ltr_gold', name: 'Gold', rank: 2 },
+    grace_until: '2028-01-02',
+    qualifying_value: '1500',
+    required_value: '3000',
+  },
   requiredPermission: 'loyalty:read',
 });

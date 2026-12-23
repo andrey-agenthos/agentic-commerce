@@ -806,6 +806,13 @@
       "when": 1798036118903,
       "tag": "0114_gift_card_order_work",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798062286056,
+      "tag": "0115_loyalty_tiers",
+      "breakpoints": true
     }
   ]
 }

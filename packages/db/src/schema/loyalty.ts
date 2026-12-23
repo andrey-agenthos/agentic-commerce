@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   char,
@@ -258,8 +259,9 @@ export const loyaltyMember = pgTable(
     lifetime_points_expired: bigint('lifetime_points_expired', { mode: 'number' })
       .notNull()
       .default(0),
-    // FK to loyalty_tier comes with the table (F20.6).
-    tier_id: uuid('tier_id'),
+    tier_id: uuid('tier_id').references((): AnyPgColumn => loyaltyTier.id, {
+      onDelete: 'set null',
+    }),
     tier_achieved_at: timestamptz('tier_achieved_at'),
     tier_valid_until: date('tier_valid_until'),
     tier_grace_until: date('tier_grace_until'),
@@ -629,3 +631,107 @@ export const loyaltyEventWork = pgTable(
 );
 
 export type LoyaltyEventWorkRow = typeof loyaltyEventWork.$inferSelect;
+
+// F20 §5.3, §5.4 (slice F20.6): the tier ladder of a program and the history of member tiers.
+
+export const LOYALTY_TIER_STATUSES = ['active', 'archived'] as const;
+export const LOYALTY_TIER_DIRECTIONS = ['initial', 'upgrade', 'downgrade', 'lateral'] as const;
+export type LoyaltyTierDirection = (typeof LOYALTY_TIER_DIRECTIONS)[number];
+export const LOYALTY_TIER_REASONS = [
+  'qualification',
+  'grace_expired',
+  'period_reset',
+  'manual',
+  'program_change',
+  'import',
+] as const;
+export type LoyaltyTierReason = (typeof LOYALTY_TIER_REASONS)[number];
+
+export const loyaltyTier = pgTable(
+  'loyalty_tier',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    program_id: uuid('program_id')
+      .notNull()
+      .references(() => loyaltyProgram.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    // 0–20 by the spec; 21–40 is the temporary range a re-rank moves tiers through.
+    rank: smallint('rank').notNull(),
+    threshold_value: numeric('threshold_value', { precision: 19, scale: 4 }).notNull().default('0'),
+    retention_threshold_value: numeric('retention_threshold_value', { precision: 19, scale: 4 }),
+    is_invite_only: boolean('is_invite_only').notNull().default(false),
+    earn_multiplier: numeric('earn_multiplier', { precision: 6, scale: 3 })
+      .notNull()
+      .default('1.000'),
+    benefits: jsonb('benefits').$type<Record<string, unknown>>().notNull().default({}),
+    color_hex: char('color_hex', { length: 7 }),
+    // `icon_asset_id`, `segment_id` (F19) and `free_shipping_promotion_id` (F13) come with the
+    // integrations (F20.7).
+    status: text('status')
+      .$type<(typeof LOYALTY_TIER_STATUSES)[number]>()
+      .notNull()
+      .default('active'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('loyalty_tier_rank')
+      .on(t.environment_id, t.program_id, t.rank)
+      .where(sql`${t.status} = 'active'`),
+    uniqueIndex('loyalty_tier_name')
+      .on(t.environment_id, t.program_id, sql`lower(${t.name})`)
+      .where(sql`${t.status} = 'active'`),
+    check('loyalty_tier_status', sql`${t.status} in (${inList(LOYALTY_TIER_STATUSES)})`),
+    check(
+      'loyalty_tier_values',
+      sql`${t.rank} between 0 and 40 and ${t.threshold_value} >= 0
+        and (${t.rank} <> 0 or ${t.threshold_value} = 0)
+        and (${t.retention_threshold_value} is null or ${t.retention_threshold_value} <= ${t.threshold_value})
+        and ${t.earn_multiplier} between 1 and 10
+        and length(${t.name}) between 1 and 64
+        and (${t.description} is null or length(${t.description}) <= 1000)
+        and (${t.color_hex} is null or ${t.color_hex} ~ '^#[0-9A-Fa-f]{6}$')`,
+    ),
+  ],
+);
+
+/** Append-only: one row per tier change of a member. */
+export const loyaltyTierHistory = pgTable(
+  'loyalty_tier_history',
+  {
+    id: uuid('id').primaryKey(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    member_id: uuid('member_id')
+      .notNull()
+      .references(() => loyaltyMember.id, { onDelete: 'cascade' }),
+    from_tier_id: uuid('from_tier_id').references(() => loyaltyTier.id),
+    to_tier_id: uuid('to_tier_id')
+      .notNull()
+      .references(() => loyaltyTier.id),
+    direction: text('direction').$type<LoyaltyTierDirection>().notNull(),
+    reason: text('reason').$type<LoyaltyTierReason>().notNull(),
+    qualifying_value: numeric('qualifying_value', { precision: 19, scale: 4 }),
+    period_start: date('period_start'),
+    period_end: date('period_end'),
+    locked_until: date('locked_until'),
+    note: text('note'),
+    actor_type: text('actor_type').$type<ActorType>().notNull(),
+    actor_id: uuid('actor_id'),
+    occurred_at: timestamptz('occurred_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('loyalty_tier_history_member').on(t.environment_id, t.member_id, t.occurred_at.desc()),
+    index('loyalty_tier_history_tier').on(t.environment_id, t.to_tier_id, t.occurred_at),
+    check(
+      'loyalty_tier_history_direction',
+      sql`${t.direction} in (${inList(LOYALTY_TIER_DIRECTIONS)})`,
+    ),
+    check('loyalty_tier_history_reason', sql`${t.reason} in (${inList(LOYALTY_TIER_REASONS)})`),
+    check('loyalty_tier_history_note', sql`${t.note} is null or length(${t.note}) <= 500`),
+  ],
+);
+
+export type LoyaltyTierRow = typeof loyaltyTier.$inferSelect;
+export type LoyaltyTierHistoryRow = typeof loyaltyTierHistory.$inferSelect;

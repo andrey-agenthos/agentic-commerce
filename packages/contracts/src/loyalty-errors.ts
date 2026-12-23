@@ -75,6 +75,16 @@ export const LOYALTY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  LOYALTY_TIER_INVALID: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.LOYALTY_TIER_INVALID',
+      source: 'The tier does not fit the tier ladder.',
+      description:
+        'Message of the loyalty error code LOYALTY_TIER_INVALID (threshold order, rank conflict, missing base tier), shown to developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type LoyaltyErrorCode = keyof typeof LOYALTY_ERRORS;

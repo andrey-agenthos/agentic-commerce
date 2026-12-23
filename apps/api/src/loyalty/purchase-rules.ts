@@ -1,8 +1,9 @@
 import type { Order } from '@commerce/contracts';
 import { and, db, eq, schema } from '@commerce/db';
 
-// F20.4 §8.2: purchase rules on top of the channel rate (part 1). Tier multipliers stay 1 until
-// F20.6; rules that need tiers, segments or the lifetime order number do not apply yet.
+// F20.4 §8.2: purchase rules on top of the channel rate (part 1). Rules limited to tiers apply to
+// members of those tiers (F20.6); rules that need segments or the lifetime order number do not
+// apply yet.
 
 type RuleRow = schema.LoyaltyEarnRuleRow;
 type Selector = Partial<Record<string, string[]>>;
@@ -19,7 +20,7 @@ type Line = { product_id: string | null; variant_id: string | null };
 const SUPPORTED_SELECTORS = new Set(['product_ids', 'variant_ids']);
 /** Scaled integers: rate × 10⁴, multipliers × 10³, money in minor units (× 10²). */
 const RATE = 10_000n;
-const MULT = 1_000n;
+export const MULT = 1_000n;
 const MAX_CAMPAIGN = 10n * MULT;
 
 export const scaled = (value: string, scale: bigint) =>
@@ -47,6 +48,8 @@ export function ruleMatchesOrder(
   order: Pick<Order, 'channel' | 'currency'>,
   basisTotalMinor: number,
   placedAt: Date,
+  /** The member's tier (`ltr_…`) for `conditions.tier_ids` (F20.6). */
+  tierId: string | null = null,
 ): boolean {
   if (rule.starts_at && rule.starts_at > placedAt) return false;
   if (rule.ends_at && rule.ends_at <= placedAt) return false;
@@ -57,8 +60,10 @@ export function ruleMatchesOrder(
   if (conditions.channel_ids?.length && !conditions.channel_ids.includes(order.channel.id)) {
     return false;
   }
+  if (conditions.tier_ids?.length && (tierId === null || !conditions.tier_ids.includes(tierId))) {
+    return false;
+  }
   if (
-    (conditions.tier_ids?.length ?? 0) > 0 ||
     (conditions.segment_ids?.length ?? 0) > 0 ||
     conditions.order_number_in_lifetime !== undefined
   ) {

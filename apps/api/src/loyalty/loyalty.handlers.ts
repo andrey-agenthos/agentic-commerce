@@ -17,6 +17,7 @@ import {
   type storefrontLoyaltyOptOut,
   type storefrontLoyaltyProgram,
   type loyaltyMemberEnroll,
+  type loyaltyMemberSetTier,
   type loyaltyLedgerList,
   type loyaltyLotList,
   type loyaltyMemberGet,
@@ -49,6 +50,13 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { createSystemRule, ler } from './earn-rules.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
+import {
+  activeTiers,
+  evaluateUpgrade,
+  storefrontTier,
+  tierHandlers,
+  tierSummary,
+} from './tiers.js';
 import {
   creditPoints,
   debitPoints,
@@ -204,6 +212,11 @@ function presentMember(row: MemberRow, customer: LoyaltyCustomer | null): Loyalt
     lifetime_points_redeemed: row.lifetime_points_redeemed,
     lifetime_points_expired: row.lifetime_points_expired,
     tier_id: row.tier_id ? encodePublicId('ltr', row.tier_id) : null,
+    tier_achieved_at: iso(row.tier_achieved_at),
+    tier_valid_until: row.tier_valid_until,
+    tier_grace_until: row.tier_grace_until,
+    tier_locked_until: row.tier_locked_until,
+    tier_qualifying_value: String(Number(row.tier_qualifying_value)),
     next_expiry_on: row.next_expiry_on,
     next_expiry_points: row.next_expiry_points,
     last_activity_at: iso(row.last_activity_at),
@@ -358,6 +371,7 @@ function presentLot(row: schema.LoyaltyPointsLotRow): LoyaltyLot {
 }
 
 export function loyaltyHandlers(deps: LoyaltyDependencies) {
+  const tiers = tierHandlers(deps);
   async function resolveChannel(environmentId: string, ref: string, field: string) {
     const id = await deps.channels.resolve(environmentId, ref);
     if (!id) throw notFound(field);
@@ -414,7 +428,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         .where(eq(schema.loyaltyMember.id, existing.id))
         .returning();
       if (!row) throw notFound('customer_id');
-      return { row, created: true };
+      return { row: await placeInTier(program, row, context), created: true };
     }
     const [row] = await db
       .insert(schema.loyaltyMember)
@@ -430,7 +444,22 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
       })
       .returning();
     if (!row) throw notFound('customer_id');
-    return { row, created: true };
+    return { row: await placeInTier(program, row, context), created: true };
+  }
+
+  /** §5.5: a member is in a tier whenever the program has tiers (F20.6). */
+  async function placeInTier(
+    program: ProgramRow,
+    row: MemberRow,
+    context: OperationContext,
+  ): Promise<MemberRow> {
+    if (!(await evaluateUpgrade(context, program, row.id, new Date()))) return row;
+    const [placed] = await db
+      .select()
+      .from(schema.loyaltyMember)
+      .where(eq(schema.loyaltyMember.id, row.id))
+      .limit(1);
+    return placed ?? row;
   }
 
   async function findMember(
@@ -1062,8 +1091,17 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
           balance_after: balance,
         });
       }
+      // BR-F20-40: adjustments count toward tiers only with `tier_count_adjustments`.
+      if (movement.created && input.points > 0 && program.tier_count_adjustments) {
+        await evaluateUpgrade(context, program, member.id, new Date());
+      }
       return { ledger_entry_id: lle(movement.entry.id), balance_after: balance };
     }) satisfies OperationHandler<typeof loyaltyPointsAdjust>,
+
+    memberSetTier: (async (input, context) => {
+      const row = await tiers.setTier(input, context);
+      return presentMember(row, await customerOf(context, row));
+    }) satisfies OperationHandler<typeof loyaltyMemberSetTier>,
 
     ledgerList: (async (input, context) => {
       const environment = environmentOf(context);
@@ -1248,8 +1286,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         amount: (Number(value.amount) * spendable).toFixed(2),
         currency: value.currency.trim(),
       },
-      tier: null,
-      next_tier: null,
+      ...(await tierSummary(program, member)),
       points_expiring_next:
         member.next_expiry_on !== null && member.next_expiry_points !== null
           ? { points: member.next_expiry_points, expires_on: member.next_expiry_on }
@@ -1318,7 +1355,9 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
           },
           ...(await storefrontRules(program.id, new Date())),
         ],
-        tiers: [],
+        tier_metric: program.tier_metric,
+        tier_period: program.tier_period,
+        tiers: (await activeTiers(program.id)).map(storefrontTier),
         rewards: [],
         terms_url: program.terms_url,
         description: program.description,

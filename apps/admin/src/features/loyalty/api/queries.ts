@@ -4,6 +4,7 @@ import {
   loyaltyLedgerList,
   loyaltyMemberList,
   loyaltyProgramGet,
+  loyaltyTierList,
   type LOYALTY_MEMBER_STATUS_VALUES,
   type LoyaltyProgram,
 } from '@commerce/contracts';
@@ -86,6 +87,23 @@ export function loyaltyEarnRulesQuery(client: ApiClientOptions, environmentId: s
       const page = await callOperation(
         { ...client, environmentId },
         loyaltyEarnRuleList,
+        { first: 100 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The active tier ladder by rank with member counts (F20 §12.6); at most 20 tiers. */
+export function loyaltyTiersQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyTierList.name, environmentId] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        loyaltyTierList,
         { first: 100 },
         { signal },
       );

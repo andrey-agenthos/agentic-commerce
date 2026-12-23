@@ -613,7 +613,8 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `automation_settings`, `customer_profile`, `journey_node_stat`, `messaging_consent_event`, `message_daily_stat`, `subscription_topic_translation` | F19 | E | — | |
 | `push_device` | F19 | E | `pdv` | Push tokens per customer/visitor |
 | `event_definition` | F19 | E | `evd` | Custom tracked-event schemas |
-| `loyalty_program_channel`, `loyalty_tier_history` | F20 | E | — | |
+| `loyalty_program_channel` | F20 | E | — | |
+| `loyalty_tier_history` | F20 | E | `lth` | Member tier changes (append-only) |
 | `loyalty_points_lot` | F20 | E | `llt` | Points lots with expiry (FIFO) |
 | `seo_audit_run` | F21 | E | `sar` | |
 | `seo_audit_issue` | F21 | E | `sai` | |

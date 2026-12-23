@@ -28,6 +28,14 @@ import {
   loyaltyProgramPause,
   loyaltyProgramResume,
   loyaltyProgramUpdate,
+  loyaltyMemberSetTier,
+  loyaltyMemberTierHistory,
+  loyaltyTierArchive,
+  loyaltyTierCreate,
+  loyaltyTierGet,
+  loyaltyTierList,
+  loyaltyTierReevaluate,
+  loyaltyTierUpdate,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -43,6 +51,7 @@ import { OperationHandlers } from '../gateway/handlers.js';
 import { LOYALTY_POINTS_JOB, loyaltyPointsTick } from './jobs.js';
 import { earnRuleHandlers } from './earn-rules.js';
 import { loyaltyHandlers } from './loyalty.handlers.js';
+import { tierHandlers } from './tiers.js';
 import {
   resolveLoyaltyDependencies,
   type LoyaltyDependencies,
@@ -51,7 +60,7 @@ import {
 
 const LOYALTY_DEPENDENCIES = Symbol('LOYALTY_DEPENDENCIES');
 
-/** F20.1–F20.2: the loyalty program, its channels, members, points ledger and points job. */
+/** F20.1–F20.6: the loyalty program, tiers,, its channels, members, points ledger and points job. */
 @Module({})
 export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger('LoyaltyModule');
@@ -94,6 +103,15 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyEarnRuleCreate, rules.ruleCreate);
     this.handlers.implement(loyaltyEarnRuleUpdate, rules.ruleUpdate);
     this.handlers.implement(loyaltyEarnRuleDelete, rules.ruleDelete);
+    const tiers = tierHandlers(this.deps);
+    this.handlers.implement(loyaltyTierList, tiers.tierList);
+    this.handlers.implement(loyaltyTierGet, tiers.tierGet);
+    this.handlers.implement(loyaltyTierCreate, tiers.tierCreate);
+    this.handlers.implement(loyaltyTierUpdate, tiers.tierUpdate);
+    this.handlers.implement(loyaltyTierArchive, tiers.tierArchive);
+    this.handlers.implement(loyaltyTierReevaluate, tiers.tierReevaluate);
+    this.handlers.implement(loyaltyMemberTierHistory, tiers.tierHistory);
+    this.handlers.implement(loyaltyMemberSetTier, h.memberSetTier);
     this.handlers.implement(loyaltyLotList, h.lotList);
     this.handlers.implement(loyaltyMemberRecalculate, h.memberRecalculate);
     this.handlers.implement(storefrontLoyaltyProgram, h.storefrontProgram);
