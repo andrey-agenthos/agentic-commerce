@@ -1,6 +1,7 @@
 import { encodePublicId, type Order } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loyaltyPointsTick } from '../src/loyalty/jobs.js';
 import { applyOrderWork } from '../src/loyalty/order-earn.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -240,5 +241,33 @@ describe('F20.4 earn rules', () => {
     expect(await app.eventsOf('loyalty.earn_rule.budget_exhausted')).toHaveLength(1);
     // Per order: 10 × 1.5 (weekend) = 15 base, bonus 100, then 50, then none.
     expect((await member()).balance_available - before).toBe(45 + 150);
+  });
+
+  it('pays the signup bonus once to members who joined while the rule was live', async () => {
+    const before = (await member()).balance_available;
+    ok(
+      await rule({ rule_type: 'signup', name: 'Welcome', award_mode: 'fixed', points_fixed: 50 }),
+      201,
+    );
+    await loyaltyPointsTick();
+    // The member joined before the rule: no bonus.
+    expect((await member()).balance_available).toBe(before);
+
+    const raw = newId();
+    await app.inEnvironment(() =>
+      db.execute(sql`insert into customer (id, email) values (${raw}, ${'welcome@example.com'})`),
+    );
+    const newcomer = encodePublicId('cus', raw);
+    ok(await call('POST', '/loyalty/members/enroll', { customer_id: newcomer }));
+    await loyaltyPointsTick();
+    await loyaltyPointsTick();
+    const joined = ok<{ balance_available: number }>(
+      await call('GET', `/loyalty/member?customer_id=${newcomer}`),
+    );
+    expect(joined.balance_available).toBe(50);
+    const signup = (await app.eventsOf('loyalty.points_earned')).filter(
+      (row) => (row.data as Json)['rule_type'] === 'signup',
+    );
+    expect(signup).toHaveLength(1);
   });
 });

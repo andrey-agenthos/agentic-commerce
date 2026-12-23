@@ -284,7 +284,7 @@ export async function earnOrder(
 }
 
 /** Award counters of a rule; a used-up budget deactivates it (BR-F20-17). */
-async function countAward(environment: Environment, rule: RuleRow, points: number) {
+export async function countAward(environment: Environment, rule: RuleRow, points: number) {
   const [row] = await db
     .update(schema.loyaltyEarnRule)
     .set({
