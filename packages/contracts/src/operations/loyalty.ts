@@ -695,3 +695,58 @@ export const loyaltyPointsExpired = eventRegistry.define({
   },
   requiredPermission: 'loyalty:read',
 });
+
+export const loyaltyPointsAvailable = eventRegistry.define({
+  type: 'loyalty.points_available',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description: 'A pending points lot of a member became spendable (release job).',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    lot_id: z.string(),
+    ledger_entry_id: z.string(),
+    points: z.number().int(),
+    expires_at: z.string().nullable(),
+    order_id: z.string().nullable(),
+    balance_after: z.object({ available: z.number().int(), pending: z.number().int() }),
+  }),
+  sample: {
+    member_id: 'lmb_7Hk2',
+    customer_id: 'cus_2Lm9',
+    lot_id: 'llt_3Xa',
+    ledger_entry_id: 'lle_9Qw1',
+    points: 120,
+    expires_at: '2027-12-19T23:59:59.999Z',
+    order_id: null,
+    balance_after: { available: 1560, pending: 0 },
+  },
+  requiredPermission: 'loyalty:read',
+});
+
+export const loyaltyPointsExpiring = eventRegistry.define({
+  type: 'loyalty.points_expiring',
+  emitterModule: 'F20',
+  subjectType: 'loyalty_member',
+  description:
+    'Points of a member expire on `expires_on`; one per member, expiry date and warning offset (BR-F20-56).',
+  data: z.object({
+    member_id: z.string(),
+    customer_id: z.string(),
+    points: z.number().int(),
+    expires_on: z.string(),
+    days_before: z.number().int(),
+    balance_available: z.number().int(),
+    balance_value: z.object({ amount: z.string(), currency: z.string() }),
+  }),
+  sample: {
+    member_id: 'lmb_7Hk2',
+    customer_id: 'cus_2Lm9',
+    points: 300,
+    expires_on: '2027-12-19',
+    days_before: 30,
+    balance_available: 1440,
+    balance_value: { amount: '14.40', currency: 'BAM' },
+  },
+  requiredPermission: 'loyalty:read',
+});

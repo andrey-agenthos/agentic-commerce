@@ -1,3 +1,4 @@
+import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseLoyaltyChannels } from '../channels/loyalty-links.js';
@@ -36,14 +37,19 @@ export type LoyaltyDependencies = {
   audit: AuditWriter;
   customers: LoyaltyCustomers;
   channels: LoyaltyChannels;
+  jobsConnection?: Redis;
 };
 
-export type LoyaltyModuleOptions = Partial<LoyaltyDependencies>;
+export type LoyaltyModuleOptions = Partial<LoyaltyDependencies> & {
+  /** Redis of the scheduled jobs (§8.6); without it the points job does not run. */
+  jobsConnection?: Redis;
+};
 
 export function resolveLoyaltyDependencies(
   options: LoyaltyModuleOptions = {},
 ): LoyaltyDependencies {
   return {
+    ...(options.jobsConnection && { jobsConnection: options.jobsConnection }),
     audit: options.audit ?? new DatabaseAuditWriter(),
     customers: options.customers ?? new DatabaseLoyaltyCustomers(),
     channels: options.channels ?? new DatabaseLoyaltyChannels(),

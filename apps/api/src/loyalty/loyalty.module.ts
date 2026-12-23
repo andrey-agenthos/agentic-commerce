@@ -19,8 +19,18 @@ import {
   loyaltyProgramResume,
   loyaltyProgramUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { LOYALTY_POINTS_JOB, loyaltyPointsTick } from './jobs.js';
 import { loyaltyHandlers } from './loyalty.handlers.js';
 import {
   resolveLoyaltyDependencies,
@@ -30,9 +40,12 @@ import {
 
 const LOYALTY_DEPENDENCIES = Symbol('LOYALTY_DEPENDENCIES');
 
-/** F20.1: the loyalty program, its channels and its members. */
+/** F20.1–F20.2: the loyalty program, its channels, members, points ledger and points job. */
 @Module({})
-export class LoyaltyModule implements OnModuleInit {
+export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger('LoyaltyModule');
+  #points: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(LOYALTY_DEPENDENCIES) private readonly deps: LoyaltyDependencies,
@@ -66,5 +79,21 @@ export class LoyaltyModule implements OnModuleInit {
     this.handlers.implement(loyaltyLedgerList, h.ledgerList);
     this.handlers.implement(loyaltyLotList, h.lotList);
     this.handlers.implement(loyaltyMemberRecalculate, h.memberRecalculate);
+  }
+
+  onApplicationBootstrap(): void {
+    const connection = this.deps.jobsConnection;
+    if (!connection) return;
+    // F20.2 §8.6: release, expiry and expiry warnings of points.
+    this.#points = startJobProcessor(LOYALTY_POINTS_JOB, () => loyaltyPointsTick(), {
+      connection,
+      onError: (error: unknown) => {
+        this.#log.error(error instanceof Error ? error.stack : String(error));
+      },
+    });
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#points?.stop();
   }
 }
