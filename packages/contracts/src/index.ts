@@ -242,6 +242,7 @@ export * from './operations/storefront-category.js';
 export * from './operations/brand.js';
 export * from './operations/merchandising-relation.js';
 export * from './operations/merchandising-bundle.js';
+export * from './operations/merchandising-rule.js';
 export {
   MERCHANDISING_ERRORS,
   merchandisingError,

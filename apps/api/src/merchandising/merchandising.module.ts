@@ -10,6 +10,9 @@ import {
   bundlePricePreview,
   bundleSetComponents,
   bundleUpdateDefinition,
+  merchandisingJobCancel,
+  merchandisingJobGet,
+  merchandisingJobList,
   recommendationsGet,
   relationApprove,
   relationBulkCreate,
@@ -20,10 +23,28 @@ import {
   relationListForProduct,
   relationReject,
   relationReorder,
+  relationRuleActivate,
+  relationRuleCreate,
+  relationRuleDelete,
+  relationRuleGet,
+  relationRuleList,
+  relationRulePause,
+  relationRulePreview,
+  relationRuleRun,
+  relationRuleUpdate,
   relationUnreject,
   relationUpdate,
 } from '@commerce/contracts';
-import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import {
@@ -34,12 +55,22 @@ import {
 import { bundleHandlers } from './bundle.handlers.js';
 import { recommendHandler } from './recommend.js';
 import { relationHandlers } from './relation.handlers.js';
+import { ruleHandlers } from './rule.handlers.js';
+import { MERCHANDISING_RULES_JOB, merchandisingRulesTick } from './rule-runs.js';
 
 const MERCHANDISING_DEPENDENCIES = Symbol('MERCHANDISING_DEPENDENCIES');
 
-/** F11 relations (F11.2), the recommendation read path (F11.7, MVP part) and bundles (F11.13). */
+/**
+ * F11 relations (F11.2), relation rules and their job (F11.4), the recommendation read path
+ * (F11.7, MVP part) and bundles (F11.13).
+ */
 @Module({})
-export class MerchandisingModule implements OnModuleInit {
+export class MerchandisingModule
+  implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
+{
+  readonly #log = new Logger('MerchandisingModule');
+  #rules: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(MERCHANDISING_DEPENDENCIES) private readonly deps: MerchandisingDependencies,
@@ -69,6 +100,19 @@ export class MerchandisingModule implements OnModuleInit {
     this.handlers.implement(relationApprove, r.approve);
     this.handlers.implement(relationReject, r.reject);
     this.handlers.implement(relationUnreject, r.unreject);
+    const rules = ruleHandlers(this.deps);
+    this.handlers.implement(relationRuleList, rules.list);
+    this.handlers.implement(relationRuleGet, rules.get);
+    this.handlers.implement(relationRuleCreate, rules.create);
+    this.handlers.implement(relationRuleUpdate, rules.update);
+    this.handlers.implement(relationRuleDelete, rules.delete);
+    this.handlers.implement(relationRuleActivate, rules.activate);
+    this.handlers.implement(relationRulePause, rules.pause);
+    this.handlers.implement(relationRulePreview, rules.preview);
+    this.handlers.implement(relationRuleRun, rules.run);
+    this.handlers.implement(merchandisingJobList, rules.jobList);
+    this.handlers.implement(merchandisingJobGet, rules.jobGet);
+    this.handlers.implement(merchandisingJobCancel, rules.jobCancel);
     this.handlers.implement(recommendationsGet, recommendHandler(this.handlers, this.deps));
     const b = bundleHandlers(this.handlers, this.deps);
     this.handlers.implement(bundleGet, b.get);
@@ -82,5 +126,25 @@ export class MerchandisingModule implements OnModuleInit {
     this.handlers.implement(bundlePricePreview, b.pricePreview);
     this.handlers.implement(bundleAvailability, b.availability);
     this.handlers.implement(bundleListContaining, b.listContaining);
+  }
+
+  onApplicationBootstrap(): void {
+    const connection = this.deps.jobsConnection;
+    if (!connection) return;
+    // F11.4 §8.3.2: queued rule runs (activation, changes, products) and the nightly full runs.
+    this.#rules = startJobProcessor(
+      MERCHANDISING_RULES_JOB,
+      () => merchandisingRulesTick(this.deps),
+      {
+        connection,
+        onError: (error: unknown) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
+      },
+    );
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#rules?.stop();
   }
 }
