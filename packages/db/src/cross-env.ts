@@ -150,6 +150,8 @@ export const CROSS_ENV_REASONS = {
     "F22.4: the weekly drift check lists the environments with a live search index, then compares a sample of documents inside each environment's scope.",
   search_index_tick:
     "F22.3: the index build tick lists the environments with search index builds in progress, settings changes to apply or versions to clean up (and, every few minutes, every environment for missing indexes), then advances them inside each environment's scope.",
+  loyalty_points_scan:
+    "F20.2 §8.6: the points job lists the environments with an active or paused loyalty program, then releases, expires and warns inside each environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

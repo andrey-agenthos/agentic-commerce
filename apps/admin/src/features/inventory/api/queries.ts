@@ -1,4 +1,4 @@
-import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
+import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import {
   channelInventorySettingsGet,
   channelWarehouseList,
@@ -7,10 +7,13 @@ import {
   stockGet,
   stockGrid,
   stockList,
+  type STOCK_NOTIFICATION_STATUS_VALUES,
   stockMovementList,
+  stockNotificationRequestList,
+  stockNotificationRequestSummary,
   warehouseList,
 } from '@commerce/contracts';
-import { queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
 export function channelWarehousesQuery(
   client: ApiClientOptions,
@@ -115,4 +118,50 @@ export function availabilityQuery(
       channel_id: channelId,
     }),
   );
+}
+
+export function notifyMeSummaryQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  channelId: string | null,
+) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, stockNotificationRequestSummary, {
+      limit: 200,
+      ...(channelId === null ? {} : { channel_id: channelId }),
+    }),
+  );
+}
+
+export type NotifyMeRequestsFilter = {
+  channelId: string | null;
+  status: (typeof STOCK_NOTIFICATION_STATUS_VALUES)[number] | null;
+  variantId: string | null;
+};
+
+export function notifyMeRequestsQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  filter: NotifyMeRequestsFilter,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return infiniteQueryOptions({
+    queryKey: [stockNotificationRequestList.name, environmentId, filter] as const,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      callOperation(
+        { ...client, environmentId },
+        stockNotificationRequestList,
+        {
+          first: 50,
+          ...(pageParam === undefined ? {} : { after: pageParam }),
+          ...(filter.channelId === null ? {} : { channel_id: filter.channelId }),
+          ...(filter.status === null ? {} : { status: filter.status }),
+          ...(filter.variantId === null ? {} : { variant_id: filter.variantId }),
+        },
+        { signal },
+      ),
+    getNextPageParam: (last) =>
+      last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
+  });
 }

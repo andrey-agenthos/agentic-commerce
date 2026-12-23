@@ -7,6 +7,7 @@ import { catalogMembershipConsumer } from './categories.js';
 import { collectionMembershipConsumer } from './collections.js';
 import { discountCatalogConsumer } from './discounts.js';
 import { journeyConsumer } from './journeys.js';
+import { loyaltyEnrollmentConsumer } from './loyalty.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
@@ -55,4 +56,6 @@ export const consumers: ConsumerDefinition[] = [
   journeyConsumer,
   // F19.20: order events that count an order for an email or correct the count.
   attributionConsumer,
+  // F20.1: customer events enroll (automatic mode) and close loyalty members.
+  loyaltyEnrollmentConsumer,
 ];

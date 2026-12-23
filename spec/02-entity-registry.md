@@ -380,7 +380,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `loyalty_member` | E | `lmb` | Customer enrollment: balance cache, tier, lifetime points, status |
 | `loyalty_earn_rule` | E | `ler` | Earn actions (purchase, signup, review, birthday, referral, social follow, custom event) |
 | `loyalty_reward` | E | `lrw` | Redeemable rewards (fixed discount, % discount, free shipping, free product, gift card, custom) |
-| `loyalty_points_ledger` | E | — | Immutable ledger: earn (pending/available), redeem, expire, adjust, reverse — with lot expiry |
+| `loyalty_points_ledger` | E | `lle` | Immutable ledger: earn (pending/available), redeem, expire, adjust, reverse — with lot expiry |
 | `loyalty_redemption` | E | `lrd` | Redemption of reward → generated voucher code / applied checkout discount |
 | `referral_program` | E | `rfp` | Referrer & referee rewards, conditions |
 | `referral_code` | E | — | Per customer code/link |
@@ -600,6 +600,8 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `discount_code_batch` | F13 | E | `dcb` | Bulk code generation batches |
 | `discount_settings`, `discount_daily_stat` | F13 | E | — | |
 | `discount_refresh_queue`, `discount_price_state` | F13 | E | — | Materialization / price cache work queue and the boundary index of the read guard (F13.4) |
+| `loyalty_order_work` | F20 | E | — | F18 order events queued for purchase points: earn, anchor, reverse (F20.3) |
+| `loyalty_event_work` | F20 | E | — | F14 review and F19 newsletter consent events queued for engagement points and review reversals (F20.4) |
 | `voucher_translation` | F13 | E | — | (03 R-21) |
 | `customer_account_settings`, `review_settings` | F14 | E | — | |
 | `review_report` | F14 | E | `rrp` | Abuse reports on reviews |

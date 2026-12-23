@@ -1,0 +1,253 @@
+import { callOperation } from '@commerce/api-client';
+import {
+  LOYALTY_ADJUST_REASON_VALUES,
+  loyaltyPointsAdjust,
+  type LoyaltyMember,
+} from '@commerce/contracts';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
+import { useState, type SubmitEvent } from 'react';
+import { useFormat, useT } from '../../../shared/i18n';
+import { Button, Checkbox, Dialog, Input, Select, useToast } from '../../../shared/ui';
+import { loyaltyLedgerQuery } from '../api/queries';
+import { loyaltyMessages } from '../lib/messages';
+import { problemOf } from '../lib/problem';
+
+const m = loyaltyMessages;
+type Reason = (typeof LOYALTY_ADJUST_REASON_VALUES)[number];
+
+/** F20 §12.4 adjust points modal: +/−, points, reason, note, options and the balance preview. */
+export function AdjustPointsDialog({
+  environmentId,
+  member,
+  onClose,
+}: {
+  environmentId: string;
+  member: LoyaltyMember;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const format = useFormat();
+  const { show } = useToast();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { api } = router.options.context;
+  const [direction, setDirection] = useState<'add' | 'remove'>('add');
+  const [points, setPoints] = useState('');
+  const [reason, setReason] = useState<Reason>('goodwill');
+  const [note, setNote] = useState('');
+  const [notePublic, setNotePublic] = useState(false);
+  const [immediately, setImmediately] = useState(true);
+  const [allowDebt, setAllowDebt] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const amount = Math.max(0, Math.trunc(Number(points) || 0));
+  const signed = direction === 'add' ? amount : -amount;
+  const preview = member.balance_available + (direction === 'add' && !immediately ? 0 : signed);
+
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+    setProblem(null);
+    if (reason === 'other' && note.trim().length < 10) {
+      setProblem(t(m.adjust.noteRequired));
+      return;
+    }
+    try {
+      const result = await callOperation({ ...api, environmentId }, loyaltyPointsAdjust, {
+        customer_id: member.customer_id,
+        points: signed,
+        reason_code: reason,
+        ...(note.trim() === '' ? {} : { note: note.trim() }),
+        is_note_public: notePublic,
+        available_immediately: immediately,
+        allow_debt: allowDebt,
+      });
+      show({
+        message: t(m.adjust.done, { balance: format.number(result.balance_after.available) }),
+      });
+      await queryClient.invalidateQueries();
+      onClose();
+    } catch (error) {
+      const found = problemOf(error);
+      setProblem(
+        found.code === 'LOYALTY_INSUFFICIENT_POINTS'
+          ? t(m.adjust.insufficient, { available: format.number(member.balance_available) })
+          : (found.message ?? t(m.failed)),
+      );
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t(m.adjust.title)}
+    >
+      <form
+        className="flex flex-col gap-3"
+        data-testid="loyalty-adjust"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1 text-sm">
+            {t(m.adjust.direction)}
+            <Select
+              aria-label={t(m.adjust.direction)}
+              value={direction}
+              onValueChange={(value) => {
+                setDirection(value as typeof direction);
+              }}
+              options={[
+                { value: 'add', label: t(m.adjust.add) },
+                { value: 'remove', label: t(m.adjust.remove) },
+              ]}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            {t(m.adjust.points)}
+            <Input
+              required
+              type="number"
+              min={1}
+              max={1_000_000}
+              value={points}
+              onChange={(event) => {
+                setPoints(event.target.value);
+              }}
+            />
+          </label>
+        </div>
+        <label className="flex flex-col gap-1 text-sm">
+          {t(m.adjust.reason)}
+          <Select
+            aria-label={t(m.adjust.reason)}
+            value={reason}
+            onValueChange={(value) => {
+              setReason(value as Reason);
+            }}
+            options={LOYALTY_ADJUST_REASON_VALUES.map((value) => ({
+              value,
+              label: t(m.adjust.reasonLabel[value]),
+            }))}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          {t(m.adjust.note)}
+          <Input
+            maxLength={500}
+            value={note}
+            onChange={(event) => {
+              setNote(event.target.value);
+            }}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={notePublic} onCheckedChange={setNotePublic} />
+          {t(m.adjust.notePublic)}
+        </label>
+        {direction === 'add' ? (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={immediately} onCheckedChange={setImmediately} />
+            {t(m.adjust.immediately)}
+          </label>
+        ) : (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={allowDebt} onCheckedChange={setAllowDebt} />
+            {t(m.adjust.allowDebt)}
+          </label>
+        )}
+        <p className="text-muted-fg text-sm">
+          {t(m.adjust.preview, { balance: format.number(preview) })}
+        </p>
+        {problem === null ? null : (
+          <p role="alert" className="text-bad-fg text-sm">
+            {problem}
+          </p>
+        )}
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={amount === 0}>
+            {t(m.adjust.submit)}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** F20 §12.4 ledger: the points movements of a member, newest first. */
+export function LedgerDialog({
+  environmentId,
+  member,
+  onClose,
+}: {
+  environmentId: string;
+  member: LoyaltyMember;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const format = useFormat();
+  const router = useRouter();
+  const { api } = router.options.context;
+  const ledger = useInfiniteQuery(loyaltyLedgerQuery(api, environmentId, member.id));
+  const rows = ledger.data?.pages.flatMap((page) => page.items) ?? [];
+  const reasonOf = (code: string | null) =>
+    code !== null && (LOYALTY_ADJUST_REASON_VALUES as readonly string[]).includes(code)
+      ? t(m.adjust.reasonLabel[code as Reason])
+      : (code ?? '');
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t(m.ledger.title)}
+    >
+      {ledger.isPending ? null : rows.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t(m.ledger.empty)}</p>
+      ) : (
+        <table className="w-full text-sm" data-testid="loyalty-ledger">
+          <thead>
+            <tr className="text-muted-fg text-left">
+              <th className="py-1 font-normal">{t(m.ledger.column.date)}</th>
+              <th className="py-1 font-normal">{t(m.ledger.column.type)}</th>
+              <th className="py-1 text-right font-normal">{t(m.ledger.column.points)}</th>
+              <th className="py-1 font-normal">{t(m.ledger.column.reason)}</th>
+              <th className="py-1 text-right font-normal">{t(m.ledger.column.balance)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} className="border-border border-t">
+                <td className="py-1.5">{format.dateTime(row.occurred_at)}</td>
+                <td className="py-1.5">{t(m.ledger.type[row.entry_type])}</td>
+                <td
+                  className={`num py-1.5 text-right ${row.points < 0 ? 'text-bad-fg' : 'text-ok-fg'}`}
+                >
+                  {format.number(row.points)}
+                </td>
+                <td className="py-1.5">{reasonOf(row.reason_code)}</td>
+                <td className="num py-1.5 text-right">
+                  {format.number(row.balance_after_available)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {ledger.hasNextPage ? (
+        <div>
+          <Button
+            onClick={() => {
+              void ledger.fetchNextPage();
+            }}
+          >
+            {t(m.members.loadMore)}
+          </Button>
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}

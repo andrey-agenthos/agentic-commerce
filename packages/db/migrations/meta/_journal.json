@@ -764,6 +764,41 @@
       "when": 1797963696267,
       "tag": "0108_seo_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1797980294860,
+      "tag": "0109_loyalty_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797985627046,
+      "tag": "0110_loyalty_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1797994769397,
+      "tag": "0111_loyalty_order_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798000339489,
+      "tag": "0112_loyalty_earn_rule",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1798004666381,
+      "tag": "0113_loyalty_event_work",
+      "breakpoints": true
     }
   ]
 }
