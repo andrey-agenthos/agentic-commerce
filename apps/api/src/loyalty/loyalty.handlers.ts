@@ -36,7 +36,7 @@ import {
   type loyaltyProgramResume,
   type loyaltyProgramUpdate,
 } from '@commerce/contracts';
-import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
+import { and, asc, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import {
   diffFields,
   emit,
@@ -47,7 +47,7 @@ import {
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
-import { createSystemRule } from './earn-rules.js';
+import { createSystemRule, ler } from './earn-rules.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
 import {
   creditPoints,
@@ -1309,9 +1309,14 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
           {
             rule_id: null,
             rule_type: 'purchase',
+            name: null,
+            description: null,
             points_per_unit: programChannel.earn_points_per_unit,
             points: null,
+            multiplier: null,
+            ends_at: null,
           },
+          ...(await storefrontRules(program.id, new Date())),
         ],
         tiers: [],
         rewards: [],
@@ -1398,4 +1403,32 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
       };
     }) satisfies OperationHandler<typeof storefrontLoyaltyLedger>,
   };
+}
+
+/** §9.6 `ways_to_earn`: the live rules shown in the storefront, by priority (F20.4). */
+async function storefrontRules(programId: string, now: Date) {
+  const rules = await db
+    .select()
+    .from(schema.loyaltyEarnRule)
+    .where(
+      and(
+        eq(schema.loyaltyEarnRule.program_id, programId),
+        eq(schema.loyaltyEarnRule.is_active, true),
+        eq(schema.loyaltyEarnRule.show_in_storefront, true),
+        eq(schema.loyaltyEarnRule.is_system, false),
+        sql`(${schema.loyaltyEarnRule.starts_at} is null or ${schema.loyaltyEarnRule.starts_at} <= ${now})`,
+        sql`(${schema.loyaltyEarnRule.ends_at} is null or ${schema.loyaltyEarnRule.ends_at} > ${now})`,
+      ),
+    )
+    .orderBy(asc(schema.loyaltyEarnRule.priority), asc(schema.loyaltyEarnRule.created_at));
+  return rules.map((rule) => ({
+    rule_id: ler(rule.id),
+    rule_type: rule.rule_type,
+    name: rule.name,
+    description: rule.description,
+    points_per_unit: rule.points_per_unit_override,
+    points: rule.points_fixed,
+    multiplier: rule.multiplier,
+    ends_at: rule.ends_at?.toISOString() ?? null,
+  }));
 }

@@ -856,8 +856,12 @@ export const StorefrontLoyaltyProgramSchema = z.object({
     z.object({
       rule_id: z.string().nullable(),
       rule_type: z.string(),
+      name: z.string().nullable(),
+      description: z.string().nullable(),
       points_per_unit: z.string().nullable(),
       points: z.number().int().nullable(),
+      multiplier: z.string().nullable(),
+      ends_at: z.string().nullable(),
     }),
   ),
   tiers: z.array(z.record(z.string(), z.unknown())),

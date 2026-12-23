@@ -103,14 +103,42 @@ describe('F20.10 storefront loyalty', () => {
       201,
     );
     ok(await call('POST', '/loyalty/program/activate', {}));
-    const program = ok<{ points_name: string; earn_rate: Json; point_value: Json }>(
-      await sf(`/loyalty/program?channel=${channelId}`, undefined, undefined, 'GET'),
+    ok(
+      await call('POST', '/loyalty/earn-rules', {
+        rule_type: 'review',
+        name: 'Napiši recenziju',
+        award_mode: 'fixed',
+        points_fixed: 50,
+      }),
+      201,
     );
+    ok(
+      await call('POST', '/loyalty/earn-rules', {
+        rule_type: 'signup',
+        name: 'Skriveno',
+        award_mode: 'fixed',
+        points_fixed: 10,
+        show_in_storefront: false,
+      }),
+      201,
+    );
+    const program = ok<{
+      points_name: string;
+      earn_rate: Json;
+      point_value: Json;
+      ways_to_earn: Json[];
+    }>(await sf(`/loyalty/program?channel=${channelId}`, undefined, undefined, 'GET'));
     expect(program).toMatchObject({
       points_name: 'Bodovi',
       earn_rate: { points_per_unit: '2.0000', currency: 'BAM' },
       point_value: { currency: 'BAM' },
     });
+    expect(
+      program.ways_to_earn.map((way) => [way['rule_type'], way['name'], way['points']]),
+    ).toEqual([
+      ['purchase', null, null],
+      ['review', 'Napiši recenziju', 50],
+    ]);
 
     const anna = await shopper(`anna.${String(Date.now())}@example.com`);
     expect(errorOf(await sf('/loyalty/me', undefined, undefined, 'GET'))?.code).toBeDefined();
