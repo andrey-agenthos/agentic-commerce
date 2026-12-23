@@ -26,6 +26,7 @@ import {
 import { channel } from './channels.js';
 import { customer } from './customers.js';
 import { giftCard, storeCreditAccount, voucher, voucherCode } from './discounts.js';
+import { citext } from './identity.js';
 import { environment } from './tenancy.js';
 
 // F20 §5.1, §5.2, §5.5 (slice F20.1): the loyalty program, its channels and its members. The
@@ -923,3 +924,242 @@ export const loyaltyRedemption = pgTable(
 
 export type LoyaltyRewardRow = typeof loyaltyReward.$inferSelect;
 export type LoyaltyRedemptionRow = typeof loyaltyRedemption.$inferSelect;
+
+// F20 §5.11–§5.13 referrals (slice F20.11, part 1): one referral program per environment, a code
+// per referrer, and the referral of each friend with its state, fraud signals and rewards.
+
+export const REFERRAL_PROGRAM_STATUSES = ['draft', 'active', 'paused', 'archived'] as const;
+export type ReferralProgramStatus = (typeof REFERRAL_PROGRAM_STATUSES)[number];
+export const REFERRAL_REWARD_TIMINGS = ['on_signup', 'on_qualification'] as const;
+export const REFERRAL_CAP_PERIODS = ['month', 'year', 'lifetime'] as const;
+
+/** §5.11.1 reward of one party. */
+export type ReferralRewardConfig =
+  | { type: 'points'; points: number }
+  | { type: 'voucher'; voucher_template_id: string; validity_days: number }
+  | { type: 'store_credit'; amount_by_currency: Record<string, string> }
+  | { type: 'none' };
+
+/** §5.11.2 fraud settings. */
+export type ReferralFraudSettings = {
+  block_disposable_email: boolean;
+  normalize_email: boolean;
+  checks: Record<string, boolean>;
+  velocity: { max_referrals_per_referrer_per_day: number };
+  weights: Record<string, number>;
+  hold_threshold: number;
+  reject_threshold: number;
+  auto_reject: boolean;
+};
+
+export const referralProgram = pgTable(
+  'referral_program',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    ...standardColumns(),
+    loyalty_program_id: uuid('loyalty_program_id').references(() => loyaltyProgram.id),
+    status: text('status').$type<ReferralProgramStatus>().notNull().default('draft'),
+    referrer_reward: jsonb('referrer_reward').$type<ReferralRewardConfig>().notNull(),
+    referee_reward: jsonb('referee_reward').$type<ReferralRewardConfig>().notNull(),
+    referee_reward_timing: text('referee_reward_timing')
+      .$type<(typeof REFERRAL_REWARD_TIMINGS)[number]>()
+      .notNull()
+      .default('on_signup'),
+    min_order_by_currency: jsonb('min_order_by_currency').$type<Record<string, string>>(),
+    require_return_window_passed: boolean('require_return_window_passed').notNull().default(true),
+    qualification_window_days: integer('qualification_window_days').notNull().default(60),
+    new_customers_only: boolean('new_customers_only').notNull().default(true),
+    max_rewards_per_referrer: integer('max_rewards_per_referrer'),
+    cap_period: text('cap_period').$type<(typeof REFERRAL_CAP_PERIODS)[number]>(),
+    fraud_settings: jsonb('fraud_settings').$type<ReferralFraudSettings>().notNull(),
+    code_prefix: text('code_prefix'),
+    code_length: smallint('code_length').notNull().default(8),
+    allow_vanity_codes: boolean('allow_vanity_codes').notNull().default(false),
+    share_url_template: text('share_url_template')
+      .notNull()
+      .default('{storefront_url}/?ref={code}'),
+    share_message: text('share_message'),
+    allow_invites_by_email: boolean('allow_invites_by_email').notNull().default(false),
+    terms_url: text('terms_url'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('referral_program_live')
+      .on(t.environment_id)
+      .where(sql`${t.status} <> 'archived'`),
+    check('referral_program_status', sql`${t.status} in (${inList(REFERRAL_PROGRAM_STATUSES)})`),
+    check(
+      'referral_program_timing',
+      sql`${t.referee_reward_timing} in (${inList(REFERRAL_REWARD_TIMINGS)})`,
+    ),
+    check(
+      'referral_program_cap',
+      sql`(${t.cap_period} is null or ${t.cap_period} in (${inList(REFERRAL_CAP_PERIODS)})) and (${t.max_rewards_per_referrer} is null or ${t.max_rewards_per_referrer} >= 1)`,
+    ),
+    check(
+      'referral_program_numbers',
+      sql`${t.qualification_window_days} between 1 and 365 and ${t.code_length} between 6 and 16`,
+    ),
+    check(
+      'referral_program_text',
+      sql`(${t.code_prefix} is null or ${t.code_prefix} ~ '^[A-Z0-9]{0,6}$') and position('{code}' in ${t.share_url_template}) > 0 and (${t.share_message} is null or length(${t.share_message}) <= 500)`,
+    ),
+  ],
+);
+
+export const REFERRAL_CODE_STATUSES = ['active', 'disabled'] as const;
+
+export const referralCode = pgTable(
+  'referral_code',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    ...standardColumns(),
+    referral_program_id: uuid('referral_program_id')
+      .notNull()
+      .references(() => referralProgram.id, { onDelete: 'cascade' }),
+    customer_id: uuid('customer_id')
+      .notNull()
+      .references(() => customer.id, { onDelete: 'cascade' }),
+    code: citext('code').notNull(),
+    is_vanity: boolean('is_vanity').notNull().default(false),
+    status: text('status')
+      .$type<(typeof REFERRAL_CODE_STATUSES)[number]>()
+      .notNull()
+      .default('active'),
+    click_count: integer('click_count').notNull().default(0),
+    signup_count: integer('signup_count').notNull().default(0),
+    qualified_count: integer('qualified_count').notNull().default(0),
+    rewarded_count: integer('rewarded_count').notNull().default(0),
+    last_click_at: timestamptz('last_click_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('referral_code_code').on(t.environment_id, t.code),
+    uniqueIndex('referral_code_customer')
+      .on(t.environment_id, t.referral_program_id, t.customer_id)
+      .where(sql`${t.status} = 'active' and ${t.is_vanity} = false`),
+    index('referral_code_by_customer').on(t.environment_id, t.customer_id),
+    check('referral_code_status', sql`${t.status} in (${inList(REFERRAL_CODE_STATUSES)})`),
+    check('referral_code_format', sql`${t.code} ~ '^[A-Za-z0-9-]{4,32}$'`),
+  ],
+);
+
+export const REFERRAL_SOURCES = [
+  'link',
+  'code_at_signup',
+  'code_at_checkout',
+  'email_invite',
+  'admin',
+] as const;
+export const REFERRAL_STATUSES = [
+  'pending',
+  'awaiting_qualification',
+  'on_hold',
+  'qualified',
+  'rewarded',
+  'rejected',
+  'expired',
+] as const;
+export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
+export const REFERRAL_REJECTED_REASONS = [
+  'self_referral',
+  'existing_customer',
+  'fraud',
+  'order_cancelled',
+  'order_refunded',
+  'below_minimum',
+  'cap_reached',
+  'expired',
+  'manual',
+] as const;
+export type ReferralRejectedReason = (typeof REFERRAL_REJECTED_REASONS)[number];
+export type ReferralFraudSignal = { signal: string; weight: number; detail: string | null };
+
+export const referral = pgTable(
+  'referral',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    ...standardColumns(),
+    referral_program_id: uuid('referral_program_id')
+      .notNull()
+      .references(() => referralProgram.id, { onDelete: 'cascade' }),
+    referral_code_id: uuid('referral_code_id')
+      .notNull()
+      .references(() => referralCode.id),
+    referrer_customer_id: uuid('referrer_customer_id')
+      .notNull()
+      .references(() => customer.id),
+    referee_customer_id: uuid('referee_customer_id').references(() => customer.id),
+    referee_email: citext('referee_email'),
+    referee_email_normalized: citext('referee_email_normalized'),
+    source: text('source').$type<(typeof REFERRAL_SOURCES)[number]>().notNull(),
+    status: text('status').$type<ReferralStatus>().notNull().default('pending'),
+    qualifying_order_id: uuid('qualifying_order_id'),
+    /** Currency of the qualifying order: the referrer's store credit is in it. */
+    order_currency: char('order_currency', { length: 3 }),
+    qualifies_at: timestamptz('qualifies_at'),
+    qualified_at: timestamptz('qualified_at'),
+    rewarded_at: timestamptz('rewarded_at'),
+    rejected_at: timestamptz('rejected_at'),
+    expires_at: timestamptz('expires_at').notNull(),
+    fraud_score: smallint('fraud_score').notNull().default(0),
+    fraud_signals: jsonb('fraud_signals').$type<ReferralFraudSignal[]>().notNull().default([]),
+    review_decision: text('review_decision').$type<'approved' | 'rejected'>(),
+    reviewed_by_type: text('reviewed_by_type').$type<ActorType>(),
+    reviewed_by_id: text('reviewed_by_id'),
+    review_note: text('review_note'),
+    rejected_reason: text('rejected_reason').$type<ReferralRejectedReason>(),
+    referrer_reward_snapshot: jsonb('referrer_reward_snapshot').$type<ReferralRewardConfig>(),
+    referee_reward_snapshot: jsonb('referee_reward_snapshot').$type<ReferralRewardConfig>(),
+    referrer_ledger_entry_id: uuid('referrer_ledger_entry_id').references(
+      () => loyaltyPointsLedger.id,
+    ),
+    referee_ledger_entry_id: uuid('referee_ledger_entry_id').references(
+      () => loyaltyPointsLedger.id,
+    ),
+    referrer_voucher_code_id: uuid('referrer_voucher_code_id').references(() => voucherCode.id),
+    referee_voucher_code_id: uuid('referee_voucher_code_id').references(() => voucherCode.id),
+    referee_voucher_code: text('referee_voucher_code'),
+    referrer_store_credit_amount: numeric('referrer_store_credit_amount', {
+      precision: 19,
+      scale: 4,
+    }),
+    referee_store_credit_amount: numeric('referee_store_credit_amount', {
+      precision: 19,
+      scale: 4,
+    }),
+    store_credit_currency: char('store_credit_currency', { length: 3 }),
+    referee_reward_issued_at: timestamptz('referee_reward_issued_at'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('referral_live_referee')
+      .on(t.environment_id, t.referee_customer_id)
+      .where(
+        sql`${t.referee_customer_id} is not null and ${t.status} not in ('rejected', 'expired')`,
+      ),
+    uniqueIndex('referral_live_email')
+      .on(t.environment_id, t.referee_email_normalized)
+      .where(sql`${t.status} not in ('rejected', 'expired')`),
+    index('referral_referrer').on(t.environment_id, t.referrer_customer_id, t.created_at.desc()),
+    index('referral_due').on(t.environment_id, t.status, t.qualifies_at),
+    index('referral_on_hold')
+      .on(t.environment_id, t.status)
+      .where(sql`${t.status} = 'on_hold'`),
+    check('referral_source', sql`${t.source} in (${inList(REFERRAL_SOURCES)})`),
+    check('referral_status', sql`${t.status} in (${inList(REFERRAL_STATUSES)})`),
+    check(
+      'referral_rejected_reason',
+      sql`${t.rejected_reason} is null or ${t.rejected_reason} in (${inList(REFERRAL_REJECTED_REASONS)})`,
+    ),
+    check('referral_fraud_score', sql`${t.fraud_score} between 0 and 100`),
+    check(
+      'referral_review',
+      sql`(${t.review_decision} is null or ${t.review_decision} in ('approved', 'rejected')) and (${t.review_note} is null or length(${t.review_note}) <= 1000)`,
+    ),
+  ],
+);
+
+export type ReferralProgramRow = typeof referralProgram.$inferSelect;
+export type ReferralCodeRow = typeof referralCode.$inferSelect;
+export type ReferralRow = typeof referral.$inferSelect;

@@ -383,7 +383,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `loyalty_points_ledger` | E | `lle` | Immutable ledger: earn (pending/available), redeem, expire, adjust, reverse — with lot expiry |
 | `loyalty_redemption` | E | `lrd` | Redemption of reward → generated voucher code / applied checkout discount |
 | `referral_program` | E | `rfp` | Referrer & referee rewards, conditions |
-| `referral_code` | E | — | Per customer code/link |
+| `referral_code` | E | `rfc` | Per customer code/link |
 | `referral` | E | `rfl` | Referrer → referee, status (pending, qualified, rewarded, rejected), fraud checks |
 
 ### F21 — Content, Navigation, SEO

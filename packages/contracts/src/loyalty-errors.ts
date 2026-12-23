@@ -125,6 +125,66 @@ export const LOYALTY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  REFERRAL_PROGRAM_INACTIVE: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.REFERRAL_PROGRAM_INACTIVE',
+      source: 'The referral program is not active.',
+      description:
+        'Message of the referral error code REFERRAL_PROGRAM_INACTIVE (no active referral program), shown to developers and in the shop or dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  REFERRAL_CODE_INVALID: {
+    status: 404,
+    message: defineMessage({
+      key: 'errors.REFERRAL_CODE_INVALID',
+      source: 'The referral code is not valid.',
+      description:
+        'Message of the referral error code REFERRAL_CODE_INVALID (unknown or disabled code), shown to developers and in the shop or dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  REFERRAL_SELF_REFERRAL: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.REFERRAL_SELF_REFERRAL',
+      source: 'You cannot use your own referral code.',
+      description:
+        'Message of the referral error code REFERRAL_SELF_REFERRAL (the referrer and the friend are the same person or e-mail), shown to developers and in the shop or dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  REFERRAL_NOT_ELIGIBLE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.REFERRAL_NOT_ELIGIBLE',
+      source: 'Referral codes are for new customers only.',
+      description:
+        'Message of the referral error code REFERRAL_NOT_ELIGIBLE (the friend already ordered), shown to developers and in the shop or dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  REFERRAL_ALREADY_REFERRED: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.REFERRAL_ALREADY_REFERRED',
+      source: 'This customer was already referred.',
+      description:
+        'Message of the referral error code REFERRAL_ALREADY_REFERRED (the friend already has a live referral), shown to developers and in the shop or dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  REFERRAL_CODE_TAKEN: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.REFERRAL_CODE_TAKEN',
+      source: 'The referral code is taken or reserved.',
+      description:
+        'Message of the referral error code REFERRAL_CODE_TAKEN (a vanity code that exists or is reserved), shown to developers and in the shop or dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type LoyaltyErrorCode = keyof typeof LOYALTY_ERRORS;

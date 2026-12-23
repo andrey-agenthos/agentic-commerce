@@ -50,6 +50,22 @@ import {
   storefrontLoyaltyRewards,
   storefrontLoyaltyRedeem,
   storefrontLoyaltyRedemptions,
+  referralProgramGet,
+  referralProgramCreate,
+  referralProgramUpdate,
+  referralProgramActivate,
+  referralProgramPause,
+  referralList,
+  referralGet,
+  referralApprove,
+  referralReject,
+  referralCodeList,
+  referralCodeRegenerate,
+  referralCodeDisable,
+  storefrontReferralMe,
+  storefrontReferralValidateCode,
+  storefrontReferralTrackClick,
+  storefrontReferralApplyCode,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -65,6 +81,7 @@ import { OperationHandlers } from '../gateway/handlers.js';
 import { LOYALTY_POINTS_JOB, loyaltyPointsTick } from './jobs.js';
 import { earnRuleHandlers } from './earn-rules.js';
 import { loyaltyHandlers } from './loyalty.handlers.js';
+import { referralHandlers } from './referrals.js';
 import { rewardHandlers } from './rewards.js';
 import { tierHandlers } from './tiers.js';
 import {
@@ -75,7 +92,7 @@ import {
 
 const LOYALTY_DEPENDENCIES = Symbol('LOYALTY_DEPENDENCIES');
 
-/** F20.1–F20.8: the loyalty program, tiers, rewards and redemptions, its channels, members, points ledger and points job. */
+/** F20.1–F20.11: the loyalty program, tiers, rewards and redemptions, referrals, its channels, members, points ledger and points job. */
 @Module({})
 export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger('LoyaltyModule');
@@ -144,6 +161,23 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(storefrontLoyaltyRewards, rewards.storefrontRewards);
     this.handlers.implement(storefrontLoyaltyRedeem, rewards.storefrontRedeem);
     this.handlers.implement(storefrontLoyaltyRedemptions, rewards.storefrontRedemptions);
+    const referrals = referralHandlers(this.deps, this.handlers);
+    this.handlers.implement(referralProgramGet, referrals.programGet);
+    this.handlers.implement(referralProgramCreate, referrals.programCreate);
+    this.handlers.implement(referralProgramUpdate, referrals.programUpdate);
+    this.handlers.implement(referralProgramActivate, referrals.programActivate);
+    this.handlers.implement(referralProgramPause, referrals.programPause);
+    this.handlers.implement(referralList, referrals.referralList);
+    this.handlers.implement(referralGet, referrals.referralGet);
+    this.handlers.implement(referralApprove, referrals.referralApprove);
+    this.handlers.implement(referralReject, referrals.referralReject);
+    this.handlers.implement(referralCodeList, referrals.codeList);
+    this.handlers.implement(referralCodeRegenerate, referrals.codeRegenerate);
+    this.handlers.implement(referralCodeDisable, referrals.codeDisable);
+    this.handlers.implement(storefrontReferralMe, referrals.storefrontMe);
+    this.handlers.implement(storefrontReferralValidateCode, referrals.storefrontValidateCode);
+    this.handlers.implement(storefrontReferralTrackClick, referrals.storefrontTrackClick);
+    this.handlers.implement(storefrontReferralApplyCode, referrals.storefrontApplyCode);
     this.handlers.implement(storefrontLoyaltyProgram, h.storefrontProgram);
     this.handlers.implement(storefrontLoyaltyMe, h.storefrontMe);
     this.handlers.implement(storefrontLoyaltyEnroll, h.storefrontEnroll);

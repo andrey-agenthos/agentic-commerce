@@ -11,6 +11,7 @@ import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
 import { ler } from './earn-rules.js';
+import { referralOrderWork } from './referrals.js';
 import { creditPoints, debitPoints, lle } from './points.js';
 import {
   MULT,
@@ -553,6 +554,8 @@ export async function drainOrderWork(
           windows.set(order.channel.id, window);
         }
         await applyOrderWork(environment, program, row, order, window, now);
+        // F20.11 §8.12: the referral steps of the same order event.
+        await referralOrderWork(handlers, context, row.kind, row.occurred_at, order, window, now);
         await db
           .update(schema.loyaltyOrderWork)
           .set({ processed_at: now, attempts: row.attempts + 1 })

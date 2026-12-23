@@ -7,6 +7,10 @@ import {
   loyaltyRedemptionList,
   loyaltyRewardList,
   loyaltyTierList,
+  referralList,
+  referralProgramGet,
+  type REFERRAL_STATUS_VALUES,
+  type ReferralProgram,
   type LOYALTY_MEMBER_STATUS_VALUES,
   type LoyaltyProgram,
 } from '@commerce/contracts';
@@ -141,6 +145,48 @@ export function loyaltyRedemptionsQuery(client: ApiClientOptions, environmentId:
         { ...client, environmentId },
         loyaltyRedemptionList,
         { first: 50 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The referral program, or null before one is created (F20 §12). */
+export function referralProgramQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [referralProgramGet.name, environmentId] as const,
+    queryFn: async ({ signal }): Promise<ReferralProgram | null> => {
+      try {
+        return await callOperation(
+          { ...client, environmentId },
+          referralProgramGet,
+          {},
+          { signal },
+        );
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.status === 404) return null;
+        throw error;
+      }
+    },
+  });
+}
+
+/** The latest referrals, or only those held for review. */
+export function referralsQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  status: (typeof REFERRAL_STATUS_VALUES)[number] | null,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [referralList.name, environmentId, status] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        referralList,
+        { first: 50, ...(status === null ? {} : { status }) },
         { signal },
       );
       return page.items;

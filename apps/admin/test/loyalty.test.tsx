@@ -220,13 +220,75 @@ const REDEMPTION = {
   updated_at: '2026-12-21T10:00:00.000Z',
 };
 
+const REFERRAL_PROGRAM = {
+  id: 'rfp_1',
+  loyalty_program_id: 'lpg_1',
+  status: 'active',
+  referrer_reward: { type: 'points', points: 500 },
+  referee_reward: { type: 'store_credit', amount_by_currency: { PLN: '5.00' } },
+  referee_reward_timing: 'on_signup',
+  min_order_by_currency: { PLN: '100.00' },
+  require_return_window_passed: true,
+  qualification_window_days: 60,
+  new_customers_only: true,
+  max_rewards_per_referrer: null,
+  cap_period: null,
+  fraud_settings: {
+    block_disposable_email: true,
+    normalize_email: true,
+    checks: {},
+    velocity: { max_referrals_per_referrer_per_day: 10 },
+    weights: {},
+    hold_threshold: 40,
+    reject_threshold: 80,
+    auto_reject: false,
+  },
+  code_prefix: null,
+  code_length: 8,
+  share_url_template: '{storefront_url}/?ref={code}',
+  share_message: null,
+  terms_url: null,
+  version: 1,
+  created_at: '2026-12-20T10:00:00.000Z',
+  updated_at: '2026-12-20T10:00:00.000Z',
+};
+
+const REFERRAL = {
+  id: 'rfl_1',
+  code: 'ANNA7KQ2',
+  referrer_customer_id: 'cus_1',
+  referee_customer_id: 'cus_2',
+  referee_email: 'nina@mailinator.com',
+  source: 'code_at_signup',
+  status: 'on_hold',
+  qualifying_order_id: 'ord_1',
+  qualifies_at: null,
+  qualified_at: null,
+  rewarded_at: null,
+  rejected_at: null,
+  expires_at: '2027-02-20T10:00:00.000Z',
+  fraud_score: 30,
+  fraud_signals: [{ signal: 'disposable_email', weight: 30, detail: 'mailinator.com' }],
+  review_decision: null,
+  review_note: null,
+  rejected_reason: null,
+  referrer_reward: { type: 'points', points: 500 },
+  referee_reward: { type: 'none' },
+  referee_reward_issued_at: null,
+  version: 1,
+  created_at: '2026-12-21T10:00:00.000Z',
+  updated_at: '2026-12-21T10:00:00.000Z',
+};
+
 type Call = { url: string; body: unknown };
 
 function render(program: unknown, permissions: string[], calls: Call[] = []) {
   return renderDashboard(`${BASE}/loyalty`, {
     permissions,
     handle: (url, init) => {
-      if (!url.startsWith('/env/api/loyalty')) return undefined;
+      if (!url.startsWith('/env/api/loyalty') && !url.startsWith('/env/api/referrals')) {
+        return undefined;
+      }
       calls.push({
         url,
         body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
@@ -249,6 +311,17 @@ function render(program: unknown, permissions: string[], calls: Call[] = []) {
         });
       }
       if (url.includes('/suspend')) return json(200, { ...MEMBER, status: 'suspended' });
+      if (url.startsWith('/env/api/referrals/program') && init?.method === 'POST') {
+        return json(201, REFERRAL_PROGRAM);
+      }
+      if (url.startsWith('/env/api/referrals/program')) {
+        return json(200, REFERRAL_PROGRAM);
+      }
+      if (url.includes('/approve'))
+        return json(200, { ...REFERRAL, status: 'awaiting_qualification' });
+      if (url.startsWith('/env/api/referrals')) {
+        return json(200, { items: [REFERRAL], page_info: PAGE_INFO });
+      }
       if (url.startsWith('/env/api/loyalty/rewards') && init?.method === 'POST') {
         return json(201, { ...REWARD, id: 'lrw_2' });
       }
@@ -471,6 +544,38 @@ describe('loyalty dashboard (F20 §12)', () => {
         name: '10 KM popusta',
         points_cost: 1000,
         value_by_currency: { PLN: '10.00' },
+      });
+    });
+  });
+
+  it('changes the referral program and approves a held referral (F20.11)', async () => {
+    const calls: Call[] = [];
+    render(
+      { ...PROGRAM, status: 'active' },
+      ['loyalty:read', 'loyalty:write', 'loyalty:manage_referrals'],
+      calls,
+    );
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Referrals' }));
+    const list = await screen.findByTestId('loyalty-referral-list');
+    expect(await within(list).findByText('Waiting for review')).toBeTruthy();
+    await userEvent.click(within(list).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => {
+      expect(calls.some((call) => call.url === '/env/api/referrals/rfl_1/approve')).toBe(true);
+    });
+    const form = await screen.findByTestId('loyalty-referral-form');
+    const points = within(form).getByLabelText('Points for the customer who refers');
+    await userEvent.clear(points);
+    await userEvent.type(points, '750');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/referrals/program' && call.body !== null)?.body,
+      ).toMatchObject({
+        referrer_reward: { type: 'points', points: 750 },
+        referee_reward: { type: 'store_credit', amount_by_currency: { PLN: '5.00' } },
+        min_order_by_currency: { PLN: '100.00' },
+        expected_version: 1,
       });
     });
   });
