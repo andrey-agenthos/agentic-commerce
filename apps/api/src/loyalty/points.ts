@@ -172,6 +172,8 @@ export async function creditPoints(
     availableAt: Date | null;
     expiresInDays?: number | null;
     countsAsEarned?: boolean;
+    /** Whether the credit counts as activity for `inactivity` expiry (purchase earn, BR-F20-05). */
+    countsAsActivity?: boolean;
   },
 ): Promise<Movement> {
   const found = await existing(input.key);
@@ -224,7 +226,7 @@ export async function creditPoints(
   }
   const updated = await refreshMemberCaches(member.id, {
     points_debt: member.points_debt - repaid,
-    last_activity_at: now,
+    ...(input.countsAsActivity ? { last_activity_at: now } : {}),
     ...(input.countsAsEarned === false
       ? {}
       : { lifetime_points_earned: member.lifetime_points_earned + input.points }),
