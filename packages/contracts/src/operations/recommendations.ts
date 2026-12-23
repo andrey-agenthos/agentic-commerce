@@ -1,8 +1,9 @@
-// F11 §9.2.1 `recommendations.get` (slice F11.7, MVP part): the products a placement shows for a
+// F11 §9.2.1 `recommendations.get` and `recommendations.get_batch`, and the admin
+// `placement.preview` with `explain` (§9.1.4), slice F11.7: the products a placement shows for a
 // product or cart context, from the relation graph. Handler: apps/api/src/merchandising/recommend.ts.
 import { defineMessage, type MessageDescriptor } from '@commerce/messages';
 import { z } from 'zod';
-import { ApiError } from '../errors.js';
+import { ApiError, ErrorItemSchema } from '../errors.js';
 import {
   RELATION_ORIGIN_VALUES,
   RELATION_REASON_CODE_VALUES,
@@ -54,6 +55,105 @@ export const RECOMMENDATION_SOURCE_VALUES = [
 ] as const;
 export type RecommendationSource = (typeof RECOMMENDATION_SOURCE_VALUES)[number];
 export const MAX_RECOMMENDATIONS = 50;
+/** `recommendations.get_batch` takes at most this many requests (§9.2.1). */
+export const MAX_RECOMMENDATION_BATCH = 5;
+
+/**
+ * §5.10.1 one step of a placement's strategy chain. `weight` defaults to the environment's
+ * `origin_weights` for the source; `max` (candidates per anchor = `max × overfetch`) to the
+ * placement's `max_items`; `relation_types` narrows the placement's types for this step.
+ */
+export const PlacementStrategyStepSchema = z.object({
+  source: z.enum(RECOMMENDATION_SOURCE_VALUES),
+  weight: z.number().min(0).max(1).optional(),
+  max: z.number().int().min(1).max(MAX_RECOMMENDATIONS).optional(),
+  relation_types: z.array(z.enum(RELATION_TYPE_VALUES)).max(20).optional(),
+  fallback_only: z.boolean().optional(),
+  params: Json.optional(),
+});
+
+/** §5.10.1 a boost: `add` to the score when the candidate matches (`on_sale`, `brand`, `category`). */
+export const PlacementBoostSchema = z.object({
+  if: z.object({
+    field: z.string().min(1).max(64),
+    op: z.enum(['eq', 'any_of']),
+    value: z.unknown(),
+  }),
+  add: z.number().min(-1).max(1),
+});
+
+/** §5.10.1 the strategy of a placement; stored as jsonb, parsed with these defaults on read. */
+export const PlacementStrategySchema = z.object({
+  mode: z.enum(['weighted_blend', 'chain_fill']).default('weighted_blend'),
+  overfetch: z.number().int().min(1).max(10).default(3),
+  steps: z.array(PlacementStrategyStepSchema).max(10).default([]),
+  boosts: z.array(PlacementBoostSchema).max(20).default([]),
+  personalize: Json.optional(),
+});
+export type PlacementStrategy = z.output<typeof PlacementStrategySchema>;
+
+const PriceText = z.string().regex(/^\d+(\.\d+)?$/);
+
+/** §5.10.2 business filters of a placement (BR-F11-26); stored as jsonb, defaults on read. */
+export const PlacementFiltersSchema = z.object({
+  in_stock: z.enum(['any_variant', 'anchor_matching_variant', 'ignore']).default('any_variant'),
+  allow_backorder: z.boolean().default(false),
+  exclude_in_cart: z.boolean().default(true),
+  exclude_anchor_product: z.boolean().default(true),
+  exclude_purchased_within_days: z.number().int().min(0).nullable().default(null),
+  /** Target price / anchor price (cart: the highest line price); null = off. */
+  price_band: z
+    .object({
+      min_ratio: z.number().min(0).nullable().default(null),
+      max_ratio: z.number().min(0).nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+  /** Per currency `[min, max]`, either end null = open. */
+  absolute_price: z
+    .object({
+      by_currency: z.record(z.string(), z.tuple([PriceText.nullable(), PriceText.nullable()])),
+    })
+    .nullable()
+    .default(null),
+  margin_floor_percent: z.number().min(0).max(100).nullable().default(null),
+  require_cost: z.boolean().default(false),
+  exclude_selector: Json.nullable().default(null),
+  include_selector: Json.nullable().default(null),
+  /** null = every kind (gift cards follow `exclude_gift_cards`). */
+  product_kinds: z
+    .array(z.enum(['standard', 'gift_card', 'bundle', 'digital', 'service']))
+    .nullable()
+    .default(null),
+  min_rating: z.number().min(0).max(5).nullable().default(null),
+  exclude_gift_cards: z.boolean().default(true),
+});
+export type PlacementFilters = z.output<typeof PlacementFiltersSchema>;
+
+/** §8.8.4 per-category and per-brand caps (null = no cap); relaxed rather than return too few. */
+export const PlacementDiversitySchema = z.object({
+  max_per_category: z.number().int().min(1).max(MAX_RECOMMENDATIONS).nullable().default(2),
+  max_per_brand: z.number().int().min(1).max(MAX_RECOMMENDATIONS).nullable().default(3),
+});
+export type PlacementDiversity = z.output<typeof PlacementDiversitySchema>;
+
+/** §8.8.3 why `placement.preview` left a candidate out. */
+export const RECOMMENDATION_FILTER_REASON_VALUES = [
+  'excluded',
+  'anchor',
+  'in_cart',
+  'substitute_in_cart',
+  'not_visible',
+  'not_available_yet',
+  'gift_card',
+  'product_kind',
+  'out_of_stock',
+  'price_band',
+  'absolute_price',
+  'min_rating',
+  'diversity',
+] as const;
+export type RecommendationFilterReason = (typeof RECOMMENDATION_FILTER_REASON_VALUES)[number];
 
 export type PlacementDefaults = {
   surface: (typeof PLACEMENT_SURFACE_VALUES)[number];
@@ -236,6 +336,57 @@ export const REASON_LABELS = {
     ui_element: 'label',
     max_length: 40,
   }),
+  color_match: defineMessage({
+    key: 'merch.reason.color_match',
+    source: 'Matches your {color} {anchor_type}',
+    description:
+      'Reason label of a product whose colour goes with the viewed one. {color} is the colour value, {anchor_type} the category of the viewed product.',
+    ui_element: 'label',
+    max_length: 60,
+  }),
+  compatible_with: defineMessage({
+    key: 'merch.reason.compatible_with',
+    source: 'Compatible with your {anchor_name}',
+    description:
+      'Reason label of a part or accessory that fits the viewed product. {anchor_name} is its name.',
+    ui_element: 'label',
+    max_length: 60,
+  }),
+  same_brand: defineMessage({
+    key: 'merch.reason.same_brand',
+    source: 'From the same brand',
+    description: 'Reason label of a recommended product of the same brand.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
+  size_compatible: defineMessage({
+    key: 'merch.reason.size_compatible',
+    source: 'Fits your size',
+    description: 'Reason label of a product available in a size matching the viewed product.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
+  premium_version: defineMessage({
+    key: 'merch.reason.premium_version',
+    source: 'Premium version',
+    description: 'Reason label of a premium version of the viewed product.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
+  newer_model: defineMessage({
+    key: 'merch.reason.newer_model',
+    source: 'Newer model',
+    description: 'Reason label of a newer model of the viewed product.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
+  ai_suggested: defineMessage({
+    key: 'merch.reason.ai_suggested',
+    source: 'You may also like',
+    description: 'Reason label of a product suggested by the AI complement finder.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
 } as const satisfies Partial<
   Record<(typeof RELATION_REASON_CODE_VALUES)[number], MessageDescriptor>
 >;
@@ -307,49 +458,166 @@ export const RecommendationItemSchema = z.object({
     origin: z.enum(RELATION_ORIGIN_VALUES),
     relation_id: z.string(),
   }),
+  /**
+   * §8.9.3 why it is shown: `label` is the store's own text (`message_key` null) or the English
+   * source of the F26 message `message_key`, rendered with `params`, which the storefront
+   * translates. Null when the placement has `include_reason_labels` off.
+   */
   reason: z
     .object({
       code: z.enum(RELATION_REASON_CODE_VALUES),
       label: z.string(),
       message_key: z.string().nullable(),
+      params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
     })
     .nullable(),
   suggested_quantity: z.number().int().nullable(),
   score: z.number(),
+  /** The strategy source that contributed most to the score (§5.12 `source`). */
+  source: z.enum(RECOMMENDATION_SOURCE_VALUES).optional(),
 });
+
+/** `context` of a request: an object, or JSON text in a GET query. */
+const ContextInput = z.union([Json, z.string().max(8192)]);
+
+export const RecommendationResponseSchema = z.object({
+  request_id: z.string(),
+  placement: z.object({
+    key: z.string(),
+    title: z.string().nullable(),
+    subtitle: z.string().nullable(),
+    surface: z.enum(PLACEMENT_SURFACE_VALUES),
+  }),
+  ab_variant: z.string().nullable(),
+  items: z.array(RecommendationItemSchema),
+  bundle_offers: z.array(z.never()),
+  comparison: z.null(),
+  progress: z.null(),
+  /** `hit`: served from the response cache; `ttl_seconds`: the placement's cache lifetime. */
+  cache: z.object({ hit: z.boolean(), ttl_seconds: z.number().int() }),
+  empty_reason: z.enum(['paused', 'insufficient_candidates', 'invalid_context']).nullable(),
+});
+export type RecommendationResponse = z.output<typeof RecommendationResponseSchema>;
+
+const GET_SUMMARY =
+  'The products a placement (pdp_complete_the_look, pdp_fbt, pdp_similar, pdp_upgrade, add_to_cart_addons, cart_fbt, checkout_addons, oos_alternatives, or one of the store) shows for a product (`context.product_id`, optionally `variant_id`) or cart lines (`context.lines`), from the product relations of the allowed types. The strategy chain blends the sources by weight; pinned items come first, then manual order, then score, ties by product id, so the same input gives the same order. Only products visible and buyable in the channel and, unless the placement allows it, in stock; the anchors, cart lines (also given with a product context) and `exclude_product_ids` are left out; at most `max_per_category` / `max_per_brand` per category and brand unless too few remain. `context` may be JSON text in a GET query. A paused placement answers no items with `empty_reason: paused`. Responses are cached per placement version, anchors, channel, locale and minute (`cache.hit`).';
 
 export const recommendationsGet = registry.define({
   name: 'recommendations.get',
   surface: 'storefront',
   kind: 'read_action',
   title: 'Get recommendations for a placement',
-  summary:
-    'The products a placement (pdp_complete_the_look, pdp_fbt, pdp_similar, pdp_upgrade, add_to_cart_addons, cart_fbt, checkout_addons, oos_alternatives, or one of the store) shows for a product (`context.product_id`) or cart lines (`context.lines`), from the product relations of the allowed types: pinned first, then manual order, then score. Only products visible in the channel and, unless the placement allows it, in stock; the anchors and `exclude_product_ids` are left out. `context` may be JSON text in a GET query. A paused placement answers no items with `empty_reason: paused`.',
+  summary: GET_SUMMARY,
   input: z.object({
     placement: z.string().regex(/^[a-z0-9_]{2,64}$/),
     channel: z.string().min(1).max(100).optional(),
     locale: z.string().min(2).max(35).optional(),
-    context: z.union([Json, z.string().max(8192)]).optional(),
+    context: ContextInput.optional(),
     limit: z.coerce.number().int().min(1).max(MAX_RECOMMENDATIONS).optional(),
   }),
-  output: z.object({
-    request_id: z.string(),
-    placement: z.object({
-      key: z.string(),
-      title: z.string().nullable(),
-      subtitle: z.string().nullable(),
-      surface: z.enum(PLACEMENT_SURFACE_VALUES),
-    }),
-    ab_variant: z.string().nullable(),
-    items: z.array(RecommendationItemSchema),
-    bundle_offers: z.array(z.never()),
-    comparison: z.null(),
-    progress: z.null(),
-    cache: z.object({ hit: z.boolean(), ttl_seconds: z.number().int() }),
-    empty_reason: z.enum(['paused', 'insufficient_candidates', 'invalid_context']).nullable(),
-  }),
+  output: RecommendationResponseSchema,
   permissions: [],
   mcp: { exclude: true },
   channelScoped: true,
   http: { method: 'GET', path: '/recommendations' },
+});
+
+export const recommendationsGetBatch = registry.define({
+  name: 'recommendations.get_batch',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Get recommendations for several placements',
+  summary:
+    'Up to five `recommendations.get` requests in one round trip (a product page with several placements), in the same channel and locale. Each answer is the `recommendations.get` response, or the error that request alone would have had (`PLACEMENT_NOT_FOUND`, `INVALID_CONTEXT`, `INVALID`).',
+  input: z.object({
+    channel: z.string().min(1).max(100).optional(),
+    locale: z.string().min(2).max(35).optional(),
+    requests: z
+      .array(
+        z.object({
+          placement: z.string().regex(/^[a-z0-9_]{2,64}$/),
+          context: ContextInput.optional(),
+          limit: z.number().int().min(1).max(MAX_RECOMMENDATIONS).optional(),
+        }),
+      )
+      .min(1)
+      .max(MAX_RECOMMENDATION_BATCH),
+  }),
+  output: z.object({
+    responses: z.array(
+      z.object({
+        placement: z.string(),
+        response: RecommendationResponseSchema.nullable(),
+        error: ErrorItemSchema.nullable(),
+      }),
+    ),
+  }),
+  permissions: [],
+  mcp: { exclude: true },
+  channelScoped: true,
+  http: { method: 'POST', path: '/recommendations/batch' },
+});
+
+export const RecommendationExplainSchema = z.object({
+  /** Weighted signal per source (anchor weight × raw score, the best per source). */
+  signals: z.record(z.string(), z.number()),
+  /** Σ weight × signal / Σ weights of the strategy's steps. */
+  base_score: z.number(),
+  performance_factor: z.number(),
+  /** Σ of the matched boosts (the score is multiplied by 1 + boost). */
+  boost: z.number(),
+  final_score: z.number(),
+  pinned: z.boolean(),
+  manual_rank: z.number().int().nullable(),
+  relation_ids: z.array(z.string()),
+  /** The §8.8.3 filters that were checked and passed. */
+  filters_passed: z.array(z.string()),
+  /** §8.8.4: pinned (ignores the caps), kept within the caps, or relaxed (taken to fill up). */
+  diversity: z.enum(['pinned', 'kept', 'relaxed']),
+  /** §8.8.5 why this variant is shown. */
+  variant_choice: z.enum(['relation', 'anchor_match', 'default', 'first_available']),
+});
+
+export const placementPreview = registry.define({
+  name: 'placement.preview',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Preview a recommendation placement',
+  summary:
+    'Runs a placement (its row, or the built-in default of its key) for a product or cart context in a channel, like `recommendations.get` but never cached, and explains it: per item the per-source signals, base and final score, boosts, the filters passed, the diversity decision and the variant choice; `filtered_out` lists the candidates left out with the reason (excluded, anchor, in_cart, substitute_in_cart, not_visible, not_available_yet, gift_card, product_kind, out_of_stock, price_band, absolute_price, min_rating, diversity); `steps` says what each strategy step contributed. `strategy`, `filters`, `diversity`, `relation_types`, `min_items` and `max_items` override the stored placement for an unsaved edit.',
+  input: z.object({
+    placement: z.string().regex(/^[a-z0-9_]{2,64}$/),
+    channel_id: z.string().min(1).max(100),
+    locale: z.string().min(2).max(35).optional(),
+    context: ContextInput,
+    limit: z.number().int().min(1).max(MAX_RECOMMENDATIONS).optional(),
+    explain: z.boolean().default(true),
+    relation_types: z.array(z.enum(RELATION_TYPE_VALUES)).max(20).optional(),
+    strategy: Json.optional(),
+    filters: Json.optional(),
+    diversity: Json.optional(),
+    min_items: z.number().int().min(0).max(MAX_RECOMMENDATIONS).optional(),
+    max_items: z.number().int().min(1).max(MAX_RECOMMENDATIONS).optional(),
+  }),
+  output: RecommendationResponseSchema.extend({
+    items: z.array(
+      RecommendationItemSchema.extend({ explain: RecommendationExplainSchema.nullable() }),
+    ),
+    filtered_out: z.array(
+      z.object({
+        product_id: z.string(),
+        reason: z.enum(RECOMMENDATION_FILTER_REASON_VALUES),
+        relation_ids: z.array(z.string()),
+      }),
+    ),
+    steps: z.array(
+      z.object({
+        source: z.enum(RECOMMENDATION_SOURCE_VALUES),
+        weight: z.number(),
+        candidates: z.number().int(),
+        skipped: z.enum(['fallback_not_needed', 'chain_filled', 'source_not_available']).nullable(),
+      }),
+    ),
+  }),
+  permissions: ['merchandising:read'],
 });

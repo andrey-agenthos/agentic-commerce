@@ -15,7 +15,9 @@ import {
   merchandisingJobCancel,
   merchandisingJobGet,
   merchandisingJobList,
+  placementPreview,
   recommendationsGet,
+  recommendationsGetBatch,
   relationApprove,
   relationBulkCreate,
   relationCreate,
@@ -58,7 +60,7 @@ import {
 import { bundleHandlers } from './bundle.handlers.js';
 import { miningHandlers } from './mining.handlers.js';
 import { COPURCHASE_JOB, copurchaseTick } from './mining.js';
-import { recommendHandler } from './recommend.js';
+import { recommendHandlers } from './recommend.js';
 import { relationHandlers } from './relation.handlers.js';
 import { ruleHandlers } from './rule.handlers.js';
 import { MERCHANDISING_RULES_JOB, merchandisingRulesTick } from './rule-runs.js';
@@ -67,7 +69,7 @@ const MERCHANDISING_DEPENDENCIES = Symbol('MERCHANDISING_DEPENDENCIES');
 
 /**
  * F11 relations (F11.2), relation rules and their job (F11.4), the recommendation read path
- * (F11.7, MVP part), bundles (F11.13) and co-purchase / co-view mining (F11.6) with its job.
+ * (F11.7: `recommendations.get/get_batch`, `placement.preview`), bundles (F11.13) and co-purchase / co-view mining (F11.6) with its job.
  */
 @Module({})
 export class MerchandisingModule
@@ -123,7 +125,10 @@ export class MerchandisingModule
     this.handlers.implement(copurchaseRun, mining.run);
     this.handlers.implement(copurchaseStats, mining.stats);
     this.handlers.implement(relationEvidence, mining.evidence);
-    this.handlers.implement(recommendationsGet, recommendHandler(this.handlers, this.deps));
+    const recommend = recommendHandlers(this.handlers, this.deps);
+    this.handlers.implement(recommendationsGet, recommend.get);
+    this.handlers.implement(recommendationsGetBatch, recommend.getBatch);
+    this.handlers.implement(placementPreview, recommend.preview);
     const b = bundleHandlers(this.handlers, this.deps);
     this.handlers.implement(bundleGet, b.get);
     this.handlers.implement(storefrontBundleGet, b.storefrontGet);
