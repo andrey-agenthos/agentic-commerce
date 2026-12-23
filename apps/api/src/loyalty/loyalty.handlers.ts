@@ -10,6 +10,12 @@ import {
   type LoyaltyMember,
   type LoyaltyProgram,
   type LoyaltyProgramChannel,
+  type LoyaltySummary,
+  type storefrontLoyaltyEnroll,
+  type storefrontLoyaltyLedger,
+  type storefrontLoyaltyMe,
+  type storefrontLoyaltyOptOut,
+  type storefrontLoyaltyProgram,
   type loyaltyMemberEnroll,
   type loyaltyLedgerList,
   type loyaltyLotList,
@@ -547,7 +553,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
     return row;
   }
 
-  return {
+  const handlers = {
     programGet: (async (_input, context) => {
       const row = await requireProgram(environmentOf(context).id);
       return presentProgram(row);
@@ -1174,5 +1180,220 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
       });
       return presentMember(row, await customerOf(context, row));
     }) satisfies OperationHandler<typeof loyaltyMemberRecalculate>,
+  };
+
+  // -------------------------------------------------------------------------------------------
+  // F20.10 storefront (§9.6), part 1
+
+  function shopper(context: OperationContext): string {
+    const customerId = context.customer?.customerId;
+    if (!customerId) throw new ApiError({ code: 'UNAUTHENTICATED' });
+    return customerId;
+  }
+
+  async function programChannelOf(environmentId: string, ref: string | undefined) {
+    if (ref === undefined) return undefined;
+    const channelId = await deps.channels.resolve(environmentId, ref);
+    if (!channelId) throw notFound('channel');
+    const [row] = await db
+      .select()
+      .from(schema.loyaltyProgramChannel)
+      .where(
+        and(
+          eq(schema.loyaltyProgramChannel.channel_id, channelId),
+          eq(schema.loyaltyProgramChannel.is_enabled, true),
+        ),
+      )
+      .limit(1);
+    return row;
+  }
+
+  async function summaryOf(
+    program: ProgramRow,
+    member: MemberRow,
+    programChannel: schema.LoyaltyProgramChannelRow | undefined,
+  ): Promise<LoyaltySummary> {
+    const pending = await db
+      .select({
+        points: schema.loyaltyPointsLot.points_remaining,
+        available_at: schema.loyaltyPointsLot.available_at,
+        order_id: schema.loyaltyPointsLot.order_id,
+      })
+      .from(schema.loyaltyPointsLot)
+      .where(
+        and(
+          eq(schema.loyaltyPointsLot.member_id, member.id),
+          eq(schema.loyaltyPointsLot.status, 'pending'),
+        ),
+      )
+      .orderBy(sql`${schema.loyaltyPointsLot.available_at} asc nulls last`);
+    const value = programChannel
+      ? { amount: programChannel.point_value_amount, currency: programChannel.currency }
+      : { amount: program.liability_point_value_amount, currency: program.liability_currency };
+    const spendable = Math.max(0, member.balance_available - member.balance_held);
+    return {
+      program: {
+        points_name: program.points_name,
+        points_name_singular: program.points_name_singular,
+      },
+      status: member.status,
+      balance_available: member.balance_available,
+      balance_pending: member.balance_pending,
+      balance_held: member.balance_held,
+      points_debt: member.points_debt,
+      lifetime_points: member.lifetime_points_earned,
+      balance_value: {
+        amount: (Number(value.amount) * spendable).toFixed(2),
+        currency: value.currency.trim(),
+      },
+      tier: null,
+      next_tier: null,
+      points_expiring_next:
+        member.next_expiry_on !== null && member.next_expiry_points !== null
+          ? { points: member.next_expiry_points, expires_on: member.next_expiry_on }
+          : null,
+      pending_schedule: pending.map((lot) => ({
+        points: lot.points,
+        available_on: lot.available_at ? lot.available_at.toISOString().slice(0, 10) : null,
+        order_id: lot.order_id ? encodePublicId('ord', lot.order_id) : null,
+      })),
+      referral: null,
+      rewards_available: [],
+      earn_preview: {},
+    };
+  }
+
+  async function myMember(environmentId: string, customerId: string) {
+    const program = await findProgram(environmentId);
+    if (!program || program.status === 'archived') throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+    const [member] = await db
+      .select()
+      .from(schema.loyaltyMember)
+      .where(
+        and(
+          eq(schema.loyaltyMember.program_id, program.id),
+          eq(schema.loyaltyMember.customer_id, customerId),
+        ),
+      )
+      .limit(1);
+    return { program, member };
+  }
+
+  return {
+    ...handlers,
+
+    storefrontProgram: (async (input, context) => {
+      const environment = environmentOf(context);
+      const program = await findProgram(environment.id);
+      if (!program || (program.status !== 'active' && program.status !== 'paused')) {
+        throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+      }
+      const programChannel = await programChannelOf(environment.id, input.channel);
+      if (!programChannel) throw loyaltyError('LOYALTY_CHANNEL_DISABLED', 'channel');
+      return {
+        name: program.name,
+        points_name: program.points_name,
+        points_name_singular: program.points_name_singular,
+        enrollment_mode: program.enrollment_mode,
+        earn_rate: {
+          points_per_unit: programChannel.earn_points_per_unit,
+          currency: programChannel.currency.trim(),
+        },
+        point_value: {
+          amount: programChannel.point_value_amount,
+          currency: programChannel.currency.trim(),
+        },
+        ways_to_earn: [
+          {
+            rule_id: null,
+            rule_type: 'purchase',
+            points_per_unit: programChannel.earn_points_per_unit,
+            points: null,
+          },
+        ],
+        tiers: [],
+        rewards: [],
+        terms_url: program.terms_url,
+        description: program.description,
+      };
+    }) satisfies OperationHandler<typeof storefrontLoyaltyProgram>,
+
+    storefrontMe: (async (input, context) => {
+      const environment = environmentOf(context);
+      const { program, member } = await myMember(environment.id, shopper(context));
+      if (!member || member.status === 'closed' || member.status === 'opted_out') {
+        throw loyaltyError('LOYALTY_NOT_MEMBER');
+      }
+      return summaryOf(program, member, await programChannelOf(environment.id, input.channel));
+    }) satisfies OperationHandler<typeof storefrontLoyaltyMe>,
+
+    storefrontEnroll: (async (input, context) => {
+      const environment = environmentOf(context);
+      const customerId = shopper(context);
+      const program = await findProgram(environment.id);
+      if (program?.status !== 'active') throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+      const customer = (await deps.customers.find(environment.id, [customerId])).get(customerId);
+      if (!customer || customer.status !== 'active')
+        throw new ApiError({ code: 'UNAUTHENTICATED' });
+      if (customer.is_guest_profile) throw invalid('customer', 'guest_profile');
+      const { row, created } = await enrollOne(program, customerId, 'storefront_opt_in', context);
+      if (created) {
+        await writeAudit(deps.audit, context, {
+          operation: 'storefront_loyalty.enroll',
+          action: 'create',
+          resource: { type: 'loyalty_member', id: row.id },
+          after: row,
+        });
+        await emit(context, 'loyalty.member.enrolled', row.id, memberEventData(row));
+      }
+      return summaryOf(program, row, await programChannelOf(environment.id, input.channel));
+    }) satisfies OperationHandler<typeof storefrontLoyaltyEnroll>,
+
+    storefrontOptOut: (async (_input, context) => {
+      const environment = environmentOf(context);
+      const { member } = await myMember(environment.id, shopper(context));
+      if (member?.status !== 'active') throw loyaltyError('LOYALTY_NOT_MEMBER');
+      await handlers.memberOptOut({ id: lmb(member.id) }, context);
+      return { ok: true as const };
+    }) satisfies OperationHandler<typeof storefrontLoyaltyOptOut>,
+
+    storefrontLedger: (async (input, context) => {
+      const environment = environmentOf(context);
+      const { member } = await myMember(environment.id, shopper(context));
+      if (!member) throw loyaltyError('LOYALTY_NOT_MEMBER');
+      const page = await handlers.ledgerList({ ...input, member_id: lmb(member.id) }, context);
+      const lotIds = page.items.flatMap((item) => (item.lot_id ? [item.lot_id] : []));
+      const lots =
+        lotIds.length === 0
+          ? []
+          : await db
+              .select()
+              .from(schema.loyaltyPointsLot)
+              .where(
+                inArray(
+                  schema.loyaltyPointsLot.id,
+                  lotIds.flatMap((id) => decodePublicId('llt', id) ?? []),
+                ),
+              );
+      const lotById = new Map(lots.map((lot) => [encodePublicId('llt', lot.id), lot]));
+      return {
+        items: page.items.map((item) => {
+          const lot = item.lot_id ? lotById.get(item.lot_id) : undefined;
+          return {
+            id: item.id,
+            occurred_at: item.occurred_at,
+            entry_type: item.entry_type,
+            points: item.points,
+            status: item.credit_status,
+            reason_code: item.reason_code,
+            note: item.is_note_public ? item.note : null,
+            order_id: item.order_id,
+            available_at: lot?.available_at ? lot.available_at.toISOString() : null,
+            expires_at: lot?.expires_at ? lot.expires_at.toISOString() : null,
+          };
+        }),
+        page_info: page.page_info,
+      };
+    }) satisfies OperationHandler<typeof storefrontLoyaltyLedger>,
   };
 }

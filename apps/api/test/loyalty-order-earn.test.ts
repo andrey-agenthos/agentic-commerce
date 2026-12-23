@@ -64,7 +64,12 @@ const apply = (kind: string, ref: string, value: Order, occurredAt = new Date())
     const [row] = await db.select().from(schema.loyaltyProgram).limit(1);
     if (!row) throw new Error('no program');
     await applyOrderWork(
-      app.env as never,
+      {
+        id: app.env.id,
+        organization_id: app.orgId,
+        store_id: app.env.storeId,
+        type: 'production',
+      },
       row,
       { kind: kind as never, ref, occurred_at: occurredAt },
       value,

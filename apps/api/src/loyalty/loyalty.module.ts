@@ -1,4 +1,9 @@
 import {
+  storefrontLoyaltyEnroll,
+  storefrontLoyaltyLedger,
+  storefrontLoyaltyMe,
+  storefrontLoyaltyOptOut,
+  storefrontLoyaltyProgram,
   loyaltyLedgerList,
   loyaltyLotList,
   loyaltyMemberRecalculate,
@@ -79,6 +84,11 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyLedgerList, h.ledgerList);
     this.handlers.implement(loyaltyLotList, h.lotList);
     this.handlers.implement(loyaltyMemberRecalculate, h.memberRecalculate);
+    this.handlers.implement(storefrontLoyaltyProgram, h.storefrontProgram);
+    this.handlers.implement(storefrontLoyaltyMe, h.storefrontMe);
+    this.handlers.implement(storefrontLoyaltyEnroll, h.storefrontEnroll);
+    this.handlers.implement(storefrontLoyaltyOptOut, h.storefrontOptOut);
+    this.handlers.implement(storefrontLoyaltyLedger, h.storefrontLedger);
   }
 
   onApplicationBootstrap(): void {

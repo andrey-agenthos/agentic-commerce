@@ -839,3 +839,133 @@ export const loyaltyPointsReversed = eventRegistry.define({
   },
   requiredPermission: 'loyalty:read',
 });
+
+// ---------------------------------------------------------------------------------------------
+// F20.10 storefront (§9.6), part 1: program, my summary, join, leave, my points history
+
+const PointsMoney = z.object({ amount: z.string(), currency: z.string() });
+
+export const StorefrontLoyaltyProgramSchema = z.object({
+  name: z.string(),
+  points_name: z.string(),
+  points_name_singular: z.string(),
+  enrollment_mode: z.enum(['automatic', 'opt_in']),
+  earn_rate: z.object({ points_per_unit: z.string(), currency: z.string() }),
+  point_value: PointsMoney,
+  ways_to_earn: z.array(
+    z.object({
+      rule_id: z.string().nullable(),
+      rule_type: z.string(),
+      points_per_unit: z.string().nullable(),
+      points: z.number().int().nullable(),
+    }),
+  ),
+  tiers: z.array(z.record(z.string(), z.unknown())),
+  rewards: z.array(z.record(z.string(), z.unknown())),
+  terms_url: z.string().nullable(),
+  description: z.record(z.string(), z.unknown()).nullable(),
+});
+
+export const LoyaltySummarySchema = z.object({
+  program: z.object({ points_name: z.string(), points_name_singular: z.string() }),
+  status: z.enum(LOYALTY_MEMBER_STATUS_VALUES),
+  balance_available: z.number().int(),
+  balance_pending: z.number().int(),
+  balance_held: z.number().int(),
+  points_debt: z.number().int(),
+  lifetime_points: z.number().int(),
+  balance_value: PointsMoney.nullable(),
+  tier: z.record(z.string(), z.unknown()).nullable(),
+  next_tier: z.record(z.string(), z.unknown()).nullable(),
+  points_expiring_next: z.object({ points: z.number().int(), expires_on: z.string() }).nullable(),
+  pending_schedule: z.array(
+    z.object({
+      points: z.number().int(),
+      available_on: z.string().nullable(),
+      order_id: z.string().nullable(),
+    }),
+  ),
+  referral: z.record(z.string(), z.unknown()).nullable(),
+  rewards_available: z.array(z.record(z.string(), z.unknown())),
+  earn_preview: z.record(z.string(), z.number().int()),
+});
+export type LoyaltySummary = z.infer<typeof LoyaltySummarySchema>;
+
+export const LoyaltyLedgerMineSchema = z.object({
+  id: z.string(),
+  occurred_at: Timestamp,
+  entry_type: z.enum(LOYALTY_LEDGER_ENTRY_TYPE_VALUES),
+  points: z.number().int(),
+  status: z.enum(['pending', 'available']).nullable(),
+  reason_code: z.string().nullable(),
+  note: z.string().nullable(),
+  order_id: z.string().nullable(),
+  available_at: Timestamp.nullable(),
+  expires_at: Timestamp.nullable(),
+});
+
+export const storefrontLoyaltyProgram = registry.define({
+  name: 'storefront_loyalty.program',
+  surface: 'storefront',
+  kind: 'get',
+  title: 'Get the loyalty program',
+  summary:
+    'What the shop shows about its loyalty program: names, how points are earned in the channel and what a point is worth. LOYALTY_PROGRAM_INACTIVE when no program runs; tiers and rewards are empty until F20.6 and F20.8.',
+  input: z.object({ channel: Ref }),
+  output: StorefrontLoyaltyProgramSchema,
+  permissions: [],
+  http: { method: 'GET', path: '/loyalty/program' },
+});
+
+export const storefrontLoyaltyMe = registry.define({
+  name: 'storefront_loyalty.me',
+  surface: 'storefront',
+  kind: 'get',
+  title: 'Get my loyalty summary',
+  summary:
+    "The signed-in shopper's points: balances, value in the channel's currency, next expiry and the pending schedule. LOYALTY_NOT_MEMBER when they have not joined.",
+  input: z.object({ channel: Ref.optional() }),
+  output: LoyaltySummarySchema,
+  permissions: [],
+  http: { method: 'GET', path: '/loyalty/me' },
+});
+
+export const storefrontLoyaltyEnroll = registry.define({
+  name: 'storefront_loyalty.enroll',
+  surface: 'storefront',
+  kind: 'action',
+  title: 'Join the loyalty program',
+  summary:
+    'The signed-in shopper joins the program (`accept_terms` must be true). Joining again answers the summary; a shopper who left joins again.',
+  input: z.object({ accept_terms: z.literal(true), channel: Ref.optional() }),
+  output: LoyaltySummarySchema,
+  permissions: [],
+  http: { method: 'POST', path: '/loyalty/me/enroll', success: 200 },
+});
+
+export const storefrontLoyaltyOptOut = registry.define({
+  name: 'storefront_loyalty.opt_out',
+  surface: 'storefront',
+  kind: 'action',
+  title: 'Leave the loyalty program',
+  summary:
+    'The signed-in shopper leaves the program (`confirm` must be true); their remaining points expire (BR-F20-04).',
+  input: z.object({ confirm: z.literal(true) }),
+  output: z.object({ ok: z.literal(true) }),
+  permissions: [],
+  destructive: true,
+  http: { method: 'POST', path: '/loyalty/me/opt-out', success: 200 },
+});
+
+export const storefrontLoyaltyLedger = registry.define({
+  name: 'storefront_loyalty.ledger',
+  surface: 'storefront',
+  kind: 'list',
+  title: 'List my points history',
+  summary:
+    "The signed-in shopper's points movements, newest first; notes only when they are public.",
+  input: listInput({ entry_type: z.enum(LOYALTY_LEDGER_ENTRY_TYPE_VALUES).optional() }),
+  output: listOutput(LoyaltyLedgerMineSchema),
+  permissions: [],
+  http: { method: 'GET', path: '/loyalty/me/ledger' },
+});

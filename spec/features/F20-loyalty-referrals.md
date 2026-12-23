@@ -1569,6 +1569,10 @@ Purchase points (`apps/api/src/loyalty/order-earn.ts`, migration `0111_loyalty_o
 - **Reversal (§8.4):** cancellation reverses everything; a refund reverses pro rata to the refunded basis (line `quantity_refunded`, shipping by the share of shipping refunded), cumulative and ROUND_HALF_UP, from the order's own lot first and then FIFO; what cannot be taken becomes debt (`allow_debt`) or is written off. Refunds of amounts without quantities do not reduce the basis yet; `order.return.completed` and order edits (E9) come later.
 - Events `loyalty.points_earned` and `loyalty.points_reversed` are declared with the payloads of §10. AC-F20-01, 03 and 04 are tests (`loyalty-order-earn`).
 
+### F20.10 as built (part 1)
+
+Storefront operations (§9.6) with registry names of two parts: `storefront_loyalty.program` (GET `/loyalty/program`, publishable, `channel` required), `storefront_loyalty.me` (GET `/loyalty/me`), `storefront_loyalty.enroll` (POST `/loyalty/me/enroll`, `accept_terms: true`; source `storefront_opt_in`), `storefront_loyalty.opt_out` (POST `/loyalty/me/opt-out`, `confirm: true`; the balance expires as in the admin opt-out) and `storefront_loyalty.ledger` (GET `/loyalty/me/ledger`; notes only when public; `available_at`/`expires_at` from the entry's lot). The summary follows §9.6 with `tier`, `next_tier`, `referral` null and `rewards_available`, `earn_preview` empty until F20.6, F20.8, F20.11 and F20.4; `pending_schedule` carries `order_id` instead of the order number (F20 does not read F18 for it). `balance_value` uses the requested channel's point value, otherwise the program's liability value (not yet the member's last order channel). `ways_to_earn` lists the purchase rate only. Not yet: `marketing_consent` forwarding to F19, `rewards.list_mine`, `reward.redeem`, `redemptions.list_mine`, the checkout operations and `social_follow.claim`.
+
 ## 16. Build slices
 
 | Slice | Scope | Depends on | Deliverables |
