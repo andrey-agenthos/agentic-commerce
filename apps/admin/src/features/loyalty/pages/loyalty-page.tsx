@@ -30,6 +30,7 @@ import {
 } from '../../../shared/ui';
 import { loyaltyProgramQuery } from '../api/queries';
 import { MembersTab } from '../components/members-tab';
+import { RulesTab } from '../components/rules-tab';
 import { SettingsTab } from '../components/settings-tab';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
@@ -54,7 +55,7 @@ export function LoyaltyPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: program } = useSuspenseQuery(loyaltyProgramQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'loyalty:write');
-  const [tab, setTab] = useState<'overview' | 'members' | 'settings'>('overview');
+  const [tab, setTab] = useState<'overview' | 'members' | 'rules' | 'settings'>('overview');
 
   if (program === null) {
     return (
@@ -91,6 +92,7 @@ export function LoyaltyPage() {
           <TabsList>
             <TabsTrigger value="overview">{t(m.tab.overview)}</TabsTrigger>
             <TabsTrigger value="members">{t(m.tab.members)}</TabsTrigger>
+            <TabsTrigger value="rules">{t(m.tab.rules)}</TabsTrigger>
             <TabsTrigger value="settings">{t(m.tab.settings)}</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -102,6 +104,14 @@ export function LoyaltyPage() {
             canWrite={canWrite}
             canAdjust={can(dashboard.permissions, 'loyalty:adjust_points')}
             canSeePeople={can(dashboard.permissions, 'customers:read')}
+          />
+        ) : null}
+        {tab === 'rules' ? (
+          <RulesTab
+            environmentId={environmentId}
+            program={program}
+            canWrite={canWrite}
+            timeZone={dashboard.store_settings.timezone}
           />
         ) : null}
         {tab === 'settings' ? (

@@ -1579,7 +1579,9 @@ Storefront operations (§9.6) with registry names of two parts: `storefront_loya
 
 §8.2 purchase earning uses the purchase rules: line `per_currency_unit` overrides and line multipliers by product selector, order multipliers (`max` and `multiply`, at most ×10), fixed purchase bonuses as their own `earn` entries (key `earn:order:{order}:rule:{rule}`, same basis in the breakdown so §8.4 refunds reverse them pro rata), `starts_at`/`ends_at` against `placed_at`, `channel_ids` and `min_order_amount`. Rounding is exact on the product (points × 10¹²). `budget_points_total` caps a rule's own entries and deactivates it when used up; for multipliers it is not counted yet. `expiry_months_override` sets the lot expiry of the rule's entries.
 
-Not yet: product selectors other than `product_ids`/`variant_ids` (a rule that uses them does not apply), `tier_ids`, `segment_ids` and `order_number_in_lifetime` (such rules do not apply until F20.6/F19), per-member caps (`cap_*`), `first_order` and the non-purchase triggers (signup, newsletter, review, birthday, anniversary, social follow, custom events), and the dashboard rules tab.
+Not yet: product selectors other than `product_ids`/`variant_ids` (a rule that uses them does not apply), `tier_ids`, `segment_ids` and `order_number_in_lifetime` (such rules do not apply until F20.6/F19), per-member caps (`cap_*`), `first_order` and and the non-purchase triggers (signup, newsletter, review, birthday, anniversary, social follow, custom events).
+
+Dashboard (§12.5, part 1): an "Earn rules" tab lists the rules by priority (name, type, award, window, awarded or budget progress, active switch) with edit and delete; the side-sheet editor covers award mode and value, whole order or selected products (product picker), stacking, minimum order in the liability currency, schedule in the store timezone, budget, immediate availability, expiry override and "Ways to earn". Not yet: grouping by type sections, conditions chips, caps, segment/tier pickers and the live preview (`earn_rule.preview`).
 
 ## 16. Build slices
 

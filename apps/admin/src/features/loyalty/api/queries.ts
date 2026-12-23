@@ -1,5 +1,6 @@
 import { ApiRequestError, callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
+  loyaltyEarnRuleList,
   loyaltyLedgerList,
   loyaltyMemberList,
   loyaltyProgramGet,
@@ -73,5 +74,22 @@ export function loyaltyLedgerQuery(
       ),
     getNextPageParam: (last) =>
       last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
+  });
+}
+
+/** All earn rules of the program by priority (F20 §12.5); programs have a handful. */
+export function loyaltyEarnRulesQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyEarnRuleList.name, environmentId] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        loyaltyEarnRuleList,
+        { first: 100 },
+        { signal },
+      );
+      return page.items;
+    },
   });
 }

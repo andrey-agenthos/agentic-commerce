@@ -106,6 +106,38 @@ const PAGE_INFO = {
   end_cursor: null,
 };
 
+const RULE = {
+  id: 'ler_1',
+  name: 'purchase',
+  description: null,
+  rule_type: 'purchase',
+  award_mode: 'per_currency_unit',
+  points_fixed: null,
+  points_per_unit_override: null,
+  multiplier: null,
+  scope: 'order',
+  conditions: {},
+  stacking: 'max',
+  priority: 100,
+  is_active: true,
+  starts_at: null,
+  ends_at: null,
+  cap_count_per_member: null,
+  cap_points_per_member: null,
+  cap_period: null,
+  budget_points_total: null,
+  awarded_points_total: 1200,
+  awarded_count: 3,
+  pending_override: 'program_default',
+  expiry_months_override: null,
+  show_in_storefront: true,
+  storefront_action: null,
+  is_system: true,
+  version: 1,
+  created_at: '2026-12-20T10:00:00.000Z',
+  updated_at: '2026-12-20T10:00:00.000Z',
+};
+
 type Call = { url: string; body: unknown };
 
 function render(program: unknown, permissions: string[], calls: Call[] = []) {
@@ -135,6 +167,12 @@ function render(program: unknown, permissions: string[], calls: Call[] = []) {
         });
       }
       if (url.includes('/suspend')) return json(200, { ...MEMBER, status: 'suspended' });
+      if (url.startsWith('/env/api/loyalty/earn-rules') && init?.method === 'POST') {
+        return json(201, { ...RULE, id: 'ler_2', is_system: false });
+      }
+      if (url.startsWith('/env/api/loyalty/earn-rules')) {
+        return json(200, { items: [RULE], page_info: PAGE_INFO });
+      }
       return json(200, { items: [MEMBER], page_info: PAGE_INFO });
     },
   });
@@ -214,6 +252,32 @@ describe('loyalty dashboard (F20 §12)', () => {
         points: 250,
         reason_code: 'goodwill',
         available_immediately: true,
+      });
+    });
+  });
+
+  it('adds a ×2 order campaign as an earn rule', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'loyalty:write'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Earn rules' }));
+    const list = await screen.findByTestId('loyalty-rules');
+    expect(await within(list).findByText('Base rate per channel')).toBeTruthy();
+    await userEvent.click(within(list).getByRole('button', { name: 'New rule' }));
+    const form = await screen.findByTestId('loyalty-rule-form');
+    await userEvent.type(within(form).getByLabelText('Name'), 'Winter ×2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/earn-rules' && call.body !== null)
+          ?.body,
+      ).toMatchObject({
+        rule_type: 'purchase',
+        name: 'Winter ×2',
+        award_mode: 'multiplier',
+        multiplier: '2',
+        scope: 'order',
+        stacking: 'max',
       });
     });
   });
