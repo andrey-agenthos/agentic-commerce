@@ -234,7 +234,7 @@ beforeAll(async () => {
     201,
   );
   const category = ok<{ id: string }>(await post('/category', { name: uniqueName('Gym') }), 201);
-  for (const name of ['Bench', 'Rack', 'Rope', 'Mat', 'Ball', 'Band']) {
+  for (const name of ['Bench', 'Rack', 'Rope', 'Mat', 'Ball', 'Band', 'Kettlebell', 'Rower']) {
     products.push(
       ok<Product>(
         await post('/product', {
@@ -328,6 +328,42 @@ describe('F14.12 reviews', () => {
     expect(view.moderation_reason).toBe('profanity');
     expect(view.auto_moderation?.profanity?.matched).toEqual(['glupost']);
     ok(await patch('/review-settings', { profanity_custom_words: [] }));
+  });
+
+  it('holds a built-in word written in leetspeak and a review of a flagged author (F14.13)', async () => {
+    const mirza = await shopper('Mirza', 'Kovač');
+    await buys(mirza, product(6));
+    const leet = ok<Submitted>(
+      await submit(mirza.token, {
+        product_id: product(6).id,
+        rating: 5,
+        locale: 'bs',
+        body: 'Ovo je j3b3n0 dobro zvono.',
+      }),
+    );
+    expect(leet.status).toBe('pending');
+    const leetView = ok<Review>(await get(`/review/${leet.review.id}`));
+    expect(leetView.moderation_reason).toBe('profanity');
+    expect(leetView.auto_moderation?.profanity?.matched).toContain('jebeno');
+
+    // An author with a review rejected as spam is held even when the rules would publish.
+    const dino = await shopper('Dino', 'Begić');
+    await buys(dino, product(6));
+    await buys(dino, product(7));
+    const first = ok<Submitted>(
+      await submit(dino.token, { product_id: product(7).id, rating: 5, body: 'Odlično veslo.' }),
+    );
+    expect(first.status).toBe('published');
+    ok(await post(`/review/${first.review.id}/moderate`, { action: 'reject', reason: 'spam' }));
+    const second = ok<Submitted>(
+      await submit(dino.token, { product_id: product(6).id, rating: 5, body: 'Dobro zvono.' }),
+    );
+    expect(second.status).toBe('pending');
+    const secondView = ok<Review & { auto_moderation: { author_flagged?: boolean } }>(
+      await get(`/review/${second.review.id}`),
+    );
+    expect(secondView.moderation_reason).toBe('other');
+    expect(secondView.auto_moderation.author_flagged).toBe(true);
   });
 
   it('lets others vote but not the author (AC-F14-23), and hides a review after 3 reports (AC-F14-20)', async () => {

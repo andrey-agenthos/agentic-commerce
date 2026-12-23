@@ -2283,7 +2283,7 @@ List columns: Name (color dot), Kind (Static / Rule-based), Members (count; rule
 
 Columns: Request ID, Type (Export/Erasure), Subject (email or "erased subject #hash8"), Source, Status, Scheduled for, Created, Completed. Filters: type, status, date. Row → detail drawer: timeline of status, per-module sections with records/retained/notes, download (export, if not expired), Cancel (scheduled), Retry (failed), Reject (pending; reason). Top banner when any request is older than 25 days and not completed: "GDPR requests must be fulfilled within one month."
 
-### 12.6 Reviews moderation queue (`/catalog/reviews/queue`)
+### 12.6 Reviews moderation queue (`/reviews?tab=queue`)
 
 Split view: left list (pending reviews, oldest first; filters: rating, verified, has media, reported, moderation reason, locale, product, channel); right panel: selected review.
 
@@ -2293,13 +2293,13 @@ Actions & shortcuts: **Approve** (`A`), **Reject** (`R` → reason select: profa
 
 Empty state: "🎉 Queue is empty. New reviews needing attention appear here." + link to All reviews + "Adjust auto-publish rules".
 
-### 12.7 All reviews (`/catalog/reviews`)
+### 12.7 All reviews (`/reviews?tab=all`)
 
 Table columns: Product, Rating, Title/excerpt, Author, Verified, Status, Helpful (👍/👎), Reports, Media, Reply (✓), Locale, Channel, Submitted, Published. Filters: status, rating, product, category (via F08), verified, has media, has reply, reported, locale, channel, date range, source. Sort: submitted, rating, helpful, reports. Bulk: approve, reject, unpublish, delete, export (F23). Row → review detail page (same panel as queue + history of moderation actions from audit log).
 
 Product detail (F07) shows a **Reviews** card provided by F14: average, count, histogram bars (click filters the review list), latest 3 reviews, "Manage reviews" link.
 
-### 12.8 Reports (`/catalog/reviews/reports`)
+### 12.8 Reports (`/reviews?tab=reports`)
 
 Grouped by review: review excerpt, report count, reasons breakdown, first/last reported; actions Dismiss all (`review.report_resolve dismiss`), Uphold (reject review). Filters: reason, status.
 
@@ -2454,6 +2454,39 @@ Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; 
 
 **F14.12 build notes (migration `0096_storefront_features`).** Tables `product_review`, `review_media`, `review_reply`, `review_vote`, `review_report`, `product_rating_summary`, `review_settings` as §5.14–5.18, §5.20–5.21 (`rev_`/`rrp_` public ids; the dashboard full-text index waits for the F14.13 review list UI). Storefront: `review.list_for_product`, `review.get_summary`, `review.submit`, `storefront_review.update`, `storefront_review.delete` (the §9.8 author edit and delete, renamed because the Admin `review.update`/`review.delete` hold those names), `review.vote`, `review.report`; Admin: every §9.4 review operation except `review.media_moderate`. Verified purchase (§8.12) goes through the `ReviewPurchases` port, F18's adapter `apps/api/src/orders/review-purchases.ts`; products and F07's `product.set_rating_cache` through `ReviewCatalog` (`apps/api/src/products/review-links.ts`, which writes only when the average or count changed; the coalesced `product.updated` is F07's to add). The §8.13 decision runs in full with what F14.12 has: the merchant's custom and allow word lists (accents and case folded), the spam signals a review carries itself (links, email/phone, duplicate content in 30 days, capitals, repeated characters, empty extremes); the built-in per-locale dictionaries, leetspeak variants, the IP-rate and account-age signals, `always_hold_if_author_flagged` and the external `review.moderate` hook come with F14.13. The §8.14 summary is updated in the transaction of every transition; the environment mean is computed from the summaries (4.0 below 50 reviews) instead of a nightly cache, `product.rating_summary_updated` is emitted on every change (no 60 s throttle yet), and drift is corrected by `product_rating_summary.recompute` until the nightly job exists. The structured data fragment is `reviewStructuredData(environment, product, locale)` in `apps/api/src/customers/review-structured-data.ts`, for F07/F21's JSON-LD. Not yet: review media and `review.media_upload_create` (F09 upload sessions), captcha for guests, review request tokens and `review.token_info` (F14.14). A reply without `author_display_name` signs with the store name from F05's settings (`storeDisplayName`, C-27); the " team" suffix of §5.16 is shopper-facing text and waits for F26 server-side message rendering. Votes and reports of a shopper who is not signed in are keyed by a daily hash of IP and user agent until F19 visitor ids exist.
 
+
+**F14.13 build notes (moderation and filters, as built).**
+
+- **Built-in dictionaries (§8.13 step 2).** `apps/api/src/customers/review-profanity.ts`. One list for `bs`/`hr`/`sr`/`cnr` (reviews mix the three; Latin and the common Cyrillic forms), one each for `en` and `de`; another locale uses the English list. The review's `locale` picks the list. The lists hold vulgarities and slurs only, never words of an honest complaint ("prevara", "smeće", "scam"): a bad review is not held for being bad. The merchant's `profanity_custom_words` extend the list and `profanity_allow_words` lift entries from both.
+- **Matching.** Words match whole, folded (lower case, no accents, `đ` → `dj`). `leetspeak_variants` of a token are:
+  - the token with leet characters read as letters (`0 1 3 4 5 7 8 @ $ ! |`);
+  - the token with separators dropped (`f.u.c.k`);
+  - the token with letter runs collapsed (`fuuuck`).
+  Punctuation around a word is not leetspeak (`shit!`). Masking (`profanity_action = mask`) replaces the whole matched token, leet included, and keeps the punctuation around it.
+- **Spam signals about the author (§8.13 step 3):**
+  - `ip_rate` (0.5): two other reviews of the environment from the same `submitted_ip` in the last 10 minutes. Storefront submissions only; an author's edit has no IP.
+  - `new_account` (0.2): the author's customer account is younger than 10 minutes and the purchase is not verified.
+- **`always_hold_if_author_flagged`.** The spec does not define "flagged". As built: an earlier review of the same author (customer id, or e-mail for a guest) is `rejected` with `moderation_reason` `spam`, `fake` or `profanity`. With the rule on, such a review goes to `pending` with `moderation_reason = other`. That check comes after the spam hold and before `auto_publish_mode = always` and the rules. `auto_moderation.author_flagged` records it for the queue's explanation.
+- **`auto_moderation.rules_evaluated`** items are `{field, op, value, actual, passed}`: the condition's value and the fact it was compared with. The queue explains a hold from them. Rows moderated before F14.13 have no `value` or `actual`; the UI then takes the value from the current rules.
+- **`review.list` `order`:** `newest` (default) or `oldest`. Keyset on the time-ordered id; the queue uses `oldest`.
+- **Dashboard (§12.6–12.8, §12.10).** One page, `/reviews` (`reviews:read`), with the tab in the URL: `?tab=queue|all|reports|settings`, the open review as `review=`, and the filters. This replaces the three `/catalog/reviews/…` routes, because the store navigation already links `/reviews`.
+  - **Queue:** pending reviews oldest first. Filters: rating, verified, has media, reported, moderation reason. Split view. The panel shows the badges (verified, guest, incentivized, featured), the explanation (blocked words, spam score with its signals, failed rules with value and actual, flagged author) and the reports.
+  - **Actions in the queue:**
+    - Approve; Reject (reason, note, "Notify author"); Skip;
+    - Unpublish / Reopen; Feature (`review.update` `is_featured`); Reply (text and a public switch); Delete (with confirmation).
+    - Bulk approve or reject through `review.bulk_moderate`; a bulk reject takes the reason only.
+  - **All reviews:** the §12.7 columns that `ReviewSchema` has, filtered by status, rating, verified, media, reported and reason. A row opens the same panel.
+  - **Reports:** filtered by status, grouped by review in the client, with the count, the reasons and the first and last date. Actions: Dismiss all, Uphold.
+  - **Settings:** every `review_settings` field, in the §12.10 sections. The auto-publish rules editor has a field, a comparison and a value per condition, match all/any, and "always hold flagged authors". A save sends only the changed fields, with `expected_version`.
+  - Every action is hidden without its permission.
+- **Not built:**
+  - the external `review.moderate` hook (step 4), which needs F28 app hooks; `auto_moderation.external` stays `null`;
+  - keyboard shortcuts;
+  - the product name, thumbnail and variant name in the panel and table (`ReviewSchema` has only ids);
+  - in the review list: the category filter (needs F08) and the rating, helpful and reports sorts;
+  - in the reports list: the `reason` filter, server-side grouping and the excerpt;
+  - `note` and `notify_author` on `review.bulk_moderate`;
+  - the author statistics, the order link of a verified purchase, per-media moderation, the auto-publish dry-run, the list of moderation apps and the audit history in the panel.
 
 **F14.14 build notes (review requests, as built).**
 

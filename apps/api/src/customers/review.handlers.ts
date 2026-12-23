@@ -307,6 +307,58 @@ export function reviewHandlers(deps: CustomerDependencies) {
     return rows.rows.length > 0;
   }
 
+  /**
+   * The §8.13 signals about the author and where the review came from (F14.13): other reviews
+   * from the same IP in the last 10 minutes, the account's age and whether an earlier review of
+   * the author was rejected as spam, fake or profanity ("flagged").
+   */
+  async function authorSignals(
+    environmentId: string,
+    author: { customerId: string | null; email: string | null },
+    ip: string | null,
+    except?: string,
+  ): Promise<{ recentFromIp: number; authorAgeMinutes: number | null; authorFlagged: boolean }> {
+    const skip = except === undefined ? sql`` : sql`and id <> ${except}::uuid`;
+    const recent =
+      ip === null
+        ? 0
+        : Number(
+            (
+              await db.execute<{ count: string }>(sql`
+                select count(*)::text as count from product_review
+                 where environment_id = ${environmentId}::uuid and submitted_ip = ${ip}::inet
+                   and created_at > now() - interval '10 minutes' ${skip}`)
+            ).rows[0]?.count ?? 0,
+          );
+    let authorAgeMinutes: number | null = null;
+    if (author.customerId !== null) {
+      const [customer] = await db
+        .select({ created_at: schema.customer.created_at })
+        .from(schema.customer)
+        .where(eq(schema.customer.id, author.customerId))
+        .limit(1);
+      if (customer !== undefined) {
+        authorAgeMinutes = (deps.now().getTime() - customer.created_at.getTime()) / 60_000;
+      }
+    }
+    const flagged =
+      author.customerId === null && author.email === null
+        ? []
+        : (
+            await db.execute<{ id: string }>(sql`
+              select id::text from product_review
+               where environment_id = ${environmentId}::uuid and status = 'rejected'
+                 and moderation_reason in ('spam', 'fake', 'profanity') ${skip}
+                 and ${
+                   author.customerId === null
+                     ? sql`lower(author_email::text) = lower(${author.email})`
+                     : sql`customer_id = ${author.customerId}::uuid`
+                 }
+               limit 1`)
+          ).rows;
+    return { recentFromIp: recent, authorAgeMinutes, authorFlagged: flagged.length > 0 };
+  }
+
   function assertText(
     settings: LoadedReviewSettings,
     title: string | null,
@@ -469,6 +521,11 @@ export function reviewHandlers(deps: CustomerDependencies) {
           hasMedia: false,
           authorPublishedCount: await publishedCount(environmentId, input.author),
           duplicate: await duplicateOf(environmentId, hash),
+          ...(await authorSignals(
+            environmentId,
+            input.author,
+            input.source === 'storefront' ? context.request.ip : null,
+          )),
         },
         {
           ...settings,
@@ -893,6 +950,12 @@ export function reviewHandlers(deps: CustomerDependencies) {
             email: row.author_email,
           }),
           duplicate: await duplicateOf(environmentId, hash, row.id),
+          ...(await authorSignals(
+            environmentId,
+            { customerId: row.customer_id, email: row.author_email },
+            null,
+            row.id,
+          )),
         },
         {
           ...settings,
@@ -1110,11 +1173,13 @@ export function reviewHandlers(deps: CustomerDependencies) {
         );
       }
       const after = input.after ? decodePublicId('rev', input.after) : undefined;
-      if (after) conditions.push(sql`r.id < ${after}::uuid`);
+      // Ids are time-ordered (uuid v7): `oldest` walks them upwards, for the moderation queue.
+      const oldest = input.order === 'oldest';
+      if (after) conditions.push(oldest ? sql`r.id > ${after}::uuid` : sql`r.id < ${after}::uuid`);
       const first = input.first;
       const ids = await db.execute<{ id: string }>(sql`
         select r.id::text from product_review r where ${sql.join(conditions, sql` and `)}
-         order by r.id desc limit ${first + 1}`);
+         order by r.id ${oldest ? sql`asc` : sql`desc`} limit ${first + 1}`);
       const page = ids.rows.slice(0, first).map((row) => row.id);
       const rows =
         page.length === 0

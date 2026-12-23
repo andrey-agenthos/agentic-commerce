@@ -409,7 +409,7 @@ export const reviewList = registry.define({
   kind: 'list',
   title: 'List reviews',
   summary:
-    'Reviews in any status, filtered by status, product, customer, rating, verification, reply, open reports, locale, channel, moderation reason, source and creation date.',
+    'Reviews in any status, filtered by status, product, customer, rating, verification, reply, open reports, locale, channel, moderation reason, source and creation date. `order` is `newest` (default) or `oldest` (the moderation queue).',
   input: listInput({
     status: QueryList(z.enum(REVIEW_STATUS_VALUES), 3).optional(),
     product_ids: QueryList(Id, 100).optional(),
@@ -425,6 +425,7 @@ export const reviewList = registry.define({
     source: QueryList(z.enum(REVIEW_SOURCE_VALUES), 5).optional(),
     created_from: z.iso.datetime().optional(),
     created_to: z.iso.datetime().optional(),
+    order: z.enum(['newest', 'oldest']).optional(),
   }),
   output: listOutput(ReviewSchema),
   permissions: ['reviews:read'],
