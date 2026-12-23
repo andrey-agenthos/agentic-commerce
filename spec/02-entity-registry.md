@@ -600,6 +600,7 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `discount_code_batch` | F13 | E | `dcb` | Bulk code generation batches |
 | `discount_settings`, `discount_daily_stat` | F13 | E | — | |
 | `discount_refresh_queue`, `discount_price_state` | F13 | E | — | Materialization / price cache work queue and the boundary index of the read guard (F13.4) |
+| `loyalty_order_work` | F20 | E | — | F18 order events queued for purchase points: earn, anchor, reverse (F20.3) |
 | `voucher_translation` | F13 | E | — | (03 R-21) |
 | `customer_account_settings`, `review_settings` | F14 | E | — | |
 | `review_report` | F14 | E | `rrp` | Abuse reports on reviews |
