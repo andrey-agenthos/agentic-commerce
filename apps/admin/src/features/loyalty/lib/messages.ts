@@ -276,6 +276,18 @@ export const loyaltyMessages = {
       immediate: m('rules.field.immediate', 'Points available immediately'),
       expiry: m('rules.field.expiry', 'Points expire after (months)'),
       storefront: m('rules.field.storefront', 'Show under “Ways to earn”'),
+      minRating: m('rules.field.min_rating', 'Minimum rating'),
+      minLength: m('rules.field.min_length', 'Minimum review length (characters)'),
+      verified: m('rules.field.verified', 'Only verified purchases'),
+      capCount: m('rules.field.cap_count', 'Awards per member'),
+      capPeriod: m('rules.field.cap_period', 'Per'),
+    },
+    period: {
+      day: m('rules.period.day', 'Day'),
+      week: m('rules.period.week', 'Week'),
+      month: m('rules.period.month', 'Month'),
+      year: m('rules.period.year', 'Year'),
+      lifetime: m('rules.period.lifetime', 'Ever'),
     },
     mode: {
       fixed: m('rules.mode.fixed', 'Fixed points'),

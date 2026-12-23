@@ -1587,7 +1587,7 @@ Newsletter (part 1, BR-F20-15): `messaging.consent.changed` with channel `email`
 
 Not yet: product selectors other than `product_ids`/`variant_ids` (a rule that uses them does not apply), `tier_ids`, `segment_ids` and `order_number_in_lifetime` (such rules do not apply until F20.6/F19), per-member caps (`cap_*`) on purchase rules, `first_order`, and the non-purchase triggers other than signup, reviews and newsletter (birthday, anniversary, social follow, custom events).
 
-Dashboard (§12.5, part 1): an "Earn rules" tab lists the rules by priority (name, type, award, window, awarded or budget progress, active switch) with edit and delete; the side-sheet editor covers award mode and value, whole order or selected products (product picker), stacking, minimum order in the liability currency, schedule in the store timezone, budget, immediate availability, expiry override and "Ways to earn". Not yet: grouping by type sections, conditions chips, caps, segment/tier pickers and the live preview (`earn_rule.preview`).
+Dashboard (§12.5, part 1): an "Earn rules" tab lists the rules by priority (name, type, award, window, awarded or budget progress, active switch) with edit and delete; the side-sheet editor covers award mode and value, review conditions (minimum rating and length, verified purchase) with a per-member cap, whole order or selected products (product picker), stacking, minimum order in the liability currency, schedule in the store timezone, budget, immediate availability, expiry override and "Ways to earn". Not yet: grouping by type sections, conditions chips, caps, segment/tier pickers and the live preview (`earn_rule.preview`).
 
 ## 16. Build slices
 

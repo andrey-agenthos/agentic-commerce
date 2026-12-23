@@ -198,6 +198,13 @@ export function RulesTab({
 }
 
 type Products = { include?: { product_ids?: string[] } };
+type ReviewConditions = {
+  min_rating?: number;
+  min_body_length?: number;
+  require_verified_purchase?: boolean;
+};
+type CapPeriod = NonNullable<LoyaltyEarnRule['cap_period']>;
+const CAP_PERIODS: CapPeriod[] = ['day', 'week', 'month', 'year', 'lifetime'];
 
 /** The rule editor (side sheet): award, products, schedule, limits and availability. */
 function RuleSheet({
@@ -241,6 +248,13 @@ function RuleSheet({
   const [immediate, setImmediate] = useState(rule ? rule.pending_override === 'immediate' : false);
   const [expiry, setExpiry] = useState(String(rule?.expiry_months_override ?? ''));
   const [storefront, setStorefront] = useState(rule?.show_in_storefront ?? true);
+  const review = (rule?.conditions.review ?? {}) as ReviewConditions;
+  const [minRating, setMinRating] = useState(String(review.min_rating ?? ''));
+  const [minLength, setMinLength] = useState(String(review.min_body_length ?? ''));
+  const [verified, setVerified] = useState(review.require_verified_purchase === true);
+  const [capCount, setCapCount] = useState(String(rule?.cap_count_per_member ?? ''));
+  const [capPeriod, setCapPeriod] = useState<CapPeriod>(rule?.cap_period ?? 'month');
+  const reviewRule = type === 'review' || type === 'photo_review';
   const [problem, setProblem] = useState<string | null>(null);
   const purchase = type === 'purchase';
   const effectiveMode: Mode = purchase ? mode : 'fixed';
@@ -268,7 +282,22 @@ function RuleSheet({
             ...(effectiveScope === 'line' || effectiveMode === 'per_currency_unit'
               ? { products: { include: { product_ids: products.map((item) => item.id) } } }
               : {}),
+            ...(reviewRule
+              ? {
+                  review: {
+                    ...(minRating.trim() === '' ? {} : { min_rating: Number(minRating) }),
+                    ...(minLength.trim() === '' ? {} : { min_body_length: Number(minLength) }),
+                    ...(verified ? { require_verified_purchase: true } : {}),
+                  },
+                }
+              : {}),
           },
+          ...(reviewRule
+            ? {
+                cap_count_per_member: optionalInt(capCount),
+                cap_period: capCount.trim() === '' ? null : capPeriod,
+              }
+            : {}),
           starts_at: startsAt === '' ? null : startsAt,
           ends_at: endsAt === '' ? null : endsAt,
           budget_points_total: optionalInt(budget),
@@ -459,6 +488,71 @@ function RuleSheet({
                   }))}
                 />
               </label>
+            ) : null}
+            {reviewRule ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1 text-sm">
+                    {t(m.rules.field.minRating)}
+                    <Input
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={minRating}
+                      onChange={(event) => {
+                        setMinRating(event.target.value);
+                      }}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    {t(m.rules.field.minLength)}
+                    <Input
+                      type="number"
+                      min={0}
+                      value={minLength}
+                      onChange={(event) => {
+                        setMinLength(event.target.value);
+                      }}
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={verified}
+                    onCheckedChange={(checked) => {
+                      setVerified(checked);
+                    }}
+                  />
+                  {t(m.rules.field.verified)}
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1 text-sm">
+                    {t(m.rules.field.capCount)}
+                    <Input
+                      type="number"
+                      min={1}
+                      value={capCount}
+                      onChange={(event) => {
+                        setCapCount(event.target.value);
+                      }}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    {t(m.rules.field.capPeriod)}
+                    <Select
+                      aria-label={t(m.rules.field.capPeriod)}
+                      value={capPeriod}
+                      onValueChange={(value) => {
+                        setCapPeriod(value as CapPeriod);
+                      }}
+                      options={CAP_PERIODS.map((value) => ({
+                        value,
+                        label: t(m.rules.period[value]),
+                      }))}
+                    />
+                  </label>
+                </div>
+              </>
             ) : null}
             {purchase ? (
               <label className="flex flex-col gap-1 text-sm">

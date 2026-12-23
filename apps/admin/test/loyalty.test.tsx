@@ -281,4 +281,34 @@ describe('loyalty dashboard (F20 §12)', () => {
       });
     });
   });
+
+  it('adds a review rule with conditions and a monthly cap', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'loyalty:write'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Earn rules' }));
+    const list = await screen.findByTestId('loyalty-rules');
+    await userEvent.click(await within(list).findByRole('button', { name: 'New rule' }));
+    const form = await screen.findByTestId('loyalty-rule-form');
+    await userEvent.type(within(form).getByLabelText('Name'), 'Review');
+    await userEvent.click(within(form).getByRole('combobox', { name: 'Type' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Review' }));
+    await userEvent.type(within(form).getByLabelText('Points'), '50');
+    await userEvent.type(within(form).getByLabelText('Minimum review length (characters)'), '50');
+    await userEvent.type(within(form).getByLabelText('Awards per member'), '5');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/earn-rules' && call.body !== null)
+          ?.body,
+      ).toMatchObject({
+        rule_type: 'review',
+        award_mode: 'fixed',
+        points_fixed: 50,
+        conditions: { review: { min_body_length: 50 } },
+        cap_count_per_member: 5,
+        cap_period: 'month',
+      });
+    });
+  });
 });
