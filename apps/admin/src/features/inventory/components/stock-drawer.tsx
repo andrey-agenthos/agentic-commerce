@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter, getRouteApi } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Sheet, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
+import { ErrorPanel, Sheet, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import { stockDetailQuery, stockMovementsQuery } from '../api/queries';
 import { inventoryMessages as m } from '../lib/messages';
 
@@ -21,7 +21,7 @@ const TAB_LABEL = {
 
 type Props = { stockId: string | null; onClose: () => void };
 
-/** F10 §12.4 B: the row drawer of the grid (quantities, allocations, reservations, movements, incoming). */
+/** F10 §12.4 B: the row drawer of the stock list (quantities, allocations, reservations, movements, incoming). */
 export function StockDrawer({ stockId, onClose }: Props) {
   const t = useT();
   const router = useRouter();
@@ -78,6 +78,9 @@ export function StockDrawer({ stockId, onClose }: Props) {
           ))}
         </TabsList>
       </Tabs>
+      {detail.isError && stock === undefined ? (
+        <ErrorPanel error={detail.error} onRetry={() => void detail.refetch()} />
+      ) : null}
       {stock === undefined ? null : (
         <div className="mt-4 flex flex-col gap-3">
           {tab === 'overview' ? (
