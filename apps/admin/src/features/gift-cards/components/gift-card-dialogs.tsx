@@ -1,13 +1,23 @@
 import { ApiRequestError, callOperation } from '@commerce/api-client';
-import { giftCardBulkDeactivate, type GiftCard } from '@commerce/contracts';
+import { giftCardBulkDeactivate, giftCardExport, type GiftCard } from '@commerce/contracts';
 import { useEffect, useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
 import type { BulkDialogProps } from '../../../shared/list';
-import { Button, Dialog, Input, RadioGroup, RadioGroupItem, Textarea } from '../../../shared/ui';
+import {
+  Button,
+  Dialog,
+  Input,
+  RadioGroup,
+  RadioGroupItem,
+  Switch,
+  Textarea,
+} from '../../../shared/ui';
 import { Labeled } from './section';
+import { downloadCsv } from '../lib/download';
 import { giftCardMessages as m } from '../lib/messages';
 
 const MONEY = /^\d{1,15}(\.\d{1,4})?$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REVEAL_SECONDS = 30;
 
 /** A dialog that asks for a reason (≤ 500) before a deactivation or a reveal. */
@@ -250,4 +260,130 @@ export function RevealedCode({ code, onExpire }: { code: string; onExpire: () =>
 export function problemOf(error: unknown, fallback: string): string {
   const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
   return first ? `${first.field ? `${first.field}: ` : ''}${first.message}` : fallback;
+}
+
+/** §12.9 Resend: the code goes out again, to the recipient or to another email. */
+export function ResendDialog({
+  card,
+  open,
+  onClose,
+  onSend,
+}: {
+  card: GiftCard;
+  open: boolean;
+  onClose: () => void;
+  onSend: (email: string | null) => Promise<void>;
+}) {
+  const t = useT();
+  const current = card.recipient_email ?? card.issued_to_email ?? '';
+  const [email, setEmail] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const trimmed = email.trim();
+  const valid = EMAIL.test(trimmed);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={t(m.resend.title)}
+      description={t(m.resend.body)}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t(m.detail.cancel)}
+          </Button>
+          <Button
+            disabled={busy || !valid}
+            onClick={() => {
+              setBusy(true);
+              void onSend(trimmed === current ? null : trimmed).finally(() => {
+                setBusy(false);
+              });
+            }}
+          >
+            {t(m.resend.send)}
+          </Button>
+        </>
+      }
+    >
+      <Labeled id="gift-card-resend-email" label={t(m.resend.email)}>
+        <Input
+          id="gift-card-resend-email"
+          type="email"
+          value={email}
+          aria-invalid={trimmed !== '' && !valid}
+          onChange={(event) => {
+            setEmail(event.target.value);
+          }}
+        />
+      </Labeled>
+    </Dialog>
+  );
+}
+
+/** §12.8 Export: the selected or matching cards as CSV, full codes only with the reveal permission. */
+export function ExportBulkDialog(props: BulkDialogProps) {
+  const t = useT();
+  const [codes, setCodes] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { request } = props;
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) props.onClose();
+      }}
+      title={t(m.exportCards.title, { count: props.count })}
+      description={t(m.exportCards.body)}
+      footer={
+        <>
+          <Button variant="secondary" onClick={props.onClose}>
+            {t(m.detail.cancel)}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setProblem(null);
+              const scope =
+                request.kind === 'ids'
+                  ? { ids: [...request.ids] }
+                  : {
+                      ...(request.filter === undefined ? {} : { filter: request.filter }),
+                      ...(request.search === undefined ? {} : { search: request.search }),
+                    };
+              void callOperation(props.api, giftCardExport, { ...scope, include_codes: codes })
+                .then((file) => {
+                  downloadCsv(file.file_name, file.content);
+                  props.onDone();
+                })
+                .catch((error: unknown) => {
+                  setProblem(problemOf(error, t(m.detail.actionFailed)));
+                })
+                .finally(() => {
+                  setBusy(false);
+                });
+            }}
+          >
+            {t(m.exportCards.download)}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={codes} onCheckedChange={setCodes} />
+          {t(m.exportCards.includeCodes)}
+        </label>
+        {codes ? <p className="text-muted-fg text-sm">{t(m.exportCards.codesHint)}</p> : null}
+        {problem ? (
+          <p role="alert" className="text-bad-fg text-sm">
+            {problem}
+          </p>
+        ) : null}
+      </div>
+    </Dialog>
+  );
 }

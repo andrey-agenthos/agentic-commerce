@@ -1,7 +1,7 @@
 import type { ConsumerDefinition } from '@commerce/events';
 import { analyticsSalesConsumer } from './analytics.js';
 import { attributionConsumer } from './attribution.js';
-import { giftCardPurchaseConsumer } from './gift-cards.js';
+import { giftCardDeliveryConsumer, giftCardPurchaseConsumer } from './gift-cards.js';
 import { storefrontCachePurgeConsumer } from './cache-purge.js';
 import { automationProfileConsumer } from './automation.js';
 import { catalogMembershipConsumer } from './categories.js';
@@ -42,6 +42,7 @@ export const consumers: ConsumerDefinition[] = [
   storefrontCachePurgeConsumer,
   // F13.13: paid orders and new fulfillments queue the issuance of purchased gift cards.
   giftCardPurchaseConsumer,
+  giftCardDeliveryConsumer,
   // F13.4: catalogue changes queue promotion matching and promotion price refreshes.
   discountCatalogConsumer,
   // F12.10: price changes and rate updates queue channel price rule signals.

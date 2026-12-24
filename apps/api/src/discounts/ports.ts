@@ -202,6 +202,60 @@ export interface CheckoutSnapshots {
   snapshot(checkoutId: string): Promise<CheckoutSnapshot | null>;
 }
 
+/**
+ * F13.13 delivery of a gift card code by email. The code never travels in an event: F19 sends it
+ * in-process as the transactional notification `gift_card.delivery` (adapter
+ * `F19GiftCardMailer`, `gift-card-mailer.ts`).
+ */
+export type GiftCardMail = {
+  /** Raw card id; with `attempt` it makes the send idempotent. */
+  giftCardId: string;
+  /** The send number (`send_count` after it): a retry of the same send queues nothing new. */
+  attempt: number;
+  email: string;
+  customerId: string | null;
+  /** Raw sales channel uuid (notification overrides, storefront link) and its locale. */
+  channelId: string | null;
+  locale: string | null;
+  /** The `gift_card` render object of the template (§8.16 fixture `sample_gift_card`). */
+  giftCard: {
+    code: string;
+    last4: string;
+    balance: string;
+    initial_balance: string;
+    currency: string;
+    expires_on: string | null;
+    recipient_name: string | null;
+    sender_name: string | null;
+    message: string | null;
+    redeem_url: string | null;
+  };
+};
+
+export type GiftCardMailOutcome =
+  | { status: 'queued'; messageId: string }
+  /** F19 has the notification off or no template: the card waits for a later run. */
+  | { status: 'not_configured' }
+  /** The address can never be reached. */
+  | { status: 'failed'; error: string }
+  /** Try again later. */
+  | { status: 'retry'; error: string };
+
+export interface GiftCardMailer {
+  send(
+    environmentId: string,
+    actor: EventContext,
+    mail: GiftCardMail,
+  ): Promise<GiftCardMailOutcome>;
+}
+
+/** Without F19 wired in, deliveries wait (`pending`) until a mailer is configured. */
+export class NoGiftCardMailer implements GiftCardMailer {
+  send(): Promise<GiftCardMailOutcome> {
+    return Promise.resolve({ status: 'not_configured' });
+  }
+}
+
 export type DiscountDependencies = {
   audit: AuditWriter;
   locales: CategoryLocales;
@@ -224,6 +278,8 @@ export type DiscountDependencies = {
   balanceCheckFloorMs: number;
   /** F15 checkouts for the simulator (F13.11). */
   checkouts: CheckoutSnapshots;
+  /** Gift card code emails through F19 (F13.13). */
+  giftCardMailer: GiftCardMailer;
   /** The clock, replaceable in tests. */
   now: () => Date;
 };
@@ -249,6 +305,7 @@ export function resolveDiscountDependencies(
     giftCardKeys: options.giftCardKeys ?? new DerivedGiftCardKeys(),
     balanceCheckFloorMs: options.balanceCheckFloorMs ?? 150,
     checkouts: options.checkouts ?? new DbCheckoutSnapshots(),
+    giftCardMailer: options.giftCardMailer ?? new NoGiftCardMailer(),
     now: options.now ?? (() => new Date()),
   };
 }

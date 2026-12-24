@@ -5,6 +5,7 @@ import {
   giftCardAdjustBalance,
   giftCardDeactivate,
   giftCardDelete,
+  giftCardResend,
   giftCardResetPin,
   giftCardRevealCode,
   type GiftCard,
@@ -28,6 +29,7 @@ import { giftCardEventsQuery, giftCardQuery } from '../api/queries';
 import {
   AdjustBalanceDialog,
   ReasonDialog,
+  ResendDialog,
   RevealedCode,
   problemOf,
 } from '../components/gift-card-dialogs';
@@ -44,7 +46,7 @@ const TONES: Record<GiftCard['status'], StatusTone> = {
 };
 const DASH = '—';
 
-type Dialogs = 'adjust' | 'deactivate' | 'reveal' | 'delete' | null;
+type Dialogs = 'adjust' | 'deactivate' | 'reveal' | 'resend' | 'delete' | null;
 
 /** A gift card: balance, actions, details, recipient, ledger and notes (F13 §12.9). */
 export function GiftCardPage() {
@@ -93,6 +95,14 @@ export function GiftCardPage() {
       show: can(permissions, 'gift_cards:reveal_code') && code === null,
       onClick: () => {
         setDialog('reveal');
+      },
+    },
+    {
+      key: 'resend',
+      label: t(m.resend.open),
+      show: canWrite && card.status === 'active',
+      onClick: () => {
+        setDialog('resend');
       },
     },
     {
@@ -270,6 +280,30 @@ export function GiftCardPage() {
               ...input,
             }),
           )
+        }
+      />
+      <ResendDialog
+        key={`resend-${String(card.version)}`}
+        card={card}
+        open={dialog === 'resend'}
+        onClose={() => {
+          setDialog(null);
+        }}
+        onSend={(email) =>
+          run(async () => {
+            const sent = await callOperation(client, giftCardResend, {
+              id: card.id,
+              ...(email === null ? {} : { email }),
+            });
+            const to = sent.gift_card.recipient_email ?? sent.gift_card.issued_to_email ?? '';
+            const notice = {
+              queued: m.resend.queued,
+              not_configured: m.resend.waiting,
+              retry: m.resend.retrying,
+              failed: m.resend.failed,
+            }[sent.outcome];
+            setNotice(t(notice, { email: to }));
+          })
         }
       />
       <ReasonDialog

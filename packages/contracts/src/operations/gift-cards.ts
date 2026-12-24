@@ -215,7 +215,7 @@ export const giftCardCreate = registry.define({
   kind: 'create',
   title: 'Issue a gift card',
   summary:
-    'Issues an active gift card with `initial_balance` in `currency` (at most `gift_card_max_balance` of the currency, default 100 000). The code is generated (80 bits, Crockford base32, the store prefix) unless a custom `code` of at least 10 characters is given (UNIQUE when taken). The response carries the plaintext `code` and the generated `pin` (with `require_pin`) exactly once. Without `expires_at` the store default applies (§8.11.4); a purchased-card minimum term gives GIFT_CARD_EXPIRY_TOO_SHORT. Emits `gift_card.issued`.',
+    'Issues an active gift card with `initial_balance` in `currency` (at most `gift_card_max_balance` of the currency, default 100 000). The code is generated (80 bits, Crockford base32, the store prefix) unless a custom `code` of at least 10 characters is given (UNIQUE when taken). The response carries the plaintext `code` and the generated `pin` (with `require_pin`) exactly once. Without `expires_at` the store default applies (§8.11.4); a purchased-card minimum term gives GIFT_CARD_EXPIRY_TOO_SHORT. With `recipient_email` the code is emailed (F19 notification `gift_card.delivery`): now (`send_now`, default) or at `send_at` (at most 365 days ahead). Emits `gift_card.issued`.',
   input: z.object({
     currency: Currency,
     initial_balance: Money,
@@ -224,6 +224,11 @@ export const giftCardCreate = registry.define({
     source: z.enum(GIFT_CARD_CREATE_SOURCES).default('manual'),
     require_pin: z.boolean().optional(),
     send_at: Nullable(z.iso.datetime()),
+    /**
+     * With a recipient and no future `send_at`: email the code now (F19 `gift_card.delivery`).
+     * False leaves the card undelivered (`delivery_status: not_required`) until `gift_card.resend`.
+     */
+    send_now: z.boolean().default(true),
     note: Nullable(z.string().max(2000)),
     external_reference: Nullable(z.string().max(255)),
     ...CardFields,
@@ -506,6 +511,54 @@ export const giftCardLiabilityReport = registry.define({
   http: { method: 'GET', path: '/gift-card-liability' },
 });
 
+export const giftCardResend = registry.define({
+  name: 'gift_card.resend',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Send a gift card again',
+  summary:
+    'Emails the code of an active gift card now (F19 notification `gift_card.delivery`): to `email` when given (it becomes the recipient), else to the recipient, else to the issued-to email. `channel_id` picks the sales channel of the notification settings and its locale (default: the channel it was bought in). `outcome`: `queued` (the message id is kept on the card), `not_configured` (the notification is off or has no template; the delivery job tries again later), `retry` or `failed`. STATE_TRANSITION when the card is not active; INVALID `no_recipient` without any email.',
+  input: z.object({
+    id: Reference,
+    email: Nullable(z.email().max(320)),
+    channel_id: Nullable(Id),
+  }),
+  output: z.object({
+    queued: z.boolean(),
+    outcome: z.enum(['queued', 'not_configured', 'retry', 'failed']),
+    gift_card: GiftCardSchema,
+  }),
+  permissions: ['gift_cards:write'],
+});
+
+/** Rows one `gift_card.export` returns in its response (the F23 export job takes over above). */
+export const MAX_GIFT_CARD_EXPORT_ROWS = 10_000;
+
+export const giftCardExport = registry.define({
+  name: 'gift_card.export',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Export gift cards',
+  summary:
+    'Exports gift cards as CSV: the `gift_card.list` filter and search, or up to 100 `ids`. Columns: id, code (masked; the full code with `include_codes`, which needs gift_cards:reveal_code and writes a `code_revealed` entry per card), currency, initial and current balance, status, promotional flag, expiry, source, order, issued-to and recipient email, delivery status, batch, tags, last used, created. At most 10 000 rows (INVALID `too_many_rows`); until the F23 export jobs exist the file is returned in the response.',
+  input: z.object({
+    filter: z.union([Json, z.string().max(8192)]).optional(),
+    search: z.string().min(1).max(200).optional(),
+    ids: z.array(Reference).min(1).max(MAX_GIFT_CARD_BULK).optional(),
+    include_codes: z.boolean().default(false),
+    format: z.enum(['csv']).default('csv'),
+  }),
+  output: z.object({
+    format: z.literal('csv'),
+    file_name: z.string(),
+    row_count: z.number().int(),
+    content: z.string(),
+  }),
+  permissions: ['gift_cards:export'],
+  http: { method: 'POST', path: '/gift-card/export' },
+  mcp: { notes: 'include_codes is refused through MCP (codes are secrets, BR-F13-34).' },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Storefront (§9.7)
 
@@ -529,7 +582,7 @@ export const storefrontGiftCardCheckBalance = registry.define({
 // ---------------------------------------------------------------------------------------------
 // Events (§10.1)
 
-/** A gift card as events carry it: no code (F13.13 adds it for privileged delivery consumers). */
+/** A gift card as events carry it: never the code (it reaches the recipient only by the F19 email). */
 export const GiftCardEventDataSchema = GiftCardSchema.omit({ private_metadata: true });
 
 const SAMPLE_GIFT_CARD = {
@@ -644,6 +697,64 @@ export const giftCardBalanceChanged = eventRegistry.define({
     balance_after: '20.0000',
     currency: 'BAM',
     event_type: 'used_in_order' as const,
+  },
+  requiredPermission: 'gift_cards:read',
+});
+
+/** §10.1 `gift_card.expiring`: a reminder day of `gift_card_expiry_reminder_days` was reached. */
+export const giftCardExpiring = eventRegistry.define({
+  type: 'gift_card.expiring',
+  emitterModule: 'F13',
+  subjectType: 'gift_card',
+  description:
+    'An active gift card with a balance expires within one of the reminder days of the store (default 30 and 7).',
+  data: z.object({
+    gift_card_id: z.string(),
+    expires_at: z.iso.datetime(),
+    balance: z.string(),
+    currency: z.string(),
+    /** Whole days until the expiry (rounded up). */
+    days_left: z.number().int(),
+    /** The reminder day of the settings this reminder is for. */
+    reminder_days: z.number().int(),
+    code_last4: z.string(),
+    issued_to_customer_id: z.string().nullable(),
+    issued_to_email: z.string().nullable(),
+    recipient_email: z.string().nullable(),
+  }),
+  sample: {
+    gift_card_id: 'gc_2KqX7mQ2nWc9RtYb1KzLpE',
+    expires_at: '2027-01-31T23:59:59.999Z',
+    balance: '40.0000',
+    currency: 'BAM',
+    days_left: 30,
+    reminder_days: 30,
+    code_last4: 'K7QX',
+    issued_to_customer_id: 'cus_2KqX7mQ2nWc9RtYb1KzLpE',
+    issued_to_email: 'jan@example.ba',
+    recipient_email: null,
+  },
+  requiredPermission: 'gift_cards:read',
+  containsPii: true,
+});
+
+/** §10.1 `gift_card.expired`: the expiry job forfeited the balance (`expired` ledger entry). */
+export const giftCardExpired = eventRegistry.define({
+  type: 'gift_card.expired',
+  emitterModule: 'F13',
+  subjectType: 'gift_card',
+  description: 'A gift card reached its expiry; its remaining balance was forfeited.',
+  data: z.object({
+    gift_card_id: z.string(),
+    forfeited_balance: z.string(),
+    currency: z.string(),
+    expires_at: z.iso.datetime(),
+  }),
+  sample: {
+    gift_card_id: 'gc_2KqX7mQ2nWc9RtYb1KzLpE',
+    forfeited_balance: '40.0000',
+    currency: 'BAM',
+    expires_at: '2027-01-31T23:59:59.999Z',
   },
   requiredPermission: 'gift_cards:read',
 });

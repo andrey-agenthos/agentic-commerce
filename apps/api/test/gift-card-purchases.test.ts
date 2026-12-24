@@ -131,10 +131,12 @@ describe('F13.13 gift card purchase issuance', () => {
       bought_in_channel_id: channel.uuid,
       issued_to_email: 'buyer@example.com',
     });
+    // Without a recipient the code goes to the buyer (§8.11.5, F13.13 part 2).
     const own = cards.find((card) => card.recipient_email === null);
     expect(own).toMatchObject({
       current_balance_amount: '25.0000',
-      delivery_status: 'not_required',
+      delivery_status: 'pending',
+      send_count: 1,
     });
     const issued = (await app.eventsOf('gift_card.issued')).filter((row) =>
       cards.some((card) => (row.data as { id?: string }).id === encodePublicId('gc', card.id)),

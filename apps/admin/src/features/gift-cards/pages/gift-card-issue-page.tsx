@@ -30,6 +30,9 @@ const NORMALIZED = /[^A-Za-z0-9]/g;
 const MIN_CUSTOM = 10;
 
 type Issued = { id: string; code: string; pin: string | null };
+type Delivery = 'now' | 'schedule' | 'none';
+/** A scheduled card goes out at 08:00 (browser time) of the chosen day. */
+const SEND_HOUR = 'T08:00:00';
 
 /** §12.10 issue form: amount, code, PIN, promotional flag, expiry, customer and recipient. */
 export function GiftCardIssuePage() {
@@ -54,6 +57,8 @@ export function GiftCardIssuePage() {
   const [recipientEmail, setRecipientEmail] = useState('');
   const [sender, setSender] = useState('');
   const [message, setMessage] = useState('');
+  const [delivery, setDelivery] = useState<Delivery>('now');
+  const [sendOn, setSendOn] = useState('');
   const [tags, setTags] = useState('');
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -61,7 +66,9 @@ export function GiftCardIssuePage() {
   const [issued, setIssued] = useState<Issued | null>(null);
 
   const customOk = codeMode === 'generate' || code.replace(NORMALIZED, '').length >= MIN_CUSTOM;
-  const valid = currency !== '' && MONEY.test(amount) && Number(amount) > 0 && customOk;
+  const scheduleOk = delivery !== 'schedule' || recipientEmail.trim() === '' || sendOn !== '';
+  const valid =
+    currency !== '' && MONEY.test(amount) && Number(amount) > 0 && customOk && scheduleOk;
   const text = (value: string) => (value.trim() === '' ? null : value.trim());
 
   const submit = async () => {
@@ -85,6 +92,10 @@ export function GiftCardIssuePage() {
         recipient_email: text(recipientEmail),
         sender_name: text(sender),
         personal_message: text(message),
+        send_now: delivery === 'now',
+        ...(delivery === 'schedule' && sendOn !== ''
+          ? { send_at: new Date(`${sendOn}${SEND_HOUR}`).toISOString() }
+          : {}),
         note: text(note),
         ...(tagList.length === 0 ? {} : { tags: tagList }),
       });
@@ -254,6 +265,34 @@ export function GiftCardIssuePage() {
               }}
             />
           </Labeled>
+          {recipientEmail.trim() === '' ? null : (
+            <div className="flex flex-col gap-2">
+              <RadioGroup
+                value={delivery}
+                onValueChange={(value) => {
+                  setDelivery(value as Delivery);
+                }}
+                className="flex-row gap-4"
+                aria-label={t(m.delivery.choice)}
+              >
+                {(['now', 'schedule', 'none'] as const).map((value) => (
+                  <label key={value} className="flex items-center gap-2 text-sm">
+                    <RadioGroupItem value={value} />
+                    {t(m.delivery.choices[value])}
+                  </label>
+                ))}
+              </RadioGroup>
+              {delivery === 'schedule' ? (
+                <Labeled
+                  id="gift-card-send-on"
+                  label={t(m.fields.sendAt)}
+                  hint={t(m.delivery.scheduleHint)}
+                >
+                  <DatePicker id="gift-card-send-on" value={sendOn} onChange={setSendOn} />
+                </Labeled>
+              ) : null}
+            </div>
+          )}
           <Labeled id="gift-card-tags" label={t(m.fields.tags)} hint={t(m.fields.tagsHint)}>
             <Input
               id="gift-card-tags"

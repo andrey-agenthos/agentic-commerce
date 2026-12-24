@@ -121,6 +121,13 @@ function render(path: string, permissions = ALL) {
         });
       }
       if (url.includes('/events')) return json(200, page([EVENT]));
+      if (url.includes('/resend')) {
+        return json(200, {
+          queued: true,
+          outcome: 'queued',
+          gift_card: { ...CARD, recipient_email: 'marko@example.com', delivery_status: 'pending' },
+        });
+      }
       if (url.includes('/adjust-balance')) return json(200, { ...CARD, version: 4 });
       if (url.includes('/reveal-code')) return json(200, { code: 'GC-AAAA-BBBB-K7QX' });
       if (url === '/env/api/gift-card' && method === 'POST') {
@@ -204,6 +211,23 @@ describe('gift cards (F13.19)', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Reason' }), 'Customer call');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reveal code' }));
     expect(await screen.findByText('GC-AAAA-BBBB-K7QX')).toBeTruthy();
+  });
+
+  it('sends the card again to another email (F13.13)', async () => {
+    const { calls } = render(`${BASE}/gift-cards/gc_1`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Resend' }));
+    const dialog = await screen.findByRole('dialog');
+    const email = within(dialog).getByRole('textbox', { name: 'Send to' });
+    expect((email as HTMLInputElement).value).toBe('ana@example.com');
+    await userEvent.clear(email);
+    await userEvent.type(email, 'marko@example.com');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    expect(
+      await screen.findByText('The gift card is on its way to marko@example.com.'),
+    ).toBeTruthy();
+    const resend = calls.find((call) => call.url.includes('/resend'));
+    expect(resend?.url).toBe('/env/api/gift-card/gc_1/resend');
+    expect(resend?.body).toEqual({ email: 'marko@example.com' });
   });
 
   it('hides the actions a reader may not use', async () => {

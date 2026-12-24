@@ -17,9 +17,11 @@ import {
   giftCardDeactivate,
   giftCardDelete,
   giftCardEvents,
+  giftCardExport,
   giftCardFindByCode,
   giftCardGet,
   giftCardList,
+  giftCardResend,
   giftCardResetPin,
   giftCardRevealCode,
   giftCardTagList,
@@ -101,6 +103,12 @@ import {
 import type { Redis } from 'ioredis';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { catalogueCache, DISCOUNTS_REFRESH_JOB } from './catalogue-cache.js';
+import {
+  GIFT_CARDS_DELIVERY_JOB,
+  GIFT_CARDS_EXPIRY_JOB,
+  giftCardDeliveryJob,
+  giftCardExpiryJob,
+} from './gift-card-delivery.js';
 import { GIFT_CARDS_ISSUE_JOB, giftCardPurchaseJob } from './gift-card-purchases.js';
 import { catalogueHandlers } from './catalogue.handlers.js';
 import { evaluateHandlers } from './evaluate.handlers.js';
@@ -172,6 +180,8 @@ export class DiscountsModule
     const sweeper = reservationSweeper();
     const storeCredit = storeCreditExpiry(() => this.deps.now());
     const purchases = this.giftCardPurchases();
+    const delivery = this.giftCardDelivery();
+    const expiry = this.giftCardExpiry();
     const onError = (error: unknown) => {
       this.#log.error(error instanceof Error ? error.stack : String(error));
     };
@@ -215,6 +225,22 @@ export class DiscountsModule
         },
         { connection, onError },
       ),
+      // F13.13 §7.5: scheduled and waiting gift card deliveries (emailed through F19).
+      startJobProcessor(
+        GIFT_CARDS_DELIVERY_JOB,
+        async () => {
+          await delivery.tick(this.deps.now());
+        },
+        { connection, onError },
+      ),
+      // F13.13 §7.4, §8.12.1: gift cards past their expiry and expiry reminders.
+      startJobProcessor(
+        GIFT_CARDS_EXPIRY_JOB,
+        async () => {
+          await expiry.tick(this.deps.now());
+        },
+        { connection, onError },
+      ),
       // F13.14 §8.15: store credit lots past their expiry.
       startJobProcessor(
         DISCOUNTS_STORE_CREDIT_JOB,
@@ -228,7 +254,17 @@ export class DiscountsModule
 
   /** F13.13 §8.11.5: the `gift_cards.issue` job over this module's handlers. */
   giftCardPurchases() {
-    return giftCardPurchaseJob(this.handlers, giftCardHandlers(this.deps).issuePurchased);
+    return giftCardPurchaseJob(this.handlers, giftCardHandlers(this.deps));
+  }
+
+  /** F13.13 §7.5: the `gift_cards.delivery` job. */
+  giftCardDelivery() {
+    return giftCardDeliveryJob({ keys: this.deps.giftCardKeys, mailer: this.deps.giftCardMailer });
+  }
+
+  /** F13.13 §7.4, §10.1: the `gift_cards.expiry` job (expiry and `gift_card.expiring`). */
+  giftCardExpiry() {
+    return giftCardExpiryJob();
   }
 
   async onApplicationShutdown(): Promise<void> {
@@ -321,6 +357,8 @@ export class DiscountsModule
     this.handlers.implement(giftCardTagList, g.tags);
     this.handlers.implement(giftCardCurrencies, g.currencies);
     this.handlers.implement(giftCardLiabilityReport, g.liability);
+    this.handlers.implement(giftCardResend, g.resend);
+    this.handlers.implement(giftCardExport, g.export);
     this.handlers.implement(storefrontGiftCardCheckBalance, g.checkBalance);
     const sc = storeCreditHandlers(this.deps);
     this.handlers.implement(storeCreditAccountList, sc.list);

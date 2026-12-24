@@ -9,7 +9,7 @@ import {
 import { createElement } from 'react';
 import type { BulkRequest, ListDefinition } from '../../../shared/list';
 import { BalanceCell, CodeCell, RecipientCell, SourceCell } from '../components/gift-card-cells';
-import { DeactivateBulkDialog } from '../components/gift-card-dialogs';
+import { DeactivateBulkDialog, ExportBulkDialog } from '../components/gift-card-dialogs';
 import { giftCardMessages as m } from './messages';
 
 export type GiftCardRow = {
@@ -131,6 +131,12 @@ export const giftCardsList: ListDefinition<GiftCardRow> = {
       permission: 'gift_cards:write',
       idsOnly: true,
       dialog: (props) => createElement(DeactivateBulkDialog, props),
+    },
+    {
+      key: 'export',
+      label: m.exportCards.action,
+      permission: 'gift_cards:export',
+      dialog: (props) => createElement(ExportBulkDialog, props),
     },
     {
       key: 'delete',

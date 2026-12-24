@@ -60,6 +60,13 @@ export const giftCardMessages = {
     sent: g('delivery.sent', 'Sent'),
     failed: g('delivery.failed', 'Failed'),
     bounced: g('delivery.bounced', 'Bounced'),
+    choice: g('delivery.choice', 'Delivery'),
+    choices: {
+      now: g('delivery.choice_now', 'Email the code now'),
+      schedule: g('delivery.choice_schedule', 'Email it on a date'),
+      none: g('delivery.choice_none', 'Do not email it'),
+    },
+    scheduleHint: g('delivery.schedule_hint', 'Sent at 08:00 on that day, at most a year ahead.'),
   },
   events: {
     issued: g('event.issued', 'Issued'),
@@ -180,6 +187,37 @@ export const giftCardMessages = {
   },
   notes: {
     add: g('notes.add', 'Add note'),
+  },
+  resend: {
+    open: g('resend.open', 'Resend'),
+    title: g('resend.title', 'Send the gift card again'),
+    body: g(
+      'resend.body',
+      'The code is emailed now. A different address becomes the recipient of the card.',
+    ),
+    email: g('resend.email', 'Send to'),
+    send: g('resend.send', 'Send'),
+    queued: g('resend.queued', 'The gift card is on its way to {email}.'),
+    waiting: g(
+      'resend.waiting',
+      'The gift card email is not set up in notifications yet. The card goes to {email} once it is.',
+    ),
+    retrying: g(
+      'resend.retrying',
+      'The email could not be sent right now. It is tried again shortly.',
+    ),
+    failed: g('resend.failed', 'The email to {email} could not be sent.'),
+  },
+  exportCards: {
+    action: g('export.action', 'Export'),
+    title: g('export.title', 'Export {count} gift cards'),
+    body: g('export.body', 'A CSV file of the cards, at most 10 000 at a time.'),
+    includeCodes: g('export.include_codes', 'Include the full codes'),
+    codesHint: g(
+      'export.codes_hint',
+      'Needs the reveal permission. Each code in the file is recorded as revealed.',
+    ),
+    download: g('export.download', 'Download CSV'),
   },
   liability: {
     title: g('liability.title', 'Gift card liability'),
