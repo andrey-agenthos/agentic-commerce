@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
+import { builtinProfanity, fold, wordVariants } from './review-profanity.js';
 
-// F14 §8.13 moderation on submit (slice F14.12): normalization, the profanity match against the
-// merchant's word lists, the spam score from the review's own signals and the publish decision.
-// Not here yet (F14.13): the built-in per-locale profanity dictionaries, leetspeak variants, the
-// IP-rate and account-age spam signals and the external `review.moderate` hook.
+// F14 §8.13 moderation on submit: normalization, the profanity match against the built-in
+// dictionary of the review's locale and the merchant's word lists (leetspeak read as letters,
+// F14.13), the spam score, the "hold a flagged author" rule and the publish decision.
+// Not here: the external `review.moderate` hook, which needs the F28 app hooks.
 
 export type ReviewStatus = 'pending' | 'published' | 'rejected';
 export type ModerationReason =
@@ -47,6 +48,12 @@ export type ModerationInput = {
   authorPublishedCount: number;
   /** Another review of the environment with the same content hash in the last 30 days. */
   duplicate: boolean;
+  /** Other reviews submitted from the same IP in the last 10 minutes (F14.13). */
+  recentFromIp?: number;
+  /** Minutes since the author's account was created; null for a guest (F14.13). */
+  authorAgeMinutes?: number | null;
+  /** An earlier review of the author was rejected as spam, fake or profanity (F14.13). */
+  authorFlagged?: boolean;
 };
 
 export type ModerationResult = {
@@ -83,27 +90,38 @@ export function contentHash(body: string | null): string {
   return createHash('sha256').update(normalized).digest('hex');
 }
 
-const unaccent = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '');
-const fold = (word: string) => unaccent(word.toLowerCase());
-const words = (text: string) =>
-  fold(text)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
-
-/** §8.13 step 2 with the merchant's lists: the blocked words found in title and body. */
-export function profanityMatches(text: string, settings: ModerationSettings): string[] {
+/**
+ * §8.13 step 2: the blocked words found in title and body. The dictionary is the built-in one of
+ * the locale plus the merchant's custom words minus the allow-list; a word matches as written or
+ * as one of its leetspeak variants.
+ */
+export function profanityMatches(
+  text: string,
+  settings: ModerationSettings,
+  locale = 'en',
+): string[] {
   if (!settings.profanity_filter_enabled) return [];
   const allowed = new Set(settings.profanity_allow_words.map(fold));
-  const blocked = new Set(settings.profanity_custom_words.map(fold).filter((w) => !allowed.has(w)));
-  if (blocked.size === 0) return [];
-  return [...new Set(words(text).filter((word) => blocked.has(word)))];
+  const blocked = new Set(
+    [...builtinProfanity(locale), ...settings.profanity_custom_words]
+      .map(fold)
+      .filter((word) => word !== '' && !allowed.has(word)),
+  );
+  return [...wordVariants(text)].filter((word) => blocked.has(word));
 }
 
 function mask(text: string | null, matched: readonly string[]): string | null {
   if (text === null || matched.length === 0) return text;
   const blocked = new Set(matched);
-  return text.replace(/[\p{L}\p{N}]+/gu, (word) =>
-    blocked.has(fold(word)) ? '*'.repeat(word.length) : word,
+  // A token is masked when it or one of its leetspeak variants is blocked (`sh1t` → `****`).
+  return text.replace(/\S+/gu, (token) =>
+    [...wordVariants(token)].some((variant) => blocked.has(variant))
+      ? token.replace(
+          /^([("'«„“]*)(.*?)([.,;:!?)"'»”]*)$/u,
+          (_all, open: string, word: string, close: string) =>
+            `${open}${word.replace(/\S/gu, '*')}${close}`,
+        )
+      : token,
   );
 }
 
@@ -126,12 +144,19 @@ export function spamSignals(input: ModerationInput): { score: number; signals: s
   if (body.length < 3 && (input.rating === 1 || input.rating === 5) && !input.isVerified) {
     parts.push(['empty_extreme', 0.1]);
   }
+  // "≥ 3 submissions from the same IP in 10 min": this one and two others.
+  if ((input.recentFromIp ?? 0) >= 2) parts.push(['ip_rate', 0.5]);
+  const age = input.authorAgeMinutes ?? null;
+  if (age !== null && age < 10 && !input.isVerified) parts.push(['new_account', 0.2]);
   const score = 1 - parts.reduce((product, [, s]) => product * (1 - s), 1);
   return { score: Math.round(score * 1000) / 1000, signals: parts.map(([name]) => name) };
 }
 
 type Condition = { field: keyof ReviewFacts; op: string; value: unknown };
-type Rules = { publish_if: { match: 'all' | 'any'; conditions: Condition[] } };
+type Rules = {
+  publish_if: { match: 'all' | 'any'; conditions: Condition[] };
+  always_hold_if_author_flagged?: boolean;
+};
 
 function holds(condition: Condition, facts: ReviewFacts): boolean {
   const actual = facts[condition.field];
@@ -167,7 +192,11 @@ function reasonOf(condition: Condition): ModerationReason {
 
 /** The whole pipeline of §8.13 for one review. */
 export function moderate(input: ModerationInput, settings: ModerationSettings): ModerationResult {
-  const matched = profanityMatches(`${input.title ?? ''} ${input.body ?? ''}`, settings);
+  const matched = profanityMatches(
+    `${input.title ?? ''} ${input.body ?? ''}`,
+    settings,
+    input.locale,
+  );
   const spam = settings.spam_filter_enabled ? spamSignals(input) : { score: 0, signals: [] };
   const facts: ReviewFacts = {
     is_verified_purchase: input.isVerified,
@@ -182,8 +211,14 @@ export function moderate(input: ModerationInput, settings: ModerationSettings): 
     source: input.source,
     contains_url: spam.signals.includes('url') || spam.signals.includes('urls'),
   };
-  const rules = settings.auto_publish_rules as Rules;
-  const evaluated: { field: string; op: string; passed: boolean }[] = [];
+  const rules = settings.auto_publish_rules as Rules | null;
+  const evaluated: {
+    field: string;
+    op: string;
+    value: unknown;
+    actual: unknown;
+    passed: boolean;
+  }[] = [];
 
   let status: ReviewStatus;
   let reason: ModerationReason | null = null;
@@ -198,18 +233,26 @@ export function moderate(input: ModerationInput, settings: ModerationSettings): 
     [status, reason] = ['pending', 'profanity'];
   } else if (settings.spam_filter_enabled && spam.score >= settings.spam_hold_threshold) {
     [status, reason] = ['pending', 'spam'];
+  } else if (rules?.always_hold_if_author_flagged === true && input.authorFlagged === true) {
+    [status, reason] = ['pending', 'other'];
   } else if (settings.auto_publish_mode === 'always') {
     status = 'published';
   } else {
-    const conditions = rules.publish_if.conditions;
+    const conditions = rules?.publish_if.conditions ?? [];
     let firstFailing: Condition | undefined;
     for (const condition of conditions) {
       const passed = holds(condition, facts);
-      evaluated.push({ field: condition.field, op: condition.op, passed });
+      evaluated.push({
+        field: condition.field,
+        op: condition.op,
+        value: condition.value,
+        actual: facts[condition.field],
+        passed,
+      });
       if (!passed) firstFailing ??= condition;
     }
     const publish =
-      rules.publish_if.match === 'all'
+      (rules?.publish_if.match ?? 'all') === 'all'
         ? firstFailing === undefined
         : conditions.length === 0 || evaluated.some((entry) => entry.passed);
     if (publish) status = 'published';
@@ -227,6 +270,7 @@ export function moderate(input: ModerationInput, settings: ModerationSettings): 
       profanity: { matched },
       spam_score: spam.score,
       signals: spam.signals,
+      author_flagged: input.authorFlagged === true,
       external: null,
       decision: status,
       rules_evaluated: evaluated,

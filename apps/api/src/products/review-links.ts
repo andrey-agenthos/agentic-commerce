@@ -1,5 +1,9 @@
 import { db, sql } from '@commerce/db';
-import type { ReviewCatalog, ReviewedProduct } from '../customers/review-ports.js';
+import type {
+  ReviewCatalog,
+  ReviewCatalogDisplays,
+  ReviewedProduct,
+} from '../customers/review-ports.js';
 
 // What F14 reviews read of products (F07 owns the rows), and F07's internal
 // `product.set_rating_cache` (F07 §9; slice F14.12).
@@ -43,6 +47,41 @@ export class DatabaseReviewCatalog implements ReviewCatalog {
       limit 1`);
     const row = rows.rows[0];
     return row ? present(row) : undefined;
+  }
+
+  async displays(
+    environmentId: string,
+    productIds: readonly string[],
+    variantIds: readonly string[],
+  ): Promise<ReviewCatalogDisplays> {
+    const out: ReviewCatalogDisplays = { products: new Map(), variants: new Map() };
+    if (productIds.length > 0) {
+      const rows = await db.execute<{
+        id: string;
+        name: string;
+        slug: string;
+        thumbnail_asset_id: string | null;
+      }>(sql`
+        select p.id::text, p.name, p.slug,
+               (select m.asset_id::text from product_media m where m.product_id = p.id
+                 order by (m.role = 'thumbnail') desc, m.sort_order limit 1) as thumbnail_asset_id
+          from product p
+         where p.environment_id = ${environmentId}::uuid and p.id in (${ids(productIds)})`);
+      for (const row of rows.rows) {
+        out.products.set(row.id, {
+          name: row.name,
+          slug: row.slug,
+          thumbnailAssetId: row.thumbnail_asset_id,
+        });
+      }
+    }
+    if (variantIds.length > 0) {
+      const rows = await db.execute<{ id: string; name: string | null }>(sql`
+        select id::text, name from product_variant
+         where environment_id = ${environmentId}::uuid and id in (${ids(variantIds)})`);
+      for (const row of rows.rows) out.variants.set(row.id, { name: row.name });
+    }
+    return out;
   }
 
   async variantOwners(environmentId: string, list: readonly string[]) {

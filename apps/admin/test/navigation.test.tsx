@@ -95,11 +95,11 @@ const ALL_READS = [
 ];
 
 describe('the short sidebar (F25 12.2)', () => {
-  it('lists 26 links for someone who may open everything, each with a page behind it', async () => {
+  it('lists 27 links for someone who may open everything, each with a page behind it', async () => {
     const { router } = renderDashboard('/demo/webshop/production', { permissions: ALL_READS });
     const nav = within(await sidebar());
     const links = nav.getAllByRole('link', { hidden: true });
-    expect(links).toHaveLength(26);
+    expect(links).toHaveLength(27);
     for (const link of links) {
       const path = new URL(link.getAttribute('href') ?? '', 'http://x').pathname;
       const route = router.matchRoutes(path).at(-1)?.routeId;
