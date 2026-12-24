@@ -59,13 +59,7 @@ describe('dashboard.navigation (F25 8.1)', () => {
     ]);
     const byKey = Object.fromEntries(nav.sections.map((section) => [section.key, section.items]));
     expect(labels(byKey.orders ?? [])).toEqual(['orders']);
-    expect(labels(byKey.customers ?? [])).toEqual([
-      'customers',
-      'customer_groups',
-      'wishlists',
-      'gdpr_requests',
-      'customer_types',
-    ]);
+    expect(labels(byKey.customers ?? [])).toEqual(['customers', 'customer_groups']);
     expect(labels(byKey.settings ?? [])).toEqual(['customer_attributes', 'staff_alerts']);
     expect(dashboardNavigation.output.safeParse(nav).success).toBe(true);
   });
@@ -90,6 +84,11 @@ describe('dashboard.navigation (F25 8.1)', () => {
     for (const key of ['payments', 'webhooks', 'api_keys', 'mcp']) {
       expect(settings).not.toContain(key);
     }
+    const all = await createNavigationService({ sources: sources() }).resolve({
+      environment,
+      principal: principalWith('analytics:read', 'reports:read', 'reviews:read', 'checkouts:read'),
+    });
+    expect(all.sections.map((section) => section.key)).toEqual(['home', 'settings']);
   });
 
   it('honours any(…) expressions', async () => {
@@ -98,7 +97,17 @@ describe('dashboard.navigation (F25 8.1)', () => {
       principal: principalWith('messages:read'),
     });
     const marketing = nav.sections.find((section) => section.key === 'marketing');
-    expect(labels(marketing?.items ?? [])).toEqual(['campaigns', 'message_log', 'deliverability']);
+    expect(labels(marketing?.items ?? [])).toEqual(['campaigns']);
+    expect(labels(marketing?.items[0]?.children ?? [])).toEqual(['message_log', 'deliverability']);
+  });
+
+  it('puts the pages under an item in its place when the user may not open the item itself', async () => {
+    const nav = await createNavigationService({ sources: sources() }).resolve({
+      environment,
+      principal: principalWith('tags:read'),
+    });
+    const catalog = nav.sections.find((section) => section.key === 'catalog');
+    expect(labels(catalog?.items ?? [])).toEqual(['tags']);
   });
 
   it('marks plan-gated items with upsell and keeps them visible (BR-F25-02)', async () => {
@@ -110,7 +119,7 @@ describe('dashboard.navigation (F25 8.1)', () => {
       upsell: true,
       plan_feature: 'loyalty.enabled',
     });
-    expect(marketing.find((item) => item.key === 'promotions')?.upsell).toBe(false);
+    expect(marketing.find((item) => item.key === 'discounts')?.upsell).toBe(false);
   });
 
   it('does not show an upsell item to a user without the permission', async () => {
@@ -165,6 +174,7 @@ describe('dashboard.navigation (F25 8.1)', () => {
       badge: null,
       upsell: false,
       plan_feature: null,
+      setup: false,
       children: [],
     };
     const nav = await createNavigationService({

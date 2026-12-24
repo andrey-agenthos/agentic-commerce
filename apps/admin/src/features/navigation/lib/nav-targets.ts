@@ -7,7 +7,7 @@ import { navItemHref } from './nav-links';
 
 export type NavTarget = { id: string; label: string; group: string; href: string };
 
-/** Every page the user may open, for the ⌘K command palette: the same items as the sidebar. */
+/** Every page the user may open, for the ⌘K command palette: the sidebar's items and the pages under them. */
 export function navTargets(
   navigation: Navigation,
   location: StoreLocation,
@@ -16,7 +16,12 @@ export function navTargets(
   return navigation.sections.flatMap((section) => {
     const sectionMessage = navSectionMessages[section.key];
     const group = sectionMessage ? t(sectionMessage) : section.key;
-    return section.items.map((item) => {
+    const items = section.items.flatMap((item) => [
+      // A parent that only groups its pages (Discounts opens Promotions) would be a duplicate.
+      ...(item.children.some((child) => child.route === item.route) ? [] : [item]),
+      ...item.children,
+    ]);
+    return items.map((item) => {
       return {
         id: item.key,
         label: navItemLabel(item, t),

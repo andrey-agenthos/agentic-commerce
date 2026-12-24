@@ -25,7 +25,7 @@ export { Tooltip, TooltipProvider } from './tooltip';
 export { Input, inputClass } from './input';
 export { KEY_PALETTE, KEY_SEARCH, Kbd } from './kbd';
 export { uiMessages } from './messages';
-export { PageHeader } from './page-header';
+export { PageHeader, PageHeaderSlots } from './page-header';
 export { Popover } from './popover';
 export { SidebarProvider, SidebarToggle, useSidebar, useCollapsedSidebar } from './sidebar-state';
 export { DatePicker } from './date-picker';

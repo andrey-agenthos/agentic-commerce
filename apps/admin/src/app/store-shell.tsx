@@ -2,7 +2,12 @@ import { getRouteApi, Outlet, useMatches, useRouter } from '@tanstack/react-rout
 import { useState } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { dashboardContextQuery, pageTitle, switchTargetsQuery } from '../features/dashboard';
-import { navigationQuery, NavSidebar, PinnedNav } from '../features/navigation';
+import {
+  navigationQuery,
+  NavSidebar,
+  PinnedNav,
+  RelatedPagesProvider,
+} from '../features/navigation';
 import { AccessProvider } from '../shared/access';
 import { ChannelFilterControl, ChannelFilterProvider } from '../shared/channel-filter';
 import { useNavPreferences } from '../shared/preferences';
@@ -125,7 +130,9 @@ export function StoreShell() {
                   <NavSidebar navigation={navigation} location={location} />
                 </SidebarFrame>
                 <main id="main" className="min-w-0 flex-1 overflow-y-auto">
-                  <Outlet />
+                  <RelatedPagesProvider navigation={navigation} location={location}>
+                    <Outlet />
+                  </RelatedPagesProvider>
                 </main>
               </div>
               <StorePalette

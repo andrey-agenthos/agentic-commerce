@@ -2698,7 +2698,7 @@ Channel-restricted staff (01 §10) see promotions/vouchers whose rules/listings 
 
 ## 12. Dashboard UI
 
-Navigation (F25 store sidebar): **Discounts** → _Promotions_, _Vouchers_, _Simulator_, _Performance_; **Gift cards** → _All gift cards_, _Issue_, _Liability report_, _Settings_; **Customers → customer detail** → _Store credit_ card; **Settings → Discounts & gift cards**. All lists support F25 saved views (`saved_view`), column chooser, density, CSV export of the current view (where permitted), keyboard shortcuts (`/` search, `n` new, `j/k` row navigation, `e` edit), and the AI command bar ("Create a 20 % sale on ties next weekend" → opens a pre-filled builder via `promotion_create_from_brief`).
+Navigation (F25 store sidebar): **Marketing › Discounts**, one link whose page header has the tabs _Promotions_ and _Vouchers_ (_Simulator_ and _Performance_ join them when built); **Gift cards** → _All gift cards_, _Issue_, _Liability report_, _Settings_; **Customers → customer detail** → _Store credit_ card; **Settings → Discounts & gift cards**. All lists support F25 saved views (`saved_view`), column chooser, density, CSV export of the current view (where permitted), keyboard shortcuts (`/` search, `n` new, `j/k` row navigation, `e` edit), and the AI command bar ("Create a 20 % sale on ties next weekend" → opens a pre-filled builder via `promotion_create_from_brief`).
 
 ### 12.1 Promotions list
 

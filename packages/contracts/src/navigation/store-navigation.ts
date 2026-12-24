@@ -28,6 +28,12 @@ export type NavNodeDefinition = {
   badgeSource?: NavBadgeSource;
   /** The page is specified but not built: nobody sees the item. Remove the flag with the page's slice. */
   planned?: true;
+  /** A model behind the daily work (types, attributes): below a divider, with a gear, in quiet text. */
+  setup?: true;
+  /**
+   * Pages of the same area. The sidebar shows only the parent; the children are reached from the
+   * parent's page header and ⌘K. Without the parent's permission they stand on their own.
+   */
   children?: readonly NavNodeDefinition[];
 };
 
@@ -44,7 +50,10 @@ function node(
   route: string,
   visibleIf: PermissionExpression | null,
   extra: Partial<
-    Pick<NavNodeDefinition, 'icon' | 'planFeature' | 'badgeSource' | 'planned' | 'children'>
+    Pick<
+      NavNodeDefinition,
+      'icon' | 'planFeature' | 'badgeSource' | 'planned' | 'setup' | 'children'
+    >
   > = {},
 ): NavNodeDefinition {
   return { key, labelKey: `shell.nav.${key}`, route, visibleIf, ...extra };
@@ -67,63 +76,93 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     }),
     node('draft_orders', '/draft-orders', 'draft_orders:read'),
     node('returns', '/returns', 'returns:read', { badgeSource: 'returns_requested' }),
-    node('checkouts', '/checkouts', 'checkouts:read'),
+    node('checkouts', '/checkouts', 'checkouts:read', { planned: true }),
   ]),
   section('catalog', 'catalog', [
-    node('products', '/products', 'products:read', { icon: 'package' }),
+    node('products', '/products', 'products:read', {
+      icon: 'package',
+      children: [
+        node('tags', '/tags', 'tags:read'),
+        node('bundles_relations', '/merchandising/relations', 'merchandising:read'),
+      ],
+    }),
     node('categories', '/categories', 'categories:read'),
     node('collections', '/collections', 'collections:read'),
     node('brands', '/brands', 'brands:read'),
-    node('tags', '/tags', 'tags:read'),
-    node('attributes', '/attributes', 'attributes:read'),
-    node('product_types', '/product-types', 'product_types:read'),
-    node('media', '/media', 'assets:read'),
-    node('inventory', '/inventory', 'inventory:read', { badgeSource: 'inventory_low_stock' }),
-    node('inventory_movements', '/inventory/movements', 'inventory:read'),
-    node('inventory_notify_me', '/inventory/notify-me', 'inventory:read'),
+    node('inventory', '/inventory', 'inventory:read', {
+      badgeSource: 'inventory_low_stock',
+      children: [
+        node('inventory_movements', '/inventory/movements', 'inventory:read'),
+        node('inventory_notify_me', '/inventory/notify-me', 'inventory:read'),
+      ],
+    }),
     node('price_lists', '/price-lists', 'price_lists:read'),
-    node('bundles_relations', '/merchandising/relations', 'merchandising:read'),
+    node('media', '/media', 'assets:read'),
+    node('product_types', '/product-types', 'product_types:read', { setup: true }),
+    node('attributes', '/attributes', 'attributes:read', { setup: true }),
   ]),
   section('customers', 'customers', [
     node('customers', '/customers', 'customers:read', { icon: 'users' }),
     node('customer_groups', '/customer-groups', 'customers:read'),
-    node('reviews', '/reviews', 'reviews:read', { badgeSource: 'reviews_pending' }),
-    node('wishlists', '/wishlists', 'customers:read'),
+    node('reviews', '/reviews', 'reviews:read', { badgeSource: 'reviews_pending', planned: true }),
+    node('wishlists', '/wishlists', 'customers:read', { planned: true }),
     node('gdpr_requests', '/customers/gdpr-requests', 'customers:read', {
       badgeSource: 'gdpr_requests_open',
+      planned: true,
     }),
-    node('customer_types', '/customers/types', 'customers:read'),
+    node('customer_types', '/customers/types', 'customers:read', { setup: true, planned: true }),
   ]),
   section('marketing', 'marketing', [
     node(
       'campaigns',
       '/campaigns',
       anyOf('campaigns:read', 'automations:read', 'messages:read', 'segments:read'),
+      {
+        children: [
+          node('segments', '/campaigns?tab=audiences', 'segments:read'),
+          node('message_templates', '/templates', 'templates:read'),
+          node('message_log', '/messages', 'messages:read'),
+          node('deliverability', '/deliverability', 'messages:read'),
+        ],
+      },
     ),
-    node('promotions', '/promotions', 'discounts:read'),
-    node('vouchers', '/vouchers', 'discounts:read'),
-    node('segments', '/segments', 'segments:read'),
-    node('message_templates', '/templates', 'templates:read'),
-    node('message_log', '/messages', 'messages:read'),
-    node('deliverability', '/deliverability', 'messages:read'),
-    node('loyalty', '/loyalty', 'loyalty:read', { planFeature: 'loyalty.enabled' }),
-    node('referrals', '/loyalty/referrals', 'loyalty:read', { planFeature: 'loyalty.enabled' }),
+    node('discounts', '/promotions', 'discounts:read', {
+      children: [
+        node('promotions', '/promotions', 'discounts:read'),
+        node('vouchers', '/vouchers', 'discounts:read'),
+      ],
+    }),
     node('gift_cards', '/gift-cards', 'gift_cards:read'),
-    node('store_credit', '/store-credit', 'store_credit:read'),
-    node('merchandising', '/merchandising', 'merchandising:read'),
+    node('store_credit', '/store-credit', 'store_credit:read', { planned: true }),
+    node('loyalty', '/loyalty', 'loyalty:read', {
+      planFeature: 'loyalty.enabled',
+      children: [
+        node('referrals', '/loyalty/referrals', 'loyalty:read', {
+          planFeature: 'loyalty.enabled',
+          planned: true,
+        }),
+      ],
+    }),
+    node('merchandising', '/merchandising', 'merchandising:read', { planned: true }),
     node('seo', '/marketing/seo', 'seo:read'),
-    node('marketing_analytics', '/analytics/marketing', 'analytics:read'),
+    node('marketing_analytics', '/analytics/marketing', 'analytics:read', { planned: true }),
   ]),
   section('content', 'content', [
     node('pages', '/pages', 'pages:read'),
-    node('page_types', '/page-types', 'page_types:read'),
     node('menus', '/menus', 'menus:read'),
+    node('page_types', '/page-types', 'page_types:read', { setup: true }),
   ]),
   section('analytics', 'analytics', [
-    node('analytics_overview', '/analytics', 'analytics:read'),
-    node('reports', '/analytics/reports', 'reports:read'),
-    node('live_view', '/analytics/live', 'analytics:read'),
-    node('search_insights', '/analytics/search', 'search_settings:read'),
+    node('analytics_overview', '/analytics', 'analytics:read', { planned: true }),
+    node('reports', '/analytics/reports', 'reports:read', { planned: true }),
+    node('live_view', '/analytics/live', 'analytics:read', { planned: true }),
+    node('search_insights', '/analytics/search', 'search_settings:read', { planned: true }),
+  ]),
+  section('extensions', 'apps', [
+    node('extensions_installed', '/extensions', anyOf('apps:read', 'integrations:read'), {
+      badgeSource: 'extensions_problems',
+    }),
+    node('extensions_explore', '/extensions/explore', anyOf('apps:read', 'integrations:read')),
   ]),
   section('settings', null, [
     node('settings_hub', '/settings', 'settings:read', { icon: 'settings' }),
@@ -169,12 +208,6 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
       planned: true,
     }),
     node('staff_alerts', '/account/notifications', null),
-  ]),
-  section('extensions', 'apps', [
-    node('extensions_installed', '/extensions', anyOf('apps:read', 'integrations:read'), {
-      badgeSource: 'extensions_problems',
-    }),
-    node('extensions_explore', '/extensions/explore', anyOf('apps:read', 'integrations:read')),
   ]),
 ];
 

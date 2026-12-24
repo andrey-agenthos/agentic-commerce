@@ -3,6 +3,8 @@ import {
   evaluatePermissionExpression,
   type DashboardContext,
   type Navigation,
+  type NavItem,
+  type NavNodeDefinition,
   type NavSection,
   type SwitchTargets,
 } from '@commerce/contracts';
@@ -171,9 +173,12 @@ export function navigationFor(
   overrides: (section: NavSection) => NavSection = (section) => section,
 ): Navigation {
   const sections = STORE_NAVIGATION.flatMap((section): NavSection[] => {
-    const items = section.items
-      .filter((item) => !item.planned && evaluatePermissionExpression(item.visibleIf, permissions))
-      .map((item) => ({
+    const resolve = (item: NavNodeDefinition): NavItem[] => {
+      const children = (item.children ?? []).flatMap(resolve);
+      if (item.planned || !evaluatePermissionExpression(item.visibleIf, permissions)) {
+        return children;
+      }
+      const resolved: NavItem = {
         key: item.key,
         label_key: item.labelKey,
         label: null,
@@ -182,8 +187,12 @@ export function navigationFor(
         badge: null,
         upsell: false,
         plan_feature: item.planFeature ?? null,
-        children: [],
-      }));
+        setup: item.setup ?? false,
+        children,
+      };
+      return [resolved];
+    };
+    const items = section.items.flatMap(resolve);
     return items.length === 0
       ? []
       : [overrides({ key: section.key, label_key: section.labelKey, items })];

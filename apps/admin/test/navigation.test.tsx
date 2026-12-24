@@ -20,10 +20,12 @@ describe('navigation (AC-F25-01)', () => {
     expect(nav.getByRole('link', { name: 'Orders' })).toBeInTheDocument();
     expect(nav.queryByRole('link', { name: 'Draft orders' })).toBeNull();
     expect(nav.queryByRole('link', { name: 'Returns' })).toBeNull();
-    for (const name of ['Customers', 'Customer groups', 'Wishlists', 'GDPR requests']) {
+    for (const name of ['Customers', 'Customer groups']) {
       expect(nav.getByRole('link', { name })).toBeInTheDocument();
     }
-    expect(nav.queryByRole('link', { name: 'Products' })).toBeNull();
+    for (const name of ['Wishlists', 'GDPR requests', 'Products']) {
+      expect(nav.queryByRole('link', { name })).toBeNull();
+    }
     expect(nav.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
     expect(nav.queryByRole('link', { name: 'Staff alerts' })).toBeNull();
   });
@@ -82,6 +84,66 @@ describe('navigation (AC-F25-01)', () => {
     expect(
       screen.getByText(/loyalty\.enabled is not part of your current plan/),
     ).toBeInTheDocument();
+  });
+});
+
+/** Every read permission the tree asks for. */
+const ALL_READS = [
+  ...new Set(
+    JSON.stringify(flattenNavigation().map((item) => item.visibleIf)).match(/[a-z_.]+:read/g),
+  ),
+];
+
+describe('the short sidebar (F25 12.2)', () => {
+  it('lists 26 links for someone who may open everything, each with a page behind it', async () => {
+    const { router } = renderDashboard('/demo/webshop/production', { permissions: ALL_READS });
+    const nav = within(await sidebar());
+    const links = nav.getAllByRole('link', { hidden: true });
+    expect(links).toHaveLength(26);
+    for (const link of links) {
+      const path = new URL(link.getAttribute('href') ?? '', 'http://x').pathname;
+      const route = router.matchRoutes(path).at(-1)?.routeId;
+      expect(route, path).not.toMatch(/\/\$$/);
+    }
+  });
+
+  it('puts setup items after the daily ones', async () => {
+    renderDashboard('/demo/webshop/production', { permissions: ALL_READS });
+    const nav = within(await sidebar());
+    const names = nav.getAllByRole('link', { hidden: true }).map((link) => link.textContent);
+    expect(names.slice(names.indexOf('Media library'), names.indexOf('Customers'))).toEqual([
+      'Media library',
+      'Product types',
+      'Attributes',
+    ]);
+  });
+
+  it('opens Vouchers from the tabs of Discounts and keeps Discounts active', async () => {
+    const user = userEvent.setup();
+    const { router } = renderDashboard('/demo/webshop/production/promotions', {
+      permissions: ['discounts:read'],
+    });
+    const nav = within(await sidebar());
+    const tabs = within(await screen.findByRole('tablist', { name: 'Pages of this area' }));
+    expect(tabs.getByRole('tab', { name: 'Promotions' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(tabs.getByRole('tab', { name: 'Vouchers' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Vouchers' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/demo/webshop/production/vouchers');
+    expect(nav.getByRole('link', { name: 'Discounts', hidden: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('opens Tags from the More menu of Products', async () => {
+    const user = userEvent.setup();
+    const { router } = renderDashboard('/demo/webshop/production/products', {
+      permissions: ['products:read', 'tags:read'],
+    });
+    await user.click(await screen.findByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Tags' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tags' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/demo/webshop/production/tags');
   });
 });
 

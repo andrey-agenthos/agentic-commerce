@@ -46,14 +46,17 @@ export function createNavigationService({
     item: NavNodeDefinition,
     caller: Caller,
     entitled: ReadonlyMap<string, boolean>,
-  ): Promise<NavItem | null> {
-    if (item.planned) return null;
-    if (!evaluatePermissionExpression(item.visibleIf, caller.principal.permissions)) return null;
-    const count = item.badgeSource ? await badge(item.badgeSource, caller) : null;
+  ): Promise<NavItem[]> {
     const children = (
       await Promise.all((item.children ?? []).map((child) => resolveNode(child, caller, entitled)))
-    ).filter((child) => child !== null);
-    return {
+    ).flat();
+    // Without the parent, the pages the user may open stand in its place.
+    if (item.planned) return children;
+    if (!evaluatePermissionExpression(item.visibleIf, caller.principal.permissions)) {
+      return children;
+    }
+    const count = item.badgeSource ? await badge(item.badgeSource, caller) : null;
+    const resolved: NavItem = {
       key: item.key,
       label_key: item.labelKey,
       label: null,
@@ -65,8 +68,10 @@ export function createNavigationService({
           : null,
       upsell: item.planFeature !== undefined && entitled.get(item.planFeature) === false,
       plan_feature: item.planFeature ?? null,
+      setup: item.setup ?? false,
       children,
     };
+    return [resolved];
   }
 
   return {
@@ -98,7 +103,7 @@ export function createNavigationService({
         definition.map(async (entry): Promise<NavSection | null> => {
           const own = (
             await Promise.all(entry.items.map((item) => resolveNode(item, caller, entitled)))
-          ).filter((item) => item !== null);
+          ).flat();
           const apps = entry.mountKey
             ? await sources.appItems({ mountKey: entry.mountKey, ...caller })
             : [];
