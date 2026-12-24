@@ -86,7 +86,6 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
         node('tags', '/tags', 'tags:read'),
         node('bundles_relations', '/merchandising/relations', 'merchandising:read'),
         node('products_trash', '/products/trash', 'products:delete'),
-        node('relation_rules', '/merchandising/rules', 'merchandising:read'),
       ],
     }),
     node('categories', '/categories', 'categories:read'),
@@ -163,10 +162,9 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
       ],
     }),
     node('merchandising', '/merchandising', 'merchandising:read', {
-      planned: true,
       children: [
-        // Shown with Merchandising when its page is built (F11 part 3), not in its place before.
-        node('placements', '/merchandising/placements', 'merchandising:read', { planned: true }),
+        node('relation_rules', '/merchandising/rules', 'merchandising:read'),
+        node('placements', '/merchandising/placements', 'merchandising:read'),
       ],
     }),
     node('seo', '/marketing/seo', 'seo:read', {

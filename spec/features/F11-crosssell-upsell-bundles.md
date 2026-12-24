@@ -2233,6 +2233,14 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 - **Admin:** the placement preview names the new skip and filter reasons.
 - **Tests:** `apps/api/test/merchandising-nudges.test.ts` (helpers, AC-F11-22 with an F17 method `free_above 200.00`, qualified cart, comparison, attachment, customer context).
 
+**Merchandising page as built (with F11.15/F11.16).** `/merchandising` is one page with tabs, following the F25 short-sidebar pattern: *Overview* · *Relation rules* (§12.4) · *Placements* (§12.6); related products stay under Products › More (§12.1 on its own page until the product page takes the card). The Overview is a light §12.9 built from existing operations only: active and suggested relation counts (`relation.list` with `include_total`), rules and placements with how many are active and how many experiments run, the five latest job runs, and links to create a rule or a placement. With it `merchandising` is no longer `planned`.
+
+Not built yet:
+- §12.3 suggestions inbox (F11.12, after the AI slices F11.10/F11.11); suggested relations are reviewed per product on the related-products page.
+- §12.7 merchandising analytics (F11.9, needs F19 event tracking).
+- §12.8 merchandising settings (F11.18; no settings operations exist yet).
+- The full §12.9 health checklist: share of products with ≥ 3 complements, products without relations, opportunities and the AI budget (F11.18, and F11.11 for the budget).
+
 ---
 
 ## 17. Open questions
