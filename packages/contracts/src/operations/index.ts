@@ -150,6 +150,8 @@ import './referrals.js';
 export * from './referrals.js';
 import './loyalty-reports.js';
 export * from './loyalty-reports.js';
+import './loyalty-composites.js';
+export * from './loyalty-composites.js';
 import './product-digital.js';
 export * from './product-digital.js';
 import './order-returns.js';
