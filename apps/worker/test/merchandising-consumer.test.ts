@@ -1,0 +1,124 @@
+import 'reflect-metadata';
+import { encodePublicId, type EventEnvelope } from '@commerce/contracts';
+import { configureDatabase, closeDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
+import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  merchandisingProductOf,
+  merchandisingRulesConsumer,
+} from '../src/consumers/merchandising.js';
+
+/** F11.4 §8.3.2: product changes queue relation rule runs with the product as a source. */
+
+const orgId = newId();
+const envId = newId();
+const scope = { kind: 'environment', organizationId: orgId, environmentId: envId } as const;
+let database: TestDatabase;
+
+function productEvent(type: string, productId: string, data: Record<string, unknown> = {}) {
+  return {
+    id: newId(),
+    type,
+    schema_version: 1,
+    occurred_at: '2026-12-23T09:00:00.000Z',
+    organization_id: orgId,
+    environment_id: envId,
+    actor: { type: 'system', id: null },
+    subject: { type: type.split('.')[0], id: productId },
+    data,
+  } as unknown as EventEnvelope;
+}
+
+const queued = () =>
+  runInScope(
+    scope,
+    async () =>
+      (
+        await db.execute<{ rule_id: string; product_ids: string[] }>(sql`
+          select rule_id::text, array(select jsonb_array_elements_text(scope->'product_ids')) as product_ids
+            from relation_rule_run where status = 'queued' order by rule_id`)
+      ).rows,
+  );
+
+const rule = (status: 'active' | 'paused') => ({
+  id: newId(),
+  environment_id: envId,
+  name: `rule ${status}`,
+  status,
+  relation_type: 'complementary' as const,
+  source_selector: { field: 'product_kind', op: 'in', value: ['standard'] },
+  target_selector: { field: 'product_kind', op: 'in', value: ['standard'] },
+});
+const active = rule('active');
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  configureDatabase({ appUrl: database.appUrl, platformUrl: database.platformUrl });
+  const storeId = newId();
+  await runInScope({ kind: 'platform' }, () =>
+    db.insert(schema.organization).values({
+      id: orgId,
+      name: 'Org',
+      slug: 'merchandising-worker-org',
+      primary_email: 'o@example.com',
+      default_region_code: 'eu-central',
+      home_region_code: 'eu-central',
+    }),
+  );
+  await runInScope({ kind: 'organization', organizationId: orgId }, async () => {
+    await db.insert(schema.store).values({
+      id: storeId,
+      organization_id: orgId,
+      name: 'Shop',
+      slug: 'shop',
+      default_region_code: 'eu-central',
+    });
+    await db.insert(schema.environment).values({
+      id: envId,
+      organization_id: orgId,
+      store_id: storeId,
+      name: 'Production',
+      slug: 'production',
+      type: 'production',
+      region_code: 'eu-central',
+      platform_version: '1.0.0',
+    });
+  });
+  await runInScope(scope, () => db.insert(schema.relationRule).values([active, rule('paused')]));
+}, 120_000);
+
+afterAll(async () => {
+  await closeDatabase();
+  await database.stop();
+});
+
+describe('relation rule runs from product changes (F11.4)', () => {
+  it('reads the product of product and variant events', () => {
+    const product = newId();
+    expect(merchandisingProductOf(productEvent('product.updated', product))).toBe(product);
+    expect(
+      merchandisingProductOf(
+        productEvent('variant.price_changed', newId(), {
+          product_id: encodePublicId('prd', product),
+        }),
+      ),
+    ).toBe(product);
+  });
+
+  it('queues one run per active rule and merges later products into it', async () => {
+    const first = newId();
+    const second = newId();
+    await merchandisingRulesConsumer.handle(productEvent('product.created', first), {
+      scope,
+    } as never);
+    await merchandisingRulesConsumer.handle(productEvent('product.updated', second), {
+      scope,
+    } as never);
+    await merchandisingRulesConsumer.handle(productEvent('product.updated', first), {
+      scope,
+    } as never);
+    const runs = await queued();
+    expect(runs.map((run) => run.rule_id)).toEqual([active.id]);
+    expect([...(runs[0]?.product_ids ?? [])].sort()).toEqual([first, second].sort());
+  });
+});

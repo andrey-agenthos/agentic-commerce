@@ -73,6 +73,7 @@ import type { SyncExtensionOptions } from './extensions/client.js';
 import type { CachePurger } from '@commerce/events';
 import type { CheckoutModuleOptions } from './checkout/ports.js';
 import type { LoyaltyModuleOptions } from './loyalty/ports.js';
+import type { MerchandisingModuleOptions } from './merchandising/ports.js';
 
 /** JSON bodies are capped at 1 MB; file uploads go through F09 upload sessions (BR-F04-50). */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -147,6 +148,8 @@ export async function createApp(
     checkout?: CheckoutModuleOptions;
     /** F20: the loyalty ports and the Redis connection of its points job. */
     loyalty?: LoyaltyModuleOptions;
+    /** F11: the merchandising ports and the Redis connection of its rules job (F11.4). */
+    merchandising?: MerchandisingModuleOptions;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
     /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */
@@ -283,6 +286,8 @@ export async function createApp(
     checkout?: CheckoutModuleOptions;
     /** F20: the loyalty ports and the Redis connection of its points job. */
     loyalty?: LoyaltyModuleOptions;
+    /** F11: the merchandising ports and the Redis connection of its rules job (F11.4). */
+    merchandising?: MerchandisingModuleOptions;
     /** F24: the ports of the integrations framework (vault, entitlements, adapters) and the Redis connection of its health scan. */
     integrations?: IntegrationsModuleConfig;
     /** F16: the ports of payments and the Redis connection of its webhook inbox and status poll. */
@@ -386,6 +391,7 @@ export async function createApp(
       shipping: { jobsConnection: jobsRedis, ...options.shipping },
       checkout: { jobsConnection: jobsRedis, ...options.checkout },
       loyalty: { jobsConnection: jobsRedis, ...options.loyalty },
+      merchandising: { jobsConnection: jobsRedis, ...options.merchandising },
     }),
     hostedCheckout: {
       // §8.3: handoff keys derive from the platform's signing key; nonces are shared in Redis.
