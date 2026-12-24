@@ -102,6 +102,8 @@ import './merchandising-mining.js';
 export * from './merchandising-mining.js';
 import './recommendations.js';
 export * from './recommendations.js';
+import './merchandising-bundle-offer.js';
+export * from './merchandising-bundle-offer.js';
 import './search-settings.js';
 import './search-index.js';
 export * from './search-settings.js';

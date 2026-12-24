@@ -5,6 +5,7 @@ import {
   decodePublicId,
   encodePublicId,
   MAX_RECOMMENDATIONS,
+  NUDGE_MESSAGES,
   PlacementDiversitySchema,
   PlacementExperimentSchema,
   PlacementFiltersSchema,
@@ -20,7 +21,11 @@ import {
   type PlacementFilters,
   type PlacementStrategy,
   type placementPreview,
+  type RecommendationBundleOffer,
+  type RecommendationBundleOfferCard,
+  type RecommendationComparison,
   type RecommendationFilterReason,
+  type RecommendationProgress,
   type RecommendationResponse,
   type RecommendationSource,
   type RelationTypeValue,
@@ -30,13 +35,34 @@ import {
 } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
 import type { MessageDescriptor } from '@commerce/messages';
+import { formatMoney } from '@commerce/messages/runtime';
 import type { z } from 'zod';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
 import { resolveStorefrontChannel, type StorefrontChannel } from '../storefront/channel.js';
+import { bundleOfferCards, itemBundleOffers, type OfferTools } from './bundle-offers.js';
+import { F18MerchandisingPurchases, freeShippingOf, simulateLines } from './commerce-links.js';
+import {
+  buyAgainScore,
+  cartNudgesOf,
+  cents,
+  compareAttributes,
+  decimal,
+  fillerScore,
+  fillerWindow,
+  nearestGap,
+  replenishDays,
+  type CartNudges,
+  type Gap,
+} from './nudges.js';
 import { assignVariant, type AssignmentSubjects } from './placement-assign.js';
-import type { CatalogueVariant, MerchandisingDependencies } from './ports.js';
+import type {
+  CatalogueVariant,
+  MerchandisingDependencies,
+  MerchandisingPurchases,
+  Purchase,
+} from './ports.js';
 import { RecommendationCache } from './recommend-cache.js';
 import {
   boostOf,
@@ -61,8 +87,10 @@ import {
 // Visibility, prices, kinds and ratings come from F07 `storefront_product.list`, stock from F10
 // through `MerchandisingStock`, variant attributes from the F13 catalogue facts port; never from
 // their tables. F11.8 adds the A/B variant (assignment in placement-assign.ts) and the include /
-// exclude selectors (F13 catalogue predicates); bundle offers, comparison, progress and the
-// non-relation sources arrive with F11.15–F11.16.
+// exclude selectors (F13 catalogue predicates). F11.15 adds the bundle offer cards of
+// `promotion_offers` and `item.bundle_offer` (bundle-offers.ts); F11.16 the `threshold_fillers`
+// source with `progress`, `buy_again` and the customer context, the upgrade `comparison` and the
+// add-on `attachment` (nudges.ts; other modules through commerce-links.ts).
 
 type RelationRow = schema.ProductRelationRow;
 type Ask = z.output<typeof RecommendationContextSchema>;
@@ -89,6 +117,8 @@ export type ResolvedPlacement = {
   max_items: number;
   channel_ids: readonly string[];
   include_reason_labels: boolean;
+  /** F11.15 §8.8.1 `r.bundle_offer` on the items of product placements. */
+  include_bundle_offers: boolean;
   cache_ttl_seconds: number;
   experiment: PlacementExperiment | null;
 };
@@ -98,6 +128,7 @@ type Settings = {
   reasonLabels: Record<string, Record<string, string> | undefined>;
   originWeights: Record<string, number>;
   defaultTtl: number;
+  cartNudges: CartNudges;
 };
 
 const COMPLEMENT = new Set<string>(COMPLEMENT_RELATION_TYPES);
@@ -168,6 +199,7 @@ async function loadSettings(environmentId: string): Promise<Settings> {
     reasonLabels: row?.reason_labels ?? {},
     originWeights: row?.origin_weights ?? {},
     defaultTtl: row?.default_cache_ttl_seconds ?? 300,
+    cartNudges: cartNudgesOf(row?.cart_nudges),
   };
 }
 
@@ -205,6 +237,7 @@ async function placementOf(
       max_items: defaults.max_items,
       channel_ids: [],
       include_reason_labels: true,
+      include_bundle_offers: true,
       cache_ttl_seconds: settings.defaultTtl,
       experiment: null,
     };
@@ -235,24 +268,40 @@ async function placementOf(
     max_items: row.max_items,
     channel_ids: row.channel_ids,
     include_reason_labels: row.include_reason_labels,
+    include_bundle_offers: row.include_bundle_offers,
     cache_ttl_seconds: row.cache_ttl_seconds,
     experiment: experiment?.success === true ? experiment.data : null,
   };
 }
 
-type Anchor = { productId: string; variantId: string | null; quantity: number };
+type Anchor = {
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  /** F11.16 the cart line (`context.lines[].line_id`), for add-on attachment. */
+  lineId: string | null;
+};
 
-/** §8.8.1 derive_anchors: the product (and its variant), or the cart lines by product. */
+/** §8.8.1 customer anchors: the last purchased products. */
+const CUSTOMER_ANCHORS = 5;
+
+/**
+ * §8.8.1 derive_anchors: the product (and its variant), the cart lines by product, or (F11.16)
+ * the signed-in customer's last purchased products.
+ */
 async function anchorsOf(
   deps: MerchandisingDependencies,
   environmentId: string,
   placement: ResolvedPlacement,
   ask: Ask,
+  purchases: (() => Promise<Purchase[]>) | null,
 ): Promise<{ anchors: Anchor[]; cart: Set<string> } | 'invalid_context'> {
   const linesOf = async () => {
     const lines = (ask.lines ?? []).flatMap((line) => {
       const id = decodePublicId('var', line.variant_id);
-      return id === undefined ? [] : [{ id, quantity: line.quantity }];
+      return id === undefined
+        ? []
+        : [{ id, quantity: line.quantity, lineId: line.line_id ?? null }];
     });
     if (lines.length === 0) return [];
     const owners = await deps.products.variantOwners(
@@ -265,7 +314,14 @@ async function anchorsOf(
       if (productId === undefined) continue;
       const known = byProduct.get(productId);
       if (known) known.quantity += line.quantity;
-      else byProduct.set(productId, { productId, variantId: line.id, quantity: line.quantity });
+      else {
+        byProduct.set(productId, {
+          productId,
+          variantId: line.id,
+          quantity: line.quantity,
+          lineId: line.lineId,
+        });
+      }
     }
     return [...byProduct.values()];
   };
@@ -281,7 +337,7 @@ async function anchorsOf(
     }
     // Cart lines sent with a product context only feed `exclude_in_cart`.
     const cart = new Set((await linesOf()).map((line) => line.productId));
-    return { anchors: [{ productId, variantId, quantity: 1 }], cart };
+    return { anchors: [{ productId, variantId, quantity: 1, lineId: null }], cart };
   }
   if (placement.context_type === 'cart') {
     if ((ask.lines ?? []).length === 0) {
@@ -290,6 +346,21 @@ async function anchorsOf(
     const anchors = await linesOf();
     if (anchors.length === 0) return 'invalid_context';
     return { anchors, cart: new Set(anchors.map((anchor) => anchor.productId)) };
+  }
+  if (placement.context_type === 'customer') {
+    if (purchases === null) {
+      throw recommendationError('INVALID_CONTEXT', 'context', { reason: 'customer_required' });
+    }
+    const bought = (await purchases()).slice(0, CUSTOMER_ANCHORS);
+    return {
+      anchors: bought.map((entry) => ({
+        productId: entry.productId,
+        variantId: null,
+        quantity: 1,
+        lineId: null,
+      })),
+      cart: new Set(),
+    };
   }
   throw recommendationError('INVALID_CONTEXT', 'placement', {
     reason: 'context_type_not_supported',
@@ -338,7 +409,13 @@ type StepReport = {
   source: RecommendationSource;
   weight: number;
   candidates: number;
-  skipped: 'fallback_not_needed' | 'chain_filled' | 'source_not_available' | null;
+  skipped:
+    | 'fallback_not_needed'
+    | 'chain_filled'
+    | 'source_not_available'
+    | 'no_gap'
+    | 'no_customer'
+    | null;
 };
 
 type Computed = {
@@ -350,6 +427,9 @@ type Computed = {
     relation_ids: string[];
   }[];
   steps: StepReport[];
+  bundle_offers: RecommendationBundleOfferCard[];
+  comparison: RecommendationComparison | null;
+  progress: RecommendationProgress | null;
 };
 
 type RunInput = {
@@ -363,6 +443,8 @@ type RunInput = {
   limit: number | undefined;
   explain: boolean;
   context: OperationContext;
+  /** The signed-in customer's purchases (memoized); null without a customer. */
+  purchases: (() => Promise<Purchase[]>) | null;
 };
 
 type Prepared = { placement: ResolvedPlacement; settings: Settings; ask: Ask };
@@ -407,8 +489,73 @@ export async function normalizeSelectors(
   return out;
 }
 
+/** §8.11.3 the reward of a threshold: the promotion's label, else the F26 message. */
+function rewardOf(gap: Gap): { label: string; key: string | null } {
+  if (gap.rewardLabel !== null) return { label: gap.rewardLabel, key: null };
+  const message =
+    gap.kind === 'free_shipping_threshold'
+      ? NUDGE_MESSAGES.free_shipping
+      : NUDGE_MESSAGES.a_discount;
+  return { label: message.source, key: message.key };
+}
+
 export function recommendHandlers(handlers: OperationHandlers, deps: MerchandisingDependencies) {
   const cache = new RecommendationCache();
+  const purchasesPort: MerchandisingPurchases =
+    deps.purchases ?? new F18MerchandisingPurchases(handlers);
+
+  /** The signed-in shopper's purchases, read once per request; null without a customer. */
+  function purchasesOf(context: OperationContext): (() => Promise<Purchase[]>) | null {
+    const customerId = context.customer?.customerId;
+    if (customerId === undefined) return null;
+    let loaded: Promise<Purchase[]> | undefined;
+    return () => (loaded ??= purchasesPort.recent(customerId, context));
+  }
+
+  /**
+   * §8.11.3 the thresholds of the cart: F13 spend hints (`discount.simulate` on the lines) and
+   * the F17 free-shipping threshold for the subtotal after discounts (`fallback` cents, at the
+   * storefront prices, when the engine cannot price the lines).
+   */
+  async function gapsOf(
+    channel: StorefrontChannel,
+    ask: Ask,
+    context: OperationContext,
+    fallback: number,
+  ): Promise<Gap[]> {
+    const lines = (ask.lines ?? []).flatMap((line) => {
+      const id = decodePublicId('var', line.variant_id);
+      return id === undefined ? [] : [{ variantId: id, quantity: line.quantity }];
+    });
+    const simulation = await simulateLines(handlers, context, channel, lines);
+    const gaps: Gap[] = [];
+    for (const hint of simulation?.hints ?? []) {
+      if (hint.kind !== 'subtotal_threshold' && hint.kind !== 'free_shipping_threshold') continue;
+      if (hint.threshold === null || hint.current === null || hint.missing_amount === null)
+        continue;
+      gaps.push({
+        kind: hint.kind,
+        sourceId: hint.source.id,
+        threshold: cents(hint.threshold.amount),
+        current: cents(hint.current.amount),
+        missing: cents(hint.missing_amount.amount),
+        rewardLabel: hint.reward_preview?.label ?? null,
+      });
+    }
+    const subtotal = simulation === null ? fallback : cents(simulation.discounted_subtotal);
+    const free = await freeShippingOf(handlers, context, channel, decimal(subtotal));
+    if (free !== null && !free.is_qualified) {
+      gaps.push({
+        kind: 'free_shipping_threshold',
+        sourceId: free.method_id,
+        threshold: cents(free.threshold.amount),
+        current: subtotal,
+        missing: cents(free.remaining.amount),
+        rewardLabel: null,
+      });
+    }
+    return gaps;
+  }
 
   /** F07's storefront view of products in the channel (BR-F11-26), by raw id. */
   async function summariesOf(
@@ -442,7 +589,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
   async function run(input: RunInput): Promise<Computed> {
     const { environmentId, channel, placement, settings, anchors, cart, ask, context } = input;
     const { filters, strategy } = placement;
-    const maxItems = Math.min(input.limit ?? placement.max_items, MAX_RECOMMENDATIONS);
+    let maxItems = Math.min(input.limit ?? placement.max_items, MAX_RECOMMENDATIONS);
     const anchorIds = new Set(anchors.map((anchor) => anchor.productId));
     const anchorVariant = new Map(anchors.map((anchor) => [anchor.productId, anchor.variantId]));
     const excluded = new Set(
@@ -480,11 +627,32 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     );
     const knownPrices = anchorPrices.filter((price): price is number => price !== null);
     const anchorRef = knownPrices.length === 0 ? null : Math.max(...knownPrices);
+    const hasStep = (source: RecommendationSource) =>
+      strategy.steps.some((step) => step.source === source);
+
+    // F11.16 §8.11.3: the nearest threshold of the cart; fillers must cost between the missing
+    // amount and the missing amount × `filler_price_slack`, at most `max_fillers` of them.
+    let gap: Gap | null = null;
+    if (
+      hasStep('threshold_fillers') &&
+      placement.context_type === 'cart' &&
+      settings.cartNudges.enabled
+    ) {
+      const fallback = anchors.reduce(
+        (sum, anchor, index) =>
+          sum + anchor.quantity * Math.round((anchorPrices[index] ?? 0) * 100),
+        0,
+      );
+      gap = nearestGap(await gapsOf(channel, ask, context, fallback));
+    }
+    const priceWindow =
+      gap === null ? null : fillerWindow(gap, settings.cartNudges.fillerPriceSlack);
+    if (priceWindow !== null) maxItems = Math.min(maxItems, settings.cartNudges.maxFillers);
 
     // Candidate edges: active, of the placement's types, in the channel and the validity window.
     const types = placement.relation_types;
     const rows =
-      types.length === 0
+      types.length === 0 || anchorIds.size === 0
         ? []
         : await db
             .select()
@@ -503,7 +671,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     // BR-F11-10: in cart placements a complement on a pair that is also an active alternative is
     // suppressed (substitutes are never cross-sold in the cart).
     let suppressed = new Set<string>();
-    if (placement.context_type === 'cart') {
+    if (placement.context_type === 'cart' && anchorIds.size > 0) {
       const alternatives = await db.execute<{ a: string; b: string }>(sql`
         select source_product_id::text as a, target_product_id::text as b from product_relation
         where environment_id = ${environmentId} and status = 'active' and relation_type = 'alternative'
@@ -599,6 +767,12 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
           return fail('absolute_price');
         }
       }
+      if (priceWindow !== null) {
+        const amount = price === null ? null : Math.round(price * 100);
+        if (amount === null || amount < priceWindow.min || amount > priceWindow.max) {
+          return fail('threshold_price');
+        }
+      }
       if (filters.price_band !== null && anchorRef !== null && anchorRef > 0) {
         const ratio = price === null ? null : price / anchorRef;
         const { min_ratio: min, max_ratio: max } = filters.price_band;
@@ -618,34 +792,90 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       return count;
     };
 
-    const collect = (step: PlacementStrategy['steps'][number], cap: number) => {
+    type Edge = { row: RelationRow; raw: number };
+    const ranked = (edges: Edge[], cap: number) =>
+      edges
+        .sort(
+          (a, b) =>
+            Number(b.row.is_pinned) - Number(a.row.is_pinned) ||
+            (a.row.sort_order ?? Number.MAX_SAFE_INTEGER) -
+              (b.row.sort_order ?? Number.MAX_SAFE_INTEGER) ||
+            b.raw - a.raw ||
+            byId(a.row.target_product_id, b.row.target_product_id),
+        )
+        .slice(0, cap);
+
+    /** F11.16 `buy_again`: the `spare_part` edges of the customer's purchases (§8.8.2). */
+    const buyAgainEdges = async (): Promise<Map<string, Edge[]>> => {
+      const out = new Map<string, Edge[]>();
+      const bought = input.purchases === null ? [] : await input.purchases();
+      if (bought.length === 0) return out;
+      const purchasedAt = new Map(bought.map((entry) => [entry.productId, entry.purchasedAt]));
+      const found = await db
+        .select()
+        .from(schema.productRelation)
+        .where(
+          sql`environment_id = ${environmentId} and status = 'active' and relation_type = 'spare_part'
+            and source_product_id in (${uuids(purchasedAt.keys())})
+            and (cardinality(channel_ids) = 0 or ${channel.id}::uuid = any(channel_ids))
+            and (valid_from is null or valid_from <= now())
+            and (valid_until is null or valid_until > now())`,
+        );
+      const facts = new Map<string, CatalogueVariant[]>();
+      const targets = [...new Set(found.map((row) => row.target_product_id))];
+      for (const variant of targets.length === 0 ? [] : await deps.catalogue.forProducts(targets)) {
+        facts.set(variant.product_id, [...(facts.get(variant.product_id) ?? []), variant]);
+      }
+      const now = new Date();
+      for (const row of found) {
+        const at = purchasedAt.get(row.source_product_id);
+        if (at === undefined) continue;
+        const cycle = replenishDays(facts.get(row.target_product_id) ?? []);
+        const list = out.get(row.source_product_id) ?? [];
+        list.push({ row, raw: buyAgainScore(at, now, cycle) });
+        out.set(row.source_product_id, list);
+      }
+      return out;
+    };
+
+    const collect = async (step: PlacementStrategy['steps'][number], cap: number) => {
       const stepTypes = new Set(
         step.relation_types === undefined
           ? types
           : step.relation_types.filter((type) => types.includes(type)),
       );
       const touched = new Set<string>();
-      for (const anchor of anchors) {
-        const own = anchorVariant.get(anchor.productId) ?? null;
-        const edges = rows
-          .filter(
-            (row) =>
-              row.source_product_id === anchor.productId &&
-              stepTypes.has(row.relation_type) &&
-              (row.source_variant_id === null || own === null || row.source_variant_id === own) &&
-              sourceMatches(step.source, row),
-          )
-          .map((row) => ({ row, raw: rawScore(step.source, row) }))
-          .sort(
-            (a, b) =>
-              Number(b.row.is_pinned) - Number(a.row.is_pinned) ||
-              (a.row.sort_order ?? Number.MAX_SAFE_INTEGER) -
-                (b.row.sort_order ?? Number.MAX_SAFE_INTEGER) ||
-              b.raw - a.raw ||
-              byId(a.row.target_product_id, b.row.target_product_id),
-          )
-          .slice(0, cap);
-        const share = anchorWeight.get(anchor.productId) ?? 0;
+      // Each source reads the edges of every anchor; `buy_again` those of every purchase.
+      const sources: { productId: string; own: string | null; share: number; edges: Edge[] }[] = [];
+      if (step.source === 'buy_again') {
+        for (const [productId, edges] of await buyAgainEdges()) {
+          sources.push({ productId, own: null, share: 1, edges });
+        }
+      } else {
+        for (const anchor of anchors) {
+          const own = anchorVariant.get(anchor.productId) ?? null;
+          sources.push({
+            productId: anchor.productId,
+            own,
+            share: anchorWeight.get(anchor.productId) ?? 0,
+            edges: rows
+              .filter(
+                (row) =>
+                  row.source_product_id === anchor.productId &&
+                  stepTypes.has(row.relation_type) &&
+                  (row.source_variant_id === null ||
+                    own === null ||
+                    row.source_variant_id === own) &&
+                  sourceMatches(step.source, row),
+              )
+              .map((row) => ({ row, raw: rawScore(step.source, row) })),
+          });
+        }
+      }
+      for (const source of sources) {
+        const own = source.own;
+        const edges = ranked(source.edges, cap);
+        const share = source.share;
         for (const { row, raw } of edges) {
           const target = row.target_product_id;
           if (excluded.has(target)) {
@@ -722,6 +952,19 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       const report = (candidatesTouched: number, skipped: StepReport['skipped']) => {
         steps.push({ source: step.source, weight, candidates: candidatesTouched, skipped });
       };
+      // F11.15: the offers are cards of their own (`bundle_offers`), built after the items.
+      if (step.source === 'promotion_offers' && placement.context_type === 'product') {
+        report(0, null);
+        continue;
+      }
+      if (step.source === 'threshold_fillers' && gap === null) {
+        report(0, 'no_gap');
+        continue;
+      }
+      if (step.source === 'buy_again' && input.purchases === null) {
+        report(0, 'no_customer');
+        continue;
+      }
       if (!RELATION_SOURCES.has(step.source)) {
         report(0, 'source_not_available');
         continue;
@@ -734,7 +977,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         report(0, 'fallback_not_needed');
         continue;
       }
-      report(collect(step, (step.max ?? maxItems) * strategy.overfetch), null);
+      report(await collect(step, (step.max ?? maxItems) * strategy.overfetch), null);
       if (
         strategy.mode === 'chain_fill' &&
         (await eligibleCount()) >= maxItems * strategy.overfetch
@@ -790,13 +1033,29 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         brand: evaluation.summary.brand?.id ?? null,
         category: evaluation.summary.category?.id ?? null,
       });
+      // §8.11.3 a filler's raw score: 0.6 × relation score + 0.4 × closeness to the missing amount.
+      let base = entry.base;
+      const relation = entry.candidate.signals.get('threshold_fillers');
+      const price = priceOf(evaluation.summary);
+      if (priceWindow !== null && relation !== undefined && price !== null) {
+        entry.candidate.signals.set(
+          'threshold_fillers',
+          fillerScore(relation, Math.round(price * 100), priceWindow.min),
+        );
+        let sum = 0;
+        for (const [source, signal] of entry.candidate.signals) {
+          sum += (weightOf.get(source) ?? 0) * signal;
+        }
+        base = sum / totalWeight;
+      }
       return [
         {
           ...entry,
+          base,
           summary: evaluation.summary,
           variants: evaluation.variants,
           boost,
-          score: entry.base * entry.performance * (1 + boost),
+          score: base * entry.performance * (1 + boost),
         },
       ];
     });
@@ -944,7 +1203,93 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       ...(checkStock ? [filters.in_stock] : []),
       ...(filters.exclude_in_cart ? ['exclude_in_cart'] : []),
       ...(filters.exclude_anchor_product ? ['exclude_anchor_product'] : []),
+      ...(priceWindow === null ? [] : ['threshold_price']),
     ];
+
+    // F11.16 §8.11.3 the filler reason "Add {missing} for {reward}" and the progress bar.
+    const reward = gap === null ? null : rewardOf(gap);
+    const fillerReason = (): Item['reason'] => {
+      if (gap === null || reward === null) return null;
+      const params = {
+        missing: formatMoney(decimal(gap.missing), channel.currency, { locale: channel.locale }),
+        reward: reward.label,
+      };
+      const own =
+        settings.reasonLabels['threshold_filler']?.[channel.locale] ??
+        settings.reasonLabels['threshold_filler']?.[channel.defaultLocale];
+      const ownText = own === undefined ? null : renderLabel(own, params);
+      const descriptor = REASON_LABELS.threshold_filler;
+      return {
+        code: 'threshold_filler',
+        label: ownText ?? renderLabel(descriptor.source, params) ?? descriptor.source,
+        message_key: ownText === null ? descriptor.key : null,
+        params,
+      };
+    };
+    const money = (value: number) => ({ amount: decimal(value), currency: channel.currency });
+
+    // F11.16 §8.9.2 upgrades: price, attribute and rating differences against the anchor.
+    const upsells = chosen
+      .map(({ item }) => item)
+      .filter((entry) => entry.candidate.best.relation_type === 'upsell');
+    const comparisonFacts = new Map<string, CatalogueVariant[]>();
+    if (upsells.length > 0) {
+      const wanted = new Set<string>([
+        ...upsells.map((entry) => entry.candidate.productId),
+        ...upsells.map((entry) => entry.candidate.best.source_product_id),
+      ]);
+      for (const variant of await deps.catalogue.forProducts([...wanted])) {
+        comparisonFacts.set(variant.product_id, [
+          ...(comparisonFacts.get(variant.product_id) ?? []),
+          variant,
+        ]);
+      }
+    }
+    const comparisonOf = (entry: (typeof shown)[number]): RecommendationComparison => {
+      const anchorId = entry.candidate.best.source_product_id;
+      const anchor = anchorSummaries.get(anchorId);
+      const anchorPrice = anchor === undefined ? null : priceOf(anchor);
+      const targetPrice = priceOf(entry.summary);
+      const anchorFacts = comparisonFacts.get(anchorId) ?? [];
+      const ownVariant = anchorVariant.get(anchorId) ?? null;
+      const anchorAverage = anchor?.rating.average ?? null;
+      const targetAverage = entry.summary.rating.average;
+      return {
+        target_product_id: encodePublicId('prd', entry.candidate.productId),
+        price_delta:
+          anchorPrice === null || targetPrice === null
+            ? null
+            : money(Math.round(targetPrice * 100) - Math.round(anchorPrice * 100)),
+        attributes: compareAttributes(
+          anchorFacts.find((fact) => fact.variant_id === ownVariant) ?? anchorFacts[0],
+          (comparisonFacts.get(entry.candidate.productId) ?? []).find(
+            (fact) => fact.variant_id === entry.choice.variantId,
+          ),
+        ),
+        rating_delta:
+          anchorAverage === null || targetAverage === null
+            ? null
+            : Math.round((Number(targetAverage) - Number(anchorAverage)) * 100) / 100,
+      };
+    };
+    /** F11.16 §8.9.1 an add-on attaches to the cart line of the anchor it was suggested for. */
+    const attachmentOf = (entry: (typeof shown)[number]) => {
+      const row = entry.candidate.best;
+      const anchor = anchors.find((own) => own.productId === row.source_product_id);
+      return {
+        anchor_product_id: encodePublicId('prd', row.source_product_id),
+        anchor_variant_id:
+          anchor?.variantId === null || anchor === undefined
+            ? null
+            : encodePublicId('var', anchor.variantId),
+        anchor_line_id: anchor?.lineId ?? null,
+        quantity_per_anchor_unit: row.suggested_quantity ?? 1,
+        line_metadata:
+          anchor?.lineId === null || anchor === undefined
+            ? {}
+            : { _attached_to_line_id: anchor.lineId },
+      };
+    };
     const present = (
       entry: (typeof shown)[number],
       decision: DiversityDecision,
@@ -967,10 +1312,16 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
           origin: row.origin,
           relation_id: encodePublicId('rel', row.id),
         },
-        reason: placement.include_reason_labels ? reasonOf(candidate) : null,
+        reason: placement.include_reason_labels
+          ? priceWindow !== null && candidate.signals.has('threshold_fillers')
+            ? fillerReason()
+            : reasonOf(candidate)
+          : null,
         suggested_quantity: row.suggested_quantity,
         score: round(entry.score),
         ...(top === undefined ? {} : { source: top.source }),
+        ...(row.relation_type === 'upsell' ? { comparison: comparisonOf(entry) } : {}),
+        ...(row.relation_type === 'add_on' ? { attachment: attachmentOf(entry) } : {}),
         explain: input.explain
           ? {
               signals: Object.fromEntries(
@@ -991,19 +1342,91 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       };
     };
 
-    if (chosen.length === 0 || chosen.length < placement.min_items) {
-      return {
-        items: [],
-        empty_reason: chosen.length < placement.min_items ? 'insufficient_candidates' : null,
-        filtered_out: filteredOutList,
-        steps,
-      };
+    const progress: RecommendationProgress | null =
+      gap === null || reward === null
+        ? null
+        : {
+            kind: gap.kind,
+            source_id: gap.sourceId,
+            threshold: money(gap.threshold),
+            current: money(gap.current),
+            missing: money(gap.missing),
+            ratio: gap.threshold <= 0 ? 1 : round(Math.min(1, gap.current / gap.threshold)),
+            reward_label: reward.label,
+            message_key: reward.key,
+          };
+
+    // F11.15: the bundle offer cards of `promotion_offers` and the items' own offers.
+    const productAnchor = placement.context_type === 'product' ? anchors[0] : undefined;
+    const tools: OfferTools = {
+      handlers,
+      context,
+      channel,
+      summariesOf: (ids) => summariesOf(channel, ids, context),
+      displayVariants: async (ids) => {
+        const out = new Map<string, string>();
+        if (ids.length === 0) return out;
+        const variants = await deps.products.variantsOf(environmentId, ids);
+        const all = [...variants.values()].flat();
+        const stock = checkStock
+          ? await deps.stock.describe(all, channel.id, undefined)
+          : new Map<string, { is_available: boolean }>();
+        for (const [productId, list] of variants) {
+          const first = list.find((id) => !checkStock || stock.get(id)?.is_available === true);
+          if (first !== undefined) out.set(productId, first);
+        }
+        return out;
+      },
+    };
+    let cards: RecommendationBundleOfferCard[] = [];
+    if (productAnchor !== undefined && hasStep('promotion_offers')) {
+      const complements = await db
+        .select({
+          target: schema.productRelation.target_product_id,
+          score: schema.productRelation.score,
+        })
+        .from(schema.productRelation)
+        .where(
+          sql`environment_id = ${environmentId} and status = 'active'
+            and source_product_id = ${productAnchor.productId}::uuid
+            and relation_type in (${sql.join(
+              [...COMPLEMENT].map((type) => sql`${type}`),
+              sql`, `,
+            )})`,
+        );
+      const scores = new Map<string, number>();
+      for (const row of complements) {
+        scores.set(row.target, Math.max(scores.get(row.target) ?? 0, Number(row.score)));
+      }
+      cards = await bundleOfferCards(tools, productAnchor, scores, maxItems);
     }
+    const ok = chosen.length > 0 && chosen.length >= placement.min_items;
+    let itemOffers = new Map<string, RecommendationBundleOffer>();
+    if (ok && productAnchor !== undefined && placement.include_bundle_offers) {
+      itemOffers = await itemBundleOffers(
+        tools,
+        productAnchor,
+        chosen.map(({ item }) => ({
+          productId: item.candidate.productId,
+          variantId: item.choice.variantId,
+        })),
+      );
+    }
+    const items = ok
+      ? chosen.map(({ item, decision }, position) => {
+          const presented = present(item, decision, position);
+          const offer = itemOffers.get(item.candidate.productId);
+          return offer === undefined ? presented : { ...presented, bundle_offer: offer };
+        })
+      : [];
     return {
-      items: chosen.map(({ item, decision }, position) => present(item, decision, position)),
-      empty_reason: null,
+      items,
+      empty_reason: !ok && chosen.length < placement.min_items ? 'insufficient_candidates' : null,
       filtered_out: filteredOutList,
       steps,
+      bundle_offers: cards,
+      comparison: items.find((item) => item.comparison !== undefined)?.comparison ?? null,
+      progress,
     };
   }
 
@@ -1016,7 +1439,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         surface: placement.surface,
       },
       ab_variant: abVariant,
-      bundle_offers: [] as never[],
+      bundle_offers: [] as RecommendationBundleOfferCard[],
       comparison: null,
       progress: null,
     };
@@ -1054,9 +1477,14 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     ) {
       return answer({ ...base, items: [], empty_reason: 'paused' }, false);
     }
-    const resolved = await anchorsOf(deps, environmentId, placement, ask);
+    const purchases = purchasesOf(context);
+    const resolved = await anchorsOf(deps, environmentId, placement, ask, purchases);
     if (resolved === 'invalid_context') {
       return answer({ ...base, items: [], empty_reason: 'invalid_context' }, false);
+    }
+    if (resolved.anchors.length === 0) {
+      context.cache?.private();
+      return answer({ ...base, items: [], empty_reason: 'insufficient_candidates' }, false);
     }
     // BR-F11-30: a signed-in shopper's answer is never shared; a TTL of 0 turns caching off.
     const cacheable = placement.cache_ttl_seconds > 0 && context.customer === undefined;
@@ -1074,7 +1502,9 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         channel.locale,
         ask.product_id ?? null,
         ask.variant_id ?? null,
-        (ask.lines ?? []).map((line) => `${line.variant_id}*${String(line.quantity)}`).sort(),
+        (ask.lines ?? [])
+          .map((line) => `${line.variant_id}*${String(line.quantity)}*${line.line_id ?? ''}`)
+          .sort(),
         [...(ask.exclude_product_ids ?? [])].sort(),
         limit ?? null,
         await edgeFingerprint(
@@ -1100,6 +1530,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       limit,
       explain: false,
       context,
+      purchases,
     });
     const body: Body = {
       ...base,
@@ -1108,6 +1539,9 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
           Object.fromEntries(Object.entries(item).filter(([name]) => name !== 'explain')) as Item,
       ),
       empty_reason: computed.empty_reason,
+      bundle_offers: computed.bundle_offers,
+      comparison: computed.comparison,
+      progress: computed.progress,
     };
     if (key !== undefined) {
       context.cache?.maxAge(placement.cache_ttl_seconds);
@@ -1218,9 +1652,19 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       request_id: encodePublicId('rrq', newId()),
       cache: { hit: false, ttl_seconds: placement.cache_ttl_seconds },
     };
-    const resolved = await anchorsOf(deps, environment.id, placement, prepared.ask);
+    const purchases = purchasesOf(context);
+    const resolved = await anchorsOf(deps, environment.id, placement, prepared.ask, purchases);
     if (resolved === 'invalid_context') {
       return { ...head, items: [], empty_reason: 'invalid_context', filtered_out: [], steps: [] };
+    }
+    if (resolved.anchors.length === 0) {
+      return {
+        ...head,
+        items: [],
+        empty_reason: 'insufficient_candidates',
+        filtered_out: [],
+        steps: [],
+      };
     }
     // Never cached and never shared: the preview is the admin's own answer.
     const own: OperationContext = { ...context };
@@ -1236,6 +1680,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       limit: input.limit,
       explain: input.explain,
       context: own,
+      purchases,
     });
     return { ...head, ...computed };
   };

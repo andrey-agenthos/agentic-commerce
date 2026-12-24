@@ -1,5 +1,6 @@
 import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
+import type { OperationContext } from '../gateway/handlers.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseMerchandisingChannels } from '../channels/merchandising-links.js';
 import { F13MerchandisingCatalogue } from '../discounts/merchandising-links.js';
@@ -135,6 +136,18 @@ export class NoMerchandisingSessions implements MerchandisingSessions {
   }
 }
 
+/** F11.16 `buy_again`: a product the signed-in customer bought, with the latest purchase. */
+export type Purchase = { productId: string; purchasedAt: Date };
+
+/**
+ * F11.16 §8.8.2 `buy_again` and the customer context (§8.8.1): the customer's past purchases,
+ * newest first (raw ids). F18 owns orders; the default adapter (`F18MerchandisingPurchases` in
+ * commerce-links.ts) reads them through `order.list` and `order.get`.
+ */
+export interface MerchandisingPurchases {
+  recent(customerId: string, context: OperationContext): Promise<Purchase[]>;
+}
+
 export type MerchandisingDependencies = {
   audit: AuditWriter;
   products: MerchandisingProducts;
@@ -142,6 +155,8 @@ export type MerchandisingDependencies = {
   stock: MerchandisingStock;
   catalogue: MerchandisingCatalogue;
   sessions: MerchandisingSessions;
+  /** F11.16; by default F18 operations through the gateway handlers (bound in recommend.ts). */
+  purchases?: MerchandisingPurchases;
   /**
    * Redis of the scheduled jobs (§8.13: rules F11.4, co-purchase mining F11.6); without it runs
    * stay queued until drained.
@@ -161,6 +176,7 @@ export function resolveMerchandisingDependencies(
     stock: options.stock ?? new NoMerchandisingStock(),
     catalogue: options.catalogue ?? new F13MerchandisingCatalogue(),
     sessions: options.sessions ?? new NoMerchandisingSessions(),
+    ...(options.purchases && { purchases: options.purchases }),
     ...(options.jobsConnection && { jobsConnection: options.jobsConnection }),
   };
 }

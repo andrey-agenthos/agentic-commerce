@@ -362,6 +362,8 @@ export const placementMessages = {
       ),
       chain_filled: m('preview.skip.chain_filled', 'earlier steps filled the placement'),
       source_not_available: m('preview.skip.source_not_available', 'no data for this source yet'),
+      no_gap: m('preview.skip.no_gap', 'the cart already reaches every threshold'),
+      no_customer: m('preview.skip.no_customer', 'no signed-in customer'),
     },
     filterReason: {
       excluded: m('preview.filter.excluded', 'excluded by the request'),
@@ -378,6 +380,7 @@ export const placementMessages = {
       min_rating: m('preview.filter.min_rating', 'rating too low'),
       selector: m('preview.filter.selector', 'excluded by the product filter'),
       diversity: m('preview.filter.diversity', 'category or brand cap'),
+      threshold_price: m('preview.filter.threshold_price', 'priced outside the threshold gap'),
     },
   },
 };
