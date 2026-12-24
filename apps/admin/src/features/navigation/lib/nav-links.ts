@@ -31,3 +31,9 @@ export function activeItemKey(
   }
   return best?.key ?? null;
 }
+
+/** The Settings page or any page under it: the sidebar's one Settings link is active on all of them. */
+export function isSettingsPath(location: StoreLocation, pathname: string): boolean {
+  const base = storeHref(location, '/settings');
+  return pathname === base || pathname.startsWith(`${base}/`);
+}

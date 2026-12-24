@@ -914,7 +914,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Live view | `/analytics/live` | F22 | `analytics:read` | — |
 | | Search insights | `/analytics/search` | F22 | `search_settings:read` | — |
 | | *(app items `navigation.analytics`)* | | F04 | | |
-| Configuration (`settings`) | Settings hub | `/settings` | F05 | `settings:read` | — |
+| Settings (`settings`; **one link in the sidebar, no child items**, see *Settings page* below) | Settings page | `/settings` | F05 | any (lists only what the user may open) | — |
 | | Store settings (General, Legal, Branding, Numbering, URLs, Data retention) | `/settings/general` … | F05 | `settings:read` | — |
 | | Discounts & gift cards (default gift card expiry, code rules, store credit expiry) | `/settings/discounts` | F13 | `discounts:read` | — |
 | | Media (upload limits, privacy, delivery, retention) | `/settings/media` | F09 | `assets:read` | — |
@@ -957,9 +957,11 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 
 Header of the sidebar (above Home): environment name, type badge (e.g. "Sandbox"), store name, collapse button; clicking opens the store/environment switcher.
 
-**Version label**: the top-right of the Settings hub (and the user menu › About) shows `dashboard v{build} · core v{environment.platform_version}` (F02). Clicking it opens What's new for that version.
+**Version label**: the top-right of the Settings page (and the user menu › About) shows `dashboard v{build} · core v{environment.platform_version}` (F02). Clicking it opens What's new for that version.
 
-Rules: section order fixed as above; within sections modules may not reorder; pinned items (user) appear in a "Pinned" group at the top; the active item is highlighted and its section expanded; sections remember collapsed state (`nav.collapsed_sections`). Settings sub-pages use a secondary left rail inside the content area (grouped as the Settings hub cards).
+Rules: section order fixed as above; within sections modules may not reorder; pinned items (user) appear in a "Pinned" group at the top; the active item is highlighted and its section expanded; sections remember collapsed state (`nav.collapsed_sections`). Settings is the exception: it never expands and never lists its pages in the sidebar.
+
+**Settings page** (`/settings`; user decision 2026-12-24): the sidebar's *Settings* link opens one page with every settings page the user may open, and stays active on all `/settings/…` pages. There is no secondary left rail. Compact cards (icon, name, one-line description, badge or Upgrade tag) sit in a grid that fits as many columns as the width allows, under the group headings Store · Markets & channels · Orders & checkout · Shipping & inventory · Customers & messages · Content & search · Data · Developers; an item without a group goes under Other. Empty groups are hidden. The search field in the page header filters by name, description and group, without case or diacritics, and keeps its text in `?q=`. ⌘K still finds every settings page directly.
 
 ### 12.3 Header context controls
 

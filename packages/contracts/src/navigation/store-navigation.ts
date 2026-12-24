@@ -123,6 +123,11 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
   ]),
   section('settings', null, [
     node('settings_hub', '/settings', 'settings:read', { icon: 'settings' }),
+    node('general_settings', '/settings/general', 'settings:read'),
+    node('legal_settings', '/settings/legal', 'settings:read'),
+    node('branding_settings', '/settings/branding', 'settings:read'),
+    node('numbering_settings', '/settings/numbering', 'settings:read'),
+    node('data_retention', '/settings/data-retention', 'settings:read'),
     node('discount_settings', '/settings/discounts', 'discounts:read'),
     node('media_settings', '/settings/media', 'assets:read'),
     node('image_presets', '/settings/media/presets', 'assets:read'),

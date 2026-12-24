@@ -1,7 +1,8 @@
 import type { Navigation } from '@commerce/contracts';
 import type { MessageDescriptor } from '../../../shared/i18n';
 import type { StoreLocation } from '../../dashboard';
-import { navItemMessages, navSectionMessages } from '../messages';
+import { navSectionMessages } from '../messages';
+import { navItemLabel } from './nav-label';
 import { navItemHref } from './nav-links';
 
 export type NavTarget = { id: string; label: string; group: string; href: string };
@@ -16,10 +17,9 @@ export function navTargets(
     const sectionMessage = navSectionMessages[section.key];
     const group = sectionMessage ? t(sectionMessage) : section.key;
     return section.items.map((item) => {
-      const message = item.label_key ? navItemMessages[item.key] : undefined;
       return {
         id: item.key,
-        label: message ? t(message) : (item.label ?? item.key),
+        label: navItemLabel(item, t),
         group,
         href: navItemHref(location, item),
       };

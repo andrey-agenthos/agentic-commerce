@@ -1,24 +1,30 @@
-import type { Navigation, NavItem } from '@commerce/contracts';
-import { useLocation, useRouter } from '@tanstack/react-router';
+import type { Navigation } from '@commerce/contracts';
+import { useLocation } from '@tanstack/react-router';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { cn, useSidebar } from '../../../shared/ui';
-import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { activeItemKey, navItemHref } from '../lib/nav-links';
+import { useT } from '../../../shared/i18n';
+import { activeItemKey, isSettingsPath, navItemHref } from '../lib/nav-links';
 import { navIcon, sectionIcon } from '../lib/nav-icons';
-import { navItemMessages, navSectionMessages, navUiMessages } from '../messages';
-import type { StoreLocation } from '../../dashboard';
+import { navItemLabel } from '../lib/nav-label';
+import { navSectionMessages, navUiMessages } from '../messages';
+import { storeHref, type StoreLocation } from '../../dashboard';
+import { NavAnchor } from './nav-anchor';
+import { NavMarker } from './nav-marker';
 
 type NavSidebarProps = { navigation: Navigation; location: StoreLocation };
+
+const linkClass =
+  'text-muted-fg hover:bg-subtle hover:text-fg aria-[current=page]:bg-bg aria-[current=page]:text-fg group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm aria-[current=page]:font-medium';
 
 /**
  * The grouped navigation inside the dark sidebar (F25 12.2; design README §2): group labels, items
  * with icons, badges and Upgrade tags. The active item is a lighter tile.
+ * Settings is a single link: its pages are the cards of the Settings page.
  * In the 56 px rail only the icons remain.
  */
 export function NavSidebar({ navigation, location }: NavSidebarProps) {
   const t = useT();
-  const router = useRouter();
   const { pathname } = useLocation();
   const { collapsed } = useSidebar();
   // Sections the user opened; every section starts folded. In the icon rail nothing is folded.
@@ -29,13 +35,6 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
     pathname,
   );
 
-  function label(item: NavItem): string {
-    const message: MessageDescriptor | undefined = item.label_key
-      ? navItemMessages[item.key]
-      : undefined;
-    return message ? t(message) : (item.label ?? item.key);
-  }
-
   return (
     <nav
       aria-label={t(navUiMessages.label)}
@@ -43,8 +42,24 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
     >
       {navigation.sections.map((section) => {
         const heading = navSectionMessages[section.key];
+        const headingText = heading ? t(heading) : section.key;
         const headingId = `nav-section-${section.key}`;
         const SectionIcon = sectionIcon(section.key);
+        if (section.key === 'settings') {
+          return (
+            <div key={section.key} className="mt-3 first:mt-0">
+              <NavAnchor
+                href={storeHref(location, '/settings')}
+                aria-current={isSettingsPath(location, pathname) ? 'page' : undefined}
+                title={collapsed ? headingText : undefined}
+                className={cn(linkClass, 'font-medium', collapsed && 'justify-center')}
+              >
+                <SectionIcon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+                <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>{headingText}</span>
+              </NavAnchor>
+            </div>
+          );
+        }
         const isFolded = !collapsed && section.key !== 'home' && !opened.has(section.key);
         return (
           <section key={section.key} aria-labelledby={headingId} className="mt-3 first:mt-0">
@@ -62,9 +77,7 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
                   className="text-muted-fg hover:bg-subtle hover:text-fg flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm font-medium"
                 >
                   <SectionIcon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
-                  <span className="flex-1 truncate text-left">
-                    {heading ? t(heading) : section.key}
-                  </span>
+                  <span className="flex-1 truncate text-left">{headingText}</span>
                   <ChevronDown
                     aria-hidden="true"
                     className={cn('size-4 shrink-0 transition-transform', isFolded && '-rotate-90')}
@@ -81,45 +94,24 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
               )}
             >
               {section.items.map((item) => {
-                const href = navItemHref(location, item);
                 // Only top-level entries carry an icon (Home items, section rows); children do not.
                 // In the icon rail the hierarchy is gone and the icon is all that remains.
                 const Icon = section.key === 'home' || collapsed ? navIcon(item.key) : null;
-                const text = label(item);
+                const text = navItemLabel(item, t);
                 return (
                   <li key={item.key}>
-                    <a
-                      href={href}
+                    <NavAnchor
+                      href={navItemHref(location, item)}
                       aria-current={item.key === active ? 'page' : undefined}
                       title={collapsed ? text : undefined}
-                      onClick={(event) => {
-                        if (event.defaultPrevented || event.button !== 0) return;
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-                          return;
-                        event.preventDefault();
-                        void router.navigate({ href });
-                      }}
-                      className={cn(
-                        'text-muted-fg hover:bg-subtle hover:text-fg aria-[current=page]:bg-bg aria-[current=page]:text-fg group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm aria-[current=page]:font-medium',
-                        collapsed && 'justify-center',
-                      )}
+                      className={cn(linkClass, collapsed && 'justify-center')}
                     >
                       {Icon ? (
                         <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
                       ) : null}
                       <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>{text}</span>
-                      {collapsed ? null : item.upsell ? (
-                        <span className="border-border-strong rounded-sm border px-1 text-[11px]">
-                          {t(navUiMessages.upgrade)}
-                        </span>
-                      ) : item.badge ? (
-                        <span className="num bg-subtle text-muted-fg rounded-full px-1.5">
-                          {item.badge.capped
-                            ? t(navUiMessages.badgeCapped, { count: item.badge.count })
-                            : item.badge.count}
-                        </span>
-                      ) : null}
-                    </a>
+                      {collapsed ? null : <NavMarker item={item} />}
+                    </NavAnchor>
                   </li>
                 );
               })}

@@ -15,7 +15,7 @@ describe('navigation (AC-F25-01)', () => {
     const sections = nav
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.textContent);
-    expect(sections).toEqual(['Orders', 'Customers', 'Configuration']);
+    expect(sections).toEqual(['Orders', 'Customers']);
     expect(nav.getByRole('link', { name: 'Home' })).toBeInTheDocument();
     expect(nav.getByRole('link', { name: 'Orders' })).toBeInTheDocument();
     expect(nav.queryByRole('link', { name: 'Draft orders' })).toBeNull();
@@ -24,7 +24,8 @@ describe('navigation (AC-F25-01)', () => {
       expect(nav.getByRole('link', { name })).toBeInTheDocument();
     }
     expect(nav.queryByRole('link', { name: 'Products' })).toBeNull();
-    expect(nav.getByRole('link', { name: 'Staff alerts' })).toBeInTheDocument();
+    expect(nav.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    expect(nav.queryByRole('link', { name: 'Staff alerts' })).toBeNull();
   });
 
   it('marks the current page and navigates without a reload', async () => {
@@ -98,8 +99,8 @@ describe('navigation messages', () => {
 
 describe('navigation links', () => {
   it('opens the personal account outside the store, carrying the environment', async () => {
-    renderDashboard('/demo/webshop/staging', { permissions: [] });
-    const link = within(await sidebar()).getByRole('link', { name: 'Staff alerts' });
+    renderDashboard('/demo/webshop/staging/settings', { permissions: [] });
+    const link = await screen.findByRole('link', { name: 'Staff alerts' });
     expect(link).toHaveAttribute('href', '/account/notifications?env=staging');
   });
 });
