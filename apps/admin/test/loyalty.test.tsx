@@ -1,368 +1,27 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { renderDashboard } from './dashboard-fixture';
-
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-const BASE = '/demo/webshop/production';
-
-const PROGRAM = {
-  id: 'lpg_1',
-  status: 'draft',
-  name: 'Olymp Club',
-  points_name: 'stars',
-  points_name_singular: 'star',
-  enrollment_mode: 'automatic',
-  require_marketing_consent_to_enroll: false,
-  allow_guest_earning_claim: true,
-  guest_claim_lookback_days: 90,
-  earn_basis_tax_mode: 'net',
-  earn_include_shipping: false,
-  earn_exclude_gift_card_tender: true,
-  earn_exclude_store_credit_tender: false,
-  earn_excluded_product_kinds: ['gift_card'],
-  earn_trigger: 'order_paid',
-  rounding_mode: 'floor',
-  pending_mode: 'return_window',
-  pending_days: 0,
-  delivery_fallback_days: 14,
-  expiry_policy: 'fixed_lot',
-  expiry_months: 12,
-  inactivity_months: null,
-  inactivity_activity_types: ['earn_purchase', 'redeem'],
-  expiry_warning_days: [30, 7],
-  negative_balance_policy: 'allow_debt',
-  max_points_per_order: null,
-  max_balance: null,
-  restore_points_on_order_cancel: true,
-  restore_points_on_refund: true,
-  restored_expired_grace_days: 30,
-  tier_metric: 'points',
-  tier_period: 'rolling_12_months',
-  tier_count_adjustments: false,
-  tier_spend_currency: null,
-  tier_retention_months: 12,
-  tier_grace_days: 30,
-  tier_downgrade_mode: 'to_qualified',
-  liability_currency: 'PLN',
-  liability_point_value_amount: '0.0100',
-  expected_breakage_percent: null,
-  terms_url: null,
-  description: null,
-  launched_at: null,
-  paused_at: null,
-  channels: [
-    {
-      channel_id: 'chn_pl_prod',
-      currency: 'PLN',
-      is_enabled: true,
-      is_redemption_enabled: true,
-      earn_points_per_unit: '12.0000',
-      point_value_amount: '0.0100',
-      min_redeem_points: 0,
-      redeem_step_points: 1,
-      max_redeem_percent_of_order: '100.0000',
-      min_order_amount_for_redeem: null,
-      return_rate_percent: '12.00',
-      version: 1,
-      updated_at: '2026-12-20T10:00:00.000Z',
-    },
-  ],
-  member_counts: { active: 2, suspended: 0, opted_out: 1, closed: 0 },
-  metadata: {},
-  version: 1,
-  created_at: '2026-12-20T10:00:00.000Z',
-  updated_at: '2026-12-20T10:00:00.000Z',
-};
-const MEMBER = {
-  id: 'lmb_1',
-  customer_id: 'cus_1',
-  customer: { email: 'ana@example.com', first_name: 'Ana', last_name: 'Kovač' },
-  status: 'active',
-  enrolled_at: '2026-12-20T10:00:00.000Z',
-  enrollment_source: 'auto_signup',
-  suspended_reason: null,
-  opted_out_at: null,
-  closed_at: null,
-  balance_available: 120,
-  balance_pending: 30,
-  balance_held: 0,
-  points_debt: 0,
-  lifetime_points_earned: 150,
-  lifetime_points_redeemed: 0,
-  lifetime_points_expired: 0,
-  tier_id: null,
-  tier_achieved_at: null,
-  tier_valid_until: null,
-  tier_grace_until: null,
-  tier_locked_until: null,
-  tier_qualifying_value: '0',
-  next_expiry_on: null,
-  next_expiry_points: null,
-  last_activity_at: null,
-  version: 1,
-  created_at: '2026-12-20T10:00:00.000Z',
-  updated_at: '2026-12-20T10:00:00.000Z',
-};
-const PAGE_INFO = {
-  has_next_page: false,
-  has_previous_page: false,
-  start_cursor: null,
-  end_cursor: null,
-};
-
-const RULE = {
-  id: 'ler_1',
-  name: 'purchase',
-  description: null,
-  rule_type: 'purchase',
-  award_mode: 'per_currency_unit',
-  points_fixed: null,
-  points_per_unit_override: null,
-  multiplier: null,
-  scope: 'order',
-  conditions: {},
-  stacking: 'max',
-  priority: 100,
-  is_active: true,
-  starts_at: null,
-  ends_at: null,
-  cap_count_per_member: null,
-  cap_points_per_member: null,
-  cap_period: null,
-  budget_points_total: null,
-  awarded_points_total: 1200,
-  awarded_count: 3,
-  pending_override: 'program_default',
-  expiry_months_override: null,
-  show_in_storefront: true,
-  storefront_action: null,
-  is_system: true,
-  version: 1,
-  created_at: '2026-12-20T10:00:00.000Z',
-  updated_at: '2026-12-20T10:00:00.000Z',
-};
-
-const TIER = {
-  id: 'ltr_1',
-  program_id: 'lpg_1',
-  name: 'Base',
-  description: null,
-  rank: 0,
-  threshold_value: '0',
-  retention_threshold_value: null,
-  is_invite_only: false,
-  earn_multiplier: '1.000',
-  benefits: {},
-  color_hex: null,
-  status: 'active',
-  member_count: 12,
-  version: 1,
-  created_at: '2026-12-20T10:00:00.000Z',
-  updated_at: '2026-12-20T10:00:00.000Z',
-};
-
-const REWARD = {
-  id: 'lrw_1',
-  name: 'Majica',
-  description: null,
-  reward_type: 'custom',
-  points_cost: 300,
-  value_by_currency: null,
-  percent_value: null,
-  max_discount_by_currency: null,
-  free_product_variant_ids: [],
-  voucher_template_id: null,
-  voucher_validity_days: 90,
-  min_order_by_currency: null,
-  redeem_in: 'account',
-  channel_ids: null,
-  tier_ids: null,
-  min_tier_rank: null,
-  max_per_member: null,
-  limit_period: null,
-  stock_total: 5,
-  redeemed_count: 1,
-  refund_points_on_expiry: false,
-  status: 'active',
-  starts_at: null,
-  ends_at: null,
-  sort: 0,
-  fulfillment_instructions: null,
-  version: 1,
-  created_at: '2026-12-20T10:00:00.000Z',
-  updated_at: '2026-12-20T10:00:00.000Z',
-};
-
-const REDEMPTION = {
-  id: 'lrd_1',
-  member_id: 'lmb_1',
-  customer_id: 'cus_1',
-  reward_id: 'lrw_1',
-  reward_name: 'Majica',
-  redemption_type: 'custom',
-  status: 'pending_fulfillment',
-  points: 300,
-  points_restored: 0,
-  channel_id: null,
-  currency: 'BAM',
-  discount_amount: null,
-  checkout_id: null,
-  order_id: null,
-  voucher_code_id: null,
-  gift_card_id: null,
-  store_credit_account_id: null,
-  issued_expires_at: null,
-  ledger_entry_id: 'lle_1',
-  fulfilled_note: null,
-  cancel_reason: null,
-  created_at: '2026-12-21T10:00:00.000Z',
-  updated_at: '2026-12-21T10:00:00.000Z',
-};
-
-const REFERRAL_PROGRAM = {
-  id: 'rfp_1',
-  loyalty_program_id: 'lpg_1',
-  status: 'active',
-  referrer_reward: { type: 'points', points: 500 },
-  referee_reward: { type: 'store_credit', amount_by_currency: { PLN: '5.00' } },
-  referee_reward_timing: 'on_signup',
-  min_order_by_currency: { PLN: '100.00' },
-  require_return_window_passed: true,
-  qualification_window_days: 60,
-  new_customers_only: true,
-  max_rewards_per_referrer: null,
-  cap_period: null,
-  fraud_settings: {
-    block_disposable_email: true,
-    normalize_email: true,
-    checks: {},
-    velocity: { max_referrals_per_referrer_per_day: 10 },
-    weights: {},
-    hold_threshold: 40,
-    reject_threshold: 80,
-    auto_reject: false,
-  },
-  code_prefix: null,
-  code_length: 8,
-  share_url_template: '{storefront_url}/?ref={code}',
-  share_message: null,
-  terms_url: null,
-  version: 1,
-  created_at: '2026-12-20T10:00:00.000Z',
-  updated_at: '2026-12-20T10:00:00.000Z',
-};
-
-const REFERRAL = {
-  id: 'rfl_1',
-  code: 'ANNA7KQ2',
-  referrer_customer_id: 'cus_1',
-  referee_customer_id: 'cus_2',
-  referee_email: 'nina@mailinator.com',
-  source: 'code_at_signup',
-  status: 'on_hold',
-  qualifying_order_id: 'ord_1',
-  qualifies_at: null,
-  qualified_at: null,
-  rewarded_at: null,
-  rejected_at: null,
-  expires_at: '2027-02-20T10:00:00.000Z',
-  fraud_score: 30,
-  fraud_signals: [{ signal: 'disposable_email', weight: 30, detail: 'mailinator.com' }],
-  review_decision: null,
-  review_note: null,
-  rejected_reason: null,
-  referrer_reward: { type: 'points', points: 500 },
-  referee_reward: { type: 'none' },
-  referee_reward_issued_at: null,
-  version: 1,
-  created_at: '2026-12-21T10:00:00.000Z',
-  updated_at: '2026-12-21T10:00:00.000Z',
-};
-
-type Call = { url: string; body: unknown };
-
-function render(program: unknown, permissions: string[], calls: Call[] = []) {
-  return renderDashboard(`${BASE}/loyalty`, {
-    permissions,
-    handle: (url, init) => {
-      if (!url.startsWith('/env/api/loyalty') && !url.startsWith('/env/api/referrals')) {
-        return undefined;
-      }
-      calls.push({
-        url,
-        body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
-      });
-      if (url.startsWith('/env/api/loyalty/program/activate')) {
-        return json(200, { ...PROGRAM, status: 'active', enrolled_count: 2 });
-      }
-      if (url.startsWith('/env/api/loyalty/program') && init?.method === 'POST') {
-        return json(201, PROGRAM);
-      }
-      if (url.startsWith('/env/api/loyalty/program')) {
-        return program === null
-          ? json(404, { errors: [{ code: 'NOT_FOUND', message: 'Not found' }] })
-          : json(200, program);
-      }
-      if (url.startsWith('/env/api/loyalty/points/adjust')) {
-        return json(200, {
-          ledger_entry_id: 'lle_1',
-          balance_after: { available: 370, pending: 0, held: 0 },
-        });
-      }
-      if (url.includes('/suspend')) return json(200, { ...MEMBER, status: 'suspended' });
-      if (url.startsWith('/env/api/referrals/program') && init?.method === 'POST') {
-        return json(201, REFERRAL_PROGRAM);
-      }
-      if (url.startsWith('/env/api/referrals/program')) {
-        return json(200, REFERRAL_PROGRAM);
-      }
-      if (url.includes('/approve'))
-        return json(200, { ...REFERRAL, status: 'awaiting_qualification' });
-      if (url.startsWith('/env/api/referrals')) {
-        return json(200, { items: [REFERRAL], page_info: PAGE_INFO });
-      }
-      if (url.startsWith('/env/api/loyalty/rewards') && init?.method === 'POST') {
-        return json(201, { ...REWARD, id: 'lrw_2' });
-      }
-      if (url.startsWith('/env/api/loyalty/rewards')) {
-        return json(200, { items: [REWARD], page_info: PAGE_INFO });
-      }
-      if (url.startsWith('/env/api/loyalty/redemptions') && url.includes('/fulfil')) {
-        return json(200, { ...REDEMPTION, status: 'fulfilled' });
-      }
-      if (url.startsWith('/env/api/loyalty/redemptions')) {
-        return json(200, { items: [REDEMPTION], page_info: PAGE_INFO });
-      }
-      if (url.startsWith('/env/api/loyalty/tiers') && init?.method === 'POST') {
-        return json(201, { ...TIER, id: 'ltr_2', name: 'Gold', rank: 1, member_count: 0 });
-      }
-      if (url.startsWith('/env/api/loyalty/tiers')) {
-        return json(200, { items: [TIER], page_info: PAGE_INFO });
-      }
-      if (url.startsWith('/env/api/loyalty/earn-rules') && init?.method === 'POST') {
-        return json(201, { ...RULE, id: 'ler_2', is_system: false });
-      }
-      if (url.startsWith('/env/api/loyalty/earn-rules')) {
-        return json(200, { items: [RULE], page_info: PAGE_INFO });
-      }
-      return json(200, { items: [MEMBER], page_info: PAGE_INFO });
-    },
-  });
-}
+import { PROGRAM, renderLoyalty as render, type Call } from './loyalty-fixture';
 
 describe('loyalty dashboard (F20 §12)', () => {
-  it('sets up a draft program when there is none', async () => {
-    const calls: Call[] = [];
-    render(null, ['loyalty:read', 'loyalty:write'], calls);
-    const form = await screen.findByTestId('loyalty-setup');
-    await userEvent.type(within(form).getByLabelText('Program name'), 'Olymp Club');
-    await userEvent.click(within(form).getByRole('button', { name: 'Create program' }));
-    await waitFor(() => {
-      expect(
-        calls.find((call) => call.url === '/env/api/loyalty/program' && call.body !== null)?.body,
-      ).toMatchObject({ name: 'Olymp Club', points_name: 'points', enrollment_mode: 'automatic' });
-    });
+  it('offers the setup templates when there is no program (F20.15)', async () => {
+    const { router } = render(null, ['loyalty:read', 'loyalty:write']);
+    const templates = await screen.findByTestId('loyalty-templates');
+    expect(within(templates).getByText('Reward repeat customers')).toBeTruthy();
+    for (const name of ['Simple points', 'Tiered club', 'VIP by spend', 'Start from scratch']) {
+      expect(within(templates).getByRole('button', { name: `Use ${name}` })).toBeTruthy();
+    }
+    await userEvent.click(within(templates).getByRole('button', { name: 'Use Tiered club' }));
+    expect(await screen.findByTestId('loyalty-wizard')).toBeTruthy();
+    expect(router.state.location.search).toMatchObject({ template: 'tiered' });
+  });
+
+  it('asks for loyalty:write before setting up', async () => {
+    render(null, ['loyalty:read']);
+    expect(
+      await screen.findByText('Ask someone with the loyalty:write permission to set it up.'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use Simple points' })).toBeNull();
   });
 
   it('activates with the backfill and flags a high-cost channel', async () => {
@@ -418,6 +77,8 @@ describe('loyalty dashboard (F20 §12)', () => {
     const form = await screen.findByTestId('loyalty-adjust');
     await userEvent.type(within(form).getByLabelText('Points'), '250');
     expect(form.textContent).toContain('New available balance: 370');
+    await userEvent.click(within(form).getByRole('combobox', { name: 'Reason' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Goodwill' }));
     await userEvent.click(within(form).getByRole('button', { name: 'Adjust' }));
     await waitFor(() => {
       expect(calls.find((call) => call.url.includes('/points/adjust'))?.body).toMatchObject({
@@ -578,5 +239,54 @@ describe('loyalty dashboard (F20 §12)', () => {
         expected_version: 1,
       });
     });
+  });
+
+  it('shows the overview KPIs, liability, alerts and top lists (F20.13)', async () => {
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'analytics:read']);
+    const kpis = await screen.findByTestId('loyalty-kpis');
+    expect(within(kpis).getByText('Points redeemed')).toBeTruthy();
+    expect(within(kpis).getByText('Outstanding liability')).toBeTruthy();
+    expect(kpis.textContent).toContain('50,000.00');
+    expect(kpis.textContent).toContain('Expected after breakage');
+    const alerts = screen.getByTestId('loyalty-alerts');
+    expect(within(alerts).getByText('1 referral waits for review')).toBeTruthy();
+    expect(within(alerts).getByText('2 rewards wait to be delivered')).toBeTruthy();
+    expect(within(screen.getByTestId('loyalty-top-rewards')).getByText('Majica')).toBeTruthy();
+    expect(within(screen.getByTestId('loyalty-funnel')).getByText('Link clicks')).toBeTruthy();
+    expect(
+      within(await screen.findByTestId('loyalty-overview-tiers')).getByText('Gold'),
+    ).toBeTruthy();
+  });
+
+  it('reports liability by tier, the points flow and tier changes (F20.13)', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'analytics:read'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Reports' }));
+    const liability = await screen.findByTestId('loyalty-liability');
+    expect(await within(liability).findByText('Outstanding points')).toBeTruthy();
+    expect(liability.textContent).toContain('Expected after 20 % breakage');
+    await userEvent.click(within(liability).getByRole('combobox', { name: 'Group by' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Tier' }));
+    const groups = await screen.findByTestId('loyalty-liability-groups');
+    expect(within(groups).getByText('Base')).toBeTruthy();
+    expect(calls.some((call) => call.url.includes('group_by=tier'))).toBe(true);
+    const flow = await screen.findByTestId('loyalty-flow-table');
+    expect(within(flow).getByText('Total')).toBeTruthy();
+    expect(flow.textContent).toContain('1,200');
+    const movements = await screen.findByTestId('loyalty-movements');
+    expect(within(movements).getByText('Gold')).toBeTruthy();
+  });
+
+  it('hides the liability report without analytics:read (F20.13)', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Reports' }));
+    expect(
+      await screen.findByText('The liability report needs the analytics:read permission as well.'),
+    ).toBeTruthy();
+    expect(await screen.findByTestId('loyalty-flow-table')).toBeTruthy();
+    expect(calls.some((call) => call.url.includes('/reports/liability'))).toBe(false);
   });
 });

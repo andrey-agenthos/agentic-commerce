@@ -37,7 +37,6 @@ import { Route as OOrgSlugSettingsRouteImport } from './routes/o.$orgSlug.settin
 import { Route as OrgSlugStoreSlugEnvSlugIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.index'
 import { Route as OrgSlugStoreSlugEnvSlugSplatRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.$'
 import { Route as OrgSlugStoreSlugEnvSlugDeliverabilityRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.deliverability'
-import { Route as OrgSlugStoreSlugEnvSlugLoyaltyRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.loyalty'
 import { Route as OrgSlugStoreSlugEnvSlugMessagesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.messages'
 import { Route as OrgSlugStoreSlugEnvSlugSegmentsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.segments'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings'
@@ -80,6 +79,8 @@ import { Route as OrgSlugStoreSlugEnvSlugInventoryIndexRouteImport } from './rou
 import { Route as OrgSlugStoreSlugEnvSlugInventoryAdjustRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.adjust'
 import { Route as OrgSlugStoreSlugEnvSlugInventoryMovementsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.movements'
 import { Route as OrgSlugStoreSlugEnvSlugInventoryNotifyMeRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.inventory.notify-me'
+import { Route as OrgSlugStoreSlugEnvSlugLoyaltyIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.loyalty.index'
+import { Route as OrgSlugStoreSlugEnvSlugLoyaltySetupRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.loyalty.setup'
 import { Route as OrgSlugStoreSlugEnvSlugMediaIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.media.index'
 import { Route as OrgSlugStoreSlugEnvSlugMediaAssetIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.media.$assetId'
 import { Route as OrgSlugStoreSlugEnvSlugMenusIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.menus.index'
@@ -131,6 +132,7 @@ import { Route as OrgSlugStoreSlugEnvSlugVouchersVoucherIdRouteImport } from './
 import { Route as OrgSlugStoreSlugEnvSlugVouchersNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.vouchers.new'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.index'
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.$connectionId'
+import { Route as OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.loyalty.members.$memberId'
 import { Route as OrgSlugStoreSlugEnvSlugMarketingSeoIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.marketing.seo.index'
 import { Route as OrgSlugStoreSlugEnvSlugMarketingSeoAuditRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.marketing.seo.audit'
 import { Route as OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.price-lists.channel-pricing.index'
@@ -306,12 +308,6 @@ const OrgSlugStoreSlugEnvSlugDeliverabilityRoute =
   OrgSlugStoreSlugEnvSlugDeliverabilityRouteImport.update({
     id: '/deliverability',
     path: '/deliverability',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
-  } as any)
-const OrgSlugStoreSlugEnvSlugLoyaltyRoute =
-  OrgSlugStoreSlugEnvSlugLoyaltyRouteImport.update({
-    id: '/loyalty',
-    path: '/loyalty',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugMessagesRoute =
@@ -553,6 +549,18 @@ const OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute =
   OrgSlugStoreSlugEnvSlugInventoryNotifyMeRouteImport.update({
     id: '/inventory/notify-me',
     path: '/inventory/notify-me',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute =
+  OrgSlugStoreSlugEnvSlugLoyaltyIndexRouteImport.update({
+    id: '/loyalty/',
+    path: '/loyalty/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugLoyaltySetupRoute =
+  OrgSlugStoreSlugEnvSlugLoyaltySetupRouteImport.update({
+    id: '/loyalty/setup',
+    path: '/loyalty/setup',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugMediaIndexRoute =
@@ -861,6 +869,12 @@ const OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute =
     path: '/extensions/integrations/$connectionId',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute =
+  OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRouteImport.update({
+    id: '/loyalty/members/$memberId',
+    path: '/loyalty/members/$memberId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugMarketingSeoIndexRoute =
   OrgSlugStoreSlugEnvSlugMarketingSeoIndexRouteImport.update({
     id: '/marketing/seo/',
@@ -1098,7 +1112,6 @@ export interface FileRoutesByFullPath {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/deliverability': typeof OrgSlugStoreSlugEnvSlugDeliverabilityRoute
-  '/$orgSlug/$storeSlug/$envSlug/loyalty': typeof OrgSlugStoreSlugEnvSlugLoyaltyRoute
   '/$orgSlug/$storeSlug/$envSlug/messages': typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings': typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
@@ -1131,6 +1144,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/notify-me': typeof OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/setup': typeof OrgSlugStoreSlugEnvSlugLoyaltySetupRoute
   '/$orgSlug/$storeSlug/$envSlug/media/$assetId': typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
   '/$orgSlug/$storeSlug/$envSlug/menus/$menuId': typeof OrgSlugStoreSlugEnvSlugMenusMenuIdRoute
   '/$orgSlug/$storeSlug/$envSlug/merchandising/relations': typeof OrgSlugStoreSlugEnvSlugMerchandisingRelationsRoute
@@ -1176,6 +1190,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/extensions/': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/gift-cards/': typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/': typeof OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/media/': typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/menus/': typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -1192,6 +1207,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/vouchers/': typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId': typeof OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute
   '/$orgSlug/$storeSlug/$envSlug/marketing/seo/audit': typeof OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -1252,7 +1268,6 @@ export interface FileRoutesByTo {
   '/o/$orgSlug': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/deliverability': typeof OrgSlugStoreSlugEnvSlugDeliverabilityRoute
-  '/$orgSlug/$storeSlug/$envSlug/loyalty': typeof OrgSlugStoreSlugEnvSlugLoyaltyRoute
   '/$orgSlug/$storeSlug/$envSlug/messages': typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
@@ -1284,6 +1299,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/notify-me': typeof OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/setup': typeof OrgSlugStoreSlugEnvSlugLoyaltySetupRoute
   '/$orgSlug/$storeSlug/$envSlug/media/$assetId': typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
   '/$orgSlug/$storeSlug/$envSlug/menus/$menuId': typeof OrgSlugStoreSlugEnvSlugMenusMenuIdRoute
   '/$orgSlug/$storeSlug/$envSlug/merchandising/relations': typeof OrgSlugStoreSlugEnvSlugMerchandisingRelationsRoute
@@ -1329,6 +1345,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/extensions': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/gift-cards': typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty': typeof OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/media': typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/menus': typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -1345,6 +1362,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/translations': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/vouchers': typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId': typeof OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute
   '/$orgSlug/$storeSlug/$envSlug/marketing/seo/audit': typeof OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -1409,7 +1427,6 @@ export interface FileRoutesById {
   '/o/$orgSlug/': typeof OOrgSlugIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/$': typeof OrgSlugStoreSlugEnvSlugSplatRoute
   '/$orgSlug/$storeSlug/$envSlug/deliverability': typeof OrgSlugStoreSlugEnvSlugDeliverabilityRoute
-  '/$orgSlug/$storeSlug/$envSlug/loyalty': typeof OrgSlugStoreSlugEnvSlugLoyaltyRoute
   '/$orgSlug/$storeSlug/$envSlug/messages': typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings': typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
@@ -1442,6 +1459,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/inventory/adjust': typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/movements': typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/notify-me': typeof OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/setup': typeof OrgSlugStoreSlugEnvSlugLoyaltySetupRoute
   '/$orgSlug/$storeSlug/$envSlug/media/$assetId': typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
   '/$orgSlug/$storeSlug/$envSlug/menus/$menuId': typeof OrgSlugStoreSlugEnvSlugMenusMenuIdRoute
   '/$orgSlug/$storeSlug/$envSlug/merchandising/relations': typeof OrgSlugStoreSlugEnvSlugMerchandisingRelationsRoute
@@ -1487,6 +1505,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/extensions/': typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/gift-cards/': typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/inventory/': typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/': typeof OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/media/': typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/menus/': typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/orders/': typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -1503,6 +1522,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/translations/': typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/vouchers/': typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId': typeof OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute
   '/$orgSlug/$storeSlug/$envSlug/marketing/seo/audit': typeof OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new': typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -1568,7 +1588,6 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/deliverability'
-    | '/$orgSlug/$storeSlug/$envSlug/loyalty'
     | '/$orgSlug/$storeSlug/$envSlug/messages'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/$orgSlug/$storeSlug/$envSlug/settings'
@@ -1601,6 +1620,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/notify-me'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/setup'
     | '/$orgSlug/$storeSlug/$envSlug/media/$assetId'
     | '/$orgSlug/$storeSlug/$envSlug/menus/$menuId'
     | '/$orgSlug/$storeSlug/$envSlug/merchandising/relations'
@@ -1646,6 +1666,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/'
     | '/$orgSlug/$storeSlug/$envSlug/gift-cards/'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/'
     | '/$orgSlug/$storeSlug/$envSlug/media/'
     | '/$orgSlug/$storeSlug/$envSlug/menus/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
@@ -1662,6 +1683,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/vouchers/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId'
     | '/$orgSlug/$storeSlug/$envSlug/marketing/seo/audit'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
@@ -1722,7 +1744,6 @@ export interface FileRouteTypes {
     | '/o/$orgSlug'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/deliverability'
-    | '/$orgSlug/$storeSlug/$envSlug/loyalty'
     | '/$orgSlug/$storeSlug/$envSlug/messages'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/o/$orgSlug/billing/invoices'
@@ -1754,6 +1775,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/notify-me'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/setup'
     | '/$orgSlug/$storeSlug/$envSlug/media/$assetId'
     | '/$orgSlug/$storeSlug/$envSlug/menus/$menuId'
     | '/$orgSlug/$storeSlug/$envSlug/merchandising/relations'
@@ -1799,6 +1821,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions'
     | '/$orgSlug/$storeSlug/$envSlug/gift-cards'
     | '/$orgSlug/$storeSlug/$envSlug/inventory'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty'
     | '/$orgSlug/$storeSlug/$envSlug/media'
     | '/$orgSlug/$storeSlug/$envSlug/menus'
     | '/$orgSlug/$storeSlug/$envSlug/orders'
@@ -1815,6 +1838,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/translations'
     | '/$orgSlug/$storeSlug/$envSlug/vouchers'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId'
     | '/$orgSlug/$storeSlug/$envSlug/marketing/seo/audit'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
@@ -1878,7 +1902,6 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/'
     | '/$orgSlug/$storeSlug/$envSlug/$'
     | '/$orgSlug/$storeSlug/$envSlug/deliverability'
-    | '/$orgSlug/$storeSlug/$envSlug/loyalty'
     | '/$orgSlug/$storeSlug/$envSlug/messages'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/$orgSlug/$storeSlug/$envSlug/settings'
@@ -1911,6 +1934,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/inventory/adjust'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/movements'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/notify-me'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/setup'
     | '/$orgSlug/$storeSlug/$envSlug/media/$assetId'
     | '/$orgSlug/$storeSlug/$envSlug/menus/$menuId'
     | '/$orgSlug/$storeSlug/$envSlug/merchandising/relations'
@@ -1956,6 +1980,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/'
     | '/$orgSlug/$storeSlug/$envSlug/gift-cards/'
     | '/$orgSlug/$storeSlug/$envSlug/inventory/'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/'
     | '/$orgSlug/$storeSlug/$envSlug/media/'
     | '/$orgSlug/$storeSlug/$envSlug/menus/'
     | '/$orgSlug/$storeSlug/$envSlug/orders/'
@@ -1972,6 +1997,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/translations/'
     | '/$orgSlug/$storeSlug/$envSlug/vouchers/'
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
+    | '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId'
     | '/$orgSlug/$storeSlug/$envSlug/marketing/seo/audit'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/$ruleId'
     | '/$orgSlug/$storeSlug/$envSlug/price-lists/channel-pricing/new'
@@ -2218,13 +2244,6 @@ declare module '@tanstack/react-router' {
       path: '/deliverability'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/deliverability'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugDeliverabilityRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
-    }
-    '/$orgSlug/$storeSlug/$envSlug/loyalty': {
-      id: '/$orgSlug/$storeSlug/$envSlug/loyalty'
-      path: '/loyalty'
-      fullPath: '/$orgSlug/$storeSlug/$envSlug/loyalty'
-      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltyRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/messages': {
@@ -2519,6 +2538,20 @@ declare module '@tanstack/react-router' {
       path: '/inventory/notify-me'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/inventory/notify-me'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugInventoryNotifyMeRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/loyalty/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/loyalty/'
+      path: '/loyalty'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/loyalty/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltyIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/loyalty/setup': {
+      id: '/$orgSlug/$storeSlug/$envSlug/loyalty/setup'
+      path: '/loyalty/setup'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/loyalty/setup'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltySetupRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/media/': {
@@ -2876,6 +2909,13 @@ declare module '@tanstack/react-router' {
       path: '/extensions/integrations/$connectionId'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/$connectionId'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId'
+      path: '/loyalty/members/$memberId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/marketing/seo/': {
@@ -3303,7 +3343,6 @@ const OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren =
 interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
   OrgSlugStoreSlugEnvSlugDeliverabilityRoute: typeof OrgSlugStoreSlugEnvSlugDeliverabilityRoute
-  OrgSlugStoreSlugEnvSlugLoyaltyRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltyRoute
   OrgSlugStoreSlugEnvSlugMessagesRoute: typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   OrgSlugStoreSlugEnvSlugSegmentsRoute: typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   OrgSlugStoreSlugEnvSlugSettingsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
@@ -3324,6 +3363,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugInventoryAdjustRoute: typeof OrgSlugStoreSlugEnvSlugInventoryAdjustRoute
   OrgSlugStoreSlugEnvSlugInventoryMovementsRoute: typeof OrgSlugStoreSlugEnvSlugInventoryMovementsRoute
   OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute: typeof OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute
+  OrgSlugStoreSlugEnvSlugLoyaltySetupRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltySetupRoute
   OrgSlugStoreSlugEnvSlugMediaAssetIdRoute: typeof OrgSlugStoreSlugEnvSlugMediaAssetIdRoute
   OrgSlugStoreSlugEnvSlugMenusMenuIdRoute: typeof OrgSlugStoreSlugEnvSlugMenusMenuIdRoute
   OrgSlugStoreSlugEnvSlugMerchandisingRelationsRoute: typeof OrgSlugStoreSlugEnvSlugMerchandisingRelationsRoute
@@ -3355,6 +3395,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugExtensionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIndexRoute
   OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute: typeof OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute
   OrgSlugStoreSlugEnvSlugInventoryIndexRoute: typeof OrgSlugStoreSlugEnvSlugInventoryIndexRoute
+  OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute
   OrgSlugStoreSlugEnvSlugMediaIndexRoute: typeof OrgSlugStoreSlugEnvSlugMediaIndexRoute
   OrgSlugStoreSlugEnvSlugMenusIndexRoute: typeof OrgSlugStoreSlugEnvSlugMenusIndexRoute
   OrgSlugStoreSlugEnvSlugOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugOrdersIndexRoute
@@ -3370,6 +3411,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
   OrgSlugStoreSlugEnvSlugVouchersIndexRoute: typeof OrgSlugStoreSlugEnvSlugVouchersIndexRoute
   OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute
+  OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute
   OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute: typeof OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
@@ -3391,7 +3433,6 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
     OrgSlugStoreSlugEnvSlugSplatRoute: OrgSlugStoreSlugEnvSlugSplatRoute,
     OrgSlugStoreSlugEnvSlugDeliverabilityRoute:
       OrgSlugStoreSlugEnvSlugDeliverabilityRoute,
-    OrgSlugStoreSlugEnvSlugLoyaltyRoute: OrgSlugStoreSlugEnvSlugLoyaltyRoute,
     OrgSlugStoreSlugEnvSlugMessagesRoute: OrgSlugStoreSlugEnvSlugMessagesRoute,
     OrgSlugStoreSlugEnvSlugSegmentsRoute: OrgSlugStoreSlugEnvSlugSegmentsRoute,
     OrgSlugStoreSlugEnvSlugSettingsRoute:
@@ -3429,6 +3470,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugInventoryMovementsRoute,
     OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute:
       OrgSlugStoreSlugEnvSlugInventoryNotifyMeRoute,
+    OrgSlugStoreSlugEnvSlugLoyaltySetupRoute:
+      OrgSlugStoreSlugEnvSlugLoyaltySetupRoute,
     OrgSlugStoreSlugEnvSlugMediaAssetIdRoute:
       OrgSlugStoreSlugEnvSlugMediaAssetIdRoute,
     OrgSlugStoreSlugEnvSlugMenusMenuIdRoute:
@@ -3491,6 +3534,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugGiftCardsIndexRoute,
     OrgSlugStoreSlugEnvSlugInventoryIndexRoute:
       OrgSlugStoreSlugEnvSlugInventoryIndexRoute,
+    OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute:
+      OrgSlugStoreSlugEnvSlugLoyaltyIndexRoute,
     OrgSlugStoreSlugEnvSlugMediaIndexRoute:
       OrgSlugStoreSlugEnvSlugMediaIndexRoute,
     OrgSlugStoreSlugEnvSlugMenusIndexRoute:
@@ -3521,6 +3566,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugVouchersIndexRoute,
     OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute:
       OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectionIdRoute,
+    OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute:
+      OrgSlugStoreSlugEnvSlugLoyaltyMembersMemberIdRoute,
     OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute:
       OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute,
     OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute:

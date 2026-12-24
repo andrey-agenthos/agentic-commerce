@@ -2,25 +2,22 @@ import { callOperation } from '@commerce/api-client';
 import {
   loyaltyProgramActivate,
   loyaltyProgramArchive,
-  loyaltyProgramCreate,
   loyaltyProgramPause,
   loyaltyProgramResume,
   type LoyaltyProgram,
 } from '@commerce/contracts';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
-import { useState, type SubmitEvent } from 'react';
+import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
-import { useFormat, useT } from '../../../shared/i18n';
+import { useT } from '../../../shared/i18n';
 import {
   Button,
   Checkbox,
   ConfirmDialog,
   Dialog,
   EmptyPanel,
-  Input,
   PageHeader,
-  Select,
   StatusBadge,
   Tabs,
   TabsList,
@@ -30,6 +27,8 @@ import {
 } from '../../../shared/ui';
 import { loyaltyProgramQuery } from '../api/queries';
 import { MembersTab } from '../components/members-tab';
+import { OverviewTab } from '../components/overview-tab';
+import { ReportsTab } from '../components/reports-tab';
 import { ReferralsTab } from '../components/referrals-tab';
 import { RewardsTab } from '../components/rewards-tab';
 import { RulesTab } from '../components/rules-tab';
@@ -37,9 +36,12 @@ import { TiersTab } from '../components/tiers-tab';
 import { SettingsTab } from '../components/settings-tab';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
+import type { SetupTemplate } from '../lib/program-draft';
+import { LOYALTY_TABS, type LoyaltyTab } from '../lib/search';
 
 const m = loyaltyMessages;
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
+const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/loyalty/');
 
 const STATUS_TONE: Record<LoyaltyProgram['status'], StatusTone> = {
   draft: 'neutral',
@@ -47,7 +49,6 @@ const STATUS_TONE: Record<LoyaltyProgram['status'], StatusTone> = {
   paused: 'warn',
   archived: 'neutral',
 };
-const MEMBER_STATUSES = ['active', 'suspended', 'opted_out', 'closed'] as const;
 
 /** F20 §12: the loyalty program of the environment, its members and settings. */
 export function LoyaltyPage() {
@@ -58,19 +59,16 @@ export function LoyaltyPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: program } = useSuspenseQuery(loyaltyProgramQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'loyalty:write');
-  const [tab, setTab] = useState<
-    'overview' | 'members' | 'rules' | 'tiers' | 'rewards' | 'referrals' | 'settings'
-  >('overview');
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const params = route.useParams();
+  const tab: LoyaltyTab = search.tab ?? 'overview';
 
   if (program === null) {
     return (
       <>
         <PageHeader title={t(m.title)} />
-        <SetupPanel
-          environmentId={environmentId}
-          canWrite={canWrite}
-          currency={dashboard.channels[0]?.currency ?? ''}
-        />
+        <TemplatePanel canWrite={canWrite} />
       </>
     );
   }
@@ -83,6 +81,19 @@ export function LoyaltyPage() {
             <StatusBadge tone={STATUS_TONE[program.status]}>
               {t(m.status[program.status])}
             </StatusBadge>
+            {canWrite && program.status === 'draft' ? (
+              <Button
+                onClick={() => {
+                  void router.navigate({
+                    to: '/$orgSlug/$storeSlug/$envSlug/loyalty/setup',
+                    params,
+                    search: { step: 2 },
+                  });
+                }}
+              >
+                {t(m.templates.continue)}
+              </Button>
+            ) : null}
             {canWrite ? <ProgramActions environmentId={environmentId} program={program} /> : null}
           </div>
         }
@@ -91,7 +102,9 @@ export function LoyaltyPage() {
         <Tabs
           value={tab}
           onValueChange={(value) => {
-            setTab(value as typeof tab);
+            const next = LOYALTY_TABS.find((entry) => entry === value) ?? 'overview';
+            // Member filters belong to the members tab; another tab starts clean.
+            void navigate({ search: next === 'overview' ? {} : { tab: next } });
           }}
         >
           <TabsList>
@@ -101,14 +114,21 @@ export function LoyaltyPage() {
             <TabsTrigger value="tiers">{t(m.tab.tiers)}</TabsTrigger>
             <TabsTrigger value="rewards">{t(m.tab.rewards)}</TabsTrigger>
             <TabsTrigger value="referrals">{t(m.tab.referrals)}</TabsTrigger>
+            <TabsTrigger value="reports">{t(m.tab.reports)}</TabsTrigger>
             <TabsTrigger value="settings">{t(m.tab.settings)}</TabsTrigger>
           </TabsList>
         </Tabs>
-        {tab === 'overview' ? <Overview program={program} /> : null}
+        {tab === 'overview' ? (
+          <OverviewTab environmentId={environmentId} program={program} />
+        ) : null}
         {tab === 'members' ? (
           <MembersTab
             environmentId={environmentId}
             program={program}
+            filters={search}
+            onFilters={(filters) => {
+              void navigate({ search: { ...filters, tab: 'members' }, replace: true });
+            }}
             canWrite={canWrite}
             canAdjust={can(dashboard.permissions, 'loyalty:adjust_points')}
             canSeePeople={can(dashboard.permissions, 'customers:read')}
@@ -141,6 +161,12 @@ export function LoyaltyPage() {
             canReview={can(dashboard.permissions, 'loyalty:manage_referrals')}
           />
         ) : null}
+        {tab === 'reports' ? (
+          <ReportsTab
+            environmentId={environmentId}
+            canSeeLiability={can(dashboard.permissions, 'analytics:read')}
+          />
+        ) : null}
         {tab === 'settings' ? (
           <SettingsTab
             environmentId={environmentId}
@@ -154,176 +180,48 @@ export function LoyaltyPage() {
   );
 }
 
-function Overview({ program }: { program: LoyaltyProgram }) {
+/** §12.1 empty state: the headline and the template cards that open the wizard. */
+function TemplatePanel({ canWrite }: { canWrite: boolean }) {
   const t = useT();
-  const format = useFormat();
-  const total = MEMBER_STATUSES.reduce((sum, status) => sum + program.member_counts[status], 0);
-  return (
-    <div className="flex flex-col gap-4" data-testid="loyalty-overview">
-      <p className="text-muted-fg flex gap-3 text-sm">
-        <span>
-          {program.launched_at === null
-            ? t(m.overview.notLaunched)
-            : t(m.overview.launched, { date: format.dateTime(program.launched_at) })}
-        </span>
-        <span>
-          {t(m.overview.channels, { count: program.channels.filter((c) => c.is_enabled).length })}
-        </span>
-      </p>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <div className="border-border rounded border p-3">
-          <div className="text-muted-fg text-xs">{t(m.overview.members)}</div>
-          <div className="num text-xl font-semibold">{format.number(total)}</div>
-        </div>
-        {MEMBER_STATUSES.map((status) => (
-          <div key={status} className="border-border rounded border p-3">
-            <div className="text-muted-fg text-xs">{t(m.overview.memberStatus[status])}</div>
-            <div className="num text-xl font-semibold">
-              {format.number(program.member_counts[status])}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SetupPanel({
-  environmentId,
-  canWrite,
-  currency,
-}: {
-  environmentId: string;
-  canWrite: boolean;
-  currency: string;
-}) {
-  const t = useT();
-  const { show } = useToast();
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const { api } = router.options.context;
-  const [name, setName] = useState('');
-  const [pointsName, setPointsName] = useState('points');
-  const [singular, setSingular] = useState('point');
-  const [mode, setMode] = useState<'automatic' | 'opt_in'>('automatic');
-  const [liabilityCurrency, setLiabilityCurrency] = useState(currency);
-  const [pointValue, setPointValue] = useState('0.01');
-  const [problem, setProblem] = useState<string | null>(null);
-
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
-    setProblem(null);
-    try {
-      await callOperation({ ...api, environmentId }, loyaltyProgramCreate, {
-        name: name.trim(),
-        points_name: pointsName.trim(),
-        points_name_singular: singular.trim(),
-        enrollment_mode: mode,
-        liability_currency: liabilityCurrency.trim().toUpperCase(),
-        liability_point_value_amount: pointValue.trim(),
-      });
-      show({ message: t(m.setup.created) });
-      await queryClient.invalidateQueries();
-    } catch (error) {
-      setProblem(problemOf(error).message ?? t(m.failed));
-    }
-  };
-
+  const params = storeRoute.useParams();
   if (!canWrite) {
     return <EmptyPanel title={t(m.setup.title)} body={t(m.setup.noAccess)} />;
   }
+  const cards: { template: SetupTemplate; title: string; body: string }[] = [
+    { template: 'simple', title: t(m.templates.simple), body: t(m.templates.simpleBody) },
+    { template: 'tiered', title: t(m.templates.tiered), body: t(m.templates.tieredBody) },
+    { template: 'vip_spend', title: t(m.templates.vip_spend), body: t(m.templates.vip_spendBody) },
+    { template: 'scratch', title: t(m.templates.scratch), body: t(m.templates.scratchBody) },
+  ];
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="flex flex-col gap-4 p-6" data-testid="loyalty-templates">
       <EmptyPanel title={t(m.setup.title)} body={t(m.setup.body)} />
-      <form
-        className="mx-auto flex w-full max-w-lg flex-col gap-3"
-        data-testid="loyalty-setup"
-        onSubmit={(event) => {
-          void submit(event);
-        }}
-      >
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.setup.name)}
-          <Input
-            required
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-          />
-        </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.setup.pointsName)}
-            <Input
-              required
-              value={pointsName}
-              onChange={(event) => {
-                setPointsName(event.target.value);
+      <h2 className="text-center text-sm font-semibold">{t(m.templates.heading)}</h2>
+      <div className="mx-auto grid w-full max-w-4xl grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((card) => (
+          <div
+            key={card.template}
+            className="border-border bg-panel flex flex-col gap-2 rounded-lg border p-4"
+          >
+            <h3 className="text-sm font-semibold">{card.title}</h3>
+            <p className="text-muted-fg grow text-xs">{card.body}</p>
+            <Button
+              aria-label={t(m.templates.use, { template: card.title })}
+              variant={card.template === 'scratch' ? 'secondary' : 'primary'}
+              onClick={() => {
+                void router.navigate({
+                  to: '/$orgSlug/$storeSlug/$envSlug/loyalty/setup',
+                  params,
+                  search: { template: card.template },
+                });
               }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.setup.pointsNameSingular)}
-            <Input
-              required
-              value={singular}
-              onChange={(event) => {
-                setSingular(event.target.value);
-              }}
-            />
-          </label>
-        </div>
-        <p className="text-muted-fg text-xs">{t(m.setup.preview, { name: pointsName })}</p>
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.setup.enrollment)}
-          <Select
-            aria-label={t(m.setup.enrollment)}
-            value={mode}
-            onValueChange={(value) => {
-              setMode(value as typeof mode);
-            }}
-            options={[
-              { value: 'automatic', label: t(m.setup.enrollmentAutomatic) },
-              { value: 'opt_in', label: t(m.setup.enrollmentOptIn) },
-            ]}
-          />
-        </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.setup.currency)}
-            <Input
-              required
-              maxLength={3}
-              value={liabilityCurrency}
-              onChange={(event) => {
-                setLiabilityCurrency(event.target.value);
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.setup.pointValue)}
-            <Input
-              required
-              inputMode="decimal"
-              value={pointValue}
-              onChange={(event) => {
-                setPointValue(event.target.value);
-              }}
-            />
-          </label>
-        </div>
-        {problem === null ? null : (
-          <p role="alert" className="text-bad-fg text-sm">
-            {problem}
-          </p>
-        )}
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary">
-            {t(m.setup.create)}
-          </Button>
-        </div>
-      </form>
+            >
+              {card.title}
+            </Button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

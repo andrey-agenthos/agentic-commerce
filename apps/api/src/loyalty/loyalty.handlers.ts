@@ -75,7 +75,17 @@ type ProgramRow = schema.LoyaltyProgramRow;
 type ChannelRow = schema.LoyaltyProgramChannelRow;
 type MemberRow = schema.LoyaltyMemberRow;
 
-const MEMBER_SORT: SortColumns = { id: sql`m.id`, created_at: sql`m.created_at` };
+const MEMBER_SORT: SortColumns = {
+  id: sql`m.id`,
+  created_at: sql`m.created_at`,
+  enrolled_at: sql`m.enrolled_at`,
+  balance_available: sql`m.balance_available`,
+  lifetime_points_earned: sql`m.lifetime_points_earned`,
+  last_activity_at: sql`m.last_activity_at`,
+};
+/** At most this many customers match a members search (§12.3); a narrower text finds the rest. */
+const MEMBER_SEARCH_LIMIT = 1000;
+const dayEnd = (day: string) => sql`(${day}::date + 1)::timestamptz`;
 const BACKFILL_PAGE = 500;
 const MEMBER_STATUSES = ['active', 'suspended', 'opted_out', 'closed'] as const;
 
@@ -886,35 +896,100 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
     memberList: (async (input, context) => {
       const environment = environmentOf(context);
       const resolved = resolveList(input, {
-        sortable: ['created_at'],
+        sortable: [
+          'created_at',
+          'enrolled_at',
+          'balance_available',
+          'lifetime_points_earned',
+          'last_activity_at',
+        ],
         defaultSort: [{ field: 'created_at', direction: 'desc' }],
       });
       const program = await findProgram(environment.id);
-      if (!program)
-        return {
-          items: [],
-          page_info: {
-            has_next_page: false,
-            has_previous_page: false,
-            start_cursor: null,
-            end_cursor: null,
-          },
-        };
+      const empty = {
+        items: [],
+        page_info: {
+          has_next_page: false,
+          has_previous_page: false,
+          start_cursor: null,
+          end_cursor: null,
+        },
+      };
+      if (!program) return empty;
       const customer = input.customer_id ? decodePublicId('cus', input.customer_id) : null;
       if (input.customer_id && !customer) throw invalid('customer_id', 'invalid_reference');
-      const cursorQuery = {
-        op: 'loyalty_member.list',
-        filter: { status: input.status ?? null, customer },
-        sort: resolved.sort,
+      const tier = input.tier_id ? decodePublicId('ltr', input.tier_id) : null;
+      if (input.tier_id && !tier) throw invalid('tier_id', 'invalid_reference');
+      const text = resolved.search?.trim() ?? '';
+      if (text !== '' && !context.principal.permissions.has('customers:read')) {
+        throw invalid('search', 'customers_read_required');
+      }
+      const matches =
+        text === '' ? null : await deps.customers.search(environment.id, text, MEMBER_SEARCH_LIMIT);
+      if (matches?.length === 0) return empty;
+      const filter = {
+        status: input.status ?? null,
+        customer,
+        tier,
+        has_debt: input.has_debt ?? null,
+        balance_min: input.balance_min ?? null,
+        balance_max: input.balance_max ?? null,
+        expiring_within_days: input.expiring_within_days ?? null,
+        enrolled_from: input.enrolled_from ?? null,
+        enrolled_to: input.enrolled_to ?? null,
+        last_activity_from: input.last_activity_from ?? null,
+        last_activity_to: input.last_activity_to ?? null,
+        search: text === '' ? null : text,
       };
+      const cursorQuery = { op: 'loyalty_member.list', filter, sort: resolved.sort };
       const after = resolved.after
         ? context.cursors.verify(resolved.after, cursorQuery)
         : undefined;
-      const found = await db.execute<{ id: string; created_at: Date }>(sql`
-        select m.id, m.created_at from loyalty_member m
+      const found = await db.execute<{
+        id: string;
+        created_at: Date;
+        enrolled_at: Date;
+        balance_available: number;
+        lifetime_points_earned: number;
+        last_activity_at: Date | null;
+      }>(sql`
+        select m.id, m.created_at, m.enrolled_at, m.balance_available, m.lifetime_points_earned,
+          m.last_activity_at
+        from loyalty_member m
         where m.program_id = ${program.id}
           ${input.status ? sql`and m.status = ${input.status}` : sql``}
           ${customer ? sql`and m.customer_id = ${customer}` : sql``}
+          ${tier ? sql`and m.tier_id = ${tier}` : sql``}
+          ${input.has_debt === true ? sql`and m.points_debt > 0` : sql``}
+          ${input.has_debt === false ? sql`and m.points_debt = 0` : sql``}
+          ${input.balance_min === undefined ? sql`` : sql`and m.balance_available >= ${input.balance_min}`}
+          ${input.balance_max === undefined ? sql`` : sql`and m.balance_available <= ${input.balance_max}`}
+          ${
+            input.expiring_within_days === undefined
+              ? sql``
+              : sql`and m.next_expiry_on is not null
+                  and m.next_expiry_on <= current_date + ${input.expiring_within_days}::int`
+          }
+          ${input.enrolled_from ? sql`and m.enrolled_at >= ${input.enrolled_from}::date` : sql``}
+          ${input.enrolled_to ? sql`and m.enrolled_at < ${dayEnd(input.enrolled_to)}` : sql``}
+          ${
+            input.last_activity_from
+              ? sql`and m.last_activity_at >= ${input.last_activity_from}::date`
+              : sql``
+          }
+          ${
+            input.last_activity_to
+              ? sql`and m.last_activity_at < ${dayEnd(input.last_activity_to)}`
+              : sql``
+          }
+          ${
+            matches
+              ? sql`and m.customer_id in (${sql.join(
+                  matches.map((id) => sql`${id}`),
+                  sql`, `,
+                )})`
+              : sql``
+          }
           ${after ? sql`and ${keysetWhere(resolved.sort, after, MEMBER_SORT)}` : sql``}
         order by ${orderBy(resolved.sort, MEMBER_SORT)}
         limit ${resolved.first + 1}`);

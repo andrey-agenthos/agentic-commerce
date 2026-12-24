@@ -293,6 +293,8 @@ export * from './operations/delivery-options.js';
 export * from './operations/inventory-notifications.js';
 export * from './operations/loyalty.js';
 export * from './operations/referrals.js';
+export * from './operations/loyalty-reports.js';
+export * from './operations/loyalty-composites.js';
 export { INVENTORY_ERRORS, inventoryError, type InventoryErrorCode } from './inventory-errors.js';
 export * from './operations/webhook.js';
 export * from './operations/layouts.js';

@@ -332,6 +332,11 @@ describe('F20.11 referrals', () => {
     await work('paid', order(throwaway.id, '120.00'));
     const held = await referralOf(throwaway.id);
     expect(held).toMatchObject({ status: 'on_hold', fraud_score: 30 });
+    // The member page lists a customer's referrals as the friend (F20.15).
+    const asFriend = ok<{ items: Referral[] }>(
+      await call('GET', `/referrals?referee_customer_id=${throwaway.id}`),
+    );
+    expect(asFriend.items.map((item) => item.id)).toEqual([held.id]);
     expect(await app.eventsOf('referral.on_hold')).toHaveLength(1);
     const approved = ok<{ status: string; review_decision: string }>(
       await call('POST', `/referrals/${held.id}/approve`, { note: 'Poznata kupčeva sestra' }),

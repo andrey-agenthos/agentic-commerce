@@ -66,6 +66,13 @@ import {
   storefrontReferralValidateCode,
   storefrontReferralTrackClick,
   storefrontReferralApplyCode,
+  loyaltyReportLiability,
+  loyaltyReportBreakdown,
+  loyaltyReportTierDistribution,
+  loyaltyReportOverview,
+  loyaltyProgramSimulate,
+  loyaltySetupFromTemplate,
+  loyaltyMemberExplainBalance,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -82,6 +89,8 @@ import { LOYALTY_POINTS_JOB, loyaltyPointsTick } from './jobs.js';
 import { earnRuleHandlers } from './earn-rules.js';
 import { loyaltyHandlers } from './loyalty.handlers.js';
 import { referralHandlers } from './referrals.js';
+import { reportHandlers } from './reports.js';
+import { compositeHandlers } from './composites.js';
 import { rewardHandlers } from './rewards.js';
 import { tierHandlers } from './tiers.js';
 import {
@@ -94,7 +103,7 @@ import { LoyaltyCheckoutService } from './checkout-points.js';
 
 const LOYALTY_DEPENDENCIES = Symbol('LOYALTY_DEPENDENCIES');
 
-/** F20.1–F20.11: the loyalty program, tiers, rewards and redemptions, referrals, its channels, members, points ledger and points job. */
+/** F20.1–F20.14: the loyalty program, tiers, rewards and redemptions, referrals, reports, MCP composites, its channels, members, points ledger and points job. */
 @Module({})
 export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger('LoyaltyModule');
@@ -184,6 +193,16 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(storefrontReferralValidateCode, referrals.storefrontValidateCode);
     this.handlers.implement(storefrontReferralTrackClick, referrals.storefrontTrackClick);
     this.handlers.implement(storefrontReferralApplyCode, referrals.storefrontApplyCode);
+    const reports = reportHandlers();
+    this.handlers.implement(loyaltyReportLiability, reports.liability);
+    this.handlers.implement(loyaltyReportBreakdown, reports.breakdown);
+    this.handlers.implement(loyaltyReportTierDistribution, reports.tierDistribution);
+    this.handlers.implement(loyaltyReportOverview, reports.overview);
+    // F20.14: MCP composites.
+    const composites = compositeHandlers(this.handlers);
+    this.handlers.implement(loyaltyProgramSimulate, composites.simulate);
+    this.handlers.implement(loyaltySetupFromTemplate, composites.setupFromTemplate);
+    this.handlers.implement(loyaltyMemberExplainBalance, composites.explainBalance);
     this.handlers.implement(storefrontLoyaltyProgram, h.storefrontProgram);
     this.handlers.implement(storefrontLoyaltyMe, h.storefrontMe);
     this.handlers.implement(storefrontLoyaltyEnroll, h.storefrontEnroll);

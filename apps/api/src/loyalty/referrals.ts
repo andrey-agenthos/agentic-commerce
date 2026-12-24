@@ -1107,9 +1107,15 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
       if (input.referrer_customer_id && !referrer) {
         throw invalid('referrer_customer_id', 'invalid_reference');
       }
+      const referee = input.referee_customer_id
+        ? decodePublicId('cus', input.referee_customer_id)
+        : null;
+      if (input.referee_customer_id && !referee) {
+        throw invalid('referee_customer_id', 'invalid_reference');
+      }
       const cursorQuery = {
         op: 'referral.list',
-        filter: { status: input.status ?? null, referrer },
+        filter: { status: input.status ?? null, referrer, referee },
         sort: resolved.sort,
       };
       const after = resolved.after
@@ -1120,6 +1126,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         where true
           ${input.status ? sql`and r.status = ${input.status}` : sql``}
           ${referrer ? sql`and r.referrer_customer_id = ${referrer}` : sql``}
+          ${referee ? sql`and r.referee_customer_id = ${referee}` : sql``}
           ${after ? sql`and ${keysetWhere(resolved.sort, after, REFERRAL_SORT)}` : sql``}
         order by ${orderBy(resolved.sort, REFERRAL_SORT)}
         limit ${resolved.first + 1}`);

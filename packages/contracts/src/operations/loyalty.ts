@@ -10,6 +10,11 @@ const Timestamp = z.iso.datetime({ offset: true });
 const Money = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/);
 const Decimal = z.string().regex(/^\d{1,8}(\.\d{1,4})?$/);
 const Currency = z.string().regex(/^[A-Z]{3}$/);
+/** A query-string boolean: GET parameters arrive as the strings `true` and `false`. */
+const QueryBoolean = z.preprocess(
+  (value) => (value === 'true' ? true : value === 'false' ? false : value),
+  z.boolean(),
+);
 
 export const LOYALTY_PROGRAM_STATUS_VALUES = ['draft', 'active', 'paused', 'archived'] as const;
 export const LOYALTY_MEMBER_STATUS_VALUES = ['active', 'suspended', 'opted_out', 'closed'] as const;
@@ -293,10 +298,19 @@ export const loyaltyMemberList = registry.define({
   kind: 'list',
   title: 'List loyalty members',
   summary:
-    'Members of the program with their balances, newest first. Narrow by `status` or `customer_id`. The customer name and email come with `customers:read`.',
+    'Members of the program with their balances, newest first (§9.3). Narrow by `status`, `customer_id`, `tier_id`, `has_debt`, available balance (`balance_min`, `balance_max`), points expiring within `expiring_within_days`, enrollment and last activity days (UTC, inclusive) and `search` (name or email, needs `customers:read`). Sort by `created_at`, `enrolled_at`, `balance_available`, `lifetime_points_earned` or `last_activity_at`. The customer name and email come with `customers:read`.',
   input: listInput({
     status: z.enum(LOYALTY_MEMBER_STATUS_VALUES).optional(),
     customer_id: Ref.optional(),
+    tier_id: Ref.optional(),
+    has_debt: QueryBoolean.optional(),
+    balance_min: z.coerce.number().int().min(-10_000_000).max(1_000_000_000).optional(),
+    balance_max: z.coerce.number().int().min(-10_000_000).max(1_000_000_000).optional(),
+    expiring_within_days: z.coerce.number().int().min(1).max(365).optional(),
+    enrolled_from: z.iso.date().optional(),
+    enrolled_to: z.iso.date().optional(),
+    last_activity_from: z.iso.date().optional(),
+    last_activity_to: z.iso.date().optional(),
   }),
   output: listOutput(LoyaltyMemberSchema),
   permissions: ['loyalty:read'],
