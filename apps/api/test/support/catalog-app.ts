@@ -229,12 +229,18 @@ export async function startCatalogApp(options: {
     return { status: response.statusCode, body: response.json<Json>() };
   }
 
-  const eventsOf = (type: string) =>
+  /** Oldest first (ids are UUIDv7); `subjectId` keeps tests with many subjects from reading them all. */
+  const eventsOf = (type: string, subjectId?: string) =>
     inEnvironment(() =>
       db
         .select()
         .from(schema.domainEvent)
-        .where(sql`${schema.domainEvent.type} = ${type}`),
+        .where(
+          subjectId === undefined
+            ? sql`${schema.domainEvent.type} = ${type}`
+            : sql`${schema.domainEvent.type} = ${type} and ${schema.domainEvent.subject_id} = ${subjectId}`,
+        )
+        .orderBy(schema.domainEvent.id),
     );
 
   return {

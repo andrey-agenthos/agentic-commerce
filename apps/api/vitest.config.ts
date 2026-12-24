@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
   test: {
     include: ['test/**/*.test.ts'],
+    globalSetup: ['@commerce/db/testing/global-setup'],
     hookTimeout: 120_000,
     testTimeout: 30_000,
   },

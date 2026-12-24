@@ -1,5 +1,6 @@
 // Test helpers for any package that needs a real database (04 §7.4: Testcontainers, real RLS).
 // Import from '@commerce/db/testing' in tests only; it needs '@testcontainers/postgresql' as a dev dependency.
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -26,38 +27,102 @@ export type TestDatabase = {
   stop: () => Promise<void>;
 };
 
+/** Superuser URL of the server started by `global-setup.ts`; Vitest workers inherit it. */
+export const TEST_SERVER_ENV = 'COMMERCE_TEST_DATABASE_SERVER';
+
+/** Created by dev-roles.sql and migrated once per run; every test database is a copy of it. */
+const TEMPLATE_DATABASE = 'commerce';
+
+/** SQLSTATE: the file left a connection open. */
+const OBJECT_IN_USE = '55006';
+
+export type TestDatabaseServer = { superuserUrl: string; stop: () => Promise<void> };
+
 /**
  * Starts Postgres in a container, creates the 06 §2.1 roles and applies every migration as
- * commerce_owner. Call once per test file in `beforeAll` (about 3–5 s) and `stop()` in `afterAll`.
+ * commerce_owner to the template database. The data directory is in memory and nothing is synced
+ * to disk: the server never outlives the test run.
  */
-export async function startTestDatabase(): Promise<TestDatabase> {
+export async function startTestDatabaseServer(): Promise<TestDatabaseServer> {
   const container = await new PostgreSqlContainer(POSTGRES_IMAGE)
-    .withDatabase('commerce')
+    .withDatabase(TEMPLATE_DATABASE)
     .withUsername('postgres')
     .withPassword('postgres')
+    .withTmpFs({ '/var/lib/postgresql/data': 'rw' })
+    .withCommand([
+      'postgres',
+      ...[
+        'fsync=off',
+        'synchronous_commit=off',
+        'full_page_writes=off',
+        'max_connections=500',
+      ].flatMap((setting) => ['-c', setting]),
+    ])
     .start();
-  const host = container.getHost();
-  const port = container.getMappedPort(5432);
-  const url = (role: string, password: string) =>
-    `postgres://${role}:${password}@${host}:${String(port)}/commerce`;
+  const superuserUrl = `postgres://postgres:postgres@${container.getHost()}:${String(container.getMappedPort(5432))}/${TEMPLATE_DATABASE}`;
 
-  const superuserUrl = url('postgres', 'postgres');
   await withClient(superuserUrl, async (client) => {
     await client.query(await readFile(ROLES_SQL, 'utf8'));
   });
-
-  const ownerUrl = url('commerce_owner', 'commerce_owner');
-  await migrateDatabase(ownerUrl);
+  await migrateDatabase(roleUrl(superuserUrl, 'commerce_owner', TEMPLATE_DATABASE));
 
   return {
     superuserUrl,
-    ownerUrl,
-    appUrl: url('commerce_app', 'commerce_app'),
-    platformUrl: url('commerce_platform', 'commerce_platform'),
     stop: async () => {
       await container.stop();
     },
   };
+}
+
+/**
+ * Creates a migrated database that belongs to the calling test file alone. Call once per test file
+ * in `beforeAll` and `stop()` in `afterAll`. With `global-setup.ts` in the package's Vitest config
+ * it is a copy on the run's shared server; without it the file starts a server of its own.
+ */
+export async function startTestDatabase(): Promise<TestDatabase> {
+  const sharedUrl = process.env[TEST_SERVER_ENV];
+  const ownServer = sharedUrl === undefined ? await startTestDatabaseServer() : undefined;
+  const serverUrl = ownServer?.superuserUrl ?? sharedUrl ?? '';
+  // Never the template: a session there would block every other copy.
+  const maintenanceUrl = roleUrl(serverUrl, 'postgres', 'postgres');
+
+  const database = `commerce_test_${randomUUID().replaceAll('-', '')}`;
+  await withClient(maintenanceUrl, (client) =>
+    client.query(
+      `CREATE DATABASE ${database} TEMPLATE ${TEMPLATE_DATABASE} OWNER commerce_owner STRATEGY file_copy`,
+    ),
+  );
+
+  return {
+    superuserUrl: roleUrl(serverUrl, 'postgres', database),
+    ownerUrl: roleUrl(serverUrl, 'commerce_owner', database),
+    appUrl: roleUrl(serverUrl, 'commerce_app', database),
+    platformUrl: roleUrl(serverUrl, 'commerce_platform', database),
+    stop: async () => {
+      if (ownServer !== undefined) {
+        await ownServer.stop();
+        return;
+      }
+      await withClient(maintenanceUrl, async (client) => {
+        try {
+          // Waits up to 5 s for closing connections, so a pool that is still ending is not cut off.
+          await client.query(`DROP DATABASE ${database}`);
+        } catch (error) {
+          if ((error as { code?: string }).code !== OBJECT_IN_USE) throw error;
+          await client.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        }
+      });
+    },
+  };
+}
+
+/** Test passwords equal role names (dev-roles.sql). */
+function roleUrl(serverUrl: string, role: string, database: string): string {
+  const url = new URL(serverUrl);
+  url.username = role;
+  url.password = role;
+  url.pathname = `/${database}`;
+  return url.toString();
 }
 
 /** Applies all migrations in packages/db/migrations. `ownerUrl` must connect as commerce_owner. */

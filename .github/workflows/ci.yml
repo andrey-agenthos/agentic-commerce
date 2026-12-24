@@ -9,38 +9,57 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 04 §7.4: a run should take at most 5 minutes. Everything runs in parallel, one runner (4 vCPUs,
+# 16 GB) per job. When a job grows past that, split it or raise the shard count.
 jobs:
-  check:
+  static:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    # 04 §7.4: the API tests alone take 21–37 minutes depending on the runner.
-    timeout-minutes: 90
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint (all but API)
+            tasks: lint --filter=!@commerce/api --concurrency=3
+          - name: Typecheck, build (all but API)
+            tasks: typecheck build --filter=!@commerce/api --concurrency=3
+          # Each needs an 8 GB heap, so they never share a runner.
+          - name: Lint (API)
+            tasks: lint --filter=@commerce/api
+          - name: Typecheck (API)
+            tasks: typecheck --filter=@commerce/api
+          - name: Build (API)
+            tasks: build --filter=@commerce/api
     steps:
       - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run ${{ matrix.tasks }}
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
 
+  format-messages:
+    name: Format, messages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
 
       - name: Format
         run: pnpm format:check
 
-      # 04 §7: one task at a time, because typed ESLint and tsc of the API need an 8 GB heap and
-      # several at once exhaust the runner (4 vCPUs, 16 GB).
-      - name: Lint, typecheck, build
-        run: pnpm turbo run lint typecheck build --concurrency 1
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
-
-      # Tests start Postgres with Testcontainers on the runner's Docker (04 §7.4).
-      - name: Test
-        run: pnpm turbo run test --concurrency 1 -- --maxWorkers=2
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
+      - run: pnpm turbo run build --filter=@commerce/messages
 
       # F26 §8.8: every message declaration and key reference is valid. On main the extraction
       # payload (input of ui_message.sync_from_source, F26.4) is kept as a build artifact.
@@ -58,3 +77,44 @@ jobs:
           name: messages-extraction
           path: messages-extraction.json
           if-no-files-found: error
+
+  # Tests start Postgres and Redis with Testcontainers on the runner's Docker (04 §7.4).
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Test (API 1/8), filter: '--filter=@commerce/api', args: '--shard=1/8' }
+          - { name: Test (API 2/8), filter: '--filter=@commerce/api', args: '--shard=2/8' }
+          - { name: Test (API 3/8), filter: '--filter=@commerce/api', args: '--shard=3/8' }
+          - { name: Test (API 4/8), filter: '--filter=@commerce/api', args: '--shard=4/8' }
+          - { name: Test (API 5/8), filter: '--filter=@commerce/api', args: '--shard=5/8' }
+          - { name: Test (API 6/8), filter: '--filter=@commerce/api', args: '--shard=6/8' }
+          - { name: Test (API 7/8), filter: '--filter=@commerce/api', args: '--shard=7/8' }
+          - { name: Test (API 8/8), filter: '--filter=@commerce/api', args: '--shard=8/8' }
+          - { name: Test (admin 1/2), filter: '--filter=@commerce/admin', args: '--shard=1/2' }
+          - { name: Test (admin 2/2), filter: '--filter=@commerce/admin', args: '--shard=2/2' }
+          - name: Test (all others)
+            filter: --filter=!@commerce/api --filter=!@commerce/admin --concurrency=1
+            args: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run test ${{ matrix.filter }} -- --maxWorkers=4 ${{ matrix.args }}
+
+  # One result for the whole run: green only when every job above is green.
+  check:
+    if: always()
+    needs: [static, format-messages, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.static.result }} ${{ needs.format-messages.result }} ${{ needs.test.result }}" = "success success success"
