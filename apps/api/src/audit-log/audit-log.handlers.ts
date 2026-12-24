@@ -52,9 +52,15 @@ export type AuditLogDeps = {
 };
 
 /** The read code that lets a member see the history of a resource type (BR-F02-94). */
+/** Resource types whose read permission is another resource's (`product_review` → `reviews:read`). */
+const READ_BASE: Record<string, string | undefined> = {
+  product_variant: 'product',
+  product_review: 'review',
+};
+
 export function readCodeFor(resourceType: string): string | undefined {
   const known = new Set(PERMISSION_CATALOG.map((p) => p.code));
-  const base = resourceType === 'product_variant' ? 'product' : resourceType;
+  const base = READ_BASE[resourceType] ?? resourceType;
   return [`${base}s:read`, `${base}:read`].find((code) => known.has(code));
 }
 

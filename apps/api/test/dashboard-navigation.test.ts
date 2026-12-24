@@ -86,9 +86,17 @@ describe('dashboard.navigation (F25 8.1)', () => {
     }
     const all = await createNavigationService({ sources: sources() }).resolve({
       environment,
-      principal: principalWith('analytics:read', 'reports:read', 'reviews:read', 'checkouts:read'),
+      principal: principalWith('analytics:read', 'reports:read', 'checkouts:read'),
     });
     expect(all.sections.map((section) => section.key)).toEqual(['home', 'settings']);
+    // Reviews is built (F14.13): it shows once the user may read reviews.
+    const reviews = await createNavigationService({ sources: sources() }).resolve({
+      environment,
+      principal: principalWith('reviews:read'),
+    });
+    expect(
+      labels(reviews.sections.find((section) => section.key === 'customers')?.items ?? []),
+    ).toEqual(['reviews']);
   });
 
   it('honours any(…) expressions', async () => {

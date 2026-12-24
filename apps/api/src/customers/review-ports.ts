@@ -25,7 +25,15 @@ export interface ReviewPurchases {
     rules: PurchaseRules,
     orderLineId?: string,
   ): Promise<VerifiedLine | null | 'invalid_order_line'>;
+  /** The orders of order lines (raw ids), for the dashboard's link to a verified purchase. */
+  ordersOfLines(
+    environmentId: string,
+    orderLineIds: readonly string[],
+  ): Promise<Map<string, PurchaseOrder>>;
 }
+
+/** The order of a verified purchase line, as the dashboard links it. */
+export type PurchaseOrder = { orderId: string; number: string };
 
 /** Without F18 wired nobody has bought anything. */
 export class NoReviewPurchases implements ReviewPurchases {
@@ -33,6 +41,10 @@ export class NoReviewPurchases implements ReviewPurchases {
     ...args: Parameters<ReviewPurchases['verify']>
   ): Promise<VerifiedLine | null | 'invalid_order_line'> {
     return Promise.resolve(args[4] === undefined ? null : 'invalid_order_line');
+  }
+
+  ordersOfLines(): Promise<Map<string, PurchaseOrder>> {
+    return Promise.resolve(new Map<string, PurchaseOrder>());
   }
 }
 
@@ -49,6 +61,16 @@ export interface ReviewCatalog {
   products(environmentId: string, ids: readonly string[]): Promise<Map<string, ReviewedProduct>>;
   /** The product of a slug (any locale), or undefined. */
   productBySlug(environmentId: string, slug: string): Promise<ReviewedProduct | undefined>;
+  /**
+   * What the dashboard shows of the reviewed products and variants (deleted ones included, since
+   * a review outlives its product): name, slug and thumbnail asset of each product, the name of
+   * each variant. Raw ids in and out.
+   */
+  displays(
+    environmentId: string,
+    productIds: readonly string[],
+    variantIds: readonly string[],
+  ): Promise<ReviewCatalogDisplays>;
   /** variant id → product id, for the non-deleted variants among `ids`. */
   variantOwners(environmentId: string, ids: readonly string[]): Promise<Map<string, string>>;
   /** F07 `product.set_rating_cache` (F07 §9, internal): the product's rating average and count. */
@@ -59,3 +81,8 @@ export interface ReviewCatalog {
     count: number,
   ): Promise<void>;
 }
+
+export type ReviewCatalogDisplays = {
+  products: Map<string, { name: string; slug: string; thumbnailAssetId: string | null }>;
+  variants: Map<string, { name: string | null }>;
+};
