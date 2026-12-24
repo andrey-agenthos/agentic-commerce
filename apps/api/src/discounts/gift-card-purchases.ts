@@ -3,14 +3,16 @@ import { asc, db, eq, isNull, runCrossEnv, runInScope, schema, sql } from '@comm
 import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
+import { openAmountOf } from './gift-card-line.js';
 import type { giftCardHandlers } from './gift-card.handlers.js';
 import { loadSettings } from './settings.js';
 
 // F13.13 §8.11.5 purchase issuance: the worker queues paid orders and new fulfillments in
 // `gift_card_order_work`; this job reads each order through `order.get` and issues one card per
 // gift-card unit not issued yet (idempotent per order line and unit), at payment or at fulfillment
-// as `gift_card_issue_on` says. Amount: the line's gross unit price; recipient, sender, message and
-// `send_at` from the line's `metadata.gift_card` (§8.11.5 checkout line metadata).
+// as `gift_card_issue_on` says. Amount: the line's gross unit price, for an open amount the
+// `metadata.gift_card.amount` the shopper entered (checked at checkout); recipient, sender,
+// message and `send_at` from the line's `metadata.gift_card` (§8.11.5 checkout line metadata).
 // Physical cards (a gift-card line that requires shipping) are issued `pending` at payment, whatever
 // `gift_card_issue_on` says, and activated as their units are fulfilled (§7.4, §8.11.5).
 
@@ -58,7 +60,7 @@ function cardInput(order: Order, line: Line) {
   const validSend = sendAt !== null && !Number.isNaN(Date.parse(sendAt)) ? sendAt : null;
   return {
     currency: order.currency,
-    initial_balance: line.unit_price.gross,
+    initial_balance: openAmountOf(line.metadata) ?? line.unit_price.gross,
     code: null,
     is_promotional: false,
     source: 'manual' as const,

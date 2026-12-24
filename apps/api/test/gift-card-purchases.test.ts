@@ -144,6 +144,25 @@ describe('F13.13 gift card purchase issuance', () => {
     expect(issued).toHaveLength(3);
   });
 
+  it('issues an open-amount card at the amount the shopper entered (F13 §28)', async () => {
+    // The gross differs from the entered amount only to show which one the card takes.
+    const orderId = await paidOrder([
+      { gross: '92.2500', quantity: 1, gift: { amount: '75.00', recipient_name: 'Ana' } },
+      { gross: '40.0000', quantity: 1, gift: { recipient_name: 'Ivo' } },
+    ]);
+    await queue(orderId, 'paid');
+    expect(await job().tick()).toBe(2);
+    const cards = await cardsOf(orderId);
+    expect(
+      cards
+        .map((card) => [card.recipient_name, card.initial_balance_amount])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ['Ana', '75.0000'],
+      ['Ivo', '40.0000'],
+    ]);
+  });
+
   it('waits for fulfillment when the store issues on fulfillment', async () => {
     await app.inEnvironment(() =>
       db.execute(sql`update discount_settings set gift_card_issue_on = 'fulfillment'`),

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
+import { openAmountOf } from '../../discounts/gift-card-line.js';
 import { formatDecimal, roundCurrency } from '../../taxes/engine/money.js';
 import { selectionOf } from '../delivery.js';
 import type { CheckoutCatalog, CheckoutStock, CheckoutVariant } from '../ports.js';
@@ -748,6 +749,14 @@ export async function recalculate(
       base = choicePrices.get(line.id) as bigint;
       source = 'listing';
       priceListId = null;
+    } else if (variant?.isOpenAmount && line.line_kind === 'standard') {
+      // An open-amount gift card costs the amount the shopper entered (F13 §8.11.5), checked by
+      // F13 `validate_gift_card_line` when the line was added or changed.
+      const amount = openAmountOf(line.metadata);
+      base = amount === null ? ZERO : unitsOf(amount);
+      source = 'listing';
+      priceListId = null;
+      if (amount === null) problems.push(makeProblem('PRICE_UNAVAILABLE', now, refs));
     } else {
       const resolved = bases.get(line.id);
       if (resolved?.amount === null || resolved?.amount === undefined) {

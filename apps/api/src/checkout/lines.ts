@@ -10,7 +10,7 @@ import {
 } from '@commerce/contracts';
 import { db, eq, inArray, schema, sql } from '@commerce/db';
 import type { CheckoutSettings } from './settings.js';
-import { validateGiftCardLine } from '../discounts/gift-card-line.js';
+import { openAmountOf, validateGiftCardLine } from '../discounts/gift-card-line.js';
 import { actorColumns, assertStorefrontMetadata, type CheckoutRow, type LineRow } from './store.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import type {
@@ -99,8 +99,15 @@ export function assertQuantity(
 
 const decodeVariant = (ref: string): string | undefined => decodePublicId('var', ref);
 
+/** What F13 checks a gift card line against (an open amount needs `metadata.gift_card.amount`). */
+const giftCardTarget = (lc: LineContext, variant: CheckoutVariant) => ({
+  variant,
+  environmentId: lc.checkout.environment_id,
+  currency: lc.checkout.currency,
+});
+
 /** The snapshot columns of a line from its variant (refreshed again on every recalculation). */
-const snapshot = (variant: CheckoutVariant) => ({
+const snapshot = (variant: CheckoutVariant, metadata?: unknown) => ({
   variant_id: variant.variantId,
   product_id: variant.productId,
   product_name: variant.productName,
@@ -111,7 +118,10 @@ const snapshot = (variant: CheckoutVariant) => ({
   tax_class_id: variant.taxClassId,
   thumbnail_asset_id: variant.thumbnailAssetId,
   compare_at_unit_price_amount: variant.compareAt,
-  base_unit_price_amount: variant.price ?? '0',
+  // An open-amount gift card costs the amount the shopper entered (F13 §8.11.5).
+  base_unit_price_amount: variant.isOpenAmount
+    ? (openAmountOf(metadata) ?? '0')
+    : (variant.price ?? '0'),
 });
 
 async function variantsOf(
@@ -305,7 +315,7 @@ export async function addLines(
     const variant = lookup(variants, input.variant_id, `${at}.variant_id`);
     const metadata = input.metadata ?? {};
     assertStorefrontMetadata(metadata, `${at}.metadata`);
-    validateGiftCardLine(metadata, `${at}.metadata`, lc.now);
+    await validateGiftCardLine(metadata, `${at}.metadata`, lc.now, giftCardTarget(lc, variant));
     let bundle: Bundle | null = null;
     if (variant.productKind === 'bundle') {
       const cacheKey = `${variant.variantId}|${canonical(input.bundle_choices ?? null)}`;
@@ -372,7 +382,7 @@ export async function addLines(
         .insert(schema.checkoutLine)
         .values({
           checkout_id: lc.checkout.id,
-          ...snapshot(slot.variant),
+          ...snapshot(slot.variant, input.metadata),
           line_kind: slot.bundle ? 'bundle_parent' : 'standard',
           quantity: slot.quantity,
           sort_index: sortIndex,
@@ -471,6 +481,7 @@ export async function updateLines(
       continue;
     }
     let variant = line.variant_id ? variants.get(line.variant_id) : undefined;
+    const wasOpenAmount = variant?.isOpenAmount === true;
     const set: Partial<typeof schema.checkoutLine.$inferInsert> = {};
     if (input.variant_id !== undefined && line.line_kind === 'bundle_parent') {
       // BR-F15-06: another bundle variant is another composition; remove and add instead.
@@ -485,7 +496,9 @@ export async function updateLines(
           reason: 'other_product',
         });
       }
-      if (next.variantId !== line.variant_id) Object.assign(set, snapshot(next));
+      if (next.variantId !== line.variant_id) {
+        Object.assign(set, snapshot(next, input.metadata ?? line.metadata));
+      }
       variant = next;
     }
     const quantity = input.quantity ?? line.quantity;
@@ -504,10 +517,19 @@ export async function updateLines(
         await cascadeQuantity(lc, existing, line, quantity, changed);
       }
     }
-    if (input.metadata !== undefined) {
-      assertStorefrontMetadata(input.metadata, `${at}.metadata`);
-      validateGiftCardLine(input.metadata, `${at}.metadata`, lc.now);
-      set.metadata = input.metadata;
+    if (input.metadata !== undefined) assertStorefrontMetadata(input.metadata, `${at}.metadata`);
+    // Open-amount gift cards: the amount is checked again when the metadata or the variant changes.
+    const openAmount = wasOpenAmount || variant?.isOpenAmount === true;
+    if (input.metadata !== undefined || (openAmount && input.variant_id !== undefined)) {
+      const metadata = input.metadata ?? line.metadata;
+      await validateGiftCardLine(
+        metadata,
+        `${at}.metadata`,
+        lc.now,
+        variant && giftCardTarget(lc, variant),
+      );
+      if (input.metadata !== undefined) set.metadata = input.metadata;
+      if (variant?.isOpenAmount) set.base_unit_price_amount = openAmountOf(metadata) ?? '0';
     }
     if (Object.keys(set).length === 0) continue;
     await db

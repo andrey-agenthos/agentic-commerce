@@ -37,6 +37,8 @@ type Row = {
   vcl_id: string | null;
   price_amount: string | null;
   compare_at_amount: string | null;
+  open_amount_min: string | null;
+  open_amount_max: string | null;
   is_available_for_purchase: boolean | null;
   listing_updated_at: Date | string | null;
 };
@@ -55,10 +57,12 @@ function reasonOf(row: Row, now: Date): UnpurchasableReason | null {
   if (available === null || available > now) return 'not_yet_available';
   if (row.price_amount === null) return 'no_price';
   if (row.is_available_for_purchase !== true) return 'not_available_for_purchase';
-  // Fixed-denomination gift cards are bought like any variant (F13.13; F15 checks the line with
-  // F13 `validate_gift_card_line`); open amounts need a price per line and are not supported yet.
-  // Bundles are exploded by F15 with F11's composition (F11.14).
-  if (row.is_open_amount) return 'kind_not_supported';
+  // Gift cards are bought like any variant (F13.13; F15 checks the line with F13
+  // `validate_gift_card_line`); an open amount needs its bounds in the channel (BR-F07-55), the
+  // shopper's amount is the line's price. Bundles are exploded by F15 with F11's composition.
+  if (row.is_open_amount && (row.open_amount_min === null || row.open_amount_max === null)) {
+    return 'custom_amount_bounds_missing';
+  }
   return null;
 }
 
@@ -85,6 +89,7 @@ export class DbCheckoutCatalog implements CheckoutCatalog {
              c.available_for_purchase_at,
              l.id as vcl_id, l.price_amount::text as price_amount,
              l.compare_at_amount::text as compare_at_amount, l.is_available_for_purchase,
+             l.open_amount_min::text as open_amount_min, l.open_amount_max::text as open_amount_max,
              l.updated_at as listing_updated_at
       from product_variant v
       join product p on p.id = v.product_id
@@ -111,6 +116,9 @@ export class DbCheckoutCatalog implements CheckoutCatalog {
         thumbnailAssetId: row.thumbnail_asset_id,
         price: row.price_amount,
         compareAt: row.compare_at_amount,
+        isOpenAmount: row.is_open_amount,
+        openAmountMin: row.is_open_amount ? row.open_amount_min : null,
+        openAmountMax: row.is_open_amount ? row.open_amount_max : null,
         listingUpdatedAt: toDate(row.listing_updated_at)?.toISOString() ?? null,
         purchasable: reason === null,
         reason,

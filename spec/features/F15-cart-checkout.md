@@ -1718,6 +1718,12 @@ Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in 
   - Price (step 1): a parent with stored choices takes its base from F11 (`CheckoutBundles.unitPrice`, §8.10.2) over the listing prices of its component lines and, for `fixed_price`, its own step-1 base plus option surcharges and optional-component deltas of the channel. A parent without stored choices is priced as before (the managed price follows the default selection, BR-F11-20). F12 price lists do not apply to the components of a bundle with choices yet.
 - **Not yet:** the `BUNDLE_CHOICES_INVALID` / `BUNDLE_INCOMPLETE` line problems when a composition changes after the line was added (the children are kept as added).
 
+**Build notes (implementation, open-amount gift cards — F13.13)**
+
+- **Lines:** `lines_add` and `lines_update` pass the line's variant (with the checkout's environment and currency) to F13 `validate_gift_card_line`, which requires `metadata.gift_card.amount` for an open-amount variant (F07 `is_open_amount`, now on `CheckoutVariant` with the listing's `open_amount_min`/`open_amount_max`) and refuses it elsewhere (F13 §28). `lines_update` runs the check on a metadata change, as before, and also on a variant change when the old or the new variant is open-amount. The line's `base_unit_price_amount` snapshot is that amount.
+- **Pricing (§8.1 step 1):** a `standard` line of an open-amount variant takes its base from `metadata.gift_card.amount` (`price_source = listing`, no price list) instead of the listing or price-list price; without an amount it is priced 0 with `PRICE_UNAVAILABLE`. The amount is in the price hash through the line metadata. All other lines are priced as before.
+- **Reason:** the `CheckoutCatalog` reason `custom_amount_bounds_missing` (F07 AC-F07-34) joins the `VARIANT_NOT_AVAILABLE` reasons.
+
 ## 17. Open questions
 
 1. **Registry deviation**: `abandoned` modelled as flag (`abandoned_at`) rather than status; `completing` status added. Registry text for `checkout.status` should be updated.
