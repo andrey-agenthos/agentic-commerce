@@ -149,7 +149,10 @@ export function RulesTab({ search, setSearch }: ListTabProps) {
   const ordered = !search.q && !search.status && !search.trigger && !search.live;
 
   return (
-    <section aria-label={t(m.rules.title)} className="flex flex-col gap-3 overflow-y-auto p-6">
+    <section
+      aria-label={t(m.rules.title)}
+      className="mx-auto flex w-full max-w-[1120px] flex-col gap-3 p-4 lg:p-6"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-sm font-semibold">{t(m.rules.title)}</h2>
         <Input

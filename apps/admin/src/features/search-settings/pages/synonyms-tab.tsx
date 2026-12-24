@@ -91,7 +91,10 @@ function SynonymList({ search, setSearch }: ListTabProps) {
   };
 
   return (
-    <section aria-label={t(m.synonyms.title)} className="flex flex-col gap-3 p-6 pb-0">
+    <section
+      aria-label={t(m.synonyms.title)}
+      className="mx-auto flex w-full max-w-[1120px] flex-col gap-3 p-4 lg:p-6"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-sm font-semibold">{t(m.synonyms.title)}</h2>
         <Input

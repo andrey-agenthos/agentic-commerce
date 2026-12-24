@@ -1,9 +1,9 @@
 import { getRouteApi } from '@tanstack/react-router';
 import { useT } from '../../../shared/i18n';
-import { PageHeader, Select, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
+import { PageHeader, Select } from '../../../shared/ui';
 import { useSearchContext } from '../hooks/use-search-api';
 import { searchMessages as m } from '../lib/messages';
-import { SEARCH_TABS, type SearchSettingsSearch, type SearchTab } from '../lib/search-schema';
+import type { SearchSettingsSearch, SearchTab } from '../lib/search-schema';
 import { FacetsTab } from './facets-tab';
 import { FieldsTab } from './fields-tab';
 import { GeneralTab } from './general-tab';
@@ -15,7 +15,10 @@ import { SynonymsTab } from './synonyms-tab';
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/search/');
 const SCOPED: readonly SearchTab[] = ['general', 'fields', 'facets', 'synonyms'];
 
-/** `/settings/search` (F22 §12.8–§12.14): one tab per screen, the channel scope in the URL. */
+/**
+ * `/settings/search` (F22 §12.8–§12.14): one tab per screen, the channel scope in the URL. The tabs
+ * are the navigation children of Search settings, shown in the header like every settings page.
+ */
 export function SearchSettingsPage() {
   const t = useT();
   const search = route.useSearch();
@@ -49,22 +52,7 @@ export function SearchSettingsPage() {
             />
           ) : null
         }
-      >
-        <Tabs
-          value={search.tab}
-          onValueChange={(next) => {
-            void navigate({ search: { tab: next as SearchTab, channel: search.channel } });
-          }}
-        >
-          <TabsList>
-            {SEARCH_TABS.map((key) => (
-              <TabsTrigger key={key} value={key}>
-                {t(m.tabs[key])}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      </PageHeader>
+      />
       {search.tab === 'general' ? <GeneralTab key={channel} channel={channel} /> : null}
       {search.tab === 'fields' ? <FieldsTab key={channel} channel={channel} /> : null}
       {search.tab === 'facets' ? <FacetsTab key={channel} channel={channel} /> : null}

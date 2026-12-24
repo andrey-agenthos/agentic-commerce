@@ -74,7 +74,10 @@ export function RedirectsTab({ search, setSearch }: ListTabProps) {
   };
 
   return (
-    <section aria-label={t(m.redirects.title)} className="flex flex-col gap-3 overflow-y-auto p-6">
+    <section
+      aria-label={t(m.redirects.title)}
+      className="mx-auto flex w-full max-w-[1120px] flex-col gap-3 p-4 lg:p-6"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-sm font-semibold">{t(m.redirects.title)}</h2>
         <Input

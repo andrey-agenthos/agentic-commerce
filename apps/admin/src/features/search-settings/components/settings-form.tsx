@@ -11,7 +11,13 @@ import { FormProvider, useForm, useFormContext, useWatch } from 'react-hook-form
 import { WriteScope, useReadOnly } from '../../../shared/access';
 import { deepEqual } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
-import { Button, Switch } from '../../../shared/ui';
+import {
+  SettingsForm as SharedSettingsForm,
+  SettingsPageBody,
+  SettingsRow,
+  SettingsSection as SharedSettingsSection,
+} from '../../../shared/settings';
+import { Switch } from '../../../shared/ui';
 import { searchSettingsQuery } from '../api/queries';
 import { useSearchApi, useSearchContext } from '../hooks/use-search-api';
 import { errorText } from '../lib/errors';
@@ -143,50 +149,56 @@ function SettingsFormBody({
     }
   });
 
+  const saving = form.formState.isSubmitting;
+  const body = (
+    <SharedSettingsForm
+      dirty={form.formState.isDirty}
+      saving={saving}
+      writable={canWrite}
+      error={message !== null && !message.ok ? message.text : null}
+      embedded={aside !== undefined}
+      onSubmit={() => {
+        void submit();
+      }}
+      onDiscard={() => {
+        form.reset();
+        setMessage(null);
+      }}
+    >
+      {settings.reindex_required ? (
+        <p className="bg-warn-bg text-warn-fg rounded-md px-3 py-2 text-sm">
+          {t(m.scope.reindexRequired)}
+        </p>
+      ) : null}
+      {children}
+      {message?.ok ? (
+        <p role="status" className="text-sm">
+          {message.text}
+        </p>
+      ) : null}
+    </SharedSettingsForm>
+  );
+
   return (
     <ScopeContext value={scope}>
       <WriteScope writePermission="search_settings:write">
         <FormProvider {...form}>
-          <div className="flex min-h-0 flex-1 gap-6 overflow-hidden">
-            <div className="min-w-0 flex-1 overflow-y-auto">
+          {aside === undefined ? (
+            <>
               {before}
-              <form
-                aria-label={t(m.title)}
-                className="flex flex-col gap-6 p-6"
-                onSubmit={(event) => {
-                  void submit(event);
-                }}
-              >
-                {settings.reindex_required ? (
-                  <p className="bg-warn-bg text-warn-fg rounded-md px-3 py-2 text-sm">
-                    {t(m.scope.reindexRequired)}
-                  </p>
-                ) : null}
-                {children}
-                {message ? (
-                  <p
-                    role={message.ok ? 'status' : 'alert'}
-                    className={message.ok ? 'text-sm' : 'text-bad-fg text-sm'}
-                  >
-                    {message.text}
-                  </p>
-                ) : null}
-                {canWrite ? (
-                  <div>
-                    <Button type="submit" variant="primary" disabled={form.formState.isSubmitting}>
-                      {t(form.formState.isSubmitting ? m.common.saving : m.common.save)}
-                    </Button>
-                  </div>
-                ) : null}
-              </form>
+              {body}
               {after}
-            </div>
-            {aside ? (
-              <aside className="border-border w-[26rem] shrink-0 overflow-y-auto border-l p-4">
-                {aside}
-              </aside>
-            ) : null}
-          </div>
+            </>
+          ) : (
+            <SettingsPageBody className="lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start">
+              <div className="flex min-w-0 flex-col gap-8">
+                {before}
+                {body}
+                {after}
+              </div>
+              <aside className="surface-card lg:sticky lg:top-4 p-4">{aside}</aside>
+            </SettingsPageBody>
+          )}
         </FormProvider>
       </WriteScope>
     </ScopeContext>
@@ -196,13 +208,21 @@ function SettingsFormBody({
 type SettingsSectionProps = {
   section: SearchSettingsSection;
   title: string;
+  /** One or two sentences on what the section changes (shared settings layout). */
+  description?: ReactNode;
   children: ReactNode;
   /** Only on the environment default (the query log, the engine). */
   defaultOnly?: boolean;
 };
 
 /** A section of the form; on a channel it inherits until "Customize for …" is switched on. */
-export function SettingsSection({ section, title, children, defaultOnly }: SettingsSectionProps) {
+export function SettingsSection({
+  section,
+  title,
+  description,
+  children,
+  defaultOnly,
+}: SettingsSectionProps) {
   const t = useT();
   const readOnly = useReadOnly();
   const { channel, channelLabel } = useSettingsScope();
@@ -211,10 +231,9 @@ export function SettingsSection({ section, title, children, defaultOnly }: Setti
   if (defaultOnly && channel !== null) return null;
   const inherits = channel !== null && override !== true;
   return (
-    <section aria-label={title} className="border-border flex flex-col gap-3 border-t pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {channel === null ? null : (
+    <SharedSettingsSection title={title} description={description}>
+      {channel === null ? null : (
+        <SettingsRow>
           <label className="flex items-center gap-2 text-sm">
             <Switch
               checked={override === true}
@@ -225,12 +244,14 @@ export function SettingsSection({ section, title, children, defaultOnly }: Setti
             />
             {t(m.scope.customize, { channel: channelLabel })}
           </label>
-        )}
-      </div>
-      {inherits ? <p className="text-muted-fg text-xs">{t(m.scope.inherits)}</p> : null}
-      <fieldset disabled={inherits} className="flex min-w-0 flex-col gap-3">
-        {children}
-      </fieldset>
-    </section>
+          {inherits ? <p className="text-muted-fg text-xs">{t(m.scope.inherits)}</p> : null}
+        </SettingsRow>
+      )}
+      <SettingsRow>
+        <fieldset disabled={inherits} className="flex min-w-0 flex-col gap-3">
+          {children}
+        </fieldset>
+      </SettingsRow>
+    </SharedSettingsSection>
   );
 }
