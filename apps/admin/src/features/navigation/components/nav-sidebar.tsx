@@ -1,6 +1,6 @@
-import type { Navigation } from '@commerce/contracts';
+import type { Navigation, NavItem } from '@commerce/contracts';
 import { useLocation } from '@tanstack/react-router';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { cn, useSidebar } from '../../../shared/ui';
 import { useT } from '../../../shared/i18n';
@@ -20,6 +20,8 @@ const linkClass =
 /**
  * The grouped navigation inside the dark sidebar (F25 12.2; design README §2): group labels, items
  * with icons, badges and Upgrade tags. The active item is a lighter tile.
+ * Setup items (types, attributes) end their section below a divider, quiet and with a gear.
+ * Pages under an item (`children`) are not listed: the page header leads to them.
  * Settings is a single link: its pages are the cards of the Settings page.
  * In the 56 px rail only the icons remain.
  */
@@ -93,21 +95,43 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
                 !collapsed && section.key !== 'home' && 'border-border mt-px ml-4 border-l pl-2',
               )}
             >
-              {section.items.map((item) => {
+              {setupLast(section.items).map((item, index, items) => {
                 // Only top-level entries carry an icon (Home items, section rows); children do not.
                 // In the icon rail the hierarchy is gone and the icon is all that remains.
-                const Icon = section.key === 'home' || collapsed ? navIcon(item.key) : null;
+                const Icon =
+                  section.key === 'home' || collapsed
+                    ? navIcon(item.key)
+                    : item.setup
+                      ? Settings
+                      : null;
+                const startsSetup = item.setup && index > 0 && !items[index - 1]?.setup;
                 const text = navItemLabel(item, t);
                 return (
-                  <li key={item.key}>
+                  <li
+                    key={item.key}
+                    className={cn(
+                      startsSetup && !collapsed && 'border-border mt-1 border-t border-dashed pt-1',
+                    )}
+                  >
                     <NavAnchor
                       href={navItemHref(location, item)}
                       aria-current={item.key === active ? 'page' : undefined}
                       title={collapsed ? text : undefined}
-                      className={cn(linkClass, collapsed && 'justify-center')}
+                      className={cn(
+                        linkClass,
+                        collapsed && 'justify-center',
+                        item.setup && !collapsed && 'text-xs',
+                      )}
                     >
                       {Icon ? (
-                        <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+                        <Icon
+                          aria-hidden="true"
+                          className={cn(
+                            'shrink-0',
+                            item.setup && !collapsed ? 'size-3.5' : 'size-4',
+                          )}
+                          strokeWidth={1.75}
+                        />
                       ) : null}
                       <span className={cn('flex-1 truncate', collapsed && 'sr-only')}>{text}</span>
                       {collapsed ? null : <NavMarker item={item} />}
@@ -121,4 +145,9 @@ export function NavSidebar({ navigation, location }: NavSidebarProps) {
       })}
     </nav>
   );
+}
+
+/** Daily items first, then the setup items; app items arrive after both and belong to the first. */
+function setupLast(items: readonly NavItem[]): NavItem[] {
+  return [...items.filter((item) => !item.setup), ...items.filter((item) => item.setup)];
 }

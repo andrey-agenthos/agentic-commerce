@@ -11,7 +11,10 @@ export function navItemHref(location: StoreLocation, item: NavItem): string {
   return storeHref(location, item.route === '/' ? '' : item.route);
 }
 
-/** The deepest item whose route is a prefix of the current path wins (`/orders` is active on `/orders/ord_1`). */
+/**
+ * The deepest item whose route is a prefix of the current path wins (`/orders` is active on
+ * `/orders/ord_1`). A page under an item (`/vouchers` under Discounts) makes that item active.
+ */
 export function activeItemKey(
   items: readonly NavItem[],
   location: StoreLocation,
@@ -20,13 +23,17 @@ export function activeItemKey(
   const base = storeHref(location);
   let best: { key: string; length: number } | null = null;
   for (const item of items) {
-    const route = item.route.split('?')[0] ?? '';
-    if (route.startsWith('/account/')) continue;
-    const target = route === '/' ? base : `${base}${route}`;
-    const matches =
-      route === '/' ? pathname === base : pathname === target || pathname.startsWith(`${target}/`);
-    if (matches && (best === null || target.length > best.length)) {
-      best = { key: item.key, length: target.length };
+    for (const page of [item, ...item.children]) {
+      const route = page.route.split('?')[0] ?? '';
+      if (route.startsWith('/account/')) continue;
+      const target = route === '/' ? base : `${base}${route}`;
+      const matches =
+        route === '/'
+          ? pathname === base
+          : pathname === target || pathname.startsWith(`${target}/`);
+      if (matches && (best === null || target.length > best.length)) {
+        best = { key: item.key, length: target.length };
+      }
     }
   }
   return best?.key ?? null;

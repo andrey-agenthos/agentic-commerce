@@ -43,6 +43,7 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   gdpr_requests: message('shell.nav.gdpr_requests', 'GDPR requests'),
   customer_types: message('shell.nav.customer_types', 'Customer types'),
   campaigns: message('shell.nav.campaigns', 'Campaigns'),
+  discounts: message('shell.nav.discounts', 'Discounts'),
   promotions: message('shell.nav.promotions', 'Promotions'),
   vouchers: message('shell.nav.vouchers', 'Vouchers'),
   segments: message('shell.nav.segments', 'Audiences'),
@@ -103,6 +104,8 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
 
 export const navUiMessages = {
   label: defineMessage({ key: 'shell.nav.label', source: 'Main navigation' }),
+  related: defineMessage({ key: 'shell.nav.related', source: 'Pages of this area' }),
+  more: defineMessage({ key: 'shell.nav.more', source: 'More' }),
   upgrade: defineMessage({ key: 'shell.nav.upgrade', source: 'Upgrade' }),
   badgeCapped: defineMessage({ key: 'shell.nav.badge_capped', source: '{count}+' }),
   upsellTitle: defineMessage({

@@ -413,7 +413,7 @@ The guide is **completed** when all non-optional tasks are `done` (skipped tasks
 
 ### 8.1 Navigation tree resolution
 
-The navigation is declared as static data (§12.2 for the store, §12.1 for the org) where each node has `{key, label_i18n_key, route, icon, visible_if, plan_feature?, badge_source?, children[]}`. `visible_if` is a permission expression: a code, `any(codes…)`, `all(codes…)`.
+The navigation is declared as static data (§12.2 for the store, §12.1 for the org) where each node has `{key, label_i18n_key, route, icon, visible_if, plan_feature?, badge_source?, planned?, setup?, children[]}`. `planned` nodes are left out; `setup` and `children` are explained in §12.2. `visible_if` is a permission expression: a code, `any(codes…)`, `all(codes…)`.
 
 ```
 function navigation(user, env):
@@ -423,7 +423,9 @@ function navigation(user, env):
   for section in NAV:
      items = []
      for item in section.children:
-        if not eval(item.visible_if, P): continue
+        if item.planned or not eval(item.visible_if, P):
+           items += visible children of item               # they stand in the parent's place
+           continue
         node = copy(item)
         if item.plan_feature and not E.has(item.plan_feature): node.upsell = true
         node.badge = item.badge_source ? badge_value(item.badge_source, user, env) : null   # cached 60 s
@@ -668,7 +670,7 @@ All F25 operations are Admin API operations (dashboard session, PAT, or OAuth on
 | Op | Input | Output | Permission | Errors |
 |---|---|---|---|---|
 | `dashboard.context` | `environment_id` | `{ organization, store, environment {id, slug, type, region, status, banner}, user {id, name, avatar, dashboard_language, locale, timezone}, i18n (F26 `ui_i18n.bootstrap`), permissions[] (effective codes), channel_scope {restricted: bool, channel_ids[]}, channels [{id, name, slug, code, currency, color, status}], plan {key, entitlements subset}, store_settings {store_name, timezone, logo urls, weight_unit, dimension_unit}, content_locales[], default_locale, feature_flags }` | `dashboard:read` (any member with env access) | `PERMISSION_DENIED` (no env access), `ENVIRONMENT_UNAVAILABLE` (suspended/maintenance) |
-| `dashboard.navigation` | `environment_id` | `{ sections: [{ key, label_key, items: NavItem[] }] }`; `NavItem = { key, label_key \| null, label \| null (user-named pinned items), route (relative to `/{org}/{store}/{env}`; `/account/…` is absolute, opened with `?env={slug}`), icon, badge {count ≤ 99, capped} \| null, upsell, plan_feature \| null, children[] }`. The static tree is `STORE_NAVIGATION` in `@commerce/contracts`; `visible_if` is evaluated server-side with the shared permission-expression evaluator, badge counts are cached 60 s per user and environment. A plan-gated item (`upsell = true`) opens `/upgrade/{plan_feature}` (upsell page, F03 supplies the plan comparison). Not an MCP tool. | any member | |
+| `dashboard.navigation` | `environment_id` | `{ sections: [{ key, label_key, items: NavItem[] }] }`; `NavItem = { key, label_key \| null, label \| null (user-named pinned items), route (relative to `/{org}/{store}/{env}`; `/account/…` is absolute, opened with `?env={slug}`), icon, badge {count ≤ 99, capped} \| null, upsell, plan_feature \| null, setup, children[] (pages under the item, §12.2) }`. The static tree is `STORE_NAVIGATION` in `@commerce/contracts`; `visible_if` is evaluated server-side with the shared permission-expression evaluator, badge counts are cached 60 s per user and environment. A plan-gated item (`upsell = true`) opens `/upgrade/{plan_feature}` (upsell page, F03 supplies the plan comparison). Not an MCP tool. | any member | |
 | `dashboard.switch_targets` | — | `{ organizations: [{id,name,slug}], stores: [{id,organization_id,name,slug,logo_url,logo_dark_url}], environments: [{id,store_id,name,slug,type,region,status}] }` (only those the user can access; the slugs resolve the URL of §8.2 to ids). Org surface (`/org/api/dashboard/switch-targets`); `dashboard.context` is an Admin operation the SPA calls on the organization host with `X-Environment` | `dashboard:read` (authenticated) | |
 | `entity.resolve_route` | `id` (prefixed) or `external_reference` + `entity_type` | `{ entity_type, route, label }` | entity read permission | `NOT_FOUND` |
 
@@ -864,6 +866,13 @@ Personal account (`/account`, available from user menu in both dashboards; F01):
 
 Shell regions: **Header** (64 px): store switcher (logo + store name ▾), environment switcher (pill), channel filter, global search field (opens palette), job tracker icon (spinner badge with running count), notifications bell (unread count), help (docs, keyboard shortcuts, what's new, contact support), assistant toggle (✨), user menu. **Left nav** (240 px; collapsible). **Content** (max width 1440 px for forms; lists full width). **Right panel** (assistant / history / notifications drawers, 420 px, resizable 320–720).
 
+**The sidebar is short** (user decision 2026-12-24, after comparing it with Saleor's). It holds the pages staff open every day, 26 links for someone who may open everything:
+
+- **Daily links** come first in a section. **Setup links** (types, attributes: marked ⚙ below) end it, below a dashed divider, in smaller text with a gear icon (`setup` in `STORE_NAVIGATION`).
+- **Pages under a link** (marked ↳) are not in the sidebar. They open from the page header of every page in the group: as tabs next to the title when they are views of one thing (Discounts, Inventory), otherwise from a **More** menu before the page's actions (Products, Campaigns). The sidebar link stays active on them, and ⌘K finds them. A user who may open such a page but not its parent sees it in the parent's place.
+- **Pages that are not built** (marked *planned*) are hidden from everyone, in the sidebar and in ⌘K. The slice that builds the page removes the mark.
+- A new page is a tab, a page under an existing link or a card on the Settings page first; a new sidebar link needs a reason.
+
 Full left navigation (section key → items; route relative to `/{org}/{store}/{env}`):
 
 | Section (key) | Item | Route | Module | Visible if | Badge |
@@ -872,48 +881,58 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | Orders (`orders`) | Orders | `/orders` | F18 | `orders:read` | unfulfilled paid |
 | | Draft orders | `/draft-orders` | F18 | `draft_orders:read` | — |
 | | Returns | `/returns` | F18 | `returns:read` | requested |
-| | Checkouts (active & abandoned) | `/checkouts` | F15 | `checkouts:read` | — |
+| | Checkouts (active & abandoned) — *planned* | `/checkouts` | F15 | `checkouts:read` | — |
 | | *(app items `navigation.orders`)* | `/apps/{ns}/{key}` | F04 | per app | — |
-| Products (`catalog`) | Products | `/products` | F07 | `products:read` | — |
+| Catalog (`catalog`) | Products | `/products` | F07 | `products:read` | — |
+| | ↳ Tags | `/tags` | F08 | `tags:read` | — |
+| | ↳ Bundles & relations | `/merchandising/relations` | F11 | `merchandising:read` | — |
 | | Categories | `/categories` | F08 | `categories:read` | — |
 | | Collections | `/collections` | F08 | `collections:read` | — |
 | | Brands | `/brands` | F08 | `brands:read` | — |
-| | Tags | `/tags` | F08 | `tags:read` | — |
-| | Attributes | `/attributes` | F06 | `attributes:read` | — |
-| | Product types | `/product-types` | F06 | `product_types:read` | — |
+| | Inventory (tabs: Inventory · Stock movements · Notify-me requests; Transfers arrive with F10.9) | `/inventory` | F10 | `inventory:read` | low stock |
+| | ↳ Stock movements | `/inventory/movements` | F10 | `inventory:read` | — |
+| | ↳ Notify-me requests | `/inventory/notify-me` | F10 | `inventory:read` | — |
+| | Price lists (channel pricing opens from its header) | `/price-lists` | F12 | `price_lists:read` | — |
 | | Media library | `/media` | F09 | `assets:read` | — |
-| | Inventory | `/inventory` (tabs: Stock, Transfers, Adjustments, Back-in-stock requests) | F10 | `inventory:read` | low stock |
-| | Price lists | `/price-lists` (tabs: Price lists, Channel pricing) | F12 | `price_lists:read` | — |
-| | Bundles & relations | `/merchandising/relations` (alias of Marketing › Merchandising) | F11 | `merchandising:read` | — |
+| | ⚙ Product types | `/product-types` | F06 | `product_types:read` | — |
+| | ⚙ Attributes | `/attributes` | F06 | `attributes:read` | — |
 | | *(app items `navigation.catalog`)* | | F04 | | |
 | Customers (`customers`) | Customers | `/customers` | F14 | `customers:read` | — |
 | | Customer groups | `/customer-groups` | F14 | `customers:read` | — |
-| | Reviews | `/reviews` | F14 | `reviews:read` | pending |
-| | Wishlists | `/wishlists` | F14 | `customers:read` | — |
-| | GDPR requests | `/customers/gdpr-requests` | F14 | `customers:read` | open |
-| | Customer types (gear icon, below a divider — schema item) | `/customers/types` | F14 | `customers:read` | — |
+| | Reviews — *planned* | `/reviews` | F14 | `reviews:read` | pending |
+| | Wishlists — *planned* | `/wishlists` | F14 | `customers:read` | — |
+| | GDPR requests — *planned* | `/customers/gdpr-requests` | F14 | `customers:read` | open |
+| | ⚙ Customer types — *planned* | `/customers/types` | F14 | `customers:read` | — |
 | | *(app items `navigation.customers`)* | | F04 | | |
-| Marketing (`marketing`) | Campaigns (tabs: **Campaigns** · **Automations** · **One-time emails** · **Audiences** · **Calendar**; R-27, R-31; the campaigns MVP shows only Automations, One-time emails and Audiences) | `/campaigns`, `/campaigns/automations`, `/campaigns/broadcasts`, `/campaigns/audiences`, `/campaigns/calendar` (old `/automations`, `/broadcasts`, `/segments` redirect) | F19 | any of `campaigns:read`, `automations:read`, `messages:read`, `segments:read`; each tab needs its own code (Calendar: `campaigns:read`) | — |
-| | Promotions | `/promotions` | F13 | `discounts:read` | — |
-| | Vouchers | `/vouchers` | F13 | `discounts:read` | — |
-| | Message templates | `/templates` | F19 | `templates:read` | — |
-| | Loyalty | `/loyalty` | F20 | `loyalty:read` | — |
-| | Referrals | `/loyalty/referrals` | F20 | `loyalty:read` | — |
+| Marketing (`marketing`) | Campaigns (tabs: **Campaigns** · **Automations** · **One-time emails** · **Audiences** · **Calendar**; R-27, R-31; the campaigns MVP shows only Automations, One-time emails and Audiences) | `/campaigns`, `/campaigns/automations`, `/campaigns/broadcasts`, `/campaigns/audiences`, `/campaigns/calendar` (as built: `/campaigns?tab=…`; old `/segments` redirects) | F19 | any of `campaigns:read`, `automations:read`, `messages:read`, `segments:read`; each tab needs its own code (Calendar: `campaigns:read`) | — |
+| | ↳ Audiences (the tab; listed in ⌘K only) | `/campaigns?tab=audiences` | F19 | `segments:read` | — |
+| | ↳ Message templates | `/templates` | F19 | `templates:read` | — |
+| | ↳ Sent messages | `/messages` | F19 | `messages:read` | — |
+| | ↳ Email delivery | `/deliverability` | F19 | `messages:read` | — |
+| | Discounts (tabs: Promotions · Vouchers) | `/promotions` | F13 | `discounts:read` | — |
+| | ↳ Promotions | `/promotions` | F13 | `discounts:read` | — |
+| | ↳ Vouchers | `/vouchers` | F13 | `discounts:read` | — |
 | | Gift cards | `/gift-cards` | F13 | `gift_cards:read` | — |
-| | Store credit | `/store-credit` | F13 | `store_credit:read` | — |
-| | Merchandising & recommendations | `/merchandising` (tabs: Relations, Rules, Placements, Bundles offers link → F13) | F11 | `merchandising:read` | — |
+| | Store credit — *planned* | `/store-credit` | F13 | `store_credit:read` | — |
+| | Loyalty | `/loyalty` | F20 | `loyalty:read` | — |
+| | ↳ Referrals — *planned* | `/loyalty/referrals` | F20 | `loyalty:read` | — |
+| | Merchandising & recommendations — *planned* | `/merchandising` (tabs: Relations, Rules, Placements, Bundles offers link → F13) | F11 | `merchandising:read` | — |
 | | SEO (tabs: Redirects, SEO audit, SEO settings; moved from Content, R-27) | `/marketing/seo` (old `/redirects`, `/seo` redirect) | F21 | `seo:read` | — |
-| | Marketing analytics (link to F22 *Marketing* and *Traffic* report tabs) | `/analytics/marketing` | F22 | `analytics:read` | — |
+| | Marketing analytics (link to F22 *Marketing* and *Traffic* report tabs) — *planned* | `/analytics/marketing` | F22 | `analytics:read` | — |
 | | *(app items `navigation.marketing`)* | | F04 | | |
 | Content (`content`) | Pages | `/pages` | F21 | `pages:read` | — |
-| | Page types (models) | `/page-types` | F21 | `page_types:read` | — |
 | | Menus | `/menus` | F21 | `menus:read` | — |
+| | ⚙ Page types (models) | `/page-types` | F21 | `page_types:read` | — |
 | | *(app items `navigation.content`)* | | F04 | | |
-| Analytics (`analytics`) | Overview | `/analytics` | F22 | `analytics:read` | — |
-| | Reports | `/analytics/reports` | F22 | `reports:read` | — |
-| | Live view | `/analytics/live` | F22 | `analytics:read` | — |
-| | Search insights | `/analytics/search` | F22 | `search_settings:read` | — |
+| Analytics (`analytics`; hidden until its first page is built) | Overview — *planned* | `/analytics` | F22 | `analytics:read` | — |
+| | Reports — *planned* | `/analytics/reports` | F22 | `reports:read` | — |
+| | Live view — *planned* | `/analytics/live` | F22 | `analytics:read` | — |
+| | Search insights — *planned* | `/analytics/search` | F22 | `search_settings:read` | — |
 | | *(app items `navigation.analytics`)* | | F04 | | |
+| Extensions (`extensions`) | Installed | `/extensions` (one list of installed apps (F04) **and** connectors (F24): icon, name, kind badge App/Connector, status/health, "New" badge for 7 days, problems count; search; row → app or connection detail) | F04/F24 | `any(apps:read, integrations:read)` | problems + unhealthy |
+| | Explore | `/extensions/explore` (unified catalog: marketplace apps + F24 `integration_definition`s; categories (Payments, Shipping, Tax, Email & SMS, Marketing, ERP & accounting, Marketplaces & feeds, Search, CMS, Analytics, Helpdesk, Fraud); search; detail page with capabilities, permissions requested, pricing, "Install"/"Connect") | F04/F24 | `any(apps:read, integrations:read)` | — |
+| | *Add extension ▾* (header button) | menu: **From catalog** → Explore · **Install from manifest URL** (F04 `app.fetch_manifest` → permission review → `app.install`) · **Create custom app** (F04 `type = custom`: name, permissions, tokens, webhooks) · **Connect integration…** (F24 connect wizard) | F04/F24 | `apps:install` / `integrations:write` | — |
+| | One item per installed app with a `navigation.apps` mount | `/apps/{ns}/{key}` | F04 | per app | — |
 | Settings (`settings`; **one link in the sidebar, no child items**, see *Settings page* below) | Settings page | `/settings` | F05 | any (lists only what the user may open) | — |
 | | Store settings (General, Legal, Branding, Numbering, URLs, Data retention) | `/settings/general` … | F05 | `settings:read` | — |
 | | Discounts & gift cards (default gift card expiry, code rules, store credit expiry) | `/settings/discounts` | F13 | `discounts:read` | — |
@@ -941,10 +960,6 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Developers › Logs & event explorer | `/settings/developers/logs` | F04 | `developer_logs:read` | — |
 | | Imports & exports | `/settings/data` (tabs: Imports, Exports, Bulk operations) | F23 | `any(imports:read, exports:read)` | running |
 | | Staff alerts (mine) | `/account/notifications?env=…` | F05 | any | — |
-| Extensions (`extensions`) | Installed | `/extensions` (one list of installed apps (F04) **and** connectors (F24): icon, name, kind badge App/Connector, status/health, "New" badge for 7 days, problems count; search; row → app or connection detail) | F04/F24 | `any(apps:read, integrations:read)` | problems + unhealthy |
-| | Explore | `/extensions/explore` (unified catalog: marketplace apps + F24 `integration_definition`s; categories (Payments, Shipping, Tax, Email & SMS, Marketing, ERP & accounting, Marketplaces & feeds, Search, CMS, Analytics, Helpdesk, Fraud); search; detail page with capabilities, permissions requested, pricing, "Install"/"Connect") | F04/F24 | `any(apps:read, integrations:read)` | — |
-| | *Add extension ▾* (header button) | menu: **From catalog** → Explore · **Install from manifest URL** (F04 `app.fetch_manifest` → permission review → `app.install`) · **Create custom app** (F04 `type = custom`: name, permissions, tokens, webhooks) · **Connect integration…** (F24 connect wizard) | F04/F24 | `apps:install` / `integrations:write` | — |
-| | One item per installed app with a `navigation.apps` mount | `/apps/{ns}/{key}` | F04 | per app | — |
 
 **Sidebar footer utilities** (below the sections, above the user card; reference: Saleor dashboard, reviewed 2026-12-02):
 
@@ -1260,7 +1275,8 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 
 ## 15. Acceptance criteria
 
-- AC-F25-01 Given a user with only `orders:read` and `customers:read`, when loading the store dashboard, then the nav shows Home, Orders (Orders only, no Draft orders/Returns unless permitted), Customers (Customers, Customer groups, Wishlists, GDPR requests), and no Products/Marketing/Content/Analytics/Configuration sections except Staff alerts.
+- AC-F25-01 Given a user with only `orders:read` and `customers:read`, when loading the store dashboard, then the nav shows Home, Orders (Orders only, no Draft orders/Returns unless permitted), Customers (Customers, Customer groups; Wishlists and GDPR requests once they are built), and no Products/Marketing/Content/Analytics/Configuration sections except Staff alerts.
+- AC-F25-01a Given a user with every permission, then the sidebar has 26 links and each opens a built page; Tags, Vouchers, Stock movements and Message templates are not among them but open from the header of their area and from ⌘K, with the area's link active.
 - AC-F25-02 Given a staging environment, then every page shows the non-dismissible amber banner, the tab title starts with `[STAGING]`, and the environment pill reads "Staging".
 - AC-F25-03 Given the user is on `/orders?filter=…` in production and switches to staging, then the route `/orders` with the same filter is opened in staging and the channel filter maps by channel slug.
 - AC-F25-04 Given a user restricted to channel PL, then the channel filter lists only PL and cannot be cleared to other channels, and the orders list request always includes channel PL.
@@ -1319,7 +1335,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 1. **NEW table** `assistant_conversation` (prefix `asc`) — add to registry; alternatively store transcripts client-side only (no server persistence).
 2. **`staff_notification` scope**: org-level notifications need `environment_id NULL` + `organization_id` (registry says E). Confirm the G/O/E mixed scope or introduce a separate `org_notification` table.
 3. **NEW permission resources** `dashboard` (`dashboard:manage_shared_views`, `dashboard:manage_layouts`) and `assistant` (`assistant:use`) — add to registry §5 and F02 catalog.
-4. **Section naming**: the brief names the catalog section "Products"; F04 mount keys and F07/F08 docs say "Catalog". This spec uses section key `catalog` with label "Products" — confirm the label.
+4. **Section naming**: the brief names the catalog section "Products"; F04 mount keys and F07/F08 docs say "Catalog". The dashboard is built with section key `catalog` and label "Catalog"; §12.2 follows it. Confirm the label.
 5. **Assistant enablement settings** (BR-F25-42): where do org/env-level toggles live — F02 organization/environment settings (proposed) or F05 `store_settings`?
 6. **Org-level alert preferences** stored in `user_preference` key `notifications.org_alerts` rather than F05 `staff_notification_preference` (which is environment-scoped) — confirm.
 7. **Model provider & data residency** for the assistant (EU region environments must use an EU-hosted model endpoint?) — platform decision.

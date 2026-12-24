@@ -21,6 +21,9 @@ export type NavItem = {
   upsell: boolean;
   /** The entitlement key behind `upsell`, for the upsell page. */
   plan_feature: string | null;
+  /** A model behind the daily work (types, attributes): shown quietly below the section's other items. */
+  setup: boolean;
+  /** Pages of the same area: not in the sidebar, but in the parent's page header and ⌘K (F25 12.2). */
   children: NavItem[];
 };
 
@@ -34,6 +37,7 @@ export const NavItemSchema: z.ZodType<NavItem, NavItem> = z.lazy(() =>
     badge: NavBadgeSchema.nullable(),
     upsell: z.boolean(),
     plan_feature: z.string().nullable(),
+    setup: z.boolean(),
     children: z.array(NavItemSchema),
   }),
 );
