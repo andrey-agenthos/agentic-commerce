@@ -1,4 +1,9 @@
-import { REVIEW_MODERATION_REASON_VALUES, REVIEW_STATUS_VALUES } from '@commerce/contracts';
+import {
+  REVIEW_ADMIN_SORT_VALUES,
+  REVIEW_MODERATION_REASON_VALUES,
+  REVIEW_REPORT_REASON_VALUES,
+  REVIEW_STATUS_VALUES,
+} from '@commerce/contracts';
 import { z } from 'zod';
 
 export const REVIEW_TABS = ['queue', 'all', 'reports', 'settings'] as const;
@@ -18,5 +23,8 @@ export const reviewsSearchSchema = z.object({
   reported: Flag,
   reason: z.enum(REVIEW_MODERATION_REASON_VALUES).optional().catch(undefined),
   report_status: z.enum(['open', 'dismissed', 'upheld']).optional().catch(undefined),
+  report_reason: z.enum(REVIEW_REPORT_REASON_VALUES).optional().catch(undefined),
+  sort: z.enum(REVIEW_ADMIN_SORT_VALUES).optional().catch(undefined),
+  category: z.string().max(100).optional().catch(undefined),
 });
 export type ReviewsSearch = z.infer<typeof reviewsSearchSchema>;

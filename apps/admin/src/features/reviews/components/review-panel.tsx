@@ -26,6 +26,7 @@ import { explainModeration } from '../lib/explain';
 import { reviewsMessages as m } from '../lib/messages';
 import { problemMessage } from '../lib/problem';
 import { RejectDialog, type Rejection } from './reject-dialog';
+import { ReviewProduct, useStoreBase, useThumbnails } from './review-product';
 
 export type ReviewPermissions = {
   moderate: boolean;
@@ -70,6 +71,8 @@ export function ReviewPanel({
   const settings = useQuery(reviewSettingsQuery(api, environmentId));
   const [rejecting, setRejecting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const base = useStoreBase();
+  const thumbnails = useThumbnails(environmentId, review.data ? [review.data] : []);
 
   if (review.isPending) return null;
   if (review.isError) {
@@ -140,6 +143,14 @@ export function ReviewPanel({
           {data.is_verified_purchase ? (
             <StatusBadge tone="info">{t(m.panel.verified)}</StatusBadge>
           ) : null}
+          {data.order === null ? null : (
+            <a
+              href={`${base}/orders/${data.order.id}`}
+              className="num text-xs underline-offset-2 hover:underline"
+            >
+              {t(m.panel.order, { number: data.order.number })}
+            </a>
+          )}
           {data.customer_id === null ? (
             <StatusBadge tone="neutral">{t(m.panel.guest)}</StatusBadge>
           ) : null}
@@ -148,11 +159,7 @@ export function ReviewPanel({
           ) : null}
           {data.is_featured ? <StatusBadge tone="info">{t(m.panel.featured)}</StatusBadge> : null}
         </div>
-        <p className="text-muted-fg num text-xs">
-          {data.variant === null
-            ? t(m.panel.product, { id: data.product_id })
-            : t(m.panel.productVariant, { id: data.product_id, variant: data.variant.id })}
-        </p>
+        <ReviewProduct review={data} thumbnails={thumbnails} />
       </header>
 
       <section className="flex flex-col gap-1 text-sm">
@@ -163,10 +170,16 @@ export function ReviewPanel({
             : t(m.panel.authorEmail, { name: data.author_name, email: data.author_email })}
         </p>
         {data.customer_id === null ? null : (
-          <p className="text-muted-fg num text-xs">
+          <a
+            href={`${base}/customers/${data.customer_id}`}
+            className="text-muted-fg num text-xs underline-offset-2 hover:underline"
+          >
             {t(m.panel.customer, { id: data.customer_id })}
-          </p>
+          </a>
         )}
+        <p className="text-muted-fg text-xs" data-testid="review-author-stats">
+          {t(m.panel.authorStats, data.author_stats)}
+        </p>
         <p className="text-muted-fg text-xs">
           {t(m.panel.meta, {
             date: format.dateTime(data.created_at),

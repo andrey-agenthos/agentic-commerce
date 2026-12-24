@@ -111,7 +111,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
   section('customers', 'customers', [
     node('customers', '/customers', 'customers:read', { icon: 'users' }),
     node('customer_groups', '/customer-groups', 'customers:read'),
-    node('reviews', '/reviews', 'reviews:read', { badgeSource: 'reviews_pending', planned: true }),
+    node('reviews', '/reviews', 'reviews:read', { badgeSource: 'reviews_pending' }),
     node('wishlists', '/wishlists', 'customers:read', { planned: true }),
     node('gdpr_requests', '/customers/gdpr-requests', 'customers:read', {
       badgeSource: 'gdpr_requests_open',

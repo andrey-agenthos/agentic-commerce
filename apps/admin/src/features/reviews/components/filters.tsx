@@ -1,12 +1,20 @@
-import { REVIEW_MODERATION_REASON_VALUES, REVIEW_STATUS_VALUES } from '@commerce/contracts';
+import {
+  REVIEW_ADMIN_SORT_VALUES,
+  REVIEW_MODERATION_REASON_VALUES,
+  REVIEW_STATUS_VALUES,
+} from '@commerce/contracts';
+import { useQuery } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
 import { useT } from '../../../shared/i18n';
 import { Select } from '../../../shared/ui';
-import type { ReviewFilters } from '../api/queries';
+import { reviewCategoriesQuery, type ReviewFilters } from '../api/queries';
 import { reviewsMessages as m } from '../lib/messages';
 import type { ReviewsSearch } from '../lib/search';
 
 const ANY = 'any';
-type FilterKey = 'status' | 'rating' | 'verified' | 'media' | 'reported' | 'reason';
+type FilterKey =
+  'status' | 'rating' | 'verified' | 'media' | 'reported' | 'reason' | 'category' | 'sort';
+const NEWEST = 'newest';
 
 /** The list filters of the URL as `review.list` input. */
 export function filtersOf(search: ReviewsSearch): ReviewFilters {
@@ -19,6 +27,8 @@ export function filtersOf(search: ReviewsSearch): ReviewFilters {
     has_media: flag(search.media),
     reported: flag(search.reported),
     moderation_reason: search.reason,
+    sort: search.sort,
+    category_id: search.category,
   };
 }
 
@@ -27,12 +37,21 @@ export function ReviewFilterRow({
   search,
   keys,
   onChange,
+  environmentId,
 }: {
   search: ReviewsSearch;
   keys: readonly FilterKey[];
   onChange: (patch: Partial<ReviewsSearch>) => void;
+  /** Needed with the `category` key. */
+  environmentId?: string;
 }) {
   const t = useT();
+  const router = useRouter();
+  const { api } = router.options.context;
+  const categories = useQuery({
+    ...reviewCategoriesQuery(api, environmentId ?? ''),
+    enabled: keys.includes('category') && environmentId !== undefined,
+  });
   const yesNo = [
     { value: ANY, label: t(m.any) },
     { value: 'true', label: t(m.yes) },
@@ -137,6 +156,43 @@ export function ReviewFilterRow({
                 value,
                 label: t(m.reason[value]),
               })),
+            ]}
+          />
+        </div>
+      ) : null}
+      {keys.includes('category') && categories.data !== undefined ? (
+        <div className="w-48">
+          <Select
+            aria-label={t(m.filter.category)}
+            value={search.category ?? ANY}
+            onValueChange={(value) => {
+              onChange({ category: value === ANY ? undefined : value });
+            }}
+            options={[
+              { value: ANY, label: t(m.filter.category) },
+              ...categories.data.items.map((category) => ({
+                value: category.id,
+                label: category.parent
+                  ? t(m.filter.categoryChild, { parent: category.parent.name, name: category.name })
+                  : category.name,
+              })),
+            ]}
+          />
+        </div>
+      ) : null}
+      {keys.includes('sort') ? (
+        <div className="w-44">
+          <Select
+            aria-label={t(m.filter.sort)}
+            value={search.sort ?? NEWEST}
+            onValueChange={(value) => {
+              onChange({
+                sort: value === NEWEST ? undefined : (value as ReviewsSearch['sort']),
+              });
+            }}
+            options={[
+              { value: NEWEST, label: t(m.sort.newest) },
+              ...REVIEW_ADMIN_SORT_VALUES.map((value) => ({ value, label: t(m.sort[value]) })),
             ]}
           />
         </div>

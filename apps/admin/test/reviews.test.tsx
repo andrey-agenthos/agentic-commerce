@@ -24,7 +24,8 @@ const PAGE_INFO = {
 const REVIEW = {
   id: 'rev_1',
   product_id: 'prd_1',
-  variant: null,
+  product: { id: 'prd_1', name: 'Klupa Pro', slug: 'klupa-pro', thumbnail: null },
+  variant: { id: 'var_1', name: 'Crna' },
   rating: 2,
   title: 'Loša kvaliteta',
   body: 'Raspalo se nakon sedmice, pišite na www.example.com',
@@ -70,12 +71,59 @@ const REVIEW = {
 const REPORT = {
   id: 'rrp_1',
   review_id: 'rev_1',
+  review: {
+    rating: 2,
+    title: 'Loša kvaliteta',
+    excerpt: 'Raspalo se nakon sedmice…',
+    status: 'pending',
+    product_name: 'Klupa Pro',
+  },
   reason: 'spam',
   comment: 'Reklama',
   status: 'open',
   customer_id: null,
   resolved_at: null,
   created_at: '2026-12-21T10:00:00.000Z',
+};
+
+const CATEGORY = {
+  id: 'cat_1',
+  name: 'Klupe',
+  slug: 'klupe',
+  slug_path: 'klupe',
+  depth: 0,
+  sort_order: 0,
+  parent: null,
+  ancestors: [],
+  description: null,
+  background_image: null,
+  icon: null,
+  effective_visibility: true,
+  default_sort: null,
+  effective_default_sort: 'best_selling',
+  facet_config: { mode: 'inherit', facets: [], hidden: [] },
+  layout_key: null,
+  seo: {
+    title: null,
+    description: null,
+    keywords: [],
+    og_image_asset_id: null,
+    canonical_url: null,
+    noindex: false,
+    structured_data_overrides: null,
+  },
+  pins_count: 0,
+  external_reference: null,
+  translations: [],
+  metadata: {},
+  private_metadata: {},
+  created_at: '2026-01-01T00:00:00.000Z',
+  is_visible: true,
+  children_count: 0,
+  product_count_direct: 4,
+  product_count_total: 4,
+  version: 1,
+  updated_at: '2026-01-01T00:00:00.000Z',
 };
 
 const SETTINGS = {
@@ -133,6 +181,12 @@ function render(path: string, permissions: string[] = ALL_PERMISSIONS, calls: Ca
   return renderDashboard(`${BASE}/reviews${path}`, {
     permissions,
     handle: (url, init) => {
+      if (url.startsWith(`${API}/category`)) {
+        return json(200, {
+          items: [CATEGORY],
+          page_info: PAGE_INFO,
+        });
+      }
       if (!url.startsWith(`${API}/review`)) return undefined;
       const method = init?.method ?? 'GET';
       calls.push({
@@ -156,7 +210,12 @@ function render(path: string, permissions: string[] = ALL_PERMISSIONS, calls: Ca
         return json(200, { ...REVIEW, status: 'published' });
       }
       if (url.startsWith(`${API}/review/rev_1`)) {
-        return json(200, { ...REVIEW, reports: [REPORT] });
+        return json(200, {
+          ...REVIEW,
+          reports: [REPORT],
+          order: { id: 'ord_1', number: '1042' },
+          author_stats: { reviews: 3, published: 1 },
+        });
       }
       return json(200, { items: [REVIEW], page_info: PAGE_INFO });
     },
@@ -256,6 +315,39 @@ describe('reviews dashboard (F14 §12.6–12.10)', () => {
     expect(within(table).getByText('Amra K.')).toBeTruthy();
     expect(calls.find((call) => call.url.startsWith(`${API}/review?`))?.url).toContain(
       'status=rejected',
+    );
+  });
+
+  it('shows the product, variant, order and author of the open review (§12.6)', async () => {
+    render('?tab=all&review=rev_1');
+    const product = await screen.findAllByRole('link', { name: 'Klupa Pro' });
+    expect(product.at(-1)?.getAttribute('href')).toBe(`${BASE}/products/prd_1`);
+    expect(screen.getAllByText('Variant: Crna').length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Order 1042' }).getAttribute('href')).toBe(
+      `${BASE}/orders/ord_1`,
+    );
+    expect(screen.getByTestId('review-author-stats').textContent).toBe('3 reviews, 1 published');
+  });
+
+  it('sorts and filters all reviews by category (§12.7)', async () => {
+    const calls: Call[] = [];
+    render('?tab=all&sort=rating_asc&category=cat_1', ALL_PERMISSIONS, calls);
+    const table = await screen.findByTestId('reviews-table');
+    expect(within(table).getByRole('link', { name: 'Klupa Pro' })).toBeTruthy();
+    const list = calls.find((call) => call.url.startsWith(`${API}/review?`))?.url ?? '';
+    expect(list).toContain('sort=rating_asc');
+    expect(list).toContain('category_ids=cat_1');
+    expect(await screen.findByRole('combobox', { name: 'Category' })).toBeTruthy();
+  });
+
+  it('shows the reported review in short and filters reports by reason (§12.8)', async () => {
+    const calls: Call[] = [];
+    render('?tab=reports&report_reason=fake', ALL_PERMISSIONS, calls);
+    const reports = await screen.findByTestId('review-reports');
+    expect(within(reports).getByText('Raspalo se nakon sedmice…')).toBeTruthy();
+    expect(within(reports).getByText('Klupa Pro')).toBeTruthy();
+    expect(calls.find((call) => call.url.startsWith(`${API}/review-report`))?.url).toContain(
+      'reason=fake',
     );
   });
 

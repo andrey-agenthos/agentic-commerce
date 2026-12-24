@@ -1,6 +1,10 @@
 import { callOperation } from '@commerce/api-client';
-import { reviewReportResolve, type REVIEW_REPORT_REASON_VALUES } from '@commerce/contracts';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  REVIEW_REPORT_REASON_VALUES,
+  reviewReportResolve,
+  type ReviewReport,
+} from '@commerce/contracts';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
@@ -12,15 +16,17 @@ import {
   StatusBadge,
   useToast,
 } from '../../../shared/ui';
-import { reportsQuery, reviewQuery, type ReportStatus } from '../api/queries';
+import { reportsQuery, type ReportReason, type ReportStatus } from '../api/queries';
 import { reviewsMessages as m } from '../lib/messages';
 import { problemMessage } from '../lib/problem';
 import type { ReviewsSearch } from '../lib/search';
 import { STATUS_TONE } from './review-panel';
 
-type ReportReason = (typeof REVIEW_REPORT_REASON_VALUES)[number];
+const ANY = 'any';
+
 type Group = {
   reviewId: string;
+  review: ReviewReport['review'];
   reportIds: string[];
   reasons: Map<ReportReason, number>;
   first: string;
@@ -28,13 +34,12 @@ type Group = {
 };
 
 /** §12.8: reports grouped by review (the list is flat), newest group first. */
-function groupByReview(
-  reports: readonly { id: string; review_id: string; reason: ReportReason; created_at: string }[],
-): Group[] {
+function groupByReview(reports: readonly ReviewReport[]): Group[] {
   const groups = new Map<string, Group>();
   for (const report of reports) {
     const group: Group = groups.get(report.review_id) ?? {
       reviewId: report.review_id,
+      review: report.review,
       reportIds: [],
       reasons: new Map(),
       first: report.created_at,
@@ -68,7 +73,7 @@ export function ReportsTab({
   const queryClient = useQueryClient();
   const { api } = router.options.context;
   const status: ReportStatus = search.report_status ?? 'open';
-  const reports = useInfiniteQuery(reportsQuery(api, environmentId, status));
+  const reports = useInfiniteQuery(reportsQuery(api, environmentId, status, search.report_reason));
   const groups = groupByReview(reports.data?.pages.flatMap((page) => page.items) ?? []);
   const [upholding, setUpholding] = useState<Group | null>(null);
 
@@ -87,18 +92,36 @@ export function ReportsTab({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="w-40">
-        <Select
-          aria-label={t(m.filter.reportStatus)}
-          value={status}
-          onValueChange={(value) => {
-            onSearch({ report_status: value === 'open' ? undefined : (value as ReportStatus) });
-          }}
-          options={(['open', 'dismissed', 'upheld'] as const).map((value) => ({
-            value,
-            label: t(m.reportStatus[value]),
-          }))}
-        />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-40">
+          <Select
+            aria-label={t(m.filter.reportStatus)}
+            value={status}
+            onValueChange={(value) => {
+              onSearch({ report_status: value === 'open' ? undefined : (value as ReportStatus) });
+            }}
+            options={(['open', 'dismissed', 'upheld'] as const).map((value) => ({
+              value,
+              label: t(m.reportStatus[value]),
+            }))}
+          />
+        </div>
+        <div className="w-44">
+          <Select
+            aria-label={t(m.filter.reportReason)}
+            value={search.report_reason ?? ANY}
+            onValueChange={(value) => {
+              onSearch({ report_reason: value === ANY ? undefined : (value as ReportReason) });
+            }}
+            options={[
+              { value: ANY, label: t(m.filter.reportReason) },
+              ...REVIEW_REPORT_REASON_VALUES.map((value) => ({
+                value,
+                label: t(m.reportReason[value]),
+              })),
+            ]}
+          />
+        </div>
       </div>
       {reports.isError ? (
         <ErrorPanel
@@ -117,7 +140,7 @@ export function ReportsTab({
               className="border-border flex flex-wrap items-start justify-between gap-3 rounded border p-3 text-sm"
             >
               <div className="flex min-w-0 flex-col gap-1">
-                <ReviewExcerpt environmentId={environmentId} reviewId={group.reviewId} />
+                <ReviewExcerpt group={group} />
                 <p className="flex flex-wrap gap-2">
                   <span className="num font-medium">
                     {t(m.reports.count, { count: group.reportIds.length })}
@@ -198,24 +221,24 @@ export function ReportsTab({
   );
 }
 
-/** The reports list carries only the review id: the excerpt comes from `review.get`. */
-function ReviewExcerpt({ environmentId, reviewId }: { environmentId: string; reviewId: string }) {
+/** The reported review in short, as `review.reports_list` gives it (§12.8). */
+function ReviewExcerpt({ group }: { group: Group }) {
   const t = useT();
-  const router = useRouter();
-  const { api } = router.options.context;
-  const review = useQuery(reviewQuery(api, environmentId, reviewId));
-  const data = review.data;
-  if (data === undefined || data === null) {
-    return <p className="num text-xs">{t(m.reports.review, { id: reviewId })}</p>;
+  const review = group.review;
+  if (review === null) {
+    return <p className="num text-xs">{t(m.reports.review, { id: group.reviewId })}</p>;
   }
   return (
     <div className="flex flex-col gap-0.5">
       <p className="flex flex-wrap items-center gap-2">
-        <StatusBadge tone={STATUS_TONE[data.status]}>{t(m.status[data.status])}</StatusBadge>
-        <span className="num text-xs">{t(m.panel.rating, { rating: data.rating })}</span>
-        <span className="font-medium">{data.title ?? data.author_name}</span>
+        <StatusBadge tone={STATUS_TONE[review.status]}>{t(m.status[review.status])}</StatusBadge>
+        <span className="num text-xs">{t(m.panel.rating, { rating: review.rating })}</span>
+        {review.title === null ? null : <span className="font-medium">{review.title}</span>}
+        {review.product_name === null ? null : (
+          <span className="text-muted-fg text-xs">{review.product_name}</span>
+        )}
       </p>
-      {data.body === null ? null : <p className="text-muted-fg line-clamp-2">{data.body}</p>}
+      {review.excerpt === null ? null : <p className="text-muted-fg">{review.excerpt}</p>}
     </div>
   );
 }

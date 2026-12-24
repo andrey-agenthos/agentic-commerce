@@ -2479,14 +2479,18 @@ Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; 
   - **Reports:** filtered by status, grouped by review in the client, with the count, the reasons and the first and last date. Actions: Dismiss all, Uphold.
   - **Settings:** every `review_settings` field, in the §12.10 sections. The auto-publish rules editor has a field, a comparison and a value per condition, match all/any, and "always hold flagged authors". A save sends only the changed fields, with `expected_version`.
   - Every action is hidden without its permission.
+- **Dashboard data (second pass of F14.13):**
+  - `Review` carries `product {id, name, slug, thumbnail}` and `variant {id, name}` through the `ReviewCatalog.displays` port (F07's adapter `apps/api/src/products/review-links.ts`; deleted products and variants still show). The panel and tables show the thumbnail (F09 `asset.preview_urls`), the name as a link to the product and the variant name.
+  - `review.get` adds `order {id, number}` of a verified purchase through `ReviewPurchases.ordersOfLines` (F18's adapter) and `author_stats {reviews, published}` (customer, or e-mail for a guest). The panel links the order and the customer.
+  - `review.list` takes `category_ids` (F08's `productIdsInCategories`, 03 C-27, subcategories included) and `sort` `rating_desc`, `rating_asc`, `helpful` or `reports` (newest first among equals, offset cursor). All reviews has the category filter (the first 100 categories) and the sort.
+  - `review.reports_list` takes `reason[]`, and each report carries `review {rating, title, excerpt, status, product_name}` (excerpt: the first 160 characters). The reports tab filters by reason and shows the excerpt without a `review.get` per group.
+  - With this the Reviews link is in the sidebar (Customers), no longer `planned`.
 - **Not built:**
   - the external `review.moderate` hook (step 4), which needs F28 app hooks; `auto_moderation.external` stays `null`;
   - keyboard shortcuts;
-  - the product name, thumbnail and variant name in the panel and table (`ReviewSchema` has only ids);
-  - in the review list: the category filter (needs F08) and the rating, helpful and reports sorts;
-  - in the reports list: the `reason` filter, server-side grouping and the excerpt;
+  - server-side grouping of reports;
   - `note` and `notify_author` on `review.bulk_moderate`;
-  - the author statistics, the order link of a verified purchase, per-media moderation, the auto-publish dry-run, the list of moderation apps and the audit history in the panel.
+  - per-media moderation (`review.media_moderate`), the auto-publish dry-run, the list of moderation apps and the audit history in the panel.
 
 **F14.14 build notes (review requests, as built).**
 

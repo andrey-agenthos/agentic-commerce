@@ -7,6 +7,7 @@ import { reviewsMessages as m } from '../lib/messages';
 import type { ReviewsSearch } from '../lib/search';
 import { ReviewFilterRow, filtersOf } from './filters';
 import { ReviewPanel, STATUS_TONE, type ReviewPermissions } from './review-panel';
+import { ReviewProduct, useThumbnails } from './review-product';
 
 const excerpt = (text: string | null) =>
   text === null ? '' : text.length > 80 ? `${text.slice(0, 80)}…` : text;
@@ -29,13 +30,15 @@ export function AllReviewsTab({
   const { api } = router.options.context;
   const reviews = useInfiniteQuery(reviewsQuery(api, environmentId, filtersOf(search)));
   const rows = reviews.data?.pages.flatMap((page) => page.items) ?? [];
+  const thumbnails = useThumbnails(environmentId, rows);
 
   return (
     <div className="flex flex-col gap-3">
       <ReviewFilterRow
         search={search}
-        keys={['status', 'rating', 'verified', 'media', 'reported', 'reason']}
+        keys={['status', 'rating', 'verified', 'media', 'reported', 'reason', 'category', 'sort']}
         onChange={onSearch}
+        environmentId={environmentId}
       />
       {reviews.isError ? (
         <ErrorPanel
@@ -67,7 +70,9 @@ export function AllReviewsTab({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className="border-border hover:bg-subtle border-t">
-                  <td className="num py-1.5 text-xs">{row.product_id}</td>
+                  <td className="max-w-56 py-1.5">
+                    <ReviewProduct review={row} thumbnails={thumbnails} compact />
+                  </td>
                   <td className="num py-1.5">{row.rating}</td>
                   <td className="py-1.5">
                     <Button

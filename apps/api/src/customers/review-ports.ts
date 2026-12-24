@@ -44,7 +44,7 @@ export class NoReviewPurchases implements ReviewPurchases {
   }
 
   ordersOfLines(): Promise<Map<string, PurchaseOrder>> {
-    return Promise.resolve(new Map());
+    return Promise.resolve(new Map<string, PurchaseOrder>());
   }
 }
 

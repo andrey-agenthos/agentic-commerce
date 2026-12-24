@@ -199,7 +199,11 @@ export function QueueTab({
                   onSearch({ review: item.id });
                 }}
               >
-                <span className="num text-xs">{t(m.panel.rating, { rating: item.rating })}</span>
+                <span className="num text-xs">
+                  {item.product === null
+                    ? t(m.panel.rating, { rating: item.rating })
+                    : t(m.queue.ratingProduct, { rating: item.rating, product: item.product.name })}
+                </span>
                 <span className="line-clamp-1 font-medium">
                   {item.title ?? item.body ?? item.id}
                 </span>
