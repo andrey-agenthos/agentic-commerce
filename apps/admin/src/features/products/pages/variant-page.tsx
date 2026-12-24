@@ -307,7 +307,7 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
                 name="attributes"
                 assignments={attributes.variant}
                 groups={attributes.groups}
-                context={attributeContext(client, base, store.timeZone, dashboard.permissions)}
+                context={attributeContext(client, store.timeZone, dashboard.permissions)}
                 variantOptions
               />
             ) : (

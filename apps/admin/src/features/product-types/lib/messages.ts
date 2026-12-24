@@ -171,7 +171,7 @@ export const productTypesMessages = {
       'assign.empty_variant',
       'No variant attributes. Assign options like Color or Size that tell variants apart.',
     ),
-    open: m('assign.open', 'Open {name} in a new tab'),
+    open: m('assign.edit_attribute', 'Open attribute {name}'),
     display: {
       auto: m('display.auto', 'Auto'),
       dropdown: m('display.dropdown', 'Dropdown'),
@@ -217,6 +217,13 @@ export const productTypesMessages = {
   addDialog: {
     title: m('add_dialog.title', 'Add attribute'),
     scope: m('add_dialog.scope', 'This adds the attribute to all products of type {type}.'),
+  },
+  editDialog: {
+    title: m('edit_dialog.title', 'Edit product type: {type}'),
+    scope: m(
+      'edit_dialog.scope',
+      'Changes are saved right away and apply to all products of type {type}.',
+    ),
   },
   createAttribute: {
     title: m('create_attribute.title', 'Create attribute'),

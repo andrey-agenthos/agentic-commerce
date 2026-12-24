@@ -33,6 +33,7 @@ export const rendererMessages = {
   loading: m('loading', 'Loading values…'),
   counter: m('counter', '{count} / {max}'),
   manageValues: m('manage_values', 'Manage values'),
+  manageValuesOf: m('manage_values_of', 'Manage values: {name}'),
   booleanUnset: m('boolean_unset', 'Not set'),
   unitLabel: m('unit_label', 'Unit of {name}'),
   converted: m('converted', '= {value} {unit}'),

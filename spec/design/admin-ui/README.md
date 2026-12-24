@@ -140,6 +140,8 @@ Sheet widths: sm 420 · md 560 · lg 800 · xl 1040 (max 90 % of the viewport, f
 
 **Toast after create:** bottom-right, 10 s, pauses on hover; "Brand 'Acme Sport' created" with a **View Acme Sport** link that opens its sheet. Edit save shows "Saved".
 
+**Never leave the page** ([F25 §12.8.2](../../features/F25-dashboard-shells.md), FE-48b): whatever is missing while creating or editing (an attribute, a value, a brand) is added or managed in a dialog over the current page, and appears there, selected, with unsaved input kept. "Manage values" and similar actions are dialogs, never a new tab or another page.
+
 **Create page** (product): the product editor of §7 in create mode, type fixed from the chooser dialog, save bar reading "Create".
 
 Board `canvas/CreateDialogs.dc.html` is an early draft and does not show the sheet-then-dialog flow; the app and F25 §12.8.1 are the reference.

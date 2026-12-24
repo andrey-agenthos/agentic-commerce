@@ -48,8 +48,11 @@ function LockedType({ type }: { type: InputType }) {
 export function GeneralCard({
   attribute,
   groups,
+  hasMenu,
 }: {
   attribute: Attribute;
+  /** The page's menu has "Change slug…"; the dialog over another page has no menu. */
+  hasMenu: boolean;
   groups: readonly GroupOption[];
 }) {
   const t = useT();
@@ -67,7 +70,9 @@ export function GeneralCard({
         label={t(m.fields.slug)}
         mono
         disabled={slugLocked}
-        hint={t(slugLocked ? m.detail.slugLocked : m.fields.slugHint)}
+        hint={t(
+          !slugLocked ? m.fields.slugHint : hasMenu ? m.detail.slugLocked : m.dialogs.slugLocked,
+        )}
       />
       <LockedType type={attribute.input_type} />
       <SelectField

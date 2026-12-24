@@ -1,5 +1,4 @@
-import { callOperation } from '@commerce/api-client';
-import { attributeGet, type Attribute } from '@commerce/contracts';
+import type { Attribute } from '@commerce/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { Ellipsis } from 'lucide-react';
@@ -21,47 +20,23 @@ import {
   TabsTrigger,
 } from '../../../shared/ui';
 import { attributeGroupsQuery, attributeQuery, validateExistingQuery } from '../api/queries';
-import { EditorCard, GeneralCard, SearchCard, ValidationCard } from '../components/attribute-cards';
 import {
   ChangeSlugDialog,
   ChangeUnitDialog,
   ConvertDialog,
   DeleteAttributeDialog,
 } from '../components/attribute-dialogs';
-import { MetadataCard } from '../components/metadata-card';
+import { AttributeFormCards } from '../components/attribute-form-cards';
 import { PropertiesCard } from '../components/properties-card';
 import { TranslationsTab } from '../components/translations-tab';
 import { UsageCard, UsageTab } from '../components/usage-card';
 import { ReviewSheet } from '../components/value-dialogs';
-import { ValuesCard } from '../components/values-card';
 import { useAttributeEditor } from '../hooks/use-attribute-editor';
-import { hasValues } from '../lib/input-types';
+import { FIELD_LABEL } from '../lib/field-labels';
 import { attributesMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
-
-const FIELD_LABEL: Record<string, MessageDescriptor> = {
-  name: m.fields.name,
-  slug: m.fields.slug,
-  description: m.fields.description,
-  group_id: m.fields.group,
-  external_reference: m.fields.externalReference,
-  help_text: m.fields.helpText,
-  placeholder: m.fields.placeholder,
-  config: m.cards.validation,
-  value_required: m.properties.required,
-  visible_in_storefront: m.properties.visible,
-  filterable_in_storefront: m.properties.filterable,
-  badge_in_storefront: m.properties.badge,
-  filterable_in_dashboard: m.properties.filterableDashboard,
-  available_in_grid: m.properties.grid,
-  is_unique: m.properties.unique,
-  storefront_search_weight: m.fields.searchWeight,
-  value_sort: m.fields.valueSort,
-  metadata: m.metadata.public,
-  private_metadata: m.metadata.private,
-};
 
 type Tab = 'general' | 'usage' | 'translations';
 type Dialog = 'delete' | 'slug' | 'unit' | 'convert';
@@ -173,11 +148,6 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
   });
   const invalid = check.data?.invalid_count ?? 0;
 
-  const valuesChanged = async () => {
-    const latest = await callOperation(client, attributeGet, { id: attribute.id });
-    queryClient.setQueryData(attributeQuery(api, environmentId, attribute.id).queryKey, latest);
-    editor.adopt(latest);
-  };
   const refresh = () => {
     void queryClient.invalidateQueries();
   };
@@ -270,26 +240,17 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
               </div>
             }
             main={
-              <>
-                <GeneralCard
-                  attribute={attribute}
-                  groups={groups.items.map((entry) => ({ value: entry.id, label: entry.name }))}
-                />
-                {hasValues(attribute.input_type) ? (
-                  <ValuesCard
-                    client={client}
-                    environmentId={environmentId}
-                    attribute={attribute}
-                    canWrite={canWrite}
-                    canDelete={canDelete}
-                    onChanged={valuesChanged}
-                  />
-                ) : null}
-                <EditorCard />
-                <ValidationCard type={attribute.input_type} />
-                <SearchCard type={attribute.input_type} />
-                <MetadataCard startOpen={search.tab === 'metadata'} />
-              </>
+              <AttributeFormCards
+                client={client}
+                environmentId={environmentId}
+                attribute={attribute}
+                groups={groups.items}
+                canWrite={canWrite}
+                canDelete={canDelete}
+                onValuesChanged={editor.reload}
+                metadataOpen={search.tab === 'metadata'}
+                hasMenu
+              />
             }
             rail={
               <>

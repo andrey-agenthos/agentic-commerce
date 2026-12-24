@@ -2096,7 +2096,7 @@ Used by: F07 product editor (product-level attributes), F07 variant editor and v
 - **Read-only mode:** if the user lacks `products:write`, editors render as formatted values (same as storefront display).
 - **Stale/invalid values:** values that fail current validation (BR-F06-08) show an amber icon "This value doesn't meet the attribute's current rules: {reason}." Archived values show a grey "Archived" chip. Invalid references show "Not allowed by attribute settings".
 - **Keyboard:** Tab order follows layout. Dropdown/multiselect open with Enter/Space/↓. Typing filters options. Ctrl/Cmd+Enter in rich text saves the form.
-- **Empty attribute list:** the "Attributes" card stays, with "This product type has no product attributes. **Edit product type**" (if `product_types:write`; opens the type's attribute assignments in a dialog over the page, F25 §12.8.2, so unsaved changes stay).
+- **Empty attribute list:** the "Attributes" card stays, with "This product type has no product attributes. **Edit product type**" (if `product_types:write`; opens the type's product-level assignments, the §12.6 table, in a dialog over the page, F25 §12.8.2, so unsaved changes stay; variant attributes, options and default backfill stay on the product type page).
 
 **In the product editor (F06.15).** The renderer is part of the product form, not a separate save: attribute changes count toward the save bar, only changed attributes are sent (`{attribute, <input_type>: null}` clears), and `expected_version` covers them.
 
@@ -2452,9 +2452,12 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 - **AC-F06-64** Given a product in the editor, when the user changes one attribute and clears another and saves, then `product.update` carries exactly those two entries, the cleared one as `null`.
 - **AC-F06-65** Given a new product of a type with options, when the user saves without choosing an option, then the option shows an error and nothing is sent; with the options chosen, `product.create` carries one variant with them.
 - **AC-F06-66** Given a server error on an attribute entry, then the message appears at that attribute's row.
-- **AC-F06-67** Given a product whose type has no product attributes, when the editor opens, then the "Attributes" card shows the empty message, with the link and **Add attribute** only for a user with `product_types:write`.
+- **AC-F06-67** Given a product whose type has no product attributes, when the editor opens, then the "Attributes" card shows the empty message, with **Edit product type** and **Add attribute** only for a user with `product_types:write`.
 - **AC-F06-68** Given a product with unsaved changes, when the user adds an attribute from the card, then `product_type.assign_attributes` is sent at product level, the new field appears, and the unsaved changes are kept.
 - **AC-F06-69** Given the "Add attribute" dialog, when the user creates an attribute there, then it is created, assigned to the product type and shown as a field.
+- **AC-F06-70** Given a product with unsaved changes and a swatch attribute, when the user adds a value under **Manage values**, then it happens in a dialog, the new value can be chosen right after, and the unsaved changes are kept.
+- **AC-F06-71** Given a product with unsaved changes, when the user opens **Edit product type** and assigns an attribute, then it happens in a dialog, the new field appears, and nothing is sent for the product.
+- **AC-F06-72** Given the product type page with unsaved changes, when the user clicks an attribute's name, then the attribute's form opens in a dialog; saving it sends `attribute.update` only, closes the dialog and keeps the type's unsaved changes.
 
 ---
 
@@ -2482,7 +2485,7 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 | **F06.12** Dashboard: product types | Product type list, editor (General, Product attributes, Variant attributes, assign modal with defaults, option toggles, level move, preview card), templates | F06.5, F06.7, F06.11 | – |
 | **F06.13** MCP & AI tools | Destructive two-step confirm with impact tokens; `product_type_suggest_schema`, `attribute_values_normalize`, `catalog_fill_attributes`; dashboard AI buttons | F06.7, F04 MCP, F03 entitlement `ai_content` | 56, 57 |
 | **F06.14** Storefront preview & product-type filter *(v1.1)* | §12.6 Preview card *Admin \| Storefront* toggle (Product details / Shopper picks / Variant facts zones, "Not shown to shoppers" list, live on reorder/visibility change); §12.1 attribute list *Product type* filter with counts and `Customer attributes` chip; `attribute.list` filter `product_type_ids[]` | F06.12 | Preview zones match storefront API attribute placement for a fixture type |
-| **F06.15** Attribute editing | `attributes[]` on admin product and variant outputs (§9.1), `attribute.usage`, one-page create and edit (§12.2, §12.3), the renderer in the product and variant editors, "Add attribute" (§12.4.1) | F06.10, F06.11, F07.13 | 58–69 |
+| **F06.15** Attribute editing | `attributes[]` on admin product and variant outputs (§9.1), `attribute.usage`, one-page create and edit (§12.2, §12.3), the renderer in the product and variant editors, "Add attribute" and the dialogs over an open form (§12.4.1) | F06.10, F06.11, F07.13 | 58–72 |
 
 Parallelization: F06.1 → (F06.2, F06.4, F06.5 in parallel) → F06.3 & F06.6 → (F06.7, F06.9, F06.11 in parallel) → (F06.8, F06.10, F06.12, F06.13).
 
