@@ -26,6 +26,8 @@ export type NavNodeDefinition = {
   /** F03 entitlement key (§5.15): without it the item shows an "Upgrade" badge (BR-F25-02). */
   planFeature?: string;
   badgeSource?: NavBadgeSource;
+  /** The page is specified but not built: nobody sees the item. Remove the flag with the page's slice. */
+  planned?: true;
   children?: readonly NavNodeDefinition[];
 };
 
@@ -41,7 +43,9 @@ function node(
   key: string,
   route: string,
   visibleIf: PermissionExpression | null,
-  extra: Partial<Pick<NavNodeDefinition, 'icon' | 'planFeature' | 'badgeSource' | 'children'>> = {},
+  extra: Partial<
+    Pick<NavNodeDefinition, 'icon' | 'planFeature' | 'badgeSource' | 'planned' | 'children'>
+  > = {},
 ): NavNodeDefinition {
   return { key, labelKey: `shell.nav.${key}`, route, visibleIf, ...extra };
 }
@@ -133,9 +137,10 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('image_presets', '/settings/media/presets', 'assets:read'),
     node('snapshots', '/settings/snapshots', 'org.environments:read', {
       badgeSource: 'snapshot_operations_running',
+      planned: true,
     }),
-    node('staff', '/settings/staff', 'org.members:read'),
-    node('roles', '/settings/roles', 'org.roles:read'),
+    node('staff', '/settings/staff', 'org.members:read', { planned: true }),
+    node('roles', '/settings/roles', 'org.roles:read', { planned: true }),
     node('customer_attributes', '/attributes?type=customer', 'customers:read'),
     node('customer_data', '/settings/customer-data', 'automations:read'),
     node('channels', '/settings/channels', 'channels:read'),
@@ -145,21 +150,23 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('shipping', '/settings/shipping', 'shipping:read'),
     node('warehouses', '/settings/warehouses', 'warehouses:read'),
     node('inventory_reasons', '/settings/inventory-reasons', 'inventory:read'),
-    node('payments', '/settings/payments', 'payments:read'),
+    node('payments', '/settings/payments', 'payments:read', { planned: true }),
     node('hosted_checkout', '/settings/checkout/hosted', 'checkouts:read'),
     node('seo_settings', '/settings/seo', 'seo:read'),
     node('order_settings', '/settings/orders', 'channels:read'),
     node('notifications', '/settings/notifications', 'messages:read'),
     node('messaging', '/settings/messaging', 'messages:read'),
-    node('search_settings', '/settings/search', 'search_settings:read'),
-    node('api_keys', '/settings/developers/api-keys', 'api_keys:read'),
+    node('search_settings', '/settings/search', 'search_settings:read', { planned: true }),
+    node('api_keys', '/settings/developers/api-keys', 'api_keys:read', { planned: true }),
     node('webhooks', '/settings/developers/webhooks', 'webhooks:read', {
       badgeSource: 'webhooks_failing',
+      planned: true,
     }),
-    node('mcp', '/settings/developers/mcp', 'api_keys:read'),
-    node('developer_logs', '/settings/developers/logs', 'developer_logs:read'),
+    node('mcp', '/settings/developers/mcp', 'api_keys:read', { planned: true }),
+    node('developer_logs', '/settings/developers/logs', 'developer_logs:read', { planned: true }),
     node('data', '/settings/data', anyOf('imports:read', 'exports:read'), {
       badgeSource: 'jobs_running',
+      planned: true,
     }),
     node('staff_alerts', '/account/notifications', null),
   ]),

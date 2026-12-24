@@ -5,7 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { SETTINGS_GROUPS, settingsDescriptionMessages } from '../src/features/navigation';
 import { renderDashboard } from './dashboard-fixture';
 
-const PERMISSIONS = ['settings:read', 'channels:read', 'taxes:read', 'webhooks:read'];
+const PERMISSIONS = [
+  'settings:read',
+  'channels:read',
+  'taxes:read',
+  'payments:read',
+  'webhooks:read',
+];
 const HUB = '/demo/webshop/production/settings';
 const main = () => within(screen.getByRole('main'));
 
@@ -35,16 +41,12 @@ describe('settings page (F25 12.2)', () => {
     const groups = main()
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.textContent);
-    expect(groups).toEqual([
-      'Store',
-      'Markets & channels',
-      'Orders & checkout',
-      'Data',
-      'Developers',
-    ]);
+    expect(groups).toEqual(['Store', 'Markets & channels', 'Orders & checkout', 'Data']);
     const taxes = main().getByRole('link', { name: 'Taxes' });
     expect(taxes).toHaveAttribute('href', `${HUB}/taxes`);
     expect(taxes).toHaveAccessibleDescription('Tax classes, rates and a tax simulator');
+    expect(main().queryByRole('link', { name: 'Warehouses' })).toBeNull();
+    // Allowed, but the page is not built yet.
     expect(main().queryByRole('link', { name: 'Payments' })).toBeNull();
   });
 
@@ -62,6 +64,20 @@ describe('settings page (F25 12.2)', () => {
     await user.clear(search);
     await user.type(search, 'qzxw');
     expect(await screen.findByText('No settings match “qzxw”')).toBeInTheDocument();
+  });
+
+  it('hides an item exactly as long as its page does not exist', () => {
+    const { router } = renderDashboard(HUB, { permissions: PERMISSIONS });
+    const items = STORE_NAVIGATION.find((section) => section.key === 'settings')?.items ?? [];
+    const missing = items
+      .filter((item) => item.route.startsWith('/settings'))
+      .filter((item) =>
+        router
+          .matchRoutes(`/demo/webshop/production${item.route}`, {})
+          .some((match) => match.routeId === '/$orgSlug/$storeSlug/$envSlug/$'),
+      )
+      .map((item) => item.key);
+    expect(items.filter((item) => item.planned).map((item) => item.key)).toEqual(missing);
   });
 
   it('gives every settings item one group and a description', () => {

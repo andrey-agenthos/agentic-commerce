@@ -165,14 +165,14 @@ export function contextFor(environmentId: string, permissions: string[]): Dashbo
   };
 }
 
-/** What `dashboard.navigation` would answer: the static tree filtered by permission (no badges, no gating). */
+/** What `dashboard.navigation` would answer: the static tree without planned pages, filtered by permission (no badges, no gating). */
 export function navigationFor(
   permissions: readonly string[],
   overrides: (section: NavSection) => NavSection = (section) => section,
 ): Navigation {
   const sections = STORE_NAVIGATION.flatMap((section): NavSection[] => {
     const items = section.items
-      .filter((item) => evaluatePermissionExpression(item.visibleIf, permissions))
+      .filter((item) => !item.planned && evaluatePermissionExpression(item.visibleIf, permissions))
       .map((item) => ({
         key: item.key,
         label_key: item.labelKey,

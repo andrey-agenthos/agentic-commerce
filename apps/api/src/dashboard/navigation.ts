@@ -47,6 +47,7 @@ export function createNavigationService({
     caller: Caller,
     entitled: ReadonlyMap<string, boolean>,
   ): Promise<NavItem | null> {
+    if (item.planned) return null;
     if (!evaluatePermissionExpression(item.visibleIf, caller.principal.permissions)) return null;
     const count = item.badgeSource ? await badge(item.badgeSource, caller) : null;
     const children = (

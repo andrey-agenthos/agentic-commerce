@@ -78,6 +78,20 @@ describe('dashboard.navigation (F25 8.1)', () => {
     expect(nav.sections.map((section) => section.key)).toEqual(['home', 'settings']);
   });
 
+  it('leaves out pages that are not built yet, whatever the permissions', async () => {
+    const nav = await createNavigationService({ sources: sources() }).resolve({
+      environment,
+      principal: principalWith('settings:read', 'payments:read', 'webhooks:read', 'api_keys:read'),
+    });
+    const settings = labels(
+      nav.sections.find((section) => section.key === 'settings')?.items ?? [],
+    );
+    expect(settings).toContain('general_settings');
+    for (const key of ['payments', 'webhooks', 'api_keys', 'mcp']) {
+      expect(settings).not.toContain(key);
+    }
+  });
+
   it('honours any(…) expressions', async () => {
     const nav = await createNavigationService({ sources: sources() }).resolve({
       environment,
