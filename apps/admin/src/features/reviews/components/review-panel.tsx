@@ -26,7 +26,8 @@ import { explainModeration } from '../lib/explain';
 import { reviewsMessages as m } from '../lib/messages';
 import { problemMessage } from '../lib/problem';
 import { RejectDialog, type Rejection } from './reject-dialog';
-import { ReviewProduct, useStoreBase, useThumbnails } from './review-product';
+import { ResourceHistory } from '../../audit-log';
+import { ReviewProduct, useOrgSlug, useStoreBase, useThumbnails } from './review-product';
 
 export type ReviewPermissions = {
   moderate: boolean;
@@ -72,6 +73,8 @@ export function ReviewPanel({
   const [rejecting, setRejecting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const base = useStoreBase();
+  const orgSlug = useOrgSlug();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const thumbnails = useThumbnails(environmentId, review.data ? [review.data] : []);
 
   if (review.isPending) return null;
@@ -257,6 +260,8 @@ export function ReviewPanel({
           {data.status === 'published' ? null : (
             <Button
               variant="primary"
+              data-shortcut="approve"
+              aria-keyshortcuts="A"
               onClick={() => {
                 moderate('approve');
               }}
@@ -267,6 +272,8 @@ export function ReviewPanel({
           {data.status === 'rejected' ? null : (
             <Button
               variant="danger-outline"
+              data-shortcut="reject"
+              aria-keyshortcuts="R"
               onClick={() => {
                 setRejecting(true);
               }}
@@ -293,7 +300,7 @@ export function ReviewPanel({
             </Button>
           ) : null}
           {onSkip ? (
-            <Button variant="ghost" onClick={onSkip}>
+            <Button variant="ghost" data-shortcut="skip" aria-keyshortcuts="S" onClick={onSkip}>
               {t(m.action.skip)}
             </Button>
           ) : null}
@@ -303,6 +310,8 @@ export function ReviewPanel({
         <div className="flex flex-wrap gap-2">
           {permissions.write ? (
             <Button
+              data-shortcut="feature"
+              aria-keyshortcuts="F"
               onClick={() => {
                 void run(
                   () =>
@@ -356,6 +365,27 @@ export function ReviewPanel({
           )
         }
       />
+
+      <section className="flex flex-col gap-2 text-sm">
+        <Button
+          variant="ghost"
+          className="self-start"
+          aria-expanded={historyOpen}
+          onClick={() => {
+            setHistoryOpen(!historyOpen);
+          }}
+        >
+          {t(historyOpen ? m.panel.hideHistory : m.panel.showHistory)}
+        </Button>
+        {historyOpen ? (
+          <ResourceHistory
+            organization={orgSlug}
+            environmentId={environmentId}
+            resourceType="product_review"
+            resourceId={data.id}
+          />
+        ) : null}
+      </section>
 
       {rejecting ? (
         <RejectDialog
@@ -422,6 +452,8 @@ function ReplyEditor({
         <span className="sr-only">{t(m.reply.body)}</span>
         <Textarea
           aria-label={t(m.reply.body)}
+          data-shortcut="reply"
+          aria-keyshortcuts="P"
           rows={3}
           maxLength={3000}
           value={body}

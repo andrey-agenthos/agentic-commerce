@@ -24,6 +24,7 @@ import {
   InMemoryExportStorage,
   type ExportMailer,
 } from '../src/audit-log/index.js';
+import { readCodeFor } from '../src/audit-log/audit-log.handlers.js';
 import { csvCell } from '../src/audit-log/export-runner.js';
 import { createUser, ORG_HOST, startOrgApp, type OrgTestApp } from './support/org-app.js';
 
@@ -398,6 +399,11 @@ describe('audit_log.export (BR-F02-95)', () => {
 });
 
 describe('audit_log.list_for_resource (BR-F02-94)', () => {
+  it('reads the history of a review with reviews:read and of a variant with products:read', () => {
+    expect(readCodeFor('product_review')).toBe('reviews:read');
+    expect(readCodeFor('product_variant')).toBe('products:read');
+  });
+
   it('shows the history to readers of the resource, hides cost fields and other channels', async () => {
     const { user, caller, organizationId } = await newOrganization('History Co');
     const { environmentId } = await runInScope(

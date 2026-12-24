@@ -2484,13 +2484,16 @@ Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; 
   - `review.get` adds `order {id, number}` of a verified purchase through `ReviewPurchases.ordersOfLines` (F18's adapter) and `author_stats {reviews, published}` (customer, or e-mail for a guest). The panel links the order and the customer.
   - `review.list` takes `category_ids` (F08's `productIdsInCategories`, 03 C-27, subcategories included) and `sort` `rating_desc`, `rating_asc`, `helpful` or `reports` (newest first among equals, offset cursor). All reviews has the category filter (the first 100 categories) and the sort.
   - `review.reports_list` takes `reason[]`, and each report carries `review {rating, title, excerpt, status, product_name}` (excerpt: the first 160 characters). The reports tab filters by reason and shows the excerpt without a `review.get` per group.
+  - Keyboard shortcuts in the queue (A approve, R reject, S skip, P reply, F feature, J/K next and previous; not while typing or with a dialog open), listed above the split view.
+  - The panel opens the review's audit history (F02 `ResourceHistory`, `audit_log.list_for_resource` with `product_review`); F02 maps `product_review` to `reviews:read`, so moderators see it without `org.audit_log:read`.
   - With this the Reviews link is in the sidebar (Customers), no longer `planned`.
 - **Not built:**
   - the external `review.moderate` hook (step 4), which needs F28 app hooks; `auto_moderation.external` stays `null`;
-  - keyboard shortcuts;
   - server-side grouping of reports;
   - `note` and `notify_author` on `review.bulk_moderate`;
-  - per-media moderation (`review.media_moderate`), the auto-publish dry-run, the list of moderation apps and the audit history in the panel.
+  - per-media moderation (`review.media_moderate`): review media upload waits for F09 upload sessions (F14.12), so no review has media yet;
+  - the auto-publish dry-run (a new operation that re-runs the rules over recent reviews);
+  - the list of moderation apps (with the F28 hook).
 
 **F14.14 build notes (review requests, as built).**
 

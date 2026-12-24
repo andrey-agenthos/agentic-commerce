@@ -15,6 +15,11 @@ export function useStoreBase(): string {
   return `/${orgSlug}/${storeSlug}/${envSlug}`;
 }
 
+/** The organization slug, for the `X-Organization` header of org operations (audit history). */
+export function useOrgSlug(): string {
+  return storeRoute.useParams().orgSlug;
+}
+
 /** Preview URLs of the thumbnails of the reviews' products, by asset id (one request). */
 export function useThumbnails(
   environmentId: string,

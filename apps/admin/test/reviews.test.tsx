@@ -247,6 +247,47 @@ describe('reviews dashboard (F14 §12.6–12.10)', () => {
     });
   });
 
+  it('moderates from the keyboard: A approves, J opens the next review (§12.6)', async () => {
+    const calls: Call[] = [];
+    render('', ALL_PERMISSIONS, calls);
+    await screen.findByTestId('review-explanation');
+    expect(screen.getByTestId('review-shortcuts').textContent).toContain('A approve');
+    await userEvent.keyboard('a');
+    await waitFor(() => {
+      expect(calls.find((entry) => entry.url.includes('/moderate'))?.body).toEqual({
+        action: 'approve',
+      });
+    });
+  });
+
+  it('opens the audit history of the review in the panel', async () => {
+    const urls: string[] = [];
+    renderDashboard(`${BASE}/reviews?tab=all&review=rev_1`, {
+      permissions: ALL_PERMISSIONS,
+      handle: (url) => {
+        if (url.startsWith('/org/api/audit-log')) {
+          urls.push(url);
+          return json(200, { items: [], page_info: PAGE_INFO });
+        }
+        if (url.startsWith(`${API}/review/rev_1`)) {
+          return json(200, {
+            ...REVIEW,
+            reports: [],
+            order: null,
+            author_stats: { reviews: 1, published: 0 },
+          });
+        }
+        if (url.startsWith(`${API}/review`))
+          return json(200, { items: [REVIEW], page_info: PAGE_INFO });
+        return undefined;
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show history' }));
+    expect(await screen.findByText('No changes recorded yet.')).toBeTruthy();
+    expect(urls[0]).toContain('resource_type=product_review');
+    expect(urls[0]).toContain('resource_id=rev_1');
+  });
+
   it('rejects with a reason, a note and the author notified', async () => {
     const calls: Call[] = [];
     render('', ALL_PERMISSIONS, calls);

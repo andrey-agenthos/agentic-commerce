@@ -92,12 +92,18 @@ export const reviewsMessages = {
     meta: m('queue.meta', '{author} · {when}'),
     metaReason: m('queue.meta_reason', '{author} · {when} · {reason}'),
     ratingProduct: m('queue.rating_product', '{rating} of 5 · {product}'),
+    shortcuts: m(
+      'queue.shortcuts',
+      'Shortcuts: A approve · R reject · S skip · P reply · F feature · J / K next and previous',
+    ),
   },
   panel: {
     productGone: m('panel.product_gone', 'Deleted product'),
     variant: m('panel.variant', 'Variant: {name}'),
     thumbnail: m('panel.thumbnail', 'Image of {name}'),
     noThumbnail: m('panel.no_thumbnail', 'No image'),
+    showHistory: m('panel.show_history', 'Show history'),
+    hideHistory: m('panel.hide_history', 'Hide history'),
     order: m('panel.order', 'Order {number}'),
     authorStats: m(
       'panel.author_stats',

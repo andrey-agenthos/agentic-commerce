@@ -2,7 +2,7 @@ import { callOperation } from '@commerce/api-client';
 import { reviewBulkModerate } from '@commerce/contracts';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
 import { Button, Checkbox, EmptyPanel, ErrorPanel, cn, useToast } from '../../../shared/ui';
 import { reviewsQuery } from '../api/queries';
@@ -12,6 +12,14 @@ import type { ReviewsSearch } from '../lib/search';
 import { ReviewFilterRow, filtersOf } from './filters';
 import { RejectDialog, type ModerationReason } from './reject-dialog';
 import { ReviewPanel, type ReviewPermissions } from './review-panel';
+
+const SHORTCUTS: Record<string, string | undefined> = {
+  a: 'approve',
+  r: 'reject',
+  s: 'skip',
+  p: 'reply',
+  f: 'feature',
+};
 
 /**
  * §12.6 moderation queue: pending reviews, oldest first, in a split view (list left, the
@@ -47,6 +55,43 @@ export function QueueTab({
     return items[index + 1]?.id ?? items[index - 1]?.id;
   };
   const picked = items.filter((item) => selected.has(item.id)).map((item) => item.id);
+  const currentId = current?.id;
+  const order = items.map((item) => item.id).join(' ');
+
+  // §12.6 shortcuts: A approve, R reject, S skip, P reply, F feature, J/K next and previous. The
+  // panel's buttons carry `data-shortcut`; a key does nothing while typing or with a dialog open.
+  useEffect(() => {
+    const ids = order === '' ? [] : order.split(' ');
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'j' || key === 'k') {
+        const index = currentId === undefined ? -1 : ids.indexOf(currentId);
+        const next = ids[key === 'j' ? index + 1 : index - 1];
+        if (next !== undefined) {
+          event.preventDefault();
+          onSearch({ review: next });
+        }
+        return;
+      }
+      const action = SHORTCUTS[key];
+      if (action === undefined) return;
+      const element = document.querySelector<HTMLElement>(`[data-shortcut="${action}"]`);
+      if (element === null) return;
+      event.preventDefault();
+      if (action === 'reply') element.focus();
+      else element.click();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [order, currentId, onSearch]);
 
   const bulk = async (action: 'approve' | 'reject', reason?: ModerationReason) => {
     try {
@@ -168,6 +213,9 @@ export function QueueTab({
           ) : null}
         </div>
       ) : null}
+      <p className="text-muted-fg text-xs" data-testid="review-shortcuts">
+        {t(m.queue.shortcuts)}
+      </p>
       <div className="grid gap-4 md:grid-cols-[minmax(16rem,22rem)_1fr]">
         <ul className="border-border flex flex-col rounded border" data-testid="review-queue">
           {items.map((item) => (
