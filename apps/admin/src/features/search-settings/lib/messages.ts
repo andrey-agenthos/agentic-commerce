@@ -195,6 +195,7 @@ export const searchMessages = {
     rating: m('sort.rating', 'Rating'),
     name_asc: m('sort.name_asc', 'Name, A–Z'),
     name_desc: m('sort.name_desc', 'Name, Z–A'),
+    discount: m('sort.discount', 'Biggest discount'),
   },
   facets: {
     defaults: m('facets.defaults', 'Default facets'),

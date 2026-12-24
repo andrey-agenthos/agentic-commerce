@@ -113,10 +113,14 @@ export const SearchFacetSchema = z.object({
   label: z.string().nullable(),
   display: z.string().nullable(),
   multi_select: z.boolean(),
+  /** An attribute facet's attribute slug (as `storefront_product.facets` names it), else null. */
+  attribute_slug: z.string().nullable(),
   values: z
     .array(
       z.object({
         value: z.string(),
+        /** An attribute value's slug (a filter takes it instead of `value`), else null. */
+        slug: z.string().nullable(),
         label: z.string(),
         count: z.number().int(),
         selected: z.boolean(),

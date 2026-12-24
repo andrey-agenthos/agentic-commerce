@@ -15,7 +15,7 @@ import type {
 // F22 §5.1.1 / §8.1 (slice F22.3): the storefront product document of one channel and locale, and
 // the index schema it is stored under. Document id = product public id.
 
-export const DOCUMENT_SCHEMA_VERSION = 1;
+export const DOCUMENT_SCHEMA_VERSION = 2;
 const MAX_DESCRIPTION = 10_000;
 const MAX_VARIANTS = 500;
 const MAX_DOC_BYTES = 512 * 1024;
@@ -94,6 +94,7 @@ export function indexSchema(): IndexSchema {
     { path: 'discounted_price_min', type: 'number', filter: true, facet: true, sort: true },
     { path: 'discounted_price_max', type: 'number', filter: true, sort: true },
     { path: 'on_sale', type: 'boolean', filter: true, facet: true },
+    { path: 'discount_percent', type: 'number', sort: true },
     { path: 'availability', type: 'keyword', filter: true, facet: true },
     { path: 'in_stock', type: 'boolean', filter: true, facet: true, sort: true },
     { path: 'available_for_purchase_at', type: 'date', filter: true },
@@ -150,6 +151,28 @@ const encodeAttributes = (
       { ...value, ids: value.ids.map((id) => encodePublicId(prefix, id)) },
     ]),
   );
+
+/**
+ * §5.1.1 `discount_percent`: the largest percentage off of a variant, its shown price against the
+ * higher of its price and compare-at price (as F07's `discount` sort); 0 when nothing is reduced.
+ */
+export function largestDiscount(
+  variants: readonly {
+    price: number | null;
+    discounted_price: number | null;
+    compare_at: number | null;
+  }[],
+): number {
+  let best = 0;
+  for (const variant of variants) {
+    if (variant.price === null || variant.price <= 0) continue;
+    const base = Math.max(variant.price, variant.compare_at ?? 0);
+    const shown = Math.min(variant.price, variant.discounted_price ?? variant.price);
+    const percent = Math.round(((base - shown) * 100 * 10_000) / base) / 10_000;
+    if (percent > best) best = percent;
+  }
+  return best;
+}
 
 function mergeAttributes(
   own: Record<string, IndexedAttribute> | undefined,
@@ -292,6 +315,7 @@ export function documentOf(product: CatalogProduct, related: Related): Record<st
       (variant) =>
         variant.compare_at !== null && variant.price !== null && variant.compare_at > variant.price,
     );
+  const discountPercent = largestDiscount(variants);
   // §5.1.1 size budget: in stock first, default first, then price.
   const ordered = [...variants].sort(
     (a, b) =>
@@ -336,6 +360,7 @@ export function documentOf(product: CatalogProduct, related: Related): Record<st
     discounted_price_max: discountedMax,
     compare_at_min: compareAtMin,
     on_sale: onSale,
+    discount_percent: discountPercent,
     currency: product.currency,
     availability,
     in_stock: availability !== 'out_of_stock',

@@ -53,6 +53,7 @@ export const SEARCH_SORT_VALUES = [
   'rating',
   'name_asc',
   'name_desc',
+  'discount',
 ] as const;
 export const ANALYZER_VALUES = [
   'english',

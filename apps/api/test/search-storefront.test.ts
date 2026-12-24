@@ -2,7 +2,8 @@ import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { searchIndexBuilder } from '../src/search/index-builder.js';
-import { decimalOf, minorOf } from '../src/search/storefront-search.js';
+import { largestDiscount } from '../src/search/projection.js';
+import { categoryAttributeFacets, decimalOf, minorOf } from '../src/search/storefront-search.js';
 import { stopWordsFor } from '../src/search/stop-words.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -27,8 +28,10 @@ type Hit = {
 type Facet = {
   key: string;
   type: string;
+  label?: string | null;
+  attribute_slug?: string | null;
   count_true?: number;
-  values?: { value: string; count: number; selected: boolean }[];
+  values?: { value: string; slug?: string | null; count: number; selected: boolean }[];
   stats?: { min: string | null; max: string | null };
 };
 type Search = {
@@ -146,6 +149,8 @@ beforeAll(async () => {
       .where(sql`${schema.channel.id} = ${channel.uuid}`);
   });
   admin = await app.seedKey([
+    'attributes:read',
+    'attributes:write',
     'channels:read',
     'categories:read',
     'categories:write',
@@ -523,5 +528,192 @@ describe('F22.5 products.list (§9.1.2)', () => {
     const result = await browse({}, other);
     expect(result.flags.degraded).toBe(true);
     expect(result.facets).toEqual([]);
+  });
+});
+
+describe('F22.6 part 2: shop facets and the discount sort', () => {
+  let wood: { id: string };
+  let material: { id: string; slug: string };
+  let oak: Product;
+  let pine: Product;
+
+  beforeAll(async () => {
+    material = ok<{ id: string; slug: string }>(
+      await post('/attribute', {
+        name: `Materijal ${run}`,
+        input_type: 'dropdown',
+        filterable_in_storefront: true,
+        values: [{ name: 'Oak' }, { name: 'Pine' }],
+      }),
+      201,
+    );
+    const type = ok<{ id: string }>(
+      await post('/product-type', {
+        name: uniqueName('Stoly'),
+        has_variants: false,
+        product_attributes: [{ attribute: material.id }],
+      }),
+      201,
+    );
+    wood = ok<{ id: string }>(
+      await post('/category', {
+        name: `Drewno ${run}`,
+        slug: `drewno-${run}`,
+        facet_config: {
+          mode: 'replace',
+          facets: [
+            {
+              type: 'attribute',
+              attribute: material.id,
+              display: 'checkbox',
+              label_override: { pl: 'Drewno' },
+            },
+          ],
+          hidden: [],
+        },
+      }),
+      201,
+    );
+    const table = (name: string, value: string, compareAt: string) =>
+      post('/product', {
+        product_type: type.id,
+        name,
+        status: 'active',
+        primary_category: wood.id,
+        attributes: [{ attribute: material.id, dropdown: { value: `slug:${value}` } }],
+        channel_listings: [
+          {
+            channel: channel.id,
+            is_published: true,
+            published_at: new Date(Date.now() - 300_000).toISOString(),
+          },
+        ],
+        variants: [
+          {
+            sku: `SKU-${String(Math.random()).slice(2, 10)}`,
+            track_inventory: false,
+            channel_listings: [{ channel: channel.id, price: '100.00', compare_at: compareAt }],
+          },
+        ],
+      });
+    pine = ok<Product>(await table('Stół sosnowy', 'pine', '125.00'), 201);
+    oak = ok<Product>(await table('Stół dębowy', 'oak', '200.00'), 201);
+    // No worker here: queue the new products for the incremental indexer.
+    ok(
+      await post('/search-index/reindex-entities', {
+        entity_type: 'product',
+        ids: [pine.id, oak.id],
+      }),
+    );
+    await settle();
+  }, 120_000);
+
+  it('computes the largest percentage off of a variant (§5.1.1 discount_percent)', () => {
+    expect(
+      largestDiscount([
+        { price: 10_000, discounted_price: 10_000, compare_at: 12_500 },
+        { price: 10_000, discounted_price: 7_500, compare_at: null },
+        { price: 0, discounted_price: 0, compare_at: 100 },
+      ]),
+    ).toBe(25);
+    expect(largestDiscount([{ price: 300, discounted_price: 200, compare_at: null }])).toBe(
+      33.3333,
+    );
+    expect(largestDiscount([{ price: null, discounted_price: null, compare_at: 5 }])).toBe(0);
+  });
+
+  it('turns a category facet configuration into facets', () => {
+    expect(
+      categoryAttributeFacets(
+        [
+          { type: 'price', display: 'range_slider' },
+          {
+            type: 'attribute',
+            attribute: 'atr_a',
+            attribute_slug: 'size',
+            display: 'radio',
+            max_visible_values: 8,
+            label_override: { bs: 'Veličina' },
+          },
+          {
+            type: 'attribute',
+            attribute: 'atr_b',
+            attribute_slug: 'drop',
+            display: 'range_slider',
+          },
+          { type: 'attribute', attribute: 'color', attribute_slug: 'color', display: 'swatch' },
+        ],
+        'bs',
+      ),
+    ).toEqual([
+      {
+        key: 'size',
+        type: 'term',
+        source: 'attribute',
+        attribute_id: 'atr_a',
+        label: 'Veličina',
+        multi_select: false,
+        display: 'list',
+        max_values: 8,
+      },
+      {
+        key: 'drop',
+        type: 'range',
+        source: 'attribute',
+        attribute_id: 'atr_b',
+        label: null,
+        buckets: 'auto',
+        display: 'slider',
+      },
+    ]);
+  });
+
+  it("offers the category's attribute facets with slugs (§5.1.0.a)", async () => {
+    const result = await browse({ category: wood.id });
+    expect(names(result).sort()).toEqual(['Stół dębowy', 'Stół sosnowy']);
+    const facet = result.facets.find((entry) => entry.key === material.slug);
+    expect(facet).toMatchObject({ type: 'term', label: 'Drewno', attribute_slug: material.slug });
+    expect(facet?.values?.map((value) => [value.slug, value.count]).sort()).toEqual([
+      ['oak', 1],
+      ['pine', 1],
+    ]);
+    expect(result.facets.find((entry) => entry.key === 'price')?.attribute_slug).toBeNull();
+    // Outside the category the key is not a facet.
+    const elsewhere = await searchRaw({ filters: { [material.slug]: ['oak'] } });
+    expect(errorCode(elsewhere)?.code).toBe('SEARCH_INVALID_FILTER');
+  });
+
+  it('filters an attribute facet by value slug or id', async () => {
+    const bySlug = await browse({ category: wood.id, filters: { [material.slug]: ['oak'] } });
+    expect(names(bySlug)).toEqual(['Stół dębowy']);
+    const facet = bySlug.facets.find((entry) => entry.key === material.slug);
+    const oakValue = facet?.values?.find((value) => value.slug === 'oak');
+    expect(oakValue?.selected).toBe(true);
+    // Disjunctive: the facet still counts the other value.
+    expect(facet?.values?.find((value) => value.slug === 'pine')?.count).toBe(1);
+    const byId = await browse({
+      category: wood.id,
+      filters: { [material.slug]: [oakValue?.value ?? ''] },
+    });
+    expect(names(byId)).toEqual(['Stół dębowy']);
+    const unknown = await browse({ category: wood.id, filters: { [material.slug]: ['teak'] } });
+    expect(unknown.total).toBe(0);
+    const facets = ok<{ total: number }>(
+      await store(
+        `/search/facets?${query({
+          channel: channel.id,
+          category: wood.id,
+          filters: { [material.slug]: ['pine'] },
+        })}`,
+      ),
+    );
+    expect(facets.total).toBe(1);
+  });
+
+  it('sorts by the largest discount, then newest (S-3 discount)', async () => {
+    const result = await browse({ category: wood.id, sort: 'discount' });
+    expect(result.hits.map((hit) => hit.id)).toEqual([oak.id, pine.id]);
+    expect(result.sort.applied).toBe('discount');
+    expect(result.sort.options).toContain('discount');
   });
 });

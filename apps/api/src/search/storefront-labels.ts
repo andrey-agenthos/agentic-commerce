@@ -1,4 +1,5 @@
 import { searchFacetAttributes, searchFacetValueLabels } from '../attributes/search-documents.js';
+import { resolveFilters } from '../attributes/storefront-facets.js';
 import { searchBrands, searchTagNames } from '../brands/search-documents.js';
 import { searchCategoryNames } from '../categories/search-documents.js';
 import { searchCollectionNames } from '../collections/search-documents.js';
@@ -17,4 +18,13 @@ export const databaseFacetLabels: SearchFacetLabels = {
   tags: searchTagNames,
   attributes: searchFacetAttributes,
   values: searchFacetValueLabels,
+  // F06's storefront filter resolution: visible, filterable attributes, current or previous slugs.
+  valueIdsBySlug: async (environmentId, attributeSlug, slugs, at) => {
+    const { resolved } = await resolveFilters(
+      environmentId,
+      [{ slug: attributeSlug, values: [...slugs] }],
+      at,
+    );
+    return [...(resolved[0]?.valueIds ?? [])];
+  },
 };
