@@ -79,6 +79,30 @@ jobs:
           path: messages-extraction.json
           if-no-files-found: error
 
+  # The shops' CI (agentic-web-shop, a private repository on slower runners) tests against main. It
+  # downloads this build of the commit and builds the backend itself only when there is none.
+  shop-build:
+    name: Build for the shops' CI
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@commerce/api... --filter=@commerce/hosted-checkout... --filter=@commerce/sdk-storefront... --filter=@commerce/rich-text...
+      - run: tar czf shop-build.tgz --exclude=.next/cache apps/api/dist apps/hosted-checkout/.next packages/*/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shop-build-${{ github.sha }}
+          path: shop-build.tgz
+          retention-days: 14
+          if-no-files-found: error
+
   # Tests start Postgres and Redis with Testcontainers on the runner's Docker (04 §7.4).
   test:
     name: ${{ matrix.name }}
