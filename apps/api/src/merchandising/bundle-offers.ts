@@ -14,11 +14,11 @@ import { cents, decimal, savingsPercent } from './nudges.js';
 // F11.15 §8.10.7 `pdp_bundle_offer`: the live F13 bundle offers of the anchor product, each with
 // a partner per other group (an active complement of the anchor first, else the group's preview
 // order; visible and in stock), priced by the F13 engine (`discount.simulate`) on exactly the
-// lines "Add all" puts in the cart, so the card shows the discount checkout gives. Until F13.6
-// (line offers) the engine applies no bundle discount; the card then takes the offer's own reward
-// with the arithmetic of F13's `offers_for_product.example` (percentage of the items total, a
-// fixed amount, or a bundle price) on the engine's catalogue prices. Also the `bundle_offer` of a
-// recommended item that completes a two-group offer with the anchor.
+// lines "Add all" puts in the cart, so the card shows the discount checkout gives (F13.6 line
+// offers: the offer's `scope = line` discounts on those lines). An offer the engine does not apply
+// to them (an excluded or price-list item, a used-up budget, units another offer takes) shows no
+// card. Also the `bundle_offer` of a recommended item that completes a two-group offer with the
+// anchor.
 
 /** Line offers a card shows: bundles and buy-x-get-y (quantity tiers are cart-line hints). */
 const CARD_TYPES = new Set<PromotionOffer['type']>(['bundle', 'buy_x_get_y']);
@@ -41,39 +41,6 @@ type Line = {
   groupId: string | null;
 };
 
-/**
- * The reward of a bundle offer on an items total (cents), as F13's `offers_for_product.example`
- * computes it; null for other offer types or an unreadable reward.
- */
-export function offerDiscount(offer: PromotionOffer, total: number): number | null {
-  if (offer.type !== 'bundle' || offer.reward_summary.value === null) return null;
-  const value = Number(offer.reward_summary.value);
-  if (!Number.isFinite(value)) return null;
-  switch (offer.reward_summary.value_type) {
-    case 'percentage':
-      return Math.round((total * value) / 100);
-    case 'fixed':
-      return Math.min(total, Math.round(value * 100));
-    case 'fixed_price':
-    case null:
-      return Math.max(0, total - Math.round(value * 100));
-  }
-}
-
-/** A discount spread over line totals in proportion, the remainder to the largest lines. */
-export function allocateDiscount(discount: number, totals: readonly number[]): number[] {
-  const sum = totals.reduce((acc, value) => acc + value, 0);
-  if (sum <= 0) return totals.map(() => 0);
-  const shares = totals.map((value) => Math.floor((discount * value) / sum));
-  let rest = discount - shares.reduce((acc, value) => acc + value, 0);
-  const order = totals.map((value, index) => ({ value, index })).sort((a, b) => b.value - a.value);
-  for (let at = 0; rest > 0 && order.length > 0; at = (at + 1) % order.length, rest -= 1) {
-    const index = order[at]?.index ?? 0;
-    shares[index] = (shares[index] ?? 0) + 1;
-  }
-  return shares;
-}
-
 /** The engine's price of the offer on these lines; null when the offer does not apply to them. */
 async function priced(
   tools: OfferTools,
@@ -90,20 +57,6 @@ async function priced(
     for (const allocation of entry.allocations) {
       off.set(allocation.line_id, (off.get(allocation.line_id) ?? 0) + cents(allocation.amount));
     }
-  }
-  if (mine.length === 0) {
-    const totals = lines.map((line, index) => {
-      const result = simulation.lines.find((entry) => entry.line_id === `l${String(index + 1)}`);
-      return result === undefined ? 0 : cents(result.catalogue_unit_price) * line.quantity;
-    });
-    const fallback = offerDiscount(
-      offer,
-      totals.reduce((sum, value) => sum + value, 0),
-    );
-    if (fallback === null) return null;
-    allocateDiscount(fallback, totals).forEach((value, index) => {
-      off.set(`l${String(index + 1)}`, value);
-    });
   }
   const money = (value: number) => ({
     amount: decimal(value),

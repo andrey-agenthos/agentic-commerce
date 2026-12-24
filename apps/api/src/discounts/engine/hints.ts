@@ -45,6 +45,8 @@ export function presentHints(gaps: readonly Gap[], options: HintOptions): NearMi
       const key = `${gap.source.type}:${gap.source.id}:${gap.source.voucher_code ?? ''}`;
       if (seen.has(key)) return false;
       seen.add(key);
+      // §8.13: the gap limit applies to the *_threshold kinds; a bundle gap is always shown.
+      if (gap.kind === 'bundle_incomplete') return true;
       return ratio(gap.missing, gap.threshold) * 100 <= options.maxGapPercent;
     })
     .map((gap) => {
@@ -60,10 +62,12 @@ export function presentHints(gaps: readonly Gap[], options: HintOptions): NearMi
             : fillHint(DISCOUNT_HINT_MESSAGES.reward_percentage.source, {
                 percent: formatPercent(Number(reward.value) / 100, { locale }),
               });
+      const missingGroups = gap.missing_groups ?? [];
       const params = {
         missing_amount: amountKind ? shown(gap.missing) : '',
         missing_quantity: amountKind ? '' : formatNumber(Number(gap.missing), { locale }),
         reward: label,
+        missing_groups: missingGroups.map((group) => group.label).join(', '),
       };
       const fallback = DISCOUNT_HINT_MESSAGES[gap.kind];
       const message = fillHint(gap.template ?? fallback.source, params);
@@ -96,7 +100,13 @@ export function presentHints(gaps: readonly Gap[], options: HintOptions): NearMi
                 label,
                 estimated_discount: reward.estimated === null ? null : cash(reward.estimated),
               },
-        missing_groups: [],
+        // F11 resolves `selector_ref` (`prr_…/bgr_…`) to product suggestions.
+        missing_groups: missingGroups.map((group) => ({
+          group_id: encodePublicId('bgr', group.group_id),
+          label: group.label,
+          quantity: group.quantity,
+          selector_ref: `${gap.source.rule_id ? encodePublicId('prr', gap.source.rule_id) : ''}/${encodePublicId('bgr', group.group_id)}`,
+        })),
         message,
         message_key: gap.template === null ? fallback.key : null,
         terms_url: null,

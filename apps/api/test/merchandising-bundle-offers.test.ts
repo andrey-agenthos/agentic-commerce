@@ -290,9 +290,40 @@ describe('pdp_bundle_offer (AC-F11-15)', () => {
 
 describe('pdp_bundle_offer pricing in checkout', () => {
   // AC-F11-15 "adding both to cart yields the same discount in checkout": the card is priced by
-  // the F13 engine on the "Add all" lines, but the engine applies bundle line offers only with
-  // F13.6 (not built: `line_offer_amount` is 0); until then the card takes the offer's reward.
-  it.todo('adding the card items to the cart yields the card discount (needs F13.6 line offers)');
+  // the F13 engine (line offers, F13.6) on the "Add all" lines, and F15 prices the cart with it.
+  it('adding the card items to the cart yields the card discount', async () => {
+    const answer = ok<Recommendations>(
+      await recommend('pdp_bundle_offer', { product_id: suit.id }),
+    );
+    const card = answer.bundle_offers[0] as Card;
+    expect(card.discount.amount).toBe('72.40');
+    const checkout = ok<{
+      discounts: { source: string; scope: string; amount: string }[];
+      totals: { discount_total: string; total: { gross: string } };
+    }>(
+      await app.call(
+        pk,
+        'POST',
+        '/checkout',
+        {
+          channel: pl.id,
+          lines: card.items.map((item) => ({
+            variant_id: item.variant_id,
+            quantity: item.quantity,
+          })),
+        },
+        'storefront',
+      ),
+      201,
+    );
+    const bundle = checkout.discounts.filter((entry) => entry.source === 'bundle_offer');
+    expect(bundle.map((entry) => entry.scope)).toEqual(['line', 'line']);
+    expect(bundle.reduce((acc, entry) => acc + Math.round(Number(entry.amount) * 100), 0)).toBe(
+      7240,
+    );
+    expect(checkout.totals.discount_total).toBe(card.discount.amount);
+    expect(checkout.totals.total.gross).toBe(card.total.amount);
+  });
 });
 
 describe('bundle offer wizard (§8.10.7, AC-F11-16)', () => {

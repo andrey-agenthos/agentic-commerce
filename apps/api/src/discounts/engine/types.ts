@@ -52,6 +52,13 @@ export type RuleConfig = {
   /** Channel id → channel values; a rule applies in a channel iff present (BR-F13-02). */
   channels: Record<string, RuleChannelConfig>;
   groups: GroupConfig[];
+  // Line offers (§8.5, F13.6). Optional so hand-built configurations keep their defaults:
+  // `all_units`, `per_item`, `repeat`, `most_expensive_first` qualifiers, `cheapest_first` rewards.
+  tier_mode?: 'all_units' | 'incremental' | null;
+  bundle_reward_mode?: 'per_item' | 'fixed_off_instance' | 'fixed_instance_price' | null;
+  repeat?: boolean;
+  unit_selection?: 'most_expensive_first' | 'cheapest_first';
+  reward_unit_selection?: 'cheapest_first' | 'most_expensive_first';
 };
 
 export type PromotionType =
@@ -87,6 +94,8 @@ export type PromotionConfig = {
   requires_login: boolean;
   max_redemptions: number | null;
   max_redemptions_per_customer: number | null;
+  /** Line offers (§8.5.2): the most instances one cart gets; null or absent = no limit. */
+  max_applications_per_order?: number | null;
   /** Channel id → budget (4-decimal text). */
   budget_amounts: Record<string, string>;
   budget_overflow: 'cap' | 'skip';
@@ -311,7 +320,9 @@ export type ReasonCode =
   | 'CUSTOMER_LIMIT_REACHED'
   | 'REPLACED_BY_VOUCHER'
   | 'REPLACED_BY_EXCLUSIVE'
-  | 'EXCLUSIVE_SCENARIO_LOST';
+  | 'EXCLUSIVE_SCENARIO_LOST'
+  | 'UNITS_ALREADY_CONSUMED'
+  | 'EVALUATION_LIMIT';
 
 export type TraceReason = {
   code: ReasonCode;
@@ -420,10 +431,10 @@ export type EngineResult = {
 
 /**
  * One §8.13 near-miss gap found by the engine. Amounts are 4-decimal units for
- * `subtotal_threshold`, plain unit counts for `quantity_threshold`.
+ * `subtotal_threshold`, plain unit counts for `quantity_threshold` and `bundle_incomplete`.
  */
 export type Gap = {
-  kind: 'subtotal_threshold' | 'quantity_threshold';
+  kind: 'subtotal_threshold' | 'quantity_threshold' | 'bundle_incomplete';
   source: {
     type: 'promotion' | 'voucher';
     /** Raw promotion or voucher id. */
@@ -439,4 +450,6 @@ export type Gap = {
   current: bigint;
   missing: bigint;
   reward: { value_type: RewardValueType; value: string; estimated: bigint | null } | null;
+  /** `bundle_incomplete`: the groups the next instance still needs (raw group ids). */
+  missing_groups?: { group_id: string; label: string; quantity: number }[];
 };
