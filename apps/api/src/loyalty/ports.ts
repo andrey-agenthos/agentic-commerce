@@ -24,6 +24,11 @@ export interface LoyaltyCustomers {
    * for the activation backfill (§8.1).
    */
   registeredAfter(environmentId: string, after: string | null, limit: number): Promise<string[]>;
+  /**
+   * Raw ids of up to `limit` customers whose email, first or last name contains `text` (case
+   * insensitive), for the members search (§12.3).
+   */
+  search(environmentId: string, text: string, limit: number): Promise<string[]>;
 }
 
 export interface LoyaltyChannels {

@@ -42,4 +42,21 @@ export class DatabaseLoyaltyCustomers implements LoyaltyCustomers {
       .limit(limit);
     return rows.map((row) => row.id);
   }
+
+  async search(environmentId: string, text: string, limit: number): Promise<string[]> {
+    const c = schema.customer;
+    const pattern = `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    const rows = await db
+      .select({ id: c.id })
+      .from(c)
+      .where(
+        and(
+          eq(c.environment_id, environmentId),
+          sql`(${c.email} ilike ${pattern} or concat_ws(' ', ${c.first_name}, ${c.last_name}) ilike ${pattern})`,
+        ),
+      )
+      .orderBy(asc(c.id))
+      .limit(limit);
+    return rows.map((row) => row.id);
+  }
 }

@@ -1,4 +1,4 @@
-import { encodePublicId } from '@commerce/contracts';
+import { decodePublicId, encodePublicId } from '@commerce/contracts';
 import { db, newId, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
@@ -35,6 +35,8 @@ async function customer(email: string, guest = false): Promise<string> {
   );
   return encodePublicId('cus', id);
 }
+
+const decodeCus = (id: string) => decodePublicId('cus', id) ?? '';
 
 const events = async (type: string) => (await app.eventsOf(type)).length;
 
@@ -170,6 +172,54 @@ describe('F20.1 loyalty program and members', () => {
     const list = ok<{ items: Member[] }>(await call('GET', '/loyalty/members?status=active'));
     expect(list.items.map((item) => item.customer_id)).toContain(person);
     expect(await events('loyalty.member.opted_out')).toBe(1);
+  });
+
+  it('filters, searches and sorts members (§9.3, F20.15)', async () => {
+    const rich = await customer('filter-rich@example.com');
+    const owing = await customer('filter-owing@example.com');
+    for (const id of [rich, owing]) {
+      ok(await call('POST', '/loyalty/members/enroll', { customer_id: id }));
+    }
+    await app.inEnvironment(async () => {
+      await db.execute(sql`
+        update loyalty_member set balance_available = 900, lifetime_points_earned = 900,
+          next_expiry_on = current_date + 10, next_expiry_points = 100,
+          last_activity_at = now() - interval '2 days'
+        where customer_id = ${decodeCus(rich)}`);
+      await db.execute(sql`
+        update loyalty_member set balance_available = 0, points_debt = 40
+        where customer_id = ${decodeCus(owing)}`);
+    });
+    const ids = async (query: string, key = admin) =>
+      ok<{ items: Member[] }>(
+        await call('GET', `/loyalty/members?${query}`, undefined, key),
+      ).items.map((item) => item.customer_id);
+
+    expect(await ids('has_debt=true')).toEqual([owing]);
+    expect(await ids('balance_min=500')).toEqual([rich]);
+    expect(await ids('balance_max=0&has_debt=false')).not.toContain(owing);
+    expect(await ids('expiring_within_days=30')).toEqual([rich]);
+    expect(await ids('expiring_within_days=5')).toEqual([]);
+    const today = new Date().toISOString().slice(0, 10);
+    expect(await ids(`last_activity_from=${today}`)).toEqual([]);
+    expect(await ids(`last_activity_to=${today}&balance_min=1`)).toEqual([rich]);
+    expect(await ids(`enrolled_from=${today}&search=filter-`)).toEqual(
+      expect.arrayContaining([rich, owing]),
+    );
+    expect(await ids('search=FILTER-RICH')).toEqual([rich]);
+    expect(await ids('search=nobody-here')).toEqual([]);
+    // Searching personal data needs customers:read.
+    expect((await call('GET', '/loyalty/members?search=filter', undefined, reader)).status).toBe(
+      422,
+    );
+
+    const sort = encodeURIComponent(
+      JSON.stringify([{ field: 'balance_available', direction: 'desc' }]),
+    );
+    const sorted = await ids(`first=1&sort=${sort}`);
+    expect(sorted).toEqual([rich]);
+    const unknownSort = encodeURIComponent(JSON.stringify([{ field: 'points_debt' }]));
+    expect((await call('GET', `/loyalty/members?sort=${unknownSort}`)).status).toBe(422);
   });
 
   it('archives only without points unless forced', async () => {

@@ -8,7 +8,7 @@ import {
 } from '@commerce/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useState, type SubmitEvent } from 'react';
+import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { useT } from '../../../shared/i18n';
 import {
   Button,
@@ -19,23 +19,36 @@ import {
   StatusBadge,
   Switch,
   useToast,
-  type StatusTone,
 } from '../../../shared/ui';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
+import {
+  availabilityPatch,
+  availabilityProblems,
+  balancePatch,
+  balanceProblems,
+  basicsPatch,
+  basicsProblems,
+  draftOf,
+  earningPatch,
+  earningProblems,
+  type DraftProblem,
+  type ProgramDraft,
+  type ProgramPatch,
+} from '../lib/program-draft';
+import {
+  AvailabilityFields,
+  BalanceFields,
+  BasicsFields,
+  EarningFields,
+  ProblemList,
+  returnTone,
+} from './program-fields';
 
 const m = loyaltyMessages;
 type Channel = { id: string; name: string; currency: string };
-type Expiry = LoyaltyProgram['expiry_policy'];
 
-/** §12.1 step 2: green up to 5 %, amber up to 10 %, red above ("High cost"). */
-function returnTone(percent: number): StatusTone {
-  if (percent > 10) return 'bad';
-  if (percent > 5) return 'warn';
-  return 'ok';
-}
-
-/** F20 §12 Settings: the program basics and the earning / value of each channel. */
+/** F20 §12 Settings: the program sections of §12.1 and the earning / value of each channel. */
 export function SettingsTab({
   environmentId,
   program,
@@ -77,7 +90,7 @@ export function SettingsTab({
 
   return (
     <div className="flex flex-col gap-6">
-      <BasicsForm environmentId={environmentId} program={program} editable={editable} />
+      <ProgramSections environmentId={environmentId} program={program} editable={editable} />
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold">{t(m.settings.channels)}</h2>
         {program.channels.length === 0 ? (
@@ -209,47 +222,48 @@ export function SettingsTab({
   );
 }
 
-function BasicsForm({
+type SectionProps = { environmentId: string; program: LoyaltyProgram; editable: boolean };
+type FieldGroup = (props: {
+  draft: ProgramDraft;
+  set: (patch: Partial<ProgramDraft>) => void;
+  disabled?: boolean;
+}) => ReactNode;
+
+/** One Settings section: a §12.1 field group over its own draft, saved with the version guard. */
+function ProgramSection({
   environmentId,
   program,
   editable,
-}: {
-  environmentId: string;
-  program: LoyaltyProgram;
-  editable: boolean;
+  title,
+  testId,
+  fields: Fields,
+  check,
+  patch,
+}: SectionProps & {
+  title: string;
+  testId: string;
+  fields: FieldGroup;
+  check: (draft: ProgramDraft) => DraftProblem[];
+  patch: (draft: ProgramDraft) => ProgramPatch;
 }) {
   const t = useT();
   const { show } = useToast();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { api } = router.options.context;
-  const [name, setName] = useState(program.name);
-  const [pointsName, setPointsName] = useState(program.points_name);
-  const [singular, setSingular] = useState(program.points_name_singular);
-  const [mode, setMode] = useState(program.enrollment_mode);
-  const [expiry, setExpiry] = useState<Expiry>(program.expiry_policy);
-  const [months, setMonths] = useState(
-    String(
-      (program.expiry_policy === 'inactivity'
-        ? program.inactivity_months
-        : program.expiry_months) ?? 12,
-    ),
-  );
+  const [draft, setDraft] = useState(() => draftOf(program));
+  const [problems, setProblems] = useState<DraftProblem[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setProblem(null);
-    const count = Number(months);
+    const found = check(draft);
+    setProblems(found);
+    if (found.length > 0) return;
     try {
       await callOperation({ ...api, environmentId }, loyaltyProgramUpdate, {
-        name: name.trim(),
-        points_name: pointsName.trim(),
-        points_name_singular: singular.trim(),
-        enrollment_mode: mode,
-        expiry_policy: expiry,
-        ...(expiry === 'fixed_lot' ? { expiry_months: count } : {}),
-        ...(expiry === 'inactivity' ? { inactivity_months: count } : {}),
+        ...patch(draft),
         expected_version: program.version,
       });
       show({ message: t(m.settings.saved) });
@@ -261,97 +275,21 @@ function BasicsForm({
 
   return (
     <form
-      className="flex max-w-lg flex-col gap-3"
-      data-testid="loyalty-basics"
+      className="flex max-w-2xl flex-col gap-3"
+      data-testid={testId}
       onSubmit={(event) => {
         void submit(event);
       }}
     >
-      <h2 className="text-sm font-semibold">{t(m.settings.basics)}</h2>
-      <label className="flex flex-col gap-1 text-sm">
-        {t(m.setup.name)}
-        <Input
-          required
-          disabled={!editable}
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-      </label>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.setup.pointsName)}
-          <Input
-            required
-            disabled={!editable}
-            value={pointsName}
-            onChange={(event) => {
-              setPointsName(event.target.value);
-            }}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.setup.pointsNameSingular)}
-          <Input
-            required
-            disabled={!editable}
-            value={singular}
-            onChange={(event) => {
-              setSingular(event.target.value);
-            }}
-          />
-        </label>
-      </div>
-      <label className="flex flex-col gap-1 text-sm">
-        {t(m.setup.enrollment)}
-        <Select
-          aria-label={t(m.setup.enrollment)}
-          disabled={!editable}
-          value={mode}
-          onValueChange={(value) => {
-            setMode(value as typeof mode);
-          }}
-          options={[
-            { value: 'automatic', label: t(m.setup.enrollmentAutomatic) },
-            { value: 'opt_in', label: t(m.setup.enrollmentOptIn) },
-          ]}
-        />
-      </label>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.settings.expiry)}
-          <Select
-            aria-label={t(m.settings.expiry)}
-            disabled={!editable}
-            value={expiry}
-            onValueChange={(value) => {
-              setExpiry(value as Expiry);
-            }}
-            options={[
-              { value: 'none', label: t(m.settings.expiryNone) },
-              { value: 'fixed_lot', label: t(m.settings.expiryFixed) },
-              { value: 'inactivity', label: t(m.settings.expiryInactivity) },
-            ]}
-          />
-        </label>
-        {expiry === 'none' ? null : (
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.settings.expiryMonths)}
-            <Input
-              required
-              type="number"
-              min={1}
-              max={expiry === 'fixed_lot' ? 120 : 60}
-              disabled={!editable}
-              value={months}
-              onChange={(event) => {
-                setMonths(event.target.value);
-              }}
-            />
-          </label>
-        )}
-      </div>
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <Fields
+        draft={draft}
+        set={(change) => {
+          setDraft((current) => ({ ...current, ...change }));
+        }}
+        disabled={!editable}
+      />
+      <ProblemList problems={problems} />
       {problem === null ? null : (
         <p role="alert" className="text-bad-fg text-sm">
           {problem}
@@ -365,6 +303,47 @@ function BasicsForm({
         </div>
       ) : null}
     </form>
+  );
+}
+
+/** The program settings sections of §12.1 that stay editable after launch. */
+function ProgramSections(props: SectionProps) {
+  const t = useT();
+  return (
+    <>
+      <ProgramSection
+        {...props}
+        title={t(m.settings.basics)}
+        testId="loyalty-basics"
+        fields={BasicsFields}
+        check={basicsProblems}
+        patch={basicsPatch}
+      />
+      <ProgramSection
+        {...props}
+        title={t(m.sections.earning)}
+        testId="loyalty-earning"
+        fields={EarningFields}
+        check={(draft) => earningProblems(draft, [])}
+        patch={earningPatch}
+      />
+      <ProgramSection
+        {...props}
+        title={t(m.sections.availability)}
+        testId="loyalty-availability"
+        fields={AvailabilityFields}
+        check={availabilityProblems}
+        patch={availabilityPatch}
+      />
+      <ProgramSection
+        {...props}
+        title={t(m.sections.balances)}
+        testId="loyalty-balances"
+        fields={BalanceFields}
+        check={balanceProblems}
+        patch={balancePatch}
+      />
+    </>
   );
 }
 

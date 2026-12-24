@@ -222,10 +222,11 @@ export const referralList = registry.define({
   kind: 'list',
   title: 'List referrals',
   summary:
-    'Referrals, newest first: filter by `status` (the review queue is `on_hold`) and `referrer_customer_id`.',
+    'Referrals, newest first: filter by `status` (the review queue is `on_hold`), `referrer_customer_id` and `referee_customer_id`.',
   input: listInput({
     status: z.enum(REFERRAL_STATUS_VALUES).optional(),
     referrer_customer_id: Ref.optional(),
+    referee_customer_id: Ref.optional(),
   }),
   output: listOutput(ReferralSchema),
   permissions: ['loyalty:read'],
