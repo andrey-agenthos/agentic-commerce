@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   ApiError,
-  decodePublicId,
   encodePublicId,
   SEARCH_ERRORS,
   searchError,
@@ -17,12 +16,13 @@ import {
   type BrowseResults,
   type EffectiveSearchSettings,
   type Facet,
-  type MerchActions,
-  type MerchSelector,
   type productsFacets,
   type productsList,
   type productsSearch,
   type SearchHit as SearchHitOutput,
+  type SearchPreviewDraftRule,
+  type SearchPreviewOutput,
+  type searchPreview,
   type SearchResults,
   type StorefrontProductSummary,
 } from '@commerce/contracts';
@@ -40,13 +40,29 @@ import type {
   FilterValue,
   QueryToken,
   SearchEngine,
+  SearchHit as EngineHit,
   SearchRequest,
   SortClause,
 } from './engine/contract.js';
 import { effectiveSearchSettings } from './index-builder.js';
 import { aliasOf } from './indexes.js';
+import {
+  boostTag,
+  containsPhrase,
+  DRAFT_RULE_ID,
+  liveRules,
+  localeMatches,
+  matchesFilter,
+  rawOf,
+  selectorAttributes,
+  selectorNode,
+  type LiveRule,
+  type RuleRow,
+  type Trigger,
+} from './merchandising.js';
+import type { SearchSegments } from './ports.js';
 import { stopWordsFor } from './stop-words.js';
-import { normalizeQuery } from './support.js';
+import { normalizeQuery, rawId } from './support.js';
 
 // F22 §8.3–§8.6 and §9.1.1/§9.1.2 (slice F22.5): `products.search` and `products.list` over the
 // channel's live index. The pipeline: redirects (BR-F22-020), live merchandising rules
@@ -54,6 +70,8 @@ import { normalizeQuery } from './support.js';
 // shopper filters and facets (§8.5, disjunctive for multi-select), ranking (§8.4: availability,
 // merch boosts and buries), pins and the identifier hit (§8.6), then the page (BR-F22-014).
 // `products.list` without a live index falls back to the owners' database listings (§8.12, E-03).
+// F22.7: segment rules for the signed-in customer, and `search.preview` (the same pipeline at a
+// chosen time, channel, locale, segments and with an unsaved rule, each hit with its §8.4 score).
 
 export const MAX_QUERY_LENGTH = 512;
 export const MAX_QUERY_TOKENS = 32;
@@ -82,7 +100,29 @@ export type StorefrontSearchPorts = {
   engine: () => SearchEngine;
   labels: SearchFacetLabels;
   now: () => Date;
+  /** F22.7: F19 segment membership of the signed-in customer. */
+  segments: Pick<SearchSegments, 'membershipOf'>;
+  /** F22.7 `search.preview`: an unsaved rule validated as a rule (merch-rule.handlers.ts). */
+  draftRule: (environmentId: string, input: SearchPreviewDraftRule, at: Date) => Promise<RuleRow>;
 };
+
+/** How one request runs: the storefront's own, or `search.preview`'s. */
+type RunOptions = {
+  /** The moment schedules and `published_at` are evaluated at. */
+  at: Date;
+  /** Raw ids of the person's segments. */
+  segments: ReadonlySet<string>;
+  draft: RuleRow | null;
+  /** Hits carry `explain` (§9.2.1 `search.preview`). */
+  explain: boolean;
+  /** Redirect hits and `last_matched_at` are recorded (never in a preview). */
+  record: boolean;
+  /** Receives the rules of the last planned request. */
+  onRules?: (rules: LiveRule[]) => void;
+};
+
+/** §8.4 explain of one hit (`search.preview`). */
+type Explain = NonNullable<SearchPreviewOutput['hits'][number]['explain']>;
 
 type Settings = EffectiveSearchSettings;
 
@@ -109,12 +149,6 @@ type Facets = SearchResults['facets'];
 type BrowseContext = BrowseResults['context'];
 
 type LiveIndex = { alias: string; version: number; localeFallback: boolean };
-
-type Rule = {
-  id: string;
-  actions: MerchActions;
-  stop: boolean;
-};
 
 const invalidFilter = (key: string) => searchError('SEARCH_INVALID_FILTER', `filters.${key}`);
 
@@ -180,17 +214,6 @@ function facetKeys(value: CommonInput['facets']): string[] | null {
     .filter((part) => part.length > 0);
 }
 
-/** The phrase form of a normalized query for `phrase` matches: whole words in order. */
-const containsPhrase = (query: string, phrase: string) => ` ${query} `.includes(` ${phrase} `);
-
-const localeMatches = (locales: readonly string[], locale: string) =>
-  locales.length === 0 ||
-  locales.some(
-    (entry) =>
-      entry.toLowerCase() === locale.toLowerCase() ||
-      entry.toLowerCase() === locale.toLowerCase().split('-')[0],
-  );
-
 function encodeCursor(offset: number, version: number, hash: string): string {
   return Buffer.from(JSON.stringify({ o: offset, v: version, h: hash })).toString('base64url');
 }
@@ -248,75 +271,27 @@ export function storefrontSearchHandlers(
     );
   }
 
-  type Trigger =
-    | { kind: 'search'; query: string }
-    | {
-        kind: 'browse';
-        category: { id: string; ancestors: string[] } | null;
-        collection: string | null;
-        brand: string | null;
-      };
-
-  /** BR-F22-016: the live rules of the request in order, up to the first `stop_processing`. */
-  async function liveRules(channel: StorefrontChannel, trigger: Trigger, now: Date) {
-    const rows = await db
-      .select()
-      .from(schema.searchMerchandisingRule)
-      .where(
-        sql`${schema.searchMerchandisingRule.status} = 'active'
-          and (${schema.searchMerchandisingRule.starts_at} is null or ${schema.searchMerchandisingRule.starts_at} <= ${now})
-          and (${schema.searchMerchandisingRule.ends_at} is null or ${schema.searchMerchandisingRule.ends_at} > ${now})`,
-      )
-      .orderBy(
-        schema.searchMerchandisingRule.priority,
-        schema.searchMerchandisingRule.created_at,
-        schema.searchMerchandisingRule.id,
-      );
-    const out: Rule[] = [];
-    for (const row of rows) {
-      if (row.channel_ids.length > 0 && !row.channel_ids.includes(channel.id)) continue;
-      if (!localeMatches(row.locales, channel.locale)) continue;
-      // F15 segments are not built: no request carries a segment, so segment rules never match.
-      if (row.segment_ids.length > 0) continue;
-      if (!ruleMatches(row, trigger)) continue;
-      out.push({ id: row.id, actions: row.actions, stop: row.stop_processing });
-      if (row.stop_processing) break;
-    }
-    if (out.length > 0) {
+  /** The rules of a request (BR-F22-016); the storefront records when they matched. */
+  async function rulesOf(channel: StorefrontChannel, trigger: Trigger, options: RunOptions) {
+    const rules = await liveRules({
+      channelId: channel.id,
+      locale: channel.locale,
+      trigger,
+      at: options.at,
+      segments: options.segments,
+      draft: options.draft,
+    });
+    const saved = rules.filter((rule) => !rule.draft);
+    if (options.record && saved.length > 0) {
       await db
         .update(schema.searchMerchandisingRule)
-        .set({ last_matched_at: now })
+        .set({ last_matched_at: options.at })
         .where(
-          sql`${schema.searchMerchandisingRule.id} = any(${sql.param(out.map((rule) => rule.id))}::uuid[])`,
+          sql`${schema.searchMerchandisingRule.id} = any(${sql.param(saved.map((rule) => rule.id))}::uuid[])`,
         );
     }
-    return out;
-  }
-
-  function ruleMatches(row: schema.SearchMerchandisingRuleRow, trigger: Trigger): boolean {
-    if (trigger.kind === 'search') {
-      if (row.trigger_type === 'all_searches') return true;
-      if (row.trigger_type !== 'query' || trigger.query.length === 0) return false;
-      const queries = row.queries;
-      if (row.query_match === 'phrase') {
-        return queries.some((query) => containsPhrase(trigger.query, query));
-      }
-      if (row.query_match === 'contains_any') {
-        const words = new Set(trigger.query.split(' '));
-        return queries.some((query) => query.split(' ').every((word) => words.has(word)));
-      }
-      return queries.includes(trigger.query);
-    }
-    if (row.trigger_type === 'all_browse') return true;
-    if (row.trigger_type === 'category' && trigger.category && row.category_id) {
-      return (
-        row.category_id === trigger.category.id ||
-        (row.include_subcategories && trigger.category.ancestors.includes(row.category_id))
-      );
-    }
-    if (row.trigger_type === 'collection') return row.collection_id === trigger.collection;
-    if (row.trigger_type === 'brand') return row.brand_id === trigger.brand;
-    return false;
+    options.onRules?.(rules);
+    return rules;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -477,57 +452,6 @@ export function storefrontSearchHandlers(
     ids: 'id',
   };
 
-  /** §8.6 selectors (public ids, as the documents hold them) as one filter node. */
-  function selectorNode(
-    selector: MerchSelector,
-    slugs: Map<string, string>,
-    channel: StorefrontChannel,
-    now: Date,
-  ): FilterNode {
-    const parts: FilterNode[] = [];
-    const terms = (path: string, values: readonly string[] | undefined) => {
-      if (values && values.length > 0) parts.push({ terms: { path, values: [...values] } });
-    };
-    terms('id', selector.product_ids);
-    terms('brand.id', selector.brand_ids);
-    terms('categories.path_ids', selector.category_ids);
-    terms('collections.id', selector.collection_ids);
-    terms('tags.id', selector.tag_ids);
-    if (selector.attribute) {
-      const slug = slugs.get(rawOf('atr', selector.attribute.attribute_id) ?? '');
-      parts.push(
-        slug
-          ? { terms: { path: `attributes.${slug}.ids`, values: selector.attribute.value_ids } }
-          : { term: { path: 'id', value: '' } },
-      );
-    }
-    if (selector.price) {
-      const range: { path: string; gte?: number; lte?: number } = { path: 'discounted_price_min' };
-      const min = selector.price.min ? minorOf(selector.price.min, channel.decimals) : null;
-      const max = selector.price.max ? minorOf(selector.price.max, channel.decimals) : null;
-      if (min !== null) range.gte = min;
-      if (max !== null) range.lte = max;
-      parts.push({ range });
-    }
-    if (selector.on_sale !== undefined)
-      parts.push({ term: { path: 'on_sale', value: selector.on_sale } });
-    if (selector.in_stock !== undefined)
-      parts.push({ term: { path: 'in_stock', value: selector.in_stock } });
-    if (selector.published_within_days !== undefined) {
-      const since = new Date(now.getTime() - selector.published_within_days * 86_400_000);
-      parts.push({ range: { path: 'published_at', gte: since.toISOString() } });
-    }
-    return and(parts) ?? { exists: { path: 'id' } };
-  }
-
-  function rawOf(prefix: string, ref: string): string | null {
-    try {
-      return decodePublicId(prefix, ref) ?? null;
-    } catch {
-      return null;
-    }
-  }
-
   // ---------------------------------------------------------------------------------------------
   // The query
 
@@ -541,7 +465,14 @@ export function storefrontSearchHandlers(
     facetDefs: { facet: Facet; path: string; label: string | null; display: string | null }[];
     selected: Map<string, string[]>;
     activeFilters: { facet: Facet | null; key: string; values: string[] }[];
-    rules: Rule[];
+    rules: LiveRule[];
+    /** The rules' boosts and buries by their selectors (for explain), under relevance only. */
+    merch: { rule: LiveRule; action: 'boost' | 'bury'; factor: number; filter: FilterNode }[];
+    explain: boolean;
+    /** The filter a pin must pass: `request.filter` without the browse context. */
+    pinFilter: FilterNode | undefined;
+    /** A browse context (category, collection, brand) narrows the organic results. */
+    contextual: boolean;
     sort: string;
     relevance: boolean;
     page: number;
@@ -561,31 +492,21 @@ export function storefrontSearchHandlers(
     trigger: Trigger,
     base: FilterNode[],
     hiddenFacets: readonly string[],
+    options: RunOptions,
+    contextFilters: FilterNode[] = [],
   ): Promise<Plan> {
-    const now = ports.now();
+    const now = options.at;
     const settings = (await effectiveSearchSettings(channel.id)) as Settings;
     const browse = query.length === 0;
 
     // Rules first: their filters, hides, boosts and sort feed the request.
-    const rules = await liveRules(channel, trigger, now);
+    const rules = await rulesOf(channel, trigger, options);
 
     // Attribute slugs of the facets and selectors.
-    const attributeIds = new Set<string>();
+    const attributeIds = new Set<string>(selectorAttributes(rules.map((rule) => rule.actions)));
     for (const facet of settings.facets) {
       const raw = facet.attribute_id ? rawOf('atr', facet.attribute_id) : null;
       if (raw) attributeIds.add(raw);
-    }
-    for (const rule of rules) {
-      for (const entry of [
-        ...(rule.actions.boosts ?? []),
-        ...(rule.actions.buries ?? []),
-        ...(rule.actions.hides ?? []),
-      ]) {
-        const raw = entry.selector.attribute
-          ? rawOf('atr', entry.selector.attribute.attribute_id)
-          : null;
-        if (raw) attributeIds.add(raw);
-      }
     }
     const attributes = await ports.labels.attributes([...attributeIds], channel.locale);
     const slugs = new Map<string, string>();
@@ -718,26 +639,51 @@ export function storefrontSearchHandlers(
     }
 
     // Ranking multipliers (§8.4): availability, merch boosts and buries (relevance only).
-    const boosts: { filter: FilterNode; factor: number }[] = [];
+    const boosts: NonNullable<SearchRequest['boosts']> = [];
     if (outOfStock === 'demote' && relevance) {
       boosts.push({
         filter: { term: { path: 'in_stock', value: false } },
         factor: settings.ranking.out_of_stock_factor,
+        kind: 'ranking',
       });
     }
     if (outOfStock === 'hide') always.push({ term: { path: 'in_stock', value: true } });
+    const merch: Plan['merch'] = [];
     if (relevance) {
+      // §8.6: an engine without query-time selector boosts gets the category rules' boosts and
+      // buries as their materialized `boost_tags`.
+      const tagged = !ports.engine().capabilities().query_time_boosts;
       for (const rule of rules) {
-        for (const boost of [...(rule.actions.boosts ?? []), ...(rule.actions.buries ?? [])]) {
+        const entries = [
+          ...(rule.actions.boosts ?? []).map((entry, index) => ({
+            entry,
+            index,
+            action: 'boost' as const,
+          })),
+          ...(rule.actions.buries ?? []).map((entry, index) => ({
+            entry,
+            index,
+            action: 'bury' as const,
+          })),
+        ];
+        for (const { entry, index, action } of entries) {
+          const filter = selectorNode(entry.selector, slugs, channel.decimals, now);
+          merch.push({ rule, action, factor: entry.factor, filter });
           boosts.push({
-            filter: selectorNode(boost.selector, slugs, channel, now),
-            factor: boost.factor,
+            filter:
+              tagged && rule.trigger === 'category' && !rule.draft
+                ? { term: { path: 'boost_tags', value: boostTag(rule.id, action, index) } }
+                : filter,
+            factor: entry.factor,
+            kind: 'merch',
           });
         }
       }
     }
     const exclusions = rules.flatMap((rule) =>
-      (rule.actions.hides ?? []).map((hide) => selectorNode(hide.selector, slugs, channel, now)),
+      (rule.actions.hides ?? []).map((hide) =>
+        selectorNode(hide.selector, slugs, channel.decimals, now),
+      ),
     );
 
     // Pages (BR-F22-014).
@@ -796,7 +742,7 @@ export function storefrontSearchHandlers(
       return [{ key: facet.key, type: 'boolean' as const, path }];
     });
 
-    const filter = and(always);
+    const filter = and([...always, ...contextFilters]);
     return {
       channel,
       settings,
@@ -817,11 +763,16 @@ export function storefrontSearchHandlers(
           min_word_length_two_typos: settings.typo_tolerance.min_word_length_two_typos,
         },
         ...(identifier ? { identifier } : {}),
+        ...(options.explain ? { explain: true } : {}),
       },
       facetDefs,
       selected,
       activeFilters,
       rules,
+      merch,
+      explain: options.explain,
+      pinFilter: and(always),
+      contextual: contextFilters.length > 0,
       sort,
       relevance,
       page,
@@ -839,19 +790,24 @@ export function storefrontSearchHandlers(
     highlights: Record<string, string>;
     matchType: SearchHitOutput['match_type'];
     pinned: boolean;
+    /** The engine's hit of the organic result (score, explain); null for an inserted one. */
+    hit: EngineHit | null;
+    /** The rule whose pin placed it. */
+    pinRule: LiveRule | null;
   };
 
   async function run(plan: Plan, browse: boolean) {
     const engine = ports.engine();
     const { request, offset, perPage } = plan;
     // Pins and the identifier hit reorder the top of the list: fetch from the start then.
-    const pins: { id: string; position: number }[] = [];
+    // §8.6: rules in order; an earlier rule wins a position or a product (BR-F22-016).
+    const pins: { id: string; position: number; rule: LiveRule }[] = [];
     for (const rule of plan.rules) {
       for (const pin of rule.actions.pins ?? []) {
         if (pin.position > MAX_PIN_POSITION) continue;
         if (pins.some((entry) => entry.position === pin.position || entry.id === pin.product_id))
           continue;
-        pins.push({ id: pin.product_id, position: pin.position });
+        pins.push({ id: pin.product_id, position: pin.position, rule });
       }
     }
     const identifierHits =
@@ -878,7 +834,10 @@ export function storefrontSearchHandlers(
       highlights: hit.highlights,
       matchType: browse ? 'browse' : 'text',
       pinned: false,
+      hit,
+      pinRule: null,
     }));
+    const organicHits = new Map(result.hits.map((hit) => [hit.id, hit]));
     let total = result.total;
 
     // Pins and identifier hits must pass the filters (BR-F22-017, BR-F22-001).
@@ -886,7 +845,15 @@ export function storefrontSearchHandlers(
       ...new Set([...pins.map((pin) => pin.id), ...identifierHits.map((hit) => hit.product_id)]),
     ];
     if (candidates.length > 0) {
+      // A pin needs the shopper's filters and visibility, not the browse context (a pin is
+      // explicit merchandising, like a pin that does not match the text).
       const onlyCandidates: FilterNode = {
+        and: [
+          ...(plan.pinFilter ? [plan.pinFilter] : []),
+          { terms: { path: 'id', values: candidates } },
+        ],
+      };
+      const organicCandidates: FilterNode = {
         and: [
           ...(request.filter ? [request.filter] : []),
           { terms: { path: 'id', values: candidates } },
@@ -904,20 +871,22 @@ export function storefrontSearchHandlers(
       const docs = new Map(passing.hits.map((hit) => [hit.id, hit]));
       // Pinned products not in the organic set add to the total.
       const organicIds = new Set(ranked.map((entry) => String(entry.doc['id'])));
-      const textMatches =
-        plan.tokens.length === 0
-          ? new Set(docs.keys())
-          : new Set(
-              (
-                await engine.query(plan.index.alias, {
-                  ...request,
-                  facets: [],
-                  filter: onlyCandidates,
-                  offset: 0,
-                  limit: candidates.length,
-                })
-              ).hits.map((hit) => hit.id),
-            );
+      const organicMatches =
+        plan.tokens.length === 0 && !plan.contextual
+          ? passing.hits
+          : (
+              await engine.query(plan.index.alias, {
+                ...request,
+                facets: [],
+                filter: organicCandidates,
+                offset: 0,
+                limit: candidates.length,
+              })
+            ).hits;
+      const textMatches = new Set(organicMatches.map((hit) => hit.id));
+      for (const hit of organicMatches) {
+        if (!organicHits.has(hit.id) && hit.explain) organicHits.set(hit.id, hit);
+      }
       const placed = pins.filter((pin) => docs.has(pin.id)).sort((a, b) => a.position - b.position);
       ranked = ranked.filter((entry) => !placed.some((pin) => pin.id === entry.doc['id']));
       for (const pin of placed) {
@@ -930,6 +899,8 @@ export function storefrontSearchHandlers(
           highlights: {},
           matchType: 'pinned',
           pinned: true,
+          hit: organicHits.get(pin.id) ?? null,
+          pinRule: pin.rule,
         });
       }
       // BR-F22-013: the identifier hit goes to position 1, above pins.
@@ -944,6 +915,8 @@ export function storefrontSearchHandlers(
           highlights: {},
           matchType: 'exact_identifier',
           pinned: false,
+          hit: organicHits.get(exact.product_id) ?? null,
+          pinRule: null,
         });
       }
       ranked = ranked.slice(offset, offset + perPage);
@@ -961,7 +934,52 @@ export function storefrontSearchHandlers(
       : { amount: decimalOf(value, channel.decimals), currency: channel.currency };
   }
 
-  function hitOf(entry: Ranked, position: number, plan: Plan): SearchHitOutput {
+  /** §8.4 for one hit, as `search.preview` shows it. */
+  function explainOf(entry: Ranked, plan: Plan): Explain {
+    const doc = entry.doc;
+    const browse = plan.tokens.length === 0;
+    const textScore = entry.hit?.explain?.text_score ?? (browse ? 1 : 0);
+    const textMax = entry.hit?.explain?.text_max ?? 0;
+    const matching = plan.relevance
+      ? plan.merch.filter((source) => matchesFilter(source.filter, doc))
+      : [];
+    const product = matching.reduce((total, source) => total * source.factor, 1);
+    const demoted =
+      plan.relevance &&
+      plan.settings.ranking.out_of_stock === 'demote' &&
+      doc['in_stock'] === false;
+    const ruleRef = (rule: LiveRule) => ({
+      rule_id: rule.draft && rule.id === DRAFT_RULE_ID ? null : encodePublicId('smr', rule.id),
+      name: rule.name,
+      draft: rule.draft,
+    });
+    return {
+      text_score: textScore,
+      text_norm: browse ? 1 : textMax > 0 ? textScore / textMax : 0,
+      merch_mult: Math.min(10, Math.max(0.01, product)),
+      personal: 0,
+      avail_mult: demoted ? plan.settings.ranking.out_of_stock_factor : 1,
+      popularity: asNumber(doc['popularity']) ?? 0,
+      final_score: entry.hit?.score ?? 0,
+      applied_rules: [
+        ...(entry.pinRule
+          ? [{ ...ruleRef(entry.pinRule), action: 'pin' as const, factor: null }]
+          : []),
+        ...matching.map((source) => ({
+          ...ruleRef(source.rule),
+          action: source.action,
+          factor: source.factor,
+        })),
+      ],
+      matched_fields: entry.hit?.explain?.matched_fields ?? [],
+    };
+  }
+
+  function hitOf(
+    entry: Ranked,
+    position: number,
+    plan: Plan,
+  ): SearchHitOutput & { explain?: Explain } {
     const { doc, channel } = { doc: entry.doc, channel: plan.channel };
     const brand = asRecord(doc['brand']);
     const categories = asList(doc['categories']);
@@ -1019,6 +1037,7 @@ export function storefrontSearchHandlers(
       match_type: entry.matchType,
       pinned: entry.pinned,
       highlights: entry.highlights,
+      ...(plan.explain ? { explain: explainOf(entry, plan) } : {}),
     };
   }
 
@@ -1204,6 +1223,7 @@ export function storefrontSearchHandlers(
     channel: StorefrontChannel,
     query: string,
     now: Date,
+    record: boolean,
   ) {
     if (query.length === 0) return null;
     const rows = await db
@@ -1229,10 +1249,12 @@ export function storefrontSearchHandlers(
     if (!match) return null;
     const url = await targetUrl(context, channel, match);
     if (url === null) return null;
-    await db
-      .update(schema.searchRedirect)
-      .set({ hit_count: sql`${schema.searchRedirect.hit_count} + 1`, last_hit_at: now })
-      .where(sql`${schema.searchRedirect.id} = ${match.id}`);
+    if (record) {
+      await db
+        .update(schema.searchRedirect)
+        .set({ hit_count: sql`${schema.searchRedirect.hit_count} + 1`, last_hit_at: now })
+        .where(sql`${schema.searchRedirect.id} = ${match.id}`);
+    }
     const prefixes: Record<string, string> = {
       product: 'prd',
       category: 'cat',
@@ -1339,7 +1361,29 @@ export function storefrontSearchHandlers(
   // ---------------------------------------------------------------------------------------------
   // products.search
 
-  const search: OperationHandler<typeof productsSearch> = async (input, context) => {
+  /** The storefront's own run: now, the signed-in customer's segments, recorded. */
+  async function storefrontOptions(context: OperationContext): Promise<RunOptions> {
+    const customerId = context.customer?.customerId;
+    const segments = customerId ? await ports.segments.membershipOf(customerId) : [];
+    // Segment rules make the answer personal: never in a shared cache.
+    if (segments.length > 0) context.cache?.private();
+    return {
+      at: ports.now(),
+      segments: new Set(segments),
+      draft: null,
+      explain: false,
+      record: true,
+    };
+  }
+
+  const search: OperationHandler<typeof productsSearch> = async (input, context) =>
+    searchWith(input, context, await storefrontOptions(context));
+
+  async function searchWith(
+    input: SearchInput,
+    context: OperationContext,
+    options: RunOptions,
+  ): Promise<SearchResults> {
     const started = performance.now();
     const environment = context.environment;
     if (!environment) throw new ApiError({ code: 'ENVIRONMENT_REQUIRED' });
@@ -1347,7 +1391,7 @@ export function storefrontSearchHandlers(
       channel: input.channel,
       locale: input.locale,
     });
-    const now = ports.now();
+    const now = options.at;
     const rawQuery = input.q ?? '';
     const truncated = rawQuery.length > MAX_QUERY_LENGTH;
     const query = normalizeQuery(rawQuery.slice(0, MAX_QUERY_LENGTH));
@@ -1359,7 +1403,7 @@ export function storefrontSearchHandlers(
       query_truncated: truncated,
     };
     const index = await liveIndex(environment.id, channel);
-    const redirect = await redirectOf(context, channel, query, now);
+    const redirect = await redirectOf(context, channel, query, now, options.record);
     if (redirect) {
       return {
         query_id: `sq_${randomBytes(9).toString('base64url')}`,
@@ -1403,6 +1447,7 @@ export function storefrontSearchHandlers(
         text.length === 0 ? browseTrigger : { kind: 'search', query: text },
         baseFilters(now),
         [],
+        options,
       );
     const planned = await planFor(query);
     let body = await respond(planned, query.length === 0, started);
@@ -1471,7 +1516,7 @@ export function storefrontSearchHandlers(
       query: { ...queryInfo, corrected, did_you_mean: didYouMean },
       took_ms: Math.round(performance.now() - started),
     } satisfies SearchResults;
-  };
+  }
 
   /** §8.7 did-you-mean: each word replaced by a close, frequent word of the index, if any. */
   async function spellSuggest(
@@ -1518,7 +1563,14 @@ export function storefrontSearchHandlers(
   // ---------------------------------------------------------------------------------------------
   // products.list (browse)
 
-  const list: OperationHandler<typeof productsList> = async (input, context) => {
+  const list: OperationHandler<typeof productsList> = async (input, context) =>
+    listWith(input, context, await storefrontOptions(context));
+
+  async function listWith(
+    input: ListInput,
+    context: OperationContext,
+    options: RunOptions,
+  ): Promise<BrowseResults> {
     const started = performance.now();
     const environment = context.environment;
     if (!environment) throw new ApiError({ code: 'ENVIRONMENT_REQUIRED' });
@@ -1530,7 +1582,7 @@ export function storefrontSearchHandlers(
       channel: input.channel,
       locale: input.locale,
     });
-    const now = ports.now();
+    const now = options.at;
     const where = { channel: encodePublicId('chn', channel.id), locale: channel.locale };
     const byRef = (prefix: string, ref: string) =>
       ref.startsWith(`${prefix}_`) ? { id: ref } : { slug: ref };
@@ -1545,6 +1597,7 @@ export function storefrontSearchHandlers(
     };
     let trigger: Trigger = { kind: 'browse', category: null, collection: null, brand: null };
     const base = baseFilters(now);
+    const contextFilters: FilterNode[] = [];
     let hidden: string[] = [];
     if (input.category !== undefined) {
       const category = await invoke(
@@ -1568,7 +1621,7 @@ export function storefrontSearchHandlers(
         })),
       };
       trigger = { ...trigger, category: { id: rawOf('cat', category.id) ?? '', ancestors } };
-      base.push({
+      contextFilters.push({
         terms: {
           path: subcategories ? 'categories.path_ids' : 'categories.id',
           values: [category.id],
@@ -1590,7 +1643,7 @@ export function storefrontSearchHandlers(
         breadcrumbs: [],
       };
       trigger = { ...trigger, collection: rawOf('col', collection.id) };
-      base.push({ term: { path: 'collections.id', value: collection.id } });
+      contextFilters.push({ term: { path: 'collections.id', value: collection.id } });
     } else if (input.brand !== undefined) {
       const brand = await invoke(
         handlers,
@@ -1606,12 +1659,23 @@ export function storefrontSearchHandlers(
         breadcrumbs: [],
       };
       trigger = { ...trigger, brand: rawOf('brd', brand.id) };
-      base.push({ term: { path: 'brand.id', value: brand.id } });
+      contextFilters.push({ term: { path: 'brand.id', value: brand.id } });
     }
 
     const index = await liveIndex(environment.id, channel);
     if (!index) return degraded(input, context, channel, browseContext, started);
-    const planned = await plan(input, context, channel, index, '', trigger, base, hidden);
+    const planned = await plan(
+      input,
+      context,
+      channel,
+      index,
+      '',
+      trigger,
+      base,
+      hidden,
+      options,
+      contextFilters,
+    );
     try {
       const body = await respond(planned, true, started);
       return { ...body, context: browseContext } satisfies BrowseResults;
@@ -1621,7 +1685,7 @@ export function storefrontSearchHandlers(
       }
       throw error;
     }
-  };
+  }
 
   /** §8.12 / E-03: the owners' database listings, without facets, flagged `degraded`. */
   async function degraded(
@@ -1726,8 +1790,9 @@ export function storefrontSearchHandlers(
   const facets: OperationHandler<typeof productsFacets> = async (input, context) => {
     const { q, ...browse } = input;
     const query = normalizeQuery((q ?? '').slice(0, MAX_QUERY_LENGTH));
+    const options = await storefrontOptions(context);
     if (query.length === 0) {
-      const body = await list({ ...browse, per_page: 1 }, context);
+      const body = await listWith({ ...browse, per_page: 1 }, context, options);
       return { total: body.total, facets: body.facets, active_filters: body.active_filters };
     }
     if (
@@ -1760,12 +1825,99 @@ export function storefrontSearchHandlers(
       index,
       query,
       { kind: 'search', query },
-      baseFilters(ports.now()),
+      baseFilters(options.at),
       [],
+      options,
     );
     const body = await respond(planned, false, started);
     return { total: body.total, facets: body.facets, active_filters: body.active_filters };
   };
 
-  return { search, list, facets };
+  // ---------------------------------------------------------------------------------------------
+  // search.preview (§9.2.1, F22.7)
+
+  const preview: OperationHandler<typeof searchPreview> = async (input, context) => {
+    const environment = context.environment;
+    if (!environment) throw new ApiError({ code: 'ENVIRONMENT_REQUIRED' });
+    const at = input.at ? new Date(input.at) : ports.now();
+    const segments = new Set(
+      (input.as_segment_ids ?? []).map((ref, index) =>
+        rawId('seg', ref, `as_segment_ids[${String(index)}]`),
+      ),
+    );
+    if (input.as_customer_id !== undefined) {
+      const customerId = rawId('cus', input.as_customer_id, 'as_customer_id');
+      for (const id of await ports.segments.membershipOf(customerId)) segments.add(id);
+    }
+    const draft = input.draft_rule
+      ? await ports.draftRule(environment.id, input.draft_rule, at)
+      : null;
+    let applied: LiveRule[] = [];
+    const options: RunOptions = {
+      at,
+      segments,
+      draft,
+      explain: input.explain ?? true,
+      record: false,
+      onRules: (rules) => {
+        applied = rules;
+      },
+    };
+    const shopper = {
+      ...(input.as_channel !== undefined ? { channel: input.as_channel } : {}),
+      ...(input.as_locale !== undefined ? { locale: input.as_locale } : {}),
+      ...(input.filters !== undefined ? { filters: input.filters } : {}),
+      ...(input.facets !== undefined ? { facets: input.facets } : {}),
+      ...(input.sort !== undefined ? { sort: input.sort } : {}),
+      ...(input.page !== undefined ? { page: input.page } : {}),
+      ...(input.per_page !== undefined ? { per_page: input.per_page } : {}),
+      ...(input.after !== undefined ? { after: input.after } : {}),
+      ...(input.include_variants !== undefined ? { include_variants: input.include_variants } : {}),
+    };
+    const browseContext =
+      input.category !== undefined || input.collection !== undefined || input.brand !== undefined;
+    const query = normalizeQuery((input.q ?? '').slice(0, MAX_QUERY_LENGTH));
+    if (browseContext && query.length > 0) throw new ApiError({ code: 'INVALID', field: 'q' });
+    const rulesOut = () =>
+      applied.map((rule) => ({
+        rule_id: rule.draft && rule.id === DRAFT_RULE_ID ? null : encodePublicId('smr', rule.id),
+        name: rule.name,
+        draft: rule.draft,
+        trigger_type: rule.trigger,
+      }));
+    const withExplain = <T extends { hits: SearchHitOutput[] }>(body: T) => ({
+      ...body,
+      hits: body.hits.map((hit) => ({
+        ...hit,
+        explain: (hit as SearchHitOutput & { explain?: Explain }).explain ?? null,
+      })),
+    });
+    if (browseContext || input.q === undefined) {
+      const body = await listWith(
+        {
+          ...shopper,
+          ...(input.category !== undefined ? { category: input.category } : {}),
+          ...(input.collection !== undefined ? { collection: input.collection } : {}),
+          ...(input.brand !== undefined ? { brand: input.brand } : {}),
+          ...(input.include_subcategories !== undefined
+            ? { include_subcategories: input.include_subcategories }
+            : {}),
+        },
+        context,
+        options,
+      );
+      return { ...withExplain(body), query: null, at: at.toISOString(), rules: rulesOut() };
+    }
+    const body = await searchWith({ ...shopper, q: input.q }, context, options);
+    const { query: info, ...rest } = body;
+    return {
+      ...withExplain(rest),
+      query: info,
+      context: null,
+      at: at.toISOString(),
+      rules: rulesOut(),
+    } satisfies SearchPreviewOutput;
+  };
+
+  return { search, list, facets, preview };
 }

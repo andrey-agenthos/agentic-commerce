@@ -956,7 +956,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Orders & fulfillment (all channels on one page; per-channel detail under Channels) | `/settings/orders` | F18 §12.9a (+F10, F15) | `channels:read` | — |
 | | Notifications (customer emails/SMS) | `/settings/notifications` | F19 | `messages:read` | — |
 | | Messaging channels & senders | `/settings/messaging` | F19 | `messages:read` | — |
-| | Search settings | `/settings/search` | F22 | `search_settings:read` | — |
+| | Search settings (tabs: General · Fields & ranking · Facets · Synonyms & stop words · Redirects · Merchandising rules · Index status, `?tab=`) | `/settings/search` | F22 | `search_settings:read` | — |
 | | Developers › API keys | `/settings/developers/api-keys` | F04 | `api_keys:read` | — |
 | | Developers › Webhooks | `/settings/developers/webhooks` | F04 | `webhooks:read` | failing |
 | | Developers › MCP | `/settings/developers/mcp` | F04 | `api_keys:read` | — |

@@ -19,6 +19,7 @@ import {
   type searchMerchandisingRuleReorder,
   type searchMerchandisingRuleRestore,
   type searchMerchandisingRuleUpdate,
+  type SearchPreviewDraftRule,
 } from '@commerce/contracts';
 import { and, db, eq, schema, sql } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
@@ -32,6 +33,7 @@ import {
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { DRAFT_RULE_ID, type RuleRow as PreviewRuleRow } from './merchandising.js';
 import type { SearchDependencies, SearchTargetType } from './ports.js';
 import {
   actorColumns,
@@ -49,9 +51,11 @@ import {
 
 // F22 §5.1.4 merchandising rules (slice F22.1): CRUD, S-11 action validation and the §7.2 state
 // machine (draft → active ⇄ paused, any but archived → archived, archived → draft). Applying them
-// to results comes with F22.5.
+// to results: storefront-search.ts (F22.5) and merchandising.ts (F22.7).
 
 type RuleRow = schema.SearchMerchandisingRuleRow;
+/** `writable` needs a name; a draft under preview may have none. */
+const DRAFT_NAME_PLACEHOLDER = 'draft';
 type Status = RuleRow['status'];
 type Warning = { code: string; field: string; details: Record<string, unknown> };
 type Writable = {
@@ -710,6 +714,44 @@ export function merchRuleHandlers(deps: SearchDependencies) {
       ) as Writable;
       return insert(context, { ...values, name }, 'search_merchandising_rule.duplicate');
     }) satisfies OperationHandler<typeof searchMerchandisingRuleDuplicate>,
+
+    /**
+     * F22.7 `search.preview` `draft_rule`: validated as on create (an error names `draft_rule.…`),
+     * as a live row; with `id` it stands in for that saved rule (its name and creation time).
+     */
+    draftRow: async (
+      environmentId: string,
+      input: SearchPreviewDraftRule,
+      at: Date,
+    ): Promise<PreviewRuleRow> => {
+      try {
+        const saved = input.id ? await find(environmentId, input.id) : null;
+        const fields = await writable(environmentId, {
+          ...input,
+          name: input.name ?? saved?.name ?? DRAFT_NAME_PLACEHOLDER,
+        });
+        return {
+          ...fields,
+          id: saved?.id ?? DRAFT_RULE_ID,
+          name: input.name ?? saved?.name ?? '',
+          status: 'active',
+          created_at: saved?.created_at ?? at,
+        };
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        throw new ApiError(
+          error.items.map((item) => ({
+            code: item.code,
+            field: item.field ? `draft_rule.${item.field}` : 'draft_rule',
+            message: item.message,
+            messageKey: item.message_key,
+            ...(item.params ? { params: item.params } : {}),
+            ...(item.details ? { details: item.details } : {}),
+          })),
+          { status: error.status },
+        );
+      }
+    },
 
     delete: (async (input, context) => {
       const environment = environmentOf(context);

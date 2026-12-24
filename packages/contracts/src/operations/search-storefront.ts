@@ -2,7 +2,12 @@
 // categories, brands and products for a typed prefix. Popular queries (F22.10 query log) and
 // redirect links (F22.1) are empty until those slices. Handlers: apps/api/src/search/suggest.ts.
 import { z } from 'zod';
-import { SEARCH_SORT_VALUES } from './search-settings.js';
+import {
+  MERCH_RULE_TRIGGER_VALUES,
+  MerchActionsSchema,
+  MerchRuleWritableShape,
+  SEARCH_SORT_VALUES,
+} from './search-settings.js';
 import { StorefrontImageSchema, StorefrontProductSummarySchema } from './storefront-product.js';
 import { registry } from './registry.js';
 
@@ -273,4 +278,105 @@ export const productsList = registry.define({
   http: { method: 'GET', path: '/search/browse' },
   channelScoped: true,
   ...STOREFRONT,
+});
+
+// F22 §9.2.1 `search.preview` (slice F22.7): the storefront search or browse as a channel, locale,
+// customer or segments would see it, at a chosen time, optionally with an unsaved rule, and with
+// the §8.4 score of each hit. Admin only; read-only (no rule or redirect counters move).
+
+export const SearchHitExplainSchema = z.object({
+  /** The engine's text score (1 in browse). */
+  text_score: z.number(),
+  /** `text_score` / the highest text score of the result. */
+  text_norm: z.number(),
+  /** Π matching boost and bury factors, clamped to [0.01, 10]; 1 under non-relevance sorts. */
+  merch_mult: z.number(),
+  /** Personalization (0 until personalization exists). */
+  personal: z.number(),
+  /** `out_of_stock_factor` for a demoted out-of-stock product, else 1. */
+  avail_mult: z.number(),
+  popularity: z.number(),
+  /** The engine's ranking score. */
+  final_score: z.number(),
+  applied_rules: z.array(
+    z.object({
+      /** Null for an unsaved draft rule without an id. */
+      rule_id: z.string().nullable(),
+      name: z.string(),
+      draft: z.boolean(),
+      action: z.enum(['pin', 'boost', 'bury']),
+      factor: z.number().nullable(),
+    }),
+  ),
+  /** Searchable fields whose text matches the query. */
+  matched_fields: z.array(z.string()),
+});
+
+export const SearchPreviewHitSchema = SearchHitSchema.extend({
+  explain: SearchHitExplainSchema.nullable(),
+});
+
+const PreviewContext = BrowseResultsSchema.shape.context;
+
+export const SearchPreviewOutputSchema = z.object({
+  ...SearchResultsShape,
+  hits: z.array(SearchPreviewHitSchema),
+  /** Null for a browse preview. */
+  query: SearchResultsSchema.shape.query.nullable(),
+  /** Null for a search preview. */
+  context: PreviewContext.nullable(),
+  /** The moment the rules were evaluated at. */
+  at: z.iso.datetime(),
+  /** The rules that applied, in evaluation order (BR-F22-016). */
+  rules: z.array(
+    z.object({
+      rule_id: z.string().nullable(),
+      name: z.string(),
+      draft: z.boolean(),
+      trigger_type: z.enum(MERCH_RULE_TRIGGER_VALUES),
+    }),
+  ),
+});
+export type SearchPreviewOutput = z.infer<typeof SearchPreviewOutputSchema>;
+
+/** An unsaved rule (S-11) under preview; with `id` it stands in for that saved rule. */
+export const SearchPreviewDraftRuleSchema = z.object({
+  id: z.string().min(1).max(100).optional(),
+  name: z.string().min(1).max(120).optional(),
+  trigger_type: z.enum(MERCH_RULE_TRIGGER_VALUES),
+  actions: MerchActionsSchema,
+  ...MerchRuleWritableShape,
+});
+export type SearchPreviewDraftRule = z.infer<typeof SearchPreviewDraftRuleSchema>;
+
+export const searchPreview = registry.define({
+  name: 'search.preview',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Preview a search or listing',
+  summary:
+    'Runs `products.search` (`q`) or `products.list` (`category`, `collection`, `brand`, or none) as the storefront would answer it in `as_channel` / `as_locale`, for a customer (`as_customer_id`) or segments (`as_segment_ids`), at a moment `at` (default now: scheduled rules apply when live then), with an unsaved `draft_rule` (an S-11 rule; with `id` it replaces that saved rule). Each hit explains its score (`explain`: text score, merch multiplier, availability, popularity, final score, the rules that pinned, boosted or buried it, matched fields). Read-only: no counters move.',
+  input: z.object({
+    filters: SearchInputShape.filters,
+    facets: SearchInputShape.facets,
+    sort: SearchInputShape.sort,
+    page: SearchInputShape.page,
+    per_page: SearchInputShape.per_page,
+    after: SearchInputShape.after,
+    include_variants: SearchInputShape.include_variants,
+    q: z.string().max(2000).optional(),
+    category: z.string().min(1).max(300).optional(),
+    collection: z.string().min(1).max(300).optional(),
+    brand: z.string().min(1).max(300).optional(),
+    include_subcategories: z.boolean().optional(),
+    as_channel: z.string().min(1).max(100).optional(),
+    as_locale: z.string().min(2).max(35).optional(),
+    as_customer_id: z.string().min(1).max(100).optional(),
+    as_segment_ids: z.array(z.string().min(1).max(100)).max(50).optional(),
+    at: z.iso.datetime().optional(),
+    draft_rule: SearchPreviewDraftRuleSchema.optional(),
+    explain: z.boolean().optional(),
+  }),
+  output: SearchPreviewOutputSchema,
+  permissions: ['search_settings:read'],
 });

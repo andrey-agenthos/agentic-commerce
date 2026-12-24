@@ -241,7 +241,17 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     }),
     node('notifications', '/settings/notifications', 'messages:read'),
     node('messaging', '/settings/messaging', 'messages:read'),
-    node('search_settings', '/settings/search', 'search_settings:read', { planned: true }),
+    node('search_settings', '/settings/search', 'search_settings:read', {
+      children: [
+        node('search_general', '/settings/search?tab=general', 'search_settings:read'),
+        node('search_fields', '/settings/search?tab=fields', 'search_settings:read'),
+        node('search_facets', '/settings/search?tab=facets', 'search_settings:read'),
+        node('search_synonyms', '/settings/search?tab=synonyms', 'search_settings:read'),
+        node('search_redirects', '/settings/search?tab=redirects', 'search_settings:read'),
+        node('search_rules', '/settings/search?tab=rules', 'search_settings:read'),
+        node('search_index', '/settings/search?tab=index', 'search_settings:read'),
+      ],
+    }),
     node('api_keys', '/settings/developers/api-keys', 'api_keys:read', { planned: true }),
     node('webhooks', '/settings/developers/webhooks', 'webhooks:read', {
       badgeSource: 'webhooks_failing',

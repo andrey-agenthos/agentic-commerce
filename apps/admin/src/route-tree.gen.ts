@@ -155,6 +155,7 @@ import { Route as OrgSlugStoreSlugEnvSlugSettingsMediaIndexRouteImport } from '.
 import { Route as OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.media.presets'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.orders.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.orders.reasons'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsSearchIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.search.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingCoverageRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.coverage'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingTestRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.test'
@@ -169,6 +170,8 @@ import { Route as OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRouteImp
 import { Route as OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.extensions.integrations.connect.$definitionKey'
 import { Route as OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.products.$productId.variants.$variantId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.checkout.hosted_.links'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.search.rules.$ruleId'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.search.rules.new'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.carriers.index'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.carriers.$carrierAccountId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.shipping.packages.index'
@@ -1017,6 +1020,12 @@ const OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute =
     path: '/orders/reasons',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute =
+  OrgSlugStoreSlugEnvSlugSettingsSearchIndexRouteImport.update({
+    id: '/search/',
+    path: '/search/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingIndexRouteImport.update({
     id: '/shipping/',
@@ -1103,6 +1112,18 @@ const OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute =
   OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport.update({
     id: '/checkout/hosted_/links',
     path: '/checkout/hosted/links',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute =
+  OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRouteImport.update({
+    id: '/search/rules/$ruleId',
+    path: '/search/rules/$ruleId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute =
+  OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRouteImport.update({
+    id: '/search/rules/new',
+    path: '/search/rules/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute =
@@ -1306,6 +1327,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/': typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/orders/': typeof OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/': typeof OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
@@ -1314,6 +1336,8 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId': typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new': typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
@@ -1471,6 +1495,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/settings/channels': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media': typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/orders': typeof OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search': typeof OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping': typeof OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
@@ -1479,6 +1504,8 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId': typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new': typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
@@ -1641,6 +1668,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/settings/channels/': typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/media/': typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/orders/': typeof OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/': typeof OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/': typeof OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/': typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
@@ -1649,6 +1677,8 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey': typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId': typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links': typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId': typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new': typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/': typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
@@ -1812,6 +1842,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
@@ -1820,6 +1851,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/'
@@ -1977,6 +2010,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media'
     | '/$orgSlug/$storeSlug/$envSlug/settings/orders'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType'
@@ -1985,6 +2019,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId'
@@ -2146,6 +2182,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/media/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/orders/'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/'
     | '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
     | '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
@@ -2154,6 +2191,8 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/extensions/integrations/connect/$definitionKey'
     | '/$orgSlug/$storeSlug/$envSlug/products/$productId/variants/$variantId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId'
+    | '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
     | '/$orgSlug/$storeSlug/$envSlug/campaigns/automations/$journeyId/'
@@ -3202,6 +3241,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/settings/search/': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/search/'
+      path: '/search'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/search/'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSearchIndexRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/'
       path: '/shipping'
@@ -3298,6 +3344,20 @@ declare module '@tanstack/react-router' {
       path: '/checkout/hosted/links'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId'
+      path: '/search/rules/$ruleId'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/$ruleId'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new'
+      path: '/search/rules/new'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/search/rules/new'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/': {
@@ -3451,9 +3511,12 @@ interface OrgSlugStoreSlugEnvSlugSettingsRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
+  OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute
@@ -3519,12 +3582,18 @@ const OrgSlugStoreSlugEnvSlugSettingsRouteChildren: OrgSlugStoreSlugEnvSlugSetti
       OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute:
       OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsSearchIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute:
       OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute:
       OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute,
     OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute:
       OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute,
+    OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute:
+      OrgSlugStoreSlugEnvSlugSettingsSearchRulesRuleIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute:
+      OrgSlugStoreSlugEnvSlugSettingsSearchRulesNewRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute:
       OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute,
     OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute:

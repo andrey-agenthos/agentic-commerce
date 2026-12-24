@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { encodePublicId, type StorefrontStock } from '@commerce/contracts';
 import type { IndexField, IndexSchema, IndexSettings } from './engine/contract.js';
 import { analyzerFor } from './engine/analyzers.js';
+import { boostTagRules, boostTagsOf } from './merchandising.js';
 import type {
   CatalogProduct,
   IndexedAttribute,
@@ -104,6 +105,8 @@ export function indexSchema(): IndexSchema {
     { path: 'created_at', type: 'date', filter: true, sort: true },
     { path: 'published_at', type: 'date', filter: true, sort: true },
     { path: 'search_boost', type: 'number', sort: true },
+    // F22.7 §8.6: category rules' boosts and buries for engines without query-time boosts.
+    { path: 'boost_tags', type: 'keyword', filter: true },
   ];
   return { fields };
 }
@@ -208,19 +211,32 @@ export async function buildDocuments(
     ),
     ports.availability.describe(variantIds, channelId),
   ]);
+  // F22.7: the boosts and buries of category rules this channel's documents carry as tags.
+  const tagRules = await boostTagRules(channelId, locale, products[0]?.decimals ?? 2, now);
   const upserts = products.map((product) => ({
     id: encodePublicId('prd', product.id),
-    doc: documentOf(product, {
-      categories: categories.get(product.id) ?? [],
-      brand: product.brand_id ? (brands.get(product.brand_id) ?? null) : null,
-      tags: tags.get(product.id) ?? [],
-      collections: collections.get(product.id) ?? [],
-      productAttributes: attributes.products.get(product.id),
-      variantAttributes: attributes.variants,
-      stock,
-    }),
+    doc: withBoostTags(
+      documentOf(product, {
+        categories: categories.get(product.id) ?? [],
+        brand: product.brand_id ? (brands.get(product.brand_id) ?? null) : null,
+        tags: tags.get(product.id) ?? [],
+        collections: collections.get(product.id) ?? [],
+        productAttributes: attributes.products.get(product.id),
+        variantAttributes: attributes.variants,
+        stock,
+      }),
+      tagRules,
+    ),
   }));
   return { upserts, deletes };
+}
+
+function withBoostTags(
+  doc: Record<string, unknown>,
+  rules: Parameters<typeof boostTagsOf>[1],
+): Record<string, unknown> {
+  doc['boost_tags'] = boostTagsOf(doc, rules);
+  return doc;
 }
 
 type Related = {
