@@ -23,11 +23,12 @@ import {
   type ActorType,
 } from '../columns.js';
 import { product, productVariant } from './products.js';
+import { newId } from '../id.js';
 import { environment } from './tenancy.js';
 
 // F11 §5, the part F11.1–F11.2 and the F11.7 read path need (MVP part): relations, placements
-// and their translations, and the merchandising settings. Rules and runs (F11.4), co-purchase
-// stats (F11.6), embeddings (F11.10), bundles (F11.13), recommendation events and daily stats
+// and their translations, and the merchandising settings; relation rules and their job runs
+// (F11.4). Co-purchase stats (F11.6), embeddings (F11.10), recommendation events and daily stats
 // (F11.9) and post-purchase offers (F11.17) arrive with their slices.
 
 export const RELATION_TYPES = [
@@ -137,9 +138,12 @@ export const productRelation = pgTable(
     reason_code: text('reason_code').$type<RelationReasonCode>(),
     reason_params: jsonb('reason_params').$type<Record<string, unknown>>().notNull().default({}),
     reason_text: text('reason_text'),
-    // FK to relation_rule / relation_rule_run arrive with F11.4.
-    rule_id: uuid('rule_id'),
-    job_run_id: uuid('job_run_id'),
+    rule_id: uuid('rule_id').references((): AnyPgColumn => relationRule.id, {
+      onDelete: 'set null',
+    }),
+    job_run_id: uuid('job_run_id').references((): AnyPgColumn => relationRuleRun.id, {
+      onDelete: 'set null',
+    }),
     inverse_relation_id: uuid('inverse_relation_id').references(
       (): AnyPgColumn => productRelation.id,
       { onDelete: 'set null' },
@@ -226,6 +230,190 @@ export const productRelation = pgTable(
     check('product_relation_reason_text', sql`char_length(${t.reason_text}) <= 500`),
     check('product_relation_review_note', sql`char_length(${t.review_note}) <= 500`),
     check('product_relation_performance', sql`${t.performance_factor} between 0.5 and 1.5`),
+  ],
+);
+
+export const RELATION_RULE_TEMPLATES = [
+  'category_map',
+  'attribute_match',
+  'compatibility_table',
+  'same_collection_look',
+  'product_upgrade',
+  'variant_upgrade',
+  'add_on_by_price_band',
+  'custom',
+] as const;
+export type RelationRuleTemplate = (typeof RELATION_RULE_TEMPLATES)[number];
+export const RELATION_RULE_STATUSES = ['draft', 'active', 'paused'] as const;
+export type RelationRuleStatus = (typeof RELATION_RULE_STATUSES)[number];
+export const TARGET_VARIANT_STRATEGIES = [
+  'product_only',
+  'matching_attributes',
+  'cheapest_available',
+  'default_variant',
+] as const;
+export type TargetVariantStrategy = (typeof TARGET_VARIANT_STRATEGIES)[number];
+export const MERCHANDISING_JOB_TYPES = [
+  'rule_materialization',
+  'copurchase_mining',
+  'coview_mining',
+  'embedding_refresh',
+  'ai_complement_suggestion',
+  'ai_category_map',
+  'score_refresh',
+  'relation_pruning',
+  'bundle_price_sync',
+] as const;
+export type MerchandisingJobType = (typeof MERCHANDISING_JOB_TYPES)[number];
+export const MERCHANDISING_JOB_TRIGGERS = [
+  'manual',
+  'schedule',
+  'rule_change',
+  'product_change',
+  'settings_change',
+  'api',
+] as const;
+export type MerchandisingJobTrigger = (typeof MERCHANDISING_JOB_TRIGGERS)[number];
+export const MERCHANDISING_JOB_STATUSES = [
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+] as const;
+export type MerchandisingJobStatus = (typeof MERCHANDISING_JOB_STATUSES)[number];
+
+/** F11 §5.2 `relation_rule` (rlr): a rule that materializes relation edges. */
+export const relationRule = pgTable(
+  'relation_rule',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    template_key: text('template_key').$type<RelationRuleTemplate>().notNull().default('custom'),
+    status: text('status').$type<RelationRuleStatus>().notNull().default('draft'),
+    priority: integer('priority').notNull().default(0),
+    relation_type: text('relation_type').$type<RelationType>().notNull(),
+    source_selector: jsonb('source_selector').$type<Record<string, unknown>>().notNull(),
+    target_selector: jsonb('target_selector').$type<Record<string, unknown>>().notNull(),
+    match_conditions: jsonb('match_conditions')
+      .$type<Record<string, unknown>[]>()
+      .notNull()
+      .default([]),
+    match_mode: text('match_mode')
+      .$type<'all_required' | 'weighted'>()
+      .notNull()
+      .default('all_required'),
+    min_match_score: numeric('min_match_score', { precision: 5, scale: 4 }).notNull().default('0'),
+    ranking: jsonb('ranking')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({ order_by: [{ key: 'match_score', dir: 'desc' }] }),
+    max_targets_per_source: smallint('max_targets_per_source').notNull().default(12),
+    max_targets_per_category: smallint('max_targets_per_category'),
+    target_variant_strategy: text('target_variant_strategy')
+      .$type<TargetVariantStrategy>()
+      .notNull()
+      .default('product_only'),
+    variant_match_attributes: text('variant_match_attributes')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    apply_per_source_variant: boolean('apply_per_source_variant').notNull().default(false),
+    bidirectional: boolean('bidirectional').notNull().default(false),
+    output_status: text('output_status')
+      .$type<'active' | 'suggested'>()
+      .notNull()
+      .default('active'),
+    channel_ids: uuid('channel_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    reason_code: text('reason_code').$type<RelationReasonCode>(),
+    last_run_id: uuid('last_run_id').references((): AnyPgColumn => relationRuleRun.id, {
+      onDelete: 'set null',
+    }),
+    last_materialized_at: timestamptz('last_materialized_at'),
+    edge_count: integer('edge_count').notNull().default(0),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('relation_rule_status_idx').on(t.environment_id, t.status, sql`${t.priority} DESC`),
+    index('relation_rule_type_idx').on(t.environment_id, t.relation_type),
+    check('relation_rule_name', sql`char_length(${t.name}) between 1 and 200`),
+    check('relation_rule_description', sql`char_length(${t.description}) <= 2000`),
+    check('relation_rule_template', sql`${t.template_key} in (${inList(RELATION_RULE_TEMPLATES)})`),
+    check('relation_rule_status', sql`${t.status} in (${inList(RELATION_RULE_STATUSES)})`),
+    check('relation_rule_priority', sql`${t.priority} between 0 and 1000`),
+    check(
+      'relation_rule_type',
+      sql`${t.relation_type} in (${inList(RELATION_TYPES)}) and ${t.relation_type} <> 'frequently_bought_together'`,
+    ),
+    check('relation_rule_match_mode', sql`${t.match_mode} in ('all_required', 'weighted')`),
+    check('relation_rule_min_score', sql`${t.min_match_score} between 0 and 1`),
+    check('relation_rule_max_targets', sql`${t.max_targets_per_source} between 1 and 50`),
+    check(
+      'relation_rule_max_per_category',
+      sql`${t.max_targets_per_category} is null or ${t.max_targets_per_category} between 1 and 50`,
+    ),
+    check(
+      'relation_rule_variant_strategy',
+      sql`${t.target_variant_strategy} in (${inList(TARGET_VARIANT_STRATEGIES)})`,
+    ),
+    check(
+      'relation_rule_variant_attributes',
+      sql`coalesce(array_length(${t.variant_match_attributes}, 1), 0) <= 5`,
+    ),
+    check('relation_rule_output_status', sql`${t.output_status} in ('active', 'suggested')`),
+    check(
+      'relation_rule_reason_code',
+      sql`${t.reason_code} is null or ${t.reason_code} in (${inList(RELATION_REASON_CODES)})`,
+    ),
+    check('relation_rule_edge_count', sql`${t.edge_count} >= 0`),
+  ],
+);
+
+/**
+ * F11 §5.3 `relation_rule_run`: the log of rule materialization, generalized to every F11 job
+ * (`rule_id` null for jobs that are not a rule's). Queued rows are the job queue.
+ */
+export const relationRuleRun = pgTable(
+  'relation_rule_run',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    job_type: text('job_type').$type<MerchandisingJobType>().notNull(),
+    rule_id: uuid('rule_id').references((): AnyPgColumn => relationRule.id, {
+      onDelete: 'cascade',
+    }),
+    trigger: text('trigger').$type<MerchandisingJobTrigger>().notNull(),
+    scope: jsonb('scope').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status').$type<MerchandisingJobStatus>().notNull().default('queued'),
+    progress: numeric('progress', { precision: 5, scale: 2 }).notNull().default('0'),
+    stats: jsonb('stats').$type<Record<string, number>>().notNull().default({}),
+    cost: jsonb('cost').$type<Record<string, unknown>>().notNull().default({}),
+    error: text('error'),
+    started_at: timestamptz('started_at'),
+    completed_at: timestamptz('completed_at'),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    created_by_type: text('created_by_type').$type<ActorType>(),
+    created_by_id: uuid('created_by_id'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('relation_rule_run_type_idx').on(t.environment_id, t.job_type, sql`${t.created_at} DESC`),
+    index('relation_rule_run_rule_idx').on(t.environment_id, t.rule_id, sql`${t.created_at} DESC`),
+    index('relation_rule_run_queue_idx')
+      .on(t.environment_id, t.created_at)
+      .where(sql`status in ('queued', 'running')`),
+    check('relation_rule_run_job_type', sql`${t.job_type} in (${inList(MERCHANDISING_JOB_TYPES)})`),
+    check(
+      'relation_rule_run_trigger',
+      sql`${t.trigger} in (${inList(MERCHANDISING_JOB_TRIGGERS)})`,
+    ),
+    check('relation_rule_run_status', sql`${t.status} in (${inList(MERCHANDISING_JOB_STATUSES)})`),
+    check('relation_rule_run_progress', sql`${t.progress} between 0 and 100`),
   ],
 );
 
@@ -356,6 +544,8 @@ export const merchandisingSettings = pgTable(
 );
 
 export type ProductRelationRow = typeof productRelation.$inferSelect;
+export type RelationRuleRow = typeof relationRule.$inferSelect;
+export type RelationRuleRunRow = typeof relationRuleRun.$inferSelect;
 export type RecommendationPlacementRow = typeof recommendationPlacement.$inferSelect;
 export type MerchandisingSettingsRow = typeof merchandisingSettings.$inferSelect;
 

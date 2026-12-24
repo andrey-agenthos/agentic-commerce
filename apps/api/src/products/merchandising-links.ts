@@ -75,4 +75,21 @@ export class DatabaseMerchandisingProducts implements MerchandisingProducts {
     }
     return out;
   }
+
+  async publishedAt(
+    environmentId: string,
+    productIds: readonly string[],
+  ): Promise<Map<string, Date>> {
+    if (productIds.length === 0) return new Map();
+    const rows = await db
+      .select({
+        id: schema.product.id,
+        at: sql<Date>`coalesce(${schema.product.first_published_at}, ${schema.product.created_at})`,
+      })
+      .from(schema.product)
+      .where(
+        sql`${schema.product.environment_id} = ${environmentId} and ${inArray(schema.product.id, [...productIds])}`,
+      );
+    return new Map(rows.map((row) => [row.id, new Date(row.at)]));
+  }
 }

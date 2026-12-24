@@ -94,6 +94,8 @@ import './merchandising-relation.js';
 export * from './merchandising-relation.js';
 import './merchandising-bundle.js';
 export * from './merchandising-bundle.js';
+import './merchandising-rule.js';
+export * from './merchandising-rule.js';
 import './recommendations.js';
 export * from './recommendations.js';
 import './search-settings.js';

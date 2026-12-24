@@ -1,6 +1,8 @@
+import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseMerchandisingChannels } from '../channels/merchandising-links.js';
+import { F13MerchandisingCatalogue } from '../discounts/merchandising-links.js';
 import { DatabaseMerchandisingProducts } from '../products/merchandising-links.js';
 
 // Ports of the merchandising module (F11). F07 owns products and variants and F05 channels: F11
@@ -24,6 +26,64 @@ export interface MerchandisingProducts {
   variantOwners(environmentId: string, ids: readonly string[]): Promise<Map<string, string>>;
   /** product id → its non-deleted variants, the default first, then by sort order (§8.8.5). */
   variantsOf(environmentId: string, productIds: readonly string[]): Promise<Map<string, string[]>>;
+  /** product id → when it was first published (its creation when never), for rule ranking `newest`. */
+  publishedAt(environmentId: string, productIds: readonly string[]): Promise<Map<string, Date>>;
+}
+
+/** F13 §8.1.1 catalogue facts of one variant, as relation rules read them (raw ids). */
+export type CatalogueVariant = {
+  variant_id: string;
+  product_id: string;
+  sku: string | null;
+  product_type_id: string;
+  product_kind: string;
+  brand_id: string | null;
+  tag_ids: string[];
+  category_ids: string[];
+  category_tree_ids: string[];
+  primary_category_id: string | null;
+  primary_tree_ids: string[];
+  collection_ids: string[];
+  attributes: {
+    attribute_id: string;
+    attribute_slug: string;
+    level: 'product' | 'variant';
+    value_ids: string[];
+    value_slugs: string[];
+    numbers: number[];
+    booleans: boolean[];
+  }[];
+  channels: Record<
+    string,
+    { currency: string; price: string | null; compare_at: string | null; is_published: boolean }
+  >;
+};
+
+export type SelectorCheck = {
+  /** The selector with public ids replaced by raw uuids; null when invalid. */
+  normalized: Record<string, unknown> | null;
+  errors: { path: string; reason: string }[];
+};
+
+/**
+ * F13's catalogue predicates (F13 §8.2.2) and catalogue facts, which relation rule selectors use
+ * (F11 §5.2). F13 owns the grammar, the evaluator and the facts loader; F11 reads them here.
+ */
+export interface MerchandisingCatalogue {
+  /** Validates a selector (`kind: catalogue`) and checks that the ids it names exist. */
+  validateSelector(value: unknown, field: string): Promise<SelectorCheck>;
+  /** A stored selector with its raw ids shown as public ids again. */
+  publicSelector(selector: Record<string, unknown>): Record<string, unknown>;
+  /** Three-valued evaluation of a stored selector for one variant, in a channel when given. */
+  evaluate(
+    selector: Record<string, unknown>,
+    variant: CatalogueVariant,
+    channel?: { id: string; currency: string },
+  ): 'true' | 'false' | 'unknown';
+  /** Facts of every live variant of the given products. */
+  forProducts(productIds: readonly string[]): Promise<CatalogueVariant[]>;
+  /** Live products of the environment in scope after `after` (keyset paging by id). */
+  productIds(after: string | null, limit: number): Promise<string[]>;
 }
 
 export interface MerchandisingChannels {
@@ -52,6 +112,9 @@ export type MerchandisingDependencies = {
   products: MerchandisingProducts;
   channels: MerchandisingChannels;
   stock: MerchandisingStock;
+  catalogue: MerchandisingCatalogue;
+  /** Redis of the scheduled jobs (§8.13); without it rule runs stay queued until drained. */
+  jobsConnection?: Redis;
 };
 
 export type MerchandisingModuleOptions = Partial<MerchandisingDependencies>;
@@ -64,5 +127,7 @@ export function resolveMerchandisingDependencies(
     products: options.products ?? new DatabaseMerchandisingProducts(),
     channels: options.channels ?? new DatabaseMerchandisingChannels(),
     stock: options.stock ?? new NoMerchandisingStock(),
+    catalogue: options.catalogue ?? new F13MerchandisingCatalogue(),
+    ...(options.jobsConnection && { jobsConnection: options.jobsConnection }),
   };
 }
