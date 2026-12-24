@@ -5,7 +5,6 @@ import {
   inventoryAvailability,
   inventoryAdjustmentReasonList,
   stockGet,
-  stockGrid,
   stockList,
   type STOCK_NOTIFICATION_STATUS_VALUES,
   stockMovementList,
@@ -50,29 +49,6 @@ export function reasonsQuery(client: ApiClientOptions, environmentId: string) {
 export function warehouseChoicesQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, warehouseList, { first: 100 }),
-  );
-}
-
-export type GridQueryInput = {
-  search: string;
-  onlyStocked: boolean;
-  warehouseIds: readonly string[];
-  first: number;
-};
-
-export function stockGridQuery(
-  client: ApiClientOptions,
-  environmentId: string,
-  input: GridQueryInput,
-) {
-  return queryOptions(
-    operationQueryOptions({ ...client, environmentId }, stockGrid, {
-      first: input.first,
-      ...(input.search === '' ? {} : { search: input.search }),
-      ...(input.onlyStocked ? { only_stocked: true } : {}),
-      ...(input.warehouseIds.length === 0 ? {} : { warehouse_ids: [...input.warehouseIds] }),
-      sort: [{ field: 'sku', direction: 'asc', nulls: 'last' }],
-    }),
   );
 }
 

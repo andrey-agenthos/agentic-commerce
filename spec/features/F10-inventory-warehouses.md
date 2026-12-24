@@ -1858,23 +1858,17 @@ Sections:
 
 Validation: inline per field; save bar; `CONFLICT` → banner "Settings were changed by someone else. Reload".
 
-### 12.4 Stock list (inventory grid) — `Inventory › Stock`
+### 12.4 Stock list — `Inventory › Stock`
 
-Two view modes (toggle top-right, remembered per user via F25 `user_preference`):
+One view, the list; there is no list/grid switch. The variant × warehouse grid was built and then removed on 2026-12-24 (the `stock.grid` operation stays in the API).
 
-**A. Grid mode (variant × warehouse)** — default when ≤ 12 warehouses selected.
-- Rows: variants (thumbnail, product name, variant name, SKU); grouped by product (collapsible) with product-level totals.
-- Columns: one column per selected warehouse (header shows warehouse name; tooltip city); each cell shows `on hand` large, and below small `alloc · avail`; cell background: red if available ≤ 0, amber if sellable ≤ reorder point, none otherwise; a dot when backordered allocations exist. Final columns: Total on hand, Total available, Incoming.
-- Inline edit: click a cell → popover with numeric input "On hand" (absolute) and toggle "Adjust by" (delta); Reason select (required, default `count_correction` for absolute, `received` for positive delta); Note (if reason requires); Unit cost (if reason captures cost and cost permission). Keyboard: Enter = save & move down, Tab = next warehouse, Esc = cancel. Pending edits can be batched: toggle "Batch edit" shows a yellow change tray ("14 changes — Review & save") → review modal with diff table (SKU, warehouse, current, new, delta, reason) → **Save all** (≤ 100 per request, chunked) with progress and per-row errors.
-- Empty cell (no stock row) shows "—"; clicking it creates the row (initial quantity).
-
-**B. List mode (stock rows)** — one row per stock row.
+**List** — one row per stock row.
 - Columns (configurable, saved views F25): Product/variant (thumb, name, SKU), Warehouse, On hand, Allocated, Reserved, Available, Sellable, Incoming, Safety stock, Reorder point, Bin, Backorder (Inherit/Allowed/Off), Unit cost (perm), Value (perm), Last movement, Last counted.
-- Inline edit for: On hand (opens same popover), Safety stock, Reorder point, Bin location (text, saves on blur).
+- Inline edit for: On hand (popover: set to or adjust by, reason, note), Safety stock, Reorder point, Bin location (text, saves on blur).
 
-**Filters (both modes):** search (SKU, name, GTIN, bin); Warehouses (multi; default all active); Channel (limits warehouses to channel's); Category; Collection; Brand; Product type; Stock status chips: *All*, *In stock*, *Low* (sellable ≤ reorder point or channel threshold), *Out of stock* (available ≤ 0), *Negative*, *Backordered*, *Has incoming*; Track inventory (yes/no); Preorder (yes/no); Updated since.
+**Filters:** search (SKU, name, GTIN, bin); Warehouses (multi; default all active); Channel (limits warehouses to channel's); Category; Collection; Brand; Product type; Stock status chips: *All*, *In stock*, *Low* (sellable ≤ reorder point or channel threshold), *Out of stock* (available ≤ 0), *Negative*, *Backordered*, *Has incoming*; Track inventory (yes/no); Preorder (yes/no); Updated since.
 **Sort:** Product name, SKU, On hand, Available, Last movement.
-**Bulk actions (list mode, selected rows):** Adjust (modal: delta or set, reason, note), Set reorder point/safety stock/bin, Set backorder override, Transfer selected (prefills transfer draft with source = warehouse of selection; disabled if mixed warehouses), Start stocktake for selection (partial scope variant ids), Export selection (F23).
+**Bulk actions (selected rows):** Adjust (modal: delta or set, reason, note), Set reorder point/safety stock/bin, Set backorder override, Transfer selected (prefills transfer draft with source = warehouse of selection; disabled if mixed warehouses), Start stocktake for selection (partial scope variant ids), Export selection (F23).
 **Header actions:** **Adjust stock** (multi-line modal), **Import** (F23 stock import template), **Export**, **New transfer**, **New stocktake**.
 **Empty states:** no warehouses → "Create a warehouse to start tracking stock" (CTA); no results for filters → "No stock matches these filters" + Clear filters.
 **Row drawer** (click on row): tabs *Overview* (quantities with explanations, settings form), *Allocations* (order number, line, qty, backordered, since, link), *Reservations* (checkout id (link to F15), qty, expires in), *Movements* (last 50, link to full history), *Incoming* (transfers).
