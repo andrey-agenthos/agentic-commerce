@@ -6,8 +6,7 @@ import { OneTimeTab } from '../../broadcasts';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useNamespaces, useT } from '../../../shared/i18n';
 import { useTechnicalDetails } from '../../../shared/preferences';
-import { PageHeader, Switch, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
-import { CAMPAIGN_TABS } from '../lib/tabs';
+import { PageHeader, Switch } from '../../../shared/ui';
 import { campaignsMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/campaigns/');
@@ -38,23 +37,6 @@ export function CampaignsPage() {
   };
   const [technical, setTechnical] = useTechnicalDetails(api, environmentId);
 
-  const tabs = (
-    <Tabs
-      value={tab}
-      onValueChange={(value) => {
-        const next = CAMPAIGN_TABS.find((name) => name === value) ?? 'automations';
-        void navigate({ search: { tab: next } });
-      }}
-    >
-      <TabsList className="max-w-full overflow-x-auto">
-        {CAMPAIGN_TABS.map((name) => (
-          <TabsTrigger key={name} value={name}>
-            {t(m.tabs[name])}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  );
   const technicalToggle = (
     <label className="text-muted-fg flex items-center gap-2 text-xs">
       <Switch checked={technical} onCheckedChange={setTechnical} />
@@ -69,7 +51,7 @@ export function CampaignsPage() {
         environmentId={environmentId}
         environmentType={dashboard.environment.type}
         permissions={automationPermissions}
-        area={{ title: t(m.title), tabs }}
+        area={{ title: t(m.title) }}
         headerActions={technicalToggle}
         search={listSearch}
         onSearchChange={(patch) => {
@@ -96,9 +78,7 @@ export function CampaignsPage() {
 
   return (
     <>
-      <PageHeader title={t(m.title)} actions={technicalToggle}>
-        {tabs}
-      </PageHeader>
+      <PageHeader title={t(m.title)} actions={technicalToggle} />
       <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {tab === 'one_time' && can(dashboard.permissions, 'messages:read') ? (
           <OneTimeTab

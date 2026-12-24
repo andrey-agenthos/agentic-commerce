@@ -16,9 +16,12 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { CountrySelect } from '../../../shared/inputs';
+import { DataTable, DataTableBar, DataTablePage } from '../../../shared/list';
 import {
   Button,
   Dialog,
+  EmptyPanel,
   Checkbox,
   Input,
   PageHeader,
@@ -240,7 +243,7 @@ export function TaxesPage() {
   };
 
   return (
-    <>
+    <DataTablePage>
       <PageHeader
         title={t(m.title)}
         actions={
@@ -285,27 +288,51 @@ export function TaxesPage() {
         </Tabs>
       </PageHeader>
       {problem && form === null && removing === null ? (
-        <p role="alert" className="text-bad-fg px-6 pt-4 text-sm">
-          {problem}
-        </p>
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        </DataTableBar>
       ) : null}
       {notice ? (
-        <p role="status" className="px-6 pt-4 text-sm">
-          {notice}
-        </p>
+        <DataTableBar>
+          <p role="status">{notice}</p>
+        </DataTableBar>
       ) : null}
-      {!canWrite ? <p className="text-muted-fg px-6 pt-4 text-sm">{t(m.readOnly)}</p> : null}
+      {!canWrite ? (
+        <DataTableBar>
+          <p>{t(m.readOnly)}</p>
+        </DataTableBar>
+      ) : null}
 
-      {tab === 'simulator' ? <SimulatorTab classes={classes.items} /> : null}
+      {tab === 'simulator' ? (
+        <div className="bg-canvas min-h-0 flex-1 overflow-y-auto">
+          <SimulatorTab classes={classes.items} />
+        </div>
+      ) : null}
 
       {tab === 'rates' ? (
-        <section className="surface-card m-6 overflow-x-auto p-5">
-          {rates.items.length === 0 && countries.length === 0 ? (
-            <p className="text-muted-fg text-sm">{t(m.rates.empty)}</p>
+        <>
+          {canWrite ? (
+            <DataTableBar>
+              <CountrySelect
+                api={client}
+                id="taxes-add-country"
+                label={t(m.actions.addCountry)}
+                placeholder={t(m.actions.addCountry)}
+                value={newCountry}
+                onChange={setNewCountry}
+              />
+              <p>{t(m.rates.addHelp)}</p>
+            </DataTableBar>
           ) : null}
-          <table className="w-full text-sm">
+          <DataTable
+            label={t(m.tabs.rates)}
+            count={countries.length}
+            empty={<EmptyPanel title={t(m.rates.empty)} />}
+          >
             <thead>
-              <tr className="text-muted-fg text-left">
+              <tr>
                 <th scope="col">{t(m.rates.country)}</th>
                 {columns.map((column) => (
                   <th key={column.key} scope="col">
@@ -316,8 +343,8 @@ export function TaxesPage() {
             </thead>
             <tbody>
               {countries.map((country) => (
-                <tr key={country} className="border-border border-t">
-                  <th scope="row" className="num py-2 text-left font-medium">
+                <tr key={country}>
+                  <th scope="row" className="num">
                     {country}
                     {regionCount(country) > 0 ? (
                       <span className="text-muted-fg ml-2 text-xs">
@@ -331,7 +358,7 @@ export function TaxesPage() {
                     const editKey = `${country}:${column.key}`;
                     const value = edits[editKey] ?? (shown ? String(Number(shown.rate)) : '');
                     return (
-                      <td key={column.key} className="py-1 pr-2">
+                      <td key={column.key}>
                         <Input
                           aria-label={t(m.rates.cell, { country, column: column.label })}
                           className="num w-24"
@@ -358,101 +385,90 @@ export function TaxesPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-          {canWrite ? (
-            <div className="mt-4 flex items-center gap-2">
-              <Input
-                aria-label={t(m.rates.countryCode)}
-                className="w-24"
-                maxLength={2}
-                placeholder="PL"
-                value={newCountry}
-                onChange={(event) => {
-                  setNewCountry(event.target.value.toUpperCase());
-                }}
-              />
-              <span className="text-muted-fg text-xs">{t(m.actions.addCountry)}</span>
-            </div>
-          ) : null}
-        </section>
+          </DataTable>
+        </>
       ) : tab === 'classes' ? (
-        <section className="surface-card m-6 overflow-x-auto p-5">
-          {classes.items.length === 0 ? (
-            <p className="text-muted-fg text-sm">{t(m.classes.empty)}</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-muted-fg text-left">
-                  <th scope="col">{t(m.classes.name)}</th>
-                  <th scope="col">{t(m.classes.code)}</th>
-                  <th scope="col">{t(m.classes.category)}</th>
-                  <th scope="col">{t(m.classes.usedBy)}</th>
-                  {canWrite ? <th scope="col" /> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {classes.items.map((row) => (
-                  <tr key={row.id} className="border-border border-t">
-                    <td className="py-2">
-                      {row.name}
-                      {row.is_default ? (
-                        <StatusBadge tone="info">{t(m.classes.defaultBadge)}</StatusBadge>
-                      ) : null}
-                    </td>
-                    <td className="num">{row.code}</td>
-                    <td>{t(m.categories[row.rate_category])}</td>
-                    <td>
-                      {t(m.classes.usage, {
-                        productTypes: row.usage.product_types,
-                        products: row.usage.products,
-                        shippingMethods: row.usage.shipping_methods,
-                      })}
-                    </td>
-                    {canWrite ? (
-                      <td className="flex gap-2 py-1">
-                        <Button
-                          onClick={() => {
-                            setProblem(null);
-                            setForm({
-                              id: row.id,
-                              name: row.name,
-                              code: row.code,
-                              description: row.description ?? '',
-                              rate_category: row.rate_category,
-                            });
-                          }}
-                        >
-                          {t(m.actions.edit)}
-                        </Button>
-                        {!row.is_default && row.rate_category !== 'not_taxable' ? (
-                          <Button
-                            onClick={() => {
-                              setProblem(null);
-                              makeDefault.mutate(row.id);
-                            }}
-                          >
-                            {t(m.actions.setDefault)}
-                          </Button>
-                        ) : null}
-                        {!row.is_default ? (
-                          <Button
-                            onClick={() => {
-                              setProblem(null);
-                              setReassignTo('');
-                              setRemoving(row);
-                            }}
-                          >
-                            {t(m.actions.delete)}
-                          </Button>
-                        ) : null}
-                      </td>
+        <DataTable
+          label={t(m.tabs.classes)}
+          count={classes.items.length}
+          empty={<EmptyPanel title={t(m.classes.empty)} />}
+        >
+          <thead>
+            <tr>
+              <th scope="col">{t(m.classes.name)}</th>
+              <th scope="col">{t(m.classes.code)}</th>
+              <th scope="col">{t(m.classes.category)}</th>
+              <th scope="col">{t(m.classes.usedBy)}</th>
+              {canWrite ? <th scope="col" /> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {classes.items.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  {row.name}
+                  {row.is_default ? (
+                    <StatusBadge tone="info">{t(m.classes.defaultBadge)}</StatusBadge>
+                  ) : null}
+                </td>
+                <td className="num">{row.code}</td>
+                <td>{t(m.categories[row.rate_category])}</td>
+                <td>
+                  {t(m.classes.usage, {
+                    productTypes: row.usage.product_types,
+                    products: row.usage.products,
+                    shippingMethods: row.usage.shipping_methods,
+                  })}
+                </td>
+                {canWrite ? (
+                  <td>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setProblem(null);
+                        setForm({
+                          id: row.id,
+                          name: row.name,
+                          code: row.code,
+                          description: row.description ?? '',
+                          rate_category: row.rate_category,
+                        });
+                      }}
+                    >
+                      {t(m.actions.edit)}
+                    </Button>
+                    {!row.is_default && row.rate_category !== 'not_taxable' ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setProblem(null);
+                          makeDefault.mutate(row.id);
+                        }}
+                      >
+                        {t(m.actions.setDefault)}
+                      </Button>
                     ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
+                    {!row.is_default ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setProblem(null);
+                          setReassignTo('');
+                          setRemoving(row);
+                        }}
+                      >
+                        {t(m.actions.delete)}
+                      </Button>
+                    ) : null}
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
       ) : null}
 
       <Dialog
@@ -617,6 +633,6 @@ export function TaxesPage() {
           ) : null}
         </fieldset>
       </Dialog>
-    </>
+    </DataTablePage>
   );
 }

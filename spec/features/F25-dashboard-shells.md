@@ -869,7 +869,7 @@ Shell regions: **Header** (64 px): store switcher (logo + store name ▾), envir
 **The sidebar is short** (user decision 2026-12-24, after comparing it with Saleor's). It holds the pages staff open every day, 26 links for someone who may open everything:
 
 - **Daily links** come first in a section. **Setup links** (types, attributes: marked ⚙ below) end it, below a dashed divider, in smaller text with a gear icon (`setup` in `STORE_NAVIGATION`).
-- **Pages under a link** (marked ↳) are not in the sidebar. They open from the page header of every page in the group: as tabs next to the title when they are views of one thing (Discounts, Inventory), otherwise from a **More** menu before the page's actions (Products, Campaigns). The sidebar link stays active on them, and ⌘K finds them. A user who may open such a page but not its parent sees it in the parent's place.
+- **Pages under a link** (marked ↳) are not in the sidebar. They open from the page header of every page in the group, always as tabs next to the title, after a vertical line. This also holds for pages under Settings (Shipping: Zones · Carriers · Packages · Coverage · Test shipping); those pages show the way back to Settings as breadcrumbs before the title. The header stays in place while the page scrolls (Products, Campaigns). The sidebar link stays active on them, and ⌘K finds them. A user who may open such a page but not its parent sees it in the parent's place.
 - **Pages that are not built** (marked *planned*) are hidden from everyone, in the sidebar and in ⌘K. The slice that builds the page removes the mark.
 - A new page is a tab, a page under an existing link or a card on the Settings page first; a new sidebar link needs a reason.
 

@@ -98,7 +98,11 @@ describe('dashboard.navigation (F25 8.1)', () => {
     });
     const marketing = nav.sections.find((section) => section.key === 'marketing');
     expect(labels(marketing?.items ?? [])).toEqual(['campaigns']);
-    expect(labels(marketing?.items[0]?.children ?? [])).toEqual(['message_log', 'deliverability']);
+    expect(labels(marketing?.items[0]?.children ?? [])).toEqual([
+      'one_time_emails',
+      'message_log',
+      'deliverability',
+    ]);
   });
 
   it('puts the pages under an item in its place when the user may not open the item itself', async () => {

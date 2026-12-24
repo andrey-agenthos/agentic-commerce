@@ -135,13 +135,14 @@ describe('the short sidebar (F25 12.2)', () => {
     );
   });
 
-  it('opens Tags from the More menu of Products', async () => {
+  it('opens Tags from its tab next to the title of Products', async () => {
     const user = userEvent.setup();
     const { router } = renderDashboard('/demo/webshop/production/products', {
       permissions: ['products:read', 'tags:read'],
     });
-    await user.click(await screen.findByRole('button', { name: 'More' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Tags' }));
+    const tabs = await screen.findByRole('tablist', { name: 'Pages of this area' });
+    expect(within(tabs).getByRole('tab', { selected: true })).toHaveTextContent('Products');
+    await user.click(within(tabs).getByRole('tab', { name: 'Tags' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Tags' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/demo/webshop/production/tags');
   });

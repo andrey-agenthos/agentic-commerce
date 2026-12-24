@@ -1,4 +1,5 @@
 import { useT } from '../i18n';
+import { Button, KEY_SAVE } from '../ui';
 import { formMessages } from './messages';
 
 type SaveBarProps = {
@@ -10,7 +11,10 @@ type SaveBarProps = {
   onJumpToError: () => void;
 };
 
-/** The sticky bar that appears when the form is dirty (12.8); ⌘S is wired by `DetailForm`. */
+/**
+ * The floating bar that appears while a form has unsaved changes (design README §7, F25 12.8). It
+ * is the only place to save. The form that hosts it wires ⌘S.
+ */
 export function SaveBar({
   dirty,
   saving,
@@ -25,28 +29,30 @@ export function SaveBar({
     <div
       role="region"
       aria-label={t(formMessages.unsavedChanges)}
-      className="bg-panel border-border sticky bottom-0 z-20 flex items-center gap-3 border-t px-4 py-3 shadow-lg"
+      className="bg-inverse-bg text-inverse-fg glow-bulk-bar sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg py-1.5 pr-1.5 pl-4 text-sm"
     >
-      <span className="text-sm font-medium">{t(formMessages.unsavedChanges)}</span>
+      <span className="font-medium">{t(formMessages.unsavedChanges)}</span>
       {errorCount > 0 ? (
-        <button type="button" className="text-bad-fg text-sm underline" onClick={onJumpToError}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-bulk-danger px-1.5 underline hover:bg-white/10"
+          onClick={onJumpToError}
+        >
           {t(formMessages.errorsCount, { count: errorCount })}
-        </button>
+        </Button>
       ) : null}
-      <span className="ml-auto flex gap-2">
-        <button
-          type="button"
-          className="border-border rounded border px-3 py-1.5 text-sm disabled:opacity-60"
+      <span className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="hover:bg-white/10"
           disabled={saving}
           onClick={onDiscard}
         >
           {t(formMessages.discard)}
-        </button>
-        <button
-          type="submit"
-          className="bg-accent text-accent-fg rounded px-3 py-1.5 text-sm font-medium disabled:opacity-60"
-          disabled={saving}
-        >
+        </Button>
+        <Button type="submit" size="sm" className="text-fg border-transparent" disabled={saving}>
           {t(
             saving
               ? formMessages.saving
@@ -54,7 +60,10 @@ export function SaveBar({
                 ? formMessages.create
                 : formMessages.save,
           )}
-        </button>
+          <span aria-hidden="true" className="text-muted-fg text-xs font-normal">
+            {KEY_SAVE}
+          </span>
+        </Button>
       </span>
     </div>
   );

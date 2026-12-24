@@ -13,6 +13,7 @@ import { useFormat, useT } from '../../../shared/i18n';
 import {
   Button,
   Checkbox,
+  ColorPicker,
   ConfirmDialog,
   Input,
   Sheet,
@@ -375,18 +376,15 @@ function TierSheet({
             max: 10,
             step: '0.1',
           })}
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.tiers.field.color)}
-            <Input
-              pattern="#[0-9A-Fa-f]{6}"
-              placeholder="#C0C0C0"
-              maxLength={7}
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor="tier-color">{t(m.tiers.field.color)}</label>
+            <ColorPicker
+              id="tier-color"
+              label={t(m.tiers.field.color)}
               value={color}
-              onChange={(event) => {
-                setColor(event.target.value);
-              }}
+              onChange={setColor}
             />
-          </label>
+          </div>
         </div>
         {base ? null : (
           <label className="flex items-center gap-2 text-sm">

@@ -84,6 +84,8 @@ describe('settings page (F25 12.2)', () => {
     const keys = (STORE_NAVIGATION.find((section) => section.key === 'settings')?.items ?? [])
       .map((item) => item.key)
       .filter((key) => key !== 'settings_hub')
+      // A tab of Media settings that also has a card of its own.
+      .concat('image_presets')
       .sort();
     expect(SETTINGS_GROUPS.flatMap((group) => group.items).sort()).toEqual(keys);
     expect(Object.keys(settingsDescriptionMessages).sort()).toEqual(keys);

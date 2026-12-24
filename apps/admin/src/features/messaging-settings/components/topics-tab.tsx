@@ -1,18 +1,16 @@
 import { ApiRequestError, callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
-  automationSettingsUpdate,
   subscriptionTopicArchive,
   subscriptionTopicReorder,
-  type AutomationSettings,
   type SubscriptionTopic,
 } from '@commerce/contracts';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
-import { Button, Checkbox, ConfirmDialog, Input, Select, StatusBadge } from '../../../shared/ui';
-import { automationSettingsQuery, subscriptionTopicsQuery } from '../api/queries';
+import { DataTable, DataTableBar } from '../../../shared/list';
+import { Button, ConfirmDialog, EmptyPanel, StatusBadge } from '../../../shared/ui';
+import { subscriptionTopicsQuery } from '../api/queries';
 import { messagingMessages as m } from '../lib/messages';
 import { TopicForm } from './topic-form';
 
@@ -69,102 +67,105 @@ export function TopicsTab(props: Props) {
   };
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <>
       {problem !== null ? (
-        <p role="alert" className="text-bad-fg text-sm">
-          {problem}
-        </p>
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        </DataTableBar>
       ) : null}
-      {topics.length === 0 ? (
-        <p className="text-muted-fg text-sm">{t(m.topics.empty)}</p>
-      ) : (
-        <div className="surface-card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-muted-fg text-left">
-                <th className="px-4 py-2 font-medium">{t(m.topics.column.name)}</th>
-                <th className="px-4 py-2 font-medium">{t(m.topics.column.channels)}</th>
-                <th className="px-4 py-2 font-medium">{t(m.topics.column.defaultStatus)}</th>
-                <th className="px-4 py-2 font-medium">{t(m.topics.column.flags)}</th>
-                {writable ? (
-                  <th className="px-4 py-2 text-right font-medium">{t(m.topics.column.actions)}</th>
-                ) : null}
-              </tr>
-            </thead>
-            <tbody>
-              {topics.map((topic, index) => (
-                <tr key={topic.id} className="border-border border-t">
-                  <td className="px-4 py-2">
-                    <div className="font-medium">{topic.name}</div>
-                    <div className="num text-muted-fg text-xs">{topic.key}</div>
-                  </td>
-                  <td className="px-4 py-2">
-                    {topic.channels.map((channel) => t(m.channel[channel])).join(', ')}
-                  </td>
-                  <td className="px-4 py-2">{t(m.topics.defaultStatus[topic.default_status])}</td>
-                  <td className="px-4 py-2">
-                    <span className="inline-flex flex-wrap gap-1">
-                      {topic.is_system ? (
-                        <StatusBadge tone="info">{t(m.topics.system)}</StatusBadge>
-                      ) : null}
-                      {topic.status === 'archived' ? (
-                        <StatusBadge tone="neutral">{t(m.topics.archived)}</StatusBadge>
-                      ) : null}
-                      {topic.is_public ? null : (
-                        <StatusBadge tone="neutral">{t(m.topics.hidden)}</StatusBadge>
-                      )}
-                      {topic.requires_double_opt_in ? (
-                        <StatusBadge tone="warn">{t(m.topics.doubleOptIn)}</StatusBadge>
-                      ) : null}
-                    </span>
-                  </td>
-                  {writable ? (
-                    <td className="px-4 py-2">
-                      <span className="flex justify-end gap-2">
-                        <Button
-                          aria-label={t(m.topics.moveUp, { name: topic.name })}
-                          disabled={run.isPending || index === 0}
-                          onClick={() => {
-                            move(index, -1);
-                          }}
-                        >
-                          <ArrowUp aria-hidden="true" className="size-3.5" />
-                        </Button>
-                        <Button
-                          aria-label={t(m.topics.moveDown, { name: topic.name })}
-                          disabled={run.isPending || index === topics.length - 1}
-                          onClick={() => {
-                            move(index, 1);
-                          }}
-                        >
-                          <ArrowDown aria-hidden="true" className="size-3.5" />
-                        </Button>
-                        <Button
-                          onClick={() => {
-                            setEditing(topic);
-                          }}
-                        >
-                          {t(m.topics.edit)}
-                        </Button>
-                        <Button
-                          disabled={run.isPending}
-                          onClick={() => {
-                            if (topic.status === 'archived') run.mutate({ kind: 'archive', topic });
-                            else setArchiving(topic);
-                          }}
-                        >
-                          {t(topic.status === 'archived' ? m.topics.restore : m.topics.archive)}
-                        </Button>
-                      </span>
-                    </td>
+      <DataTable
+        label={t(m.tabs.topics)}
+        count={topics.length}
+        empty={<EmptyPanel title={t(m.topics.empty)} />}
+      >
+        <thead>
+          <tr>
+            <th>{t(m.topics.column.name)}</th>
+            <th>{t(m.topics.column.channels)}</th>
+            <th>{t(m.topics.column.defaultStatus)}</th>
+            <th>{t(m.topics.column.flags)}</th>
+            {writable ? <th className="text-right">{t(m.topics.column.actions)}</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {topics.map((topic, index) => (
+            <tr key={topic.id}>
+              <td>
+                <div className="font-medium">{topic.name}</div>
+                <div className="num text-muted-fg text-xs">{topic.key}</div>
+              </td>
+              <td>{topic.channels.map((channel) => t(m.channel[channel])).join(', ')}</td>
+              <td>{t(m.topics.defaultStatus[topic.default_status])}</td>
+              <td>
+                <span className="inline-flex flex-wrap gap-1">
+                  {topic.is_system ? (
+                    <StatusBadge tone="info">{t(m.topics.system)}</StatusBadge>
                   ) : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <PreferenceCenterForm client={client} environmentId={environmentId} writable={writable} />
+                  {topic.status === 'archived' ? (
+                    <StatusBadge tone="neutral">{t(m.topics.archived)}</StatusBadge>
+                  ) : null}
+                  {topic.is_public ? null : (
+                    <StatusBadge tone="neutral">{t(m.topics.hidden)}</StatusBadge>
+                  )}
+                  {topic.requires_double_opt_in ? (
+                    <StatusBadge tone="warn">{t(m.topics.doubleOptIn)}</StatusBadge>
+                  ) : null}
+                </span>
+              </td>
+              {writable ? (
+                <td>
+                  <span className="flex justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t(m.topics.moveUp, { name: topic.name })}
+                      disabled={run.isPending || index === 0}
+                      onClick={() => {
+                        move(index, -1);
+                      }}
+                    >
+                      <ArrowUp aria-hidden="true" className="size-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t(m.topics.moveDown, { name: topic.name })}
+                      disabled={run.isPending || index === topics.length - 1}
+                      onClick={() => {
+                        move(index, 1);
+                      }}
+                    >
+                      <ArrowDown aria-hidden="true" className="size-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setEditing(topic);
+                      }}
+                    >
+                      {t(m.topics.edit)}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={run.isPending}
+                      onClick={() => {
+                        if (topic.status === 'archived') run.mutate({ kind: 'archive', topic });
+                        else setArchiving(topic);
+                      }}
+                    >
+                      {t(topic.status === 'archived' ? m.topics.restore : m.topics.archive)}
+                    </Button>
+                  </span>
+                </td>
+              ) : null}
+            </tr>
+          ))}
+        </tbody>
+      </DataTable>
       {props.adding || editing ? (
         <TopicForm
           key={editing?.id ?? 'new'}
@@ -190,156 +191,6 @@ export function TopicsTab(props: Props) {
           setArchiving(null);
         }}
       />
-    </div>
-  );
-}
-
-type CenterValues = {
-  mode: 'hosted' | 'headless';
-  headless_url: string;
-  show_global_unsubscribe: boolean;
-  one_click_unsubscribe_scope: 'topic' | 'all_marketing';
-};
-
-/** Preference center mode and one-click unsubscribe scope (§5.1 `automation_settings`). */
-function PreferenceCenterForm(props: {
-  client: ApiClientOptions;
-  environmentId: string;
-  writable: boolean;
-}) {
-  const { client, environmentId, writable } = props;
-  const t = useT();
-  const queryClient = useQueryClient();
-  const { data: settings } = useSuspenseQuery(automationSettingsQuery(client, environmentId));
-  const [problem, setProblem] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const center: AutomationSettings['preference_center'] = settings.preference_center;
-  const { control, register, handleSubmit } = useForm<CenterValues>({
-    defaultValues: {
-      mode: center.mode,
-      headless_url: center.headless_url ?? '',
-      show_global_unsubscribe: center.show_global_unsubscribe,
-      one_click_unsubscribe_scope: settings.one_click_unsubscribe_scope,
-    },
-  });
-  const mode = useWatch({ control, name: 'mode' });
-  const save = useMutation({
-    mutationFn: (values: CenterValues) =>
-      callOperation({ ...client, environmentId }, automationSettingsUpdate, {
-        preference_center: {
-          ...center,
-          mode: values.mode,
-          headless_url: values.headless_url.trim() === '' ? null : values.headless_url.trim(),
-          show_global_unsubscribe: values.show_global_unsubscribe,
-        },
-        one_click_unsubscribe_scope: values.one_click_unsubscribe_scope,
-      }),
-    onSuccess: async () => {
-      setSaved(true);
-      await queryClient.invalidateQueries();
-    },
-    onError: (error: unknown) => {
-      const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
-      setProblem(first?.message ?? t(m.failed));
-    },
-  });
-
-  return (
-    <section aria-label={t(m.topics.center.title)} className="surface-card flex flex-col gap-3 p-4">
-      <h2 className="text-sm font-medium">{t(m.topics.center.title)}</h2>
-      <form
-        className="flex max-w-xl flex-col gap-3"
-        onSubmit={(event) => {
-          setProblem(null);
-          setSaved(false);
-          void handleSubmit((values) => {
-            save.mutate(values);
-          })(event);
-        }}
-      >
-        {problem !== null ? (
-          <p role="alert" className="text-bad-fg text-sm">
-            {problem}
-          </p>
-        ) : null}
-        {saved ? (
-          <p role="status" className="text-ok-fg text-sm">
-            {t(m.topics.center.saved)}
-          </p>
-        ) : null}
-        <div className="flex flex-col gap-1 text-sm">
-          <span>{t(m.topics.center.mode)}</span>
-          <Controller
-            control={control}
-            name="mode"
-            render={({ field }) => (
-              <Select
-                aria-label={t(m.topics.center.mode)}
-                value={field.value}
-                disabled={!writable}
-                onValueChange={field.onChange}
-                options={[
-                  { value: 'hosted', label: t(m.topics.center.hosted) },
-                  { value: 'headless', label: t(m.topics.center.headless) },
-                ]}
-              />
-            )}
-          />
-        </div>
-        {mode === 'headless' ? (
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.topics.center.headlessUrl)}
-            <Input
-              type="url"
-              required
-              maxLength={2048}
-              disabled={!writable}
-              {...register('headless_url')}
-            />
-            <span className="text-muted-fg text-xs">{t(m.topics.center.headlessHint)}</span>
-          </label>
-        ) : null}
-        <label className="flex items-center gap-2 text-sm">
-          <Controller
-            control={control}
-            name="show_global_unsubscribe"
-            render={({ field }) => (
-              <Checkbox
-                checked={field.value}
-                disabled={!writable}
-                onCheckedChange={field.onChange}
-              />
-            )}
-          />
-          {t(m.topics.center.globalUnsubscribe)}
-        </label>
-        <div className="flex flex-col gap-1 text-sm">
-          <span>{t(m.topics.center.oneClick)}</span>
-          <Controller
-            control={control}
-            name="one_click_unsubscribe_scope"
-            render={({ field }) => (
-              <Select
-                aria-label={t(m.topics.center.oneClick)}
-                value={field.value}
-                disabled={!writable}
-                onValueChange={field.onChange}
-                options={[
-                  { value: 'topic', label: t(m.topics.center.oneClickTopic) },
-                  { value: 'all_marketing', label: t(m.topics.center.oneClickAll) },
-                ]}
-              />
-            )}
-          />
-        </div>
-        {writable ? (
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary" disabled={save.isPending}>
-              {t(m.topics.center.save)}
-            </Button>
-          </div>
-        ) : null}
-      </form>
-    </section>
+    </>
   );
 }

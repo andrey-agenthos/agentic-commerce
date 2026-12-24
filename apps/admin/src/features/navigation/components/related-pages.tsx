@@ -1,45 +1,37 @@
 import type { Navigation } from '@commerce/contracts';
 import { useLocation, useRouter } from '@tanstack/react-router';
-import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useT } from '../../../shared/i18n';
-import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  PageHeaderSlots,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from '../../../shared/ui';
+import { PageHeaderSlots, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import type { StoreLocation } from '../../dashboard';
 import { navItemLabel } from '../lib/nav-label';
-import { navItemHref } from '../lib/nav-links';
+import { navItemHref, settingsTrail } from '../lib/nav-links';
 import { relatedPages, type RelatedPages } from '../lib/related-pages';
 import { navUiMessages } from '../messages';
 
 type Props = { navigation: Navigation; location: StoreLocation };
 
 /**
- * Puts the pages that have no sidebar link of their own into the page header (F25 12.2): tabs next
- * to the title for Discounts and Inventory, a *More* menu for Products and Campaigns.
+ * Puts the pages that have no sidebar link of their own into the page header as tabs next to the
+ * title (F25 12.2). Pages under Settings get the way back up as breadcrumbs.
  */
 export function RelatedPagesProvider({
   navigation,
   location,
   children,
 }: Props & { children: ReactNode }) {
-  const { pathname } = useLocation();
-  const related = relatedPages(navigation, location, pathname);
+  const t = useT();
+  const { pathname, searchStr } = useLocation();
+  const related = relatedPages(navigation, location, pathname, searchStr);
+  const settings = navigation.sections.find((section) => section.key === 'settings')?.items ?? [];
   return (
     <PageHeaderSlots
       value={{
-        start:
-          related?.kind === 'tabs' ? <RelatedTabs related={related} location={location} /> : null,
-        actions:
-          related?.kind === 'menu' ? <RelatedMenu related={related} location={location} /> : null,
+        crumbs: settingsTrail(settings, location, pathname, related?.area.key).map((item) => ({
+          label: navItemLabel(item, t),
+          href: navItemHref(location, item),
+        })),
+        tabs: related ? <RelatedTabs related={related} location={location} /> : null,
       }}
     >
       {children}
@@ -68,34 +60,5 @@ function RelatedTabs({ related, location }: RelatedProps) {
         ))}
       </TabsList>
     </Tabs>
-  );
-}
-
-function RelatedMenu({ related, location }: RelatedProps) {
-  const t = useT();
-  const router = useRouter();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost">
-          {t(navUiMessages.more)}
-          <ChevronDown aria-hidden="true" className="size-3.5" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {related.pages
-          .filter((page) => page.key !== related.activeKey)
-          .map((page) => (
-            <DropdownMenuItem
-              key={page.key}
-              onSelect={() => {
-                void router.navigate({ href: navItemHref(location, page) });
-              }}
-            >
-              {navItemLabel(page, t)}
-            </DropdownMenuItem>
-          ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

@@ -9,57 +9,153 @@ export type SectionDef = {
   finalize?: (payload: Record<string, unknown>, settings: StoreSettings) => Record<string, unknown>;
 };
 
-const text = (name: string, label: FieldDef['label'], nullable = true): FieldDef => ({
-  name,
-  label,
-  kind: 'text',
-  nullable,
-});
+const text = (
+  name: string,
+  label: FieldDef['label'],
+  nullable = true,
+  more: Partial<FieldDef> = {},
+): FieldDef => ({ name, label, kind: 'text', nullable, ...more });
+
+const WEEKDAYS = [
+  ['1', msg.general.monday],
+  ['2', msg.general.tuesday],
+  ['3', msg.general.wednesday],
+  ['4', msg.general.thursday],
+  ['5', msg.general.friday],
+  ['6', msg.general.saturday],
+  ['7', msg.general.sunday],
+] as const;
+
+const WEIGHTS = [
+  ['g', msg.general.grams],
+  ['kg', msg.general.kilograms],
+  ['lb', msg.general.pounds],
+  ['oz', msg.general.ounces],
+] as const;
+
+const DIMENSIONS = [
+  ['mm', msg.general.millimetres],
+  ['cm', msg.general.centimetres],
+  ['m', msg.general.metres],
+  ['in', msg.general.inches],
+  ['ft', msg.general.feet],
+] as const;
+
+const options = (list: readonly (readonly [string, FieldDef['label']])[]) =>
+  list.map(([value, label]) => ({ value, label }));
 
 export const GENERAL: SectionDef = {
   fields: [
-    text('store_name', msg.general.store_name, false),
+    text('store_name', msg.general.store_name, false, {
+      hint: msg.general.store_name_hint,
+      invalid: msg.general.store_name_invalid,
+      maxLength: 100,
+    }),
     {
       name: 'store_description',
       label: msg.general.store_description,
       kind: 'textarea',
       nullable: true,
+      hint: msg.general.store_description_hint,
+      maxLength: 500,
     },
-    text('header_text', msg.general.header_text),
-    text('support_email', msg.general.support_email),
-    text('support_phone', msg.general.support_phone),
-    text('support_url', msg.general.support_url),
-    text('support_hours', msg.general.support_hours),
-    text('timezone', msg.general.timezone, false),
-    text('default_country', msg.general.default_country, false),
+    text('header_text', msg.general.header_text, true, {
+      hint: msg.general.header_text_hint,
+      placeholder: msg.general.header_text_example,
+      maxLength: 200,
+    }),
+    text('support_email', msg.general.support_email, true, {
+      invalid: msg.general.support_email_invalid,
+      inputMode: 'email',
+    }),
+    text('support_phone', msg.general.support_phone, true, {
+      hint: msg.general.support_phone_hint,
+      invalid: msg.general.support_phone_invalid,
+      placeholder: msg.general.support_phone_example,
+      inputMode: 'tel',
+    }),
+    text('support_url', msg.general.support_url, true, {
+      invalid: msg.general.url_invalid,
+      placeholder: msg.general.support_url_example,
+      inputMode: 'url',
+    }),
+    text('support_hours', msg.general.support_hours, true, {
+      placeholder: msg.general.support_hours_example,
+      maxLength: 200,
+    }),
+    {
+      name: 'timezone',
+      label: msg.general.timezone,
+      kind: 'timezone',
+      hint: msg.general.timezone_hint,
+    },
+    {
+      name: 'default_country',
+      label: msg.general.default_country,
+      kind: 'country',
+      hint: msg.general.default_country_hint,
+    },
     {
       name: 'weight_unit',
       label: msg.general.weight_unit,
       kind: 'select',
-      options: ['g', 'kg', 'lb', 'oz'].map((value) => ({ value })),
+      options: options(WEIGHTS),
     },
     {
       name: 'dimension_unit',
       label: msg.general.dimension_unit,
       kind: 'select',
-      options: ['mm', 'cm', 'm', 'in', 'ft'].map((value) => ({ value })),
+      options: options(DIMENSIONS),
     },
-    { name: 'week_start', label: msg.general.week_start, kind: 'number' },
+    {
+      name: 'week_start',
+      label: msg.general.week_start,
+      kind: 'select',
+      numeric: true,
+      options: options(WEEKDAYS),
+    },
   ],
 };
 
 const ADDRESS_FIELDS = ['street_address_1', 'city', 'postal_code', 'country'] as const;
-const LEGAL_LINKS = ['terms', 'privacy', 'returns', 'shipping', 'imprint', 'cookies'] as const;
+export const LEGAL_LINKS = [
+  'terms',
+  'privacy',
+  'returns',
+  'shipping',
+  'imprint',
+  'cookies',
+] as const;
 
 export const LEGAL: SectionDef = {
   fields: [
-    text('legal_name', msg.legal.legal_name),
-    text('legal_form', msg.legal.legal_form),
+    text('legal_name', msg.legal.legal_name, true, { hint: msg.legal.legal_name_hint }),
+    text('legal_form', msg.legal.legal_form, true, {
+      hint: msg.legal.legal_form_hint,
+      maxLength: 64,
+    }),
     text('company_registration_number', msg.legal.company_registration_number),
-    text('registration_authority', msg.legal.registration_authority),
-    text('vat_id', msg.legal.vat_id),
-    ...ADDRESS_FIELDS.map((key) => text(`legal_address.${key}`, msg.legal[key])),
-    ...LEGAL_LINKS.map((key) => text(`legal_links.${key}.url`, msg.legal[key])),
+    text('registration_authority', msg.legal.registration_authority, true, {
+      hint: msg.legal.registration_authority_hint,
+      maxLength: 256,
+    }),
+    text('vat_id', msg.legal.vat_id, true, {
+      hint: msg.legal.vat_id_hint,
+      invalid: msg.legal.vat_id_invalid,
+      maxLength: 32,
+    }),
+    ...ADDRESS_FIELDS.map((key): FieldDef => ({
+      name: `legal_address.${key}`,
+      label: msg.legal[key],
+      kind: key === 'country' ? 'country' : 'text',
+      nullable: true,
+    })),
+    ...LEGAL_LINKS.map((key) =>
+      text(`legal_links.${key}.url`, msg.legal[key], true, {
+        invalid: msg.general.url_invalid,
+        inputMode: 'url',
+      }),
+    ),
   ],
   finalize(payload, settings) {
     const result = { ...payload };
@@ -99,24 +195,53 @@ export const BRANDING: SectionDef = {
         name: `brand_colors.${key}`,
         label: msg.branding[key],
         kind: 'color',
+        hint: msg.brandingHints[key],
+        invalid: msg.branding.colorInvalid,
       }),
     ),
     {
       name: 'email_font',
       label: msg.branding.email_font,
       kind: 'select',
-      options: FONTS.map(([value, label]) => ({ value, label })),
+      options: options(FONTS),
+      hint: msg.branding.email_font_hint,
     },
     {
       name: 'email_footer_text',
       label: msg.branding.email_footer_text,
       kind: 'textarea',
       nullable: true,
+      hint: msg.branding.email_footer_hint,
+      maxLength: 1000,
     },
-    text('logo_asset_id', msg.branding.logo_asset_id),
-    text('logo_dark_asset_id', msg.branding.logo_dark_asset_id),
-    text('icon_asset_id', msg.branding.icon_asset_id),
-    text('email_header_asset_id', msg.branding.email_header_asset_id),
+    {
+      name: 'logo_asset_id',
+      label: msg.branding.logo_asset_id,
+      kind: 'image',
+      nullable: true,
+      hint: msg.brandingHints.logo,
+    },
+    {
+      name: 'logo_dark_asset_id',
+      label: msg.branding.logo_dark_asset_id,
+      kind: 'image',
+      nullable: true,
+      hint: msg.brandingHints.logo_dark,
+    },
+    {
+      name: 'icon_asset_id',
+      label: msg.branding.icon_asset_id,
+      kind: 'image',
+      nullable: true,
+      hint: msg.brandingHints.icon,
+    },
+    {
+      name: 'email_header_asset_id',
+      label: msg.branding.email_header_asset_id,
+      kind: 'image',
+      nullable: true,
+      hint: msg.brandingHints.email_header,
+    },
   ],
 };
 
@@ -140,35 +265,50 @@ export const NUMBERING: SectionDef = {
       name: `number_formats.${kind}.reset`,
       label: msg.numbering.reset,
       kind: 'select',
-      options: RESETS.map(([value, label]) => ({ value, label })),
+      options: options(RESETS),
     },
     {
       name: `number_formats.${kind}.scope`,
       label: msg.numbering.scope,
       kind: 'select',
-      options: SCOPES.map(([value, label]) => ({ value, label })),
+      options: options(SCOPES),
     },
   ]),
 };
 
-const RETENTION_KEYS = [
-  ['abandoned_checkout_days', false],
-  ['guest_profile_inactivity_days', true],
-  ['customer_inactivity_anonymize_days', true],
-  ['order_pii_anonymize_after_days', true],
-  ['tracked_event_days', false],
-  ['message_body_days', false],
-  ['staff_notification_days', false],
-  ['translation_job_item_days', false],
-  ['exchange_rate_history_days', true],
+/** Every retention rule with the days it accepts (F05 §5.1.5); `optional` ones can be off. */
+export const RETENTION_RULES = [
+  { key: 'abandoned_checkout_days', min: 7, max: 730, optional: false, suggested: 90 },
+  { key: 'guest_profile_inactivity_days', min: 180, max: 3650, optional: true, suggested: 730 },
+  {
+    key: 'customer_inactivity_anonymize_days',
+    min: 365,
+    max: 3650,
+    optional: true,
+    suggested: 1095,
+  },
+  { key: 'order_pii_anonymize_after_days', min: 1825, max: 7300, optional: true, suggested: 3650 },
+  { key: 'tracked_event_days', min: 30, max: 3650, optional: false, suggested: 395 },
+  { key: 'message_body_days', min: 7, max: 730, optional: false, suggested: 90 },
+  { key: 'staff_notification_days', min: 30, max: 365, optional: false, suggested: 90 },
+  { key: 'translation_job_item_days', min: 30, max: 730, optional: false, suggested: 180 },
+  { key: 'exchange_rate_history_days', min: 365, max: 3650, optional: true, suggested: 1095 },
 ] as const;
+export type RetentionRule = (typeof RETENTION_RULES)[number];
+
+/** Rules that remove personal data for good once they run. */
+export const ANONYMIZING_RULES = [
+  'guest_profile_inactivity_days',
+  'customer_inactivity_anonymize_days',
+  'order_pii_anonymize_after_days',
+] as const satisfies readonly RetentionRule['key'][];
 
 export const RETENTION: SectionDef = {
-  fields: RETENTION_KEYS.map(([key, nullable]): FieldDef => ({
+  fields: RETENTION_RULES.map(({ key, optional }): FieldDef => ({
     name: `data_retention.${key}`,
     label: msg.retention[key],
     kind: 'number',
-    nullable,
-    ...(nullable ? { hint: msg.hints.blankIsOff } : {}),
+    nullable: optional,
+    invalid: msg.retention.outOfRange,
   })),
 };

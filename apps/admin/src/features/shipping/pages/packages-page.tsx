@@ -10,6 +10,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useAccess } from '../../../shared/access';
 import { useFormat, useT } from '../../../shared/i18n';
+import { DataTable, DataTableBar, DataTablePage } from '../../../shared/list';
 import {
   Button,
   ConfirmDialog,
@@ -105,142 +106,141 @@ export function PackagesPage() {
   const defaultId = packages.find((pkg) => pkg.is_default)?.id ?? '';
 
   return (
-    <>
+    <DataTablePage>
       <PageHeader title={t(m.title)} actions={actions} />
-      <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
-        {problem ? (
-          <p role="alert" className="text-bad-fg text-sm">
+      {problem ? (
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
             {problem}
           </p>
-        ) : null}
-        {error ? (
+        </DataTableBar>
+      ) : null}
+      {error ? (
+        <div className="p-4">
           <ErrorPanel
             error={error}
             onRetry={() => {
               void refetch();
             }}
           />
-        ) : null}
-        {data && packages.length === 0 ? (
-          <EmptyPanel title={t(m.emptyTitle)} body={t(m.emptyBody)} actions={actions} />
-        ) : null}
-        {packages.length > 0 ? (
-          <RadioGroup
-            value={defaultId}
-            onValueChange={(id) => {
-              void run(() => callOperation(client, shippingPackageSetDefault, { id }));
-            }}
-            disabled={!writable}
-            className="block"
-          >
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-muted-fg border-border border-b text-left text-xs">
-                  <th className="py-2 font-medium">{t(m.columns.name)}</th>
-                  <th className="py-2 font-medium">{t(m.columns.type)}</th>
-                  <th className="py-2 font-medium">{t(m.columns.inner)}</th>
-                  <th className="py-2 font-medium">{t(m.columns.outer)}</th>
-                  <th className="py-2 text-right font-medium">{t(m.columns.tare)}</th>
-                  <th className="py-2 text-right font-medium">{t(m.columns.maxWeight)}</th>
-                  <th className="py-2 font-medium">{t(m.columns.codes)}</th>
-                  <th className="py-2 font-medium">{t(m.columns.isDefault)}</th>
-                  <th className="py-2 font-medium">{t(m.columns.active)}</th>
-                  <th className="py-2 font-medium">
-                    <span className="sr-only">{t(m.columns.actions)}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {packages.map((pkg) => (
-                  <tr key={pkg.id} className="border-border h-11 border-b">
-                    <td className="font-medium">{pkg.name}</td>
-                    <td>{t(m.types[pkg.type])}</td>
-                    <td className="num">{sides(pkg.inner)}</td>
-                    <td className="num text-muted-fg">
-                      {pkg.outer ? sides(pkg.outer) : t(m.outerFromWall)}
-                    </td>
-                    <td className="num text-right">
-                      {t(m.grams, { grams: format.number(pkg.tare_weight_grams) })}
-                    </td>
-                    <td className="num text-right">
-                      {pkg.max_weight_grams
-                        ? t(m.grams, { grams: format.number(pkg.max_weight_grams) })
-                        : null}
-                    </td>
-                    <td>
-                      <span className="flex flex-wrap gap-1">
-                        {Object.entries(pkg.carrier_package_codes).map(([carrier, code]) => (
-                          <span
-                            key={carrier}
-                            className="bg-subtle num rounded px-1.5 py-0.5 text-xs"
+        </div>
+      ) : null}
+      {data && packages.length === 0 ? (
+        <EmptyPanel title={t(m.emptyTitle)} body={t(m.emptyBody)} actions={actions} />
+      ) : null}
+      {packages.length > 0 ? (
+        <RadioGroup
+          value={defaultId}
+          onValueChange={(id) => {
+            void run(() => callOperation(client, shippingPackageSetDefault, { id }));
+          }}
+          disabled={!writable}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <DataTable label={t(m.title)} count={packages.length}>
+            <thead>
+              <tr>
+                <th>{t(m.columns.name)}</th>
+                <th>{t(m.columns.type)}</th>
+                <th>{t(m.columns.inner)}</th>
+                <th>{t(m.columns.outer)}</th>
+                <th className="text-right">{t(m.columns.tare)}</th>
+                <th className="text-right">{t(m.columns.maxWeight)}</th>
+                <th>{t(m.columns.codes)}</th>
+                <th>{t(m.columns.isDefault)}</th>
+                <th>{t(m.columns.active)}</th>
+                <th>
+                  <span className="sr-only">{t(m.columns.actions)}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {packages.map((pkg) => (
+                <tr key={pkg.id}>
+                  <td className="font-medium">{pkg.name}</td>
+                  <td>{t(m.types[pkg.type])}</td>
+                  <td className="num">{sides(pkg.inner)}</td>
+                  <td className="num text-muted-fg">
+                    {pkg.outer ? sides(pkg.outer) : t(m.outerFromWall)}
+                  </td>
+                  <td className="num text-right">
+                    {t(m.grams, { grams: format.number(pkg.tare_weight_grams) })}
+                  </td>
+                  <td className="num text-right">
+                    {pkg.max_weight_grams
+                      ? t(m.grams, { grams: format.number(pkg.max_weight_grams) })
+                      : null}
+                  </td>
+                  <td>
+                    <span className="flex flex-wrap gap-1">
+                      {Object.entries(pkg.carrier_package_codes).map(([carrier, code]) => (
+                        <span key={carrier} className="bg-subtle num rounded px-1.5 py-0.5 text-xs">
+                          {t(m.code, { carrier, code })}
+                        </span>
+                      ))}
+                    </span>
+                  </td>
+                  <td>
+                    <RadioGroupItem
+                      value={pkg.id}
+                      aria-label={t(m.makeDefault, { name: pkg.name })}
+                    />
+                  </td>
+                  <td>
+                    <Switch
+                      checked={pkg.is_active}
+                      disabled={!writable}
+                      aria-label={t(m.activeToggle, { name: pkg.name })}
+                      onCheckedChange={(checked) => {
+                        void run(() =>
+                          callOperation(client, shippingPackageUpdate, {
+                            id: pkg.id,
+                            is_active: checked,
+                            expected_version: pkg.version,
+                          }),
+                        );
+                      }}
+                    />
+                  </td>
+                  <td className="text-right">
+                    {writable ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t(m.edit, { name: pkg.name })}
+                            className="size-7"
                           >
-                            {t(m.code, { carrier, code })}
-                          </span>
-                        ))}
-                      </span>
-                    </td>
-                    <td>
-                      <RadioGroupItem
-                        value={pkg.id}
-                        aria-label={t(m.makeDefault, { name: pkg.name })}
-                      />
-                    </td>
-                    <td>
-                      <Switch
-                        checked={pkg.is_active}
-                        disabled={!writable}
-                        aria-label={t(m.activeToggle, { name: pkg.name })}
-                        onCheckedChange={(checked) => {
-                          void run(() =>
-                            callOperation(client, shippingPackageUpdate, {
-                              id: pkg.id,
-                              is_active: checked,
-                              expected_version: pkg.version,
-                            }),
-                          );
-                        }}
-                      />
-                    </td>
-                    <td className="text-right">
-                      {writable ? (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={t(m.edit, { name: pkg.name })}
-                              className="size-7"
-                            >
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                open(pkg, packageToValues(pkg));
-                              }}
-                            >
-                              {t(m.edit, { name: pkg.name })}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              destructive
-                              onSelect={() => {
-                                setDeleting(pkg);
-                              }}
-                            >
-                              {t(m.remove, { name: pkg.name })}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </RadioGroup>
-        ) : null}
-      </div>
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              open(pkg, packageToValues(pkg));
+                            }}
+                          >
+                            {t(m.edit, { name: pkg.name })}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            destructive
+                            onSelect={() => {
+                              setDeleting(pkg);
+                            }}
+                          >
+                            {t(m.remove, { name: pkg.name })}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </DataTable>
+        </RadioGroup>
+      ) : null}
       {editing ? (
         <PackageDialog
           open
@@ -268,6 +268,6 @@ export function PackagesPage() {
           }
         }}
       />
-    </>
+    </DataTablePage>
   );
 }

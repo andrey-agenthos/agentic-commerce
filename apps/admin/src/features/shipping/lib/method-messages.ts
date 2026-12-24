@@ -228,7 +228,6 @@ export const methodMessages = {
     unknownChannel: m('errors.unknown_channel', 'another channel'),
   },
   test: {
-    open: m('test.open', 'Test shipping'),
     title: m('test.title', 'Test shipping'),
     body: m(
       'test.body',
@@ -236,7 +235,7 @@ export const methodMessages = {
     ),
     channel: m('test.channel', 'Channel'),
     pickChannel: m('test.pick_channel', 'Choose a channel'),
-    country: m('test.country', 'Destination country (ISO code)'),
+    country: m('test.country', 'Destination country'),
     postal: m('test.postal', 'Postal code'),
     city: m('test.city', 'City'),
     lines: m('test.lines', 'Cart lines'),
@@ -247,9 +246,8 @@ export const methodMessages = {
     subtotal: m('test.subtotal', 'Subtotal override'),
     run: m('test.run', 'Run test'),
     running: m('test.running', 'Checking…'),
-    close: m('test.close', 'Close'),
     failed: m('test.failed', 'The simulation could not be run.'),
-    countryInvalid: m('test.country_invalid', 'Enter a two-letter country code.'),
+    countryInvalid: m('test.country_invalid', 'Choose a country.'),
     lineInvalid: m(
       'test.line_invalid',
       'Each line needs a variant id and a quantity of 1 or more.',

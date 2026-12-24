@@ -115,6 +115,48 @@ body {
   box-shadow: var(--lift);
 }
 
+/* The look of `ListPage` for the plain tables of `DataTable`: fixed head, 44 px rows, hairlines. */
+@utility data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 0.8125rem;
+  & > thead > tr > th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background-color: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 0.5rem 0.75rem;
+    color: var(--muted-fg);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  & > tbody > tr > :is(td, th) {
+    height: 44px;
+    border-bottom: 1px solid var(--border);
+    padding: 0.25rem 0.75rem;
+    white-space: nowrap;
+  }
+  & > :is(thead, tbody) > tr > :first-child {
+    padding-left: 1rem;
+  }
+  & > :is(thead, tbody) > tr > :last-child {
+    padding-right: 1rem;
+  }
+  & > tbody > tr:not(.data-table-group):hover {
+    background-color: var(--row-hover);
+  }
+  & > tbody > .data-table-group > th {
+    height: 36px;
+    background-color: var(--subtle);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+}
+
 /* Numbers that line up: SKUs, prices, counts. */
 @utility num {
   font-family: var(--font-mono);

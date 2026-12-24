@@ -6,7 +6,6 @@ const m = (key: string, source: string) =>
 /** Messages of Settings › Shipping › Packages (F17 §12.6). */
 export const packageMessages = {
   title: m('title', 'Packages'),
-  open: m('open', 'Packages'),
   add: m('add', 'Add package'),
   quickAdd: m('quick_add', 'Quick add'),
   emptyTitle: m('empty.title', 'No packages yet'),

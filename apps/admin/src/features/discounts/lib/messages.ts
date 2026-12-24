@@ -92,20 +92,51 @@ export const discountsMessages = {
 
 export const discountSettingsMessages = {
   title: s('page.title', 'Discounts'),
-  intro: s(
-    'page.intro',
-    'Environment-wide behaviour of promotions and vouchers. Gift card and store credit settings arrive with those screens.',
+  sections: {
+    codes: s('section.codes', 'Discount codes'),
+    codesHelp: s('section.codes_help', 'How customers use discount codes at checkout.'),
+    hints: s('section.hints', 'Hints in the cart'),
+    hintsHelp: s(
+      'section.hints_help',
+      'Short messages such as “Add 12 € more to get free delivery”, shown when a customer is close to a discount.',
+    ),
+    prices: s('section.prices', 'Prices and gift cards'),
+    pricesHelp: s('section.prices_help', 'What promotions apply to and how sale prices are shown.'),
+  },
+  maxCodes: s('field.max_codes', 'Codes per checkout'),
+  maxCodesHelp: s('field.max_codes_help', 'How many codes one order can combine.'),
+  reservationTtl: s('field.reservation_ttl', 'Hold a code during payment'),
+  reservationTtlHelp: s(
+    'field.reservation_ttl_help',
+    'A code with limited uses stays reserved for a customer who is paying.',
   ),
-  maxCodes: s('field.max_codes', 'Codes per checkout (1–5)'),
-  reservationTtl: s('field.reservation_ttl', 'Voucher reservation time (minutes)'),
-  releaseOnCancel: s('field.release_on_cancel', 'Release redemptions when an order is cancelled'),
-  keepInactive: s('field.keep_inactive', 'Keep codes attached while their conditions are unmet'),
-  nearMissGap: s('field.near_miss_gap', 'Hint when within this percent of a threshold'),
-  nearMissHints: s('field.near_miss_hints', 'Most hints per cart'),
-  priceCache: s('field.price_cache', 'Cache discounted catalogue prices'),
+  releaseOnCancel: s('field.release_on_cancel', 'Give the use back when an order is cancelled'),
+  releaseOnCancelHelp: s(
+    'field.release_on_cancel_help',
+    'The code can then be used again by the same or another customer.',
+  ),
+  keepInactive: s('field.keep_inactive', 'Keep a code in the cart when it does not apply yet'),
+  keepInactiveHelp: s(
+    'field.keep_inactive_help',
+    'It starts working as soon as the cart meets its conditions. Off removes the code.',
+  ),
+  nearMissGap: s('field.near_miss_gap', 'Show a hint when this close'),
+  nearMissGapHelp: s(
+    'field.near_miss_gap_help',
+    'The missing part of the needed amount. With 20 %, a 100 € offer is hinted from 80 €.',
+  ),
+  nearMissHints: s('field.near_miss_hints', 'Most hints at once'),
+  nearMissHintsHelp: s('field.near_miss_hints_help', '0 turns the hints off.'),
+  priceCache: s('field.price_cache', 'Prepare sale prices for product lists'),
+  priceCacheHelp: s(
+    'field.price_cache_help',
+    'Lists and search show discounted prices faster. New promotions can take a moment to appear.',
+  ),
   giftCardsDiscountable: s('field.gift_cards_discountable', 'Allow discounts on gift cards'),
-  save: s('action.save', 'Save settings'),
-  saving: s('action.saving', 'Saving…'),
+  giftCardsDiscountableHelp: s(
+    'field.gift_cards_discountable_help',
+    'Off means promotions and codes never lower the price of a gift card.',
+  ),
   saved: s('action.saved', 'Settings saved.'),
   failed: s('action.failed', 'The settings could not be saved.'),
 };

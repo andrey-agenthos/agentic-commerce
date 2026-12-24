@@ -26,7 +26,6 @@ import { attributeGroupsQuery } from '../api/queries';
 import { slugOf } from '../lib/attribute-form';
 import { attributesMessages as m } from '../lib/messages';
 
-const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/attributes/groups');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
 type GroupValues = {
@@ -180,7 +179,6 @@ export function AttributeGroupsPage() {
   const t = useT();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const params = route.useParams();
   const { environmentId } = storeRoute.useRouteContext();
   const { api } = router.options.context;
   const client = { ...api, environmentId };
@@ -213,29 +211,16 @@ export function AttributeGroupsPage() {
       <PageHeader
         title={t(m.groups.title)}
         actions={
-          <div className="flex gap-2">
+          canWrite ? (
             <Button
+              variant="primary"
               onClick={() => {
-                void router.navigate({
-                  to: '/$orgSlug/$storeSlug/$envSlug/attributes',
-                  params,
-                  search: {},
-                });
+                setEditing('new');
               }}
             >
-              {t(m.detail.back)}
+              {t(m.groups.create)}
             </Button>
-            {canWrite ? (
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setEditing('new');
-                }}
-              >
-                {t(m.groups.create)}
-              </Button>
-            ) : null}
-          </div>
+          ) : null
         }
       />
       <div className="p-6">

@@ -43,7 +43,9 @@ function render(path: string, permissions = ADMIN) {
       sent.push({ method, path: route, body });
       if (route === '/media-settings' && method === 'GET') return json(200, SETTINGS);
       if (route === '/media-settings' && method === 'PATCH') {
-        return json(200, { ...SETTINGS, ...(body as Record<string, unknown>), version: 2 });
+        const patch = body as Partial<typeof SETTINGS>;
+        const max_bytes = { ...SETTINGS.max_bytes, ...patch.max_bytes };
+        return json(200, { ...SETTINGS, ...patch, max_bytes, version: 2 });
       }
       if (route === '/media-settings/rotate-signing-secret') {
         return json(200, { kid: 'k2', previous_expires_at: '2026-01-03T00:00:00.000Z' });
@@ -66,17 +68,17 @@ describe('media settings (§12.7)', () => {
     const user = userEvent.setup();
     const view = render(`${BASE}/settings/media`);
     const lifecycle = await screen.findByRole('region', { name: 'Lifecycle' });
-    const retention = within(lifecycle).getByLabelText('Keep trashed assets for (days, 1–90)');
+    const retention = within(lifecycle).getByLabelText('Keep trashed files for');
     await user.clear(retention);
     await user.type(retention, '14');
     const uploads = screen.getByRole('region', { name: 'Uploads' });
     await user.click(within(uploads).getByRole('combobox', { name: 'Duplicate handling' }));
     await user.click(await screen.findByRole('option', { name: 'Reuse existing' }));
-    const image = within(uploads).getByLabelText('Maximum size of Image files (MB)');
+    const image = within(uploads).getByLabelText(/Image/);
     await user.clear(image);
     await user.type(image, '20');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Media settings saved.');
+    expect(await screen.findByText('Media settings saved.')).toBeInTheDocument();
     const patch = view.sent.find((call) => call.method === 'PATCH');
     expect(patch?.body).toEqual({
       trash_retention_days: 14,
@@ -98,13 +100,13 @@ describe('media settings (§12.7)', () => {
         true,
       );
     });
-    expect(await screen.findByRole('status')).toHaveTextContent('Rotated.');
+    expect(await screen.findByText(/^Rotated/)).toBeInTheDocument();
   });
 
   it('is read-only without assets:settings', async () => {
     render(`${BASE}/settings/media`, ['assets:read']);
     const lifecycle = await screen.findByRole('region', { name: 'Lifecycle' });
-    expect(within(lifecycle).getByLabelText('Keep trashed assets for (days, 1–90)')).toBeDisabled();
+    expect(within(lifecycle).getByLabelText('Keep trashed files for')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rotate URL token' })).toBeNull();
   });

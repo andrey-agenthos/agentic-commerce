@@ -8,7 +8,8 @@ import {
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import { Button, Dialog, StatusBadge, type StatusTone } from '../../../shared/ui';
+import { DataTable, DataTableBar } from '../../../shared/list';
+import { Button, Dialog, EmptyPanel, StatusBadge, type StatusTone } from '../../../shared/ui';
 import { attributeDefinitionsQuery } from '../api/queries';
 import { customerDataMessages as m } from '../lib/messages';
 import { AttributeForm, type AttributePayload } from './attribute-form';
@@ -71,88 +72,92 @@ export function AttributesTab({ client, environmentId, writable, editing, onEdit
   });
 
   return (
-    <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
+    <>
       {inferred > 0 ? (
-        <p role="status" className="bg-warn-bg text-warn-fg rounded-md px-3 py-2 text-sm">
+        <p role="status" className="bg-warn-bg text-warn-fg px-4 py-2 text-sm">
           {t(m.attributes.inferredBanner, { count: inferred })}
         </p>
       ) : null}
       {problem !== null && editing === null ? (
-        <p role="alert" className="text-bad-fg text-sm">
-          {problem}
-        </p>
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        </DataTableBar>
       ) : null}
-      {data.items.length === 0 ? (
-        <p className="text-muted-fg text-sm">{t(m.attributes.empty)}</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-muted-fg text-left">
-              <th className="py-2 font-normal">{t(m.attributes.column.key)}</th>
-              <th className="py-2 font-normal">{t(m.attributes.column.label)}</th>
-              <th className="py-2 font-normal">{t(m.attributes.column.type)}</th>
-              <th className="py-2 font-normal">{t(m.attributes.column.pii)}</th>
-              <th className="py-2 font-normal">{t(m.attributes.column.writable)}</th>
-              <th className="py-2 font-normal">{t(m.attributes.column.status)}</th>
-              <th className="py-2 text-right font-normal">{t(m.attributes.column.usage)}</th>
-              <th className="py-2 font-normal" />
+      <DataTable
+        label={t(m.tabs.attributes)}
+        count={data.items.length}
+        empty={<EmptyPanel title={t(m.attributes.empty)} />}
+      >
+        <thead>
+          <tr>
+            <th>{t(m.attributes.column.key)}</th>
+            <th>{t(m.attributes.column.label)}</th>
+            <th>{t(m.attributes.column.type)}</th>
+            <th>{t(m.attributes.column.pii)}</th>
+            <th>{t(m.attributes.column.writable)}</th>
+            <th>{t(m.attributes.column.status)}</th>
+            <th className="text-right">{t(m.attributes.column.usage)}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((item) => (
+            <tr key={item.key}>
+              <td className="num">{item.key}</td>
+              <td>{item.label}</td>
+              <td>{t(m.attributes.type[item.data_type])}</td>
+              <td>{item.is_pii ? t(m.attributes.column.pii) : null}</td>
+              <td className="text-muted-fg">
+                {format.list([
+                  ...(item.is_writable_from_storefront ? [t(m.attributes.writableStorefront)] : []),
+                  ...(item.is_writable_by_customer ? [t(m.attributes.writableCustomer)] : []),
+                ])}
+              </td>
+              <td>
+                <StatusBadge tone={TONE[item.status]}>
+                  {t(m.attributes.status[item.status])}
+                </StatusBadge>
+              </td>
+              <td className="num text-right">{format.number(item.usage_count)}</td>
+              <td className="text-right">
+                {writable ? (
+                  <span className="inline-flex gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setProblem(null);
+                        onEdit(item.key);
+                      }}
+                    >
+                      {t(m.attributes.edit)}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={setStatus.isPending}
+                      onClick={() => {
+                        setProblem(null);
+                        setStatus.mutate(item);
+                      }}
+                    >
+                      {t(
+                        item.status === 'archived'
+                          ? m.attributes.restore
+                          : item.status === 'inferred'
+                            ? m.attributes.approve
+                            : m.attributes.archive,
+                      )}
+                    </Button>
+                  </span>
+                ) : null}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item) => (
-              <tr key={item.key} className="border-border h-11 border-t">
-                <td className="num">{item.key}</td>
-                <td>{item.label}</td>
-                <td>{t(m.attributes.type[item.data_type])}</td>
-                <td>{item.is_pii ? t(m.attributes.column.pii) : null}</td>
-                <td className="text-muted-fg">
-                  {format.list([
-                    ...(item.is_writable_from_storefront
-                      ? [t(m.attributes.writableStorefront)]
-                      : []),
-                    ...(item.is_writable_by_customer ? [t(m.attributes.writableCustomer)] : []),
-                  ])}
-                </td>
-                <td>
-                  <StatusBadge tone={TONE[item.status]}>
-                    {t(m.attributes.status[item.status])}
-                  </StatusBadge>
-                </td>
-                <td className="num text-right">{format.number(item.usage_count)}</td>
-                <td className="text-right">
-                  {writable ? (
-                    <span className="inline-flex gap-2">
-                      <Button
-                        onClick={() => {
-                          setProblem(null);
-                          onEdit(item.key);
-                        }}
-                      >
-                        {t(m.attributes.edit)}
-                      </Button>
-                      <Button
-                        disabled={setStatus.isPending}
-                        onClick={() => {
-                          setProblem(null);
-                          setStatus.mutate(item);
-                        }}
-                      >
-                        {t(
-                          item.status === 'archived'
-                            ? m.attributes.restore
-                            : item.status === 'inferred'
-                              ? m.attributes.approve
-                              : m.attributes.archive,
-                        )}
-                      </Button>
-                    </span>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+          ))}
+        </tbody>
+      </DataTable>
       <Dialog
         open={editing !== null}
         onOpenChange={(open) => {
@@ -179,6 +184,6 @@ export function AttributesTab({ client, environmentId, writable, editing, onEdit
           }}
         />
       </Dialog>
-    </div>
+    </>
   );
 }

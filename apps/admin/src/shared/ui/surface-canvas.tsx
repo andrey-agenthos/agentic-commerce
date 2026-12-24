@@ -5,5 +5,9 @@ import type { ReactNode } from 'react';
  * content sits in `surface-card` boxes, and shared cards and lists switch to that surface inside it.
  */
 export function SurfaceCanvas({ children }: { children: ReactNode }) {
-  return <div className="surface-canvas bg-canvas h-full overflow-y-auto">{children}</div>;
+  return (
+    <div className="surface-canvas bg-canvas h-full scroll-pt-16 scroll-pb-24 overflow-y-auto">
+      {children}
+    </div>
+  );
 }

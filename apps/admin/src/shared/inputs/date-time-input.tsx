@@ -1,9 +1,13 @@
+import { CalendarDays } from 'lucide-react';
 import { useState } from 'react';
 import { useT } from '../i18n';
 import { Button } from '../ui/button';
+import { Calendar } from '../ui/date-picker';
 import { Input } from '../ui/input';
+import { Popover } from '../ui/popover';
 import { addDays, dateInZone, instantFromWallTime, isIsoDate, wallTimeInZone } from './date-time';
 import { inputMessages } from './messages';
+import { TimeSelect } from './time-select';
 
 type DateTimeInputProps = {
   /** `date`: value is `YYYY-MM-DD`. `datetime`: value is an ISO instant (UTC, `…Z`). */
@@ -24,7 +28,7 @@ type DateTimeInputProps = {
 
 /**
  * Date or date-time field on the store's time zone (F25 12.11). One ISO text field the user can
- * type into, plus presets; the time zone is always named under it.
+ * type into, a calendar (with the time of day) behind the button at its end, plus presets; the time zone is always named under it.
  */
 export function DateTimeInput({
   mode,
@@ -41,6 +45,7 @@ export function DateTimeInput({
   const example = mode === 'date' ? '2026-01-31' : '2026-01-31T14:30';
   const shownValue =
     mode === 'date' || value === '' ? value : wallTimeInZone(new Date(value), timeZone);
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? shownValue;
   const bad = draft !== null && draft !== '' && parse(draft) === null;
@@ -62,6 +67,13 @@ export function DateTimeInput({
     }
   }
 
+  function applyTime(time: string) {
+    setDraft(null);
+    const day = value === '' ? today : shownValue.slice(0, 10);
+    const instant = instantFromWallTime(`${day}T${time}`, timeZone);
+    if (instant) onChange(instant.toISOString());
+  }
+
   const today = dateInZone(now ?? new Date(), timeZone);
   const presetList = [
     { message: inputMessages.dateToday, date: today },
@@ -71,26 +83,64 @@ export function DateTimeInput({
 
   return (
     <div className="flex flex-col gap-1">
-      <Input
-        type="text"
-        aria-label={label}
-        placeholder={example}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={disabled}
-        value={text}
-        aria-invalid={invalid || bad ? true : undefined}
-        className="num"
-        onChange={(event) => {
-          const raw = event.target.value;
-          setDraft(raw);
-          const parsed = parse(raw);
-          if (parsed !== null) onChange(parsed);
-        }}
-        onBlur={() => {
-          setDraft(null);
-        }}
-      />
+      <div className="relative">
+        <Input
+          type="text"
+          aria-label={label}
+          placeholder={example}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={disabled}
+          value={text}
+          aria-invalid={invalid || bad ? true : undefined}
+          className="num pr-9"
+          onChange={(event) => {
+            const raw = event.target.value;
+            setDraft(raw);
+            const parsed = parse(raw);
+            if (parsed !== null) onChange(parsed);
+          }}
+          onBlur={() => {
+            setDraft(null);
+          }}
+        />
+        <Popover
+          open={open}
+          onOpenChange={setOpen}
+          align="end"
+          trigger={
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={disabled}
+              aria-label={t(inputMessages.datePick, { label })}
+              className="text-muted-fg absolute inset-y-0 right-0 h-full"
+            >
+              <CalendarDays aria-hidden="true" className="size-4" />
+            </Button>
+          }
+        >
+          <Calendar
+            value={shownValue.slice(0, 10)}
+            onSelect={(date) => {
+              if (date !== '') applyDate(date);
+              if (mode === 'date') setOpen(false);
+            }}
+          />
+          {mode === 'date' ? null : (
+            <div className="border-border mt-3 flex items-center justify-between gap-3 border-t pt-3 text-sm">
+              {t(inputMessages.dateTimeOfDay)}
+              <span className="w-28">
+                <TimeSelect
+                  aria-label={t(inputMessages.dateTimeOfDay)}
+                  value={value === '' ? '00:00' : shownValue.slice(11, 16)}
+                  onValueChange={applyTime}
+                />
+              </span>
+            </div>
+          )}
+        </Popover>
+      </div>
       {bad ? (
         <p role="alert" className="text-bad-fg text-xs">
           {t(inputMessages.dateInvalid, { example })}

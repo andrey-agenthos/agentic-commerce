@@ -10,23 +10,32 @@ import {
 } from '@commerce/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
-import { useId, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { useState } from 'react';
+import { Controller, useForm, useWatch, type Control } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
-import { Field } from '../../../shared/form';
 import { ImageField } from '../../../shared/inputs';
 import { useT } from '../../../shared/i18n';
 import {
+  SettingsField,
+  SettingsForm,
+  SettingsNumber,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch,
+  inRange,
+  settingsLayoutMessages,
+} from '../../../shared/settings';
+import {
   Button,
+  ColorPicker,
   ConfirmDialog,
-  Input,
   PageHeader,
   RadioGroup,
   RadioGroupItem,
   Select,
   StatusBadge,
-  Switch,
   Textarea,
+  useToast,
 } from '../../../shared/ui';
 import { usePreviews } from '../../../shared/uploads';
 import { hostedCheckoutReadinessQuery, hostedCheckoutSettingsQuery } from '../api/queries';
@@ -116,9 +125,9 @@ export function HostedCheckoutPage() {
   const { data: settings } = useSuspenseQuery(hostedCheckoutSettingsQuery(api, environmentId));
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'checkouts:configure');
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const noticeId = useId();
-  const { register, handleSubmit, control, setValue, reset, formState } = useForm<Values>({
+  const { show } = useToast();
+  const [problem, setProblem] = useState<string | null>(null);
+  const { handleSubmit, control, reset, formState } = useForm<Values>({
     defaultValues: valuesOf(settings),
   });
   const watched = useWatch({ control });
@@ -135,7 +144,7 @@ export function HostedCheckoutPage() {
   const logoUrl = logo.data ? previews.get(logo.data.id) : undefined;
 
   const submit = handleSubmit(async (values) => {
-    setMessage(null);
+    setProblem(null);
     try {
       const saved = await callOperation(
         client,
@@ -147,39 +156,34 @@ export function HostedCheckoutPage() {
       await queryClient.invalidateQueries({
         queryKey: hostedCheckoutReadinessQuery(api, environmentId).queryKey,
       });
-      setMessage({ ok: true, text: t(m.saved) });
+      show({ message: t(m.saved) });
     } catch (error) {
-      setMessage({ ok: false, text: problemText(error, t) });
+      setProblem(problemText(error, t));
     }
   });
 
   return (
     <>
-      <PageHeader
-        title={t(m.title)}
-        actions={
-          <Button
-            onClick={() => {
-              void router.navigate({ href: `${router.state.location.pathname}/links` });
-            }}
-          >
-            {t(m.builder.open)}
-          </Button>
-        }
-      />
-      <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
-        <div className="flex min-w-0 flex-col gap-6">
+      <PageHeader title={t(m.title)} />
+      <div className="mx-auto grid max-w-[1360px] gap-6 p-4 lg:p-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <div className="flex min-w-0 flex-col gap-8">
           <p className="text-muted-fg text-sm">{t(m.description)}</p>
           <StatusCard settings={settings} canWrite={canWrite} />
-          <form
-            className="flex flex-col gap-6"
-            onSubmit={(event) => {
-              void submit(event);
+          <SettingsForm
+            embedded
+            dirty={formState.isDirty}
+            saving={formState.isSubmitting}
+            writable={canWrite}
+            error={problem}
+            errorCount={Object.keys(formState.errors).length}
+            onSubmit={() => void submit()}
+            onDiscard={() => {
+              reset(valuesOf(settings));
+              setProblem(null);
             }}
           >
-            <fieldset disabled={!canWrite} className="surface-card flex flex-col gap-5 p-5">
-              <legend className="float-left text-sm font-semibold">{t(m.branding.title)}</legend>
-              <div className="grid gap-5 md:grid-cols-2">
+            <SettingsSection stacked title={t(m.branding.title)} description={t(m.branding.help)}>
+              <SettingsRow columns={2}>
                 <Controller
                   control={control}
                   name="logo_asset_id"
@@ -208,103 +212,63 @@ export function HostedCheckoutPage() {
                     />
                   )}
                 />
-              </div>
-              <p className="text-muted-fg -mt-3 text-xs">{t(m.branding.logoHint)}</p>
-              <label className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">
-                  {t(m.branding.logoHeight, {
-                    px: String(watched.logo_height_px ?? settings.logo_height_px),
-                  })}
-                </span>
-                <Input
-                  type="number"
+                <p className="text-muted-fg text-xs sm:col-span-2">{t(m.branding.logoHint)}</p>
+                <NumberSetting
+                  control={control}
+                  name="logo_height_px"
+                  label={t(m.branding.logoHeight)}
+                  unit={t(settingsLayoutMessages.pixels)}
                   min={20}
                   max={64}
-                  className="w-24"
-                  {...register('logo_height_px', { valueAsNumber: true, min: 20, max: 64 })}
+                  disabled={!canWrite}
                 />
-              </label>
-
-              <div className="flex flex-col gap-2">
-                <span className="text-sm font-medium">{t(m.branding.colors)}</span>
-                <div className="grid gap-3 md:grid-cols-2">
-                  {HOSTED_CHECKOUT_COLOR_KEYS.map((key) => {
-                    const own = watched.colors?.[key] ?? '';
-                    const pairs = pairsOf(key, colors).filter((pair) => pair.fg === key);
-                    const failing = pairs.find((pair) => !pair.passes);
-                    return (
-                      <div key={key} className="flex flex-col gap-1" data-testid={`color-${key}`}>
-                        <span className="text-xs font-medium">{t(m.colors[key])}</span>
-                        <div className="flex items-center gap-2">
-                          <span
-                            aria-hidden
-                            className="border-border size-7 shrink-0 rounded border"
-                            style={{ background: colors[key] }}
-                          />
-                          <Input
-                            aria-label={t(m.colors[key])}
-                            placeholder={settings.theme.colors[key]}
-                            className="w-28 font-mono"
-                            {...register(`colors.${key}`, {
-                              validate: (value) => value.trim() === '' || isHex(value.trim()),
-                            })}
-                          />
-                          {own.trim() === '' ? (
-                            <span className="text-muted-fg text-xs">{t(m.branding.inherited)}</span>
-                          ) : (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setValue(`colors.${key}`, '', { shouldDirty: true });
-                              }}
-                            >
-                              {t(m.branding.reset)}
-                            </Button>
-                          )}
-                        </div>
-                        {pairs.length === 0 ? null : failing ? (
-                          <span className="text-bad-fg text-xs" data-testid={`contrast-${key}`}>
-                            {t(m.branding.contrastLow, {
-                              ratio: String(failing.ratio),
-                              other: t(m.colors[failing.bg]),
-                            })}
-                          </span>
-                        ) : (
-                          <span className="text-ok-fg text-xs" data-testid={`contrast-${key}`}>
-                            {t(m.branding.contrastOk)}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
+              </SettingsRow>
+              <SettingsRow>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">{t(m.branding.colors)}</span>
+                  <span className="text-muted-fg text-xs leading-relaxed">
+                    {t(m.branding.colorsHelp)}
+                  </span>
                 </div>
-              </div>
-
-              <div className="grid gap-5 md:grid-cols-2">
-                <label className="flex flex-col gap-1.5 text-sm">
-                  <span className="font-medium">{t(m.branding.font)}</span>
-                  <Controller
-                    control={control}
-                    name="font"
-                    render={({ field }) => (
-                      <Select
-                        aria-label={t(m.branding.font)}
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        disabled={!canWrite}
-                        options={HOSTED_CHECKOUT_FONTS.map((font) => ({
-                          value: font,
-                          label: t(m.fonts[font]),
-                        }))}
-                      />
-                    )}
-                  />
-                </label>
+                <div className="grid gap-4 md:grid-cols-2">
+                  {HOSTED_CHECKOUT_COLOR_KEYS.map((key) => (
+                    <ColorSetting
+                      key={key}
+                      control={control}
+                      colorKey={key}
+                      colors={colors}
+                      inherited={settings.theme.colors[key]}
+                      disabled={!canWrite}
+                    />
+                  ))}
+                </div>
+              </SettingsRow>
+              <SettingsRow columns={2}>
+                <Controller
+                  control={control}
+                  name="font"
+                  render={({ field }) => (
+                    <SettingsField id="hosted-font" label={t(m.branding.font)}>
+                      {(props) => (
+                        <Select
+                          {...props}
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          disabled={!canWrite}
+                          options={HOSTED_CHECKOUT_FONTS.map((font) => ({
+                            value: font,
+                            label: t(m.fonts[font]),
+                          }))}
+                        />
+                      )}
+                    </SettingsField>
+                  )}
+                />
                 <Choice
                   control={control}
                   name="corner_style"
                   label={t(m.branding.corners)}
+                  disabled={!canWrite}
                   options={(['sharp', 'rounded', 'pill'] as const).map((value) => [
                     value,
                     t(m.corners[value]),
@@ -314,6 +278,7 @@ export function HostedCheckoutPage() {
                   control={control}
                   name="header_alignment"
                   label={t(m.branding.alignment)}
+                  disabled={!canWrite}
                   options={(['left', 'center'] as const).map((value) => [
                     value,
                     t(m.alignments[value]),
@@ -323,81 +288,101 @@ export function HostedCheckoutPage() {
                   control={control}
                   name="summary_on_mobile"
                   label={t(m.branding.summaryMobile)}
+                  disabled={!canWrite}
                   options={(['collapsed', 'expanded'] as const).map((value) => [
                     value,
                     t(m.summaryModes[value]),
                   ])}
                 />
-              </div>
-              <Field id={noticeId} label={t(m.branding.notice)} hint={t(m.branding.noticeHint)}>
-                <Textarea
-                  id={noticeId}
-                  rows={2}
-                  maxLength={280}
-                  {...register('notice', { maxLength: 280 })}
+              </SettingsRow>
+            </SettingsSection>
+
+            <SettingsSection stacked title={t(m.content.title)} description={t(m.content.help)}>
+              <SettingsRow>
+                <Controller
+                  control={control}
+                  name="notice"
+                  rules={{ maxLength: 280 }}
+                  render={({ field }) => (
+                    <SettingsField
+                      id="hosted-notice"
+                      label={t(m.branding.notice)}
+                      help={t(m.branding.noticeHint)}
+                    >
+                      {(props) => (
+                        <Textarea
+                          {...props}
+                          rows={2}
+                          maxLength={280}
+                          disabled={!canWrite}
+                          {...field}
+                        />
+                      )}
+                    </SettingsField>
+                  )}
                 />
-              </Field>
-              <div>
-                <NoticeTranslations
-                  client={api}
-                  environmentId={environmentId}
-                  settings={settings}
+                <div>
+                  <NoticeTranslations
+                    client={api}
+                    environmentId={environmentId}
+                    settings={settings}
+                    disabled={!canWrite}
+                  />
+                </div>
+              </SettingsRow>
+              <SettingsRow>
+                <Toggle
+                  control={control}
+                  name="show_express_checkout"
+                  label={t(m.branding.expressCheckout)}
+                  help={t(m.branding.expressHelp)}
                   disabled={!canWrite}
                 />
-              </div>
-              <Toggle
-                control={control}
-                name="show_express_checkout"
-                label={t(m.branding.expressCheckout)}
-              />
-            </fieldset>
+              </SettingsRow>
+            </SettingsSection>
 
-            <fieldset disabled={!canWrite} className="surface-card flex flex-col gap-4 p-5">
-              <legend className="float-left text-sm font-semibold">{t(m.links.title)}</legend>
-              <Toggle
-                control={control}
-                name="cart_permalinks_enabled"
-                label={t(m.links.permalinks)}
-              />
-              <label className="flex items-center gap-3 text-sm">
-                <span className="w-64">{t(m.links.maxLines)}</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={50}
-                  className="w-24"
-                  {...register('permalink_max_lines', { valueAsNumber: true, min: 1, max: 50 })}
+            <SettingsSection stacked title={t(m.links.title)} description={t(m.links.help)}>
+              <SettingsRow>
+                <Toggle
+                  control={control}
+                  name="cart_permalinks_enabled"
+                  label={t(m.links.permalinks)}
+                  help={t(m.links.permalinksHelp)}
+                  disabled={!canWrite}
                 />
-              </label>
-              <Toggle control={control} name="order_page_enabled" label={t(m.links.orderPage)} />
-              <label className="flex items-center gap-3 text-sm">
-                <span className="w-64">{t(m.links.orderPageTtl)}</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={365}
-                  className="w-24"
-                  {...register('order_page_ttl_days', { valueAsNumber: true, min: 1, max: 365 })}
-                />
-              </label>
-            </fieldset>
-
-            {canWrite ? (
-              <div className="surface-card sticky bottom-4 flex items-center gap-3 px-5 py-3">
-                <Button type="submit" disabled={formState.isSubmitting || !formState.isDirty}>
-                  {formState.isSubmitting ? t(m.saving) : t(m.save)}
-                </Button>
-                {message ? (
-                  <span
-                    role={message.ok ? 'status' : 'alert'}
-                    className={message.ok ? 'text-ok-fg text-sm' : 'text-bad-fg text-sm'}
-                  >
-                    {message.text}
-                  </span>
+                {watched.cart_permalinks_enabled ? (
+                  <NumberSetting
+                    control={control}
+                    name="permalink_max_lines"
+                    label={t(m.links.maxLines)}
+                    min={1}
+                    max={50}
+                    disabled={!canWrite}
+                  />
                 ) : null}
-              </div>
-            ) : null}
-          </form>
+              </SettingsRow>
+              <SettingsRow>
+                <Toggle
+                  control={control}
+                  name="order_page_enabled"
+                  label={t(m.links.orderPage)}
+                  help={t(m.links.orderPageHelp)}
+                  disabled={!canWrite}
+                />
+                {watched.order_page_enabled ? (
+                  <NumberSetting
+                    control={control}
+                    name="order_page_ttl_days"
+                    label={t(m.links.orderPageTtl)}
+                    unit={t(settingsLayoutMessages.days)}
+                    min={1}
+                    max={365}
+                    disabled={!canWrite}
+                  />
+                ) : null}
+              </SettingsRow>
+            </SettingsSection>
+          </SettingsForm>
 
           <section className="surface-card flex flex-col gap-4 p-5">
             <h2 className="text-sm font-semibold">{t(m.channels.title)}</h2>
@@ -414,7 +399,7 @@ export function HostedCheckoutPage() {
             )}
           </section>
         </div>
-        <div className="surface-card p-5 xl:sticky xl:top-4 xl:self-start">
+        <div className="surface-card p-5 xl:sticky xl:top-16 xl:self-start">
           <BrandingPreview
             colors={colors}
             font={watched.font ?? settings.font}
@@ -431,10 +416,13 @@ export function HostedCheckoutPage() {
   );
 }
 
+type FormControl = Control<Values>;
+
 function Choice(props: {
-  control: ReturnType<typeof useForm<Values>>['control'];
+  control: FormControl;
   name: 'corner_style' | 'header_alignment' | 'summary_on_mobile';
   label: string;
+  disabled: boolean;
   options: (readonly [string, string])[];
 }) {
   return (
@@ -448,7 +436,8 @@ function Choice(props: {
             aria-label={props.label}
             value={field.value}
             onValueChange={field.onChange}
-            className="flex flex-wrap gap-4"
+            disabled={props.disabled}
+            className="flex min-h-8 flex-wrap items-center gap-4"
           >
             {props.options.map(([value, label]) => (
               <label key={value} className="flex items-center gap-1.5">
@@ -464,19 +453,136 @@ function Choice(props: {
 }
 
 function Toggle(props: {
-  control: ReturnType<typeof useForm<Values>>['control'];
+  control: FormControl;
   name: 'show_express_checkout' | 'cart_permalinks_enabled' | 'order_page_enabled';
   label: string;
+  help: string;
+  disabled: boolean;
 }) {
   return (
     <Controller
       control={props.control}
       name={props.name}
       render={({ field }) => (
-        <label className="flex items-center gap-3 text-sm">
-          <Switch checked={field.value} onCheckedChange={field.onChange} aria-label={props.label} />
-          {props.label}
-        </label>
+        <SettingsSwitch
+          id={`hosted-${props.name}`}
+          label={props.label}
+          help={props.help}
+          checked={field.value}
+          disabled={props.disabled}
+          onCheckedChange={field.onChange}
+        />
+      )}
+    />
+  );
+}
+
+function NumberSetting({
+  control,
+  name,
+  min,
+  max,
+  ...field
+}: {
+  control: FormControl;
+  name: 'logo_height_px' | 'permalink_max_lines' | 'order_page_ttl_days';
+  label: string;
+  unit?: string;
+  min: number;
+  max: number;
+  disabled: boolean;
+}) {
+  return (
+    <Controller
+      control={control}
+      name={name}
+      rules={{ validate: (value) => inRange(String(value), min, max) }}
+      render={({ field: input, fieldState }) => (
+        <SettingsNumber
+          {...field}
+          id={`hosted-${name}`}
+          min={min}
+          max={max}
+          className="max-w-xs"
+          value={Number.isNaN(input.value) ? '' : String(input.value)}
+          onChange={(next) => {
+            input.onChange(next === '' ? Number.NaN : Number(next));
+          }}
+          onBlur={input.onBlur}
+          invalid={fieldState.invalid}
+        />
+      )}
+    />
+  );
+}
+
+/** One colour: its own value or the inherited one, and whether text stays readable on it. */
+function ColorSetting({
+  control,
+  colorKey,
+  colors,
+  inherited,
+  disabled,
+}: {
+  control: FormControl;
+  colorKey: ColorKey;
+  colors: Record<ColorKey, string>;
+  inherited: string;
+  disabled: boolean;
+}) {
+  const t = useT();
+  const pairs = pairsOf(colorKey, colors).filter((pair) => pair.fg === colorKey);
+  const failing = pairs.find((pair) => !pair.passes);
+  const id = `hosted-color-${colorKey}`;
+  return (
+    <Controller
+      control={control}
+      name={`colors.${colorKey}`}
+      rules={{ validate: (value) => value.trim() === '' || isHex(value.trim()) }}
+      render={({ field, fieldState }) => (
+        <div className="flex flex-col gap-1.5" data-testid={`color-${colorKey}`}>
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <label htmlFor={id} className="text-xs font-medium">
+              {t(m.colors[colorKey])}
+            </label>
+            {field.value.trim() === '' ? (
+              <span className="text-muted-fg text-xs">{t(m.branding.inherited)}</span>
+            ) : disabled ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  field.onChange('');
+                }}
+              >
+                {t(m.branding.reset)}
+              </Button>
+            )}
+          </div>
+          <ColorPicker
+            id={id}
+            label={t(m.colors[colorKey])}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            fallback={inherited}
+            placeholder={inherited}
+            disabled={disabled}
+            invalid={fieldState.invalid}
+          />
+          {pairs.length === 0 ? null : failing ? (
+            <span className="text-bad-fg text-xs" data-testid={`contrast-${colorKey}`}>
+              {t(m.branding.contrastLow, {
+                ratio: String(failing.ratio),
+                other: t(m.colors[failing.bg]),
+              })}
+            </span>
+          ) : (
+            <span className="text-ok-fg text-xs" data-testid={`contrast-${colorKey}`}>
+              {t(m.branding.contrastOk)}
+            </span>
+          )}
+        </div>
       )}
     />
   );
@@ -546,6 +652,7 @@ function StatusCard({
           ) : (
             <Button
               size="sm"
+              variant="primary"
               disabled={busy || readiness.data?.ready !== true}
               onClick={() => void run(true)}
             >

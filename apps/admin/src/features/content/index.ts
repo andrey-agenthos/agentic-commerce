@@ -12,11 +12,11 @@ export { RedirectsPage } from './pages/redirects-page';
 export { SeoAuditPage } from './pages/seo-audit-page';
 export { entityHref as seoAuditEntityHref, seoAuditList } from './lib/seo-audit-list';
 export { parseRedirectCsv, redirectsToCsv } from './lib/redirect-csv';
+export { SeoSettingsPage } from './pages/seo-settings-page';
 export {
   SEO_TABS,
-  SeoSettingsPage,
   patchOf as seoPatchOf,
   robotsWarnings,
   valuesOf as seoValuesOf,
-} from './pages/seo-settings-page';
+} from './lib/seo-form';
 export { seoSettingsQuery } from './api/queries';

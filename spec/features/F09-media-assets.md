@@ -1742,6 +1742,8 @@ Sections (form, Save bar):
 
 Validation messages: "Must be between 1 and 90 days", "Exceeds your plan limit of 2 GB", "Virus scanning cannot be disabled in production environments", "Select a verified media domain".
 
+**Implementation note (2026-12-24).** The page uses the settings layout of the design README §4a. Image presets are a tab next to it and a full-size table.
+
 ### 12.8 Image presets (`/settings/media/presets`)
 
 List: name, slug (`p_card_480` copy chip), params summary (`480×480 cover focal auto`), pregenerate badge, system badge, updated. Actions: New preset, Edit, Duplicate, Delete (non-system).

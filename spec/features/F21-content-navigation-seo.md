@@ -1367,6 +1367,8 @@ Tabs:
 6. **International (hreflang)** — strategy radio; groups editor (group name, members table: channel, locale, hreflang code (auto suggested, editable), x-default selector); canonical strategy (self / primary channel select).
 7. **Structured data** — enabled types toggles; Organization form (type, name, legal name, logo AssetPicker, URL, social profiles list, contact points repeater, address (address form), VAT ID, return policy page + days + fees); WebSite search action toggle & URL template; breadcrumbs (include home, home label per locale); "Validate with Rich Results Test" link.
 
+**Implementation note (2026-12-24).** The tabs are sections of one form in the settings layout (design README §4a). Patterns and templates have clickable placeholders and a live example.
+
 ### 12.9 SEO audit (`/marketing/seo/audit`)
 - Header: score gauge (0–100) with trend sparkline (last 30 runs), last run time & duration, **Run audit now** (disabled while running; progress bar), schedule setting link, summary cards: Errors, Warnings, Info, New since last run, Resolved since last run.
 - **Grouped view** (default): accordion per issue code (icon by severity, title, short explanation, count, "How to fix" help text); expanding shows table: Entity (type icon + name link to editor at relevant section), Channel, Locale, Details (e.g. "82 characters", "Duplicate of 3 products" with popover list, "Link to 'Old FAQ' (deleted)" with block anchor), First seen, Actions (Fix → opens editor; Ignore… with reason; for missing alt: "Generate alt (AI)" bulk via F09).

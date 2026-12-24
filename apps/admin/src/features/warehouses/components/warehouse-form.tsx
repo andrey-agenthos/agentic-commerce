@@ -1,5 +1,6 @@
 import type { Warehouse } from '@commerce/contracts';
 import { Controller, useForm, useWatch } from 'react-hook-form';
+import { TimeSelect } from '../../../shared/inputs';
 import { useT } from '../../../shared/i18n';
 import { Button, Checkbox, Input, Select, Textarea } from '../../../shared/ui';
 import { WEEKDAYS, fromOpeningHours, toOpeningHours, type Weekday } from '../lib/hours';
@@ -177,7 +178,25 @@ export function WarehouseForm({ warehouse, readOnly = false, onSubmit }: Props) 
       </label>
       <div className="grid grid-cols-3 gap-4">
         {field('timezone', t(m.form.timezone))}
-        {field('fulfillment_cutoff_time', t(m.form.cutoff))}
+        <div className="flex flex-col gap-1">
+          <label htmlFor="warehouse-fulfillment_cutoff_time" className="text-sm font-medium">
+            {t(m.form.cutoff)}
+          </label>
+          <Controller
+            control={control}
+            name="fulfillment_cutoff_time"
+            render={({ field: cutoff }) => (
+              <TimeSelect
+                id="warehouse-fulfillment_cutoff_time"
+                aria-label={t(m.form.cutoff)}
+                noneLabel={t(m.form.noCutoff)}
+                disabled={readOnly}
+                value={cutoff.value}
+                onValueChange={cutoff.onChange}
+              />
+            )}
+          />
+        </div>
         {field('processing_days', t(m.form.processingDays), { valueAsNumber: true })}
       </div>
       <fieldset className="flex flex-wrap gap-3">

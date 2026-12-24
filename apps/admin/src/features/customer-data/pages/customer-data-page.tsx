@@ -3,6 +3,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { DataTablePage } from '../../../shared/list';
 import { Button, PageHeader, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import { AttributesTab } from '../components/attributes-tab';
 import { EventsTab } from '../components/events-tab';
@@ -25,7 +26,7 @@ export function CustomerDataPage() {
   const [creatingEvent, setCreatingEvent] = useState(false);
 
   return (
-    <>
+    <DataTablePage>
       <PageHeader
         title={t(m.title)}
         actions={
@@ -81,6 +82,6 @@ export function CustomerDataPage() {
           onEdit={setEditing}
         />
       )}
-    </>
+    </DataTablePage>
   );
 }

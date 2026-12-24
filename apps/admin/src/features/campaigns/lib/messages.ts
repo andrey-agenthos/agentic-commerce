@@ -8,29 +8,6 @@ export const campaignsMessages = {
     description: 'Title of the Campaigns area of the dashboard.',
     ui_element: 'title',
   }),
-  tabs: {
-    automations: defineMessage({
-      key: 'campaigns.area.tab_automations',
-      source: 'Automations',
-      description: 'Tab of the Campaigns area: emails that send themselves.',
-      ui_element: 'label',
-      max_length: 24,
-    }),
-    one_time: defineMessage({
-      key: 'campaigns.area.tab_one_time',
-      source: 'One-time emails',
-      description: 'Tab of the Campaigns area: emails sent once to an audience.',
-      ui_element: 'label',
-      max_length: 24,
-    }),
-    audiences: defineMessage({
-      key: 'campaigns.area.tab_audiences',
-      source: 'Audiences',
-      description: 'Tab of the Campaigns area: saved groups of customers chosen by rules.',
-      ui_element: 'label',
-      max_length: 24,
-    }),
-  },
   technicalDetails: defineMessage({
     key: 'campaigns.area.technical_details',
     source: 'Show technical details',

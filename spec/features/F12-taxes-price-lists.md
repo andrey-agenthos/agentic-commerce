@@ -1325,6 +1325,8 @@ Two-pane: left list of channels (name, currency, strategy badge "Flat rates" / "
 
 List columns: Name, Code, Rate category, Default (star), Used by (product types · products · shipping methods counts, links), Tax app codes (chips). Row actions: Edit, Set as default, Delete. Create/edit drawer: Name, Code, Description, Rate category (select with explanations), Tax app codes (key/value rows: provider select [avalara, taxjar, stripe_tax, custom] + code input). Delete modal when in use: "Reassign 214 products, 3 product types and 1 shipping method to:" class select → Delete.
 
+**Implementation note (2026-12-24).** Rates and classes are full-size tables. A country is added from a searchable list in the bar above the rates.
+
 ### 12.5 Exemptions tab
 
 List: Customer/Group (link), Kind, Reason, Certificate #, Countries/Subdivisions (chips), Valid (from–until with "expires in 12 days" warning), Status (Pending review amber, Active green, Expired grey, Revoked/Rejected red). Filters: status, reason, kind, expiring within (7/30/90 days), subject type. Bulk: Approve, Revoke, Export. Detail drawer: certificate preview (image/PDF viewer from F09 private asset), all fields editable when active/pending, actions Approve / Reject (reason textarea) / Revoke / Extend. Create from here or from customer detail (F14 embeds "Tax exemptions" card using these ops).

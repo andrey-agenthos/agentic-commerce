@@ -20,19 +20,31 @@ export const messagingMessages = {
     }),
     providers: defineMessage({
       key: 'campaigns.messaging.tab.providers',
-      source: 'Sending services',
+      source: 'Services',
       description: 'Email and SMS sending screen of the dashboard: text "tab.providers".',
       ui_element: 'message',
     }),
     senders: defineMessage({
       key: 'campaigns.messaging.tab.senders',
-      source: 'Sending addresses',
+      source: 'Addresses',
       description: 'Email and SMS sending screen of the dashboard: text "tab.senders".',
+      ui_element: 'message',
+    }),
+    preferences: defineMessage({
+      key: 'campaigns.messaging.tab.preferences',
+      source: 'Preferences',
+      description: 'Email and SMS sending screen of the dashboard: text "tab.preferences".',
+      ui_element: 'message',
+    }),
+    quiet: defineMessage({
+      key: 'campaigns.messaging.tab.quiet',
+      source: 'Quiet hours',
+      description: 'Email and SMS sending screen of the dashboard: text "tab.quiet".',
       ui_element: 'message',
     }),
     topics: defineMessage({
       key: 'campaigns.messaging.tab.topics',
-      source: 'Types of email',
+      source: 'Email types',
       description: 'Email and SMS sending screen of the dashboard: text "tab.topics".',
       ui_element: 'message',
     }),
@@ -108,6 +120,41 @@ export const messagingMessages = {
       description: 'Email and SMS sending screen of the dashboard: text "providers.add".',
       ui_element: 'message',
     }),
+    column: {
+      name: defineMessage({
+        key: 'campaigns.messaging.providers.column.name',
+        source: 'Service',
+        description: 'Email and SMS sending screen of the dashboard: text "providers.column.name".',
+        ui_element: 'message',
+      }),
+      purpose: defineMessage({
+        key: 'campaigns.messaging.providers.column.purpose',
+        source: 'Used for',
+        description:
+          'Email and SMS sending screen of the dashboard: text "providers.column.purpose".',
+        ui_element: 'message',
+      }),
+      status: defineMessage({
+        key: 'campaigns.messaging.providers.column.status',
+        source: 'Status',
+        description:
+          'Email and SMS sending screen of the dashboard: text "providers.column.status".',
+        ui_element: 'message',
+      }),
+      rate: defineMessage({
+        key: 'campaigns.messaging.providers.column.rate',
+        source: 'Speed',
+        description: 'Email and SMS sending screen of the dashboard: text "providers.column.rate".',
+        ui_element: 'message',
+      }),
+      tracking: defineMessage({
+        key: 'campaigns.messaging.providers.column.tracking',
+        source: 'Link domain',
+        description:
+          'Email and SMS sending screen of the dashboard: text "providers.column.tracking".',
+        ui_element: 'message',
+      }),
+    },
     none: defineMessage({
       key: 'campaigns.messaging.providers.none',
       source: 'No sending service for this channel.',
@@ -207,13 +254,6 @@ export const messagingMessages = {
         ui_element: 'message',
       }),
     },
-    tracking: defineMessage({
-      key: 'campaigns.messaging.providers.tracking',
-      source: 'Link domain {domain}',
-      description: 'Email and SMS sending screen of the dashboard: text "providers.tracking".',
-      ui_element: 'message',
-      placeholders: [{ name: 'domain', type: 'string', example: 'Example' }],
-    }),
     trackingHint: defineMessage({
       key: 'campaigns.messaging.providers.tracking_hint',
       source: 'Add a CNAME record pointing to {target}.',
@@ -985,10 +1025,18 @@ export const messagingMessages = {
           'Email and SMS sending screen of the dashboard: text "topics.center.one_click_all".',
         ui_element: 'message',
       }),
-      save: defineMessage({
-        key: 'campaigns.messaging.topics.center.save',
-        source: 'Save page settings',
-        description: 'Email and SMS sending screen of the dashboard: text "topics.center.save".',
+      help: defineMessage({
+        key: 'campaigns.messaging.topics.center.help',
+        source:
+          'Every marketing email links to a page where customers choose which emails they get.',
+        description: 'Email and SMS sending screen of the dashboard: text "topics.center.help".',
+        ui_element: 'message',
+      }),
+      urlInvalid: defineMessage({
+        key: 'campaigns.messaging.topics.center.url_invalid',
+        source: 'Enter a full address, for example https://shop.example/preferences.',
+        description:
+          'Email and SMS sending screen of the dashboard: text "topics.center.url_invalid".',
         ui_element: 'message',
       }),
       saved: defineMessage({
@@ -1006,12 +1054,6 @@ export const messagingMessages = {
       description: 'Email and SMS sending screen, limits tab: text limits.add.',
       ui_element: 'message',
     }),
-    howOften: defineMessage({
-      key: 'campaigns.messaging.limits.how_often',
-      source: 'How often a customer hears from you',
-      description: 'Email and SMS sending screen, limits tab: text limits.how_often.',
-      ui_element: 'message',
-    }),
     howOftenHint: defineMessage({
       key: 'campaigns.messaging.limits.how_often_hint',
       source: 'Applies to marketing emails only. Order and account emails are always sent.',
@@ -1024,12 +1066,48 @@ export const messagingMessages = {
       description: 'Email and SMS sending screen, limits tab: text limits.none.',
       ui_element: 'message',
     }),
-    limit: defineMessage({
-      key: 'campaigns.messaging.limits.limit',
-      source: 'Limit {number}',
-      description: 'Email and SMS sending screen, limits tab: text limits.limit.',
+    perDays: defineMessage({
+      key: 'campaigns.messaging.limits.per_days',
+      source: '{days, plural, one {# day} other {# days}}',
+      description: 'Email and SMS sending screen of the dashboard: text "limits.per_days".',
       ui_element: 'message',
-      placeholders: [{ name: 'number', type: 'string', example: 'Example' }],
+      placeholders: [{ name: 'days', type: 'number', example: '7' }],
+    }),
+    window: defineMessage({
+      key: 'campaigns.messaging.limits.window',
+      source: 'Within',
+      description: 'Email and SMS sending screen of the dashboard: text "limits.window".',
+      ui_element: 'message',
+    }),
+    overShort: defineMessage({
+      key: 'campaigns.messaging.limits.over_short',
+      source: 'Over the limit',
+      description: 'Email and SMS sending screen of the dashboard: text "limits.over_short".',
+      ui_element: 'message',
+    }),
+    status: defineMessage({
+      key: 'campaigns.messaging.limits.status',
+      source: 'Status',
+      description: 'Email and SMS sending screen of the dashboard: text "limits.status".',
+      ui_element: 'message',
+    }),
+    isOn: defineMessage({
+      key: 'campaigns.messaging.limits.is_on',
+      source: 'On',
+      description: 'Email and SMS sending screen of the dashboard: text "limits.is_on".',
+      ui_element: 'message',
+    }),
+    isOff: defineMessage({
+      key: 'campaigns.messaging.limits.is_off',
+      source: 'Off',
+      description: 'Email and SMS sending screen of the dashboard: text "limits.is_off".',
+      ui_element: 'message',
+    }),
+    edit: defineMessage({
+      key: 'campaigns.messaging.limits.edit',
+      source: 'Edit limit',
+      description: 'Email and SMS sending screen of the dashboard: text "limits.edit".',
+      ui_element: 'message',
     }),
     on: defineMessage({
       key: 'campaigns.messaging.limits.on',

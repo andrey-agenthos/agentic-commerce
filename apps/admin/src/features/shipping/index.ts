@@ -1,4 +1,6 @@
 // The public surface of the shipping feature (FE-02): Settings › Shipping › Zones (F17.1).
+export { CoveragePage } from './pages/coverage-page';
+export { TestShippingPage } from './pages/test-shipping-page';
 export { ZonesPage } from './pages/zones-page';
 export { ZonePage } from './pages/zone-page';
 export { ZoneCreatePage } from './pages/zone-create-page';

@@ -1480,6 +1480,8 @@ Footer: Save bar; Delete zone (confirm modal: "Delete zone 'EU' and its 6 shippi
 ### 12.3 Coverage report panel
 Select channel → table: Country, Covered by (zone chips with specificity), Default used (✓), Methods available (count), Warehouses able to ship (count), Warnings (gaps, same-specificity overlaps, zones with no warehouses). Export CSV.
 
+**Implementation note (2026-12-24).** Coverage is a page (`/settings/shipping/coverage`), one of the tabs of Shipping (Zones · Carriers · Packages · Coverage · Test shipping), with a full-size table. Test shipping is the page `/settings/shipping/test`.
+
 ### 12.4 Method editor (drawer full-height, or page `…/methods/{id}`)
 
 Sections rendered according to `fulfillment_type` and `rate_type`.

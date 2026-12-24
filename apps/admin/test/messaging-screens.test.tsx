@@ -200,7 +200,7 @@ describe('Email delivery (F19 §12.16, F19.35)', () => {
 });
 
 describe('Message limits and quiet hours (F19 §12.14, F19.35)', () => {
-  it('changes the email limit and the quiet hours', async () => {
+  it('lists the limits and changes one', async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
     renderDashboard(`${BASE}/settings/messaging?tab=limits`, {
@@ -216,20 +216,39 @@ describe('Message limits and quiet hours (F19 §12.14, F19.35)', () => {
         return undefined;
       },
     });
-    const limit = await screen.findByRole('form', { name: 'Limit 1' });
-    const maximum = within(limit).getByRole('spinbutton', { name: 'Emails at most' });
+    const table = await screen.findByRole('table', { name: 'Limits' });
+    expect(within(table).getByText('7 days')).toBeInTheDocument();
+    await user.click(within(table).getByRole('button', { name: 'Edit limit' }));
+    const dialog = await screen.findByRole('dialog');
+    const maximum = within(dialog).getByRole('spinbutton', { name: 'Emails at most' });
     await user.clear(maximum);
     await user.type(maximum, '2');
-    await user.click(within(limit).getByRole('button', { name: 'Save' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(sent).toContainEqual(
         expect.objectContaining({ max_messages: 2, window_seconds: 604_800, is_active: true }),
       );
     });
+  });
 
-    const quiet = screen.getByRole('region', { name: 'Quiet hours' });
-    await user.click(within(quiet).getByRole('switch', { name: 'Hold marketing emails at night' }));
-    await user.click(within(quiet).getByRole('button', { name: 'Save' }));
+  it('changes the quiet hours', async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    renderDashboard(`${BASE}/settings/messaging?tab=quiet`, {
+      permissions: ['messages:read', 'messages:configure'],
+      handle: (url, init) => {
+        const write = init?.method !== undefined && init.method !== 'GET';
+        if (write) sent.push(JSON.parse(init.body as string));
+        if (url.includes('frequency-cap'))
+          return json(write ? CAP : { items: [CAP], page_info: MESSAGES.page_info });
+        if (url.includes('automation-settings')) return json(SETTINGS);
+        if (url.includes('channel-config'))
+          return json({ items: [], page_info: MESSAGES.page_info });
+        return undefined;
+      },
+    });
+    await user.click(await screen.findByRole('switch', { name: 'Hold marketing emails at night' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(sent).toContainEqual({
         quiet_hours: { email: { enabled: false, start: '21:00', end: '08:00' } },

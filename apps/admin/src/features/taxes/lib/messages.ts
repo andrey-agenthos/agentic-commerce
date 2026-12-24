@@ -69,7 +69,10 @@ export const taxMessages = {
     scheduled: m('rates.scheduled', 'Scheduled change'),
     regions: m('rates.regions', '{count, plural, one {+# region} other {+# regions}}'),
     cell: m('rates.cell', '{country} {column} rate'),
-    countryCode: m('rates.country_code', 'Country code'),
+    addHelp: m(
+      'rates.add_help',
+      'Pick a country to add its row, then type the rates in percent. A cell is saved when you leave it.',
+    ),
     invalid: m('rates.invalid', 'Rate must be between 0 and 100'),
     saved: m('rates.saved', 'Rates saved'),
   },

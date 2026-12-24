@@ -155,11 +155,6 @@ export const giftCardsList: ListDefinition<GiftCardRow> = {
       href: (base) => `${base}/gift-cards/bulk`,
       permission: { all: ['gift_cards:write', 'gift_cards:export'] },
     },
-    {
-      label: m.liability.open,
-      href: (base) => `${base}/gift-cards/liability`,
-      permission: { all: ['gift_cards:read', 'analytics:read'] },
-    },
   ],
   emptyState: {
     title: m.emptyTitle,

@@ -1933,6 +1933,8 @@ One view, the list; there is no list/grid switch. The variant × warehouse grid 
 
 Table: Name, Code, Kind, Direction (Increase/Decrease/Both), Note required, Captures cost, System (lock icon), Active (switch). Create/Edit drawer with fields matching §5.11 (code immutable after creation; system rows only allow name/description/sort/active/note). Drag to reorder (sort). Delete only for unused custom reasons; otherwise "Deactivate instead — this reason is used in 312 movements."
 
+**Implementation note (2026-12-24).** A full-size table; *Add reason* opens a dialog. Editing and sorting are not built yet.
+
 ### 12.11 Variant page — Inventory card (embedded in F07)
 
 - Switch **Track inventory** (F07 field) with help.

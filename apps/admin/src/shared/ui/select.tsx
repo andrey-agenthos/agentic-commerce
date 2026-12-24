@@ -18,6 +18,8 @@ type SelectProps = {
   invalid?: boolean;
   className?: string;
   'aria-label'?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: true;
 };
 
 /**
@@ -39,6 +41,8 @@ export function Select({
   invalid,
   className,
   'aria-label': ariaLabel,
+  'aria-describedby': describedBy,
+  'aria-invalid': ariaInvalid,
 }: SelectProps) {
   return (
     <RadixSelect.Root
@@ -54,7 +58,8 @@ export function Select({
         {...(id === undefined ? {} : { id })}
         {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
         {...(onBlur === undefined ? {} : { onBlur })}
-        aria-invalid={invalid ? true : undefined}
+        {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
+        aria-invalid={invalid || ariaInvalid ? true : undefined}
         className={cn(
           'border-border-strong bg-bg data-[placeholder]:text-muted-fg focus:border-accent focus:glow-focus aria-[invalid=true]:border-bad-dot flex h-8 w-full items-center justify-between gap-2 rounded-md border px-2.5 text-sm outline-none disabled:opacity-50',
           className,

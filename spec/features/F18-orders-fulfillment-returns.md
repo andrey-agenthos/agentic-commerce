@@ -2147,11 +2147,15 @@ One page to compare and edit order policies across all channels (reference: Sale
 
 Single save bar for the whole page (one `channel_order_settings.bulk_update` + F10/F15 settings updates in one request batch; partial failures shown per cell). Permission: `orders:settings` (edit), `channels:read` (view). Restricted staff see only their channels.
 
+**Implementation note (2026-12-24).** The settings are grouped by the moment they matter, with a help line each. *Return & refund reasons* is a tab next to the title, not a card.
+
 ### 12.10 Return & refund reasons — `Settings › Orders & fulfillment › Return & refund reasons`
 
 Tabs **Return reasons** / **Refund reasons** / **All** (filter on `applies_to`). Refund reasons seed: `goodwill`, `shipping_delay`, `price_adjustment`, `damaged_no_return`, `duplicate_charge`, `other`.
 
 Table: Name (translated badge), Code, Fault (Customer/Merchant/Carrier/Neutral), Requires comment, Requires photo, Default restock, Customer-selectable, Active, drag-sort. Drawer editor with fields of §5.9 and translations tab. Delete blocked if used → deactivate suggestion.
+
+**Implementation note (2026-12-24).** A full-size table; the Return / Refund / All filter is in the bar above it.
 
 ### 12.11 Home widgets (provided to F25)
 - *Orders to fulfill* (count by channel, oldest age), *Payments to capture*, *Unpaid orders due today*, *Returns to process* (requested + arrived not received), *Orders on hold*, *Late deliveries*, *Unclaimed pickups* (ready for pickup > hold days).

@@ -66,6 +66,16 @@ export const inventoryMessages = {
   },
   reasons: {
     title: m('reasons.title', 'Inventory reasons'),
+    list: m('reasons.list', 'Your reasons'),
+    listHelp: m(
+      'reasons.list_help',
+      'Staff choose one of these when they change stock by hand. Reasons you deactivate stay on old changes.',
+    ),
+    addHelp: m(
+      'reasons.add_help',
+      'The code is for reports and other systems. Direction says if the reason adds stock, takes it away, or both.',
+    ),
+    yes: m('reasons.yes', 'Yes'),
     code: m('reasons.code', 'Code'),
     name: m('reasons.name', 'Name'),
     direction: m('reasons.direction', 'Direction'),

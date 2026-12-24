@@ -8,7 +8,15 @@ import {
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import { Button, ConfirmDialog, Sheet, StatusBadge, type StatusTone } from '../../../shared/ui';
+import { DataTable, DataTableBar } from '../../../shared/list';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyPanel,
+  Sheet,
+  StatusBadge,
+  type StatusTone,
+} from '../../../shared/ui';
 import { senderIdentitiesQuery } from '../api/queries';
 import { messagingMessages as m } from '../lib/messages';
 import { SenderForm } from './sender-form';
@@ -71,60 +79,62 @@ export function SendersTab(props: Props) {
   });
 
   return (
-    <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
+    <>
       {problem !== null ? (
-        <p role="alert" className="text-bad-fg text-sm">
-          {problem}
-        </p>
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        </DataTableBar>
       ) : null}
-      {data.items.length === 0 ? (
-        <p className="text-muted-fg text-sm">{t(m.senders.empty)}</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-muted-fg text-left">
-              <th className="py-2 font-normal">{t(m.senders.column.from)}</th>
-              <th className="py-2 font-normal">{t(m.senders.column.name)}</th>
-              <th className="py-2 font-normal">{t(m.senders.column.channel)}</th>
-              <th className="py-2 font-normal">{t(m.senders.column.domain)}</th>
-              <th className="py-2 font-normal">{t(m.senders.column.status)}</th>
-              <th className="py-2 font-normal">{t(m.senders.column.dmarc)}</th>
-              <th className="py-2 font-normal">{t(m.senders.column.default)}</th>
+      <DataTable
+        label={t(m.tabs.senders)}
+        count={data.items.length}
+        empty={<EmptyPanel title={t(m.senders.empty)} />}
+      >
+        <thead>
+          <tr>
+            <th>{t(m.senders.column.from)}</th>
+            <th>{t(m.senders.column.name)}</th>
+            <th>{t(m.senders.column.channel)}</th>
+            <th>{t(m.senders.column.domain)}</th>
+            <th>{t(m.senders.column.status)}</th>
+            <th>{t(m.senders.column.dmarc)}</th>
+            <th>{t(m.senders.column.default)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((item) => (
+            <tr key={item.id}>
+              <td>
+                <Button
+                  variant="ghost"
+                  className="num -ml-2.5"
+                  onClick={() => {
+                    props.onSelect(item.id);
+                  }}
+                >
+                  {fromOf(item)}
+                </Button>
+              </td>
+              <td>{item.from_name}</td>
+              <td>{t(m.channel[item.channel])}</td>
+              <td className="num">{item.domain}</td>
+              <td>
+                <StatusBadge tone={STATUS_TONE[item.verification_status]}>
+                  {t(m.senders.status[item.verification_status])}
+                </StatusBadge>
+              </td>
+              <td>{item.dmarc_policy ? t(m.senders.dmarc[item.dmarc_policy]) : null}</td>
+              <td>
+                {item.is_default ? (
+                  <StatusBadge tone="info">{t(m.senders.column.default)}</StatusBadge>
+                ) : null}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item) => (
-              <tr key={item.id} className="border-border h-11 border-t">
-                <td>
-                  <Button
-                    variant="ghost"
-                    className="num"
-                    onClick={() => {
-                      props.onSelect(item.id);
-                    }}
-                  >
-                    {fromOf(item)}
-                  </Button>
-                </td>
-                <td>{item.from_name}</td>
-                <td>{t(m.channel[item.channel])}</td>
-                <td className="num">{item.domain}</td>
-                <td>
-                  <StatusBadge tone={STATUS_TONE[item.verification_status]}>
-                    {t(m.senders.status[item.verification_status])}
-                  </StatusBadge>
-                </td>
-                <td>{item.dmarc_policy ? t(m.senders.dmarc[item.dmarc_policy]) : null}</td>
-                <td>
-                  {item.is_default ? (
-                    <StatusBadge tone="info">{t(m.senders.column.default)}</StatusBadge>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+          ))}
+        </tbody>
+      </DataTable>
       {current ? (
         <Sheet
           open
@@ -262,6 +272,6 @@ export function SendersTab(props: Props) {
           setRemoving(null);
         }}
       />
-    </div>
+    </>
   );
 }

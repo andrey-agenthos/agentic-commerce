@@ -2,9 +2,20 @@ import type { ApiClientOptions } from '@commerce/api-client';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, Dialog, Input } from '../../../shared/ui';
+import { Button, Dialog, Select } from '../../../shared/ui';
 import { verifyAuditMonth } from '../api/queries';
 import { auditMessages } from '../messages';
+
+/** The log is kept for years; two of them cover what is checked in practice. */
+const MONTHS = 24;
+
+/** This month and the ones before it, newest first, as `YYYY-MM` (UTC, like the log's months). */
+function recentMonths(): string[] {
+  const now = new Date();
+  return Array.from({ length: MONTHS }, (_, back) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7),
+  );
+}
 
 type VerifyDialogProps = {
   api: ApiClientOptions;
@@ -28,7 +39,7 @@ export function VerifyDialog({ api, open, onOpenChange }: VerifyDialogProps) {
       footer={
         <Button
           variant="primary"
-          disabled={mutation.isPending || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)}
+          disabled={mutation.isPending}
           onClick={() => {
             mutation.mutate();
           }}
@@ -38,16 +49,16 @@ export function VerifyDialog({ api, open, onOpenChange }: VerifyDialogProps) {
       }
     >
       <div className="flex flex-col gap-3 text-sm">
-        <label className="flex flex-col gap-1">
-          {t(messages.month)}
-          <Input
-            type="month"
+        <div className="flex flex-col gap-1">
+          <label htmlFor="audit-verify-month">{t(messages.month)}</label>
+          <Select
+            id="audit-verify-month"
+            aria-label={t(messages.month)}
             value={month}
-            onChange={(event) => {
-              setMonth(event.target.value);
-            }}
+            onValueChange={setMonth}
+            options={recentMonths().map((value) => ({ value, label: value }))}
           />
-        </label>
+        </div>
         {result ? (
           <p role="status" className={result.ok ? undefined : 'text-bad-fg'}>
             {result.ok
