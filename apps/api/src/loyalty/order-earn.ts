@@ -22,6 +22,7 @@ import {
   scaled,
 } from './purchase-rules.js';
 import { ltr, tierOfMember, upgradeAfterCredit } from './tiers.js';
+import { restoreCheckoutPoints } from './checkout-points.js';
 
 // F20 §8.1 – §8.4 purchase earning and reversal (slice F20.3, part 1). The worker consumer queues
 // F18 order events in `loyalty_order_work`; the points job reads each order through `order.get`
@@ -554,6 +555,8 @@ export async function drainOrderWork(
           windows.set(order.channel.id, window);
         }
         await applyOrderWork(environment, program, row, order, window, now);
+        // F20.9 AC-F20-09: points spent at checkout come back when the order is cancelled.
+        if (row.kind === 'cancelled') await restoreCheckoutPoints(context, program, row.order_id);
         // F20.11 §8.12: the referral steps of the same order event.
         await referralOrderWork(handlers, context, row.kind, row.occurred_at, order, window, now);
         await db

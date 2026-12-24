@@ -24,6 +24,9 @@ import {
   checkoutDeliveryClear,
   checkoutDeliveryOptions,
   checkoutDiscountHints,
+  checkoutLoyaltyPointsApply,
+  checkoutLoyaltyPointsRemove,
+  checkoutLoyaltyQuote,
   checkoutSetDelivery,
   channelCheckoutSettingsGet,
   channelCheckoutSettingsUpdate,
@@ -64,6 +67,9 @@ import { CheckoutPaymentService } from '../payments/checkout-payments.js';
 import { checkoutHandlers, pipelineOf } from './handlers.js';
 import {
   LateBoundCheckoutPayments,
+  LateBoundCheckoutLoyalty,
+  CHECKOUT_LOYALTY,
+  type CheckoutLoyalty,
   resolveCheckoutDependencies,
   type CheckoutDependencies,
   type CheckoutModuleOptions,
@@ -154,8 +160,21 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     await Promise.all(this.#jobs.map((job) => job.stop()));
   }
 
+  /** Binds F20's points at checkout when the loyalty module is loaded (F20.9). */
+  private bindLoyalty(): void {
+    if (!(this.deps.loyalty instanceof LateBoundCheckoutLoyalty)) return;
+    try {
+      this.deps.loyalty.bind(
+        this.moduleRef.get<CheckoutLoyalty>(CHECKOUT_LOYALTY, { strict: false }),
+      );
+    } catch {
+      // No loyalty module (narrow test apps): no points at checkout.
+    }
+  }
+
   onModuleInit(): void {
     this.bindPayments();
+    this.bindLoyalty();
     if (this.deps.marketingOptIn instanceof LateBoundMarketingOptIn) {
       try {
         this.deps.marketingOptIn.bind(this.moduleRef.get(MarketingOptInService, { strict: false }));
@@ -203,6 +222,9 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutStoreCreditSet, h.storeCreditSet);
     this.handlers.implement(checkoutDeliveryOptions, h.deliveryOptions);
     this.handlers.implement(checkoutDiscountHints, h.discountHints);
+    this.handlers.implement(checkoutLoyaltyQuote, h.loyaltyQuote);
+    this.handlers.implement(checkoutLoyaltyPointsApply, h.loyaltyPointsApply);
+    this.handlers.implement(checkoutLoyaltyPointsRemove, h.loyaltyPointsRemove);
     this.handlers.implement(checkoutSetDelivery, h.setDelivery);
     this.handlers.implement(checkoutDeliveryClear, h.deliveryClear);
     this.handlers.implement(storefrontCheckoutComplete, h.complete);

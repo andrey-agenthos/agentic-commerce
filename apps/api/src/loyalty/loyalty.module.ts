@@ -89,6 +89,8 @@ import {
   type LoyaltyDependencies,
   type LoyaltyModuleOptions,
 } from './ports.js';
+import { CHECKOUT_LOYALTY } from '../checkout/ports.js';
+import { LoyaltyCheckoutService } from './checkout-points.js';
 
 const LOYALTY_DEPENDENCIES = Symbol('LOYALTY_DEPENDENCIES');
 
@@ -106,7 +108,11 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
   static forRoot(options: LoyaltyModuleOptions = {}): DynamicModule {
     return {
       module: LoyaltyModule,
-      providers: [{ provide: LOYALTY_DEPENDENCIES, useValue: resolveLoyaltyDependencies(options) }],
+      providers: [
+        { provide: LOYALTY_DEPENDENCIES, useValue: resolveLoyaltyDependencies(options) },
+        // F20.9: F15 binds its points-at-checkout port to this at start-up.
+        { provide: CHECKOUT_LOYALTY, useValue: new LoyaltyCheckoutService() },
+      ],
     };
   }
 
