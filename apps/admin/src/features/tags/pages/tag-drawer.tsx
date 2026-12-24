@@ -158,6 +158,8 @@ function TagForm({
   onClose,
   onCloseForm,
   onOpenItem,
+  onCreated,
+  initialName,
 }: {
   tag: Tag | null;
   open: boolean;
@@ -165,7 +167,10 @@ function TagForm({
   canDelete: boolean;
   onClose: () => void;
   onCloseForm: () => void;
-  onOpenItem: (id: string) => void;
+  onOpenItem?: (id: string) => void;
+  /** Create dialog over another page (F25 §12.8.2): gets the new tag. */
+  onCreated?: (created: { id: string; name: string }) => void;
+  initialName?: string;
 }) {
   const t = useT();
   const router = useRouter();
@@ -178,7 +183,7 @@ function TagForm({
   const [confirming, setConfirming] = useState(false);
   const { register, handleSubmit, reset, formState, control } = useForm<Values>({
     defaultValues: {
-      name: tag?.name ?? '',
+      name: tag?.name ?? initialName ?? '',
       slug: tag?.slug ?? '',
       is_public: tag?.is_public ?? false,
     },
@@ -195,15 +200,20 @@ function TagForm({
         });
         await queryClient.invalidateQueries();
         onCloseForm();
+        onCreated?.(created);
         toast.show({
           message: t(m.toast.created, { name: created.name }),
-          action: {
-            label: t(m.toast.view, { name: created.name }),
-            onSelect: () => {
-              onOpenItem(created.id);
-            },
-          },
-          durationMs: 10_000,
+          ...(onOpenItem && !onCreated
+            ? {
+                action: {
+                  label: t(m.toast.view, { name: created.name }),
+                  onSelect: () => {
+                    onOpenItem(created.id);
+                  },
+                },
+                durationMs: 10_000,
+              }
+            : {}),
         });
       } else {
         await callOperation(client, tagUpdate, {
@@ -267,6 +277,8 @@ function TagForm({
           id="tag-form"
           className="flex flex-col gap-4"
           onSubmit={(event) => {
+            // A dialog over another form: its submit must not reach that form (FE-48b).
+            event.stopPropagation();
             void save(event);
           }}
         >
@@ -319,5 +331,36 @@ function TagForm({
         </div>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * F25 §12.8.2 (BR-F25-56): the tag form as a create dialog over another page, for entity
+ * pickers. `onCreated` gets the new tag; the page underneath keeps its state. The caller
+ * offers it only with `tags:write`.
+ */
+export function CreateTagDialog({
+  open,
+  initialName,
+  onCreated,
+  onClose,
+}: {
+  open: boolean;
+  initialName?: string;
+  onCreated: (created: { id: string; name: string }) => void;
+  onClose: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <TagForm
+      tag={null}
+      open
+      canWrite
+      canDelete={false}
+      {...(initialName === undefined ? {} : { initialName })}
+      onCreated={onCreated}
+      onClose={onClose}
+      onCloseForm={onClose}
+    />
   );
 }

@@ -198,6 +198,8 @@ function BrandForm({
   onClose,
   onCloseForm,
   onOpenItem,
+  onCreated,
+  initialName,
 }: {
   brand: Brand | null;
   open: boolean;
@@ -205,7 +207,10 @@ function BrandForm({
   canDelete: boolean;
   onClose: () => void;
   onCloseForm: () => void;
-  onOpenItem: (id: string) => void;
+  onOpenItem?: (id: string) => void;
+  /** Create dialog over another page (F25 §12.8.2): gets the new brand. */
+  onCreated?: (created: { id: string; name: string }) => void;
+  initialName?: string;
 }) {
   const t = useT();
   const router = useRouter();
@@ -219,7 +224,7 @@ function BrandForm({
   const [inUse, setInUse] = useState(false);
   const { register, handleSubmit, reset, formState, control } = useForm<Values>({
     defaultValues: {
-      name: brand?.name ?? '',
+      name: brand?.name ?? initialName ?? '',
       slug: brand?.slug ?? '',
       website_url: brand?.website_url ?? '',
       country_of_origin: brand?.country_of_origin ?? '',
@@ -248,15 +253,20 @@ function BrandForm({
         });
         await queryClient.invalidateQueries();
         onCloseForm();
+        onCreated?.(created);
         toast.show({
           message: t(m.toast.created, { name: created.name }),
-          action: {
-            label: t(m.toast.view, { name: created.name }),
-            onSelect: () => {
-              onOpenItem(created.id);
-            },
-          },
-          durationMs: 10_000,
+          ...(onOpenItem && !onCreated
+            ? {
+                action: {
+                  label: t(m.toast.view, { name: created.name }),
+                  onSelect: () => {
+                    onOpenItem(created.id);
+                  },
+                },
+                durationMs: 10_000,
+              }
+            : {}),
         });
       } else {
         await callOperation(client, brandUpdate, {
@@ -327,6 +337,8 @@ function BrandForm({
           id="brand-form"
           className="flex flex-col gap-4"
           onSubmit={(event) => {
+            // A dialog over another form: its submit must not reach that form (FE-48b).
+            event.stopPropagation();
             void save(event);
           }}
         >
@@ -397,5 +409,36 @@ function BrandForm({
         </div>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * F25 §12.8.2 (BR-F25-56): the brand form as a create dialog over another page, for entity
+ * pickers. `onCreated` gets the new brand; the page underneath keeps its state. The caller
+ * offers it only with `brands:write`.
+ */
+export function CreateBrandDialog({
+  open,
+  initialName,
+  onCreated,
+  onClose,
+}: {
+  open: boolean;
+  initialName?: string;
+  onCreated: (created: { id: string; name: string }) => void;
+  onClose: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <BrandForm
+      brand={null}
+      open
+      canWrite
+      canDelete={false}
+      {...(initialName === undefined ? {} : { initialName })}
+      onCreated={onCreated}
+      onClose={onClose}
+      onCloseForm={onClose}
+    />
   );
 }

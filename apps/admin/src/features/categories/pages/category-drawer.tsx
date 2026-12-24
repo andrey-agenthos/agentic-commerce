@@ -172,6 +172,8 @@ function CategoryForm({
   onClose,
   onCloseForm,
   onOpenItem,
+  onCreated,
+  initialName,
 }: {
   category: Category | null;
   open: boolean;
@@ -179,7 +181,10 @@ function CategoryForm({
   canDelete: boolean;
   onClose: () => void;
   onCloseForm: () => void;
-  onOpenItem: (id: string) => void;
+  onOpenItem?: (id: string) => void;
+  /** Create dialog over another page (F25 §12.8.2): gets the new category. */
+  onCreated?: (created: { id: string; name: string }) => void;
+  initialName?: string;
 }) {
   const t = useT();
   const router = useRouter();
@@ -192,7 +197,7 @@ function CategoryForm({
   const [confirming, setConfirming] = useState(false);
   const { register, handleSubmit, reset, formState, control } = useForm<Values>({
     defaultValues: {
-      name: category?.name ?? '',
+      name: category?.name ?? initialName ?? '',
       slug: category?.slug ?? '',
       parent_id: '',
       is_visible: category?.is_visible ?? true,
@@ -211,15 +216,20 @@ function CategoryForm({
         });
         await queryClient.invalidateQueries();
         onCloseForm();
+        onCreated?.(created);
         toast.show({
           message: t(m.toast.created, { name: created.name }),
-          action: {
-            label: t(m.toast.view, { name: created.name }),
-            onSelect: () => {
-              onOpenItem(created.id);
-            },
-          },
-          durationMs: 10_000,
+          ...(onOpenItem && !onCreated
+            ? {
+                action: {
+                  label: t(m.toast.view, { name: created.name }),
+                  onSelect: () => {
+                    onOpenItem(created.id);
+                  },
+                },
+                durationMs: 10_000,
+              }
+            : {}),
         });
       } else {
         await callOperation(client, categoryUpdate, {
@@ -283,6 +293,8 @@ function CategoryForm({
           id="category-form"
           className="flex flex-col gap-4"
           onSubmit={(event) => {
+            // A dialog over another form: its submit must not reach that form (FE-48b).
+            event.stopPropagation();
             void save(event);
           }}
         >
@@ -340,5 +352,36 @@ function CategoryForm({
         </div>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * F25 §12.8.2 (BR-F25-56): the category form as a create dialog over another page, for entity
+ * pickers. `onCreated` gets the new category; the page underneath keeps its state. The caller
+ * offers it only with `categories:write`.
+ */
+export function CreateCategoryDialog({
+  open,
+  initialName,
+  onCreated,
+  onClose,
+}: {
+  open: boolean;
+  initialName?: string;
+  onCreated: (created: { id: string; name: string }) => void;
+  onClose: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <CategoryForm
+      category={null}
+      open
+      canWrite
+      canDelete={false}
+      {...(initialName === undefined ? {} : { initialName })}
+      onCreated={onCreated}
+      onClose={onClose}
+      onCloseForm={onClose}
+    />
   );
 }

@@ -1083,6 +1083,8 @@ Applies to every create and edit surface in both dashboards, page or dialog (BR-
 
 Not affected: links that only show something (view on storefront, a file or label, external documentation) and a user's own ⌘/Ctrl-click.
 
+> **As built: "Create" in the F11 and F22 entity pickers.** Pickers of categories, brands, tags and collections offer "Create {entity} '{q}'" when the user holds that entity's write permission (`categories:write`, `brands:write`, `tags:write`, `collections:write`); without it the action is not shown. These pickers are in the F22 rule editor (the category, collection and brand triggers, and the S-11 selectors for brands, categories, collections and tags) and in the F11 rule condition "same collection". "Create" opens the entity's own form from its F08 feature (`CreateCategoryDialog`, `CreateBrandDialog`, `CreateTagDialog`, `CreateCollectionDialog`, which are the list pages' create forms) as a dialog over the page, with the typed text as the name. On save the new entity is selected in the picker. The rule form keeps its unsaved input because the dialog's submit does not reach it. Still open: products (F07 has no product create dialog; creating a product is a page), and segments, pages and attributes in these pickers.
+
 
 ### 12.9 Conflict dialog
 

@@ -12,6 +12,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { EntityPicker, type PickerOption } from '../../../shared/inputs';
+import { useCreateEntity } from './create-entity';
 
 export type PickerEntity =
   | 'product'
@@ -85,6 +86,8 @@ type IdPickerProps = {
   onChange: (value: string[]) => void;
   multiple?: boolean;
   disabled?: boolean;
+  /** Offers "Create {entity}" in a dialog where the entity and the user's permissions allow. */
+  creatable?: boolean;
 };
 
 /**
@@ -99,8 +102,20 @@ export function IdPicker({
   onChange,
   multiple = false,
   disabled = false,
+  creatable = false,
 }: IdPickerProps) {
   const [known, setKnown] = useState<Record<string, string>>({});
+  const remember = (options: readonly PickerOption[]) => {
+    setKnown((current) => ({
+      ...current,
+      ...Object.fromEntries(options.map((option) => [option.id, option.label])),
+    }));
+  };
+  // F25 §12.8.2: the new entity is selected at once; the form underneath keeps its input.
+  const { onCreate, dialog } = useCreateEntity(creatable && !disabled ? entity : '', (option) => {
+    remember([option]);
+    onChange(multiple ? [...value.filter((id) => id !== option.id), option.id] : [option.id]);
+  });
   const missing = value.filter((id) => !(id in known));
   const resolved = useQuery({
     queryKey: ['search-settings-labels', entity, api, missing],
@@ -113,20 +128,21 @@ export function IdPicker({
     ...known,
   };
   return (
-    <EntityPicker
-      label={label}
-      multiple={multiple}
-      disabled={disabled}
-      value={value.map((id) => ({ id, label: labels[id] ?? id }))}
-      queryKey={['search-settings-picker', entity, api.environmentId]}
-      search={(search, signal) => entityOptions(api, entity, { search }, signal)}
-      onChange={(next) => {
-        setKnown((current) => ({
-          ...current,
-          ...Object.fromEntries(next.map((option) => [option.id, option.label])),
-        }));
-        onChange(next.map((option) => option.id));
-      }}
-    />
+    <>
+      <EntityPicker
+        label={label}
+        multiple={multiple}
+        disabled={disabled}
+        value={value.map((id) => ({ id, label: labels[id] ?? id }))}
+        queryKey={['search-settings-picker', entity, api.environmentId]}
+        search={(search, signal) => entityOptions(api, entity, { search }, signal)}
+        {...(onCreate === undefined ? {} : { onCreate })}
+        onChange={(next) => {
+          remember(next);
+          onChange(next.map((option) => option.id));
+        }}
+      />
+      {dialog}
+    </>
   );
 }

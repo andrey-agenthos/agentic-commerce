@@ -225,7 +225,13 @@ function redirect() {
   };
 }
 
-function render(path: string, permissions = WRITE) {
+type Extra = (
+  route: string,
+  method: string,
+  input: Record<string, unknown>,
+) => Response | undefined;
+
+function render(path: string, permissions = WRITE, extra?: Extra) {
   const sent: Sent[] = [];
   let current = settings();
   let synonyms = [synonym('syn_1', ['bučica', 'teg'])];
@@ -239,6 +245,8 @@ function render(path: string, permissions = WRITE) {
       const [route = '', query = ''] = url.slice('/env/api'.length).split('?');
       sent.push({ method, path: route, query, body });
       const input = (body ?? {}) as Record<string, unknown>;
+      const answered = extra?.(route, method, input);
+      if (answered !== undefined) return answered;
       if (route === '/search-settings' && method === 'GET') return json(200, current);
       if (route === '/search-settings' && method === 'PATCH') {
         const sections = Object.fromEntries(
@@ -576,3 +584,305 @@ function emptySelector() {
     published_within_days: null,
   };
 }
+
+// The create answers of the entities' own tests (categories, brands, collections).
+const CREATED_CATEGORY = {
+  id: 'cat_1',
+  name: 'Sneakers',
+  slug: 'sneakers',
+  slug_path: 'shoes/sneakers',
+  depth: 1,
+  sort_order: 0,
+  parent: { id: 'cat_0', name: 'Shoes' },
+  ancestors: [{ id: 'cat_0', name: 'Shoes', slug: 'shoes' }],
+  description: null,
+  background_image: null,
+  icon: null,
+  effective_visibility: true,
+  default_sort: null,
+  effective_default_sort: 'best_selling',
+  facet_config: { mode: 'inherit', facets: [], hidden: [] },
+  layout_key: null,
+  seo: {
+    title: null,
+    description: null,
+    keywords: [],
+    og_image_asset_id: null,
+    canonical_url: null,
+    noindex: false,
+    structured_data_overrides: null,
+  },
+  pins_count: 0,
+  external_reference: null,
+  translations: [],
+  metadata: {},
+  private_metadata: {},
+  created_at: '2026-01-01T00:00:00.000Z',
+  is_visible: true,
+  children_count: 0,
+  product_count_direct: 4,
+  product_count_total: 4,
+  version: 2,
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+
+const CREATED_BRAND = {
+  id: 'brd_1',
+  name: 'Acme Sport',
+  slug: 'acme-sport',
+  description: null,
+  logo_asset_id: null,
+  logo_dark_asset_id: null,
+  banner_asset_id: null,
+  website_url: null,
+  country_of_origin: 'BA',
+  is_visible: true,
+  is_featured: false,
+  sort_order: 0,
+  manufacturer_legal_name: null,
+  manufacturer_address: null,
+  manufacturer_email: null,
+  manufacturer_contact_url: null,
+  eu_responsible_person: null,
+  seo: {
+    title: null,
+    description: null,
+    keywords: [],
+    og_image_asset_id: null,
+    canonical_url: null,
+    noindex: false,
+    structured_data_overrides: null,
+  },
+  product_count: 3,
+  external_reference: null,
+  translations: [],
+  warnings: [],
+  metadata: {},
+  private_metadata: {},
+  version: 1,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+
+const CREATED_COLLECTION = {
+  id: 'col_1',
+  name: 'Summer sale',
+  slug: 'summer-sale',
+  description: null,
+  kind: 'smart',
+  rule_match: 'all',
+  evaluation_scope: 'global',
+  rules: [
+    {
+      rule_id: 'r1',
+      position: 1,
+      field: 'name',
+      operator: 'contains',
+      attribute: null,
+      channel_id: null,
+      value: { text: 'shirt' },
+      is_negated: false,
+    },
+  ],
+  sort_strategy: 'newest',
+  best_selling_window_days: 30,
+  materialization: {
+    status: 'idle',
+    materialized_at: null,
+    rules_version: 1,
+    materialized_rules_version: 1,
+    error: null,
+  },
+  product_count: 3,
+  pins_count: 0,
+  exclusions_count: 0,
+  channel_listings: [],
+  background_image: null,
+  seo: {
+    title: null,
+    description: null,
+    keywords: [],
+    og_image_asset_id: null,
+    canonical_url: null,
+    noindex: false,
+    structured_data_overrides: null,
+  },
+  external_reference: null,
+  translations: [],
+  metadata: {},
+  private_metadata: {},
+  version: 1,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+const CREATED = {
+  '/category': CREATED_CATEGORY,
+  '/brand': CREATED_BRAND,
+  '/collection': CREATED_COLLECTION,
+} as Record<string, object>;
+
+describe('search settings › create a missing entity from a picker (F25 §12.8.2, BR-F25-56)', () => {
+  const CASES = [
+    {
+      entity: 'category',
+      permission: 'categories:write',
+      trigger: 'category',
+      field: 'category_id',
+      label: 'Category',
+      title: 'New category',
+      path: '/category',
+      id: 'cat_new',
+    },
+    {
+      entity: 'brand',
+      permission: 'brands:write',
+      trigger: 'brand',
+      field: 'brand_id',
+      label: 'Brand',
+      title: 'New brand',
+      path: '/brand',
+      id: 'brd_new',
+    },
+    {
+      entity: 'collection',
+      permission: 'collections:write',
+      trigger: 'collection',
+      field: 'collection_id',
+      label: 'Collection',
+      title: 'New collection',
+      path: '/collection',
+      id: 'col_new',
+    },
+  ] as const;
+
+  /** An existing rule of the trigger, with PATCH, the entity's create and empty searches. */
+  function open(trigger: string, permissions: string[], created: { path: string; id: string }) {
+    return render(`${BASE}/settings/search/rules/smr_1`, permissions, (route, method, input) => {
+      if (route === '/search-merchandising-rule/smr_1' && method === 'GET') {
+        return json(200, {
+          ...rule({ trigger_type: trigger, queries: [] }),
+          stats_30d: { matches: 0, ctr_on_pins: 0 },
+        });
+      }
+      if (route === '/search-merchandising-rule/smr_1' && method === 'PATCH') {
+        return json(200, rule({ ...input, version: 2 }));
+      }
+      if (route === created.path && method === 'POST') {
+        return json(201, { ...CREATED[created.path], id: created.id, name: input['name'] });
+      }
+      if (['/category', '/brand', '/collection', '/tag'].includes(route) && method === 'GET') {
+        return json(200, page([]));
+      }
+      return undefined;
+    });
+  }
+
+  for (const item of CASES) {
+    it(`creates a ${item.entity} in a dialog and selects it, keeping the rule's input`, async () => {
+      const user = userEvent.setup();
+      const view = open(item.trigger, [...WRITE, item.permission], item);
+      const form = await screen.findByRole('form', { name: 'Rule' });
+      const name = within(form).getByLabelText('Name');
+      await user.clear(name);
+      await user.type(name, 'Nepohranjeno ime');
+      await user.type(within(form).getByRole('combobox', { name: item.label }), 'Trening');
+      await user.click(await screen.findByRole('option', { name: 'Create “Trening”…' }));
+
+      const dialog = await screen.findByRole('dialog', { name: item.title });
+      expect(within(dialog).getByLabelText('Name')).toHaveProperty('value', 'Trening');
+      await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: item.title })).toBeNull();
+      });
+      expect(
+        view.sent.find((call) => call.method === 'POST' && call.path === item.path)?.body,
+      ).toMatchObject({ name: 'Trening' });
+      // Nothing of the rule was saved by the dialog's submit; its unsaved name is still there.
+      expect(
+        view.sent.some(
+          (call) =>
+            call.path.startsWith('/search-merchandising-rule/smr_1') && call.method === 'PATCH',
+        ),
+      ).toBe(false);
+      expect(within(form).getByLabelText('Name')).toHaveProperty('value', 'Nepohranjeno ime');
+      expect(view.router.state.location.pathname).toBe(`${BASE}/settings/search/rules/smr_1`);
+
+      await user.click(screen.getByRole('button', { name: 'Save rule' }));
+      await waitFor(() => {
+        const saved = view.sent.find(
+          (call) => call.method === 'PATCH' && call.path === '/search-merchandising-rule/smr_1',
+        );
+        expect(saved?.body).toMatchObject({ name: 'Nepohranjeno ime', [item.field]: item.id });
+      });
+    });
+  }
+
+  it('creates a tag from a boost selector and selects it', async () => {
+    const user = userEvent.setup();
+    const view = render(
+      `${BASE}/settings/search/rules/smr_1`,
+      [...WRITE, 'tags:write'],
+      (route, method, input) => {
+        if (route === '/search-merchandising-rule/smr_1' && method === 'GET') {
+          return json(200, {
+            ...rule({
+              actions: {
+                pins: [],
+                boosts: [{ selector: { brand_ids: ['brd_1'] }, factor: 2 }],
+                sort: null,
+                banner: null,
+              },
+            }),
+            stats_30d: { matches: 0, ctr_on_pins: 0 },
+          });
+        }
+        if (route === '/search-merchandising-rule/smr_1' && method === 'PATCH') {
+          return json(200, rule({ ...input, version: 2 }));
+        }
+        if (route === '/tag' && method === 'POST') {
+          return json(201, {
+            id: 'tag_new',
+            name: input['name'],
+            slug: 'novo',
+            is_public: true,
+            color: null,
+            description: null,
+            product_count: 0,
+            version: 1,
+            created_at: TIME,
+            updated_at: TIME,
+          });
+        }
+        if (['/tag', '/brand'].includes(route) && method === 'GET') return json(200, page([]));
+        return undefined;
+      },
+    );
+    const form = await screen.findByRole('form', { name: 'Rule' });
+    await user.type(within(form).getByRole('combobox', { name: 'Tags' }), 'Novo');
+    await user.click(await screen.findByRole('option', { name: 'Create “Novo”…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New tag' });
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'New tag' })).toBeNull();
+    });
+    await user.click(screen.getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => {
+      const saved = view.sent.find(
+        (call) => call.method === 'PATCH' && call.path === '/search-merchandising-rule/smr_1',
+      );
+      expect(saved?.body).toMatchObject({
+        actions: { boosts: [{ selector: { brand_ids: ['brd_1'], tag_ids: ['tag_new'] } }] },
+      });
+    });
+  });
+
+  it('offers no "Create" without the permission to create', async () => {
+    const user = userEvent.setup();
+    open('category', WRITE, CASES[0]);
+    const form = await screen.findByRole('form', { name: 'Rule' });
+    await user.type(within(form).getByRole('combobox', { name: 'Category' }), 'Trening');
+    await waitFor(() => {
+      expect(screen.queryByRole('option', { name: /Create/ })).toBeNull();
+    });
+  });
+});

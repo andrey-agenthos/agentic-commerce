@@ -272,6 +272,7 @@ function RuleFields() {
           api={api}
           entity={entity}
           label={label}
+          creatable
           value={field.value ? [field.value] : []}
           onChange={(next) => {
             field.onChange(next[0] ?? '');
@@ -666,6 +667,7 @@ function SelectorEditor({
       api={api}
       entity={entity}
       multiple
+      creatable
       label={label}
       value={value[key]}
       onChange={(next) => {
