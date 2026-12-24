@@ -21,24 +21,35 @@ export type RendererAssignment = {
   is_variant_selection?: boolean;
 };
 
-/** One element of `AttributeAssignmentOutput.values` (§9.1); admin adds `is_archived`. */
+type Maybe<T> = T | null | undefined;
+
+/** One element of `AttributeAssignmentOutput.values` (§9.1), as far as the renderer reads it. */
 export type AssignedElement = {
   id?: string;
   slug?: string | null;
   name?: string;
   is_archived?: boolean;
-  swatch?: { hex: string | null } | null;
-  boolean?: boolean;
-  plain_text?: string;
+  swatch?: Maybe<{ hex: string | null }>;
+  boolean?: Maybe<boolean>;
+  plain_text?: Maybe<string>;
   rich_text?: unknown;
-  numeric?: { value: string; unit: string | null };
-  date?: string;
-  date_time?: string;
-  file?: { asset?: string; name?: string; size?: number; content_type?: string; url?: string };
-  reference?: { entity_type: string; id: string; slug?: string | null; name: string };
-  url?: string;
-  email?: string;
+  numeric?: Maybe<{ value: string | null; unit: string | null }>;
+  date?: Maybe<string>;
+  date_time?: Maybe<string>;
+  file?: Maybe<{
+    asset?: string;
+    name?: string;
+    size?: number | null;
+    content_type?: string | null;
+    url?: string | null;
+  }>;
+  reference?: Maybe<{ entity_type: string; id: string; slug?: string | null; name: string }>;
+  url?: Maybe<string>;
+  email?: Maybe<string>;
 };
+
+/** What a draft is built from: the definition, or the short form embedded in a product. */
+export type DraftAttribute = Pick<Attribute, 'input_type' | 'unit'>;
 
 /** `AttributeAssignmentOutput` (§9.1) as far as the renderer reads it. */
 export type AssignedValue = {
@@ -71,26 +82,7 @@ export const isChoice = (type: InputType) =>
 export const isMultiple = (type: InputType) => type === 'multiselect' || type === 'multi_reference';
 export const isReference = (type: InputType) => type === 'reference' || type === 'multi_reference';
 
-/** Types laid out two per row on wide screens (§12.4.1); the rest take the full width. */
-export const COMPACT_TYPES: readonly InputType[] = [
-  'dropdown',
-  'swatch',
-  'boolean',
-  'numeric',
-  'date',
-  'date_time',
-  'url',
-  'email',
-  'plain_text',
-  'reference',
-];
-
-export function isCompact(attribute: Attribute): boolean {
-  if (attribute.input_type === 'plain_text') return attribute.input_config['multiline'] !== true;
-  return COMPACT_TYPES.includes(attribute.input_type);
-}
-
-export function emptyDraft(attribute: Attribute): AttributeDraft {
+export function emptyDraft(attribute: DraftAttribute): AttributeDraft {
   const type = attribute.input_type;
   if (isChoice(type)) return { kind: 'choice', values: [] };
   if (isReference(type)) return { kind: 'reference', values: [] };
@@ -103,7 +95,7 @@ export function emptyDraft(attribute: Attribute): AttributeDraft {
 
 /** The draft of what an owner holds (or the empty draft). */
 export function draftFromValue(
-  attribute: Attribute,
+  attribute: DraftAttribute,
   held: AssignedValue | undefined,
 ): AttributeDraft {
   const values = held?.values ?? [];
@@ -138,8 +130,8 @@ export function draftFromValue(
             value: {
               id: first.file.asset,
               name: first.file.name ?? first.file.asset,
-              ...(first.file.size === undefined ? {} : { size: first.file.size }),
-              ...(first.file.content_type === undefined
+              ...(typeof first.file.size !== 'number' ? {} : { size: first.file.size }),
+              ...(typeof first.file.content_type !== 'string'
                 ? {}
                 : { contentType: first.file.content_type }),
             },

@@ -3,7 +3,59 @@ import { Check, ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from './cn';
 
-export type SelectOption = { value: string; label: ReactNode; disabled?: boolean };
+export type SelectOption = {
+  value: string;
+  label: ReactNode;
+  disabled?: boolean;
+  /** Before the label, in the list and in the closed field. */
+  icon?: ReactNode;
+  /** A second line in the list only; the closed field shows the label. */
+  description?: string;
+  /** Heading above the options that share it; those options stand next to each other. */
+  group?: string;
+};
+
+type Section = { group: string | undefined; options: SelectOption[] };
+
+function sectionsOf(options: readonly SelectOption[]): Section[] {
+  const sections: Section[] = [];
+  for (const option of options) {
+    const last = sections.at(-1);
+    if (last && last.group === option.group) last.options.push(option);
+    else sections.push({ group: option.group, options: [option] });
+  }
+  return sections;
+}
+
+function Item({ option }: { option: SelectOption }) {
+  return (
+    <RadixSelect.Item
+      value={option.value === '' ? EMPTY : option.value}
+      {...(option.disabled === undefined ? {} : { disabled: option.disabled })}
+      className="data-[highlighted]:bg-subtle relative flex min-h-8 cursor-default flex-col justify-center rounded-md py-1 pr-8 pl-2.5 text-sm outline-none select-none data-[disabled]:opacity-50"
+    >
+      <RadixSelect.ItemText>
+        {option.icon === undefined ? (
+          option.label
+        ) : (
+          <span className="flex items-center gap-2">
+            <span className="text-muted-fg flex size-4 shrink-0 items-center">{option.icon}</span>
+            {option.label}
+          </span>
+        )}
+      </RadixSelect.ItemText>
+      {option.description === undefined ? null : (
+        // Starts under the label, not under the icon, so it reads as part of its option.
+        <span className={cn('text-muted-fg text-xs', option.icon === undefined ? '' : 'pl-6')}>
+          {option.description}
+        </span>
+      )}
+      <RadixSelect.ItemIndicator className="absolute right-2">
+        <Check aria-hidden="true" className="size-4" />
+      </RadixSelect.ItemIndicator>
+    </RadixSelect.Item>
+  );
+}
 
 type SelectProps = {
   value: string;
@@ -77,19 +129,23 @@ export function Select({
           className="bg-bg border-border z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border p-1 shadow-lg"
         >
           <RadixSelect.Viewport>
-            {options.map((option) => (
-              <RadixSelect.Item
-                key={option.value}
-                value={option.value === '' ? EMPTY : option.value}
-                {...(option.disabled === undefined ? {} : { disabled: option.disabled })}
-                className="data-[highlighted]:bg-subtle relative flex h-8 cursor-default items-center rounded-md py-1 pr-8 pl-2.5 text-sm outline-none select-none data-[disabled]:opacity-50"
-              >
-                <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
-                <RadixSelect.ItemIndicator className="absolute right-2">
-                  <Check aria-hidden="true" className="size-4" />
-                </RadixSelect.ItemIndicator>
-              </RadixSelect.Item>
-            ))}
+            {sectionsOf(options).map((section, index) =>
+              section.group === undefined ? (
+                section.options.map((option) => <Item key={option.value} option={option} />)
+              ) : (
+                <RadixSelect.Group
+                  key={section.group}
+                  className={index === 0 ? '' : 'border-border mt-1.5 border-t pt-1.5'}
+                >
+                  <RadixSelect.Label className="text-fg px-2.5 py-1 text-xs font-semibold">
+                    {section.group}
+                  </RadixSelect.Label>
+                  {section.options.map((option) => (
+                    <Item key={option.value} option={option} />
+                  ))}
+                </RadixSelect.Group>
+              ),
+            )}
           </RadixSelect.Viewport>
         </RadixSelect.Content>
       </RadixSelect.Portal>

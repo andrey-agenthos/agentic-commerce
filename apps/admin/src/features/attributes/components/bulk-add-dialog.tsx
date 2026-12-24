@@ -1,8 +1,6 @@
-import { callOperation, type ApiClientOptions } from '@commerce/api-client';
-import { attributeValueBulkCreate } from '@commerce/contracts';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, Dialog, Textarea, useToast } from '../../../shared/ui';
+import { Button, Dialog, Textarea } from '../../../shared/ui';
 import { attributesMessages as m } from '../lib/messages';
 import { errorText } from './impact';
 
@@ -47,27 +45,20 @@ const STATUS = {
   no_color: m.bulkAddDialog.statusNoColor,
 } as const;
 
+export type BulkItem = { name: string; swatch_hex?: string };
+
 type Props = {
-  client: ApiClientOptions;
-  attribute: string;
   swatch: boolean;
+  /** Lowercase names that are already values. */
   existing: ReadonlySet<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdded: () => void;
+  /** Creates the values, or adds them to the draft list; a rejection stays in the dialog. */
+  onAdd: (items: BulkItem[]) => Promise<void> | void;
 };
 
-export function BulkAddDialog({
-  client,
-  attribute,
-  swatch,
-  existing,
-  open,
-  onOpenChange,
-  onAdded,
-}: Props) {
+export function BulkAddDialog({ swatch, existing, open, onOpenChange, onAdd }: Props) {
   const t = useT();
-  const toast = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,23 +69,11 @@ export function BulkAddDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await callOperation(client, attributeValueBulkCreate, {
-        attribute,
-        skip_existing: true,
-        items: addable.map((row) => ({
-          name: row.name,
-          ...(row.hex ? { swatch_hex: row.hex } : {}),
-        })),
-      });
-      toast.show({
-        message: t(m.bulkAddDialog.done, {
-          added: result.created.length,
-          skipped: result.skipped.length,
-        }),
-      });
+      await onAdd(
+        addable.map((row) => ({ name: row.name, ...(row.hex ? { swatch_hex: row.hex } : {}) })),
+      );
       setText('');
       onOpenChange(false);
-      onAdded();
     } catch (caught) {
       setError(errorText(caught, t(m.bulkAddDialog.failed)));
     } finally {

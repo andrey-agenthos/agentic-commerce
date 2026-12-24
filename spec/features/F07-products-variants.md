@@ -1928,6 +1928,7 @@ Main column cards (order):
 #### 12.3.3 Attributes card(s)
 - Rendered from `product_type_attribute` using the **F06 attribute field renderer** (see F06 §12 Attribute field renderer): one card per attribute group (group name as card title, group order from F06; ungrouped attributes in "Attributes" card), attributes in type sort order.
 - Each row: label (attribute name, required asterisk, help text tooltip/inline), editor by input type, unit suffix, "inherited default" hint.
+- Values are part of the product form and saved with it; what is shown in create mode, for single-variant types and on the variant page is in F06 §12.4.1 "In the product editor" (F06.15).
 - Required attributes missing are shown with amber "Required to publish" helper (not red errors) while in Draft; red errors only after a failed publish attempt.
 - Product type with no product attributes: card hidden; link "Add attributes to this product type" in Organization card.
 

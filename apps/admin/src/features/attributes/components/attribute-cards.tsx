@@ -1,29 +1,63 @@
 import type { Attribute } from '@commerce/contracts';
-import { useFormContext, useWatch } from 'react-hook-form';
+import { Lock } from 'lucide-react';
+import { useId } from 'react';
+import { useFormContext } from 'react-hook-form';
 import { Card, SelectField, SwitchField, TextField } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
+import { Input } from '../../../shared/ui';
 import { CONFIG_FIELDS } from '../lib/attribute-form';
-import { isFacetable, UNIQUE_TYPES, type InputType } from '../lib/input-types';
+import { type InputType } from '../lib/input-types';
 import { attributesMessages as m } from '../lib/messages';
+import { INPUT_TYPE_ICONS } from '../lib/renderer/icons';
 
-type GroupOption = { value: string; label: string };
+export type GroupOption = { value: string; label: string };
 
-export function BasicsCard({
+function LockedType({ type }: { type: InputType }) {
+  const t = useT();
+  const id = useId();
+  const Icon = INPUT_TYPE_ICONS[type];
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        {t(m.detail.inputType)}
+      </label>
+      <div className="relative">
+        <Icon
+          aria-hidden="true"
+          className="text-muted-fg pointer-events-none absolute top-2 left-2.5 size-4"
+        />
+        <Input
+          id={id}
+          disabled
+          className="px-8"
+          value={t(m.types[type])}
+          aria-describedby={`${id}-hint`}
+        />
+        <Lock
+          aria-hidden="true"
+          className="text-muted-fg pointer-events-none absolute top-2 right-2.5 size-4"
+        />
+      </div>
+      <p id={`${id}-hint`} className="text-muted-fg text-xs">
+        {t(m.detail.typeLocked)}
+      </p>
+    </div>
+  );
+}
+
+export function GeneralCard({
   attribute,
   groups,
-  slugLocked,
-  onChangeSlug,
 }: {
-  attribute: Attribute | null;
+  attribute: Attribute;
   groups: readonly GroupOption[];
-  slugLocked: boolean;
-  onChangeSlug: () => void;
 }) {
   const t = useT();
   const { control } = useFormContext();
+  const slugLocked = attribute.assigned_type_count > 0;
   return (
     <Card
-      title={t(m.cards.basics)}
+      title={t(m.cards.general)}
       control={control}
       fields={['name', 'slug', 'description', 'group_id', 'external_reference']}
     >
@@ -33,20 +67,15 @@ export function BasicsCard({
         label={t(m.fields.slug)}
         mono
         disabled={slugLocked}
-        hint={
-          slugLocked && attribute ? (
-            <button type="button" className="underline" onClick={onChangeSlug}>
-              {t(m.detail.slugLocked)}
-            </button>
-          ) : undefined
-        }
+        hint={t(slugLocked ? m.detail.slugLocked : m.fields.slugHint)}
       />
-      <TextField name="description" label={t(m.fields.description)} multiline />
+      <LockedType type={attribute.input_type} />
       <SelectField
         name="group_id"
         label={t(m.fields.group)}
         options={[{ value: '', label: t(m.fields.noGroup) }, ...groups]}
       />
+      <TextField name="description" label={t(m.fields.description)} multiline />
       <TextField name="external_reference" label={t(m.fields.externalReference)} />
     </Card>
   );
@@ -92,34 +121,15 @@ export function ValidationCard({ type }: { type: InputType }) {
   );
 }
 
-export function StorefrontCard({ type }: { type: InputType }) {
+export function SearchCard({ type }: { type: InputType }) {
   const t = useT();
   const { control } = useFormContext();
-  const visible = useWatch({ control, name: 'visible_in_storefront' }) === true;
   return (
     <Card
-      title={t(m.cards.storefront)}
+      title={t(m.cards.search)}
       control={control}
-      fields={[
-        'visible_in_storefront',
-        'filterable_in_storefront',
-        'badge_in_storefront',
-        'storefront_search_weight',
-        'value_sort',
-      ]}
+      fields={['storefront_search_weight', 'value_sort']}
     >
-      <SwitchField name="visible_in_storefront" label={t(m.fields.visible)} />
-      <SwitchField
-        name="filterable_in_storefront"
-        label={t(m.fields.filterable)}
-        disabled={!visible || !isFacetable(type)}
-      />
-      <SwitchField
-        name="badge_in_storefront"
-        label={t(m.fields.badge)}
-        hint={t(m.fields.badgeHint)}
-        disabled={!visible}
-      />
       <SelectField
         name="storefront_search_weight"
         label={t(m.fields.searchWeight)}
@@ -136,45 +146,6 @@ export function StorefrontCard({ type }: { type: InputType }) {
           value: sort,
           label: t(m.valueSorts[sort]),
         }))}
-      />
-    </Card>
-  );
-}
-
-export function DashboardCard() {
-  const t = useT();
-  const { control } = useFormContext();
-  return (
-    <Card
-      title={t(m.cards.dashboard)}
-      control={control}
-      fields={['filterable_in_dashboard', 'available_in_grid']}
-    >
-      <SwitchField name="filterable_in_dashboard" label={t(m.fields.filterableDashboard)} />
-      <SwitchField name="available_in_grid" label={t(m.fields.availableInGrid)} />
-    </Card>
-  );
-}
-
-export function RequirementsCard({ type }: { type: InputType }) {
-  const t = useT();
-  const { control } = useFormContext();
-  return (
-    <Card
-      title={t(m.cards.requirements)}
-      control={control}
-      fields={['value_required', 'is_unique']}
-    >
-      <SwitchField
-        name="value_required"
-        label={t(m.fields.required)}
-        hint={t(m.fields.requiredHint)}
-      />
-      <SwitchField
-        name="is_unique"
-        label={t(m.fields.unique)}
-        hint={t(m.fields.uniqueHint)}
-        disabled={!UNIQUE_TYPES.includes(type)}
       />
     </Card>
   );

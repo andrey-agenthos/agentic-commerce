@@ -1,4 +1,5 @@
 import { VariantInputSchema, type Variant } from '@commerce/contracts';
+import { draftsOf, type AttributeDrafts } from './attribute-values';
 import { entriesFromObject, entriesToObject, type MetadataEntry } from '../../../shared/form';
 import {
   gramsToUnit,
@@ -42,6 +43,8 @@ export type VariantValues = {
   preorder_threshold: string;
   is_shipping_required: 'inherit' | 'yes' | 'no';
   prices: PriceRow[];
+  /** Sent by the hooks (`attributeEntries`), which know the assignments of the type. */
+  attributes: AttributeDrafts;
   metadata: MetadataEntry[];
   private_metadata: MetadataEntry[];
 };
@@ -91,6 +94,7 @@ export function variantToValues(variant: Variant, units: Units): VariantValues {
       cost: text(listing.cost),
       is_available_for_purchase: listing.is_available_for_purchase,
     })),
+    attributes: draftsOf(variant.attributes),
     metadata: entriesFromObject(variant.metadata),
     private_metadata: entriesFromObject(variant.private_metadata),
   };

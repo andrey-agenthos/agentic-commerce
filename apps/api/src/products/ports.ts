@@ -1,4 +1,9 @@
-import { ApiError, encodePublicId, type StorefrontStock } from '@commerce/contracts';
+import {
+  ApiError,
+  encodePublicId,
+  type AssignedAttribute,
+  type StorefrontStock,
+} from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql, type SQL } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type { AuditWriter } from '../audit/ports.js';
@@ -169,6 +174,15 @@ export interface AttributeAssignments {
     context: OperationContext,
     options: { create: boolean },
   ): Promise<ResolvedAxis>;
+  /**
+   * F06 §9.1: what owners of one product type hold, as the admin outputs embed it, by raw owner
+   * id. Owners that hold nothing are left out.
+   */
+  assigned(
+    kind: AttributeOwner['kind'],
+    typeId: string,
+    ownerIds: readonly string[],
+  ): Promise<Map<string, AssignedAttribute[]>>;
   /** F07.9: the values the owners hold (all attributes), for the change-type impact. */
   held(owners: readonly AttributeOwner[]): Promise<HeldValue[]>;
   /** F07.9: deletes the owner's values of `attributes` (raw uuids), owned values included. */
@@ -246,6 +260,10 @@ export class PendingAttributeAssignments implements AttributeAssignments {
       );
     }
     return Promise.resolve({});
+  }
+
+  assigned(): Promise<Map<string, AssignedAttribute[]>> {
+    return Promise.resolve(new Map<string, AssignedAttribute[]>());
   }
 
   async missingRequired(owners: readonly AttributeOwner[]): Promise<MissingAttribute[]> {

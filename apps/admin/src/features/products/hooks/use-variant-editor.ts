@@ -6,10 +6,13 @@ import {
   type Variant,
 } from '@commerce/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { checkEntries, useDetailForm } from '../../../shared/form';
+import { MAP_ENTRIES, checkEntries, useDetailForm } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { variantQuery } from '../api/queries';
 import { editorMessages as m } from '../lib/editor-messages';
+import type { TypeAttributes } from './use-type-attributes';
+import { attributeEntries, sendAttributes } from '../lib/attribute-values';
+import { attributeIssues, optionIssues } from '../lib/attribute-issues';
 import { isPrice } from '../lib/money';
 import {
   listingPatch,
@@ -26,6 +29,7 @@ type VariantEditorOptions = {
   variant: Variant;
   units: Units;
   canWriteCost: boolean;
+  attributes: TypeAttributes;
 };
 
 /** The form of the variant page (§12.6): fields by `variant.update`, prices by the listing operation. */
@@ -35,6 +39,7 @@ export function useVariantEditor({
   variant,
   units,
   canWriteCost,
+  attributes,
 }: VariantEditorOptions) {
   const t = useT();
   const queryClient = useQueryClient();
@@ -45,7 +50,11 @@ export function useVariantEditor({
     schema: variantUpdate.input,
     toPayload: (values) => ({ ...variantPayload(values, null), id: variant.id }),
     validate: (values) => {
-      const issues = variantIssues(values, '');
+      const issues = [
+        ...variantIssues(values, ''),
+        ...attributeIssues(attributes.variant, values.attributes, '', t),
+        ...optionIssues(attributes.variant, values.attributes, '', t),
+      ];
       values.prices.forEach((row, index) => {
         for (const field of ['price', 'compare_at', 'cost'] as const) {
           if (!isPrice(row[field])) {
@@ -65,7 +74,12 @@ export function useVariantEditor({
       return issues;
     },
     fetchLatest: () => callOperation(client, variantGet, { id: variant.id }),
-    rowKeys: { metadata: 'key', private_metadata: 'key', prices: 'channel' },
+    rowKeys: {
+      metadata: 'key',
+      private_metadata: 'key',
+      prices: 'channel',
+      attributes: MAP_ENTRIES,
+    },
     onSaved: (saved) => {
       queryClient.setQueryData(variantQuery(client, environmentId, saved.id).queryKey, saved);
       void queryClient.invalidateQueries({ queryKey: ['product.get'] });
@@ -73,12 +87,16 @@ export function useVariantEditor({
     save: async ({ values, changed, expectedVersion, base }) => {
       const before = toValues(base);
       const body = variantPayload(values, new Set(changed));
-      if (Object.keys(body).length > 0) {
-        await callOperation(client, variantUpdate, {
-          ...body,
-          id: base.id,
-          expected_version: expectedVersion,
-        });
+      const entries = attributeEntries(attributes.variant, values.attributes, before.attributes);
+      if (Object.keys(body).length > 0 || entries.length > 0) {
+        await sendAttributes([{ entries, from: '', to: '' }], () =>
+          callOperation(client, variantUpdate, {
+            ...body,
+            ...(entries.length > 0 ? { attributes: entries } : {}),
+            id: base.id,
+            expected_version: expectedVersion,
+          }),
+        );
       }
       if (changed.includes('prices')) {
         const prices = listingPatch(values.prices, before.prices, canWriteCost);

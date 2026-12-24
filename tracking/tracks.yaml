@@ -339,7 +339,7 @@ milestones:
     tracks:
       - id: T6-A
         title: Settings parity
-        slices: [F19.25, F06.14, F02.22]
+        slices: [F19.25, F06.14, F06.15, F02.22]
       - id: T6-B
         title: Analytics depth
         slices: [F22.29, F22.31, F22.28, F22.30, F22.32]

@@ -41,6 +41,11 @@ export class FakeAssignments implements AttributeAssignments {
     return Promise.resolve(changes);
   }
 
+  /** The fake keeps bare keys, not values, so the outputs embed nothing. */
+  assigned() {
+    return this.#definitions.assigned();
+  }
+
   async missingRequired(owners: readonly AttributeOwner[]): Promise<MissingAttribute[]> {
     const all = await this.#definitions.missingRequired(owners);
     return all.filter((item) => !this.#values.get(item.owner.id)?.has(item.attribute));

@@ -202,10 +202,13 @@ export const editorMessages = {
     previewEmpty: m('seo.preview_empty', 'Untitled product'),
   },
   attributes: {
-    body: m(
-      'attributes.body',
-      'Attribute values are edited with the attribute renderer of the product types module, which is not part of the dashboard yet.',
+    loading: m('attributes.loading', 'Loading attributes…'),
+    unavailable: m(
+      'attributes.unavailable',
+      'The attributes of this product type could not be loaded, or you don’t have permission to view them.',
     ),
+    variantTitle: m('attributes.variant_title', 'Variant attributes'),
+    chooseOption: m('attributes.choose_option', 'Choose a value for {name}.'),
     missing: m(
       'attributes.missing',
       'Required to publish: {count} required attributes have no value.',
@@ -359,9 +362,10 @@ export const editorMessages = {
   create: {
     submit: m('create.submit', 'Create product'),
     created: m('create.created', 'Product created.'),
+    firstVariantTitle: m('create.first_variant_title', 'First variant'),
     variantsAfter: m(
       'create.variants_after',
-      'This product type has variants. Choose the selection values in the variant generator after the product is saved.',
+      'This product type has options. Set up the first variant here; you can add or generate more after saving.',
     ),
   },
   summary: {

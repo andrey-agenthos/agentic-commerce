@@ -18,7 +18,7 @@ import type { MediaService } from './media.js';
 import { viewerOf, type ListingService } from './listings.js';
 import type { Viewer } from './listing-present.js';
 import type { ProductDependencies } from './ports.js';
-import { loadListings, presentVariant, productId } from './present.js';
+import { loadAssigned, loadListings, presentVariant, productId } from './present.js';
 import {
   actorColumns,
   createdColumns,
@@ -61,7 +61,8 @@ export function variantHandlers(
   const present = async (variant: VariantRow, viewer: Viewer) => {
     const { product, type } = await context(variant);
     const data = await loadListings(product.id, [variant.id], deps.now(), viewer);
-    return presentVariant(variant, { product, type }, data);
+    const attributes = await loadAssigned(deps.assignments, type.id, { variants: [variant.id] });
+    return presentVariant(variant, { product, type }, attributes, data);
   };
 
   const get: OperationHandler<typeof variantGet> = async (input, ctx) => {

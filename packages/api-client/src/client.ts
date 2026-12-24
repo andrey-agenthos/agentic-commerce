@@ -68,6 +68,17 @@ function buildUrl(operation: Operation, input: Record<string, unknown>, baseUrl:
   return { url: `${baseUrl}${basePath(operation)}${path}`, rest: Object.fromEntries(rest) };
 }
 
+/**
+ * A GET input as query text: `filter` and `sort` are JSON there (F04 §9.3.3). A list of plain
+ * values stays comma-separated.
+ */
+function queryText(value: unknown): string {
+  const nested = (item: unknown) => typeof item === 'object' && item !== null;
+  return nested(value) && (!Array.isArray(value) || value.some(nested))
+    ? JSON.stringify(value)
+    : String(value);
+}
+
 /** Calls one operation of the registry and parses the answer with its output schema. */
 export async function callOperation<O extends Operation>(
   options: ApiClientOptions,
@@ -80,7 +91,7 @@ export async function callOperation<O extends Operation>(
   const isRead = operation.http.method === 'GET';
   const query = isRead
     ? `?${new URLSearchParams(
-        Object.entries(rest).map(([k, v]): [string, string] => [k, String(v)]),
+        Object.entries(rest).map(([k, v]): [string, string] => [k, queryText(v)]),
       ).toString()}`
     : '';
   const headers: Record<string, string> = { accept: 'application/json', ...options.headers };

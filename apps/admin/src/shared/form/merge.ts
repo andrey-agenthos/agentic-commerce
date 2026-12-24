@@ -31,6 +31,9 @@ export type MergeResult = {
   merged: Record<string, unknown>;
 };
 
+/** As a `rowKeys` value: the field is an object whose entries merge one by one, by their key. */
+export const MAP_ENTRIES = '*';
+
 type Rows = readonly Record<string, unknown>[];
 
 /**
@@ -83,6 +86,16 @@ export function threeWayMerge(
     }
     if (deepEqual(mine[field], theirs[field])) continue;
     const rowKey = rowKeys[field];
+    if (rowKey === MAP_ENTRIES) {
+      const entries = (from: FormValues): Rows =>
+        Object.entries((from[field] ?? {}) as FormValues).map(([key, value]) => ({ key, value }));
+      const rows = mergeRows(entries(base), entries(mine), entries(theirs), 'key');
+      if (rows) {
+        merged[field] = Object.fromEntries(rows.map((row) => [row['key'], row['value']]));
+        autoMerged.push(field);
+        continue;
+      }
+    }
     if (
       rowKey &&
       Array.isArray(base[field]) &&

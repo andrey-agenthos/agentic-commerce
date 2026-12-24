@@ -6,7 +6,7 @@ import { can, dashboardContextQuery } from '../../dashboard';
 import { DetailForm, DetailLayout, HistoryPanel } from '../../../shared/form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { productQuery } from '../api/queries';
-import { AttributesCard } from '../components/editor/attributes-card';
+import { AttributeFields, AttributesFallback } from '../components/editor/attributes-card';
 import { AvailabilityCard } from '../components/editor/availability-card';
 import { GeneralCard } from '../components/editor/general-card';
 import { MediaCard } from '../components/editor/media-card';
@@ -18,6 +18,8 @@ import { SeoCard } from '../components/editor/seo-card';
 import { SummaryCard } from '../components/editor/summary-card';
 import { VariantsCard } from '../components/variants/variants-card';
 import { useProductEditor } from '../hooks/use-product-editor';
+import { useTypeAttributes } from '../hooks/use-type-attributes';
+import { attributeContext, canReadAttributes } from '../lib/attribute-context';
 import { useStoreContext } from '../hooks/use-channels';
 import { editorMessages as m } from '../lib/editor-messages';
 import { productMessages } from '../lib/messages';
@@ -34,6 +36,7 @@ const FIELD_LABEL: Record<string, MessageDescriptor> = {
   primary_category: m.fields.primaryCategory,
   brand: m.fields.brand,
   tax_class: m.fields.taxClass,
+  attributes: m.cards.attributes,
   metadata: m.fields.publicMetadata,
   private_metadata: m.fields.privateMetadata,
   channel_listings: m.cards.availability,
@@ -66,6 +69,16 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
   const product = mode === 'edit' ? live.data : initial;
   const [history, setHistory] = useState(false);
 
+  const attributes = useTypeAttributes({
+    client: api,
+    environmentId,
+    typeId: initial.product_type.id,
+    enabled: canReadAttributes(permissions),
+  });
+  const fields = {
+    groups: attributes.groups,
+    context: attributeContext(client, base, store.timeZone, permissions),
+  };
   const editor = useProductEditor({
     client,
     environmentId,
@@ -73,6 +86,7 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
     mode,
     units: { weight: store.weightUnit, dimension: store.dimensionUnit },
     canWriteCost: canReadCost,
+    attributes,
   });
   // After the first save the form is clean again; only then does leaving the page not ask to discard.
   const createdId = mode === 'create' ? editor.loaded.id : '';
@@ -156,14 +170,36 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
           <>
             <GeneralCard />
             <MediaCard client={client} product={product} onChanged={changed} />
-            <AttributesCard missing={product.missing_required_count} />
-            {singleVariant ? (
+            {attributes.status === 'ready' ? (
+              <AttributeFields name="attributes" assignments={attributes.product} {...fields} />
+            ) : (
+              <AttributesFallback
+                status={attributes.status}
+                missing={product.missing_required_count}
+              />
+            )}
+            {mode === 'create' && !singleVariant ? (
+              <div className="flex flex-col gap-1 pt-2">
+                <h2 className="text-sm font-semibold">{t(m.create.firstVariantTitle)}</h2>
+                <p className="text-muted-fg text-sm">{t(m.create.variantsAfter)}</p>
+              </div>
+            ) : null}
+            {singleVariant || mode === 'create' ? (
+              <AttributeFields
+                name="variant.attributes"
+                assignments={attributes.variant}
+                title={t(m.attributes.variantTitle)}
+                variantOptions={!singleVariant}
+                {...fields}
+              />
+            ) : null}
+            {singleVariant || mode === 'create' ? (
               <PricingCard
                 channels={store.channels}
                 canReadCost={canReadCost}
                 locale={store.locale}
               />
-            ) : mode === 'edit' ? (
+            ) : (
               <VariantsCard
                 client={client}
                 product={product}
@@ -174,8 +210,6 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
                 onChanged={changed}
                 onOpen={open}
               />
-            ) : (
-              <p className="text-muted-fg text-sm">{t(m.create.variantsAfter)}</p>
             )}
             <SeoCard slugEditable={mode === 'edit'} />
             <MetadataCard />

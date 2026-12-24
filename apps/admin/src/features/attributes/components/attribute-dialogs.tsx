@@ -20,7 +20,7 @@ import {
   useToast,
 } from '../../../shared/ui';
 import { slugOf } from '../lib/attribute-form';
-import { UNITS, type InputType } from '../lib/input-types';
+import { unitOptions, type InputType } from '../lib/input-types';
 import { INPUT_TYPE_GROUPS } from '../lib/input-types';
 import { attributesMessages as m } from '../lib/messages';
 import { ImpactBody, ImpactSummary, errorText, useImpact } from './impact';
@@ -183,9 +183,6 @@ export function ChangeSlugDialog(props: DialogProps) {
     </Dialog>
   );
 }
-
-const unitOptions = (system: string) =>
-  (UNITS[system] ?? []).map((code) => ({ value: code, label: code }));
 
 /** §12.8.6: convert the numbers or only relabel them; the preview comes from the dry run. */
 export function ChangeUnitDialog(props: DialogProps) {

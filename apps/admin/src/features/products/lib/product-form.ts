@@ -1,6 +1,7 @@
 import type { Product, Variant } from '@commerce/contracts';
 import type { JSONContent } from '@tiptap/react';
 import { entriesFromObject, entriesToObject, type MetadataEntry } from '../../../shared/form';
+import { draftsOf, type AttributeDrafts } from './attribute-values';
 import {
   listingPatch,
   variantPayload,
@@ -37,10 +38,14 @@ export type ProductValues = {
   primary_category: string;
   brand: string;
   tax_class: string;
+  attributes: AttributeDrafts;
   metadata: MetadataEntry[];
   private_metadata: MetadataEntry[];
   channel_listings: ListingValue[];
-  /** The default variant of a product type without variants; null for multi-variant types. */
+  /**
+   * The default variant of a product type without variants, or the first variant of a product
+   * being created; null when an existing product manages its variants in the grid.
+   */
   variant: VariantValues | null;
 };
 
@@ -54,8 +59,13 @@ export function defaultVariant(product: Product): Variant | undefined {
   );
 }
 
-export function toProductValues(product: Product, units: Units): ProductValues {
-  const variant = product.product_type.has_variants ? undefined : defaultVariant(product);
+export function toProductValues(
+  product: Product,
+  units: Units,
+  mode: 'edit' | 'create',
+): ProductValues {
+  const variant =
+    product.product_type.has_variants && mode === 'edit' ? undefined : defaultVariant(product);
   return {
     name: product.name,
     slug: product.slug,
@@ -72,6 +82,7 @@ export function toProductValues(product: Product, units: Units): ProductValues {
     primary_category: text(product.primary_category),
     brand: text(product.brand),
     tax_class: text(product.tax_class),
+    attributes: draftsOf(product.attributes),
     metadata: entriesFromObject(product.metadata),
     private_metadata: entriesFromObject(product.private_metadata),
     channel_listings: product.channel_listings.map((listing) => ({
@@ -204,6 +215,7 @@ export function draftProduct(
     is_open_amount: false,
     external_reference: null,
     deleted_at: null,
+    attributes: [],
     channel_listings: [],
     media: [],
     thumbnail: null,
@@ -254,10 +266,11 @@ export function draftProduct(
     first_published_at: null,
     deleted_at: null,
     purge_after: null,
+    attributes: [],
     channel_listings: [],
     media: [],
     thumbnail: null,
-    variants: type.has_variants ? [] : [blank],
+    variants: [blank],
     variants_count: 0,
     metadata: {},
     private_metadata: {},

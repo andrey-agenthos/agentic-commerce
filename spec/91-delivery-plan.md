@@ -113,7 +113,7 @@ T6-A holds small items from the settings walkthrough review (90 §G). Each is a 
 
 | Track | Slices |
 |---|---|
-| **T6-A Settings parity** | F19.25 channel languages & template variables ∥ F06.14 storefront preview & product-type filter ∥ F02.22 store role templates |
+| **T6-A Settings parity** | F19.25 channel languages & template variables ∥ F06.14 storefront preview & product-type filter ∥ F06.15 attribute editing ∥ F02.22 store role templates |
 | **T6-B Analytics depth** (90 §H) | F22.29 paths & customer habits → F22.31 insights → F22.28 multi-touch attribution → F22.30 warehouse export → F22.32 session-replay links. One F22 writer; the F24 connector halves of F22.30/F22.32 can be built by the integrations track at the same time |
 | **T6-C Layouts extras** | F27.13 shared sections & presets ∥ F27.14 promotion & import/export ∥ F27.15 definition migrations (one F27 writer) |
 | **T6-D Hosted checkout** (03 R-28) | F30.1 settings core → F30.2 hosts, managed key & readiness → (F30.3 app shell ∥ F30.4 handoff) → F30.5 contact & delivery → F30.6 codes & summary → F30.7 payment → F30.8 confirmation & order page → (F30.9 links ∥ F30.10 express wallets) → F30.11 dashboard → F30.12 hardening & compliance. F30.11 can start after F30.1 with stubbed previews. 2 agents: one on F30 tables and ops (F30.1, F30.2, F30.4 server side), one on `apps/hosted-checkout` |

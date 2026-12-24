@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ChangeEvent, type ReactNode } from 'react';
 import { useController, useFormContext } from 'react-hook-form';
 import { useReadOnly } from '../access';
 import { Input, Select, Switch, Textarea, type SelectOption } from '../ui';
@@ -41,7 +41,16 @@ export function TextField({
   disabled = false,
   multiline = false,
   mono = false,
-}: Base & { multiline?: boolean; mono?: boolean }) {
+  autoFocus = false,
+  onEdited,
+}: Base & {
+  multiline?: boolean;
+  mono?: boolean;
+  /** The first field of a create page. */
+  autoFocus?: boolean;
+  /** After the user changed the text: for a field derived from this one. */
+  onEdited?: (next: string, previous: string) => void;
+}) {
   const id = useId();
   const readOnly = useReadOnly();
   const { control } = useFormContext();
@@ -50,6 +59,11 @@ export function TextField({
     id,
     ...field,
     value: typeof field.value === 'string' ? field.value : '',
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const previous = typeof field.value === 'string' ? field.value : '';
+      field.onChange(event);
+      onEdited?.(event.target.value, previous);
+    },
     disabled: disabled || readOnly,
     'aria-invalid': fieldState.error ? true : undefined,
   };
@@ -58,7 +72,12 @@ export function TextField({
       {multiline ? (
         <Textarea rows={3} {...common} />
       ) : (
-        <Input className={mono ? 'font-mono' : undefined} {...common} />
+        <Input
+          className={mono ? 'font-mono' : undefined}
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- FE-48: only the first field of a create page asks for it
+          autoFocus={autoFocus}
+          {...common}
+        />
       )}
     </Frame>
   );
@@ -93,17 +112,26 @@ export function SelectField({
   hint,
   disabled = false,
   options,
-}: Base & { options: readonly SelectOption[] }) {
+  onSelected,
+}: Base & {
+  options: readonly SelectOption[];
+  /** After the user picked: for fields that depend on this one. */
+  onSelected?: (next: string) => void;
+}) {
   const id = useId();
   const readOnly = useReadOnly();
   const { control } = useFormContext();
-  const { field } = useController({ name, control });
+  const { field, fieldState } = useController({ name, control });
   return (
-    <Frame id={id} label={label} hint={hint} error={undefined}>
+    <Frame id={id} label={label} hint={hint} error={fieldState.error?.message}>
       <Select
         id={id}
         value={typeof field.value === 'string' ? field.value : ''}
-        onValueChange={field.onChange}
+        onValueChange={(next) => {
+          field.onChange(next);
+          onSelected?.(next);
+        }}
+        invalid={fieldState.error !== undefined}
         options={options}
         disabled={disabled || readOnly}
       />
