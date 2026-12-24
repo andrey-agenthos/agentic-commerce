@@ -199,6 +199,11 @@ export const StorefrontVariantSchema = z.object({
   }),
   gtin: z.string().nullable(),
   weight: z.object({ value: z.string(), unit: z.string() }).nullable(),
+  /**
+   * An open-amount gift card variant (F07 §8.15): the bounds of its channel listing for the amount
+   * the shopper enters (`metadata.gift_card.amount`, F13 §28); null for any other variant.
+   */
+  open_amount: z.object({ min: z.string(), max: z.string(), currency: z.string() }).nullable(),
 });
 export type StorefrontVariant = z.infer<typeof StorefrontVariantSchema>;
 

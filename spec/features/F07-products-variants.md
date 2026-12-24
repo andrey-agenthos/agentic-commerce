@@ -1613,7 +1613,7 @@ Authenticated with publishable key; `channel` required (or derived from key defa
       "pricing": { "price": {"amount":"79.00","currency":"PLN"}, "discounted_price": null, "compare_at": null, "prior_price": null, "is_on_sale": false },
       "purchasable": true, "unpurchasable_reason": null,
       "quantity_available": 12, "is_preorder": false, "quantity_limits": { "min": 1, "max": 10, "increment": 1 },
-      "gtin": "5901234123457", "weight": { "value": "200", "unit": "g" } }
+      "gtin": "5901234123457", "weight": { "value": "200", "unit": "g" }, "open_amount": null }
   ],
   "pricing_range": { "min": {"amount":"79.00","currency":"PLN"}, "max": {"amount":"89.00","currency":"PLN"},
                      "discounted_min": {"amount":"59.00","currency":"PLN"}, "discounted_max": {"amount":"89.00","currency":"PLN"},
@@ -1629,6 +1629,8 @@ Authenticated with publishable key; `channel` required (or derived from key defa
 ```
 
 **StorefrontProductSummary** (one row of `products.list`, and the base of StorefrontProduct and of the product summary of `variant.get`): `id`, `slug`, `name`, `short_description`, `product_type`, `category`, `brand`, `thumbnail`, `pricing_range`, `availability`, `available_for_purchase_at`, `rating`, `metadata`, `updated_at`. `category` is the primary category as F08 `storefront_category.breadcrumbs` gives one item (`{id, name, slug, url_path}`, `cat_…` id, localized name, slug and `url_path` in the request locale with the default texts as fallback); it is `null` when the product has no primary category or the category is not visible on the storefront (hidden, or in a hidden branch, BR-F08-02). `brand` is `{id, name, slug}` (`brd_…` id, localized like `storefront_brand.get`); it is `null` when the product has no brand or the brand is hidden. Breadcrumbs of the whole chain come from `storefront_category.breadcrumbs`; the brand logo and manufacturer data from `storefront_brand.get`. F07 reads both through the F08 port `StorefrontCatalogRefs` (one batch per page of products).
+
+`variants[].open_amount` is `{min, max, currency}` for an open-amount gift card variant (`is_open_amount`, §8.15): the bounds of its channel listing (`open_amount_min`/`open_amount_max`, BR-F07-55), so a storefront can ask for the amount the shopper enters and send it as the line's `metadata.gift_card.amount` (F13 §28). It is `null` for every other variant. F13 may narrow the bounds further with its store-wide `gift_card_open_amount_limits`; checkout then answers `below_minimum` / `above_maximum` with the effective bounds in `details`.
 
 `selection_attributes[].values[].available` = at least one purchasable (and, if channel setting hides out-of-stock, in-stock) variant has that value; full availability matrix is derivable from `variants[].selection`. `display` comes from F06 `selection_display`. Storefront variant list returns all non-deleted variants that have a vcl in the channel (purchasable or not), so pickers can show disabled combinations.
 

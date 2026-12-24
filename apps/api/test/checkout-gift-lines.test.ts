@@ -227,6 +227,16 @@ const cardLine = (made: Made, amount?: string, quantity = 1) => ({
 });
 
 describe('open-amount gift cards (F13 §28)', () => {
+  it('shows the storefront the bounds of an open-amount variant (F07 §9.5)', async () => {
+    type Variant = { open_amount: { min: string; max: string; currency: string } | null };
+    const variantsOf = async (made: Made) =>
+      ok<{ variants: Variant[] }>(await t.sf(`/product/${made.id}?channel=${t.ba.id}`)).variants;
+    expect((await variantsOf(openCard)).map((variant) => variant.open_amount)).toEqual([
+      { min: '20.00', max: '500.00', currency: 'BAM' },
+    ]);
+    expect((await variantsOf(fixedCard)).map((variant) => variant.open_amount)).toEqual([null]);
+  });
+
   it('prices the line at the amount the shopper entered, one line per amount', async () => {
     const checkout = await t.create({
       email: 'open-amount@example.com',

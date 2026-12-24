@@ -577,6 +577,14 @@ export function storefrontHandlers(deps: ProductDependencies) {
               value: fromGrams(grams, loaded.settings.weightUnit),
               unit: loaded.settings.weightUnit,
             },
+      open_amount:
+        row.is_open_amount && listing.open_amount_min !== null && listing.open_amount_max !== null
+          ? {
+              min: money(listing.open_amount_min, channel.decimals) as string,
+              max: money(listing.open_amount_max, channel.decimals) as string,
+              currency: listing.currency,
+            }
+          : null,
     };
   }
 
