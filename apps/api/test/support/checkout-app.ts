@@ -181,9 +181,11 @@ export async function startCheckoutApp(
     const made = ok<{ customer: { id: string } }>(
       await sf('/customer/register', { email, password: PASSWORD, channel: ba.id }),
     );
-    const [requested] = (await app.eventsOf('customer.confirmation_requested'))
-      .map((row) => row.data as Json)
-      .filter((data) => data['customer_id'] === made.customer.id);
+    const [event] = await app.eventsOf(
+      'customer.confirmation_requested',
+      raw('cus', made.customer.id),
+    );
+    const requested = event?.data as Json | undefined;
     const confirmed = ok<{ tokens: { token: string } }>(
       await sf('/customer/confirm-account', { token: requested?.['token'] }),
     );
