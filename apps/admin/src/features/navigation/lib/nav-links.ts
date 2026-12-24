@@ -39,6 +39,36 @@ export function activeItemKey(
   return best?.key ?? null;
 }
 
+/**
+ * The settings pages above the current one, outermost first: the Settings page itself, then every
+ * page whose route the path continues (`/settings/shipping` on `/settings/shipping/zones/…`).
+ * The pages of the area whose tabs are shown (`tabbedArea`) are left out: its tabs lead to them.
+ */
+export function settingsTrail(
+  items: readonly NavItem[],
+  location: StoreLocation,
+  pathname: string,
+  tabbedArea?: string,
+): NavItem[] {
+  const area = items.find((item) => item.key === tabbedArea);
+  if (!isSettingsPath(location, pathname) && !area) return [];
+  const hub = items.filter((item) => item.route === '/settings');
+  if (area) return hub;
+  const current = pathname.replace(/\/$/, '');
+  const above = items
+    .flatMap((item) => [
+      item,
+      // A child with the route of its parent is the parent's own tab.
+      ...item.children.filter((child) => child.route !== item.route),
+    ])
+    .filter(
+      (item) =>
+        !item.route.includes('?') && current.startsWith(`${storeHref(location, item.route)}/`),
+    )
+    .sort((a, b) => a.route.length - b.route.length);
+  return above;
+}
+
 /** The Settings page or any page under it: the sidebar's one Settings link is active on all of them. */
 export function isSettingsPath(location: StoreLocation, pathname: string): boolean {
   const base = storeHref(location, '/settings');

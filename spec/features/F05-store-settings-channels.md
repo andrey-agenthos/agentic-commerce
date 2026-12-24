@@ -1528,9 +1528,13 @@ Right rail: "Store identity preview" card (logo + name + support contact as seen
 - Social links: list of URL inputs per network.
 - Live preview pane: renders a sample "Order confirmation" email header/footer with current (unsaved) values; toggle light/dark; desktop/mobile widths.
 
+**Implementation note (2026-12-24).** Images are rounded-square tiles that take a click or a dropped file (`ImageField`); colours use the shared `ColorPicker`. The page layout is the settings layout of the design README §4a.
+
 ### 12.5 Numbering (`/settings/numbering`)
 
 Table with a row per kind (Order, Draft order, Invoice, Credit note, Return, Fulfillment): columns Format (text input with token autocomplete when typing `{`), Reset (select), Scope (select), Start/next (number, min = current), Preview (live, e.g. `PL-2026-000124`). Token help popover lists tokens. Validation inline: "Format must contain {seq}", "Yearly reset requires {yyyy} or {yy}", "Next number cannot be lower than 1 043". Non-production prefix input with note "Applied only in non-production environments".
+
+**Implementation note (2026-12-24).** One section per kind instead of a table row: the format field with its placeholders as buttons below it (each explained in a tooltip, inserted at the cursor), a live preview of the first number and the next two, start, restart and counting scope. Only the kinds the API has are shown.
 
 ### 12.6 URLs & legal pages (`/settings/urls`)
 
@@ -1606,11 +1610,15 @@ Each module tab is a separate form with its own save bar (separate API resources
 
 **Glossary (`/translations/glossary`)** — table: Term, Do not translate (toggle), translations per locale (columns, inline editable), Case sensitive, Notes. Import/Export CSV (`term,do_not_translate,case_sensitive,<locale>…`). Empty state: "Add brand names and product terms to keep translations consistent."
 
+**Implementation note (2026-12-24).** Languages is a full-size table (design README §4a); the fallback is a select in the edit dialog.
+
 ### 12.13 Currencies & exchange rates (`/settings/exchange-rates`)
 
 - Provider settings card: provider select (Manual, ECB, NBP, Open Exchange Rates, Fixer, Integration), connection select, base currency, schedule (Off/Hourly/Daily + local time), pairs (pair builder rows), derive inverse/cross toggles, "Sync now".
 - Rates table: Pair, Rate (10 dp, displayed 6), Effective from (store tz), Source (Manual/ECB…/Derived), Note, Created by. Filters: pair, source, date range. Chart toggle: line chart of rate over time for selected pair. "Add manual rate" modal (base, quote, rate, effective from datetime, note). Anomaly rows flagged amber with tooltip ("+12.4 % vs previous").
 - Currencies read-only list (code, name, symbol, decimals) via "View all currencies" sheet.
+
+**Implementation note (2026-12-24).** Two tabs: **Rates** (default; the full-size table, with *Sync now* and *Add manual rate* in the header) and **Settings** (`?tab=settings`; provider, schedule and pairs).
 
 ### 12.14 Countries reference (`/settings/countries`) — read-only
 

@@ -182,7 +182,6 @@ export const giftCardMessages = {
     add: g('notes.add', 'Add note'),
   },
   liability: {
-    open: g('liability.open', 'Liability report'),
     title: g('liability.title', 'Gift card liability'),
     asOf: g('liability.as_of', 'As of'),
     asOfHint: g('liability.as_of_hint', 'Empty: now.'),

@@ -3,11 +3,12 @@ import { deliverySimulate } from '@commerce/contracts';
 import { useMutation } from '@tanstack/react-query';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { useFormat, useT } from '../../../shared/i18n';
-import { Button, Input, Select, Sheet, StatusBadge } from '../../../shared/ui';
+import { CountrySelect } from '../../../shared/inputs';
+import { Button, Input, PageHeader, Select, StatusBadge } from '../../../shared/ui';
 import { useChannels } from '../hooks/use-channels';
 import { useEnvironment } from '../hooks/use-environment';
 import { methodMessages as mm } from '../lib/method-messages';
-import { rateLabel } from './zone-cells';
+import { rateLabel } from '../components/zone-cells';
 
 type TestValues = {
   channel_id: string;
@@ -18,12 +19,10 @@ type TestValues = {
   lines: { variant_id: string; quantity: string }[];
 };
 
-type TestShippingPanelProps = { open: boolean; onOpenChange: (open: boolean) => void };
-
 const AMOUNT = /^\d{1,15}(\.\d{1,4})?$/;
 
-/** "Test shipping" (F17 §12.7): runs `delivery.simulate` and explains each method of the covering zones. */
-export function TestShippingPanel({ open, onOpenChange }: TestShippingPanelProps) {
+/** `Settings › Shipping › Test shipping` (F17 §12.7): runs `delivery.simulate` and explains each method of the covering zones. */
+export function TestShippingPage() {
   const t = useT();
   const format = useFormat();
   const channels = useChannels();
@@ -81,148 +80,146 @@ export function TestShippingPanel({ open, onOpenChange }: TestShippingPanelProps
   const result = simulate.data;
   const packing = result?.packing;
   return (
-    <Sheet
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t(mm.test.title)}
-      description={t(mm.test.body)}
-      size="xl"
-      footer={
-        <>
-          <Button
-            variant="primary"
-            disabled={simulate.isPending}
-            onClick={() => {
-              void submit();
-            }}
-          >
-            {t(simulate.isPending ? mm.test.running : mm.test.run)}
-          </Button>
-          <Button
-            onClick={() => {
-              onOpenChange(false);
-            }}
-          >
-            {t(mm.test.close)}
-          </Button>
-        </>
-      }
-    >
-      <form
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          void submit(event);
-        }}
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t(mm.test.channel)}
-            <Controller
-              control={form.control}
-              name="channel_id"
-              render={({ field }) => (
-                <Select
-                  aria-label={t(mm.test.channel)}
-                  value={field.value}
-                  placeholder={t(mm.test.pickChannel)}
-                  onValueChange={field.onChange}
-                  options={channels.map((channel) => ({
-                    value: channel.id,
-                    label: `${channel.name} (${channel.currency})`,
-                  }))}
-                />
-              )}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t(mm.test.country)}
-            <Input {...form.register('country')} aria-invalid={errors.country ? true : undefined} />
-            {errors.country?.message ? (
-              <span role="alert" className="text-bad-fg text-xs font-normal">
-                {errors.country.message}
-              </span>
-            ) : null}
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t(mm.test.postal)}
-            <Input {...form.register('postal_code')} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t(mm.test.city)}
-            <Input {...form.register('city')} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            {t(mm.test.subtotal)}
-            <Input
-              {...form.register('subtotal')}
-              aria-invalid={errors.subtotal ? true : undefined}
-            />
-            {errors.subtotal?.message ? (
-              <span role="alert" className="text-bad-fg text-xs font-normal">
-                {errors.subtotal.message}
-              </span>
-            ) : null}
-          </label>
-        </div>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="text-sm font-medium">{t(mm.test.lines)}</legend>
-          {lines.fields.map((line, index) => (
-            <div key={line.key} className="flex flex-wrap items-start gap-2">
-              <label className="sr-only" htmlFor={`variant-${line.key}`}>
-                {t(mm.cell, { field: t(mm.test.variant), row: index + 1 })}
-              </label>
-              <Input
-                id={`variant-${line.key}`}
-                className="w-64"
-                {...form.register(`lines.${index}.variant_id`)}
+    <>
+      <PageHeader title={t(mm.test.title)} />
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 p-6">
+        <form
+          noValidate
+          className="surface-card flex flex-col gap-4 p-5"
+          onSubmit={(event) => {
+            void submit(event);
+          }}
+        >
+          <p className="text-muted-fg text-sm">{t(mm.test.body)}</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              {t(mm.test.channel)}
+              <Controller
+                control={form.control}
+                name="channel_id"
+                render={({ field }) => (
+                  <Select
+                    aria-label={t(mm.test.channel)}
+                    value={field.value}
+                    placeholder={t(mm.test.pickChannel)}
+                    onValueChange={field.onChange}
+                    options={channels.map((channel) => ({
+                      value: channel.id,
+                      label: `${channel.name} (${channel.currency})`,
+                    }))}
+                  />
+                )}
               />
-              <div className="flex flex-col gap-1">
-                <label className="sr-only" htmlFor={`quantity-${line.key}`}>
-                  {t(mm.cell, { field: t(mm.test.quantity), row: index + 1 })}
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              {t(mm.test.country)}
+              <Controller
+                control={form.control}
+                name="country"
+                render={({ field }) => (
+                  <CountrySelect
+                    id="test-country"
+                    api={client}
+                    label={t(mm.test.country)}
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+              {errors.country?.message ? (
+                <span role="alert" className="text-bad-fg text-xs font-normal">
+                  {errors.country.message}
+                </span>
+              ) : null}
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              {t(mm.test.postal)}
+              <Input {...form.register('postal_code')} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              {t(mm.test.city)}
+              <Input {...form.register('city')} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              {t(mm.test.subtotal)}
+              <Input
+                {...form.register('subtotal')}
+                aria-invalid={errors.subtotal ? true : undefined}
+              />
+              {errors.subtotal?.message ? (
+                <span role="alert" className="text-bad-fg text-xs font-normal">
+                  {errors.subtotal.message}
+                </span>
+              ) : null}
+            </label>
+          </div>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">{t(mm.test.lines)}</legend>
+            {lines.fields.map((line, index) => (
+              <div key={line.key} className="flex flex-wrap items-start gap-2">
+                <label className="sr-only" htmlFor={`variant-${line.key}`}>
+                  {t(mm.cell, { field: t(mm.test.variant), row: index + 1 })}
                 </label>
                 <Input
-                  id={`quantity-${line.key}`}
-                  className="w-24"
-                  inputMode="numeric"
-                  {...form.register(`lines.${index}.quantity`)}
+                  id={`variant-${line.key}`}
+                  className="w-64"
+                  {...form.register(`lines.${index}.variant_id`)}
                 />
-                {errors.lines?.[index]?.quantity?.message ? (
-                  <span role="alert" className="text-bad-fg text-xs">
-                    {errors.lines[index].quantity.message}
-                  </span>
-                ) : null}
+                <div className="flex flex-col gap-1">
+                  <label className="sr-only" htmlFor={`quantity-${line.key}`}>
+                    {t(mm.cell, { field: t(mm.test.quantity), row: index + 1 })}
+                  </label>
+                  <Input
+                    id={`quantity-${line.key}`}
+                    className="w-24"
+                    inputMode="numeric"
+                    {...form.register(`lines.${index}.quantity`)}
+                  />
+                  {errors.lines?.[index]?.quantity?.message ? (
+                    <span role="alert" className="text-bad-fg text-xs">
+                      {errors.lines[index].quantity.message}
+                    </span>
+                  ) : null}
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    lines.remove(index);
+                  }}
+                >
+                  {t(mm.test.removeLine, { row: index + 1 })}
+                </Button>
               </div>
+            ))}
+            <div>
               <Button
                 size="sm"
-                variant="ghost"
                 onClick={() => {
-                  lines.remove(index);
+                  lines.append({ variant_id: '', quantity: '1' });
                 }}
               >
-                {t(mm.test.removeLine, { row: index + 1 })}
+                {t(mm.test.addLine)}
               </Button>
             </div>
-          ))}
+          </fieldset>
           <div>
-            <Button
-              size="sm"
-              onClick={() => {
-                lines.append({ variant_id: '', quantity: '1' });
-              }}
-            >
-              {t(mm.test.addLine)}
+            <Button variant="primary" type="submit" disabled={simulate.isPending}>
+              {t(simulate.isPending ? mm.test.running : mm.test.run)}
             </Button>
           </div>
-        </fieldset>
-        {simulate.isError ? (
-          <p role="alert" className="text-bad-fg text-sm">
-            {t(mm.test.failed)}
-          </p>
-        ) : null}
+          {simulate.isError ? (
+            <p role="alert" className="text-bad-fg text-sm">
+              {t(mm.test.failed)}
+            </p>
+          ) : null}
+        </form>
         {result ? (
-          <section aria-label={t(mm.test.results)} className="flex flex-col gap-3">
-            <h3 className="text-sm font-semibold">{t(mm.test.results)}</h3>
+          <section
+            aria-label={t(mm.test.results)}
+            className="surface-card flex flex-col gap-3 overflow-x-auto p-5"
+          >
+            <h2 className="text-sm font-semibold">{t(mm.test.results)}</h2>
             {result.no_zone ? (
               <p role="status" className="bg-warn-bg text-warn-fg rounded px-3 py-2 text-sm">
                 {t(mm.test.noZone)}
@@ -325,7 +322,7 @@ export function TestShippingPanel({ open, onOpenChange }: TestShippingPanelProps
             ) : null}
           </section>
         ) : null}
-      </form>
-    </Sheet>
+      </div>
+    </>
   );
 }

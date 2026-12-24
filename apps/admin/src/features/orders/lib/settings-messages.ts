@@ -147,6 +147,10 @@ export const settingsMessages = {
 export const reasonMessages = {
   title: msg('reasons.title', 'Return & refund reasons'),
   card: msg('reasons.card', '{returns} return reasons · {refunds} refund reasons'),
+  help: msg(
+    'reasons.help',
+    'The list your team and customers choose from when they return or refund something.',
+  ),
   open: msg('reasons.open', 'Manage reasons'),
   add: msg('reasons.add', 'Add reason'),
   edit: msg('reasons.edit', 'Edit reason'),
@@ -205,12 +209,68 @@ export const reasonMessages = {
 /** F18 §12.9a orders & fulfillment overview (slice F18.18). */
 export const overviewMessages = {
   title: msg('overview.title', 'Orders & fulfillment'),
-  channels: msg('overview.channels', 'Per-channel order settings'),
+  groups: {
+    confirmation: msg('overview.group.confirmation', 'New orders'),
+    confirmationHelp: msg(
+      'overview.group.confirmation_help',
+      'What happens right after a customer places an order.',
+    ),
+    fulfillment: msg('overview.group.fulfillment', 'Fulfillment'),
+    fulfillmentHelp: msg(
+      'overview.group.fulfillment_help',
+      'What your team may ship, and when the customer is charged.',
+    ),
+    returns: msg('overview.group.returns', 'Returns'),
+    returnsHelp: msg(
+      'overview.group.returns_help',
+      'How long customers can send products back, and the reasons they choose from.',
+    ),
+  },
+  help: {
+    auto_confirm_orders: msg(
+      'overview.help.auto_confirm_orders',
+      'Off means a person confirms each order first.',
+    ),
+    allow_unpaid_orders: msg(
+      'overview.help.allow_unpaid_orders',
+      'Customers can order now and pay later, for example by bank transfer.',
+    ),
+    delete_expired_orders_after_days: msg(
+      'overview.help.delete_expired_orders_after_days',
+      'Unpaid orders that expired are removed after this long. Empty keeps them.',
+    ),
+    fulfillment_requires_approval: msg(
+      'overview.help.fulfillment_requires_approval',
+      'Someone approves each shipment before it goes out.',
+    ),
+    allow_unpaid_fulfillment: msg(
+      'overview.help.allow_unpaid_fulfillment',
+      'Ship before the money arrives, for example with cash on delivery.',
+    ),
+    capture_on_fulfillment: msg(
+      'overview.help.capture_on_fulfillment',
+      'Cards are only authorized at checkout and charged when you ship.',
+    ),
+    auto_fulfill_gift_cards: msg(
+      'overview.help.auto_fulfill_gift_cards',
+      'Gift cards are sent as soon as the order is paid.',
+    ),
+    return_window_days: msg(
+      'overview.help.return_window_days',
+      'How long after delivery a customer can ask for a return.',
+    ),
+  },
+  setting: msg('overview.setting', 'Setting'),
   channel: msg('overview.channel', 'Channel'),
   openChannel: msg('overview.open_channel', 'Open channel'),
-  applyAll: msg('overview.apply_all', 'Apply to all channels'),
-  save: msg('overview.save', 'Save changes'),
-  saved: msg('overview.saved', 'Saved.'),
+  applyAll: msg('overview.apply_all', 'Use {channel} for all'),
+  saved: msg('overview.saved', 'Order settings saved.'),
   failed: msg('overview.failed', '{channel}: {message}'),
-  noChannels: msg('overview.no_channels', 'No channels yet.'),
+  invalidDays: msg('overview.invalid_days', 'Enter a whole number of days.'),
+  noChannels: msg('overview.no_channels', 'No channels yet'),
+  noChannelsHelp: msg(
+    'overview.no_channels_help',
+    'These settings are kept per channel. Create your first channel to set them.',
+  ),
+  createChannel: msg('overview.create_channel', 'Create a channel'),
 };

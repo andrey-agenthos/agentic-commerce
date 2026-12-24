@@ -400,8 +400,6 @@ export const builderMessages = {
   },
   calendar: {
     title: b('calendar.title', 'Promotion calendar'),
-    open: b('calendar.open', 'Calendar'),
-    list: b('calendar.list', 'List'),
     previous: b('calendar.previous', 'Previous'),
     next: b('calendar.next', 'Next'),
     today: b('calendar.today', 'Today'),

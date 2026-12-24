@@ -21,6 +21,15 @@ export const uiMessages = {
     source: 'Confirmation',
   }),
   toggleSidebar: defineMessage({ key: 'ui.toggle_sidebar', source: 'Toggle sidebar' }),
+  breadcrumbs: defineMessage({ key: 'ui.breadcrumbs', source: 'Breadcrumbs' }),
+  colorChoose: defineMessage({ key: 'ui.color.choose', source: 'Pick a colour: {label}' }),
+  colorArea: defineMessage({ key: 'ui.color.area', source: 'Saturation and brightness' }),
+  colorAreaValue: defineMessage({
+    key: 'ui.color.area_value',
+    source: 'Saturation {saturation}%, brightness {brightness}%',
+  }),
+  colorHue: defineMessage({ key: 'ui.color.hue', source: 'Hue' }),
+  colorPresets: defineMessage({ key: 'ui.color.presets', source: 'Suggested colours' }),
   search: defineMessage({ key: 'ui.search', source: 'Search' }),
   noResults: defineMessage({ key: 'ui.no_results', source: 'No results.' }),
 } as const;

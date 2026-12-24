@@ -139,6 +139,8 @@ describe('discounts (F13)', () => {
   it('shows the discount settings', async () => {
     render(`${BASE}/settings/discounts`, ['discounts:read', 'discounts:write']);
     expect(await screen.findByRole('heading', { name: 'Discounts' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save settings' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Prices and gift cards' })).toBeTruthy();
+    // The save bar is there only while something is changed.
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 });

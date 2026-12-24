@@ -77,13 +77,13 @@ function render(permissions: string[], providerMissing = false) {
 describe('notification settings (F19 §12.15)', () => {
   it('lists notifications by group with channel switches, read-only for readers', async () => {
     render(['messages:read'], true);
-    const orders = await screen.findByRole('region', { name: 'Orders' });
+    const orders = await screen.findByRole('rowgroup', { name: 'Orders' });
     expect(within(orders).getByText('Order confirmation')).toBeInTheDocument();
     expect(within(orders).getByText('Enabled')).toBeInTheDocument();
     expect(
       within(orders).getByRole('switch', { name: 'Order confirmation: Email' }),
     ).toBeDisabled();
-    expect(screen.getByRole('region', { name: 'Staff' })).toBeInTheDocument();
+    expect(screen.getByRole('rowgroup', { name: 'Staff' })).toBeInTheDocument();
     expect(
       screen.getByText(
         'Order confirmation emails are not being sent. Add an email delivery extension.',

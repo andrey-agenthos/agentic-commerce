@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
+import { DataTable, DataTableBar, DataTablePage } from '../../../shared/list';
 import { AssetPicker } from '../../../shared/inputs';
 import {
   Button,
@@ -335,7 +336,7 @@ export function ImagePresetsPage() {
   };
 
   return (
-    <>
+    <DataTablePage>
       <PageHeader
         title={t(m.title)}
         actions={
@@ -351,88 +352,87 @@ export function ImagePresetsPage() {
           ) : null
         }
       />
-      <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
-        <p className="text-muted-fg text-sm">{t(m.intro)}</p>
-        <p className="num text-sm">
+      <DataTableBar>
+        <p>{t(m.intro)}</p>
+        <p className="num ml-auto">
           {t(m.pregenerateCount, { count: pregenerated, max: MAX_PREGENERATED })}
         </p>
-        {message ? (
-          <p
-            role={message.ok ? 'status' : 'alert'}
-            className={message.ok ? 'text-sm' : 'text-bad-fg text-sm'}
-          >
+      </DataTableBar>
+      {message ? (
+        <DataTableBar>
+          <p role={message.ok ? 'status' : 'alert'} className={message.ok ? '' : 'text-bad-fg'}>
             {message.text}
           </p>
-        ) : null}
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-muted-fg text-left">
-              <th className="py-1 font-normal">{t(m.name)}</th>
-              <th className="py-1 font-normal">{t(m.slug)}</th>
-              <th className="py-1 font-normal">{t(m.params)}</th>
-              <th className="py-1 font-normal" />
-              <th className="py-1 font-normal">{t(m.updated)}</th>
-              <th className="py-1 font-normal" />
+        </DataTableBar>
+      ) : null}
+      <DataTable label={t(m.title)} count={presets.length}>
+        <thead>
+          <tr>
+            <th>{t(m.name)}</th>
+            <th>{t(m.slug)}</th>
+            <th>{t(m.params)}</th>
+            <th />
+            <th>{t(m.updated)}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {presets.map((preset) => (
+            <tr key={preset.id}>
+              <td>{preset.name}</td>
+              <td>
+                <code className="num">{t(m.slugCode, { slug: preset.slug })}</code>
+              </td>
+              <td className="num">{paramsSummary(preset.params)}</td>
+              <td>
+                {preset.pregenerate ? (
+                  <StatusBadge tone="info">{t(m.pregenerate)}</StatusBadge>
+                ) : null}
+                {preset.is_system ? <StatusBadge tone="neutral">{t(m.system)}</StatusBadge> : null}
+              </td>
+              <td className="text-muted-fg">{format.date(preset.updated_at)}</td>
+              <td className="text-right">
+                {canWrite ? (
+                  <div className="flex justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t(m.edit, { name: preset.name })}
+                      onClick={() => {
+                        setDraft({ preset, copyOf: null });
+                      }}
+                    >
+                      {t(m.editShort)}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t(m.duplicate, { name: preset.name })}
+                      onClick={() => {
+                        setDraft({ preset: null, copyOf: preset });
+                      }}
+                    >
+                      {t(m.duplicateShort)}
+                    </Button>
+                    {preset.is_system ? null : (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        aria-label={t(m.delete, { name: preset.name })}
+                        onClick={() => {
+                          setDeleting(preset);
+                        }}
+                      >
+                        {t(m.deleteShort)}
+                      </Button>
+                    )}
+                  </div>
+                ) : null}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {presets.map((preset) => (
-              <tr key={preset.id} className="border-border border-t">
-                <td className="py-2">{preset.name}</td>
-                <td className="py-2">
-                  <code className="num">{t(m.slugCode, { slug: preset.slug })}</code>
-                </td>
-                <td className="num py-2">{paramsSummary(preset.params)}</td>
-                <td className="flex gap-1 py-2">
-                  {preset.pregenerate ? (
-                    <StatusBadge tone="info">{t(m.pregenerate)}</StatusBadge>
-                  ) : null}
-                  {preset.is_system ? (
-                    <StatusBadge tone="neutral">{t(m.system)}</StatusBadge>
-                  ) : null}
-                </td>
-                <td className="text-muted-fg py-2">{format.date(preset.updated_at)}</td>
-                <td className="py-2 text-right">
-                  {canWrite ? (
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        size="sm"
-                        aria-label={t(m.edit, { name: preset.name })}
-                        onClick={() => {
-                          setDraft({ preset, copyOf: null });
-                        }}
-                      >
-                        {t(m.editShort)}
-                      </Button>
-                      <Button
-                        size="sm"
-                        aria-label={t(m.duplicate, { name: preset.name })}
-                        onClick={() => {
-                          setDraft({ preset: null, copyOf: preset });
-                        }}
-                      >
-                        {t(m.duplicateShort)}
-                      </Button>
-                      {preset.is_system ? null : (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          aria-label={t(m.delete, { name: preset.name })}
-                          onClick={() => {
-                            setDeleting(preset);
-                          }}
-                        >
-                          {t(m.deleteShort)}
-                        </Button>
-                      )}
-                    </div>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </DataTable>
       {draft ? (
         <PresetEditor
           key={draft.preset?.id ?? draft.copyOf?.id ?? 'new'}
@@ -458,6 +458,6 @@ export function ImagePresetsPage() {
           if (preset) void remove(preset);
         }}
       />
-    </>
+    </DataTablePage>
   );
 }

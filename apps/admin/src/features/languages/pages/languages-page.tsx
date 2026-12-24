@@ -7,17 +7,21 @@ import {
   type EnvironmentLocale,
 } from '@commerce/contracts';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { Link, getRouteApi, useRouter } from '@tanstack/react-router';
+import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { DataTable, DataTableBar, DataTablePage } from '../../../shared/list';
+import { SettingsField } from '../../../shared/settings';
 import {
   Button,
   Checkbox,
   ConfirmDialog,
   Dialog,
+  EmptyPanel,
   Input,
   PageHeader,
+  Select,
   StatusBadge,
 } from '../../../shared/ui';
 import { languagesQuery } from '../api/queries';
@@ -25,13 +29,15 @@ import { languageMessages as m } from '../lib/messages';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
+/** Radix needs a value for the empty choice. */
+const NONE = 'none';
+
 type Editing = { mode: 'add' } | { mode: 'edit'; language: EnvironmentLocale } | null;
 
 /** F05 §12.12 Languages: the environment locales, with add, edit, activate and remove. */
 export function LanguagesPage() {
   const t = useT();
   const router = useRouter();
-  const scope = storeRoute.useParams();
   const queryClient = useQueryClient();
   const { environmentId } = storeRoute.useRouteContext();
   const { api } = router.options.context;
@@ -150,118 +156,140 @@ export function LanguagesPage() {
   );
 
   return (
-    <>
+    <DataTablePage>
       <PageHeader
         title={t(m.title)}
         actions={
-          <>
-            <Link
-              to="/$orgSlug/$storeSlug/$envSlug/translations"
-              params={{ ...scope }}
-              className="text-sm underline"
+          canWrite ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                open({ mode: 'add' });
+              }}
             >
-              {t(m.translationsLink)}
-            </Link>
-            {canWrite ? (
-              <Button
-                variant="primary"
-                onClick={() => {
-                  open({ mode: 'add' });
-                }}
-              >
-                {t(m.add)}
-              </Button>
-            ) : null}
-          </>
+              {t(m.add)}
+            </Button>
+          ) : null
         }
       />
       {problem && editing === null ? (
-        <p role="alert" className="text-bad-fg px-6 pt-4 text-sm">
-          {problem}
-        </p>
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        </DataTableBar>
       ) : null}
-      <div className="surface-card m-6 overflow-x-auto p-5">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-muted-fg text-left">
-              <th scope="col">{t(m.columns.language)}</th>
-              <th scope="col">{t(m.columns.fallback)}</th>
-              <th scope="col">{t(m.columns.active)}</th>
-              <th scope="col">{t(m.columns.channels)}</th>
-              <th scope="col">{t(m.columns.coverage)}</th>
-              {canWrite ? <th scope="col">{t(m.columns.actions)}</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((language) => (
-              <tr key={language.locale} className="border-border border-t">
-                <td className="py-2">
-                  <span className="font-medium">{language.effective_name}</span>
-                  <span className="num text-muted-fg ml-2">{language.locale}</span>
-                  {language.is_default ? (
-                    <StatusBadge tone="info">{t(m.defaultBadge)}</StatusBadge>
-                  ) : null}
-                </td>
-                <td className="num">{language.fallback_locale ?? t(m.noFallback)}</td>
-                <td>
-                  <StatusBadge tone={language.is_active ? 'ok' : 'neutral'}>
-                    {t(language.is_active ? m.yes : m.no)}
-                  </StatusBadge>
-                </td>
-                <td>{language.used_by_channels.map((channel) => channel.name).join(', ')}</td>
-                <td className="num">
-                  {language.coverage === null ? t(m.noCoverage) : `${String(language.coverage)}%`}
-                </td>
-                {canWrite ? (
-                  <td className="flex gap-2 py-1">
-                    <Button
-                      onClick={() => {
-                        open({ mode: 'edit', language });
-                      }}
-                    >
-                      {t(m.actions.edit)}
-                    </Button>
-                    {language.is_default ? null : (
-                      <>
-                        <Button
-                          disabled={toggle.isPending}
-                          onClick={() => {
-                            setProblem(null);
-                            toggle.mutate(language);
-                          }}
-                        >
-                          {t(language.is_active ? m.actions.deactivate : m.actions.activate)}
-                        </Button>
-                        {language.is_active && can(dashboard.permissions, 'translations:write') ? (
-                          <Button
-                            onClick={() => {
-                              setProblem(null);
-                              setTooLow(false);
-                              setKeepCurrent(false);
-                              setPromoting(language);
-                            }}
-                          >
-                            {t(m.makeDefault.action)}
-                          </Button>
-                        ) : null}
-                        <Button
-                          onClick={() => {
-                            setProblem(null);
-                            setRemoving(language);
-                          }}
-                        >
-                          {t(m.actions.remove)}
-                        </Button>
-                      </>
-                    )}
-                  </td>
+      <DataTableBar>
+        <p>{t(m.intro)}</p>
+        {canWrite ? null : <p>{t(m.readOnly)}</p>}
+      </DataTableBar>
+      <DataTable
+        label={t(m.title)}
+        count={data.items.length}
+        empty={
+          <EmptyPanel
+            title={t(m.emptyTitle)}
+            body={t(m.emptyBody)}
+            actions={
+              canWrite ? (
+                <Button
+                  onClick={() => {
+                    open({ mode: 'add' });
+                  }}
+                >
+                  {t(m.add)}
+                </Button>
+              ) : null
+            }
+          />
+        }
+      >
+        <thead>
+          <tr>
+            <th scope="col">{t(m.columns.language)}</th>
+            <th scope="col">{t(m.columns.fallback)}</th>
+            <th scope="col">{t(m.columns.active)}</th>
+            <th scope="col">{t(m.columns.channels)}</th>
+            <th scope="col">{t(m.columns.coverage)}</th>
+            {canWrite ? <th scope="col">{t(m.columns.actions)}</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((language) => (
+            <tr key={language.locale}>
+              <td>
+                <span className="font-medium">{language.effective_name}</span>
+                <span className="num text-muted-fg mx-2">{language.locale}</span>
+                {language.is_default ? (
+                  <StatusBadge tone="info">{t(m.defaultBadge)}</StatusBadge>
                 ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {canWrite ? null : <p className="text-muted-fg mt-3 text-sm">{t(m.readOnly)}</p>}
-      </div>
+              </td>
+              <td className="num">{language.fallback_locale ?? t(m.noFallback)}</td>
+              <td>
+                <StatusBadge tone={language.is_active ? 'ok' : 'neutral'}>
+                  {t(language.is_active ? m.yes : m.no)}
+                </StatusBadge>
+              </td>
+              <td>{language.used_by_channels.map((channel) => channel.name).join(', ')}</td>
+              <td className="num">
+                {language.coverage === null ? t(m.noCoverage) : `${String(language.coverage)}%`}
+              </td>
+              {canWrite ? (
+                <td>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      open({ mode: 'edit', language });
+                    }}
+                  >
+                    {t(m.actions.edit)}
+                  </Button>
+                  {language.is_default ? null : (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={toggle.isPending}
+                        onClick={() => {
+                          setProblem(null);
+                          toggle.mutate(language);
+                        }}
+                      >
+                        {t(language.is_active ? m.actions.deactivate : m.actions.activate)}
+                      </Button>
+                      {language.is_active && can(dashboard.permissions, 'translations:write') ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setProblem(null);
+                            setTooLow(false);
+                            setKeepCurrent(false);
+                            setPromoting(language);
+                          }}
+                        >
+                          {t(m.makeDefault.action)}
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setProblem(null);
+                          setRemoving(language);
+                        }}
+                      >
+                        {t(m.actions.remove)}
+                      </Button>
+                    </>
+                  )}
+                </td>
+              ) : null}
+            </tr>
+          ))}
+        </tbody>
+      </DataTable>
       <Dialog
         open={editing !== null}
         onOpenChange={(next) => {
@@ -284,9 +312,35 @@ export function LanguagesPage() {
         <div className="flex flex-col gap-3">
           {input('locale', m.form.locale, m.form.localeHint)}
           {input('display_name', m.form.displayName, m.form.displayNameHint)}
-          {editing?.mode === 'edit' && editing.language.is_default
-            ? null
-            : input('fallback_locale', m.form.fallback, m.form.fallbackHint)}
+          {editing?.mode === 'edit' && editing.language.is_default ? null : (
+            <SettingsField
+              id="language-fallback_locale"
+              label={t(m.form.fallback)}
+              help={t(m.form.fallbackHint)}
+            >
+              {(control) => (
+                <Select
+                  {...control}
+                  value={fields.fallback_locale === '' ? NONE : fields.fallback_locale}
+                  onValueChange={(next) => {
+                    setFields((previous) => ({
+                      ...previous,
+                      fallback_locale: next === NONE ? '' : next,
+                    }));
+                  }}
+                  options={[
+                    { value: NONE, label: t(m.noFallback) },
+                    ...data.items
+                      .filter((language) => language.locale !== fields.locale)
+                      .map((language) => ({
+                        value: language.locale,
+                        label: `${language.effective_name} (${language.locale})`,
+                      })),
+                  ]}
+                />
+              )}
+            </SettingsField>
+          )}
           {problem ? (
             <p role="alert" className="text-bad-fg text-xs">
               {problem}
@@ -344,6 +398,6 @@ export function LanguagesPage() {
           if (removing) remove.mutate(removing);
         }}
       />
-    </>
+    </DataTablePage>
   );
 }

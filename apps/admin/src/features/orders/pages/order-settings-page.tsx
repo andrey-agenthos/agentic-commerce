@@ -5,66 +5,53 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery, storeHref } from '../../dashboard';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { Button, Checkbox, Input, PageHeader } from '../../../shared/ui';
-import {
-  allReturnReasonsQuery,
-  channelOrderSettingsQuery,
-  draftChannelsQuery,
-} from '../api/queries';
-import { overviewMessages as m, reasonMessages, settingsMessages } from '../lib/settings-messages';
+import { SettingsForm, SettingsSection } from '../../../shared/settings';
+import { Button, EmptyPanel, Input, PageHeader, Switch, useToast } from '../../../shared/ui';
+import { channelOrderSettingsQuery, draftChannelsQuery } from '../api/queries';
+import { overviewMessages as m, settingsMessages } from '../lib/settings-messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/orders/');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
-type Column =
-  | { key: keyof ChannelOrderSettings; kind: 'boolean'; label: MessageDescriptor }
-  | { key: keyof ChannelOrderSettings; kind: 'days'; label: MessageDescriptor; nullable: boolean };
+type Column = {
+  key: keyof typeof m.help & keyof ChannelOrderSettings;
+  kind: 'boolean' | 'days';
+  /** A number of days that can be left empty. */
+  nullable?: boolean;
+};
 
-/** §12.9a matrix columns (the §5.14 fields of the Saleor-style overview). */
-const COLUMNS: readonly Column[] = [
+/** §12.9a settings (the §5.14 fields of the overview), grouped by the moment they matter. */
+const GROUPS: readonly {
+  title: MessageDescriptor;
+  help: MessageDescriptor;
+  columns: readonly Column[];
+}[] = [
   {
-    key: 'auto_confirm_orders',
-    kind: 'boolean',
-    label: settingsMessages.fields.auto_confirm_orders,
+    title: m.groups.confirmation,
+    help: m.groups.confirmationHelp,
+    columns: [
+      { key: 'auto_confirm_orders', kind: 'boolean' },
+      { key: 'allow_unpaid_orders', kind: 'boolean' },
+      { key: 'delete_expired_orders_after_days', kind: 'days', nullable: true },
+    ],
   },
   {
-    key: 'auto_fulfill_gift_cards',
-    kind: 'boolean',
-    label: settingsMessages.fields.auto_fulfill_gift_cards,
+    title: m.groups.fulfillment,
+    help: m.groups.fulfillmentHelp,
+    columns: [
+      { key: 'fulfillment_requires_approval', kind: 'boolean' },
+      { key: 'allow_unpaid_fulfillment', kind: 'boolean' },
+      { key: 'capture_on_fulfillment', kind: 'boolean' },
+      { key: 'auto_fulfill_gift_cards', kind: 'boolean' },
+    ],
   },
   {
-    key: 'allow_unpaid_orders',
-    kind: 'boolean',
-    label: settingsMessages.fields.allow_unpaid_orders,
-  },
-  {
-    key: 'delete_expired_orders_after_days',
-    kind: 'days',
-    nullable: true,
-    label: settingsMessages.fields.delete_expired_orders_after_days,
-  },
-  {
-    key: 'fulfillment_requires_approval',
-    kind: 'boolean',
-    label: settingsMessages.fields.fulfillment_requires_approval,
-  },
-  {
-    key: 'allow_unpaid_fulfillment',
-    kind: 'boolean',
-    label: settingsMessages.fields.allow_unpaid_fulfillment,
-  },
-  {
-    key: 'capture_on_fulfillment',
-    kind: 'boolean',
-    label: settingsMessages.fields.capture_on_fulfillment,
-  },
-  {
-    key: 'return_window_days',
-    kind: 'days',
-    nullable: false,
-    label: settingsMessages.fields.return_window_days,
+    title: m.groups.returns,
+    help: m.groups.returnsHelp,
+    columns: [{ key: 'return_window_days', kind: 'days' }],
   },
 ];
+const COLUMNS = GROUPS.flatMap((group) => group.columns);
 
 type Cell = boolean | string;
 type Edits = Record<string, Record<string, Cell>>;
@@ -92,7 +79,6 @@ export function OrderSettingsPage() {
   const client = { ...api, environmentId };
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: channels } = useSuspenseQuery(draftChannelsQuery(api, environmentId));
-  const { data: reasons } = useSuspenseQuery(allReturnReasonsQuery(api, environmentId));
   const settings = useSuspenseQueries({
     queries: channels.items.map((channel) =>
       channelOrderSettingsQuery(api, environmentId, channel.id),
@@ -101,14 +87,13 @@ export function OrderSettingsPage() {
   const writable = can(dashboard.permissions, 'orders:settings');
   const [edits, setEdits] = useState<Edits>({});
   const [problems, setProblems] = useState<string[]>([]);
-  const [saved, setSaved] = useState(false);
+  const { show } = useToast();
   const [busy, setBusy] = useState(false);
   const base = storeHref({ orgSlug, storeSlug, envSlug });
 
   const cell = (channelId: string, column: Column, row: ChannelOrderSettings) =>
     edits[channelId]?.[column.key] ?? cellOf(column, row);
   const edit = (channelIds: readonly string[], column: Column, value: Cell) => {
-    setSaved(false);
     setEdits((current) => {
       const next = { ...current };
       for (const id of channelIds) next[id] = { ...next[id], [column.key]: value };
@@ -155,141 +140,150 @@ export function OrderSettingsPage() {
     }
     await queryClient.invalidateQueries({ queryKey: ['channel_order_settings.get'] });
     setProblems(failed);
-    setSaved(failed.length === 0);
+    if (failed.length === 0) show({ message: t(m.saved) });
     setBusy(false);
   };
 
   const ids = channels.items.map((channel) => channel.id);
-  const returnCount = reasons.items.filter((reason) => reason.applies_to !== 'refund').length;
-  const refundCount = reasons.items.filter((reason) => reason.applies_to !== 'return').length;
+  const channelOf = (id: string) => channels.items.find((channel) => channel.id === id);
   const go = (href: string) => (event: React.MouseEvent) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
     void router.navigate({ href });
   };
+  const linkClass = 'underline-offset-2 hover:underline';
+
+  const settingRow = (column: Column) => {
+    const label = t(settingsMessages.fields[column.key]);
+    const first = settings[0];
+    return (
+      <tr key={column.key} className="align-top">
+        <th scope="row" className="bg-bg sticky left-0 min-w-56 px-5 py-3 text-left font-normal">
+          <span className="font-medium">{label}</span>
+          <span className="text-muted-fg block text-xs leading-relaxed">
+            {t(m.help[column.key])}
+          </span>
+          {writable && first && settings.length > 1 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-fg -ml-2.5 text-xs font-normal"
+              onClick={() => {
+                edit(ids, column, cell(first.channel_id, column, first));
+              }}
+            >
+              {t(m.applyAll, { channel: channelOf(first.channel_id)?.name ?? '' })}
+            </Button>
+          ) : null}
+        </th>
+        {settings.map((row) => {
+          const value = cell(row.channel_id, column, row);
+          const name = `${channelOf(row.channel_id)?.name ?? ''}: ${label}`;
+          const bad = payloadOf(column, value) === undefined;
+          return (
+            <td key={row.channel_id} className="px-3 py-3">
+              {column.kind === 'boolean' ? (
+                <Switch
+                  aria-label={name}
+                  checked={value as boolean}
+                  disabled={!writable}
+                  onCheckedChange={(checked) => {
+                    edit([row.channel_id], column, checked);
+                  }}
+                />
+              ) : (
+                <div className="flex w-32 flex-col gap-1">
+                  <Input
+                    aria-label={name}
+                    className="w-24"
+                    inputMode="numeric"
+                    disabled={!writable}
+                    placeholder={column.nullable ? t(settingsMessages.never) : undefined}
+                    aria-invalid={bad ? true : undefined}
+                    value={value as string}
+                    onChange={(event) => {
+                      edit([row.channel_id], column, event.target.value);
+                    }}
+                  />
+                  {bad ? <span className="text-bad-fg text-xs">{t(m.invalidDays)}</span> : null}
+                </div>
+              )}
+            </td>
+          );
+        })}
+      </tr>
+    );
+  };
+
   return (
     <>
-      <PageHeader
-        title={t(m.title)}
-        actions={
-          writable ? (
-            <Button
-              variant="primary"
-              disabled={busy || changes.length === 0 || invalid}
-              onClick={() => void save()}
+      <PageHeader title={t(m.title)} />
+      <SettingsForm
+        dirty={changes.length > 0}
+        saving={busy}
+        writable={writable}
+        error={problems.length === 0 ? null : problems.join(' ')}
+        errorCount={changes.filter((change) => !change.valid).length}
+        onSubmit={() => {
+          if (!invalid) void save();
+        }}
+        onDiscard={() => {
+          setEdits({});
+          setProblems([]);
+        }}
+      >
+        {channels.items.length === 0 ? (
+          <div className="surface-card">
+            <EmptyPanel
+              title={t(m.noChannels)}
+              body={t(m.noChannelsHelp)}
+              actions={
+                <Button
+                  onClick={() => {
+                    void router.navigate({ href: `${base}/settings/channels/new` });
+                  }}
+                >
+                  {t(m.createChannel)}
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          GROUPS.map((group) => (
+            <SettingsSection
+              key={group.title.key}
+              title={t(group.title)}
+              description={t(group.help)}
             >
-              {t(m.save)}
-            </Button>
-          ) : null
-        }
-      />
-      <div className="flex flex-col gap-4 p-6 text-sm">
-        <section className="surface-card flex flex-col gap-2 p-5">
-          <h2 className="font-semibold">{t(m.channels)}</h2>
-          {channels.items.length === 0 ? <p>{t(m.noChannels)}</p> : null}
-          <div className="overflow-x-auto">
-            <table className="min-w-full">
-              <thead className="text-muted-fg text-left align-bottom">
-                <tr>
-                  <th className="bg-bg sticky left-0 py-1 pr-3 font-normal">{t(m.channel)}</th>
-                  {COLUMNS.map((column) => (
-                    <th key={column.key} className="px-2 py-1 font-normal">
-                      <div>{t(column.label)}</div>
-                      {writable && settings[0] ? (
-                        <Button
-                          variant="ghost"
-                          onClick={() => {
-                            const first = settings[0];
-                            if (first) edit(ids, column, cell(first.channel_id, column, first));
-                          }}
-                        >
-                          {t(m.applyAll)}
-                        </Button>
-                      ) : null}
-                    </th>
-                  ))}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {settings.map((row) => {
-                  const channel = channels.items.find((entry) => entry.id === row.channel_id);
-                  const href = `${base}/settings/channels/${row.channel_id}?tab=orders`;
-                  return (
-                    <tr key={row.channel_id} className="border-border border-t">
-                      <td className="bg-bg sticky left-0 py-2 pr-3">
-                        <div className="font-medium">{channel?.name}</div>
-                        <div className="text-muted-fg">{channel?.currency_code}</div>
-                      </td>
-                      {COLUMNS.map((column) => {
-                        const value = cell(row.channel_id, column, row);
-                        const label = `${channel?.name ?? ''}: ${t(column.label)}`;
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-border border-b text-left align-bottom text-xs">
+                      <th className="bg-bg text-muted-fg sticky left-0 px-5 py-2.5 font-medium">
+                        {t(m.setting)}
+                      </th>
+                      {settings.map((row) => {
+                        const href = `${base}/settings/channels/${row.channel_id}?tab=orders`;
                         return (
-                          <td key={column.key} className="px-2 py-2">
-                            {column.kind === 'boolean' ? (
-                              <Checkbox
-                                aria-label={label}
-                                checked={value as boolean}
-                                disabled={!writable}
-                                onCheckedChange={(checked) => {
-                                  edit([row.channel_id], column, checked);
-                                }}
-                              />
-                            ) : (
-                              <Input
-                                aria-label={label}
-                                inputMode="numeric"
-                                className="w-20"
-                                disabled={!writable}
-                                placeholder={
-                                  column.nullable ? t(settingsMessages.never) : undefined
-                                }
-                                aria-invalid={payloadOf(column, value) === undefined}
-                                value={value as string}
-                                onChange={(event) => {
-                                  edit([row.channel_id], column, event.target.value);
-                                }}
-                              />
-                            )}
-                          </td>
+                          <th key={row.channel_id} className="px-3 py-2.5 font-medium">
+                            <a className={linkClass} href={href} onClick={go(href)}>
+                              {channelOf(row.channel_id)?.name}
+                            </a>
+                            <span className="text-muted-fg ml-1.5 font-normal">
+                              {channelOf(row.channel_id)?.currency_code}
+                            </span>
+                          </th>
                         );
                       })}
-                      <td className="py-2 pl-2">
-                        <a
-                          className="underline-offset-2 hover:underline"
-                          href={href}
-                          onClick={go(href)}
-                        >
-                          {t(m.openChannel)}
-                        </a>
-                      </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {problems.map((problem) => (
-            <p key={problem} role="alert" className="text-bad-fg">
-              {problem}
-            </p>
-          ))}
-          {saved ? <p role="status">{t(m.saved)}</p> : null}
-        </section>
-        <section className="surface-card flex flex-col gap-1 p-5">
-          <h2 className="font-semibold">{t(reasonMessages.title)}</h2>
-          <p className="text-muted-fg">
-            {t(reasonMessages.card, { returns: returnCount, refunds: refundCount })}
-          </p>
-          <a
-            className="underline-offset-2 hover:underline"
-            href={`${base}/settings/orders/reasons`}
-            onClick={go(`${base}/settings/orders/reasons`)}
-          >
-            {t(reasonMessages.open)}
-          </a>
-        </section>
-      </div>
+                  </thead>
+                  <tbody className="divide-border divide-y">{group.columns.map(settingRow)}</tbody>
+                </table>
+              </div>
+            </SettingsSection>
+          ))
+        )}
+      </SettingsForm>
     </>
   );
 }

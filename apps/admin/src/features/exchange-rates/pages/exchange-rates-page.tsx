@@ -1,6 +1,5 @@
 import { ApiRequestError, callOperation } from '@commerce/api-client';
 import {
-  exchangeRateCreate,
   exchangeRateDelete,
   exchangeRateSettingsUpdate,
   exchangeRateSyncNow,
@@ -12,45 +11,56 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { CurrencySelect, TimeSelect } from '../../../shared/inputs';
+import { DataTable, DataTableBar, DataTablePage } from '../../../shared/list';
+import {
+  SettingsField,
+  SettingsForm,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch,
+} from '../../../shared/settings';
 import {
   Button,
   ConfirmDialog,
-  Dialog,
-  Checkbox,
-  Input,
+  EmptyPanel,
   PageHeader,
   Select,
   StatusBadge,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  useToast,
 } from '../../../shared/ui';
 import { exchangeRateSettingsQuery, exchangeRatesQuery } from '../api/queries';
+import { ManualRateDialog } from '../components/manual-rate-dialog';
+import { PairsField, pairLabel } from '../components/pairs-field';
 import { exchangeRateMessages as m } from '../lib/messages';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
+const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates');
 const PROVIDERS = ['manual', 'ecb', 'nbp', 'fixer', 'openexchangerates', 'integration'] as const;
 const SCHEDULES = ['off', 'hourly', 'daily'] as const;
 
-const pairLabel = (base: string, quote: string) => [base, quote].join('/');
-
-const parsePairs = (text: string): [string, string][] | null => {
-  const parts = text
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part !== '');
-  const pairs: [string, string][] = [];
-  for (const part of parts) {
-    const match = /^([A-Za-z]{3})\/([A-Za-z]{3})$/.exec(part);
-    if (!match) return null;
-    pairs.push([(match[1] ?? '').toUpperCase(), (match[2] ?? '').toUpperCase()]);
-  }
-  return pairs;
-};
+const valuesOf = (settings: ExchangeRateSettings) => ({
+  provider: settings.provider,
+  base_currency: settings.base_currency ?? '',
+  sync_schedule: settings.sync_schedule,
+  sync_time_local: settings.sync_time_local ?? '',
+  pairs: settings.pairs,
+  derive_inverse: settings.derive_inverse,
+  derive_cross_via_base: settings.derive_cross_via_base,
+});
 
 /** F05 §12.9 Exchange rates: rate source settings, the rate history, manual rates and sync. */
 export function ExchangeRatesPage() {
   const t = useT();
+  const { show } = useToast();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { environmentId } = storeRoute.useRouteContext();
+  const { tab } = route.useSearch();
+  const navigate = route.useNavigate();
   const { api } = router.options.context;
   const client = { ...api, environmentId };
   const { data: settings } = useSuspenseQuery(exchangeRateSettingsQuery(api, environmentId));
@@ -58,21 +68,15 @@ export function ExchangeRatesPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'settings:write');
 
-  const [form, setForm] = useState(() => ({
-    provider: settings.provider,
-    base_currency: settings.base_currency ?? '',
-    sync_schedule: settings.sync_schedule,
-    sync_time_local: settings.sync_time_local ?? '',
-    pairs: settings.pairs.map(([base, quote]) => `${base}/${quote}`).join(', '),
-    derive_inverse: settings.derive_inverse,
-    derive_cross_via_base: settings.derive_cross_via_base,
-  }));
-  const [saved, setSaved] = useState(false);
+  const [form, setForm] = useState(() => valuesOf(settings));
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [manual, setManual] = useState({ base: '', quote: '', rate: '', note: '' });
   const [removing, setRemoving] = useState<ExchangeRate | null>(null);
+  const dirty = JSON.stringify(form) !== JSON.stringify(valuesOf(settings));
+  const set = (patch: Partial<typeof form>) => {
+    setForm((current) => ({ ...current, ...patch }));
+  };
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: exchangeRatesQuery(api, environmentId).queryKey });
@@ -81,52 +85,24 @@ export function ExchangeRatesPage() {
   };
 
   const save = useMutation({
-    mutationFn: () => {
-      const pairs = parsePairs(form.pairs);
-      if (pairs === null) throw new Error('pairs');
-      const patch: Partial<ExchangeRateSettings> = {
-        provider: form.provider,
-        base_currency: form.base_currency.trim() === '' ? null : form.base_currency.trim(),
-        sync_schedule: form.sync_schedule,
-        sync_time_local: form.sync_time_local.trim() === '' ? null : form.sync_time_local.trim(),
-        pairs,
-        derive_inverse: form.derive_inverse,
-        derive_cross_via_base: form.derive_cross_via_base,
-      };
-      return callOperation(client, exchangeRateSettingsUpdate, patch);
+    mutationFn: () =>
+      callOperation(client, exchangeRateSettingsUpdate, {
+        ...form,
+        base_currency: form.base_currency === '' ? null : form.base_currency,
+        sync_time_local: form.sync_time_local === '' ? null : form.sync_time_local,
+      }),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(exchangeRateSettingsQuery(api, environmentId).queryKey, saved);
+      setForm(valuesOf(saved));
+      show({ message: t(m.settings.saved) });
     },
-    onSuccess: async () => {
-      setSaved(true);
-      await queryClient.invalidateQueries({
-        queryKey: exchangeRateSettingsQuery(api, environmentId).queryKey,
-      });
-    },
-    onError: (error) => {
-      setSaved(false);
-      if (error instanceof Error && error.message === 'pairs')
-        setProblem(t(m.settings.invalidPairs));
-      else failure(error);
-    },
+    onError: failure,
   });
   const sync = useMutation({
     mutationFn: () => callOperation(client, exchangeRateSyncNow, {}),
     onSuccess: async (result) => {
       setNotice(t(m.synced, { inserted: result.inserted, anomalies: result.anomalies }));
       await refresh();
-    },
-    onError: failure,
-  });
-  const create = useMutation({
-    mutationFn: () =>
-      callOperation(client, exchangeRateCreate, {
-        base: manual.base.trim().toUpperCase(),
-        quote: manual.quote.trim().toUpperCase(),
-        rate: manual.rate.trim(),
-        ...(manual.note.trim() === '' ? {} : { note: manual.note.trim() }),
-      }),
-    onSuccess: async () => {
-      await refresh();
-      setAdding(false);
     },
     onError: failure,
   });
@@ -144,32 +120,12 @@ export function ExchangeRatesPage() {
     onError: failure,
   });
 
-  const field = (id: string, label: typeof m.settings.provider, control: React.ReactNode) => (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium">
-        {t(label)}
-      </label>
-      {control}
-    </div>
-  );
-  const text = (id: string, value: string, set: (next: string) => void, disabled = !canWrite) => (
-    <Input
-      id={id}
-      value={value}
-      disabled={disabled}
-      onChange={(event) => {
-        setSaved(false);
-        set(event.target.value);
-      }}
-    />
-  );
-
   return (
-    <>
+    <DataTablePage>
       <PageHeader
         title={t(m.title)}
         actions={
-          canWrite ? (
+          canWrite && tab === 'rates' ? (
             <>
               <Button
                 disabled={sync.isPending}
@@ -185,7 +141,6 @@ export function ExchangeRatesPage() {
                 variant="primary"
                 onClick={() => {
                   setProblem(null);
-                  setManual({ base: '', quote: '', rate: '', note: '' });
                   setAdding(true);
                 }}
               >
@@ -194,149 +149,216 @@ export function ExchangeRatesPage() {
             </>
           ) : null
         }
-      />
-      {problem && !adding ? (
-        <p role="alert" className="text-bad-fg px-6 pt-4 text-sm">
-          {problem}
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="px-6 pt-4 text-sm">
-          {notice}
-        </p>
-      ) : null}
-      <section className="surface-card m-6 flex max-w-2xl flex-col gap-3 p-5">
-        <h2 className="text-sm font-semibold">{t(m.settings.heading)}</h2>
-        {field(
-          'xr-provider',
-          m.settings.provider,
-          <Select
-            id="xr-provider"
-            value={form.provider}
-            disabled={!canWrite}
-            onValueChange={(next) => {
-              setSaved(false);
-              setForm({ ...form, provider: next as typeof form.provider });
+      >
+        <Tabs
+          value={tab}
+          onValueChange={(value) => {
+            setProblem(null);
+            void navigate({ search: { tab: value === 'settings' ? 'settings' : 'rates' } });
+          }}
+        >
+          <TabsList aria-label={t(m.title)}>
+            <TabsTrigger value="rates">{t(m.tabs.rates)}</TabsTrigger>
+            <TabsTrigger value="settings">{t(m.tabs.settings)}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </PageHeader>
+      {tab === 'settings' ? (
+        <div className="bg-canvas min-h-0 flex-1 overflow-y-auto">
+          <SettingsForm
+            dirty={dirty}
+            saving={save.isPending}
+            writable={canWrite}
+            error={problem}
+            onSubmit={() => {
+              setProblem(null);
+              save.mutate();
             }}
-            options={PROVIDERS.map((provider) => ({
-              value: provider,
-              label: t(m.providers[provider]),
-            }))}
-          />,
-        )}
-        {field(
-          'xr-base',
-          m.settings.baseCurrency,
-          text('xr-base', form.base_currency, (next) => {
-            setForm({ ...form, base_currency: next.toUpperCase() });
-          }),
-        )}
-        {field(
-          'xr-schedule',
-          m.settings.schedule,
-          <Select
-            id="xr-schedule"
-            value={form.sync_schedule}
-            disabled={!canWrite}
-            onValueChange={(next) => {
-              setSaved(false);
-              setForm({ ...form, sync_schedule: next as typeof form.sync_schedule });
+            onDiscard={() => {
+              setForm(valuesOf(settings));
+              setProblem(null);
             }}
-            options={SCHEDULES.map((schedule) => ({
-              value: schedule,
-              label: t(m.schedules[schedule]),
-            }))}
-          />,
-        )}
-        {field(
-          'xr-time',
-          m.settings.time,
-          text('xr-time', form.sync_time_local, (next) => {
-            setForm({ ...form, sync_time_local: next });
-          }),
-        )}
-        {field(
-          'xr-pairs',
-          m.settings.pairs,
-          text('xr-pairs', form.pairs, (next) => {
-            setForm({ ...form, pairs: next });
-          }),
-        )}
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox
-            checked={form.derive_inverse}
-            disabled={!canWrite}
-            onCheckedChange={(checked) => {
-              setSaved(false);
-              setForm({ ...form, derive_inverse: checked });
-            }}
-          />
-          {t(m.settings.deriveInverse)}
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox
-            checked={form.derive_cross_via_base}
-            disabled={!canWrite}
-            onCheckedChange={(checked) => {
-              setSaved(false);
-              setForm({ ...form, derive_cross_via_base: checked });
-            }}
-          />
-          {t(m.settings.deriveCross)}
-        </label>
-        {canWrite ? (
-          <div className="flex items-center gap-3">
-            <Button
-              variant="primary"
-              disabled={save.isPending}
-              onClick={() => {
-                setProblem(null);
-                save.mutate();
-              }}
-            >
-              {t(m.settings.save)}
-            </Button>
-            {saved ? <span role="status">{t(m.settings.saved)}</span> : null}
-          </div>
-        ) : (
-          <p className="text-muted-fg text-sm">{t(m.readOnly)}</p>
-        )}
-      </section>
-      <section className="surface-card m-6 overflow-x-auto p-5">
-        <h2 className="mb-2 text-sm font-semibold">{t(m.rates.heading)}</h2>
-        {rates.items.length === 0 ? (
-          <p className="text-muted-fg text-sm">{t(m.rates.empty)}</p>
-        ) : (
-          <table className="w-full text-sm">
+          >
+            <SettingsSection title={t(m.settings.heading)} description={t(m.settings.headingHelp)}>
+              <SettingsRow columns={2}>
+                <SettingsField
+                  id="xr-provider"
+                  label={t(m.settings.provider)}
+                  help={t(m.settings.providerHelp)}
+                >
+                  {(control) => (
+                    <Select
+                      {...control}
+                      value={form.provider}
+                      disabled={!canWrite}
+                      onValueChange={(next) => {
+                        set({ provider: next as typeof form.provider });
+                      }}
+                      options={PROVIDERS.map((provider) => ({
+                        value: provider,
+                        label: t(m.providers[provider]),
+                      }))}
+                    />
+                  )}
+                </SettingsField>
+                <SettingsField
+                  id="xr-base"
+                  label={t(m.settings.baseCurrency)}
+                  help={t(m.settings.baseHelp)}
+                >
+                  {(control) => (
+                    <CurrencySelect
+                      {...control}
+                      api={client}
+                      label={t(m.settings.baseCurrency)}
+                      value={form.base_currency}
+                      disabled={!canWrite}
+                      onChange={(next) => {
+                        set({ base_currency: next });
+                      }}
+                    />
+                  )}
+                </SettingsField>
+              </SettingsRow>
+            </SettingsSection>
+            {form.provider === 'manual' ? null : (
+              <SettingsSection
+                title={t(m.settings.syncHeading)}
+                description={t(m.settings.syncHelp)}
+              >
+                <SettingsRow columns={2}>
+                  <SettingsField id="xr-schedule" label={t(m.settings.schedule)}>
+                    {(control) => (
+                      <Select
+                        {...control}
+                        value={form.sync_schedule}
+                        disabled={!canWrite}
+                        onValueChange={(next) => {
+                          set({ sync_schedule: next as typeof form.sync_schedule });
+                        }}
+                        options={SCHEDULES.map((schedule) => ({
+                          value: schedule,
+                          label: t(m.schedules[schedule]),
+                        }))}
+                      />
+                    )}
+                  </SettingsField>
+                  {form.sync_schedule === 'daily' ? (
+                    <SettingsField
+                      id="xr-time"
+                      label={t(m.settings.time)}
+                      help={t(m.settings.timeHelp)}
+                    >
+                      {(control) => (
+                        <TimeSelect
+                          {...control}
+                          noneLabel={t(m.settings.noTime)}
+                          value={form.sync_time_local}
+                          disabled={!canWrite}
+                          onValueChange={(next) => {
+                            set({ sync_time_local: next });
+                          }}
+                        />
+                      )}
+                    </SettingsField>
+                  ) : null}
+                </SettingsRow>
+                <SettingsRow>
+                  <PairsField
+                    client={client}
+                    pairs={form.pairs}
+                    disabled={!canWrite}
+                    onChange={(pairs) => {
+                      set({ pairs });
+                    }}
+                  />
+                </SettingsRow>
+              </SettingsSection>
+            )}
+            <SettingsSection title={t(m.settings.derived)} description={t(m.settings.derivedHelp)}>
+              <SettingsRow>
+                <SettingsSwitch
+                  id="xr-inverse"
+                  label={t(m.settings.deriveInverse)}
+                  help={t(m.settings.inverseHelp)}
+                  checked={form.derive_inverse}
+                  disabled={!canWrite}
+                  onCheckedChange={(checked) => {
+                    set({ derive_inverse: checked });
+                  }}
+                />
+              </SettingsRow>
+              <SettingsRow>
+                <SettingsSwitch
+                  id="xr-cross"
+                  label={t(m.settings.deriveCross)}
+                  help={t(m.settings.crossHelp)}
+                  checked={form.derive_cross_via_base}
+                  disabled={!canWrite}
+                  onCheckedChange={(checked) => {
+                    set({ derive_cross_via_base: checked });
+                  }}
+                />
+              </SettingsRow>
+            </SettingsSection>
+          </SettingsForm>
+        </div>
+      ) : (
+        <>
+          <DataTableBar>
+            <p>{t(m.rates.headingHelp)}</p>
+          </DataTableBar>
+          {notice ? (
+            <DataTableBar>
+              <p role="status" className="text-ok-fg">
+                {notice}
+              </p>
+            </DataTableBar>
+          ) : null}
+          {problem && !adding ? (
+            <DataTableBar>
+              <p role="alert" className="text-bad-fg">
+                {problem}
+              </p>
+            </DataTableBar>
+          ) : null}
+          <DataTable
+            label={t(m.rates.heading)}
+            count={rates.items.length}
+            empty={<EmptyPanel title={t(m.rates.empty)} body={t(m.rates.emptyHelp)} />}
+          >
             <thead>
-              <tr className="text-muted-fg text-left">
-                <th scope="col">{t(m.rates.pair)}</th>
-                <th scope="col">{t(m.rates.rate)}</th>
-                <th scope="col">{t(m.rates.source)}</th>
-                <th scope="col">{t(m.rates.date)}</th>
-                <th scope="col">{t(m.rates.note)}</th>
-                {canWrite ? <th scope="col" /> : null}
+              <tr>
+                <th>{t(m.rates.pair)}</th>
+                <th>{t(m.rates.rate)}</th>
+                <th>{t(m.rates.source)}</th>
+                <th>{t(m.rates.date)}</th>
+                <th>{t(m.rates.note)}</th>
+                {canWrite ? <th /> : null}
               </tr>
             </thead>
             <tbody>
               {rates.items.map((row) => (
-                <tr
-                  key={`${row.base_currency}${row.quote_currency}${row.effective_from}`}
-                  className="border-border border-t"
-                >
-                  <td className="num py-2">{pairLabel(row.base_currency, row.quote_currency)}</td>
+                <tr key={`${row.base_currency}${row.quote_currency}${row.effective_from}`}>
+                  <td className="num whitespace-nowrap">
+                    {pairLabel(row.base_currency, row.quote_currency)}
+                  </td>
                   <td className="num">
-                    {row.rate}
-                    {row.anomaly ? (
-                      <StatusBadge tone="warn">{t(m.rates.anomaly)}</StatusBadge>
-                    ) : null}
+                    <span className="flex flex-wrap items-center gap-2">
+                      {row.rate}
+                      {row.anomaly ? (
+                        <StatusBadge tone="warn">{t(m.rates.anomaly)}</StatusBadge>
+                      ) : null}
+                    </span>
                   </td>
                   <td>{t(m.rates.sources[row.source])}</td>
-                  <td className="num">{row.effective_on}</td>
+                  <td className="num whitespace-nowrap">{row.effective_on}</td>
                   <td>{row.note ?? ''}</td>
                   {canWrite ? (
-                    <td>
+                    <td className="text-right">
                       <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={() => {
                           setProblem(null);
                           setRemoving(row);
@@ -349,94 +371,26 @@ export function ExchangeRatesPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        )}
-      </section>
-      <Dialog
-        open={adding}
-        onOpenChange={setAdding}
-        title={t(m.form.title)}
-        footer={
-          <Button
-            variant="primary"
-            disabled={
-              create.isPending ||
-              manual.base.trim() === '' ||
-              manual.quote.trim() === '' ||
-              manual.rate.trim() === ''
-            }
-            onClick={() => {
-              setProblem(null);
-              create.mutate();
-            }}
-          >
-            {t(m.actions.save)}
-          </Button>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          {field(
-            'xr-new-base',
-            m.form.base,
-            text(
-              'xr-new-base',
-              manual.base,
-              (next) => {
-                setManual({ ...manual, base: next });
-              },
-              false,
-            ),
-          )}
-          {field(
-            'xr-new-quote',
-            m.form.quote,
-            text(
-              'xr-new-quote',
-              manual.quote,
-              (next) => {
-                setManual({ ...manual, quote: next });
-              },
-              false,
-            ),
-          )}
-          {field(
-            'xr-new-rate',
-            m.form.rate,
-            text(
-              'xr-new-rate',
-              manual.rate,
-              (next) => {
-                setManual({ ...manual, rate: next });
-              },
-              false,
-            ),
-          )}
-          {field(
-            'xr-new-note',
-            m.form.note,
-            text(
-              'xr-new-note',
-              manual.note,
-              (next) => {
-                setManual({ ...manual, note: next });
-              },
-              false,
-            ),
-          )}
-          {problem ? (
-            <p role="alert" className="text-bad-fg text-xs">
-              {problem}
-            </p>
-          ) : null}
-        </div>
-      </Dialog>
+          </DataTable>
+        </>
+      )}
+      {adding ? (
+        <ManualRateDialog
+          client={client}
+          timeZone={dashboard.store_settings.timezone}
+          onClose={() => {
+            setAdding(false);
+          }}
+          onSaved={refresh}
+        />
+      ) : null}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(next) => {
           if (!next) setRemoving(null);
         }}
         title={t(m.remove.title, {
-          pair: removing ? `${removing.base_currency}/${removing.quote_currency}` : '',
+          pair: removing ? pairLabel(removing.base_currency, removing.quote_currency) : '',
         })}
         body={t(m.remove.body)}
         confirmLabel={t(m.actions.delete)}
@@ -445,6 +399,6 @@ export function ExchangeRatesPage() {
           if (removing) remove.mutate(removing);
         }}
       />
-    </>
+    </DataTablePage>
   );
 }

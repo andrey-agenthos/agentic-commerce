@@ -3668,9 +3668,13 @@ List columns: Name, Channel, Status, Audience size, Send time (with "recipient t
 - **Languages**: per sales channel row — Channel, Mode (*Follow customer language* / *Always send in*), Language select (channel locales only), sample "A Polish shopper on shop.de receives: Deutsch"; links to template locales missing for a forced language (warning "Order confirmed has no de-DE version — falls back to en").
 - **Variables**: key/value table with per-locale values (locale switcher), usage count ("used in 7 templates"), copy `{{ vars.key }}` button; deleting a used key → confirm listing templates that will render it empty.
 
+**Implementation note (2026-12-24).** Six tabs, so that lists and forms do not share a page: *Services* (a full-size table grouped by channel), *Addresses*, *Email types*, *Preferences* (form), *Limits* (table; add and edit in a dialog) and *Quiet hours* (form).
+
 ### 12.15 Transactional notifications
 
 Grouped table (Account, Orders, Payments, Shipping, Returns, Gift cards, Stock, Reviews, Loyalty, Staff): Name, Trigger description, Channels (toggle per channel), Template (link "Edit"), Status (Enabled / Disabled / Superseded by recipe "Back in stock" link), per-sales-channel override indicator. Detail drawer: enable per channel, template choice, sender, delay, conditions (e.g. high-value threshold per currency), staff recipients, BCC, attach invoice, "Send test" with a recent real order, "Resend for order…". Warning modal when disabling order confirmation (BR-F19-103).
+
+**Implementation note (2026-12-24).** One full-size table with a heading row per group.
 
 ### 12.16 Deliverability dashboard
 
@@ -3692,6 +3696,8 @@ Message log: filters (status, drop reason, channel, source, date, person), colum
 - **Tracking health** (default tab once events arrive): overall status chip; one row per check (§8.2.8) with value, threshold, 7-day sparkline, status and "How to fix" link; channel selector; per-event table (event, source mix storefront/auto/server, volume 7 d, superseded, consent drops, schema warnings, last seen); SDK versions in use with deprecation badges.
 - **Auto-capture**: list of auto-capturable events with a Server / Client / Both selector per event (warning on *Both*: "Events will be counted twice"), master switch, and which Storefront API call records each event.
 - **Live event debugger**: stream of the last 200 events for the environment (or one visitor id / session id), with source, ingestion result and raw JSON.
+
+**Implementation note (2026-12-24).** Attributes and events are full-size tables; the event search and kind filter are in the bar above the table.
 
 ### 12.20 Global UX rules
 

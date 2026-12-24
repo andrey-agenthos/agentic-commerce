@@ -5,7 +5,12 @@ const m = (key: string, source: string) => defineMessage({ key: `languages.${key
 export const languageMessages = {
   title: m('title', 'Languages'),
   add: m('add', 'Add language'),
-  translationsLink: m('translations_link', 'Translations'),
+  intro: m(
+    'intro',
+    'The languages of your products, pages and messages. The default language is the one you write in. Shoppers see it where a translation is missing.',
+  ),
+  emptyTitle: m('empty_title', 'No languages yet'),
+  emptyBody: m('empty_body', 'Add the languages your customers read.'),
   columns: {
     language: m('column.language', 'Language'),
     default: m('column.default', 'Default'),

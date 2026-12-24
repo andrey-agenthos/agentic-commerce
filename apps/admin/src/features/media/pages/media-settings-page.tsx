@@ -6,11 +6,21 @@ import {
   type MediaSettings,
 } from '@commerce/contracts';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { getRouteApi } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Controller, useForm, type Control } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
+import {
+  SettingsField,
+  SettingsForm,
+  SettingsNumber,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch,
+  inRange,
+  settingsLayoutMessages,
+} from '../../../shared/settings';
 import {
   Button,
   Checkbox,
@@ -18,11 +28,12 @@ import {
   Input,
   PageHeader,
   Select,
-  Switch,
   Textarea,
+  UnitInput,
+  useToast,
 } from '../../../shared/ui';
 import { mediaSettingsQuery } from '../api/queries';
-import { useMediaApi, useStoreBase } from '../hooks/use-media-api';
+import { useMediaApi } from '../hooks/use-media-api';
 import { mediaMessages } from '../lib/messages';
 import { mediaSettingsMessages as m } from '../lib/settings-messages';
 
@@ -45,17 +56,21 @@ const SELECTS = {
 } as const satisfies Record<string, readonly OptionKey[]>;
 type SelectName = keyof typeof SELECTS;
 
-const NUMBERS = [
-  'max_image_megapixels',
-  'max_output_dimension',
-  'default_quality',
-  'private_url_ttl_s',
-  'max_video_duration_s',
-  'trash_retention_days',
-  'version_retention_days',
-  'license_warning_days',
-] as const;
-type NumberName = (typeof NUMBERS)[number];
+/** The number settings with their ranges (F09 §5.12) and units. */
+const LIMITS = {
+  max_image_megapixels: { min: 1, max: 250, unit: m.megapixels },
+  max_output_dimension: { min: 256, max: 8192, unit: settingsLayoutMessages.pixels },
+  default_quality: { min: 30, max: 100, unit: settingsLayoutMessages.percent },
+  private_url_ttl_s: { min: 60, max: 604_800, unit: settingsLayoutMessages.seconds },
+  max_video_duration_s: { min: 1, max: 86_400, unit: settingsLayoutMessages.seconds },
+  trash_retention_days: { min: 1, max: 90, unit: settingsLayoutMessages.days },
+  version_retention_days: { min: 0, max: 365, unit: settingsLayoutMessages.days },
+  license_warning_days: { min: 1, max: 180, unit: settingsLayoutMessages.days },
+} as const;
+type NumberName = keyof typeof LIMITS;
+const NUMBERS = Object.keys(LIMITS) as NumberName[];
+/** The largest upload the field accepts, in MB; the plan can be lower. */
+const MAX_FILE_MB = 100_000;
 
 type SwitchName = 'strip_metadata' | 'auto_format';
 
@@ -78,62 +93,86 @@ type Field =
   | { type: 'sizes' }
   | { type: 'formats' };
 
-/** §12.7 sections; Storage & usage arrives with metering (F09.11). */
-const SECTIONS: { title: MessageDescriptor; fields: Field[] }[] = [
+/** §12.7 sections, each a list of rows; Storage & usage arrives with metering (F09.11). */
+const SECTIONS: { title: MessageDescriptor; help: MessageDescriptor; rows: Field[][] }[] = [
   {
     title: m.sections.uploads,
-    fields: [
-      { type: 'sizes' },
-      { type: 'number', name: 'max_image_megapixels' },
-      { type: 'select', name: 'default_visibility' },
-      { type: 'select', name: 'dedupe_mode' },
+    help: m.sectionHelp.uploads,
+    rows: [
+      [{ type: 'sizes' }],
+      [{ type: 'number', name: 'max_image_megapixels' }],
+      [
+        { type: 'select', name: 'default_visibility' },
+        { type: 'select', name: 'dedupe_mode' },
+      ],
     ],
   },
   {
     title: m.sections.privacy,
-    fields: [
-      { type: 'switch', name: 'strip_metadata' },
-      { type: 'text', name: 'retain_exif_fields' },
-      { type: 'select', name: 'virus_scan' },
-      { type: 'select', name: 'svg_policy' },
-      { type: 'hotlink' },
+    help: m.sectionHelp.privacy,
+    rows: [
+      [{ type: 'switch', name: 'strip_metadata' }],
+      [{ type: 'text', name: 'retain_exif_fields' }],
+      [
+        { type: 'select', name: 'virus_scan' },
+        { type: 'select', name: 'svg_policy' },
+      ],
+      [{ type: 'hotlink' }],
     ],
   },
   {
     title: m.sections.delivery,
-    fields: [
-      { type: 'select', name: 'signing_mode' },
-      { type: 'text', name: 'allowed_widths' },
-      { type: 'number', name: 'max_output_dimension' },
-      { type: 'number', name: 'default_quality' },
-      { type: 'switch', name: 'auto_format' },
-      { type: 'number', name: 'private_url_ttl_s' },
+    help: m.sectionHelp.delivery,
+    rows: [
+      [{ type: 'switch', name: 'auto_format' }],
+      [
+        { type: 'number', name: 'default_quality' },
+        { type: 'number', name: 'max_output_dimension' },
+      ],
+      [{ type: 'text', name: 'allowed_widths' }],
+      [
+        { type: 'select', name: 'signing_mode' },
+        { type: 'number', name: 'private_url_ttl_s' },
+      ],
     ],
   },
   {
     title: m.sections.video,
-    fields: [
-      { type: 'select', name: 'video_ladder_profile' },
-      { type: 'formats' },
-      { type: 'number', name: 'max_video_duration_s' },
+    help: m.sectionHelp.video,
+    rows: [
+      [
+        { type: 'select', name: 'video_ladder_profile' },
+        { type: 'number', name: 'max_video_duration_s' },
+      ],
+      [{ type: 'formats' }],
     ],
   },
   {
     title: m.sections.lifecycle,
-    fields: [
-      { type: 'select', name: 'delete_policy' },
-      { type: 'number', name: 'trash_retention_days' },
-      { type: 'number', name: 'version_retention_days' },
+    help: m.sectionHelp.lifecycle,
+    rows: [
+      [{ type: 'select', name: 'delete_policy' }],
+      [
+        { type: 'number', name: 'trash_retention_days' },
+        { type: 'number', name: 'version_retention_days' },
+      ],
     ],
   },
   {
     title: m.sections.rights,
-    fields: [
-      { type: 'number', name: 'license_warning_days' },
-      { type: 'select', name: 'license_expiry_action' },
+    help: m.sectionHelp.rights,
+    rows: [
+      [
+        { type: 'number', name: 'license_warning_days' },
+        { type: 'select', name: 'license_expiry_action' },
+      ],
     ],
   },
-  { title: m.sections.ai, fields: [{ type: 'select', name: 'ai_alt_text' }] },
+  {
+    title: m.sections.ai,
+    help: m.sectionHelp.ai,
+    rows: [[{ type: 'select', name: 'ai_alt_text' }]],
+  },
 ];
 
 const list = (text: string) =>
@@ -155,13 +194,19 @@ function toValues(settings: MediaSettings): Values {
     strip_metadata: settings.strip_metadata,
     auto_format: settings.auto_format,
     max_mb: Object.fromEntries(
-      SIZE_KINDS.map((kind) => [kind, String(Math.round((settings.max_bytes[kind] ?? 0) / MB))]),
+      SIZE_KINDS.map((kind) => [kind, sizeOf(settings, kind)]),
     ) as Values['max_mb'],
     allowed_widths: settings.allowed_widths.join(', '),
     retain_exif_fields: settings.retain_exif_fields.join(', '),
     hotlink: (settings.hotlink_allowed_referrers ?? []).join('\n'),
     video_formats: settings.video_formats,
   };
+}
+
+/** The limit of one kind in whole megabytes; empty when the store has none for it. */
+function sizeOf(settings: MediaSettings, kind: (typeof SIZE_KINDS)[number]): string {
+  const bytes = settings.max_bytes[kind];
+  return bytes === undefined ? '' : String(Math.round(bytes / MB));
 }
 
 /** Only what changed goes to `media_settings.update`. */
@@ -188,57 +233,80 @@ function toPatch(values: Values, settings: MediaSettings): Record<string, unknow
   }
   const sizes: Record<string, number> = {};
   for (const kind of SIZE_KINDS) {
-    const bytes = Math.round(Number(values.max_mb[kind]) * MB);
-    if (bytes !== Math.round(settings.max_bytes[kind] ?? 0)) sizes[kind] = bytes;
+    const size = values.max_mb[kind];
+    if (size !== sizeOf(settings, kind)) sizes[kind] = Number(size) * MB;
   }
   if (Object.keys(sizes).length > 0) patch['max_bytes'] = sizes;
   return patch;
 }
 
-function FieldRow({
+function FieldControl({
   field,
   control,
+  settings,
   disabled,
 }: {
   field: Field;
+  settings: MediaSettings;
   control: Control<Values>;
   disabled: boolean;
 }) {
   const t = useT();
   if (field.type === 'sizes') {
     return (
-      <div className="grid grid-cols-3 gap-3">
-        {SIZE_KINDS.map((kind) => (
-          <label key={kind} className="flex flex-col gap-1 text-sm">
-            <span className="font-medium">
-              {t(m.fields.max_bytes, { kind: t(mediaMessages.kinds[kind]) })}
-            </span>
+      <div role="group" aria-label={t(m.fields.max_bytes)} className="flex flex-col gap-3">
+        <span className="text-sm font-medium">{t(m.fields.max_bytes)}</span>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          {SIZE_KINDS.map((kind) => (
             <Controller
+              key={kind}
               control={control}
               name={`max_mb.${kind}`}
-              render={({ field: input }) => (
-                <Input
-                  inputMode="numeric"
-                  disabled={disabled}
-                  value={input.value}
-                  onChange={input.onChange}
-                />
+              rules={{
+                // A size the user did not touch never blocks saving the rest.
+                validate: (value) =>
+                  value === sizeOf(settings, kind) || inRange(value, 1, MAX_FILE_MB),
+              }}
+              render={({ field: input, fieldState }) => (
+                <SettingsField
+                  id={`media-max-${kind}`}
+                  label={t(mediaMessages.kinds[kind])}
+                  error={fieldState.invalid ? t(m.invalidSize) : undefined}
+                >
+                  {(props) => (
+                    <UnitInput
+                      {...props}
+                      type="number"
+                      min={1}
+                      unit={t(settingsLayoutMessages.megabytes)}
+                      disabled={disabled}
+                      value={input.value}
+                      onChange={input.onChange}
+                      onBlur={input.onBlur}
+                    />
+                  )}
+                </SettingsField>
               )}
             />
-          </label>
-        ))}
+          ))}
+        </div>
       </div>
     );
   }
   if (field.type === 'formats') {
     return (
-      <fieldset className="flex flex-col gap-1 text-sm">
-        <legend className="font-medium">{t(m.fields.video_formats)}</legend>
-        <Controller
-          control={control}
-          name="video_formats"
-          render={({ field: input }) => (
-            <div className="flex gap-4">
+      <Controller
+        control={control}
+        name="video_formats"
+        rules={{ validate: (value) => value.length > 0 }}
+        render={({ field: input, fieldState }) => (
+          <div
+            role="group"
+            aria-label={t(m.fields.video_formats)}
+            className="flex flex-col gap-2 text-sm"
+          >
+            <span className="font-medium">{t(m.fields.video_formats)}</span>
+            <div className="flex gap-5">
               {VIDEO_FORMATS.map((format) => (
                 <label key={format} className="flex items-center gap-2">
                   <Checkbox
@@ -256,74 +324,105 @@ function FieldRow({
                 </label>
               ))}
             </div>
-          )}
-        />
-      </fieldset>
+            {fieldState.invalid ? (
+              <p role="alert" className="text-bad-fg text-xs">
+                {t(m.noFormat)}
+              </p>
+            ) : null}
+            <p className="text-muted-fg text-xs">{t(m.help.video_formats)}</p>
+          </div>
+        )}
+      />
     );
   }
   if (field.type === 'hotlink') {
     return (
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium">{t(m.fields.hotlink_allowed_referrers)}</span>
-        <Controller
-          control={control}
-          name="hotlink"
-          render={({ field: input }) => (
-            <Textarea rows={3} disabled={disabled} value={input.value} onChange={input.onChange} />
-          )}
-        />
-      </label>
+      <Controller
+        control={control}
+        name="hotlink"
+        render={({ field: input }) => (
+          <SettingsField
+            id="media-hotlink"
+            label={t(m.fields.hotlink_allowed_referrers)}
+            help={t(m.help.hotlink)}
+          >
+            {(props) => <Textarea {...props} rows={3} disabled={disabled} {...input} />}
+          </SettingsField>
+        )}
+      />
     );
   }
+  const id = `media-${field.name}`;
+  const label = t(m.fields[field.name]);
+  const help = t(m.help[field.name]);
   if (field.type === 'switch') {
     return (
-      <div className="flex flex-col gap-1 text-sm">
-        <label className="flex items-center gap-2">
-          <Controller
-            control={control}
-            name={field.name}
-            render={({ field: input }) => (
-              <Switch disabled={disabled} checked={input.value} onCheckedChange={input.onChange} />
-            )}
-          />
-          {t(m.fields[field.name])}
-        </label>
-        {field.name === 'strip_metadata' ? (
-          <span className="text-muted-fg text-xs">{t(m.fields.strip_gps)}</span>
-        ) : null}
-      </div>
-    );
-  }
-  const label = t(m.fields[field.name]);
-  return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium">{label}</span>
       <Controller
         control={control}
         name={field.name}
-        render={({ field: input }) =>
-          field.type === 'select' ? (
-            <Select
-              aria-label={label}
-              disabled={disabled}
-              value={input.value}
-              onValueChange={input.onChange}
-              options={SELECTS[field.name].map((value) => ({
-                value,
-                label: t(m.options[value]),
-              }))}
-            />
-          ) : (
-            <Input
-              inputMode={field.type === 'number' ? 'numeric' : 'text'}
-              disabled={disabled}
-              value={input.value}
-              onChange={input.onChange}
-            />
-          )
-        }
+        render={({ field: input }) => (
+          <SettingsSwitch
+            id={id}
+            label={label}
+            help={help}
+            disabled={disabled}
+            checked={input.value}
+            onCheckedChange={input.onChange}
+          />
+        )}
       />
-    </label>
+    );
+  }
+  if (field.type === 'number') {
+    const { min, max, unit } = LIMITS[field.name];
+    return (
+      <Controller
+        control={control}
+        name={field.name}
+        rules={{ validate: (value) => inRange(value, min, max) }}
+        render={({ field: input, fieldState }) => (
+          <SettingsNumber
+            id={id}
+            label={label}
+            help={help}
+            unit={t(unit)}
+            min={min}
+            max={max}
+            value={input.value}
+            onChange={input.onChange}
+            onBlur={input.onBlur}
+            disabled={disabled}
+            invalid={fieldState.invalid}
+          />
+        )}
+      />
+    );
+  }
+  return (
+    <Controller
+      control={control}
+      name={field.name}
+      render={({ field: input }) => (
+        <SettingsField id={id} label={label} help={help}>
+          {(props) =>
+            field.type === 'select' ? (
+              <Select
+                {...props}
+                disabled={disabled}
+                value={input.value}
+                onValueChange={input.onChange}
+                options={SELECTS[field.name].map((value) => ({
+                  value,
+                  label: t(m.options[value]),
+                }))}
+              />
+            ) : (
+              <Input {...props} disabled={disabled} {...input} />
+            )
+          }
+        </SettingsField>
+      )}
+    />
   );
 }
 
@@ -333,21 +432,20 @@ type Rotation = 'secret' | 'token';
 export function MediaSettingsPage() {
   const t = useT();
   const api = useMediaApi();
-  const base = useStoreBase();
-  const router = useRouter();
   const { environmentId } = storeRoute.useRouteContext();
   const queryClient = useQueryClient();
   const { data: settings } = useSuspenseQuery(mediaSettingsQuery(api));
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'assets:settings');
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const { show } = useToast();
+  const [problem, setProblem] = useState<string | null>(null);
   const [rotation, setRotation] = useState<Rotation | null>(null);
   const { control, handleSubmit, formState, reset } = useForm<Values>({
     defaultValues: toValues(settings),
   });
 
   const submit = handleSubmit(async (values) => {
-    setMessage(null);
+    setProblem(null);
     const patch = toPatch(values, settings);
     try {
       const saved = await callOperation(api, mediaSettingsUpdate, {
@@ -356,108 +454,91 @@ export function MediaSettingsPage() {
       });
       queryClient.setQueryData(mediaSettingsQuery(api).queryKey, saved);
       reset(toValues(saved));
-      setMessage({ ok: true, text: t(m.saved) });
+      show({ message: t(m.saved) });
     } catch (error) {
       const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
-      setMessage({
-        ok: false,
-        text: first?.field
-          ? t(m.fieldError, { field: first.field, message: first.message })
-          : t(m.failed),
-      });
+      setProblem(first?.message ?? t(m.failed));
     }
   });
 
   const rotate = async (kind: Rotation) => {
-    setMessage(null);
+    setProblem(null);
     try {
       if (kind === 'secret') {
         await callOperation(api, mediaSettingsRotateSigningSecret, { grace_hours: 24 });
       } else {
         await callOperation(api, mediaSettingsRotatePathToken, {});
       }
-      setMessage({ ok: true, text: t(m.rotated) });
+      show({ message: t(m.rotated) });
     } catch {
-      setMessage({ ok: false, text: t(m.rotateFailed) });
+      setProblem(t(m.rotateFailed));
     }
   };
 
   return (
     <>
-      <PageHeader
-        title={t(m.title)}
-        actions={
-          <Button
-            onClick={() => {
-              void router.navigate({ href: `${base}/settings/media/presets` });
-            }}
-          >
-            {t(m.presetsLink)}
-          </Button>
-        }
-      />
-      <form
-        className="flex max-w-3xl flex-col gap-4 p-6"
-        onSubmit={(event) => {
-          void submit(event);
+      <PageHeader title={t(m.title)} />
+      <SettingsForm
+        dirty={formState.isDirty}
+        saving={formState.isSubmitting}
+        writable={canWrite}
+        error={problem}
+        errorCount={Object.keys(formState.errors).length}
+        onSubmit={() => void submit()}
+        onDiscard={() => {
+          reset(toValues(settings));
+          setProblem(null);
         }}
       >
-        <p className="text-muted-fg text-sm">{t(m.intro)}</p>
         {SECTIONS.map((section) => (
-          <section
+          <SettingsSection
             key={section.title.key}
-            aria-label={t(section.title)}
-            className="surface-card flex flex-col gap-3 p-5"
+            title={t(section.title)}
+            description={t(section.help)}
           >
-            <h2 className="text-sm font-semibold">{t(section.title)}</h2>
-            {section.fields.map((field, index) => (
-              <FieldRow
-                key={`${field.type}-${String(index)}`}
-                field={field}
-                control={control}
-                disabled={!canWrite}
-              />
+            {section.rows.map((row) => (
+              <SettingsRow
+                key={row.map((field) => ('name' in field ? field.name : field.type)).join()}
+                columns={row.length > 1 ? 2 : 1}
+              >
+                {row.map((field) => (
+                  <FieldControl
+                    settings={settings}
+                    key={'name' in field ? field.name : field.type}
+                    field={field}
+                    control={control}
+                    disabled={!canWrite}
+                  />
+                ))}
+              </SettingsRow>
             ))}
-            {section.title === m.sections.delivery && canWrite ? (
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="danger"
-                  onClick={() => {
-                    setRotation('secret');
-                  }}
-                >
-                  {t(m.rotateSecret)}
-                </Button>
-                <Button
-                  type="button"
-                  variant="danger"
-                  onClick={() => {
-                    setRotation('token');
-                  }}
-                >
-                  {t(m.rotateToken)}
-                </Button>
-              </div>
-            ) : null}
-          </section>
+          </SettingsSection>
         ))}
-        {message ? (
-          <p
-            role={message.ok ? 'status' : 'alert'}
-            className={message.ok ? 'text-sm' : 'text-bad-fg text-sm'}
-          >
-            {message.text}
-          </p>
-        ) : null}
         {canWrite ? (
-          <div>
-            <Button type="submit" variant="primary" disabled={formState.isSubmitting}>
-              {t(formState.isSubmitting ? m.saving : m.save)}
-            </Button>
-          </div>
+          <SettingsSection title={t(m.sections.keys)} description={t(m.sectionHelp.keys)}>
+            {(
+              [
+                ['secret', m.rotateSecret, m.rotateSecretBody],
+                ['token', m.rotateToken, m.rotateTokenBody],
+              ] as const
+            ).map(([kind, action, body]) => (
+              <SettingsRow key={kind}>
+                <div className="flex items-center justify-between gap-6">
+                  <p className="text-muted-fg text-xs leading-relaxed">{t(body)}</p>
+                  <Button
+                    variant="danger-outline"
+                    onClick={() => {
+                      setRotation(kind);
+                    }}
+                  >
+                    {t(action)}
+                  </Button>
+                </div>
+              </SettingsRow>
+            ))}
+          </SettingsSection>
         ) : null}
-      </form>
+      </SettingsForm>
       <ConfirmDialog
         open={rotation !== null}
         onOpenChange={(open) => {

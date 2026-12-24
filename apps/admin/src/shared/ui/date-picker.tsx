@@ -13,7 +13,10 @@ type DatePickerProps = {
   id?: string;
   disabled?: boolean;
   className?: string;
+  onBlur?: () => void;
   'aria-label'?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: true | undefined;
 };
 
 function parse(value: string): Date | undefined {
@@ -26,6 +29,40 @@ function format(date: Date): string {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** One month of days on the tokens; `value` and what it reports are `YYYY-MM-DD` ('' for none). */
+export function Calendar({
+  value,
+  onSelect,
+}: {
+  value: string;
+  onSelect: (value: string) => void;
+}) {
+  const selected = parse(value);
+  return (
+    <DayPicker
+      mode="single"
+      {...(selected ? { selected, defaultMonth: selected } : {})}
+      onSelect={(date) => {
+        onSelect(date ? format(date) : '');
+      }}
+      classNames={{
+        root: 'text-sm',
+        months: 'flex flex-col gap-2',
+        month_caption: 'flex h-8 items-center justify-center font-medium',
+        nav: 'absolute inset-x-0 top-0 flex h-8 items-center justify-between',
+        month_grid: 'w-full border-collapse',
+        weekday: 'text-muted-fg size-8 text-xs font-normal',
+        day: 'p-0 text-center',
+        day_button: 'hover:bg-subtle size-8 rounded-md',
+        selected: '[&>button]:bg-accent [&>button]:text-white [&>button]:glow-selected',
+        today: 'font-semibold',
+        outside: 'text-muted-fg opacity-50',
+      }}
+      className="relative"
+    />
+  );
+}
+
 /** shadcn date picker (Calendar in a Popover, FE-48a): replaces `<input type="date">`. */
 export function DatePicker({
   value,
@@ -35,6 +72,7 @@ export function DatePicker({
   disabled,
   className,
   'aria-label': ariaLabel,
+  ...rest
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const selected = parse(value);
@@ -45,6 +83,7 @@ export function DatePicker({
       trigger={
         <button
           type="button"
+          {...rest}
           {...(id === undefined ? {} : { id })}
           {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
           {...(disabled === undefined ? {} : { disabled })}
@@ -61,27 +100,12 @@ export function DatePicker({
         </button>
       }
     >
-      <DayPicker
-        mode="single"
-        {...(selected ? { selected, defaultMonth: selected } : {})}
+      <Calendar
+        value={value}
         onSelect={(date) => {
-          onChange(date ? format(date) : '');
+          onChange(date);
           setOpen(false);
         }}
-        classNames={{
-          root: 'text-sm',
-          months: 'flex flex-col gap-2',
-          month_caption: 'flex h-8 items-center justify-center font-medium',
-          nav: 'absolute inset-x-0 top-0 flex h-8 items-center justify-between',
-          month_grid: 'w-full border-collapse',
-          weekday: 'text-muted-fg size-8 text-xs font-normal',
-          day: 'p-0 text-center',
-          day_button: 'hover:bg-subtle size-8 rounded-md',
-          selected: '[&>button]:bg-accent [&>button]:text-white [&>button]:glow-selected',
-          today: 'font-semibold',
-          outside: 'text-muted-fg opacity-50',
-        }}
-        className="relative"
       />
     </Popover>
   );

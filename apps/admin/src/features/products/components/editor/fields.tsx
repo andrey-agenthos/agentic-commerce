@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { useController, useFormContext } from 'react-hook-form';
 import { useReadOnly } from '../../../../shared/access';
 import { useT } from '../../../../shared/i18n';
-import { Checkbox, Input, Select, Textarea, cn } from '../../../../shared/ui';
+import { Checkbox, DatePicker, Input, Select, Textarea, cn } from '../../../../shared/ui';
 import { editorMessages as m } from '../../lib/editor-messages';
 
 type FieldProps = {
@@ -123,6 +123,16 @@ export function TextField({
     >
       {multiline ? (
         <Textarea rows={3} {...common} />
+      ) : type === 'date' ? (
+        <DatePicker
+          id={id}
+          value={value}
+          onChange={field.onChange}
+          onBlur={field.onBlur}
+          disabled={common.disabled}
+          aria-invalid={error ? true : undefined}
+          {...(placeholder === undefined ? {} : { placeholder })}
+        />
       ) : (
         <Input type={type} inputMode={inputMode} className={cn(mono && 'num')} {...common} />
       )}

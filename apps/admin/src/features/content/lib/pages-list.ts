@@ -289,13 +289,6 @@ export const redirectsList: ListDefinition<RedirectRow> = {
     href: (base) => `${base}/marketing/seo?item=new`,
     permission: 'seo:write',
   },
-  secondaryActions: [
-    {
-      label: m.audit.open,
-      href: (base) => `${base}/marketing/seo/audit`,
-      permission: 'seo:read',
-    },
-  ],
   emptyState: {
     title: m.redirects.emptyTitle,
     body: m.redirects.emptyBody,

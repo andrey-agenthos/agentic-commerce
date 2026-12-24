@@ -1,5 +1,5 @@
 import { storeSettingsGet, type StoreSettings } from '@commerce/contracts';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
@@ -130,6 +130,7 @@ function render(path: string, permissions: string[]) {
 }
 
 const GENERAL = '/demo/webshop/production/settings/general';
+const NUMBERING = '/demo/webshop/production/settings/numbering';
 
 describe('store settings screens', () => {
   it('shows the settings and saves a change with the version it read', async () => {
@@ -139,8 +140,8 @@ describe('store settings screens', () => {
     expect(name).toHaveValue('Shop');
     await user.clear(name);
     await user.type(name, 'Better Shop');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Saved');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/^Saved/)).toBeInTheDocument();
     expect(sent[0]?.body).toMatchObject({
       store_name: 'Better Shop',
       expected_version: 3,
@@ -155,7 +156,7 @@ describe('store settings screens', () => {
     const name = await screen.findByLabelText('Store name');
     await user.clear(name);
     await user.type(name, 'Taken');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Not allowed')).toBeInTheDocument();
   });
 
@@ -164,7 +165,7 @@ describe('store settings screens', () => {
     const { sent } = render(GENERAL, ['settings:read', 'settings:write']);
     const email = await screen.findByLabelText('Support email');
     await user.type(email, 'not-an-email');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(email).toHaveAttribute('aria-invalid', 'true');
     });
@@ -174,7 +175,7 @@ describe('store settings screens', () => {
   it('is read-only without settings:write', async () => {
     render(GENERAL, ['settings:read']);
     expect(await screen.findByLabelText('Store name')).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
   it('shows the 403 page without settings:read', async () => {
@@ -182,18 +183,42 @@ describe('store settings screens', () => {
     expect(await screen.findByText(/don't have access/)).toBeInTheDocument();
   });
 
-  it('previews a number format', async () => {
+  it('inserts a placeholder where the cursor is and previews the number as it is typed', async () => {
     const user = userEvent.setup();
-    render('/demo/webshop/production/settings/numbering', ['settings:read', 'settings:write']);
-    await screen.findByRole('heading', { name: 'Numbering' });
-    const [first] = screen.getAllByRole('button', { name: 'Preview' });
-    await user.click(first as HTMLElement);
-    expect(await screen.findByText('Next number: D-1')).toBeInTheDocument();
+    const { sent } = render(NUMBERING, ['settings:read', 'settings:write']);
+    const section = await screen.findByRole('region', { name: 'Draft orders' });
+    const format = within(section).getByLabelText('Format');
+    expect(await within(section).findByText('D-1')).toBeInTheDocument();
+    expect(within(section).getByText(/D-2, D-3/)).toBeInTheDocument();
+
+    await user.clear(format);
+    await user.type(format, 'D//');
+    await user.keyboard('{ArrowLeft}');
+    await user.click(within(section).getByRole('button', { name: /Channel code/ }));
+    expect(format).toHaveValue('D/{channel_code}/');
+    // Without the counting number the format cannot make different numbers.
+    expect(format).toHaveAttribute('aria-invalid', 'true');
+    await user.click(within(section).getByRole('button', { name: 'Insert Number, 4 digits' }));
+    expect(format).toHaveValue('D/{channel_code}{seq:4}/');
+    expect(within(section).getByText('D/WEB0001/')).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('shows where the page is and lets the user drop the changes', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(GENERAL, ['settings:read', 'settings:write']);
+    const name = await screen.findByLabelText('Store name');
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumbs' });
+    expect(within(crumbs).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    await user.type(name, ' two');
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(name).toHaveValue('Shop');
+    expect(sent).toHaveLength(0);
   });
 
   it('renders the retention and branding screens', async () => {
     const view = render('/demo/webshop/production/settings/data-retention', ['settings:read']);
-    expect(await screen.findByLabelText('Abandoned checkouts (days)')).toHaveValue(90);
+    expect(await screen.findByLabelText('Abandoned checkouts')).toHaveValue(90);
     view.unmount();
     render('/demo/webshop/production/settings/branding', ['settings:read']);
     expect(await screen.findByLabelText('Accent colour')).toHaveValue('#2563EB');

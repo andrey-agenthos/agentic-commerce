@@ -20,7 +20,7 @@ A modernized take on the Saleor dashboard's simplicity: black-and-white, more co
 | Region | Contents | Behaviour |
 |---|---|---|
 | Sidebar | Store switcher (with environment badge, e.g. amber "Sandbox"), notifications, ⌘K search, short grouped nav (F25 §12.2: daily links, then quiet setup links with a gear below a divider), Extensions, Settings, user | Near-black `#0B0B0C` by default; "tinted" light-grey alternative. Active item = lighter tile + glowing accent dot |
-| Row 1 — page header | Sidebar toggle, title, tabs or a **More** menu for pages that share the sidebar link (F25 §12.2), count, **status tabs** (All / Published / Draft / Scheduled / Archived with counts), Import, Export, primary action | No breadcrumb row; tabs are fixed status filters of the list |
+| Row 1 — page header | Sidebar toggle, breadcrumbs (pages under Settings only), title, count, then a vertical line and the **tabs of the pages that share the link** (F25 §12.2), **status tabs** (All / Published / Draft / Scheduled / Archived with counts), Import, Export, primary action | The row is sticky. A vertical line stands before every group of tabs. When the area has page tabs, the status tabs move to row 2 |
 | Row 2 — filter bar | Search (`/` shortcut), filter chips (active chip tinted with accent), "+ Filter", **Views** menu (+ Save view when narrowed), table/grid toggle, icon-only **Display** (columns + density) | Chips only for applied filters |
 | Table | Full width, edge to edge, no card | Fills the remaining viewport height. **Column header and footer are fixed; only rows scroll** |
 | Footer | "N of M products", selected count, rows per page, pagination | Fixed at the bottom of the table region |
@@ -41,9 +41,18 @@ Row density: compact 44 px (default) / comfortable 56 px. With product photos: t
 See [`tokens.css`](tokens.css) for every value. Summary:
 
 - **Type:** Geist (UI), Geist Mono (SKUs, prices, counts — tabular numerals). Page title 16/600, body 13/400, labels 12/500, mono 11.
-- **Neutrals (light):** background `#FFFFFF`, panel `#FAFAFA`, canvas `#F1F1F4` with white cards on it (Settings and every page opened from it, where forms, tables and lists sit in cards; dark: `#0A0A0B` with `#18181B`), subtle `#F4F4F5`, border `#E4E4E7`, muted text `#71717A`, foreground `#09090B`, sidebar `#0B0B0C`.
+- **Neutrals (light):** background `#FFFFFF`, panel `#FAFAFA`, canvas `#F1F1F4` with white cards on it (Settings and every page opened from it, where forms sit in cards; **a list the user adds to, edits or removes from is never in a card**: it is the full-size table of this section, in Settings too; dark: `#0A0A0B` with `#18181B`), subtle `#F4F4F5`, border `#E4E4E7`, muted text `#71717A`, foreground `#09090B`, sidebar `#0B0B0C`.
 - **Accent:** iris `#5B5BD6` (alternatives under evaluation: blue `#0090FF`, teal `#12A594`, red `#E5484D`). One accent drives every glow.
 - **Radii:** 5 px (small), 8 px (controls), 12 px (cards, bulk bar).
+
+### 4a. Settings pages
+
+- **A form** (`shared/settings`: `SettingsForm`, `SettingsSection`, `SettingsRow`, `SettingsField`, `SettingsSwitch`, `SettingsNumber`): sections with a title and one or two sentences on the left and a card with the fields on the right (stacked on small screens and in narrow columns). Hairlines separate the rows. Every field that is not obvious has a help line. Units sit inside the field ("days", "MB").
+- **Saving:** the floating save bar (§7) appears only while something is changed: Discard, Save ⌘S. There is no other Save button on the page.
+- **A list** (reasons, presets, packages, languages, rates, limits, senders…): `DataTablePage` + `DataTable` from `shared/list`, edge to edge and full height, with a fixed head and a fixed footer with the count. Adding is a primary button in the header that opens a dialog. Notices and filters go in one bar above the table. A list paged by the server uses `ListPage`.
+- **A page with both a form and a list** splits them into tabs; they are never stacked.
+- **Templates with placeholders** (`TokenField`): the placeholders are buttons under the field, each with a tooltip that explains it; a click inserts it at the cursor. A live preview shows the result.
+- **Colour** (`ColorPicker`): a swatch that opens saturation, hue and suggested colours, next to a hex field. **Image** (`ImageField`): a rounded-square tile; click it or drop a file on it, or take one from the library. **Date** (`DateTimeInput`): a calendar popover, never the native field.
 
 ## 5. Component mapping (shadcn/ui · Radix)
 

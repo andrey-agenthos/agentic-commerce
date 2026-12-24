@@ -5,11 +5,6 @@ const m = (key: string, source: string) => defineMessage({ key: `media.${key}`, 
 /** Media settings and image presets (F09 §12.7, §12.8). */
 export const mediaSettingsMessages = {
   title: m('settings.title', 'Media settings'),
-  intro: m(
-    'settings.intro',
-    'Limits and defaults for uploads, privacy, delivery and retention in this environment.',
-  ),
-  presetsLink: m('settings.presets_link', 'Image presets'),
   sections: {
     uploads: m('settings.section.uploads', 'Uploads'),
     privacy: m('settings.section.privacy', 'Privacy & security'),
@@ -18,40 +13,141 @@ export const mediaSettingsMessages = {
     lifecycle: m('settings.section.lifecycle', 'Lifecycle'),
     rights: m('settings.section.rights', 'Rights'),
     ai: m('settings.section.ai', 'AI'),
+    keys: m('settings.section.keys', 'Keys and links'),
   },
+  sectionHelp: {
+    uploads: m('settings.section.uploads_help', 'What your team can add to the media library.'),
+    privacy: m(
+      'settings.section.privacy_help',
+      'What visitors can learn from a file, and which files are refused.',
+    ),
+    delivery: m(
+      'settings.section.delivery_help',
+      'How images reach your storefront. Smaller files make pages load faster.',
+    ),
+    video: m('settings.section.video_help', 'How uploaded videos are prepared for playback.'),
+    lifecycle: m(
+      'settings.section.lifecycle_help',
+      'What happens to files that are deleted or replaced.',
+    ),
+    rights: m(
+      'settings.section.rights_help',
+      'For photos and videos you may use for a limited time.',
+    ),
+    ai: m('settings.section.ai_help', 'Descriptions for people who cannot see the image.'),
+    keys: m(
+      'settings.section.keys_help',
+      'Use these when a link or key has leaked. Existing links change.',
+    ),
+  },
+  help: {
+    max_image_megapixels: m(
+      'settings.help.max_image_megapixels',
+      'Width × height. A phone photo has 12 to 48 megapixels.',
+    ),
+    default_visibility: m(
+      'settings.help.default_visibility',
+      'Public files open for anyone with the link. Private files need a temporary link.',
+    ),
+    dedupe_mode: m('settings.help.dedupe_mode', 'When the same file is uploaded again.'),
+    strip_metadata: m(
+      'settings.help.strip_metadata',
+      'Camera and author details are taken out of files visitors download. Location data is always removed.',
+    ),
+    retain_exif_fields: m(
+      'settings.help.retain_exif_fields',
+      'EXIF field names, separated by commas, shown to your team in the library.',
+    ),
+    virus_scan: m('settings.help.virus_scan', 'Which uploads are checked for viruses.'),
+    svg_policy: m(
+      'settings.help.svg_policy',
+      'SVG images can contain code. Sanitizing removes it and keeps the image sharp.',
+    ),
+    hotlink: m(
+      'settings.help.hotlink',
+      'One site per line, for example shop.example.com. Empty lets every site show them.',
+    ),
+    signing_mode: m(
+      'settings.help.signing_mode',
+      'Signed links stop others from requesting image sizes you did not plan.',
+    ),
+    allowed_widths: m(
+      'settings.help.allowed_widths',
+      'Widths in pixels, separated by commas. Other widths use the next larger one.',
+    ),
+    max_output_dimension: m(
+      'settings.help.max_output_dimension',
+      'Images are never delivered wider or higher than this.',
+    ),
+    default_quality: m(
+      'settings.help.default_quality',
+      'Higher looks better and loads slower. 80 suits most stores.',
+    ),
+    auto_format: m(
+      'settings.help.auto_format',
+      'Each browser gets the smallest format it supports, such as AVIF or WebP.',
+    ),
+    private_url_ttl_s: m(
+      'settings.help.private_url_ttl',
+      'After this a private link stops working. 900 seconds are 15 minutes.',
+    ),
+    video_ladder_profile: m(
+      'settings.help.video_ladder',
+      'How many quality levels a video gets. More levels look better and cost more.',
+    ),
+    video_formats: m('settings.help.video_formats', 'HLS plays on almost every device.'),
+    max_video_duration_s: m(
+      'settings.help.max_video_duration',
+      '1,800 seconds are 30 minutes. Your plan can set a lower limit.',
+    ),
+    delete_policy: m(
+      'settings.help.delete_policy',
+      'For example a photo that a product still shows.',
+    ),
+    trash_retention_days: m(
+      'settings.help.trash_retention',
+      'Until then a deleted file can be restored.',
+    ),
+    version_retention_days: m(
+      'settings.help.version_retention',
+      'The old file after you replace it. 0 removes it at once.',
+    ),
+    license_warning_days: m('settings.help.license_warning', 'Your team is told this long before.'),
+    license_expiry_action: m(
+      'settings.help.license_expiry_action',
+      'Stopping delivery hides the file in your storefront.',
+    ),
+    ai_alt_text: m(
+      'settings.help.ai_alt_text',
+      'Suggestions for new images without a description.',
+    ),
+  },
+  invalidSize: m('settings.invalid_size', 'Enter a size in whole megabytes.'),
+  noFormat: m('settings.no_format', 'Choose at least one format.'),
+  megapixels: m('settings.unit.megapixels', 'megapixels'),
   fields: {
-    max_bytes: m('settings.max_bytes', 'Maximum size of {kind} files (MB)'),
-    max_image_megapixels: m('settings.max_image_megapixels', 'Maximum image size (megapixels)'),
+    max_bytes: m('settings.max_bytes', 'Largest file size'),
+    max_image_megapixels: m('settings.max_image_megapixels', 'Largest image'),
     default_visibility: m('settings.default_visibility', 'Default visibility'),
     dedupe_mode: m('settings.dedupe_mode', 'Duplicate handling'),
     strip_metadata: m('settings.strip_metadata', 'Strip metadata from served originals'),
-    strip_gps: m('settings.strip_gps', 'Location data is always removed.'),
-    retain_exif_fields: m(
-      'settings.retain_exif_fields',
-      'EXIF fields kept on the asset (comma-separated)',
-    ),
+    retain_exif_fields: m('settings.retain_exif_fields', 'Photo details to keep'),
     virus_scan: m('settings.virus_scan', 'Virus scanning'),
     svg_policy: m('settings.svg_policy', 'SVG handling'),
-    hotlink_allowed_referrers: m(
-      'settings.hotlink',
-      'Hotlink protection: allowed referrer hosts, one per line (empty allows all)',
-    ),
+    hotlink_allowed_referrers: m('settings.hotlink', 'Sites that may show your files'),
     signing_mode: m('settings.signing_mode', 'URL signing'),
-    allowed_widths: m('settings.allowed_widths', 'Allowed widths (comma-separated)'),
-    max_output_dimension: m('settings.max_output_dimension', 'Maximum output dimension (px)'),
-    default_quality: m('settings.default_quality', 'Default quality (30–100)'),
+    allowed_widths: m('settings.allowed_widths', 'Allowed image widths'),
+    max_output_dimension: m('settings.max_output_dimension', 'Largest image side'),
+    default_quality: m('settings.default_quality', 'Image quality'),
     auto_format: m('settings.auto_format', 'Choose the best format automatically'),
-    private_url_ttl_s: m('settings.private_url_ttl', 'Private URL lifetime (seconds)'),
+    private_url_ttl_s: m('settings.private_url_ttl', 'Private links stay valid for'),
     video_ladder_profile: m('settings.video_ladder', 'Quality ladder'),
     video_formats: m('settings.video_formats', 'Formats'),
-    max_video_duration_s: m('settings.max_video_duration', 'Maximum duration (seconds)'),
+    max_video_duration_s: m('settings.max_video_duration', 'Longest video'),
     delete_policy: m('settings.delete_policy', 'Deleting an asset that is in use'),
-    trash_retention_days: m('settings.trash_retention', 'Keep trashed assets for (days, 1–90)'),
-    version_retention_days: m(
-      'settings.version_retention',
-      'Keep replaced versions for (days, 0–365)',
-    ),
-    license_warning_days: m('settings.license_warning', 'Warn before a license ends (days)'),
+    trash_retention_days: m('settings.trash_retention', 'Keep trashed files for'),
+    version_retention_days: m('settings.version_retention', 'Keep replaced versions for'),
+    license_warning_days: m('settings.license_warning', 'Warn before a license ends'),
     license_expiry_action: m('settings.license_expiry_action', 'When a license ends'),
     ai_alt_text: m('settings.ai_alt_text', 'Alt text suggestions'),
   },
@@ -80,11 +176,8 @@ export const mediaSettingsMessages = {
     suggest: m('settings.option.suggest', 'Suggest for review'),
     auto_fill: m('settings.option.auto_fill', 'Fill empty alt texts'),
   },
-  save: m('settings.save', 'Save'),
-  saving: m('settings.saving', 'Saving…'),
   saved: m('settings.saved', 'Media settings saved.'),
   failed: m('settings.failed', 'The settings could not be saved.'),
-  fieldError: m('settings.field_error', '{field}: {message}'),
   rotateSecret: m('settings.rotate_secret', 'Rotate signing secret'),
   rotateSecretBody: m(
     'settings.rotate_secret_body',

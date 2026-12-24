@@ -409,7 +409,7 @@ export function PromotionBuilder({
             </Labeled>
           </Section>
         </div>
-        <aside className="flex flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
+        <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:self-start">
           <PromotionSummary draft={draft} channels={channels} />
           {aside}
         </aside>

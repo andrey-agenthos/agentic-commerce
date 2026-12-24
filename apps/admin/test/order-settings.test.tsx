@@ -187,17 +187,18 @@ describe('orders & fulfillment overview (F18 §12.9a)', () => {
       'orders:settings',
       'returns:read',
     ]);
-    const cell = await screen.findByRole('checkbox', {
+    const cell = await screen.findByRole('switch', {
       name: 'Bosnia shop: Allow fulfilling unpaid orders',
     });
     await user.click(cell);
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       const patch = calls.find((call) => call.method === 'PATCH');
       expect(patch?.url).toBe('/env/api/channel/chn_1/order-settings');
       expect(patch?.body).toEqual({ allow_unpaid_fulfillment: true });
     });
-    expect(screen.getByText('2 return reasons · 2 refund reasons')).toBeInTheDocument();
+    // The reasons are the next tab of the same area.
+    expect(screen.getByRole('tab', { name: 'Reasons' })).toBeInTheDocument();
   });
 });
 

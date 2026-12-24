@@ -51,7 +51,6 @@ export const shippingMessages = {
     methodCount: m('cell.method_count', '{count}'),
   },
   coverage: {
-    open: m('coverage.open', 'Coverage report'),
     title: m('coverage.title', 'Coverage report'),
     body: m(
       'coverage.body',
@@ -69,7 +68,6 @@ export const shippingMessages = {
     warehouses: m('coverage.warehouses', 'Warehouses'),
     warnings: m('coverage.warnings', 'Warnings'),
     export: m('coverage.export', 'Export CSV'),
-    close: m('coverage.close', 'Close'),
     yes: m('coverage.yes', 'Yes'),
     warning: {
       NOT_COVERED: m('coverage.warning.not_covered', 'Not covered by any zone'),

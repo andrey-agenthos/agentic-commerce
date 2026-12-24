@@ -94,13 +94,6 @@ export const attributesList: ListDefinition<AttributeListRow> = {
     href: (base) => `${base}/attributes/new`,
     permission: 'attributes:write',
   },
-  secondaryActions: [
-    {
-      label: m.manageGroups,
-      href: (base) => `${base}/attributes/groups`,
-      permission: 'attributes:read',
-    },
-  ],
   emptyState: {
     title: m.emptyTitle,
     body: m.emptyBody,

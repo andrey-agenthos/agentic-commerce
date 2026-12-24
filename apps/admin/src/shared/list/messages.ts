@@ -93,6 +93,10 @@ export const listMessages = {
     source: 'Could not save: {reason}',
   }),
   refetching: defineMessage({ key: 'list.refetching', source: 'Updating…' }),
+  items: defineMessage({
+    key: 'list.items',
+    source: '{total, plural, one {# item} other {{count} items}}',
+  }),
   selected: defineMessage({ key: 'list.selected', source: '{count} selected' }),
   selectAllMatching: defineMessage({
     key: 'list.select_all_matching',

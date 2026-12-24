@@ -114,12 +114,12 @@ function render(permissions: string[], path = PATH) {
 describe('messaging settings (F19 §12.14)', () => {
   it('shows providers per channel with health and tracking domain, read-only for readers', async () => {
     render(['messages:read']);
-    const email = await screen.findByRole('region', { name: 'Email' });
+    const email = await screen.findByRole('rowgroup', { name: 'Email' });
     expect(within(email).getByText('SES – all')).toBeInTheDocument();
     expect(within(email).getByText('Error')).toBeInTheDocument();
     expect(within(email).getByText('Last error: Bad key.')).toBeInTheDocument();
     expect(within(email).getByText('Waiting for DNS')).toBeInTheDocument();
-    const sms = screen.getByRole('region', { name: 'SMS' });
+    const sms = screen.getByRole('rowgroup', { name: 'SMS' });
     expect(within(sms).getByText('No sending service for this channel.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add service' })).toBeNull();
   });
@@ -127,7 +127,7 @@ describe('messaging settings (F19 §12.14)', () => {
   it('tests a provider and shows the provider error', async () => {
     const user = userEvent.setup();
     const { sent } = render(['messages:read', 'messages:configure']);
-    const email = await screen.findByRole('region', { name: 'Email' });
+    const email = await screen.findByRole('rowgroup', { name: 'Email' });
     await user.click(within(email).getByRole('button', { name: 'Test' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Bad key.');
     expect(sent.at(-1)?.url).toContain('/messaging-channel-config/mcc_1/test');
@@ -216,9 +216,9 @@ const SETTINGS = automationSettingsGet.output.parse({
   updated_at: STAMP,
 });
 
-function renderTopics(permissions: string[]) {
+function renderTopics(permissions: string[], tab = 'topics') {
   const sent: { method: string; url: string; body: unknown }[] = [];
-  renderDashboard(`${PATH}?tab=topics`, {
+  renderDashboard(`${PATH}?tab=${tab}`, {
     permissions,
     handle: (url, init) => {
       const isTopic = url.startsWith('/env/api/subscription-topic');
@@ -247,7 +247,6 @@ describe('topics & preference center (F19.8 §12.14)', () => {
     expect(screen.getByText('Confirmed by email')).toBeInTheDocument();
     expect(screen.getAllByText('Built in')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Add type' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save page settings' })).toBeNull();
   });
 
   it('reorders, archives and creates topics', async () => {
@@ -279,7 +278,7 @@ describe('topics & preference center (F19.8 §12.14)', () => {
 
   it('switches the preference center to a headless storefront', async () => {
     const user = userEvent.setup();
-    const { sent } = renderTopics(['messages:read', 'messages:configure']);
+    const { sent } = renderTopics(['messages:read', 'messages:configure'], 'preferences');
     const section = await screen.findByRole('region', { name: 'Preferences page' });
     await user.click(
       within(section).getByRole('combobox', { name: 'Where customers change what they receive' }),
@@ -289,7 +288,7 @@ describe('topics & preference center (F19.8 §12.14)', () => {
       await within(section).findByLabelText(/Address of my preferences page/),
       'https://shop.ba/preferences',
     );
-    await user.click(within(section).getByRole('button', { name: 'Save page settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(sent.at(-1)).toMatchObject({
         method: 'PATCH',

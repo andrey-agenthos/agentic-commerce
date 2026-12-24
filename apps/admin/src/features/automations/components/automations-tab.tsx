@@ -32,7 +32,7 @@ type Props = {
   environmentType: string;
   permissions: AutomationPermissions;
   /** The Campaigns header this list sits under. */
-  area: { title: string; tabs: ReactNode };
+  area: { title: string };
   headerActions: ReactNode;
   search: ListSearch;
   onSearchChange: (patch: Partial<ListSearch>) => void;

@@ -37,16 +37,7 @@ export function PromotionsCalendarPage() {
 
   return (
     <>
-      <PageHeader
-        title={t(b.calendar.title)}
-        actions={
-          <Button asChild>
-            <Link to="/$orgSlug/$storeSlug/$envSlug/promotions" params={params} search={{}}>
-              {t(b.calendar.list)}
-            </Link>
-          </Button>
-        }
-      />
+      <PageHeader title={t(b.calendar.title)} />
       <div className="flex flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center gap-2">
           <Button

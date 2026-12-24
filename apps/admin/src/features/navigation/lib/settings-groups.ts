@@ -36,7 +36,10 @@ export const SETTINGS_GROUPS: readonly { key: SettingsGroupKey; items: readonly 
 /** Puts the items this user may open into their groups. An item without a group lands in "Other". */
 export function groupSettings(items: readonly NavItem[]): SettingsGroup[] {
   const pages = items.filter((item) => item.key !== 'settings_hub');
-  const byKey = new Map(pages.map((item) => [item.key, item]));
+  // A page of an area (Image presets) has a card of its own only when a group names it.
+  const byKey = new Map(
+    pages.flatMap((item) => [item, ...item.children]).map((item) => [item.key, item]),
+  );
   const grouped = new Set(SETTINGS_GROUPS.flatMap((group) => group.items));
   const groups: SettingsGroup[] = SETTINGS_GROUPS.map((group) => ({
     key: group.key,

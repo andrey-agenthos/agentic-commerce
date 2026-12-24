@@ -13,6 +13,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { DataTable, DataTableBar, DataTablePage } from '../../../shared/list';
 import {
   Button,
   Checkbox,
@@ -125,8 +126,9 @@ export function ReturnReasonsPage() {
   };
 
   const yes = (value: boolean) => (value ? t(m.yes) : '');
+  const shown = reasons.items.filter((reason) => shows(tab, reason));
   return (
-    <>
+    <DataTablePage>
       <PageHeader
         title={t(m.title)}
         actions={
@@ -142,88 +144,91 @@ export function ReturnReasonsPage() {
           ) : null
         }
       />
-      <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5 text-sm">
+      <DataTableBar>
         <Tabs
           value={tab}
           onValueChange={(value) => {
             setTab(value as Tab);
           }}
         >
-          <TabsList>
+          <TabsList aria-label={t(m.title)}>
             <TabsTrigger value="return">{t(m.tabs.return)}</TabsTrigger>
             <TabsTrigger value="refund">{t(m.tabs.refund)}</TabsTrigger>
             <TabsTrigger value="all">{t(m.tabs.all)}</TabsTrigger>
           </TabsList>
         </Tabs>
-        {inUse ? (
-          <p
-            role="alert"
-            className="bg-warn-bg text-warn-fg flex items-center gap-2 rounded-lg p-3"
-          >
-            {t(m.inUse)}
-            <Button onClick={() => void deactivate(inUse)}>{t(m.deactivate)}</Button>
-          </p>
-        ) : null}
-        {problem ? (
+      </DataTableBar>
+      {inUse ? (
+        <p
+          role="alert"
+          className="bg-warn-bg text-warn-fg flex items-center gap-2 px-4 py-2 text-sm"
+        >
+          {t(m.inUse)}
+          <Button onClick={() => void deactivate(inUse)}>{t(m.deactivate)}</Button>
+        </p>
+      ) : null}
+      {problem ? (
+        <DataTableBar>
           <p role="alert" className="text-bad-fg">
             {problem}
           </p>
-        ) : null}
-        <table className="w-full">
-          <thead className="text-muted-fg text-left">
-            <tr>
-              <th className="py-1 font-normal">{t(m.columns.name)}</th>
-              <th className="py-1 font-normal">{t(m.columns.code)}</th>
-              <th className="py-1 font-normal">{t(m.columns.fault)}</th>
-              <th className="py-1 font-normal">{t(m.columns.comment)}</th>
-              <th className="py-1 font-normal">{t(m.columns.photo)}</th>
-              <th className="py-1 font-normal">{t(m.columns.restock)}</th>
-              <th className="py-1 font-normal">{t(m.columns.selectable)}</th>
-              <th className="py-1 font-normal">{t(m.columns.active)}</th>
-              <th className="py-1 font-normal" />
+        </DataTableBar>
+      ) : null}
+      <DataTable label={t(m.title)} count={shown.length}>
+        <thead>
+          <tr>
+            <th>{t(m.columns.name)}</th>
+            <th>{t(m.columns.code)}</th>
+            <th>{t(m.columns.fault)}</th>
+            <th>{t(m.columns.comment)}</th>
+            <th>{t(m.columns.photo)}</th>
+            <th>{t(m.columns.restock)}</th>
+            <th>{t(m.columns.selectable)}</th>
+            <th>{t(m.columns.active)}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((reason) => (
+            <tr key={reason.id}>
+              <td>
+                <span className="font-medium">{reason.name}</span>
+              </td>
+              <td className="num">{reason.code}</td>
+              <td>{t(m.fault[reason.fault])}</td>
+              <td>{yes(reason.requires_comment)}</td>
+              <td>{yes(reason.requires_photo)}</td>
+              <td>{t(m.restock[reason.default_restock_decision])}</td>
+              <td>{yes(reason.is_customer_selectable)}</td>
+              <td>{yes(reason.is_active)}</td>
+              <td className="text-right">
+                {writable ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setEditing(reason);
+                      }}
+                    >
+                      {t(m.edit)}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setDeleting(reason);
+                      }}
+                    >
+                      {t(m.delete)}
+                    </Button>
+                  </>
+                ) : null}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {reasons.items
-              .filter((reason) => shows(tab, reason))
-              .map((reason) => (
-                <tr key={reason.id} className="border-border border-t">
-                  <td className="py-2">
-                    <span className="font-medium">{reason.name}</span>
-                  </td>
-                  <td className="num py-2">{reason.code}</td>
-                  <td className="py-2">{t(m.fault[reason.fault])}</td>
-                  <td className="py-2">{yes(reason.requires_comment)}</td>
-                  <td className="py-2">{yes(reason.requires_photo)}</td>
-                  <td className="py-2">{t(m.restock[reason.default_restock_decision])}</td>
-                  <td className="py-2">{yes(reason.is_customer_selectable)}</td>
-                  <td className="py-2">{yes(reason.is_active)}</td>
-                  <td className="py-2 text-right">
-                    {writable ? (
-                      <>
-                        <Button
-                          onClick={() => {
-                            setEditing(reason);
-                          }}
-                        >
-                          {t(m.edit)}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          onClick={() => {
-                            setDeleting(reason);
-                          }}
-                        >
-                          {t(m.delete)}
-                        </Button>
-                      </>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </DataTable>
       {editing ? (
         <ReasonSheet
           key={editing === 'new' ? 'new' : `${editing.id}-${String(editing.version)}`}
@@ -252,7 +257,7 @@ export function ReturnReasonsPage() {
           if (reason) void remove(reason);
         }}
       />
-    </>
+    </DataTablePage>
   );
 }
 

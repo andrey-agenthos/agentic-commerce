@@ -10,7 +10,16 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useFormat, useT } from '../../../shared/i18n';
-import { Button, Dialog, Input, Select, StatusBadge, type StatusTone } from '../../../shared/ui';
+import { DataTable, DataTableBar } from '../../../shared/list';
+import {
+  Button,
+  Dialog,
+  EmptyPanel,
+  Input,
+  Select,
+  StatusBadge,
+  type StatusTone,
+} from '../../../shared/ui';
 import { eventDefinitionsQuery, type EventFilter } from '../api/queries';
 import { customerDataMessages as m } from '../lib/messages';
 
@@ -138,18 +147,19 @@ export function EventsTab({
   });
 
   return (
-    <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
-      <div className="flex items-center gap-3">
+    <>
+      <DataTableBar>
         <Input
           aria-label={t(m.events.search)}
           placeholder={t(m.events.search)}
-          className="max-w-xs"
+          className="w-64"
           defaultValue={filter.search ?? ''}
           onChange={(event) => {
             onFilter({ ...filter, search: event.target.value || undefined });
           }}
         />
         <Select
+          className="w-48"
           aria-label={t(m.events.column.kind)}
           value={filter.kind ?? ALL}
           onValueChange={(value) => {
@@ -161,77 +171,83 @@ export function EventsTab({
             ...KINDS.map((kind) => ({ value: kind, label: t(m.events.kind[kind]) })),
           ]}
         />
-      </div>
+      </DataTableBar>
       {problem !== null && !creating ? (
-        <p role="alert" className="text-bad-fg text-sm">
-          {problem}
-        </p>
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        </DataTableBar>
       ) : null}
-      {data.items.length === 0 ? (
-        <p className="text-muted-fg text-sm">{t(m.events.empty)}</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-muted-fg text-left">
-              <th className="py-2 font-normal">{t(m.events.column.name)}</th>
-              <th className="py-2 font-normal">{t(m.events.column.kind)}</th>
-              <th className="py-2 font-normal">{t(m.events.column.status)}</th>
-              <th className="py-2 font-normal">{t(m.events.column.enforcement)}</th>
-              <th className="py-2 text-right font-normal">{t(m.events.column.volume)}</th>
-              <th className="py-2 font-normal">{t(m.events.column.lastSeen)}</th>
-              <th className="py-2 font-normal" />
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item) => (
-              <tr key={item.id} className="border-border h-11 border-t">
-                <td>
-                  <span className="num">{item.name}</span>
-                  <span className="text-muted-fg ml-2">{item.display_name}</span>
-                </td>
-                <td>
-                  {t(m.events.kind[item.kind])}
-                  {item.is_system ? (
-                    <span className="text-muted-fg ml-2 text-xs">{t(m.events.builtIn)}</span>
-                  ) : null}
-                </td>
-                <td>
-                  <StatusBadge tone={TONE[item.status]}>
-                    {t(m.events.status[item.status])}
-                  </StatusBadge>
-                </td>
-                <td>{t(m.events.enforcement[item.enforcement])}</td>
-                <td className="num text-right">{format.number(item.volume_30d)}</td>
-                <td className="text-muted-fg">
-                  {item.last_seen_at ? format.relative(item.last_seen_at) : t(m.events.never)}
-                </td>
-                <td className="text-right">
-                  <span className="inline-flex gap-2">
+      <DataTable
+        label={t(m.tabs.events)}
+        count={data.items.length}
+        empty={<EmptyPanel title={t(m.events.empty)} />}
+      >
+        <thead>
+          <tr>
+            <th>{t(m.events.column.name)}</th>
+            <th>{t(m.events.column.kind)}</th>
+            <th>{t(m.events.column.status)}</th>
+            <th>{t(m.events.column.enforcement)}</th>
+            <th className="text-right">{t(m.events.column.volume)}</th>
+            <th>{t(m.events.column.lastSeen)}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((item) => (
+            <tr key={item.id}>
+              <td>
+                <span className="num">{item.name}</span>
+                <span className="text-muted-fg ml-2">{item.display_name}</span>
+              </td>
+              <td>
+                {t(m.events.kind[item.kind])}
+                {item.is_system ? (
+                  <span className="text-muted-fg ml-2 text-xs">{t(m.events.builtIn)}</span>
+                ) : null}
+              </td>
+              <td>
+                <StatusBadge tone={TONE[item.status]}>
+                  {t(m.events.status[item.status])}
+                </StatusBadge>
+              </td>
+              <td>{t(m.events.enforcement[item.enforcement])}</td>
+              <td className="num text-right">{format.number(item.volume_30d)}</td>
+              <td className="text-muted-fg">
+                {item.last_seen_at ? format.relative(item.last_seen_at) : t(m.events.never)}
+              </td>
+              <td className="text-right">
+                <span className="inline-flex gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setOpen(item);
+                    }}
+                  >
+                    {t(m.events.properties)}
+                  </Button>
+                  {writable ? (
                     <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={toggle.isPending}
                       onClick={() => {
-                        setOpen(item);
+                        setProblem(null);
+                        toggle.mutate(item);
                       }}
                     >
-                      {t(m.events.properties)}
+                      {t(item.status === 'blocked' ? m.events.unblock : m.events.block)}
                     </Button>
-                    {writable ? (
-                      <Button
-                        disabled={toggle.isPending}
-                        onClick={() => {
-                          setProblem(null);
-                          toggle.mutate(item);
-                        }}
-                      >
-                        {t(item.status === 'blocked' ? m.events.unblock : m.events.block)}
-                      </Button>
-                    ) : null}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+                  ) : null}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </DataTable>
       <Dialog
         open={open !== null}
         onOpenChange={(next) => {
@@ -291,6 +307,6 @@ export function EventsTab({
           }}
         />
       </Dialog>
-    </div>
+    </>
   );
 }

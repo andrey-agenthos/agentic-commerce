@@ -6,7 +6,16 @@ import { useState, type ReactNode } from 'react';
 import { useAccess } from '../access';
 import { useChannelFilter } from '../channel-filter';
 import { useT } from '../i18n';
-import { Button, EmptyPanel, ErrorPanel, PageHeader, Tabs, TabsList, TabsTrigger } from '../ui';
+import {
+  Button,
+  EmptyPanel,
+  ErrorPanel,
+  PageHeader,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  useHasAreaTabs,
+} from '../ui';
 import { preferencesQuery, savePreference } from '../preferences';
 import { isPristine, savedViewsQuery, viewToSearch, ViewMenu } from '../views';
 import { BulkBar } from './bulk-bar';
@@ -38,8 +47,8 @@ const PLATEAU = 10_000;
 
 export type ListPageProps<Row extends ListRow> = {
   definition: ListDefinition<Row>;
-  /** A list that is one section of an area: the area's title and section tabs head the page. */
-  area?: { title: string; tabs: ReactNode };
+  /** A list that is one tab of an area: the area's title heads the page. */
+  area?: { title: string };
   /** The route's validated search (`listSearchSchema`). */
   search: ListSearch;
   /** Merges a patch into the URL's search; a key set to `undefined` is removed. */
@@ -82,6 +91,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
     headerActions,
   } = props;
   const t = useT();
+  const areaTabs = useHasAreaTabs();
   const channelFilter = useChannelFilter();
   const channels = channelsProp ?? channelFilter?.channels ?? [];
   const channelLocked = lockedProp ?? channelFilter?.restricted ?? false;
@@ -225,10 +235,38 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
         : [],
   });
 
+  const statusTabs =
+    tabs.length > 0 ? (
+      <Tabs
+        value={activeTab ?? 'all'}
+        onValueChange={(value) => {
+          const tab = tabs.find((item) => item.value === value);
+          change({
+            filter: encodeFilter(tab ? [...otherChips, ...tab.chips] : otherChips),
+          });
+        }}
+      >
+        <TabsList aria-label={t(listMessages.statusTabs)}>
+          {[{ value: 'all', label: listMessages.allTab }, ...tabs].map((option, index) => {
+            const total = tabCounts[index]?.data?.total_count;
+            return (
+              <TabsTrigger key={option.value} value={option.value}>
+                {t(option.label)}
+                {total === undefined ? null : (
+                  <span className="num opacity-70">{formatNumber(total)}</span>
+                )}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      </Tabs>
+    ) : null;
+
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <PageHeader
         title={props.area?.title ?? t(definition.title)}
+        count={count}
         actions={
           <>
             {headerActions}
@@ -275,35 +313,10 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
           </>
         }
       >
-        {props.area?.tabs}
-        {count ? <span className="num text-muted-fg">{count}</span> : null}
-        {tabs.length > 0 ? (
-          <Tabs
-            value={activeTab ?? 'all'}
-            onValueChange={(value) => {
-              const tab = tabs.find((item) => item.value === value);
-              change({
-                filter: encodeFilter(tab ? [...otherChips, ...tab.chips] : otherChips),
-              });
-            }}
-          >
-            <TabsList aria-label={t(listMessages.statusTabs)} className="ml-2">
-              {[{ value: 'all', label: listMessages.allTab }, ...tabs].map((option, index) => {
-                const total = tabCounts[index]?.data?.total_count;
-                return (
-                  <TabsTrigger key={option.value} value={option.value}>
-                    {t(option.label)}
-                    {total === undefined ? null : (
-                      <span className="num opacity-70">{formatNumber(total)}</span>
-                    )}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
-          </Tabs>
-        ) : null}
+        {areaTabs ? null : statusTabs}
       </PageHeader>
       <ListToolbar
+        statusTabs={areaTabs ? statusTabs : null}
         views={
           resource !== null && (views.length > 0 || can('dashboard:read')) ? (
             <ViewMenu
@@ -384,7 +397,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
       {query.isError && query.data ? (
         <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
-      <div className="in-[.surface-canvas]:surface-card flex min-h-0 flex-1 flex-col in-[.surface-canvas]:m-4 in-[.surface-canvas]:overflow-hidden">
+      <div className="bg-bg flex min-h-0 flex-1 flex-col">
         <ListResults
           // Selection and cursor trail belong to one result set.
           key={stateSignature(state)}

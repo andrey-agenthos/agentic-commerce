@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
@@ -9,7 +9,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 function render(path = PATH) {
   const saved: unknown[] = [];
   const view = renderDashboard(path, {
-    permissions: ['automations:read'],
+    permissions: ['automations:read', 'messages:read', 'segments:read'],
     handle: (url, init) => {
       if (!url.includes('user-preference')) return undefined;
       if (init?.method && init.method !== 'GET') {
@@ -26,14 +26,15 @@ function render(path = PATH) {
 }
 
 describe('the Campaigns area (F19 §12.0, F19.34)', () => {
-  it('has the three tabs in plain words', async () => {
+  it('has its pages as tabs in plain words', async () => {
     render();
     expect(await screen.findByRole('heading', { name: 'Campaigns' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Automations',
-      'One-time emails',
-      'Audiences',
-    ]);
+    const tabs = await screen.findByRole('tablist', { name: 'Pages of this area' });
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Automations', 'One-time emails', 'Audiences', 'Sent messages', 'Email delivery']);
   });
 
   it('keeps technical details off until the person turns them on', async () => {

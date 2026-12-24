@@ -199,16 +199,17 @@ describe('shipping zones list', () => {
     expect(screen.getByRole('link', { name: 'Create zone' })).toBeTruthy();
   });
 
-  it('opens the coverage report with its gaps and warnings', async () => {
+  it('opens the coverage report from its tab, with its gaps and warnings', async () => {
     const user = userEvent.setup();
     render(BASE, WRITE);
     await screen.findByText('Poland domestic');
-    await user.click(screen.getByRole('button', { name: 'Coverage report' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText('Not covered by any zone')).toBeTruthy();
-    expect(within(dialog).getByText('No warehouse can ship here')).toBeTruthy();
-    expect(within(dialog).getByText('Poland domestic · Country')).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Export CSV' })).toBeTruthy();
+    const tabs = screen.getByRole('tablist', { name: 'Pages of this area' });
+    await user.click(within(tabs).getByRole('tab', { name: 'Coverage' }));
+    expect(await screen.findByRole('heading', { name: 'Coverage report' })).toBeTruthy();
+    expect(await screen.findByText('Not covered by any zone')).toBeTruthy();
+    expect(screen.getByText('No warehouse can ship here')).toBeTruthy();
+    expect(screen.getByText('Poland domestic · Country')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeTruthy();
   });
 });
 

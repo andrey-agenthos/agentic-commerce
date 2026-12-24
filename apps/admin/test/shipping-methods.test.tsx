@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
@@ -314,13 +314,42 @@ function render(
       if (url.startsWith('/env/api/shipping-zone/shz_1')) return json(200, ZONE);
       if (url.startsWith('/env/api/shipping-zone')) return json(200, { items: [ZONE], ...PAGE });
       if (url.startsWith('/env/api/country-subdivision')) return json(200, { items: [] });
-      if (url.startsWith('/env/api/country')) return json(200, { items: [] });
+      if (url.startsWith('/env/api/country')) return json(200, { items: COUNTRIES });
       if (url.startsWith('/env/api/warehouse')) return json(200, { items: [], ...PAGE });
       return undefined;
     },
   });
   return { ...view, sent };
 }
+
+const country = (code: string, name: string, continent: string, eu: boolean) => ({
+  code,
+  alpha3: code,
+  numeric_code: '000',
+  name,
+  continent,
+  is_eu_member: eu,
+  is_eu_vat_territory: eu,
+  vat_excluded_subdivisions: [],
+  vat_prefix: null,
+  default_currency: null,
+  phone_prefix: null,
+  address_format: '',
+  address_latin_format: null,
+  required_fields: [],
+  uppercase_fields: [],
+  postal_code_regex: null,
+  postal_code_examples: code === 'PL' ? ['00-001', '02-495'] : [],
+  postal_code_normalization: {},
+  postal_code_label: 'Postal code',
+  subdivision_label: 'Region',
+  city_label: 'City',
+  requires_postal_code: true,
+  requires_subdivision: false,
+  is_active: true,
+  data_version: '1',
+});
+const COUNTRIES = [country('PL', 'Poland', 'EU', true)];
 
 const BASE = '/demo/webshop/production/settings/shipping';
 const WRITE = ['shipping:read', 'shipping:write', 'shipping:delete', 'channels:read'];
@@ -477,22 +506,20 @@ describe('zone methods card', () => {
 describe('test shipping', () => {
   it('shows offered methods with the original price and refused ones with a reason', async () => {
     const user = userEvent.setup();
-    const { sent } = render(BASE, WRITE);
-    await screen.findByText('Poland domestic');
-    await user.click(screen.getByRole('button', { name: 'Test shipping' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText('Destination country (ISO code)'), 'pl');
-    await user.type(within(dialog).getByLabelText('Postal code'), '00-001');
-    await user.type(within(dialog).getByLabelText('Variant id, row 1'), 'var_1');
-    await user.click(within(dialog).getByRole('button', { name: 'Run test' }));
-    expect(await within(dialog).findByText('Not offered')).toBeTruthy();
+    const { sent } = render(`${BASE}/test`, WRITE);
+    await user.click(await screen.findByLabelText('Destination country'));
+    await user.click(await screen.findByRole('option', { name: /Poland/ }));
+    await user.type(screen.getByLabelText('Postal code'), '00-001');
+    await user.type(screen.getByLabelText('Variant id, row 1'), 'var_1');
+    await user.click(screen.getByRole('button', { name: 'Run test' }));
+    expect(await screen.findByText('Not offered')).toBeTruthy();
     // F17.5: the packing of each method (parcels, billable weight, packages)
-    expect(within(dialog).getByText('2 parcels, billable 4,000 g')).toBeTruthy();
-    expect(within(dialog).getByText('Box M and no package')).toBeTruthy();
-    expect(within(dialog).getAllByText('Offered')).toHaveLength(2);
-    expect(within(dialog).getByText('The postal code is excluded by a rule.')).toBeTruthy();
-    expect(within(dialog).getByText('Free above the threshold')).toBeTruthy();
-    expect(within(dialog).getByText(/12/, { selector: 's' })).toBeTruthy();
+    expect(screen.getByText('2 parcels, billable 4,000 g')).toBeTruthy();
+    expect(screen.getByText('Box M and no package')).toBeTruthy();
+    expect(screen.getAllByText('Offered')).toHaveLength(2);
+    expect(screen.getByText('The postal code is excluded by a rule.')).toBeTruthy();
+    expect(screen.getByText('Free above the threshold')).toBeTruthy();
+    expect(screen.getByText(/12/, { selector: 's' })).toBeTruthy();
     expect(sent[0]?.body).toMatchObject({
       channel_id: 'chn_pl_prod',
       destination: { country: 'PL', postal_code: '00-001' },

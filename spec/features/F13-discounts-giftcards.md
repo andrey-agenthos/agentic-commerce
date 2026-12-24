@@ -2841,6 +2841,8 @@ Filters: as-of date, currency, source, promotional. Table grouped by currency �
 
 Form sections mirroring `discount_settings`: _Codes_ (max codes per checkout, reservation TTL, keep inactive codes attached, release on cancel), _Storefront hints_ (gap %, max hints), _Exclusive promotions_ (scenario limit), _Price display_ (precompute sale prices), _Gift cards_ (discountable, code length/prefix/grouping with sample, PIN, expiry defaults + legal guidance panel §8.11.4, promotional expiry, issue on payment/fulfillment, open amount limits per currency table, max balance per currency, reminder days chips, balance check rate limit), _Store credit_ (enabled, default expiries, reason codes editable list, approval thresholds per currency).
 
+**Implementation note (2026-12-24).** The sections are Codes, Hints in the cart, and Prices and gift cards, in the settings layout of the design README §4a.
+
 ### 12.14 Embedded surfaces in other modules
 
 - F15 checkout detail / F18 order detail: **Discounts** card listing AppliedDiscounts with source links and "Explain" (simulator trace) button; F18 draft order: "Add discount code", "Add manual discount".

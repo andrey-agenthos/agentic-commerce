@@ -57,18 +57,11 @@ export function ChannelPricingPage() {
       <PageHeader
         title={t(m.title)}
         actions={
-          <>
-            <Button asChild variant="ghost">
-              <Link to="/$orgSlug/$storeSlug/$envSlug/price-lists" params={params} search={{}}>
-                {t(m.priceLists)}
-              </Link>
+          canWrite ? (
+            <Button variant="primary" onClick={create}>
+              {t(m.create)}
             </Button>
-            {canWrite ? (
-              <Button variant="primary" onClick={create}>
-                {t(m.create)}
-              </Button>
-            ) : null}
-          </>
+          ) : null
         }
       />
       <div className="p-6">

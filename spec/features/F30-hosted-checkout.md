@@ -684,6 +684,8 @@ Two-column layout per F25 detail pattern: form on the left, **live preview** on 
 
 Validation errors inline per field; save bar per F25 form framework with optimistic version conflict handling.
 
+**Implementation note (2026-12-24).** The form uses stacked settings sections, the shared `ColorPicker` and `ImageField`, and the floating save bar.
+
 ### 12.2 Channel checkout settings (F15 §12.3)
 
 Adds a card *Hosted checkout* with this channel's state, host, and a link to §12.1. F15 field settings (phone, company, terms…) stay on the F15 page; a note says they apply to the hosted checkout too.

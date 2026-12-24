@@ -11,8 +11,7 @@ export const stockListDefinition: ListDefinition<StockRow> = {
   resourceName: m.stock.resource,
   countLabel: m.stock.count,
   rowLabel: (row) => row.variant.sku ?? row.variant.id,
-  rowHref: (row, base) =>
-    `${base}/inventory/movements?search=${encodeURIComponent(row.variant.sku ?? '')}`,
+  rowHref: (row, base) => `${base}/inventory?item=${row.id}`,
   defaultSort: [{ field: 'sku', direction: 'asc' }],
   columns: [
     { key: 'variant.sku', label: m.stock.column.sku, type: 'link', sortable: true, default: true },

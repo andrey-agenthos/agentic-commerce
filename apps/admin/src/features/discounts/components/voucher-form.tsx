@@ -714,7 +714,7 @@ export function VoucherForm({
             </Section>
           ) : null}
         </div>
-        <aside className="flex flex-col gap-4 lg:sticky lg:top-4 lg:self-start">{aside}</aside>
+        <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:self-start">{aside}</aside>
       </div>
       {readOnly ? null : mode === 'create' || formState.isDirty ? (
         <div

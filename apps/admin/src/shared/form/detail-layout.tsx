@@ -1,5 +1,7 @@
+import { ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
+import { Button, usePageCrumbs } from '../ui';
 import { formMessages } from './messages';
 
 export type Crumb = { label: string; href?: string };
@@ -35,14 +37,20 @@ export function DetailHeader({
 }: DetailHeaderProps) {
   const t = useT();
   const [copied, setCopied] = useState(false);
+  // The shell knows the pages above (Settings); the page may name some of them too.
+  const trail: readonly Crumb[] = usePageCrumbs().filter(
+    (above) => !breadcrumbs.some((crumb) => crumb.href === above.href),
+  );
+  const crumbs = [...trail, ...breadcrumbs];
   return (
-    <header className="flex flex-col gap-2">
+    <header className="bg-bg border-border sticky top-0 z-30 flex flex-col gap-1 border-b px-6 py-2.5">
       <nav aria-label={t(formMessages.breadcrumbs)}>
-        <ol className="text-muted-fg flex gap-1 text-sm">
-          {breadcrumbs.map((crumb, index) => (
+        <ol className="text-muted-fg flex flex-wrap items-center gap-x-1.5 text-sm">
+          {crumbs.map((crumb, index) => (
             <li
               key={crumb.label}
-              aria-current={index === breadcrumbs.length - 1 ? 'page' : undefined}
+              aria-current={index === crumbs.length - 1 ? 'page' : undefined}
+              className="flex items-center gap-1.5"
             >
               {crumb.href ? (
                 <a
@@ -58,6 +66,9 @@ export function DetailHeader({
                 </a>
               ) : (
                 crumb.label
+              )}
+              {index === crumbs.length - 1 ? null : (
+                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
               )}
             </li>
           ))}
@@ -89,15 +100,7 @@ export function DetailHeader({
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          {onHistory ? (
-            <button
-              type="button"
-              className="border-border rounded border px-3 py-1.5 text-sm"
-              onClick={onHistory}
-            >
-              {t(formMessages.history)}
-            </button>
-          ) : null}
+          {onHistory ? <Button onClick={onHistory}>{t(formMessages.history)}</Button> : null}
           {actions}
         </span>
       </div>
@@ -119,8 +122,8 @@ type DetailLayoutProps = { header: ReactNode; main: ReactNode; rail?: ReactNode 
 /** Main column (about two thirds) and right rail (about one third) under the header (12.8). */
 export function DetailLayout({ header, main, rail }: DetailLayoutProps) {
   return (
-    // A page header given here is inset, so it shows the page behind it and not a strip of its own.
-    <div className="flex flex-col gap-4 p-6 [&>header]:bg-transparent">
+    // A page header given here spans the page, over the padding, so it can stay at the top.
+    <div className="flex flex-col gap-4 p-6 [&>header]:-mx-6 [&>header]:-mt-6">
       {header}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">{main}</div>

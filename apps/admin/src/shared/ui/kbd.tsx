@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 /** Key names are symbols, not words: they are not translated. */
 export const KEY_PALETTE = '⌘K';
+export const KEY_SAVE = '⌘S';
 export const KEY_SEARCH = '/';
 
 /** A key hint such as ⌘K or `/`. */

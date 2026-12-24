@@ -102,7 +102,8 @@ describe('languages screen (F05 §12.12)', () => {
     const { sent } = render(['settings:read', 'settings:write']);
     await user.click(await screen.findByRole('button', { name: 'Add language' }));
     await user.type(await screen.findByLabelText('Language tag'), 'fr-FR');
-    await user.type(screen.getByLabelText('Fallback language'), 'de-DE');
+    await user.click(screen.getByRole('combobox', { name: 'Fallback language' }));
+    await user.click(await screen.findByRole('option', { name: 'German (Germany) (de-DE)' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('German (Austria)');
     expect(sent[0]).toMatchObject({

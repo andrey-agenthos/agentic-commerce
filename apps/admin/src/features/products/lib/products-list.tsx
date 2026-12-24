@@ -207,9 +207,6 @@ export const productsList: ListDefinition<ProductRow> = {
     href: (base) => `${base}/products/new`,
     permission: 'products:write',
   },
-  secondaryActions: [
-    { label: m.trash, href: (base) => `${base}/products/trash`, permission: 'products:delete' },
-  ],
   emptyState: {
     title: m.emptyTitle,
     body: m.emptyBody,

@@ -9,7 +9,6 @@ import {
 } from '@commerce/contracts';
 import type { BulkRequest, ListDefinition } from '../../../shared/list';
 import { TypeCell } from '../components/type-cell';
-import { builderMessages as b } from './builder-messages';
 import { discountsMessages as m } from './messages';
 
 export type PromotionRow = {
@@ -117,13 +116,6 @@ export const promotionsList: ListDefinition<PromotionRow> = {
       destructive: true,
       idsOnly: true,
       run: bulk(promotionBulkDelete),
-    },
-  ],
-  secondaryActions: [
-    {
-      label: b.calendar.open,
-      href: (base) => `${base}/promotions/calendar`,
-      permission: 'discounts:read',
     },
   ],
   primaryAction: {

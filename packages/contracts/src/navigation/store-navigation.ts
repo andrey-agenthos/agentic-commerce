@@ -1,7 +1,7 @@
 // F25 §12.2: the store dashboard's left navigation, declared once as data (§8.1).
 // `dashboard.navigation` resolves it per user and environment; the dashboard maps `labelKey` to a
 // message (a test in apps/admin keeps the two in step). Section order is fixed (§12.2 rules).
-import { anyOf, type PermissionExpression } from './expression.js';
+import { allOf, anyOf, type PermissionExpression } from './expression.js';
 
 export type NavBadgeSource =
   | 'orders_unfulfilled_paid'
@@ -31,8 +31,9 @@ export type NavNodeDefinition = {
   /** A model behind the daily work (types, attributes): below a divider, with a gear, in quiet text. */
   setup?: true;
   /**
-   * Pages of the same area. The sidebar shows only the parent; the children are reached from the
-   * parent's page header and ⌘K. Without the parent's permission they stand on their own.
+   * Pages of the same area. The sidebar shows only the parent; the area's pages are tabs next to
+   * the title, and ⌘K lists them. Without the parent's permission they stand on their own.
+   * A child with the parent's own route names the parent's tab.
    */
   children?: readonly NavNodeDefinition[];
 };
@@ -84,6 +85,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
       children: [
         node('tags', '/tags', 'tags:read'),
         node('bundles_relations', '/merchandising/relations', 'merchandising:read'),
+        node('products_trash', '/products/trash', 'products:delete'),
       ],
     }),
     node('categories', '/categories', 'categories:read'),
@@ -96,10 +98,15 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
         node('inventory_notify_me', '/inventory/notify-me', 'inventory:read'),
       ],
     }),
-    node('price_lists', '/price-lists', 'price_lists:read'),
+    node('price_lists', '/price-lists', 'price_lists:read', {
+      children: [node('channel_pricing', '/price-lists/channel-pricing', 'price_lists:read')],
+    }),
     node('media', '/media', 'assets:read'),
     node('product_types', '/product-types', 'product_types:read', { setup: true }),
-    node('attributes', '/attributes', 'attributes:read', { setup: true }),
+    node('attributes', '/attributes', 'attributes:read', {
+      setup: true,
+      children: [node('attribute_groups', '/attributes/groups', 'attributes:read')],
+    }),
   ]),
   section('customers', 'customers', [
     node('customers', '/customers', 'customers:read', { icon: 'users' }),
@@ -119,6 +126,8 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
       anyOf('campaigns:read', 'automations:read', 'messages:read', 'segments:read'),
       {
         children: [
+          node('automations', '/campaigns?tab=automations', 'automations:read'),
+          node('one_time_emails', '/campaigns?tab=one_time', 'messages:read'),
           node('segments', '/campaigns?tab=audiences', 'segments:read'),
           node('message_templates', '/templates', 'templates:read'),
           node('message_log', '/messages', 'messages:read'),
@@ -130,9 +139,18 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
       children: [
         node('promotions', '/promotions', 'discounts:read'),
         node('vouchers', '/vouchers', 'discounts:read'),
+        node('promotions_calendar', '/promotions/calendar', 'discounts:read'),
       ],
     }),
-    node('gift_cards', '/gift-cards', 'gift_cards:read'),
+    node('gift_cards', '/gift-cards', 'gift_cards:read', {
+      children: [
+        node(
+          'gift_card_liability',
+          '/gift-cards/liability',
+          allOf('gift_cards:read', 'analytics:read'),
+        ),
+      ],
+    }),
     node('store_credit', '/store-credit', 'store_credit:read', { planned: true }),
     node('loyalty', '/loyalty', 'loyalty:read', {
       planFeature: 'loyalty.enabled',
@@ -144,7 +162,12 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
       ],
     }),
     node('merchandising', '/merchandising', 'merchandising:read', { planned: true }),
-    node('seo', '/marketing/seo', 'seo:read'),
+    node('seo', '/marketing/seo', 'seo:read', {
+      children: [
+        node('redirects', '/marketing/seo', 'seo:read'),
+        node('seo_audit', '/marketing/seo/audit', 'seo:read'),
+      ],
+    }),
     node('marketing_analytics', '/analytics/marketing', 'analytics:read', { planned: true }),
   ]),
   section('content', 'content', [
@@ -172,8 +195,9 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('numbering_settings', '/settings/numbering', 'settings:read'),
     node('data_retention', '/settings/data-retention', 'settings:read'),
     node('discount_settings', '/settings/discounts', 'discounts:read'),
-    node('media_settings', '/settings/media', 'assets:read'),
-    node('image_presets', '/settings/media/presets', 'assets:read'),
+    node('media_settings', '/settings/media', 'assets:read', {
+      children: [node('image_presets', '/settings/media/presets', 'assets:read')],
+    }),
     node('snapshots', '/settings/snapshots', 'org.environments:read', {
       badgeSource: 'snapshot_operations_running',
       planned: true,
@@ -183,16 +207,33 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('customer_attributes', '/attributes?type=customer', 'customers:read'),
     node('customer_data', '/settings/customer-data', 'automations:read'),
     node('channels', '/settings/channels', 'channels:read'),
-    node('languages', '/settings/languages', 'translations:read'),
+    node('languages', '/settings/languages', 'translations:read', {
+      children: [
+        node('languages_list', '/settings/languages', 'translations:read'),
+        node('translations', '/translations', 'translations:read'),
+      ],
+    }),
     node('exchange_rates', '/settings/exchange-rates', 'settings:read'),
     node('taxes', '/settings/taxes', 'taxes:read'),
-    node('shipping', '/settings/shipping', 'shipping:read'),
+    node('shipping', '/settings/shipping', 'shipping:read', {
+      children: [
+        node('shipping_zones', '/settings/shipping', 'shipping:read'),
+        node('shipping_carriers', '/settings/shipping/carriers', 'shipping:read'),
+        node('shipping_packages', '/settings/shipping/packages', 'shipping:read'),
+        node('shipping_coverage', '/settings/shipping/coverage', 'shipping:read'),
+        node('shipping_test', '/settings/shipping/test', 'shipping:read'),
+      ],
+    }),
     node('warehouses', '/settings/warehouses', 'warehouses:read'),
     node('inventory_reasons', '/settings/inventory-reasons', 'inventory:read'),
     node('payments', '/settings/payments', 'payments:read', { planned: true }),
-    node('hosted_checkout', '/settings/checkout/hosted', 'checkouts:read'),
+    node('hosted_checkout', '/settings/checkout/hosted', 'checkouts:read', {
+      children: [node('payment_links', '/settings/checkout/hosted/links', 'checkouts:read')],
+    }),
     node('seo_settings', '/settings/seo', 'seo:read'),
-    node('order_settings', '/settings/orders', 'channels:read'),
+    node('order_settings', '/settings/orders', 'channels:read', {
+      children: [node('order_reasons', '/settings/orders/reasons', 'channels:read')],
+    }),
     node('notifications', '/settings/notifications', 'messages:read'),
     node('messaging', '/settings/messaging', 'messages:read'),
     node('search_settings', '/settings/search', 'search_settings:read', { planned: true }),

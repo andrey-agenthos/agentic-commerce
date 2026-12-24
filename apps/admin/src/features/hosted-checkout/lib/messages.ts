@@ -11,9 +11,7 @@ export const hostedCheckoutMessages = {
     'description',
     'A checkout page we host in your branding. Your site keeps the products and the cart.',
   ),
-  save: m('save', 'Save'),
   builder: {
-    open: m('builder.open', 'Build a checkout link'),
     title: m('builder.title', 'Checkout links'),
     description: m(
       'links.description',
@@ -51,7 +49,6 @@ export const hostedCheckoutMessages = {
     none: m('translations.none', 'The environment uses one language only.'),
     save: m('translations.save', 'Save translation'),
   },
-  saving: m('saving', 'Saving…'),
   saved: m('saved', 'Hosted checkout settings saved'),
   failed: m('failed', 'The settings could not be saved.'),
   contrastTooLow: m('contrast_too_low', 'Some colors are too hard to read: {pairs}.'),
@@ -95,9 +92,21 @@ export const hostedCheckoutMessages = {
       'Without a logo the store logo is used, else the store name.',
     ),
     icon: m('branding.icon', 'Icon (favicon)'),
-    logoHeight: m('branding.logo_height', 'Logo height ({px} px)'),
+    logoHeight: m('branding.logo_height', 'Logo height'),
+    help: m(
+      'branding.help',
+      'Make the checkout look like your store. The preview shows each change.',
+    ),
     colors: m('branding.colors', 'Colors'),
-    inherited: m('branding.inherited', 'Inherited from store branding'),
+    colorsHelp: m(
+      'branding.colors_help',
+      'Colors you do not set come from your store branding. Text must stay easy to read.',
+    ),
+    expressHelp: m(
+      'branding.express_help',
+      'Apple Pay, Google Pay and similar buttons at the top, when your payment provider has them.',
+    ),
+    inherited: m('branding.inherited', 'From store branding'),
     reset: m('branding.reset', 'Reset'),
     font: m('branding.font', 'Font'),
     corners: m('branding.corners', 'Corners'),
@@ -109,7 +118,7 @@ export const hostedCheckoutMessages = {
     ),
     summaryMobile: m('branding.summary_mobile', 'Order summary on phones'),
     expressCheckout: m('branding.express_checkout', 'Show express checkout buttons'),
-    contrastOk: m('branding.contrast_ok', 'AA ✓'),
+    contrastOk: m('branding.contrast_ok', 'Easy to read'),
     contrastLow: m('branding.contrast_low', '{ratio}:1 against {other}'),
   },
   colors: {
@@ -184,8 +193,21 @@ export const hostedCheckoutMessages = {
     storefront: m('recovery.storefront', 'My storefront'),
     hosted_checkout: m('recovery.hosted_checkout', 'Hosted checkout'),
   },
+  content: {
+    title: m('content.title', 'Content'),
+    help: m('content.help', 'What shoppers read and can use on the checkout page.'),
+  },
   links: {
     title: m('links.title', 'Links'),
+    help: m('links.help', 'Pages shoppers can open from a link.'),
+    permalinksHelp: m(
+      'links.permalinks_help',
+      'A link that opens the checkout with products already in the cart.',
+    ),
+    orderPageHelp: m(
+      'links.order_page_help',
+      'Shoppers can see their order again from the link in the confirmation email.',
+    ),
     permalinks: m('links.permalinks', 'Cart links (add products by URL)'),
     maxLines: m('links.max_lines', 'Most lines in a cart link'),
     orderPage: m('links.order_page', 'Order page for shoppers'),

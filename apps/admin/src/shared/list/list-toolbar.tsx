@@ -90,6 +90,8 @@ type ListToolbarProps = {
   onDensity: (density: Density) => void;
   /** The saved-views menu and its save button (F25.5), placed before Display. */
   views?: ReactNode;
+  /** The status tabs, when the header row holds the tabs of an area. */
+  statusTabs?: ReactNode;
 };
 
 /**
@@ -111,11 +113,13 @@ export function ListToolbar({
   onColumns,
   onDensity,
   views,
+  statusTabs,
 }: ListToolbarProps) {
   const t = useT();
   const active = state.chips.length > 0 || state.q !== '' || (!!state.channel && !channelLocked);
   return (
     <div className="bg-bg border-border flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
+      {statusTabs}
       <SearchBox key={searchKey} value={state.q} onCommit={onSearch} />
       <ul aria-label={t(listMessages.activeFilters)} className="flex flex-wrap items-center gap-2">
         {state.chips.map((chip, index) => (

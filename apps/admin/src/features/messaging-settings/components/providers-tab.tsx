@@ -11,6 +11,7 @@ import {
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
+import { DataTable, DataTableBar, DataTableGroup, RowActions } from '../../../shared/list';
 import { Button, ConfirmDialog, StatusBadge, type StatusTone } from '../../../shared/ui';
 import { channelConfigsQuery } from '../api/queries';
 import { messagingMessages as m } from '../lib/messages';
@@ -36,7 +37,7 @@ type Props = {
   onAdding: (open: boolean) => void;
 };
 
-/** F19 §12.14 Providers: one card per channel with its configs, health and actions. */
+/** F19 §12.14 Providers: one group of rows per channel with its configs, health and actions. */
 export function ProvidersTab(props: Props) {
   const { client, environmentId, writable } = props;
   const t = useT();
@@ -92,51 +93,107 @@ export function ProvidersTab(props: Props) {
   };
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <>
       {problem !== null ? (
-        <p role="alert" className="text-bad-fg text-sm">
-          {problem}
-        </p>
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
+            {problem}
+          </p>
+        </DataTableBar>
       ) : null}
       {notice !== null ? (
-        <p role="status" className="text-ok-fg text-sm">
-          {notice}
-        </p>
+        <DataTableBar>
+          <p role="status" className="text-ok-fg">
+            {notice}
+          </p>
+        </DataTableBar>
       ) : null}
-      {MESSAGING_CHANNEL_VALUES.map((channel) => {
-        const configs = data.items.filter((item) => item.channel === channel);
-        return (
-          <section key={channel} aria-label={t(m.channel[channel])} className="surface-card">
-            <h2 className="border-border border-b px-4 py-2 text-sm font-medium">
-              {t(m.channel[channel])}
-            </h2>
-            {configs.length === 0 ? (
-              <p className="text-muted-fg px-4 py-3 text-sm">{t(m.providers.none)}</p>
-            ) : (
-              <ul>
-                {configs.map((config) => (
-                  <li
-                    key={config.id}
-                    className="border-border flex flex-col gap-1 border-t px-4 py-3 first:border-t-0"
-                  >
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className="font-medium">{config.name}</span>
-                      <span className="num text-muted-fg">{config.provider}</span>
-                      <span className="text-muted-fg">{t(m.purpose[config.purpose])}</span>
-                      {config.is_default ? (
-                        <StatusBadge tone="info">{t(m.providers.default)}</StatusBadge>
-                      ) : null}
+      <DataTable label={t(m.tabs.providers)} count={data.items.length}>
+        <thead>
+          <tr>
+            <th scope="col">{t(m.providers.column.name)}</th>
+            <th scope="col">{t(m.providers.column.purpose)}</th>
+            <th scope="col">{t(m.providers.column.status)}</th>
+            <th scope="col">{t(m.providers.column.rate)}</th>
+            <th scope="col">{t(m.providers.column.tracking)}</th>
+            <th scope="col" />
+          </tr>
+        </thead>
+        {MESSAGING_CHANNEL_VALUES.map((channel) => {
+          const configs = data.items.filter((item) => item.channel === channel);
+          return (
+            <DataTableGroup key={channel} label={t(m.channel[channel])} columns={6}>
+              {configs.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-muted-fg">
+                    {t(m.providers.none)}
+                  </td>
+                </tr>
+              ) : (
+                configs.map((config) => (
+                  <tr key={config.id}>
+                    <td>
+                      <span className="flex items-center gap-2">
+                        <span className="font-medium">{config.name}</span>
+                        <span className="num text-muted-fg">{config.provider}</span>
+                        {config.is_default ? (
+                          <StatusBadge tone="info">{t(m.providers.default)}</StatusBadge>
+                        ) : null}
+                      </span>
+                    </td>
+                    <td>{t(m.purpose[config.purpose])}</td>
+                    <td>
                       <StatusBadge tone={STATUS_TONE[config.status]}>
                         {t(m.providers.status[config.status])}
                       </StatusBadge>
-                      <span className="num text-muted-fg">
-                        {t(m.providers.rate, {
-                          rate: format.number(Number(config.rate_limit_per_second)),
-                        })}
-                      </span>
+                      {config.health.last_error ? (
+                        <p className="text-bad-fg mt-0.5 text-xs">
+                          {t(m.providers.lastError, { error: config.health.last_error })}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="num">
+                      {t(m.providers.rate, {
+                        rate: format.number(Number(config.rate_limit_per_second)),
+                      })}
+                    </td>
+                    <td>
+                      {config.tracking_domain && config.tracking_domain_status ? (
+                        <>
+                          <span className="flex items-center gap-2">
+                            <span className="num">{config.tracking_domain}</span>
+                            <StatusBadge tone={TRACKING_TONE[config.tracking_domain_status]}>
+                              {t(m.providers.trackingStatus[config.tracking_domain_status])}
+                            </StatusBadge>
+                            {writable && config.tracking_domain_status !== 'verified' ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={run.isPending}
+                                onClick={() => {
+                                  act('tracking', config);
+                                }}
+                              >
+                                {t(m.providers.verifyTracking)}
+                              </Button>
+                            ) : null}
+                          </span>
+                          {config.tracking_domain_status === 'verified' ? null : (
+                            <p className="text-muted-fg num text-xs">
+                              {t(m.providers.trackingHint, {
+                                target: config.tracking_domain_target ?? '',
+                              })}
+                            </p>
+                          )}
+                        </>
+                      ) : null}
+                    </td>
+                    <td>
                       {writable ? (
-                        <span className="ml-auto inline-flex gap-2">
+                        <RowActions>
                           <Button
+                            variant="ghost"
+                            size="sm"
                             disabled={run.isPending}
                             onClick={() => {
                               act('test', config);
@@ -146,6 +203,8 @@ export function ProvidersTab(props: Props) {
                           </Button>
                           {config.is_default ? null : (
                             <Button
+                              variant="ghost"
+                              size="sm"
                               disabled={run.isPending}
                               onClick={() => {
                                 act('default', config);
@@ -155,6 +214,8 @@ export function ProvidersTab(props: Props) {
                             </Button>
                           )}
                           <Button
+                            variant="ghost"
+                            size="sm"
                             disabled={run.isPending}
                             onClick={() => {
                               act('toggle', config);
@@ -167,6 +228,8 @@ export function ProvidersTab(props: Props) {
                             )}
                           </Button>
                           <Button
+                            variant="ghost"
+                            size="sm"
                             disabled={run.isPending}
                             onClick={() => {
                               setRemoving(config);
@@ -174,50 +237,16 @@ export function ProvidersTab(props: Props) {
                           >
                             {t(m.providers.remove)}
                           </Button>
-                        </span>
+                        </RowActions>
                       ) : null}
-                    </div>
-                    {config.health.last_error ? (
-                      <p className="text-bad-fg text-xs">
-                        {t(m.providers.lastError, { error: config.health.last_error })}
-                      </p>
-                    ) : null}
-                    {config.tracking_domain && config.tracking_domain_status ? (
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="num">
-                          {t(m.providers.tracking, { domain: config.tracking_domain })}
-                        </span>
-                        <StatusBadge tone={TRACKING_TONE[config.tracking_domain_status]}>
-                          {t(m.providers.trackingStatus[config.tracking_domain_status])}
-                        </StatusBadge>
-                        {config.tracking_domain_status === 'verified' ? null : (
-                          <>
-                            <span className="text-muted-fg num">
-                              {t(m.providers.trackingHint, {
-                                target: config.tracking_domain_target ?? '',
-                              })}
-                            </span>
-                            {writable ? (
-                              <Button
-                                disabled={run.isPending}
-                                onClick={() => {
-                                  act('tracking', config);
-                                }}
-                              >
-                                {t(m.providers.verifyTracking)}
-                              </Button>
-                            ) : null}
-                          </>
-                        )}
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </DataTableGroup>
+          );
+        })}
+      </DataTable>
       {props.adding ? (
         <ProviderForm
           client={client}
@@ -242,6 +271,6 @@ export function ProvidersTab(props: Props) {
           setRemoving(null);
         }}
       />
-    </div>
+    </>
   );
 }

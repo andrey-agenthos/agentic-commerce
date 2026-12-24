@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { cn } from './cn';
 import { Input } from './input';
@@ -39,6 +40,8 @@ type ComboboxProps = {
   trailing?: ReactNode;
   /** Renders chips of a multiple selection; the host owns their look (drag, remove). */
   chips?: ReactNode;
+  'aria-describedby'?: string;
+  'aria-invalid'?: true;
 };
 
 /**
@@ -64,6 +67,8 @@ export function Combobox({
   onBlur,
   trailing,
   chips,
+  'aria-describedby': describedBy,
+  'aria-invalid': ariaInvalid,
 }: ComboboxProps) {
   const baseId = useId();
   const listId = `${baseId}-list`;
@@ -111,15 +116,17 @@ export function Combobox({
   return (
     <div className="relative flex flex-col gap-1">
       {chips}
-      <div className="flex items-center gap-1">
+      <div className="relative flex items-center gap-1">
         <Input
           id={id}
+          className={multiple || trailing ? undefined : 'pr-8'}
           role="combobox"
           aria-label={label}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || ariaInvalid ? true : undefined}
           aria-activedescendant={
             open && rows > 0 ? `${baseId}-opt-${String(activeIndex)}` : undefined
           }
@@ -157,6 +164,12 @@ export function Combobox({
             }
           }}
         />
+        {multiple || trailing ? null : (
+          <ChevronDown
+            aria-hidden="true"
+            className="text-muted-fg pointer-events-none absolute right-2.5 size-4"
+          />
+        )}
         {trailing}
       </div>
       {open ? (

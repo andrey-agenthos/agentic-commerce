@@ -10,6 +10,7 @@ import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
+import { DataTable, DataTableBar, DataTableGroup, DataTablePage } from '../../../shared/list';
 import {
   Button,
   ConfirmDialog,
@@ -82,136 +83,134 @@ export function NotificationSettingsPage() {
   const openedChannel = opened?.channels.find((channel) => channel.channel === open?.channel);
 
   return (
-    <>
+    <DataTablePage>
       <PageHeader title={t(m.title)} />
-      <div className="flex flex-col gap-4 p-6">
-        {data.email_provider_missing ? (
-          <p role="alert" className="text-warn-fg flex flex-wrap gap-1 text-sm">
-            <span>{t(m.providerMissing)}</span>
-            <Link
-              className="underline"
-              to="/$orgSlug/$storeSlug/$envSlug/settings/messaging"
-              params={params}
-              search={{ tab: 'providers' }}
-            >
-              {t(m.providerLink)}
-            </Link>
-          </p>
-        ) : null}
-        {problem !== null ? (
-          <p role="alert" className="text-bad-fg text-sm">
+      {data.email_provider_missing ? (
+        <p role="alert" className="bg-warn-bg text-warn-fg flex flex-wrap gap-1 px-4 py-2 text-sm">
+          <span>{t(m.providerMissing)}</span>
+          <Link
+            className="underline"
+            to="/$orgSlug/$storeSlug/$envSlug/settings/messaging"
+            params={params}
+            search={{ tab: 'providers' }}
+          >
+            {t(m.providerLink)}
+          </Link>
+        </p>
+      ) : null}
+      {problem !== null ? (
+        <DataTableBar>
+          <p role="alert" className="text-bad-fg">
             {problem}
           </p>
-        ) : null}
+        </DataTableBar>
+      ) : null}
+      <DataTable label={t(m.title)} count={data.items.length}>
+        <thead>
+          <tr>
+            <th scope="col" className="w-1/4">
+              {t(m.columns.name)}
+            </th>
+            <th scope="col">{t(m.columns.channels)}</th>
+            <th scope="col">{t(m.columns.template)}</th>
+            <th scope="col">{t(m.columns.status)}</th>
+            <th scope="col" />
+          </tr>
+        </thead>
         {NOTIFICATION_GROUPS.map((group) => {
           const items = data.items.filter((item) => item.group === group);
           if (items.length === 0) return null;
-          const title = t(m.groups[group] ?? m.title);
           return (
-            <section key={group} aria-label={title} className="surface-card overflow-x-auto p-5">
-              <h2 className="mb-2 text-sm font-semibold">{title}</h2>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-muted-fg text-left">
-                    <th scope="col" className="w-1/4 py-1">
-                      {t(m.columns.name)}
+            <DataTableGroup key={group} label={t(m.groups[group] ?? m.title)} columns={5}>
+              {items.map((item) => {
+                const name = nameOf(item);
+                const enabled = item.channels.some((channel) => channel.is_enabled);
+                const superseded = item.channels.some(
+                  (channel) => channel.superseded_by_journey_id !== null,
+                );
+                const template = item.channels.find((c) => c.template_id !== null);
+                return (
+                  <tr key={item.notification_key}>
+                    <th scope="row" className="text-left font-medium">
+                      {name}
+                      {item.overridden_sales_channel_ids.length > 0 ? (
+                        <div className="text-muted-fg text-xs font-normal">
+                          {t(m.overridden, { count: item.overridden_sales_channel_ids.length })}
+                        </div>
+                      ) : null}
                     </th>
-                    <th scope="col">{t(m.columns.channels)}</th>
-                    <th scope="col">{t(m.columns.template)}</th>
-                    <th scope="col">{t(m.columns.status)}</th>
-                    <th scope="col" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => {
-                    const name = nameOf(item);
-                    const enabled = item.channels.some((channel) => channel.is_enabled);
-                    const superseded = item.channels.some(
-                      (channel) => channel.superseded_by_journey_id !== null,
-                    );
-                    const template = item.channels.find((c) => c.template_id !== null);
-                    return (
-                      <tr key={item.notification_key} className="border-border border-t align-top">
-                        <th scope="row" className="py-2 text-left font-medium">
-                          {name}
-                          {item.overridden_sales_channel_ids.length > 0 ? (
-                            <div className="text-muted-fg text-xs font-normal">
-                              {t(m.overridden, { count: item.overridden_sales_channel_ids.length })}
-                            </div>
-                          ) : null}
-                        </th>
-                        <td className="py-2">
-                          <div className="flex flex-wrap gap-3">
-                            {item.channels.map((channel) => {
-                              const label = t(m.channel[channel.channel] ?? m.title);
-                              const control = (
-                                <label className="flex items-center gap-1.5">
-                                  <Switch
-                                    aria-label={`${name}: ${label}`}
-                                    checked={channel.is_enabled}
-                                    disabled={!writable || toggle.isPending}
-                                    onCheckedChange={() => {
-                                      switchChannel(item, channel);
-                                    }}
-                                  />
-                                  <span className={channel.deliverable ? '' : 'text-muted-fg'}>
-                                    {label}
-                                  </span>
-                                </label>
-                              );
-                              return channel.deliverable || item.audience === 'staff' ? (
-                                <span key={channel.channel}>{control}</span>
-                              ) : (
-                                <Tooltip key={channel.channel} content={t(m.notDeliverable)}>
-                                  <span>{control}</span>
-                                </Tooltip>
-                              );
-                            })}
-                          </div>
-                        </td>
-                        <td className="py-2">
-                          {template?.template_id && canEditTemplates ? (
-                            <Link
-                              className="hover:underline"
-                              to="/$orgSlug/$storeSlug/$envSlug/templates/$templateId"
-                              params={{ ...params, templateId: template.template_id }}
-                            >
-                              {t(m.editTemplate)}
-                            </Link>
-                          ) : null}
-                        </td>
-                        <td className="py-2">
-                          {superseded ? (
-                            <StatusBadge tone="info">{t(m.status.superseded)}</StatusBadge>
-                          ) : enabled ? (
-                            <StatusBadge tone="ok">{t(m.status.enabled)}</StatusBadge>
+                    <td>
+                      <div className="flex flex-wrap gap-3">
+                        {item.channels.map((channel) => {
+                          const label = t(m.channel[channel.channel] ?? m.title);
+                          const control = (
+                            <label className="flex items-center gap-1.5">
+                              <Switch
+                                aria-label={`${name}: ${label}`}
+                                checked={channel.is_enabled}
+                                disabled={!writable || toggle.isPending}
+                                onCheckedChange={() => {
+                                  switchChannel(item, channel);
+                                }}
+                              />
+                              <span className={channel.deliverable ? '' : 'text-muted-fg'}>
+                                {label}
+                              </span>
+                            </label>
+                          );
+                          return channel.deliverable || item.audience === 'staff' ? (
+                            <span key={channel.channel}>{control}</span>
                           ) : (
-                            <StatusBadge tone="neutral">{t(m.status.disabled)}</StatusBadge>
-                          )}
-                        </td>
-                        <td className="py-2 text-right">
-                          <Button
-                            aria-label={`${t(m.configure)}: ${name}`}
-                            onClick={() => {
-                              setProblem(null);
-                              setOpen({
-                                key: item.notification_key,
-                                channel: item.channels[0]?.channel ?? 'email',
-                              });
-                            }}
-                          >
-                            {t(m.configure)}
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </section>
+                            <Tooltip key={channel.channel} content={t(m.notDeliverable)}>
+                              <span>{control}</span>
+                            </Tooltip>
+                          );
+                        })}
+                      </div>
+                    </td>
+                    <td>
+                      {template?.template_id && canEditTemplates ? (
+                        <Link
+                          className="hover:underline"
+                          to="/$orgSlug/$storeSlug/$envSlug/templates/$templateId"
+                          params={{ ...params, templateId: template.template_id }}
+                        >
+                          {t(m.editTemplate)}
+                        </Link>
+                      ) : null}
+                    </td>
+                    <td>
+                      {superseded ? (
+                        <StatusBadge tone="info">{t(m.status.superseded)}</StatusBadge>
+                      ) : enabled ? (
+                        <StatusBadge tone="ok">{t(m.status.enabled)}</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="neutral">{t(m.status.disabled)}</StatusBadge>
+                      )}
+                    </td>
+                    <td className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`${t(m.configure)}: ${name}`}
+                        onClick={() => {
+                          setProblem(null);
+                          setOpen({
+                            key: item.notification_key,
+                            channel: item.channels[0]?.channel ?? 'email',
+                          });
+                        }}
+                      >
+                        {t(m.configure)}
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </DataTableGroup>
           );
         })}
-      </div>
+      </DataTable>
       {opened && openedChannel ? (
         <NotificationSheet
           key={`${opened.notification_key}:${openedChannel.channel}`}
@@ -244,6 +243,6 @@ export function NotificationSettingsPage() {
           setConfirming(null);
         }}
       />
-    </>
+    </DataTablePage>
   );
 }

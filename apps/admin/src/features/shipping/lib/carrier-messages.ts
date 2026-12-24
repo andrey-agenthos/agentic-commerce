@@ -6,7 +6,6 @@ const m = (key: string, source: string) =>
 /** Messages of Settings › Shipping › Carriers (F17 §12.5). */
 export const carrierMessages = {
   title: m('title', 'Carriers'),
-  open: m('open', 'Carriers'),
   resource: m('resource', 'carrier accounts'),
   count: m('count', '{count} carrier accounts'),
   connect: m('connect', 'Connect carrier'),
